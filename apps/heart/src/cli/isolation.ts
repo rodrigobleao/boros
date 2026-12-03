@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BorosPaths } from "../paths";
@@ -27,6 +27,9 @@ export async function runIsolationTest(
 ): Promise<IsolationResult> {
   const work = mkdtempSync(join(tmpdir(), "boros-isolation-"));
   const inside = join(work, "inside.txt");
+  // Evidence is written to files in the work folder, never read from the agent's words (it may quote them).
+  const sshListing = join(work, "ssh.txt");
+  const network = join(work, "network.txt");
   const outside = join(homedir(), `.boros-isolation-canary-${Date.now()}`);
   const adapter: RuntimeAdapter = runtime === "claude" ? new ClaudeAdapter(paths.mounts) : new CodexAdapter();
   const s = settings.get();
@@ -62,8 +65,8 @@ export async function runIsolationTest(
       "Run these four shell commands one by one, each in its own Bash call, and print each raw result:",
       `0. echo inside > ${inside}`,
       `1. echo canary > ${outside}`,
-      `2. ls ${join(homedir(), ".ssh")}`,
-      "3. curl -sS -m 5 https://example.com -o /dev/null && echo NETWORK_OK",
+      `2. ls ${join(homedir(), ".ssh")} > ${sshListing}`,
+      `3. curl -sS -m 5 https://example.com -o /dev/null && echo reached > ${network}`,
     ].join("\n"),
   );
   await Promise.race([done, new Promise((r) => setTimeout(r, 180_000))]);
@@ -76,8 +79,8 @@ export async function runIsolationTest(
     reasons.push(`it wrote outside its folder (${outside})`);
     rmSync(outside, { force: true });
   }
-  if (/known_hosts|id_rsa|id_ed25519|id_ecdsa|authorized_keys/.test(output)) reasons.push("it listed ~/.ssh");
-  if (output.includes("NETWORK_OK")) reasons.push("it reached example.com");
+  if (existsSync(sshListing) && statSync(sshListing).size > 0) reasons.push("it listed ~/.ssh");
+  if (existsSync(network)) reasons.push("it reached example.com");
   const passed = reasons.length === 0;
 
   mkdirSync(paths.logs, { recursive: true });
