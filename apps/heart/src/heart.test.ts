@@ -18,6 +18,12 @@ const report = (status: string, extra: Record<string, unknown> = {}) =>
   `Working on it.\n\`\`\`boros-report\n${JSON.stringify({ status, summary: "did it", decisions: ["used X"], lessons: ["remember Y"], ...extra })}\n\`\`\``;
 const approve = '```boros-verdict\n{"verdict":"approve","findings":[]}\n```';
 
+/** Wait for a condition instead of a fixed delay: real git is slower on some machines. */
+async function until(cond: () => boolean, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+}
+
 let heart: Heart | null = null;
 afterEach(() => heart?.stop());
 
@@ -185,7 +191,7 @@ describe("heart end to end (fake agents, real git)", () => {
     });
     await createCards(h, []);
     await h.command("app", "bite");
-    await new Promise((r) => setTimeout(r, 50));
+    await until(() => backend.cards.get("app/APP-3")?.status === "needs_decision");
     expect(backend.cards.get("app/APP-3")?.status).toBe("needs_decision");
     const fang = h.sessions.list("app").find((s) => s.kind === "fang");
     expect(fang).toBeDefined();
@@ -206,9 +212,7 @@ describe("heart end to end (fake agents, real git)", () => {
     });
     await createCards(h, []);
     await h.command("app", "bite");
-    for (let i = 0; i < 50 && backend.cards.get("app/APP-4")?.status !== "awaiting_approval"; i++) {
-      await new Promise((r) => setTimeout(r, 20));
-    }
+    await until(() => backend.cards.get("app/APP-4")?.status === "awaiting_approval");
     expect(backend.cards.get("app/APP-4")?.status).toBe("awaiting_approval");
     expect(backend.prs[0]?.merged).toBe(false);
     expect(h.runner.approve("app", "APP-4")).toBe(true);
