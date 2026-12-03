@@ -209,11 +209,11 @@ async function doctor(withIsolation: boolean) {
   if (withIsolation && settings) {
     const runtimes: Array<"claude" | "codex"> = codexEnabled ? ["claude", "codex"] : ["claude"];
     for (const runtime of runtimes) {
-      const passed = await runIsolationTest(runtime, paths, settings);
+      const r = await runIsolationTest(runtime, paths, settings);
       check(
-        passed,
+        r.passed,
         `${runtime} passed the isolation test`,
-        `${runtime} FAILED the isolation test: it will not execute cards`,
+        `${runtime} FAILED the isolation test: it will not execute cards — ${r.reasons.join("; ")} (details: ${r.log})`,
       );
     }
   } else {
