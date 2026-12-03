@@ -1,0 +1,131 @@
+/** Append-only. Never edit a migration that has shipped; add a new one. */
+export const MIGRATIONS: Array<{ version: number; sql: string }> = [
+  {
+    version: 1,
+    sql: `
+      CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY,
+        project TEXT,
+        kind TEXT NOT NULL,
+        state TEXT NOT NULL,
+        title TEXT NOT NULL,
+        card_id TEXT,
+        runtime TEXT NOT NULL,
+        tier TEXT NOT NULL,
+        role TEXT NOT NULL,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        runtime_session_id TEXT,
+        started_at TEXT NOT NULL,
+        ended_at TEXT
+      );
+      CREATE INDEX sessions_project ON sessions(project, state);
+
+      CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES sessions(id),
+        role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        at TEXT NOT NULL
+      );
+      CREATE INDEX messages_session ON messages(session_id, at);
+
+      CREATE TABLE cards (
+        project TEXT NOT NULL,
+        id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        risk TEXT NOT NULL,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (project, id)
+      );
+
+      CREATE TABLE runs (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        project TEXT,
+        card_id TEXT,
+        runtime TEXT NOT NULL,
+        model TEXT NOT NULL,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        window_pct_start REAL,
+        window_pct_end REAL,
+        brain_version TEXT,
+        started_at TEXT NOT NULL,
+        ended_at TEXT
+      );
+      CREATE INDEX runs_project ON runs(project, started_at);
+
+      CREATE TABLE usage (
+        at TEXT NOT NULL,
+        runtime TEXT NOT NULL,
+        session_pct REAL,
+        session_resets_at TEXT,
+        weekly_pct REAL,
+        weekly_resets_at TEXT,
+        source TEXT NOT NULL
+      );
+      CREATE INDEX usage_runtime ON usage(runtime, at);
+
+      CREATE TABLE notifications (
+        id TEXT PRIMARY KEY,
+        event TEXT NOT NULL,
+        priority TEXT NOT NULL,
+        period TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        url TEXT,
+        pushed INTEGER NOT NULL,
+        read INTEGER NOT NULL DEFAULT 0,
+        at TEXT NOT NULL
+      );
+
+      CREATE TABLE push_subscriptions (endpoint TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL);
+
+      CREATE TABLE passkeys (
+        id TEXT PRIMARY KEY,
+        public_key TEXT NOT NULL,
+        counter INTEGER NOT NULL,
+        transports TEXT,
+        device TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE auth_sessions (token TEXT PRIMARY KEY, passkey_id TEXT NOT NULL, created_at TEXT NOT NULL, elevated_until TEXT);
+
+      CREATE TABLE eats (
+        project TEXT PRIMARY KEY,
+        state TEXT NOT NULL,
+        reason TEXT,
+        started_at TEXT NOT NULL
+      );
+
+      CREATE TABLE leases (project TEXT NOT NULL, card_id TEXT NOT NULL, scopes TEXT NOT NULL, started_at TEXT NOT NULL, PRIMARY KEY (project, card_id));
+
+      CREATE TABLE merge_queue (
+        project TEXT NOT NULL,
+        card_id TEXT NOT NULL,
+        pr_url TEXT NOT NULL,
+        state TEXT NOT NULL,
+        enqueued_at TEXT NOT NULL,
+        PRIMARY KEY (project, card_id)
+      );
+
+      -- Evidence for the catalog: every merged card, with the catalog items its repository had adopted.
+      CREATE TABLE catalog_usage (
+        project TEXT NOT NULL,
+        card_id TEXT NOT NULL,
+        items TEXT NOT NULL,
+        first_pass INTEGER NOT NULL,
+        merged_at TEXT NOT NULL,
+        PRIMARY KEY (project, card_id)
+      );
+    `,
+  },
+];

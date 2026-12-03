@@ -1,0 +1,6 @@
+name: testing
+kind: guideline
+version: 1.0.0
+description: What to test and how, so tests catch regressions without slowing every change.
+applies: [all]
+question: Follow the testing guidelines (test behaviour, a failing test first for bugs, no network in unit tests)?

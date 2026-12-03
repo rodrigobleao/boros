@@ -1,0 +1,280 @@
+import type { SessionInfo } from "@boros/shared";
+import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import clsx from "clsx";
+import { useState } from "react";
+import { hoursLabel, timeUntil, useHeart, useSessions } from "../lib/hooks";
+
+function Ring({ active }: { active: boolean }) {
+  return <img src="/logo.svg" alt="" aria-hidden className={clsx("h-8 w-8 shrink-0", active && "coiling")} />;
+}
+
+function UsageChip() {
+  const heart = useHeart();
+  const [open, setOpen] = useState(false);
+  const usage = heart.data?.usage ?? [];
+  const main = usage.find((u) => u.runtime === heart.data?.feastRuntime) ?? usage[0];
+  const pct = main?.session.usedPct;
+  const label = hoursLabel(main?.session.minutes ?? null);
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className={clsx(
+          "whitespace-nowrap rounded-full px-3 py-1 text-sm",
+          pct !== null && pct !== undefined && pct >= 90
+            ? "bg-amber-soft text-amber"
+            : "bg-teal-soft text-teal",
+        )}
+        aria-expanded={open}
+      >
+        {pct === null || pct === undefined ? `${label}: –` : `${label}: ${Math.round(pct)}%`}
+      </button>
+      {open && (
+        <div className="absolute right-0 z-30 mt-2 w-64 rounded-xl border border-line bg-surface p-4 text-sm shadow-lg">
+          {usage.length === 0 && (
+            <p className="text-muted">
+              No usage reported yet. It appears after the first answer of a session.
+            </p>
+          )}
+          {usage.map((u) => (
+            <div key={u.runtime} className="mb-3 last:mb-0">
+              <p className="font-semibold capitalize">{u.runtime}</p>
+              <p>
+                {hoursLabel(u.session.minutes)} window:{" "}
+                {u.session.usedPct === null ? "unknown" : `${Math.round(u.session.usedPct)}% used`}, resets in{" "}
+                {timeUntil(u.session.resetsAt)}
+              </p>
+              <p>
+                Week: {u.weekly.usedPct === null ? "unknown" : `${Math.round(u.weekly.usedPct)}% used`},
+                resets in {timeUntil(u.weekly.resetsAt)}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProjectSelector({ current }: { current: string | undefined }) {
+  const heart = useHeart();
+  const navigate = useNavigate();
+  return (
+    <label className="flex min-w-0 items-center gap-2">
+      <span className="sr-only">Project</span>
+      <select
+        value={current ?? ""}
+        onChange={(e) =>
+          void navigate({ to: e.target.value ? "/p/$project" : "/", params: { project: e.target.value } })
+        }
+        className="min-w-0 max-w-[14rem] truncate rounded-lg border border-line bg-surface px-3 py-1.5 text-base font-semibold"
+      >
+        <option value="">All projects</option>
+        {heart.data?.projects.map((p) => (
+          <option key={p.slug} value={p.slug}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function SessionLink({ s, project }: { s: SessionInfo; project: string }) {
+  const waiting = s.state === "waiting_user";
+  return (
+    <Link
+      to="/p/$project/fang/$session"
+      params={{ project, session: s.id }}
+      className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-teal-soft [&.active]:bg-teal-soft"
+    >
+      <span className="truncate">{s.title}</span>
+      <span
+        className={clsx(
+          "shrink-0 text-xs",
+          waiting ? "text-amber" : s.state === "basked" ? "text-muted" : "text-teal",
+        )}
+      >
+        {waiting
+          ? "needs you"
+          : s.state === "basked"
+            ? "basking"
+            : s.kind === "chew"
+              ? "reviewing"
+              : "working"}
+      </span>
+    </Link>
+  );
+}
+
+function Sidebar({ project, onNavigate }: { project: string | undefined; onNavigate?: () => void }) {
+  const sessions = useSessions(project ?? null);
+  const active = (sessions.data ?? []).filter(
+    (s) => (s.kind === "fang" || s.kind === "chew") && s.state !== "ended",
+  );
+  const item =
+    "block rounded-lg px-3 py-2 hover:bg-teal-soft [&.active]:bg-teal-soft [&.active]:font-semibold";
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: closes the mobile drawer after a link is followed
+    <nav className="flex h-full flex-col gap-6 p-4" aria-label="Main" onClick={onNavigate}>
+      {project ? (
+        <>
+          <div>
+            <Link to="/p/$project" params={{ project }} activeOptions={{ exact: true }} className={item}>
+              BOROS
+            </Link>
+          </div>
+          <section>
+            <h2 className="px-3 pb-1 text-sm text-muted">Fangs</h2>
+            {active.length === 0 ? (
+              <p className="px-3 text-sm text-muted">No agent is working. Say "bite" in BOROS.</p>
+            ) : (
+              active.map((s) => <SessionLink key={s.id} s={s} project={project} />)
+            )}
+          </section>
+          <div className="flex flex-col gap-1">
+            <Link to="/p/$project/trail" params={{ project }} className={item}>
+              Trail
+            </Link>
+            <Link to="/p/$project/board" params={{ project }} className={item}>
+              Board
+            </Link>
+          </div>
+        </>
+      ) : (
+        <Link to="/" className={item} activeOptions={{ exact: true }}>
+          BOROS
+        </Link>
+      )}
+      <div className="mt-auto flex flex-col gap-1">
+        <Link to="/feast" className={item}>
+          Feast
+        </Link>
+        <Link to="/catalog" className={item}>
+          Catalog
+        </Link>
+        <Link to="/notifications" className={item}>
+          Notifications
+        </Link>
+        <Link to="/settings" className={item}>
+          Settings
+        </Link>
+      </div>
+    </nav>
+  );
+}
+
+export function Shell() {
+  const params = useParams({ strict: false }) as { project?: string };
+  const heart = useHeart();
+  const sessions = useSessions(params.project ?? null);
+  const [drawer, setDrawer] = useState(false);
+  const running = (sessions.data ?? []).some((s) => s.kind === "fang" && s.state === "running");
+  const unread = heart.data?.unread ?? 0;
+  const approvals = (heart.data?.approvals.length ?? 0) + (heart.data?.pendingActions.length ?? 0);
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex items-center gap-3 border-b border-line bg-surface px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+        <button
+          type="button"
+          className="rounded-lg p-1 md:hidden"
+          onClick={() => setDrawer(true)}
+          aria-label="Open menu"
+        >
+          <Ring active={running} />
+        </button>
+        <span className="hidden md:block">
+          <Ring active={running} />
+        </span>
+        <ProjectSelector current={params.project} />
+        <div className="ml-auto flex items-center gap-2">
+          {approvals > 0 && (
+            <Link to="/approvals" className="rounded-full bg-amber-soft px-3 py-1 text-sm text-amber">
+              {approvals} to approve
+            </Link>
+          )}
+          <UsageChip />
+          <Link
+            to="/notifications"
+            className="relative rounded-full px-2 py-1 text-sm hover:bg-teal-soft"
+            aria-label={`Notifications, ${unread} unread`}
+          >
+            Inbox
+            {unread > 0 && (
+              <span className="ml-1 rounded-full bg-teal px-1.5 text-xs text-surface">{unread}</span>
+            )}
+          </Link>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        <aside className="hidden w-64 shrink-0 border-r border-line bg-surface md:block">
+          <Sidebar project={params.project} />
+        </aside>
+        {drawer && (
+          <div className="fixed inset-0 z-40 md:hidden">
+            <button
+              type="button"
+              className="absolute inset-0 bg-ink/30"
+              onClick={() => setDrawer(false)}
+              aria-label="Close menu"
+            />
+            <aside className="absolute inset-y-0 left-0 w-72 bg-surface shadow-xl">
+              <Sidebar project={params.project} onNavigate={() => setDrawer(false)} />
+            </aside>
+          </div>
+        )}
+        <main className="min-w-0 flex-1">
+          <Outlet />
+        </main>
+      </div>
+
+      <nav
+        className="flex border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+        aria-label="Sections"
+      >
+        {params.project ? (
+          <>
+            <Link
+              to="/p/$project"
+              params={{ project: params.project }}
+              activeOptions={{ exact: true }}
+              className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-teal"
+            >
+              Chat
+            </Link>
+            <Link
+              to="/p/$project/board"
+              params={{ project: params.project }}
+              className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-teal"
+            >
+              Board
+            </Link>
+          </>
+        ) : (
+          <Link
+            to="/"
+            activeOptions={{ exact: true }}
+            className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-teal"
+          >
+            Chat
+          </Link>
+        )}
+        <Link
+          to="/feast"
+          className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-teal"
+        >
+          Feast
+        </Link>
+        <Link
+          to="/projects"
+          className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-teal"
+        >
+          All projects
+        </Link>
+      </nav>
+    </div>
+  );
+}

@@ -1,0 +1,141 @@
+import { z } from "zod";
+
+export const RISK_LEVELS = ["low", "medium", "high"] as const;
+export const Risk = z.enum(RISK_LEVELS);
+export type Risk = z.infer<typeof Risk>;
+
+export const PRIORITIES = ["low", "medium", "high"] as const;
+export const Priority = z.enum(PRIORITIES);
+export type Priority = z.infer<typeof Priority>;
+
+export const TIERS = ["reasoning", "standard", "fast"] as const;
+export const Tier = z.enum(TIERS);
+export type Tier = z.infer<typeof Tier>;
+
+export const RUNTIMES = ["claude", "codex", "fake"] as const;
+export const RuntimeId = z.enum(RUNTIMES);
+export type RuntimeId = z.infer<typeof RuntimeId>;
+
+export const ROLES = ["head", "interview", "planning", "fang", "chew", "handoff", "mechanical"] as const;
+export const Role = z.enum(ROLES);
+export type Role = z.infer<typeof Role>;
+
+export const PERIODS = ["work", "awake", "sleep"] as const;
+export const Period = z.enum(PERIODS);
+export type Period = z.infer<typeof Period>;
+
+export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+export const Weekday = z.enum(WEEKDAYS);
+export type Weekday = z.infer<typeof Weekday>;
+
+export const EVENTS = [
+  "head.question",
+  "card.needs_decision",
+  "card.research_request",
+  "card.high_risk_approval",
+  "card.blocked",
+  "card.started",
+  "card.pr_opened",
+  "card.review_changes",
+  "card.finished",
+  "card.budget_alert",
+  "card.handoff",
+  "eat.started",
+  "eat.paused",
+  "eat.resumed",
+  "eat.finished",
+  "feasting.started",
+  "feasting.finished",
+  "usage.50",
+  "usage.75",
+  "usage.90",
+  "usage.weekly_reserve",
+  "version.ready_to_shed",
+  "brain.update_available",
+  "heart.problem",
+] as const;
+export const EventName = z.enum(EVENTS);
+export type EventName = z.infer<typeof EventName>;
+
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:MM");
+const ratio = z.number().min(0).max(1);
+
+export const RuntimeConfig = z.object({
+  enabled: z.boolean(),
+  tiers: z.object({ reasoning: z.string(), standard: z.string(), fast: z.string() }),
+});
+
+export const RoleAssignment = z.object({
+  runtime: RuntimeId,
+  tier: Tier,
+  /** Only for cards of these risk levels. Empty or absent = all. */
+  risks: z.array(Risk).optional(),
+});
+export type RoleAssignment = z.infer<typeof RoleAssignment>;
+
+export const ScheduleRule = z.object({
+  days: z.array(Weekday).min(1),
+  from: time,
+  to: time,
+  period: Period,
+});
+export type ScheduleRule = z.infer<typeof ScheduleRule>;
+
+export const SettingsSchema = z.object({
+  runtimes: z.object({ claude: RuntimeConfig, codex: RuntimeConfig, fake: RuntimeConfig }),
+  roles: z.record(Role, z.array(RoleAssignment).min(1)),
+  feast: z.object({
+    stopAtUsage: ratio,
+    autoResume: z.boolean(),
+    /** project slug -> share (0..100). Normalized to sum 100 among active eats. */
+    shares: z.record(z.string(), z.number().min(0).max(100)),
+  }),
+  alwaysFeasting: z.object({
+    enabled: z.boolean(),
+    safetyMarginMinutes: z.number().int().min(0),
+    idleMinutes: z.number().int().min(0),
+    recomputeMinutes: z.number().int().min(1),
+    minSamples: z.number().int().min(1),
+    coldStartHours: z.number().min(0),
+    weeklyReserve: ratio,
+    eligibleRisks: z.array(Risk),
+  }),
+  scheduler: z.object({
+    maxAgents: z.number().int().min(1).max(32),
+    cpuLimit: ratio,
+    memoryLimit: ratio,
+    maxMergeQueue: z.number().int().min(1),
+  }),
+  quality: z.object({
+    maxReviewRounds: z.number().int().min(1),
+    cardFailureLimit: z.number().int().min(1),
+    loopDetection: z.number().int().min(2),
+    approvalRisks: z.array(Risk),
+  }),
+  cards: z.object({
+    defaultTokenBudget: z.number().int().positive(),
+    budgetAlert: ratio,
+  }),
+  interview: z.object({ maxQuestionsPerRound: z.number().int().min(1).max(10) }),
+  commands: z.object({
+    confirm: z.array(z.enum(["bite", "eat", "shed", "evolve", "coil", "hatch"])),
+  }),
+  notifications: z.object({
+    defaultPeriod: Period,
+    schedule: z.array(ScheduleRule),
+    push: z.record(Period, z.array(Priority)),
+    events: z.record(EventName, Priority),
+    summaryOnSleepEnd: z.boolean(),
+  }),
+  transcripts: z.object({ retentionDays: z.number().int().min(1), maskSecrets: z.boolean() }),
+  projects: z.object({ root: z.string().min(1) }),
+  sandbox: z.object({
+    allowedDomains: z.array(z.string()),
+    allowedCommands: z.array(z.string()),
+  }),
+  web: z.object({ port: z.number().int().min(1024).max(65535) }),
+});
+export type Settings = z.infer<typeof SettingsSchema>;
+
+/** A deep-partial override as stored in boros-settings/settings.yaml. */
+export type SettingsOverride = { [K in keyof Settings]?: unknown };

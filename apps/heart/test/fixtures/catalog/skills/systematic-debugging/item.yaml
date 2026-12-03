@@ -1,0 +1,6 @@
+name: systematic-debugging
+kind: skill
+version: 1.0.0
+description: A step-by-step procedure for finding the root cause of a bug before changing code.
+applies: [all]
+question: Add a debugging skill that finds the root cause before any fix?

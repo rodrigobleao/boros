@@ -1,0 +1,87 @@
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { resolveRole } from "./roles";
+import { SettingsStore } from "./store";
+
+const brain = join(import.meta.dirname, "../../../../brain");
+
+function store() {
+  const dir = mkdtempSync(join(tmpdir(), "boros-settings-"));
+  return {
+    dir,
+    s: new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(dir, "settings.yaml"),
+      changelogFile: join(dir, "changelog.jsonl"),
+      now: () => new Date("2026-12-03T12:00:00Z"),
+    }),
+  };
+}
+
+describe("SettingsStore", () => {
+  it("loads the brain defaults", () => {
+    const { s } = store();
+    expect(s.get().scheduler.maxAgents).toBe(6);
+    expect(s.get().alwaysFeasting.weeklyReserve).toBe(0.2);
+  });
+
+  it("persists only the difference from the defaults and logs each change", () => {
+    const { s, dir } = store();
+    s.update({ alwaysFeasting: { weeklyReserve: 0.15 } });
+    expect(s.overrides()).toEqual({ "alwaysFeasting.weeklyReserve": 0.15 });
+    expect(readFileSync(join(dir, "settings.yaml"), "utf8")).toContain("weeklyReserve: 0.15");
+    const log = readFileSync(join(dir, "changelog.jsonl"), "utf8").trim().split("\n");
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({
+      path: "alwaysFeasting.weeklyReserve",
+      from: 0.2,
+      to: 0.15,
+    });
+  });
+
+  it("resets a value to its default", () => {
+    const { s } = store();
+    s.update({ scheduler: { maxAgents: 3 } });
+    s.reset("scheduler.maxAgents");
+    expect(s.get().scheduler.maxAgents).toBe(6);
+    expect(s.overrides()).toEqual({});
+  });
+
+  it("rejects invalid values without writing", () => {
+    const { s } = store();
+    expect(() => s.update({ feast: { stopAtUsage: 1.5 } })).toThrow();
+    expect(s.get().feast.stopAtUsage).toBe(0.9);
+  });
+
+  it("rejects a role left without an enabled runtime", () => {
+    const { s } = store();
+    expect(() => s.update({ runtimes: { claude: { enabled: false } } })).toThrow(/no assignment/);
+  });
+
+  it("requires feast shares to sum to 100", () => {
+    const { s } = store();
+    expect(() => s.update({ feast: { shares: { a: 60, b: 30 } } })).toThrow(/sum to 100/);
+    s.update({ feast: { shares: { a: 60, b: 40 } } });
+  });
+});
+
+describe("resolveRole", () => {
+  it("falls back to Claude for high-risk review while Codex is disabled", () => {
+    const { s } = store();
+    expect(resolveRole(s.get(), "chew", "high").runtime).toBe("claude");
+  });
+
+  it("uses Codex for high-risk review once enabled", () => {
+    const { s } = store();
+    s.update({ runtimes: { codex: { enabled: true } } });
+    expect(resolveRole(s.get(), "chew", "high").runtime).toBe("codex");
+    expect(resolveRole(s.get(), "chew", "low").runtime).toBe("claude");
+  });
+
+  it("never gives execution to a runtime that failed isolation", () => {
+    const { s } = store();
+    s.update({ runtimes: { codex: { enabled: true } } });
+    expect(resolveRole(s.get(), "handoff", null, (r) => r !== "codex").runtime).toBe("claude");
+  });
+});

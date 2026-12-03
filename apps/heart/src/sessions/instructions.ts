@@ -1,0 +1,69 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Project, Settings } from "@boros/shared";
+
+/**
+ * Builds what each session is told: BOROS's own rules from the brain, plus the card or project facts. The
+ * project's rules are never copied here; the runtime reads them from the repository like any coding agent. Stable parts come first, in a fixed order, so the prompt prefix stays cacheable.
+ */
+export class Instructions {
+  constructor(private readonly brainDir: string) {}
+
+  private read(rel: string): string {
+    const p = join(this.brainDir, rel);
+    return existsSync(p) ? readFileSync(p, "utf8").trim() : "";
+  }
+
+  version(): string {
+    const changelog = this.read("CHANGELOG.md");
+    return /##\s*\[?(\d+\.\d+\.\d+)/.exec(changelog)?.[1] ?? "0.0.0";
+  }
+
+  private settingsSummary(s: Settings): string {
+    return [
+      `- Ask at most ${s.interview.maxQuestionsPerRound} questions per round.`,
+      `- Default card token budget: ${s.cards.defaultTokenBudget}.`,
+      `- Cards of risk ${s.quality.approvalRisks.join(", ")} need the user's approval before merge.`,
+    ].join("\n");
+  }
+
+  /**
+   * The project chat. The project's own rules (CLAUDE.md, AGENTS.md, .claude/) are loaded natively by the
+   * runtime from the repository; BOROS only adds its own rules and what it knows about the project.
+   */
+  head(project: Project, settings: Settings, context: string): string {
+    return [
+      this.read("constitution.md"),
+      this.read("head.md"),
+      `## Current settings\n${this.settingsSummary(settings)}`,
+      `## Project: ${project.name} (${project.slug})\n${context}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n---\n\n");
+  }
+
+  global(projects: Project[]): string {
+    return [
+      this.read("constitution.md"),
+      this.read("global.md"),
+      `## Projects\n${projects.map((p) => `- ${p.slug}: ${p.name} (${p.repos.map((r) => r.github).join(", ")})`).join("\n") || "(none yet)"}`,
+    ].join("\n\n---\n\n");
+  }
+
+  fang(brief: string): string {
+    return [this.read("constitution.md"), this.read("protocols/fang.md"), brief]
+      .filter(Boolean)
+      .join("\n\n---\n\n");
+  }
+
+  chew(brief: string, diff: string): string {
+    return [
+      this.read("constitution.md"),
+      this.read("protocols/chew.md"),
+      brief,
+      `## Diff under review\n\`\`\`diff\n${diff.slice(0, 200_000)}\n\`\`\``,
+    ]
+      .filter(Boolean)
+      .join("\n\n---\n\n");
+  }
+}

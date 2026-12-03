@@ -1,0 +1,37 @@
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+export function expandHome(p: string): string {
+  return p === "~" ? homedir() : p.startsWith("~/") ? join(homedir(), p.slice(2)) : p;
+}
+
+/** Where everything lives. All overridable by environment for tests and unusual setups. */
+export function borosPaths(env: NodeJS.ProcessEnv = process.env) {
+  const repo = resolve(env.BOROS_REPO_DIR ?? join(import.meta.dirname, "../../.."));
+  const home = expandHome(env.BOROS_HOME ?? "~/.boros");
+  const devRoot = expandHome(env.BOROS_DEV_ROOT ?? "~/Dev");
+  const settingsRepo = expandHome(env.BOROS_SETTINGS_DIR ?? join(devRoot, "boros-settings"));
+  return {
+    /** The boros repository (the tool). */
+    repo,
+    brain: join(repo, "brain"),
+    uiDist: join(repo, "apps/ui/dist"),
+    /** Machine-local state: never synced. */
+    home,
+    db: join(home, "state.db"),
+    transcripts: join(home, "transcripts"),
+    mounts: join(home, "mounts"),
+    worktrees: join(home, "worktrees"),
+    /** Read-only checkouts of reference implementations (strike, milk), pinned by commit. */
+    references: join(home, "references"),
+    logs: join(home, "logs"),
+    vapid: join(home, "vapid.json"),
+    /** The boros-settings repository (synced, private). */
+    settingsRepo,
+    /** The boros-catalog repository: skills, guidelines, processes and recipes recommended to projects. */
+    catalog: expandHome(env.BOROS_CATALOG_DIR ?? join(devRoot, "boros-catalog")),
+    projectsFile: join(settingsRepo, "projects.yaml"),
+  };
+}
+
+export type BorosPaths = ReturnType<typeof borosPaths>;

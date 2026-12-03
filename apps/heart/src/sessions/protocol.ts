@@ -1,0 +1,128 @@
+import { Card } from "@boros/shared";
+import { z } from "zod";
+
+/**
+ * Agents talk back to the heart with fenced JSON blocks at the end of a message. Executors report their
+ * outcome (`boros-report`); reviewers give a verdict (`boros-verdict`); heads request privileged actions
+ * that only the heart may perform (`boros-action`), validated here before anything happens.
+ */
+function lastBlock(text: string, fence: string): unknown | null {
+  const re = new RegExp(`\`\`\`${fence}\\s*\\n([\\s\\S]*?)\\n\`\`\``, "g");
+  let m: RegExpExecArray | null;
+  let last: string | null = null;
+  // biome-ignore lint/suspicious/noAssignInExpressions: standard regex iteration
+  while ((m = re.exec(text)) !== null) last = m[1] ?? null;
+  if (!last) return null;
+  try {
+    return JSON.parse(last);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A lesson learned while working on a card (decision: two levels). "project" lessons go into the project's
+ * `.claude/rules/lessons.md` in the card's own PR; "general" lessons become a proposal for the BOROS catalog,
+ * tagged with the stacks they apply to. A plain string is a project lesson.
+ */
+export const Lesson = z.union([
+  z.string().transform((text) => ({ text, scope: "project" as const, applies: [] as string[] })),
+  z.object({
+    text: z.string().min(1),
+    scope: z.enum(["project", "general"]).default("project"),
+    applies: z.array(z.string()).default([]),
+  }),
+]);
+export type Lesson = z.infer<typeof Lesson>;
+
+export const FangReport = z.object({
+  status: z.enum(["done", "blocked", "needs_decision", "research_request"]),
+  summary: z.string(),
+  decisions: z.array(z.string()).default([]),
+  lessons: z.array(Lesson).default([]),
+  question: z.string().optional(),
+  options: z.array(z.string()).optional(),
+  recommendation: z.string().optional(),
+  commitMessage: z.string().optional(),
+});
+export type FangReport = z.infer<typeof FangReport>;
+
+export const ChewVerdict = z.object({
+  verdict: z.enum(["approve", "changes"]),
+  findings: z.array(z.string()).default([]),
+});
+export type ChewVerdict = z.infer<typeof ChewVerdict>;
+
+const NewCard = Card.omit({ project: true, status: true, createdAt: true, issue: true }).extend({
+  priorityCritical: z.boolean().default(false),
+});
+
+export const HeadAction = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("create_cards"),
+    /** Only "boros": proposals for the BOROS catalog (milk, general lessons) from any project's chat. */
+    project: z.string().optional(),
+    cards: z.array(NewCard).min(1),
+  }),
+  /** Clone a repository at a commit (read-only) so the head can study it for strike or milk. */
+  z.object({
+    action: z.literal("fetch_reference"),
+    github: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "owner/repo"),
+    ref: z.string().default("HEAD"),
+  }),
+  z.object({
+    action: z.literal("release"),
+    version: z.string().regex(/^v\d+\.\d+\.\d+$/),
+    notes: z.string(),
+  }),
+  z.object({
+    action: z.literal("create_project"),
+    slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+    name: z.string(),
+    repos: z
+      .array(
+        z.object({
+          name: z.string(),
+          description: z.string(),
+          /** Initial AGENTS.md agreed in the interview; CLAUDE.md imports it. */
+          agents: z.string().optional(),
+        }),
+      )
+      .min(1),
+  }),
+  z.object({
+    action: z.literal("register_project"),
+    slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+    name: z.string(),
+    repos: z.array(z.object({ name: z.string(), path: z.string(), github: z.string() })).min(1),
+  }),
+]);
+export type HeadAction = z.infer<typeof HeadAction>;
+
+export function parseFangReport(text: string): FangReport | null {
+  const r = FangReport.safeParse(lastBlock(text, "boros-report"));
+  return r.success ? r.data : null;
+}
+
+export function parseVerdict(text: string): ChewVerdict | null {
+  const r = ChewVerdict.safeParse(lastBlock(text, "boros-verdict"));
+  return r.success ? r.data : null;
+}
+
+export function parseActions(text: string): { actions: HeadAction[]; errors: string[] } {
+  const re = /```boros-action\s*\n([\s\S]*?)\n```/g;
+  const actions: HeadAction[] = [];
+  const errors: string[] = [];
+  let m: RegExpExecArray | null;
+  // biome-ignore lint/suspicious/noAssignInExpressions: standard regex iteration
+  while ((m = re.exec(text)) !== null) {
+    try {
+      const r = HeadAction.safeParse(JSON.parse(m[1] ?? ""));
+      if (r.success) actions.push(r.data);
+      else errors.push(r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+    } catch (e) {
+      errors.push(`invalid JSON: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return { actions, errors };
+}

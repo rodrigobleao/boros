@@ -1,0 +1,138 @@
+import type { Card } from "@boros/shared";
+import { describe, expect, it } from "vitest";
+import { decideParallelism } from "./parallel";
+import { effectiveRisk } from "./risk";
+import { parseScope, scopesOverlap } from "./scope";
+import { frozenContracts, pickBatch, readyQueue } from "./select";
+
+let n = 0;
+function card(p: Partial<Card> & { id: string }): Card {
+  n++;
+  return {
+    title: p.id,
+    project: "app",
+    repo: "web",
+    type: "feat",
+    risk: "low",
+    status: "ready",
+    version: "v1",
+    priorityCritical: false,
+    skills: [],
+    dependsOn: [],
+    consumes: [],
+    produces: [],
+    references: [],
+    writeScope: [`src/${p.id}/**`],
+    tokenBudget: 300000,
+    acceptance: ["works"],
+    createdAt: `2026-12-0${(n % 9) + 1}T00:00:00Z`,
+    ...p,
+  };
+}
+
+const base = { frozenContracts: new Set<string>(), leased: [] };
+
+describe("write scopes", () => {
+  it("detects overlap by static prefix within the same repo", () => {
+    expect(scopesOverlap(parseScope("src/auth/**", "web"), parseScope("src/**/*.ts", "web"))).toBe(true);
+    expect(scopesOverlap(parseScope("src/auth/**", "web"), parseScope("src/orders/**", "web"))).toBe(false);
+    expect(scopesOverlap(parseScope("api:src/**", "web"), parseScope("src/**", "web"))).toBe(false);
+  });
+});
+
+describe("readyQueue", () => {
+  it("waits for dependencies and frozen contracts", () => {
+    const cards = [
+      card({ id: "A-1", status: "done" }),
+      card({ id: "A-2", dependsOn: ["A-1"] }),
+      card({ id: "A-3", dependsOn: ["A-9"] }),
+      card({ id: "A-4", consumes: ["contract:api@v1"] }),
+    ];
+    expect(readyQueue({ ...base, cards }).map((c) => c.id)).toEqual(["A-2"]);
+    const frozen = { ...base, cards, frozenContracts: new Set(["contract:api@v1"]) };
+    expect(
+      readyQueue(frozen)
+        .map((c) => c.id)
+        .sort(),
+    ).toEqual(["A-2", "A-4"]);
+  });
+
+  it("orders critical bugs, then critical path, then version, then age", () => {
+    const cards = [
+      card({ id: "B-1", version: "v2", createdAt: "2026-01-01T00:00:00Z" }),
+      card({ id: "B-2", version: "v1", createdAt: "2026-01-02T00:00:00Z" }),
+      card({ id: "B-3", version: "v1", createdAt: "2026-01-03T00:00:00Z" }),
+      card({ id: "B-4", status: "ready", dependsOn: ["B-3"] }),
+      card({ id: "B-5", type: "fix", priorityCritical: true, version: "v3" }),
+    ];
+    const order = readyQueue({ ...base, cards }).map((c) => c.id);
+    expect(order).toEqual(["B-5", "B-3", "B-2", "B-1"]);
+  });
+});
+
+describe("pickBatch", () => {
+  it("picks only mutually independent cards, up to the slots", () => {
+    const cards = [
+      card({ id: "C-1", writeScope: ["src/auth/**"] }),
+      card({ id: "C-2", writeScope: ["src/auth/reset/**"] }),
+      card({ id: "C-3", writeScope: ["src/orders/**"] }),
+      card({ id: "C-4", writeScope: ["src/catalog/**"] }),
+    ];
+    const batch = pickBatch({ ...base, cards }, 5).map((c) => c.id);
+    expect(batch).toContain("C-3");
+    expect(batch).toContain("C-4");
+    expect(batch.filter((id) => id === "C-1" || id === "C-2")).toHaveLength(1);
+    expect(pickBatch({ ...base, cards }, 1)).toHaveLength(1);
+  });
+
+  it("respects scopes already leased by running cards", () => {
+    const cards = [card({ id: "D-1", writeScope: ["src/auth/**"] })];
+    expect(pickBatch({ ...base, cards, leased: [parseScope("src/**", "web")] }, 3)).toHaveLength(0);
+  });
+});
+
+describe("decideParallelism", () => {
+  const limits = { maxAgents: 6, cpuLimit: 0.85, memoryLimit: 0.85, maxMergeQueue: 3 };
+  const calm = { cpu: 0.3, memory: 0.4, rateLimitedRecently: false, mergeQueue: 0 };
+
+  it("runs every independent card when nothing is under pressure", () => {
+    expect(decideParallelism(0, 5, calm, limits)).toEqual({ allowed: 5, limitedBy: null });
+  });
+
+  it("never exceeds the safety ceiling", () => {
+    expect(decideParallelism(0, 40, calm, limits)).toEqual({ allowed: 6, limitedBy: "safety ceiling 6" });
+  });
+
+  it("stops starting new agents under CPU pressure without killing running ones", () => {
+    const d = decideParallelism(3, 4, { ...calm, cpu: 0.9 }, limits);
+    expect(d.allowed).toBe(3);
+    expect(d.limitedBy).toContain("CPU");
+  });
+
+  it("halves on provider rate limits", () => {
+    expect(decideParallelism(4, 2, { ...calm, rateLimitedRecently: true }, limits).allowed).toBe(2);
+  });
+});
+
+describe("effectiveRisk", () => {
+  it("raises BOROS cards touching sensitive areas to high", () => {
+    const c = card({ id: "E-1", risk: "low", writeScope: ["apps/heart/src/scheduler/**"] });
+    expect(effectiveRisk(c, "boros")).toBe("high");
+    expect(effectiveRisk(c, "app")).toBe("low");
+    expect(effectiveRisk(card({ id: "E-4", writeScope: ["guidelines/**"] }), "boros-catalog")).toBe("high");
+  });
+
+  it("treats a broad scope that contains a sensitive area as high", () => {
+    expect(effectiveRisk(card({ id: "E-2", writeScope: ["brain/**"] }), "boros")).toBe("high");
+    expect(effectiveRisk(card({ id: "E-3", writeScope: ["apps/ui/**"] }), "boros")).toBe("low");
+  });
+});
+
+describe("contracts", () => {
+  it("are frozen once their producer is done, or when nothing open produces them", () => {
+    const producer = card({ id: "API-1", produces: ["contract:auth@v1"] });
+    const consumer = card({ id: "WEB-1", consumes: ["contract:auth@v1", "contract:legacy@v1"] });
+    expect([...frozenContracts([producer, consumer])]).toEqual(["contract:legacy@v1"]);
+    expect(frozenContracts([{ ...producer, status: "done" }, consumer]).has("contract:auth@v1")).toBe(true);
+  });
+});

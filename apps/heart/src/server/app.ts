@@ -1,0 +1,269 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ClientMessage, Command, RuntimeId, Tier } from "@boros/shared";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { createNodeWebSocket } from "@hono/node-ws";
+import { type Context, Hono } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
+import { z } from "zod";
+import type { Passkeys } from "../auth/passkeys";
+import type { Heart } from "../heart";
+import type { SettingsStore } from "../settings/store";
+
+const COOKIE = "boros_session";
+
+export interface AppDeps {
+  heart: Heart;
+  settings: SettingsStore;
+  passkeys: Passkeys;
+  uiDist: string;
+  settingsRepo: string;
+  /** Only for local development and tests: skip passkeys. Never enabled by `boros start`. */
+  authDisabled?: boolean;
+  /** First-run checklist (decision G7): what is still missing on this Mac. */
+  setup?: () => Promise<SetupItem[]>;
+}
+
+export interface SetupItem {
+  id: string;
+  label: string;
+  done: boolean;
+  /** What to do when it is not done. */
+  fix: string;
+}
+
+function origin(c: Context): { origin: string; rpID: string } {
+  const host =
+    (c.req.header("x-forwarded-host") ?? c.req.header("host") ?? "localhost").split(",")[0]?.trim() ??
+    "localhost";
+  const proto = c.req.header("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  return { origin: `${proto}://${host}`, rpID: host.split(":")[0] ?? "localhost" };
+}
+
+export function createApp(d: AppDeps) {
+  const app = new Hono();
+  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
+  const h = d.heart;
+
+  const authed = (c: Context) => d.authDisabled || d.passkeys.valid(getCookie(c, COOKIE));
+  const elevated = (c: Context) => d.authDisabled || d.passkeys.elevated(getCookie(c, COOKIE));
+
+  // ---------- auth (open) ----------
+  app.get("/api/auth/status", (c) =>
+    c.json({ authenticated: authed(c), elevated: elevated(c), hasDevices: d.passkeys.hasDevices() }),
+  );
+  app.post("/api/auth/register/options", async (c) => {
+    const body = await c.req.json<{ pairingCode?: string }>().catch(() => ({ pairingCode: undefined }));
+    return c.json(await d.passkeys.registrationOptions(origin(c).rpID, body.pairingCode, authed(c)));
+  });
+  app.post("/api/auth/register", async (c) => {
+    const body = await c.req.json<{ response: never; device: string }>();
+    const { origin: o, rpID } = origin(c);
+    const token = await d.passkeys.register(body.response, o, rpID, body.device ?? "device");
+    setCookie(c, COOKIE, token, {
+      httpOnly: true,
+      secure: o.startsWith("https"),
+      sameSite: "Strict",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+    return c.json({ ok: true });
+  });
+  app.post("/api/auth/login/options", async (c) =>
+    c.json(await d.passkeys.authenticationOptions(origin(c).rpID)),
+  );
+  app.post("/api/auth/login", async (c) => {
+    const body = await c.req.json<{ response: never }>();
+    const { origin: o, rpID } = origin(c);
+    const current = getCookie(c, COOKIE);
+    const token = await d.passkeys.authenticate(
+      body.response,
+      o,
+      rpID,
+      d.passkeys.valid(current) ? current : undefined,
+    );
+    setCookie(c, COOKIE, token, {
+      httpOnly: true,
+      secure: o.startsWith("https"),
+      sameSite: "Strict",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+    return c.json({ ok: true });
+  });
+
+  // ---------- everything else requires a passkey session ----------
+  app.use("/api/*", async (c, next) => {
+    if (c.req.path.startsWith("/api/auth/")) return next();
+    if (!authed(c)) return c.json({ error: "unauthenticated" }, 401);
+    return next();
+  });
+  const deny = (c: Context) => c.json({ error: "confirm with Face ID / Touch ID", elevation: true }, 403);
+  const requireElevation = (c: Context) => (elevated(c) ? null : deny(c));
+
+  app.get("/api/state", async (c) => {
+    return c.json({
+      brainVersion: h.brainVersion(),
+      projects: h.projects.list(),
+      usage: h.usage.all(),
+      feastRuntime: h.economy.runtime(),
+      unread: h.notifier.unread(),
+      approvals: h.runner.pendingApprovals(),
+      pendingActions: h.listPendingActions(),
+      leases: h.leases(),
+      settings: { commands: d.settings.get().commands, runtimes: d.settings.get().runtimes },
+    });
+  });
+
+  app.get("/api/setup", async (c) => c.json(d.setup ? await d.setup() : []));
+
+  app.get("/api/projects/:slug/cards", async (c) =>
+    c.json(await h.cards(h.projects.get(c.req.param("slug")))),
+  );
+  app.get("/api/catalog", async (c) => c.json(await h.catalog.overview(h.projects.list())));
+
+  app.get("/api/sessions", (c) => {
+    const project = c.req.query("project");
+    return c.json(h.sessions.list(project === undefined ? null : project === "" ? null : project));
+  });
+  app.get("/api/sessions/:id/messages", (c) => c.json(h.sessions.messages(c.req.param("id"))));
+  app.post("/api/head", async (c) => {
+    const body = z.object({ project: z.string().nullable() }).parse(await c.req.json());
+    return c.json(h.head(body.project));
+  });
+  app.post("/api/chat", async (c) => {
+    const body = z.object({ sessionId: z.string(), text: z.string().min(1) }).parse(await c.req.json());
+    void h.chat(body.sessionId, body.text).catch(() => {});
+    return c.json({ ok: true });
+  });
+  app.post("/api/sessions/:id/interrupt", async (c) => {
+    await h.sessions.interrupt(c.req.param("id"));
+    return c.json({ ok: true });
+  });
+  app.post("/api/sessions/:id/model", async (c) => {
+    const body = z.object({ runtime: RuntimeId, tier: Tier }).parse(await c.req.json());
+    return c.json(h.switchModel(c.req.param("id"), body.runtime, body.tier));
+  });
+
+  app.post("/api/command", async (c) => {
+    const body = z
+      .object({ project: z.string().nullable(), command: Command, arg: z.string().optional() })
+      .parse(await c.req.json());
+    if (body.command === "shed" && !elevated(c)) return deny(c);
+    return c.json({ reply: await h.command(body.project, body.command, body.arg) });
+  });
+
+  // Approvals: always biometric (decision 37).
+  app.post("/api/cards/:project/:id/approve", (c) => {
+    const denied = requireElevation(c);
+    if (denied) return denied;
+    return c.json({ ok: h.runner.approve(c.req.param("project"), c.req.param("id")) });
+  });
+  app.post("/api/actions/:id/approve", async (c) => {
+    const denied = requireElevation(c);
+    if (denied) return denied;
+    await h.approveAction(c.req.param("id"));
+    return c.json({ ok: true });
+  });
+
+  // Feast.
+  app.get("/api/feast", async (c) => c.json(await h.tick()));
+  app.post("/api/feast/shares", async (c) => {
+    const shares = z.record(z.string(), z.number().min(0).max(100)).parse(await c.req.json());
+    d.settings.update({ feast: { shares } });
+    return c.json(await h.tick());
+  });
+  app.post("/api/feast/today", async (c) => {
+    const { on } = z.object({ on: z.boolean() }).parse(await c.req.json());
+    h.setTodayWeAreFeasting(on);
+    return c.json(await h.tick());
+  });
+
+  // Settings: every tunable value, with defaults, overrides and a change log (decision 43).
+  app.get("/api/settings", (c) =>
+    c.json({ values: d.settings.get(), defaults: d.settings.defaults(), overrides: d.settings.overrides() }),
+  );
+  app.put("/api/settings", async (c) => {
+    const patch = await c.req.json();
+    const touchesSecurity = JSON.stringify(patch).match(/"(sandbox|roles|runtimes|quality)"/);
+    if (touchesSecurity && !elevated(c)) return deny(c);
+    try {
+      return c.json({ values: d.settings.update(patch), overrides: d.settings.overrides() });
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  });
+  app.post("/api/settings/reset", async (c) => {
+    const { path } = z.object({ path: z.string() }).parse(await c.req.json());
+    return c.json({ values: d.settings.reset(path), overrides: d.settings.overrides() });
+  });
+  app.get("/api/settings/changelog", (c) => {
+    const file = join(d.settingsRepo, "changelog.jsonl");
+    const lines = existsSync(file)
+      ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).slice(-200)
+      : [];
+    return c.json(lines.map((l) => JSON.parse(l)).reverse());
+  });
+
+  // Notifications.
+  app.get("/api/notifications", (c) => c.json(h.notifier.list()));
+  app.post("/api/notifications/read", (c) => {
+    h.notifier.markRead();
+    return c.json({ ok: true });
+  });
+  app.get("/api/push/key", (c) => c.json({ key: h.notifier.publicKey() }));
+  app.post("/api/push/subscribe", async (c) => {
+    h.notifier.subscribe(await c.req.json());
+    return c.json({ ok: true });
+  });
+
+  // Live updates.
+  app.get(
+    "/ws",
+    upgradeWebSocket((c) => {
+      if (!authed(c)) return { onOpen: (_e, ws) => ws.close(4401, "unauthenticated") };
+      let unsubscribe: (() => void) | null = null;
+      return {
+        onOpen: (_e, ws) => {
+          unsubscribe = h.hub.subscribe("*", (msg) => ws.send(JSON.stringify(msg)));
+        },
+        onMessage: async (e, ws) => {
+          const parsed = ClientMessage.safeParse(JSON.parse(String(e.data)));
+          if (!parsed.success) return ws.send(JSON.stringify({ type: "error", message: "invalid message" }));
+          const m = parsed.data;
+          try {
+            if (m.type === "chat.send") await h.chat(m.sessionId, m.text);
+            if (m.type === "command")
+              ws.send(
+                JSON.stringify({
+                  type: "notification",
+                  event: "head.question",
+                  priority: "low",
+                  title: m.command,
+                  body: await h.command(m.project, m.command, m.arg),
+                }),
+              );
+            if (m.type === "session.interrupt") await h.sessions.interrupt(m.sessionId);
+            if (m.type === "session.switch_model") h.switchModel(m.sessionId, m.runtime, m.tier);
+          } catch (err) {
+            ws.send(
+              JSON.stringify({ type: "error", message: err instanceof Error ? err.message : String(err) }),
+            );
+          }
+        },
+        onClose: () => unsubscribe?.(),
+      };
+    }),
+  );
+
+  // The PWA.
+  if (existsSync(d.uiDist)) {
+    app.use("/*", serveStatic({ root: d.uiDist }));
+    app.get("*", (c) => c.html(readFileSync(join(d.uiDist, "index.html"), "utf8")));
+  } else {
+    app.get("/", (c) => c.text("BOROS heart is running. Build the UI with `pnpm build`."));
+  }
+
+  app.onError((err, c) => c.json({ error: err.message }, 500));
+  return { app, injectWebSocket };
+}

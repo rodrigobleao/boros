@@ -1,0 +1,140 @@
+import type { Card, CardStatus } from "@boros/shared";
+import { execa } from "execa";
+import { Octokit } from "octokit";
+import { cardToIssue, issueToCard, labelsFor } from "./cards";
+
+const LABEL_COLORS: Record<string, string> = {
+  status: "2DD4BF",
+  type: "1D76DB",
+  risk: "D93F0B",
+  version: "BFD4F2",
+  priority: "B60205",
+};
+
+/**
+ * Every GitHub operation goes through the heart, never through an agent: agents hold no GitHub credentials
+ * (decision 35). The token is the one the GitHub CLI already has (`gh auth token`).
+ */
+export class GitHub {
+  private constructor(readonly octokit: Octokit) {}
+
+  static async fromGhCli(): Promise<GitHub> {
+    const { stdout } = await execa("gh", ["auth", "token"]);
+    return new GitHub(new Octokit({ auth: stdout.trim() }));
+  }
+
+  static withToken(token: string): GitHub {
+    return new GitHub(new Octokit({ auth: token }));
+  }
+
+  private split(fullName: string): { owner: string; repo: string } {
+    const [owner, repo] = fullName.split("/");
+    if (!owner || !repo) throw new Error(`invalid repo: ${fullName}`);
+    return { owner, repo };
+  }
+
+  async viewer(): Promise<string> {
+    const { data } = await this.octokit.rest.users.getAuthenticated();
+    return data.login;
+  }
+
+  async createPrivateRepo(name: string, description: string): Promise<string> {
+    const { data } = await this.octokit.rest.repos.createForAuthenticatedUser({
+      name,
+      description,
+      private: true,
+      auto_init: true,
+    });
+    return data.full_name;
+  }
+
+  async ensureLabel(fullName: string, name: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    try {
+      await this.octokit.rest.issues.getLabel({ owner, repo, name });
+    } catch {
+      const color = LABEL_COLORS[name.split(":")[0] ?? ""] ?? "EDEDED";
+      await this.octokit.rest.issues.createLabel({ owner, repo, name, color });
+    }
+  }
+
+  async createCard(fullName: string, card: Card): Promise<{ number: number; url: string }> {
+    const { owner, repo } = this.split(fullName);
+    const issue = cardToIssue(card);
+    for (const l of issue.labels) await this.ensureLabel(fullName, l);
+    const { data } = await this.octokit.rest.issues.create({ owner, repo, ...issue });
+    return { number: data.number, url: data.html_url };
+  }
+
+  async listCards(fullName: string): Promise<Card[]> {
+    const { owner, repo } = this.split(fullName);
+    const issues = await this.octokit.paginate(this.octokit.rest.issues.listForRepo, {
+      owner,
+      repo,
+      state: "all",
+      per_page: 100,
+    });
+    return issues
+      .filter((i) => !i.pull_request)
+      .map((i) => issueToCard(i))
+      .filter((c): c is Card => c !== null);
+  }
+
+  async setStatus(fullName: string, card: Card, status: CardStatus): Promise<void> {
+    if (!card.issue) return;
+    const { owner, repo } = this.split(fullName);
+    const labels = labelsFor({ ...card, status });
+    for (const l of labels) await this.ensureLabel(fullName, l);
+    await this.octokit.rest.issues.update({
+      owner,
+      repo,
+      issue_number: card.issue.number,
+      labels,
+      state: status === "done" || status === "cancelled" ? "closed" : "open",
+    });
+  }
+
+  async comment(fullName: string, issueNumber: number, body: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    await this.octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body });
+  }
+
+  async openPullRequest(
+    fullName: string,
+    head: string,
+    base: string,
+    title: string,
+    body: string,
+  ): Promise<{ number: number; url: string }> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.pulls.create({ owner, repo, head, base, title, body });
+    return { number: data.number, url: data.html_url };
+  }
+
+  /** Combined CI state of a PR head: success | pending | failure | none. */
+  async checks(fullName: string, ref: string): Promise<"success" | "pending" | "failure" | "none"> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.checks.listForRef({ owner, repo, ref });
+    if (data.total_count === 0) return "none";
+    if (data.check_runs.some((r) => r.conclusion === "failure" || r.conclusion === "cancelled"))
+      return "failure";
+    if (data.check_runs.some((r) => r.status !== "completed")) return "pending";
+    return "success";
+  }
+
+  async squashMerge(fullName: string, number: number, title: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    await this.octokit.rest.pulls.merge({
+      owner,
+      repo,
+      pull_number: number,
+      merge_method: "squash",
+      commit_title: title,
+    });
+  }
+
+  async createRelease(fullName: string, tag: string, notes: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    await this.octokit.rest.repos.createRelease({ owner, repo, tag_name: tag, name: tag, body: notes });
+  }
+}

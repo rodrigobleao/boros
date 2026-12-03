@@ -1,0 +1,115 @@
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
+import { StrictMode, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Shell } from "./components/Shell";
+import { api } from "./lib/api";
+import { LiveContext } from "./lib/hooks";
+import { Live } from "./lib/live";
+import { CatalogPage } from "./routes/catalog";
+import { FeastPage } from "./routes/feast";
+import {
+  ApprovalsPage,
+  BoardPage,
+  FangPage,
+  HomePage,
+  LoginPage,
+  NotificationsPage,
+  ProjectChatPage,
+  ProjectsPage,
+  TrailPage,
+} from "./routes/pages";
+import { SettingsPage } from "./routes/settings";
+import "./styles.css";
+
+const rootRoute = createRootRoute({ component: () => <Outlet /> });
+const shell = createRoute({ getParentRoute: () => rootRoute, id: "shell", component: Shell });
+const home = createRoute({ getParentRoute: () => shell, path: "/", component: HomePage });
+const projectChat = createRoute({
+  getParentRoute: () => shell,
+  path: "/p/$project",
+  component: ProjectChatPage,
+});
+const fang = createRoute({
+  getParentRoute: () => shell,
+  path: "/p/$project/fang/$session",
+  component: FangPage,
+});
+const trail = createRoute({ getParentRoute: () => shell, path: "/p/$project/trail", component: TrailPage });
+const board = createRoute({ getParentRoute: () => shell, path: "/p/$project/board", component: BoardPage });
+const feast = createRoute({ getParentRoute: () => shell, path: "/feast", component: FeastPage });
+const settings = createRoute({ getParentRoute: () => shell, path: "/settings", component: SettingsPage });
+const notifications = createRoute({
+  getParentRoute: () => shell,
+  path: "/notifications",
+  component: NotificationsPage,
+});
+const approvals = createRoute({ getParentRoute: () => shell, path: "/approvals", component: ApprovalsPage });
+const catalog = createRoute({ getParentRoute: () => shell, path: "/catalog", component: CatalogPage });
+const projects = createRoute({ getParentRoute: () => shell, path: "/projects", component: ProjectsPage });
+
+const routeTree = rootRoute.addChildren([
+  shell.addChildren([
+    home,
+    projectChat,
+    fang,
+    trail,
+    board,
+    feast,
+    settings,
+    notifications,
+    approvals,
+    projects,
+    catalog,
+  ]),
+]);
+const router = createRouter({ routeTree });
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}
+
+const qc = new QueryClient({
+  defaultOptions: { queries: { retry: (n, e) => n < 2 && !(e as { status?: number }).status } },
+});
+const live = new Live(qc);
+
+function App() {
+  const status = useQuery({
+    queryKey: ["auth"],
+    queryFn: () => api<{ authenticated: boolean; hasDevices: boolean }>("GET", "/api/auth/status"),
+  });
+  const [connected, setConnected] = useState(false);
+
+  useEffect(() => {
+    const onLost = () => void qc.invalidateQueries({ queryKey: ["auth"] });
+    window.addEventListener("boros:unauthenticated", onLost);
+    return () => window.removeEventListener("boros:unauthenticated", onLost);
+  }, []);
+
+  useEffect(() => {
+    if (status.data?.authenticated && !connected) {
+      live.connect();
+      setConnected(true);
+    }
+  }, [status.data?.authenticated, connected]);
+
+  if (!status.data) return null;
+  if (!status.data.authenticated)
+    return <LoginPage hasDevices={status.data.hasDevices} onDone={() => void qc.invalidateQueries()} />;
+  return <RouterProvider router={router} />;
+}
+
+const el = document.getElementById("root");
+if (el)
+  createRoot(el).render(
+    <StrictMode>
+      <QueryClientProvider client={qc}>
+        <LiveContext.Provider value={live}>
+          <App />
+        </LiveContext.Provider>
+      </QueryClientProvider>
+    </StrictMode>,
+  );

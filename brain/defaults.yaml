@@ -1,0 +1,145 @@
+# BOROS defaults — the single source of every tunable value.
+# Your changes go to boros-settings/settings.yaml (edited from the Settings page) and override these.
+# Safety rules are intentionally NOT here: merges one at a time, the Constitution, write scopes.
+
+runtimes:
+  claude:
+    enabled: true
+    tiers: { reasoning: opus, standard: sonnet, fast: haiku }
+  codex:
+    enabled: false # enable after `boros doctor` passes the isolation test
+    tiers: { reasoning: default, standard: default, fast: default }
+  fake:
+    enabled: false # test double used by the test suite and demos
+    tiers: { reasoning: fake, standard: fake, fast: fake }
+
+# Role matrix: who does what. The first enabled assignment matching the card's risk wins.
+roles:
+  head: [{ runtime: claude, tier: reasoning }]
+  interview: [{ runtime: claude, tier: reasoning }]
+  planning: [{ runtime: claude, tier: reasoning }]
+  fang: [{ runtime: claude, tier: standard }]
+  chew:
+    - { runtime: codex, tier: reasoning, risks: [high] }
+    - { runtime: claude, tier: reasoning }
+  handoff:
+    - { runtime: codex, tier: standard }
+    - { runtime: claude, tier: standard }
+  mechanical: [{ runtime: claude, tier: fast }]
+
+feast:
+  stopAtUsage: 0.9
+  autoResume: true
+  shares: {}
+
+alwaysFeasting:
+  enabled: true
+  safetyMarginMinutes: 60
+  idleMinutes: 60
+  recomputeMinutes: 10
+  minSamples: 10
+  coldStartHours: 3
+  weeklyReserve: 0.2
+  eligibleRisks: [low, medium]
+
+scheduler:
+  maxAgents: 6
+  cpuLimit: 0.85
+  memoryLimit: 0.85
+  maxMergeQueue: 3
+
+quality:
+  maxReviewRounds: 2
+  cardFailureLimit: 2
+  loopDetection: 3
+  approvalRisks: [high]
+
+cards:
+  defaultTokenBudget: 300000
+  budgetAlert: 0.8
+
+interview:
+  maxQuestionsPerRound: 5
+
+commands:
+  confirm: [eat, shed, evolve]
+
+notifications:
+  defaultPeriod: sleep
+  schedule:
+    - { days: [mon, tue, wed, thu, fri], from: "09:00", to: "18:00", period: work }
+    - { days: [mon, tue, wed, thu, fri], from: "08:00", to: "09:00", period: awake }
+    - { days: [mon, tue, wed, thu, fri], from: "18:00", to: "23:00", period: awake }
+    - { days: [sat, sun], from: "08:00", to: "23:00", period: awake }
+  push:
+    work: [high, medium, low]
+    awake: [high, medium]
+    sleep: [high]
+  events:
+    head.question: medium
+    card.needs_decision: medium
+    card.research_request: medium
+    card.high_risk_approval: high
+    card.blocked: medium
+    card.started: low
+    card.pr_opened: low
+    card.review_changes: low
+    card.finished: medium
+    card.budget_alert: medium
+    card.handoff: medium
+    eat.started: low
+    eat.paused: medium
+    eat.resumed: low
+    eat.finished: medium
+    feasting.started: low
+    feasting.finished: medium
+    usage.50: low
+    usage.75: low
+    usage.90: medium
+    usage.weekly_reserve: high
+    version.ready_to_shed: medium
+    brain.update_available: low
+    heart.problem: high
+  summaryOnSleepEnd: true
+
+transcripts:
+  retentionDays: 30
+  maskSecrets: true
+
+projects:
+  root: ~/Dev
+
+sandbox:
+  allowedDomains:
+    - registry.npmjs.org
+    - registry.yarnpkg.com
+    - github.com
+    - api.github.com
+    - codeload.github.com
+    - objects.githubusercontent.com
+    - pypi.org
+    - files.pythonhosted.org
+  allowedCommands:
+    [
+      git,
+      node,
+      npm,
+      npx,
+      pnpm,
+      yarn,
+      bun,
+      tsc,
+      vitest,
+      jest,
+      playwright,
+      python3,
+      pip,
+      make,
+      xcodebuild,
+      xcrun,
+      pod,
+      swift,
+    ]
+
+web:
+  port: 7414

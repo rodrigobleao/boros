@@ -1,0 +1,202 @@
+# Architecture
+
+BOROS has three parts that run on your Mac, and a few GitHub repositories that hold everything worth keeping.
+
+```
+ phone / Mac browser (PWA)
+        │  HTTPS via `tailscale serve`, passkey session, WebSocket for live updates
+        ▼
+ ┌──────────────────────────────── heart (Node daemon, launchd) ────────────────────────────────┐
+ │ orchestration: sessions · runner · scheduler · merge   economy: Feast · quota   provisioning  │
+ │      │              │         │                                                       │     │
+ │      │        runtime adapters (Claude Agent SDK · Codex CLI · fake)                 Octokit │
+ │      │              │  each session inside the OS sandbox built from one policy               │
+ │   state.db (node:sqlite)   ~/.boros: worktrees, references, transcripts, mounts, logs          │
+ └───────────────────────────────────────────────────────────────────────────────────────────────┘
+        │ git / gh                                     │
+        ▼                                              ▼
+ project repositories (1..n per project)   boros-catalog   boros-settings   boros (tool, brain)
+```
+
+## Repositories
+
+| Repository | Holds | Written by |
+| --- | --- | --- |
+| `boros` | The tool: heart, UI, brain (BOROS's own rules), docs | You and BOROS (as the `boros` project) |
+| `boros-catalog` | Validated skills, guidelines, processes and recipes; stack detection rules; a Claude Code plugin marketplace for its skills | You and BOROS (as the `boros-catalog` project, every card high risk) |
+| `boros-settings` | `settings.yaml` (only your overrides), `projects.yaml` (registry), `changelog.jsonl` | The heart, auto-committed in batches |
+| Project repositories | Code and the project's own knowledge, in standard files; one GitHub issue per card in the repository the card changes | Agents through the heart (branch, PR, squash merge) |
+
+Nothing that matters lives only on the Mac. `~/.boros` is disposable machine state.
+
+## Projects stay standard
+
+BOROS never adds a BOROS-specific file to a project. Everything a project knows lives where any AI coding tool
+looks for it:
+
+| What | Where |
+| --- | --- |
+| Instructions for every agent | `AGENTS.md`, with `CLAUDE.md` importing it (`@AGENTS.md`) |
+| Topic or path rules | `.claude/rules/<topic>.md` |
+| Procedures | `.claude/skills/<name>/SKILL.md` |
+| Decisions | `docs/adr/` (or the project's existing decision log) |
+| Contracts | In the code that owns them (OpenAPI, schemas, shared types) |
+| Lessons learned | `.claude/rules/lessons.md`, added in each card's PR |
+| Card reports and handoffs | Comments on the card's GitHub issue |
+| Related repositories | A section in each repository's `AGENTS.md` |
+
+Sessions load these natively: the Claude Agent SDK runs with `settingSources: ["project"]` in the repository (or the
+card's worktree), and Codex reads `AGENTS.md`. BOROS adds only its own rules (Constitution, protocol) and a short
+card brief. A project's other repositories, reference checkouts and the catalog are readable; only the worktree is
+writable.
+
+## The catalog
+
+The catalog is its own repository, `boros-catalog`, versioned and released on its own. BOROS is one consumer; a
+person using plain Claude Code is another (its skills install as plugins from its marketplace, its guidelines are
+plain files to copy).
+
+- **Items:** **skills**, **guidelines**, **processes** and **recipes**. Each has an `item.yaml` (version, the stack
+  tags it applies to, the interview question, install notes) and a `files/` payload laid out as it lands in a
+  repository. Recipes and third-party skills point to a reference pinned by full commit SHA instead.
+- **Taxonomy:** `stacks.yaml` defines the stack tags and how each is detected (files, npm dependencies, text in a
+  manifest). BOROS reads it, so a new stack never needs a change in BOROS.
+- **Adoption** is a card: the fang copies the payload into the project, merging with what exists. Every instruction
+  file of a payload carries `metadata.boros-catalog: <name>@<version>`, which is how BOROS later knows what was
+  adopted. `evolve` compares adopted versions with the catalog and offers updates.
+- **Validation**, in three layers:
+  1. structure — the catalog's own CI (`pnpm check`) validates every item and keeps the marketplace in sync;
+  2. source — a recipe's commit must have green CI in its repository; the heart checks it on `fetch_reference`
+     and on the Catalog screen;
+  3. use — every merged card is recorded with the items its repository had adopted (`catalog_usage`), giving
+     per-item evidence: projects, cards merged, first-pass rate. Heads see it in the interview.
+- **Proposals:** `milk` and general lessons become cards in the `boros-catalog` project; they are always high risk.
+- **strike** ports an implementation: `fetch_reference` clones the source read-only at a commit into
+  `~/.boros/references/` and reports its CI state, the head interviews only on divergences, and each card carries
+  `references: [{github, sha, paths}]` so its fang reads the exact same code.
+
+## The heart
+
+The heart is one Node process (`apps/heart`), started by launchd at login and restarted if it exits.
+
+- **Server** (`server/app.ts`): REST for the UI, one WebSocket for live updates, static PWA. Binds to `127.0.0.1`;
+  `tailscale serve` is the only way in from other devices.
+- **Sessions** (`sessions/manager.ts`): starts an agent session on the runtime chosen by the role matrix, persists
+  every message, masks secrets in transcripts, tracks cost and usage, stops loops (same tool call repeated), and
+  lets the rest of the heart await each turn.
+- **Runner** (`pipeline/runner.ts`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
+  check, project lessons into `.claude/rules/lessons.md`, push, PR, chew review rounds, approval for high risk,
+  merge queue (rebase, wait for CI, squash merge), card report on the issue, general lessons to the catalog.
+- **Economy** (`feast/economy.ts`): pure policy over reported quota — eat stop and resume, Always Feasting, fair
+  share of agent slots. It never starts an agent; the heart loop does.
+- **Provisioning** (`provisioning/`): creating repositories (hatch), registering existing ones (coil), reference
+  checkouts and catalog proposals. Called only when a head asks.
+- **Catalog service** (`catalog/`): what fits a project, what it adopted, and the evidence for each item.
+- **Scheduler** (`scheduler/`): ready cards (dependencies done, no overlapping write scope with running cards),
+  ordering (critical bugs → critical path → lowest version → oldest), effective risk, and adaptive parallelism.
+- **Notifier** (`notifications/`): stores every event, routes push by the current period (work, awake, sleep) and
+  the event's priority, and sends one summary when sleep time ends.
+- **Settings** (`settings/`): defaults from `brain/defaults.yaml` merged with your overrides; validated, with a
+  change log; invariants such as "every role has an enabled runtime" and "shares sum to 100".
+- **Heart loop** (`heart.ts`): every few seconds — asks the economy what may run, picks ready cards with the
+  scheduler and starts them; sends the sleep summary.
+
+### Roles and runtimes
+
+Sessions have a role; the role matrix in Settings decides which runtime and model tier play it. The first enabled
+entry that matches the card's risk wins.
+
+| Role | Does | Permission level |
+| --- | --- | --- |
+| head | The project chat: interview, planning, commands | planner (reads every repository, writes nothing) |
+| global head | The home chat: cross-project questions, `hatch`, `coil` | planner |
+| fang | Implements one card in its worktree | executor (edits, builds, tests) |
+| chew | Reviews a card's PR | investigator (reads, runs checks, no edits) |
+| handoff | Writes the pack that lets another model continue a card | planner |
+| mechanical | Small deterministic chores | executor |
+
+Web search is only available to the head and planning roles. A fang that needs research emits a
+`research_request`; it reaches you as a question and waits for your answer or approval.
+
+### Runtime adapters
+
+An adapter turns a session into a stream of events (`session`, `text`, `tool`, `result` with cost and token usage,
+`rate_limit` with usage percentages and reset times, `error`).
+
+- **Claude** — Claude Agent SDK. Loads the repository's own settings (`settingSources: ["project"]`), never your
+  personal `~/.claude`. BOROS's control skills are mounted as a plugin into heads. The SDK sandbox is configured from the BOROS policy and fails
+  closed. `rate_limit_event` gives the 5-hour and weekly usage.
+- **Codex** — `codex exec --json` with its own sandbox mode. Off by default; enabled after it passes the isolation
+  test. Its `rate_limits` (primary and secondary) are mapped to the same `session` and `weekly` windows.
+- **Fake** — deterministic test double used by the test suite and demos.
+
+## A card from start to merge
+
+1. The head finishes the interview and emits a `create_cards` action; the heart creates the issues and puts them
+   on the board.
+2. `bite`, `eat` or Feast picks a ready card and takes a **lease** on its write scope.
+3. The heart creates a worktree in `~/.boros/worktrees/<project>/<card>` on branch `<type>/<card-id>-<slug>`.
+4. A **fang** session starts in the worktree with the project's own rules loaded, plus the Constitution, the fang
+   protocol and the card brief (other repositories, reference implementations and the catalog are readable).
+5. The fang works until it ends with a `boros-report`. Questions, budget alerts and failures escalate to the head or
+   to you (`needs_decision`).
+6. The heart commits, rejects changes outside the write scope, pushes and opens the PR.
+7. A **chew** session reviews. Requested changes go back to the fang, up to the configured rounds.
+8. High-risk cards wait for your approval (Face ID / Touch ID). Paths that change BOROS's own safety (Constitution,
+   defaults, migrations, sandbox, scheduler, merge rules, settings schema) are always high risk.
+9. The **merge queue** merges one PR at a time: it rebases the branch on the latest default branch (concurrent
+   lessons merge as a union), waits for CI and squash-merges.
+10. The heart comments the card report on the issue, turns general lessons into a catalog card, and moves the card
+    to done. (Project lessons were already committed to the branch before the PR, so you saw them in review.)
+
+## Feast
+
+- Shares are set per project with linked sliders that always sum to 100.
+- Accounting is by **cost-equivalent** in the **current session window** of the runtime playing the fang role (5
+  hours for Claude; whatever window a runtime reports, in the vendor-neutral `session` / `weekly` shape). The next free slot goes to the eating
+  project furthest below its share; a project with nothing to start lends its share.
+- Eating stops at 90% of the window (configurable) and resumes automatically after the reset.
+- **Always Feasting** computes a start time: `reset − safety margin − remaining ÷ burn rate`. Until 10 burn samples
+  exist it assumes a conservative 3 hours. It only runs after 60 minutes without your activity (unless **Today we
+  are feasting** is on), keeps a 20% weekly reserve, and only takes low and medium risk cards. The start time is
+  recomputed every 10 minutes.
+- Parallelism is the number of independent ready cards, reduced on CPU or memory pressure, recent rate limits or a
+  long merge queue, with a safety ceiling of 6.
+
+## Security
+
+- **Access:** passkeys (Face ID / Touch ID) over Tailscale. The first device pairs with a one-time code printed on
+  the Mac. Sensitive actions (approvals, releases, new projects, security settings) need a fresh re-authentication.
+- **Sandbox:** one BOROS policy (what each session may write, read and reach on the network) is translated into each
+  runtime's own OS sandbox. Nested macOS sandboxes are not possible, so this replaces a single outer sandbox; the
+  translation is proven per runtime by `boros doctor --isolation` ([ADR 0003](adr/0003-sandbox-per-runtime.md)). Sensitive
+  folders (`~/.ssh`, `~/.aws`, `~/.gnupg`, GitHub CLI config, keychains, BOROS's database, keys, transcripts and
+  logs, personal folders) are denied. Heads and reviewers can write nothing; a fang can write only its worktree.
+- **Credentials:** agents hold no GitHub credentials. Every push, PR, merge and release is done by the heart.
+- **Transcripts:** kept locally with secrets masked, for 30 days. Card reports and handoffs stay on the issues.
+
+## The brain
+
+`brain/` is BOROS's own rules: a small Constitution (universal safety rules; the project's own rules win on style
+and architecture), the head and global head rules, the fang and chew protocols, the control skills (interview,
+plan-cards, shed, evolve, hatch, coil, strike, milk) and the defaults. It is versioned with BOROS in
+`brain/CHANGELOG.md` and never copied into projects.
+
+## Data on the Mac
+
+| Path | What |
+| --- | --- |
+| `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue |
+| `~/.boros/transcripts/` | Masked full transcripts (30 days) |
+| `~/.boros/worktrees/` | One worktree per running card |
+| `~/.boros/references/` | Read-only checkouts of reference implementations, one per `repo@sha` |
+| `~/.boros/mounts/` | BOROS's control skills mounted into heads |
+| `~/.boros/logs/` | Heart logs |
+| `~/.boros/vapid.json` | Web Push keys |
+| `~/.boros/isolation.json` | Results of `boros doctor --isolation` |
+
+## Extension points
+
+- A new runtime implements `RuntimeAdapter` (`runtimes/types.ts`) and maps its sandbox from `SandboxPolicy`.
+- The card store is behind `CardsBackend` (`core/backend.ts`): GitHub in production, in-memory in tests.
+- Everything tunable is a setting with a default in `brain/defaults.yaml` and a schema in `packages/shared`.

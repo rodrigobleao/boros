@@ -1,0 +1,23 @@
+---
+name: milk
+description: Use when the user says "milk" or wants to turn an implementation that works in this project into a reusable recipe in the BOROS catalog, so it can be ported to other projects with strike.
+---
+
+# Milk — extract a recipe for the catalog
+
+1. **What.** Ask which implementation (state management, auth flow…) if it is not clear, and find its boundaries:
+   files, dependencies, configuration, tests.
+2. **Pin it.** Use the full commit SHA shown for the repository in your project facts. If the implementation is not
+   merged on that commit yet, stop: a recipe must point to code that is in the repository's history on GitHub.
+   Request `fetch_reference` for that commit: the heart replies with its CI state. A recipe needs green CI at its
+   commit; if it is not green, tell the user and stop.
+3. **Describe it.** Draft `RECIPE.md`: what it solves; invariants (what must not change when ported); adaptation
+   points (what each project may change); dependencies with versions; the tests that prove it works; stacks it
+   applies to.
+4. Show the draft and the recipe name. Wait for approval.
+5. Request a card in the catalog with `create_cards` and `"project": "boros-catalog"`: id `CAT-<n>`, type `docs`,
+   repo `boros-catalog`, write scope `recipes/<name>/**` (plus `stacks.yaml` if a new stack tag is needed),
+   references `[{github, sha, paths}]` of this project, and acceptance criteria saying that
+   `recipes/<name>/item.yaml` (kind `recipe`, version `1.0.0`, applies, question, reference with the full SHA) and
+   `RECIPE.md` (sections Purpose, Invariants, Adaptation points, Dependencies, Tests, with the approved content)
+   exist and `pnpm check` passes. Catalog cards are high risk: the user approves the merge.

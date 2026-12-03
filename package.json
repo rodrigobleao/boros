@@ -1,0 +1,25 @@
+{
+  "name": "boros",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BOROS — a personal AI software-building system that plans, builds and evolves projects.",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "boros": "pnpm --filter @boros/heart exec tsx src/cli/index.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,6 @@
+name: react-native
+kind: guideline
+version: 1.0.0
+description: React Native specifics that differ from the web.
+applies: [react-native, expo]
+question: Follow the React Native guidelines (window size hooks, FlatList for lists, platform files)?

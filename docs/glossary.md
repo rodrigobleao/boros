@@ -1,0 +1,42 @@
+# Glossary
+
+BOROS is named after the ouroboros, the snake that eats its own tail: it builds software and builds itself. Its
+words come from the snake.
+
+| Word | Meaning |
+| --- | --- |
+| **BOROS** | The system, and the chat you talk to in each project |
+| **heart** | The daemon on your Mac that runs everything |
+| **head** | The agent behind a project's BOROS chat; one per project. The **global head** is the home chat |
+| **lick** | The interview: anything you type is treated as a request and BOROS asks until nothing important is open |
+| **flick** | Internal: a quick look at the project to answer or plan without changing anything |
+| **fang** | An agent executing one card in its own worktree |
+| **chew** | The agent that reviews a card's pull request |
+| **swallow** | Internal: merging a reviewed card |
+| **digest** | Internal: after a merge, the card report goes to the issue and general lessons to the catalog |
+| **bite** | Run the next ready card (or a named one) |
+| **eat** | Run as many ready cards as allowed |
+| **bask** | Pause a project after the running cards |
+| **rattle** | Ask for status |
+| **shed** | Release a version (tag `vX.Y.Z`) |
+| **evolve** | Update the catalog items a project adopted, and offer new ones |
+| **strike** | Port an implementation from another repository or a recipe, adapted to the project |
+| **milk** | Extract an implementation from a project into a catalog recipe |
+| **hatch** | Create a new project |
+| **coil** | Adopt an existing repository |
+| **catalog** | The `boros-catalog` repository: validated skills, guidelines, processes and recipes recommended to projects |
+| **evidence** | Why an item is trusted: CI green at a recipe's commit, and the projects and first-pass cards that used it |
+| **recipe** | A reference implementation pinned to a commit, with what must not change when ported |
+| **brain** | BOROS's own rules and control skills (`brain/`), never copied into projects |
+| **Fangs** | The sidebar list of agents working now |
+| **Trail** | The history of agents whose card ended |
+| **Board** | The project's cards (GitHub Projects) |
+| **Feast** | The screen that shares the usage window between projects |
+| **Always Feasting** | Using quota that would be lost before each reset, while you are away |
+| **Today we are feasting** | Lets Always Feasting run even while you are active |
+| **card** | One unit of work: one repository, a write scope, dependencies, acceptance criteria, risk and budget |
+| **write scope** | The files a card may change (`repo:glob`); two cards with overlapping scopes never run together |
+| **lease** | The lock a running card holds on its write scope |
+| **handoff** | The pack that lets another model or a later session continue a card |
+| **frozen contract** | An interface (API, schema, event) in code whose producing card is done; consumers may then run in parallel |
+| **risk** | low, medium or high; high needs your approval to merge |

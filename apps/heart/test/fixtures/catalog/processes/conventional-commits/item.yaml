@@ -1,0 +1,7 @@
+name: conventional-commits
+kind: process
+version: 1.0.0
+description: Commit messages and PR titles follow Conventional Commits, so history and changelogs stay readable.
+applies: [all]
+question: Use Conventional Commits (feat, fix, refactor…) for commit messages and pull request titles?
+install: If the project already has commitlint or a commit convention, keep it and only add what is missing.

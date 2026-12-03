@@ -1,0 +1,124 @@
+import { z } from "zod";
+import type { CardStatus } from "./domain";
+import { type EventName, type Priority, Role, RuntimeId, Tier } from "./settings";
+
+export const COMMANDS = [
+  "bite",
+  "eat",
+  "shed",
+  "evolve",
+  "strike",
+  "milk",
+  "rattle",
+  "bask",
+  "hatch",
+  "coil",
+] as const;
+export const Command = z.enum(COMMANDS);
+export type Command = z.infer<typeof Command>;
+
+export const SESSION_KINDS = ["head", "global", "fang", "chew"] as const;
+export const SessionKind = z.enum(SESSION_KINDS);
+export type SessionKind = z.infer<typeof SessionKind>;
+
+export const SESSION_STATES = ["running", "waiting_user", "basked", "ended"] as const;
+export const SessionState = z.enum(SESSION_STATES);
+export type SessionState = z.infer<typeof SessionState>;
+
+export const ChatMessage = z.object({
+  id: z.string(),
+  sessionId: z.string(),
+  role: z.enum(["user", "assistant", "system", "tool"]),
+  text: z.string(),
+  at: z.string(),
+});
+export type ChatMessage = z.infer<typeof ChatMessage>;
+
+export const SessionInfo = z.object({
+  id: z.string(),
+  project: z.string().nullable(),
+  kind: SessionKind,
+  state: SessionState,
+  title: z.string(),
+  cardId: z.string().nullable(),
+  runtime: RuntimeId,
+  tier: Tier,
+  role: Role,
+  costUsd: z.number(),
+  startedAt: z.string(),
+  endedAt: z.string().nullable(),
+});
+export type SessionInfo = z.infer<typeof SessionInfo>;
+
+/**
+ * One quota window of a runtime, in a vendor-neutral shape: Claude's 5-hour and weekly limits, Codex's primary
+ * and secondary limits, or any other runtime's, as long as the runtime reports them.
+ */
+export const UsageWindow = z.object({
+  usedPct: z.number().nullable(),
+  resetsAt: z.string().nullable(),
+  /** Length of the window, when the runtime says it (e.g. 300 for a 5-hour window). */
+  minutes: z.number().nullable(),
+});
+export const UsageSnapshot = z.object({
+  runtime: RuntimeId,
+  /** The short rolling window Feast plans around. */
+  session: UsageWindow,
+  weekly: UsageWindow,
+  source: z.enum(["runtime", "estimate", "unknown"]),
+  at: z.string(),
+});
+export type UsageSnapshot = z.infer<typeof UsageSnapshot>;
+
+/** Client -> heart */
+export const ClientMessage = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("chat.send"), sessionId: z.string(), text: z.string().min(1) }),
+  z.object({
+    type: z.literal("command"),
+    project: z.string().nullable(),
+    command: Command,
+    arg: z.string().optional(),
+  }),
+  z.object({ type: z.literal("session.interrupt"), sessionId: z.string() }),
+  z.object({
+    type: z.literal("session.switch_model"),
+    sessionId: z.string(),
+    runtime: RuntimeId,
+    tier: Tier,
+  }),
+  z.object({ type: z.literal("subscribe"), project: z.string().nullable() }),
+]);
+export type ClientMessage = z.infer<typeof ClientMessage>;
+
+/** Heart -> client */
+export type ServerMessage =
+  | { type: "chat.message"; message: ChatMessage }
+  | { type: "chat.delta"; sessionId: string; messageId: string; text: string }
+  | { type: "session.updated"; session: SessionInfo }
+  | { type: "card.updated"; project: string; cardId: string; status: CardStatus }
+  | { type: "usage.updated"; usage: UsageSnapshot }
+  | { type: "feast.updated"; feast: FeastState }
+  | { type: "notification"; event: EventName; priority: Priority; title: string; body: string; url?: string }
+  | { type: "error"; message: string };
+
+export interface FeastProject {
+  project: string;
+  share: number;
+  actualShare: number;
+  costUsd: number;
+  running: string[];
+  state: "eating" | "paused" | "idle";
+}
+
+export interface FeastState {
+  projects: FeastProject[];
+  agentsRunning: number;
+  agentsAllowed: number;
+  limitedBy: string | null;
+  alwaysFeasting: {
+    enabled: boolean;
+    todayWeAreFeasting: boolean;
+    nextStartAt: string | null;
+    reason: string;
+  };
+}

@@ -1,0 +1,44 @@
+# How a repository's stack is detected. Only tags that catalog items use in `applies` belong here:
+# add a tag when the first item that needs it enters the catalog.
+# A tag matches when any of its rules matches:
+#   files:    a file or folder exists at the repository root
+#   npm:      a dependency in package.json (dependencies, devDependencies or peerDependencies)
+#   contains: a root file contains a text (case-insensitive)
+stacks:
+  - tag: node
+    files: [package.json]
+  - tag: typescript
+    files: [tsconfig.json]
+    npm: [typescript]
+  - tag: react
+    npm: [react]
+  - tag: next
+    npm: [next]
+  - tag: react-native
+    npm: [react-native]
+  - tag: expo
+    npm: [expo]
+  - tag: vue
+    npm: [vue]
+  - tag: svelte
+    npm: [svelte]
+  - tag: angular
+    npm: ["@angular/core"]
+  - tag: express
+    npm: [express]
+  - tag: fastify
+    npm: [fastify]
+  - tag: hono
+    npm: [hono]
+  - tag: nestjs
+    npm: ["@nestjs/core"]
+  - tag: python
+    files: [pyproject.toml, requirements.txt, setup.py]
+  - tag: go
+    files: [go.mod]
+  - tag: rust
+    files: [Cargo.toml]
+  - tag: ruby
+    files: [Gemfile]
+  - tag: flutter
+    files: [pubspec.yaml]

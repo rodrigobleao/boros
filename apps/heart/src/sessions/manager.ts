@@ -1,0 +1,417 @@
+import { randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
+import type {
+  ChatMessage,
+  Risk,
+  Role,
+  RuntimeId,
+  SessionInfo,
+  SessionKind,
+  SessionState,
+  Tier,
+} from "@boros/shared";
+import type { Hub } from "../core/hub";
+import type { Db } from "../db/database";
+import type { AgentEvent, AgentSession, PermissionLevel, RuntimeAdapter } from "../runtimes/types";
+import { buildPolicy } from "../sandbox/policy";
+import { resolveRole } from "../settings/roles";
+import type { SettingsStore } from "../settings/store";
+import { maskSecrets } from "../transcripts/mask";
+
+export interface StartSession {
+  project: string | null;
+  kind: SessionKind;
+  role: Role;
+  risk: Risk | null;
+  title: string;
+  cardId: string | null;
+  cwd: string;
+  level: PermissionLevel;
+  instructions: string;
+  readDirs: string[];
+  skillDirs: string[];
+  extraDomains?: string[];
+  extraCommands?: string[];
+  allowWebSearch: boolean;
+  override?: { runtime: RuntimeId; tier: Tier };
+  resume?: string;
+}
+
+export interface TurnResult {
+  text: string;
+  isError: boolean;
+  costUsd: number;
+  tokens: number;
+}
+
+interface Live {
+  info: SessionInfo;
+  agent: AgentSession;
+  spec: StartSession;
+  runtimeSessionId: string | null;
+  waiters: Array<(r: TurnResult) => void>;
+  buffer: string;
+  tokens: number;
+  /** Loop detection: the last tool call and how many times in a row it repeated. */
+  lastTool: string;
+  repeats: number;
+  /** After a loop stop, the interrupted turn's own result must not answer the next waiter. */
+  swallowResult: boolean;
+}
+
+export interface UsageSink {
+  onRateLimit(runtime: RuntimeId, e: Extract<AgentEvent, { type: "rate_limit" }>): void;
+}
+
+/**
+ * Starts agent sessions on any runtime, persists every message, tracks cost, streams to the UI, and lets the
+ * heart await the result of a turn. Transcripts are masked and kept for the configured retention only.
+ */
+export class SessionManager {
+  private live = new Map<string, Live>();
+
+  constructor(
+    private readonly deps: {
+      db: Db;
+      hub: Hub;
+      settings: SettingsStore;
+      adapters: Partial<Record<RuntimeId, RuntimeAdapter>>;
+      transcriptsDir: string;
+      usage: UsageSink;
+      isolated: (runtime: RuntimeId) => boolean;
+      brainVersion: string;
+      now?: () => Date;
+    },
+  ) {}
+
+  private now(): string {
+    return (this.deps.now ?? (() => new Date()))().toISOString();
+  }
+
+  start(spec: StartSession): SessionInfo {
+    const settings = this.deps.settings.get();
+    const chosen = spec.override ?? resolveRole(settings, spec.role, spec.risk, this.deps.isolated);
+    const runtime = chosen.runtime;
+    const adapter = this.deps.adapters[runtime];
+    if (!adapter) throw new Error(`runtime "${runtime}" is not available`);
+    const model = settings.runtimes[runtime].tiers[chosen.tier];
+
+    const info: SessionInfo = {
+      id: randomUUID(),
+      project: spec.project,
+      kind: spec.kind,
+      state: "waiting_user", // becomes "running" on the first send
+      title: spec.title,
+      cardId: spec.cardId,
+      runtime,
+      tier: chosen.tier,
+      role: spec.role,
+      costUsd: 0,
+      startedAt: this.now(),
+      endedAt: null,
+    };
+    const sandbox = buildPolicy({
+      settings,
+      runtime,
+      level: spec.level,
+      workDir: spec.cwd,
+      readDirs: spec.readDirs,
+      extraDomains: spec.extraDomains,
+      extraCommands: spec.extraCommands,
+      allowWebSearch: spec.allowWebSearch,
+    });
+    const agent = adapter.start({
+      cwd: spec.cwd,
+      model,
+      level: spec.level,
+      instructions: spec.instructions,
+      readDirs: spec.readDirs,
+      skillDirs: spec.skillDirs,
+      sandbox,
+      resume: spec.resume,
+      allowWebSearch: spec.allowWebSearch,
+    });
+    const live: Live = {
+      info,
+      agent,
+      spec,
+      runtimeSessionId: null,
+      waiters: [],
+      buffer: "",
+      tokens: 0,
+      lastTool: "",
+      repeats: 0,
+      swallowResult: false,
+    };
+    this.live.set(info.id, live);
+    this.deps.db.run(
+      `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, cost_usd, started_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      info.id,
+      info.project,
+      info.kind,
+      info.state,
+      info.title,
+      info.cardId,
+      info.runtime,
+      info.tier,
+      info.role,
+      info.startedAt,
+    );
+    this.publishSession(info);
+    void this.pump(live);
+    return info;
+  }
+
+  get(id: string): SessionInfo | undefined {
+    return this.live.get(id)?.info ?? this.load(id);
+  }
+
+  spec(id: string): StartSession | undefined {
+    return this.live.get(id)?.spec;
+  }
+
+  list(project: string | null): SessionInfo[] {
+    return this.deps.db
+      .all<SessionRow>(
+        project === null
+          ? "SELECT * FROM sessions ORDER BY started_at DESC LIMIT 200"
+          : "SELECT * FROM sessions WHERE project = ? ORDER BY started_at DESC LIMIT 200",
+        ...(project === null ? [] : [project]),
+      )
+      .map(toInfo);
+  }
+
+  messages(sessionId: string): ChatMessage[] {
+    return this.deps.db.all<ChatMessage>(
+      "SELECT id, session_id AS sessionId, role, text, at FROM messages WHERE session_id = ? ORDER BY at, rowid",
+      sessionId,
+    );
+  }
+
+  /** Send a user message; resolves with the agent's result for this turn. */
+  send(sessionId: string, text: string, from: "user" | "heart" = "user"): Promise<TurnResult> {
+    const live = this.live.get(sessionId);
+    if (!live) throw new Error("session is not running");
+    this.record(sessionId, from === "user" ? "user" : "system", text);
+    this.setState(live, "running");
+    const done = new Promise<TurnResult>((resolve) => live.waiters.push(resolve));
+    live.agent.send(text);
+    return done;
+  }
+
+  async interrupt(sessionId: string): Promise<void> {
+    await this.live.get(sessionId)?.agent.interrupt();
+  }
+
+  setState(liveOrId: Live | string, state: SessionState): void {
+    const live = typeof liveOrId === "string" ? this.live.get(liveOrId) : liveOrId;
+    if (!live || live.info.state === state) return;
+    live.info = { ...live.info, state, endedAt: state === "ended" ? this.now() : null };
+    this.deps.db.run(
+      "UPDATE sessions SET state = ?, ended_at = ? WHERE id = ?",
+      state,
+      live.info.endedAt,
+      live.info.id,
+    );
+    this.publishSession(live.info);
+  }
+
+  end(sessionId: string): void {
+    const live = this.live.get(sessionId);
+    if (!live) return;
+    this.setState(live, "ended");
+    live.agent.close();
+    this.live.delete(sessionId);
+  }
+
+  runtimeSessionId(sessionId: string): string | null {
+    return this.live.get(sessionId)?.runtimeSessionId ?? null;
+  }
+
+  tokens(sessionId: string): number {
+    return this.live.get(sessionId)?.tokens ?? 0;
+  }
+
+  /** Delete transcripts older than the retention (decision 47). Card reports live on the issues. */
+  pruneTranscripts(): number {
+    const days = this.deps.settings.get().transcripts.retentionDays;
+    const cutoff = Date.now() - days * 86_400_000;
+    let removed = 0;
+    try {
+      for (const f of readdirSync(this.deps.transcriptsDir)) {
+        const p = join(this.deps.transcriptsDir, f);
+        if (statSync(p).mtimeMs < cutoff) {
+          rmSync(p, { force: true });
+          removed++;
+        }
+      }
+    } catch {
+      // no transcripts yet
+    }
+    const cutoffIso = new Date(cutoff).toISOString();
+    this.deps.db.run(
+      "DELETE FROM messages WHERE session_id IN (SELECT id FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?)",
+      cutoffIso,
+    );
+    return removed;
+  }
+
+  private async pump(live: Live): Promise<void> {
+    for await (const e of live.agent.events) {
+      switch (e.type) {
+        case "session":
+          live.runtimeSessionId = e.runtimeSessionId;
+          this.deps.db.run(
+            "UPDATE sessions SET runtime_session_id = ? WHERE id = ?",
+            e.runtimeSessionId,
+            live.info.id,
+          );
+          break;
+        case "text":
+          live.buffer += `${e.text}\n`;
+          this.record(live.info.id, "assistant", e.text);
+          break;
+        case "tool": {
+          this.record(live.info.id, "tool", `${e.name} ${e.summary}`);
+          const signature = `${e.name} ${e.summary}`;
+          live.repeats = signature === live.lastTool ? live.repeats + 1 : 1;
+          live.lastTool = signature;
+          const limit = this.deps.settings.get().quality.loopDetection;
+          if (live.repeats >= limit) {
+            const message = `Stopped: the same tool call repeated ${live.repeats} times in a row (${e.name}).`;
+            this.record(live.info.id, "system", message);
+            live.repeats = 0;
+            live.lastTool = "";
+            live.swallowResult = true;
+            void live.agent.interrupt();
+            this.resolve(live, {
+              text: message,
+              isError: true,
+              costUsd: live.info.costUsd,
+              tokens: live.tokens,
+            });
+          }
+          break;
+        }
+        case "rate_limit":
+          this.deps.usage.onRateLimit(live.info.runtime, e);
+          break;
+        case "error":
+          this.record(live.info.id, "system", `error: ${e.message}`);
+          this.resolve(live, {
+            text: live.buffer,
+            isError: true,
+            costUsd: live.info.costUsd,
+            tokens: live.tokens,
+          });
+          break;
+        case "result": {
+          const delta = Math.max(0, e.costUsd - live.info.costUsd);
+          live.info = { ...live.info, costUsd: e.costUsd };
+          live.tokens = e.usage.input + e.usage.output + e.usage.cacheRead + e.usage.cacheWrite;
+          this.deps.db.run("UPDATE sessions SET cost_usd = ? WHERE id = ?", e.costUsd, live.info.id);
+          this.deps.db.run(
+            `INSERT INTO runs (id, session_id, project, card_id, runtime, model, cost_usd, input_tokens, output_tokens,
+               cache_read_tokens, cache_write_tokens, duration_ms, brain_version, started_at, ended_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            randomUUID(),
+            live.info.id,
+            live.info.project,
+            live.info.cardId,
+            live.info.runtime,
+            this.deps.settings.get().runtimes[live.info.runtime].tiers[live.info.tier],
+            delta,
+            e.usage.input,
+            e.usage.output,
+            e.usage.cacheRead,
+            e.usage.cacheWrite,
+            e.durationMs,
+            this.deps.brainVersion,
+            this.now(),
+            this.now(),
+          );
+          this.publishSession(live.info);
+          const text = e.text || live.buffer;
+          live.buffer = "";
+          if (live.swallowResult) {
+            live.swallowResult = false;
+            break;
+          }
+          this.resolve(live, { text, isError: e.isError, costUsd: e.costUsd, tokens: live.tokens });
+          break;
+        }
+      }
+    }
+    // The runtime closed the stream.
+    this.resolve(live, { text: live.buffer, isError: true, costUsd: live.info.costUsd, tokens: live.tokens });
+    if (this.live.has(live.info.id)) this.setState(live, "ended");
+    this.live.delete(live.info.id);
+  }
+
+  private resolve(live: Live, r: TurnResult): void {
+    const w = live.waiters.shift();
+    if (w) w(r);
+    if (live.waiters.length === 0 && live.info.state === "running") this.setState(live, "waiting_user");
+  }
+
+  private record(sessionId: string, role: ChatMessage["role"], text: string): void {
+    const settings = this.deps.settings.get();
+    const safe = settings.transcripts.maskSecrets ? maskSecrets(text) : text;
+    const message: ChatMessage = { id: randomUUID(), sessionId, role, text: safe, at: this.now() };
+    this.deps.db.run(
+      "INSERT INTO messages (id, session_id, role, text, at) VALUES (?, ?, ?, ?, ?)",
+      message.id,
+      sessionId,
+      role,
+      safe,
+      message.at,
+    );
+    mkdirSync(this.deps.transcriptsDir, { recursive: true });
+    appendFileSync(join(this.deps.transcriptsDir, `${sessionId}.jsonl`), `${JSON.stringify(message)}\n`);
+    const project = this.live.get(sessionId)?.info.project ?? null;
+    this.deps.hub.publish({ type: "chat.message", message }, project);
+  }
+
+  private publishSession(info: SessionInfo): void {
+    this.deps.hub.publish({ type: "session.updated", session: info }, info.project);
+  }
+
+  private load(id: string): SessionInfo | undefined {
+    const row = this.deps.db.get<SessionRow>("SELECT * FROM sessions WHERE id = ?", id);
+    return row ? toInfo(row) : undefined;
+  }
+}
+
+interface SessionRow {
+  id: string;
+  project: string | null;
+  kind: SessionKind;
+  state: SessionState;
+  title: string;
+  card_id: string | null;
+  runtime: RuntimeId;
+  tier: Tier;
+  role: Role;
+  cost_usd: number;
+  started_at: string;
+  ended_at: string | null;
+}
+
+function toInfo(r: SessionRow): SessionInfo {
+  return {
+    id: r.id,
+    project: r.project,
+    kind: r.kind,
+    state: r.state,
+    title: r.title,
+    cardId: r.card_id,
+    runtime: r.runtime,
+    tier: r.tier,
+    role: r.role,
+    costUsd: r.cost_usd,
+    startedAt: r.started_at,
+    endedAt: r.ended_at,
+  };
+}

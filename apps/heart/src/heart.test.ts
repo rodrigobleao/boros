@@ -1,0 +1,402 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Card } from "@boros/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { MemoryBackend } from "./core/backend";
+import { Db } from "./db/database";
+import { Heart } from "./heart";
+import { borosPaths } from "./paths";
+import { FakeAdapter, type FakeScript } from "./runtimes/fake";
+import { SettingsStore } from "./settings/store";
+
+const brain = join(import.meta.dirname, "../../../brain");
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString();
+
+const report = (status: string, extra: Record<string, unknown> = {}) =>
+  `Working on it.\n\`\`\`boros-report\n${JSON.stringify({ status, summary: "did it", decisions: ["used X"], lessons: ["remember Y"], ...extra })}\n\`\`\``;
+const approve = '```boros-verdict\n{"verdict":"approve","findings":[]}\n```';
+
+let heart: Heart | null = null;
+afterEach(() => heart?.stop());
+
+function setup(script: FakeScript, referenceUrl?: (github: string) => string) {
+  const root = mkdtempSync(join(tmpdir(), "boros-e2e-"));
+  const env = {
+    BOROS_HOME: join(root, "home"),
+    BOROS_DEV_ROOT: join(root, "Dev"),
+    BOROS_SETTINGS_DIR: join(root, "Dev/boros-settings"),
+    BOROS_REPO_DIR: join(import.meta.dirname, "../../.."),
+    BOROS_CATALOG_DIR: join(import.meta.dirname, "../test/fixtures/catalog"),
+  };
+  const paths = borosPaths(env);
+  const code = join(root, "Dev/app");
+  mkdirSync(join(code, "src"), { recursive: true });
+  writeFileSync(join(code, "README.md"), "# app\n");
+  git(code, "init", "-q", "-b", "main");
+  git(code, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "init", "--allow-empty");
+  git(code, "add", "-A");
+  git(code, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "readme");
+  git(code, "config", "user.name", "t");
+  git(code, "config", "user.email", "t@t");
+
+  const settings = new SettingsStore({
+    defaultsFile: join(brain, "defaults.yaml"),
+    userFile: join(paths.settingsRepo, "settings.yaml"),
+    changelogFile: join(paths.settingsRepo, "changelog.jsonl"),
+  });
+  settings.update({
+    runtimes: { fake: { enabled: true } },
+    roles: {
+      head: [{ runtime: "fake", tier: "reasoning" }],
+      fang: [{ runtime: "fake", tier: "standard" }],
+      chew: [{ runtime: "fake", tier: "reasoning" }],
+    },
+  });
+  const fake = new FakeAdapter(script);
+  const backend = new MemoryBackend();
+  const db = new Db(":memory:");
+  heart = new Heart({
+    paths,
+    db,
+    settings,
+    backend,
+    adapters: { fake },
+    signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0 }),
+    referenceUrl,
+  });
+  heart.projects.upsert({
+    slug: "app",
+    name: "App",
+    repos: [{ name: "web", path: code, github: "me/app" }],
+  });
+  return { heart, backend, fake, code, root, db };
+}
+
+const newCard = (id: string, extra: Partial<Card> = {}) => ({
+  id,
+  title: `Card ${id}`,
+  repo: "web",
+  type: "feat",
+  risk: "low",
+  version: "v1",
+  skills: ["implement-card"],
+  dependsOn: [],
+  consumes: [],
+  produces: [],
+  writeScope: ["src/**"],
+  tokenBudget: 300000,
+  acceptance: ["it works"],
+  ...extra,
+});
+
+async function createCards(h: Heart, cards: unknown[]) {
+  const head = h.head("app");
+  await h.chat(head.id, "plan");
+  // The fake head answers "plan" with an action block (see scripts below).
+  return { head, cards };
+}
+
+describe("heart end to end (fake agents, real git)", () => {
+  it("creates cards from a head action, bites one, reviews, merges and digests", async () => {
+    const {
+      heart: h,
+      backend,
+      code,
+    } = setup({
+      respond: (opts) => {
+        if (opts.level === "planner") {
+          return `Here is the plan.\n\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+        }
+        if (opts.level === "investigator") return approve;
+        return report("done", {
+          lessons: ["remember Y", { text: "general Z", scope: "general", applies: ["react"] }],
+        });
+      },
+      writes: { "src/feature.ts": "export const feature = 1;\n" },
+    });
+    h.projects.upsert({
+      slug: "boros-catalog",
+      name: "Catalog",
+      repos: [{ name: "boros-catalog", path: code, github: "me/boros-catalog" }],
+    });
+    await createCards(h, []);
+    expect([...backend.cards.values()].map((c) => c.id)).toEqual(["APP-1"]);
+
+    const reply = await h.command("app", "bite");
+    expect(reply).toContain("APP-1");
+    await h.idle();
+
+    expect(backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(backend.prs).toHaveLength(1);
+    expect(backend.prs[0]?.merged).toBe(true);
+    expect(backend.prs[0]?.branch).toBe("feat/APP-1-card-app-1");
+    // Project lessons travel in the card's own branch, in a standard Claude Code rules file.
+    const lessons = git(code, "show", "feat/APP-1-card-app-1:.claude/rules/lessons.md");
+    expect(lessons).toContain("- remember Y (APP-1)");
+    expect(lessons).not.toContain("general Z");
+    // The card report goes to the issue; general lessons become a high-risk card in the catalog.
+    expect(backend.comments.some((c) => c.card === "APP-1" && c.body.includes("did it"))).toBe(true);
+    const proposal = backend.cards.get("boros-catalog/CAT-1");
+    expect(proposal?.risk).toBe("high");
+    expect(proposal?.acceptance.join(" ")).toContain("general Z");
+    // The merge is recorded as evidence for the catalog (first pass: approved in round one, no escalation).
+    expect(h.catalog.evidence().size).toBe(0); // the repository had adopted nothing yet
+  });
+
+  it("blocks a card that writes outside its scope", async () => {
+    const { heart: h, backend } = setup({
+      respond: (opts) =>
+        opts.level === "planner"
+          ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-2", { writeScope: ["src/auth/**"] })] })}\n\`\`\``
+          : opts.level === "investigator"
+            ? approve
+            : report("done"),
+      writes: { "src/other/x.ts": "x\n" },
+    });
+    await createCards(h, []);
+    await h.command("app", "bite");
+    await h.idle();
+    expect(backend.cards.get("app/APP-2")?.status).toBe("blocked");
+    expect(backend.comments[0]?.body).toMatch(/outside the write scope/);
+    expect(backend.prs).toHaveLength(0);
+  });
+
+  it("pauses on a decision and continues with the user's answer", async () => {
+    let asked = false;
+    const { heart: h, backend } = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-3")] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        if (!asked) {
+          asked = true;
+          return report("needs_decision", {
+            question: "Which library?",
+            options: ["a", "b"],
+            recommendation: "a",
+          });
+        }
+        expect(text).toContain("use a");
+        return report("done");
+      },
+      writes: { "src/lib.ts": "1\n" },
+    });
+    await createCards(h, []);
+    await h.command("app", "bite");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(backend.cards.get("app/APP-3")?.status).toBe("needs_decision");
+    const fang = h.sessions.list("app").find((s) => s.kind === "fang");
+    expect(fang).toBeDefined();
+    await h.chat(fang?.id ?? "", "use a");
+    await h.idle();
+    expect(backend.cards.get("app/APP-3")?.status).toBe("done");
+  });
+
+  it("waits for approval on high-risk cards", async () => {
+    const { heart: h, backend } = setup({
+      respond: (opts) =>
+        opts.level === "planner"
+          ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-4", { risk: "high" })] })}\n\`\`\``
+          : opts.level === "investigator"
+            ? approve
+            : report("done"),
+      writes: { "src/pay.ts": "1\n" },
+    });
+    await createCards(h, []);
+    await h.command("app", "bite");
+    for (let i = 0; i < 50 && backend.cards.get("app/APP-4")?.status !== "awaiting_approval"; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(backend.cards.get("app/APP-4")?.status).toBe("awaiting_approval");
+    expect(backend.prs[0]?.merged).toBe(false);
+    expect(h.runner.approve("app", "APP-4")).toBe(true);
+    await h.idle();
+    expect(backend.prs[0]?.merged).toBe(true);
+  });
+
+  it("eats independent cards in parallel and stops when nothing is left", async () => {
+    const { heart: h, backend } = setup({
+      respond: (opts) =>
+        opts.level === "planner"
+          ? `\`\`\`boros-action\n${JSON.stringify({
+              action: "create_cards",
+              cards: [
+                newCard("APP-5", { writeScope: ["src/a/**"] }),
+                newCard("APP-6", { writeScope: ["src/b/**"] }),
+              ],
+            })}\n\`\`\``
+          : opts.level === "investigator"
+            ? approve
+            : report("done"),
+      writes: { "src/a/a.ts": "a\n", "src/b/b.ts": "b\n" },
+    });
+    await createCards(h, []);
+    await h.command("app", "eat");
+    expect(h.runningCards().length).toBe(2);
+    await h.idle();
+    await h.tick();
+    const statuses = [...backend.cards.values()].map((c) => c.status);
+    // Both fake fangs write both files; the scope check blocks each one's out-of-scope file.
+    expect(statuses.every((s) => s === "blocked" || s === "done")).toBe(true);
+  });
+});
+
+describe("scheduling safety", () => {
+  it("never runs two cards with overlapping scopes at once", async () => {
+    const { heart: h } = setup({
+      respond: (opts) =>
+        opts.level === "planner"
+          ? `\`\`\`boros-action\n${JSON.stringify({
+              action: "create_cards",
+              cards: [
+                newCard("APP-7", { writeScope: ["src/auth/**"] }),
+                newCard("APP-8", { writeScope: ["src/auth/reset/**"] }),
+              ],
+            })}\n\`\`\``
+          : opts.level === "investigator"
+            ? approve
+            : report("done"),
+      writes: { "src/auth/reset/r.ts": "r\n" },
+    });
+    await createCards(h, []);
+    await h.command("app", "eat");
+    expect(h.runningCards()).toHaveLength(1);
+    await h.idle();
+  });
+
+  it("stops an agent that repeats the same tool call", async () => {
+    const { heart: h } = setup({
+      tools: (turn) =>
+        turn === 0 ? Array.from({ length: 3 }, () => ({ name: "Bash", summary: "npm test" })) : [],
+    });
+    const head = h.head("app");
+    await h.chat(head.id, "hello");
+    const texts = h.sessions.messages(head.id).map((m) => m.text);
+    expect(texts.some((t) => t.startsWith("Stopped: the same tool call repeated 3 times"))).toBe(true);
+    // The next turn is answered normally, not by the interrupted turn's late result.
+    await h.chat(head.id, "again");
+    expect(h.sessions.messages(head.id).at(-1)?.text).toBe("ack: again");
+  });
+
+  it("puts cards that were running back in Ready after a restart", async () => {
+    const {
+      heart: h,
+      backend,
+      db,
+    } = setup({
+      respond: (opts) =>
+        opts.level === "planner"
+          ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-9")] })}\n\`\`\``
+          : "still working",
+    });
+    await createCards(h, []);
+    const project = h.projects.get("app");
+    const card = backend.cards.get("app/APP-9");
+    if (!card) throw new Error("card not created");
+    await backend.setStatus(project, card, "in_progress");
+    db.run(
+      "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-9', '[]', '2026-01-01')",
+    );
+    expect(await h.recover()).toEqual(["app/APP-9"]);
+    expect(backend.cards.get("app/APP-9")?.status).toBe("ready");
+    expect(h.leases()).toEqual([]);
+    expect(h.sessions.list("app").every((s) => s.state === "ended")).toBe(true);
+  });
+
+  it("strikes: ports a reference implementation pinned to a commit", async () => {
+    const source = mkdtempSync(join(tmpdir(), "boros-src-"));
+    git(source, "init", "-q", "-b", "main");
+    mkdirSync(join(source, "src/store"), { recursive: true });
+    writeFileSync(join(source, "src/store/index.ts"), "export const store = 1;\n");
+    git(source, "add", "-A");
+    git(source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "store");
+    const sha = git(source, "rev-parse", "HEAD").trim();
+
+    const {
+      heart: h,
+      backend,
+      fake,
+    } = setup(
+      {
+        respond: (opts, text) => {
+          if (opts.level === "planner" && text === "plan") {
+            return `\`\`\`boros-action\n${JSON.stringify({ action: "fetch_reference", github: "me/source" })}\n\`\`\``;
+          }
+          if (opts.level === "planner") {
+            return `\`\`\`boros-action\n${JSON.stringify({
+              action: "create_cards",
+              cards: [newCard("APP-7", { references: [{ github: "me/source", sha, paths: ["src/store"] }] })],
+            })}\n\`\`\``;
+          }
+          if (opts.level === "investigator") return approve;
+          return report("done");
+        },
+        writes: { "src/store.ts": "export const store = 1;\n" },
+      },
+      () => source,
+    );
+    await createCards(h, []);
+    expect(backend.cards.get("app/APP-7")?.references[0]?.sha).toBe(sha);
+    await h.command("app", "bite");
+    await h.idle();
+    expect(backend.cards.get("app/APP-7")?.status).toBe("done");
+    const fangOpts = fake.sessions.find((o) => o.level === "executor");
+    const refDir = fangOpts?.readDirs.find((d) => d.includes("me__source@"));
+    expect(refDir).toBeDefined();
+    expect(fangOpts?.instructions).toContain(`me/source@${sha.slice(0, 12)}`);
+    // The head was told which catalog items fit, and runs read-only in the project's own repository.
+    const headOpts = fake.sessions.find((o) => o.level === "planner");
+    expect(headOpts?.instructions).toContain("conventional-commits (process 1.0.0)");
+    expect(headOpts?.sandbox.writable).toEqual([]);
+  });
+
+  it("coils an existing repository without touching it", async () => {
+    const { heart: h, code } = setup({
+      respond: () =>
+        `\`\`\`boros-action\n${JSON.stringify({
+          action: "register_project",
+          slug: "legacy",
+          name: "Legacy",
+          repos: [{ name: "web", path: code, github: "me/legacy" }],
+        })}\n\`\`\``,
+    });
+    const before = git(code, "status", "--porcelain") + git(code, "log", "--oneline");
+    await h.chat(h.head(null).id, "coil my legacy app");
+    expect(h.projects.get("legacy").repos[0]?.path).toBe(code);
+    expect(git(code, "status", "--porcelain") + git(code, "log", "--oneline")).toBe(before);
+  });
+
+  it("refuses cards for another project, except proposals to the catalog", async () => {
+    const {
+      heart: h,
+      backend,
+      code,
+    } = setup({
+      respond: (_o, text) =>
+        `\`\`\`boros-action\n${JSON.stringify({
+          action: "create_cards",
+          project: text,
+          cards: [newCard("CAT-9", { writeScope: ["recipes/store/**"] })],
+        })}\n\`\`\``,
+    });
+    h.projects.upsert({
+      slug: "boros-catalog",
+      name: "Catalog",
+      repos: [{ name: "boros-catalog", path: code, github: "me/boros-catalog" }],
+    });
+    h.projects.upsert({
+      slug: "other",
+      name: "Other",
+      repos: [{ name: "web", path: code, github: "me/other" }],
+    });
+    const head = h.head("app");
+    await h.chat(head.id, "other");
+    expect(backend.cards.has("other/CAT-9")).toBe(false);
+    await h.chat(head.id, "boros");
+    expect(backend.cards.has("boros/CAT-9")).toBe(false);
+    await h.chat(head.id, "boros-catalog");
+    expect(backend.cards.get("boros-catalog/CAT-9")?.risk).toBe("high");
+  });
+});

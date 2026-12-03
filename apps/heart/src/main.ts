@@ -1,0 +1,118 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { RuntimeId } from "@boros/shared";
+import { serve } from "@hono/node-server";
+import { execa } from "execa";
+import pino from "pino";
+import { Passkeys } from "./auth/passkeys";
+import { GitHubBackend, MemoryBackend } from "./core/backend";
+import { Db } from "./db/database";
+import { GitHub } from "./github/github";
+import { Heart } from "./heart";
+import { borosPaths } from "./paths";
+import { ClaudeAdapter } from "./runtimes/claude";
+import { CodexAdapter } from "./runtimes/codex";
+import { FakeAdapter } from "./runtimes/fake";
+import { createApp } from "./server/app";
+import { SettingsStore, settingsPaths } from "./settings/store";
+import { SettingsAutoCommit } from "./settings/sync";
+
+export function isolationResults(home: string): Partial<Record<RuntimeId, boolean>> {
+  const file = join(home, "isolation.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+}
+
+export async function startHeart(opts: { demo?: boolean } = {}) {
+  const paths = borosPaths();
+  const log = pino({ name: "heart" });
+  const db = new Db(paths.db);
+  const sync = new SettingsAutoCommit(paths.settingsRepo, log);
+  const settings = new SettingsStore({
+    ...settingsPaths(paths.settingsRepo, paths.brain),
+    onChange: () => sync.schedule(),
+  });
+  const isolation = isolationResults(paths.home);
+  let gh: GitHub | null = null;
+  const github = async () => {
+    if (!gh) gh = await GitHub.fromGhCli();
+    return gh;
+  };
+
+  const heart = new Heart({
+    paths,
+    db,
+    settings,
+    backend: opts.demo ? new MemoryBackend() : new GitHubBackend(github),
+    github: opts.demo ? undefined : github,
+    adapters: {
+      claude: new ClaudeAdapter(paths.mounts),
+      codex: new CodexAdapter(),
+      fake: new FakeAdapter(),
+    },
+    // Executing roles need a passed isolation test; Claude's SDK sandbox fails closed (failIfUnavailable).
+    isolated: (r) => r === "claude" || r === "fake" || isolation[r] === true,
+  });
+  heart.start();
+  setInterval(() => heart.sessions.pruneTranscripts(), 6 * 3_600_000).unref();
+
+  const passkeys = new Passkeys(db);
+  const { app, injectWebSocket } = createApp({
+    heart,
+    settings,
+    passkeys,
+    uiDist: paths.uiDist,
+    settingsRepo: paths.settingsRepo,
+    authDisabled: process.env.BOROS_AUTH === "off",
+    setup: async () => {
+      const gh = await execa("gh", ["auth", "status"], { reject: false });
+      const claude = await new ClaudeAdapter(paths.mounts).status();
+      const isolated = isolationResults(paths.home);
+      return [
+        {
+          id: "github",
+          label: "GitHub CLI logged in",
+          done: gh.exitCode === 0,
+          fix: "On the Mac: gh auth login, then gh auth refresh -s project",
+        },
+        {
+          id: "claude",
+          label: "Claude Code installed and logged in",
+          done: claude.installed,
+          fix: claude.detail,
+        },
+        {
+          id: "isolation",
+          label: "Sandbox proven for Claude",
+          done: isolated.claude === true,
+          fix: "On the Mac: boros doctor --isolation",
+        },
+        {
+          id: "project",
+          label: "First project",
+          done: heart.projects.list().some((p) => p.slug !== "boros"),
+          fix: "Say hatch (new project) or coil (existing repository) in this chat",
+        },
+      ];
+    },
+  });
+  const port = settings.get().web.port;
+  const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
+    log.info(`BOROS heart on http://127.0.0.1:${port} (brain ${heart.brainVersion()})`);
+    if (!passkeys.hasDevices())
+      log.info(`No device paired yet. Pairing code: ${passkeys.newPairingCode()} (valid 10 minutes)`);
+  });
+  injectWebSocket(server);
+  const shutdown = () => {
+    heart.stop();
+    server.close();
+    db.close();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+  return heart;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  void startHeart({ demo: process.argv.includes("--demo") });
+}

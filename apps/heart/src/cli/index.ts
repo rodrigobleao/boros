@@ -1,0 +1,262 @@
+#!/usr/bin/env node
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir, platform } from "node:os";
+import { join } from "node:path";
+import { execa } from "execa";
+import { Passkeys } from "../auth/passkeys";
+import { loadCatalog } from "../catalog/catalog";
+import { Db } from "../db/database";
+import { Git } from "../git";
+import { borosPaths } from "../paths";
+import { BOROS_SLUG, CATALOG_SLUG, Projects } from "../projects";
+import { ClaudeAdapter } from "../runtimes/claude";
+import { CodexAdapter } from "../runtimes/codex";
+import { SettingsStore, settingsPaths } from "../settings/store";
+import { runIsolationTest } from "./isolation";
+
+const LABEL = "dev.boros.heart";
+const paths = borosPaths();
+const say = (s: string) => process.stdout.write(`${s}\n`);
+const ok = (s: string) => say(`  [ok]   ${s}`);
+const warn = (s: string) => say(`  [warn] ${s}`);
+const fail = (s: string) => say(`  [fail] ${s}`);
+
+async function has(cmd: string, args: string[] = ["--version"]): Promise<boolean> {
+  return (await execa(cmd, args, { reject: false })).exitCode === 0;
+}
+
+function plistPath() {
+  return join(homedir(), "Library/LaunchAgents", `${LABEL}.plist`);
+}
+
+async function install() {
+  say("Installing BOROS");
+  mkdirSync(paths.home, { recursive: true });
+  for (const d of [paths.transcripts, paths.mounts, paths.worktrees, paths.references, paths.logs])
+    mkdirSync(d, { recursive: true });
+  ok(`state folder ${paths.home}`);
+
+  // boros-settings: a private repo with your settings and project registry (decision 50).
+  mkdirSync(paths.settingsRepo, { recursive: true });
+  const sgit = new Git(paths.settingsRepo);
+  if (!existsSync(join(paths.settingsRepo, ".git"))) {
+    await sgit.run("init", "-q", "-b", "main");
+    writeFileSync(
+      join(paths.settingsRepo, "README.md"),
+      "# boros-settings\n\nYour BOROS settings and project registry. Committed automatically by BOROS.\n",
+    );
+    await sgit.commitAll("chore: init boros-settings");
+    if (await has("gh", ["auth", "status"])) {
+      const r = await execa(
+        "gh",
+        ["repo", "create", "boros-settings", "--private", "--source", paths.settingsRepo, "--push"],
+        { reject: false },
+      );
+      r.exitCode === 0
+        ? ok("created private GitHub repo boros-settings")
+        : warn(`could not create boros-settings on GitHub: ${r.stderr.trim()}`);
+    } else warn("gh is not logged in: boros-settings stays local until you run `gh auth login` and push it");
+  }
+  ok(`settings repo ${paths.settingsRepo}`);
+
+  // The heart clones private repositories (new projects, reference implementations) over HTTPS with gh's token.
+  if (await has("gh", ["auth", "status"])) {
+    (await execa("gh", ["auth", "setup-git"], { reject: false })).exitCode === 0
+      ? ok("git uses your GitHub login for HTTPS")
+      : warn("could not run `gh auth setup-git`: cloning private repositories may fail");
+  }
+
+  // The catalog lives in its own repository (boros-catalog), next to your projects.
+  if (!existsSync(paths.catalog)) {
+    const r = await execa("gh", ["repo", "clone", "boros-catalog", paths.catalog], { reject: false });
+    r.exitCode === 0
+      ? ok(`cloned your boros-catalog into ${paths.catalog}`)
+      : warn(
+          `no catalog at ${paths.catalog}: push the boros-catalog repository to GitHub, then run install again`,
+        );
+  }
+
+  // Register BOROS and its catalog as projects: they evolve through cards like any other.
+  const projects = new Projects(paths.projectsFile);
+  const github = async (dir: string, fallback: string) => {
+    const remote = await new Git(dir).tryRun("remote", "get-url", "origin");
+    return remote.ok ? (remote.out.match(/github\.com[:/](.+?)(\.git)?$/)?.[1] ?? fallback) : fallback;
+  };
+  if (!projects.list().some((p) => p.slug === BOROS_SLUG)) {
+    projects.upsert({
+      slug: BOROS_SLUG,
+      name: "BOROS",
+      repos: [{ name: "boros", path: paths.repo, github: await github(paths.repo, "me/boros") }],
+    });
+    ok("registered the BOROS project");
+  }
+  if (existsSync(paths.catalog) && !projects.list().some((p) => p.slug === CATALOG_SLUG)) {
+    projects.upsert({
+      slug: CATALOG_SLUG,
+      name: "BOROS catalog",
+      repos: [
+        {
+          name: "boros-catalog",
+          path: paths.catalog,
+          github: await github(paths.catalog, "me/boros-catalog"),
+        },
+      ],
+    });
+    ok("registered the catalog project");
+  }
+
+  if (platform() === "darwin") {
+    const node = process.execPath;
+    const tsx = join(paths.repo, "apps/heart/node_modules/.bin/tsx");
+    mkdirSync(join(homedir(), "Library/LaunchAgents"), { recursive: true });
+    writeFileSync(
+      plistPath(),
+      `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>${LABEL}</string>
+  <key>ProgramArguments</key><array><string>${tsx}</string><string>${join(paths.repo, "apps/heart/src/main.ts")}</string></array>
+  <key>WorkingDirectory</key><string>${paths.repo}</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>${process.env.PATH}:${join(node, "..")}</string><key>NODE_OPTIONS</key><string>--disable-warning=ExperimentalWarning</string></dict>
+  <key>StandardOutPath</key><string>${join(paths.logs, "heart.log")}</string>
+  <key>StandardErrorPath</key><string>${join(paths.logs, "heart.err.log")}</string>
+</dict></plist>
+`,
+    );
+    await execa("launchctl", ["bootout", `gui/${process.getuid?.()}/${LABEL}`], { reject: false });
+    await execa("launchctl", ["bootstrap", `gui/${process.getuid?.()}`, plistPath()], { reject: false });
+    ok("heart installed as a launchd service (starts at login, restarts if it stops)");
+  } else {
+    warn("not macOS: start the heart yourself with `pnpm boros start`");
+  }
+
+  await pair();
+  say(
+    "\nNext: expose the UI to your devices with  tailscale serve --bg 7414  and open the https://…ts.net address.",
+  );
+  await doctor(false);
+}
+
+async function pair() {
+  const db = new Db(paths.db);
+  const code = new Passkeys(db).newPairingCode();
+  db.close();
+  say(`\nPairing code for a new device: ${code} (valid 10 minutes)`);
+}
+
+async function doctor(withIsolation: boolean) {
+  say("\nBOROS doctor");
+  let problems = 0;
+  const check = (cond: boolean, good: string, bad: string, isWarning = false) => {
+    if (cond) ok(good);
+    else if (isWarning) warn(bad);
+    else {
+      fail(bad);
+      problems++;
+    }
+  };
+  check(await has("git"), "git", "git is not installed");
+  check(await has("gh"), "GitHub CLI", "gh is not installed: brew install gh");
+  check(await has("gh", ["auth", "status"]), "gh logged in", "gh is not logged in: gh auth login");
+  const scopes =
+    (await execa("gh", ["auth", "status"], { reject: false })).stderr +
+    (await execa("gh", ["auth", "status"], { reject: false })).stdout;
+  check(
+    /project/.test(scopes),
+    "gh has the project scope",
+    "gh may lack the project scope: gh auth refresh -s project",
+    true,
+  );
+  check(
+    await has("tailscale", ["version"]),
+    "Tailscale",
+    "Tailscale CLI not found (needed for phone access)",
+    true,
+  );
+
+  const catalog = loadCatalog(paths.catalog);
+  check(
+    existsSync(paths.catalog) && catalog.errors.length === 0,
+    `catalog: ${catalog.items.length} items at ${paths.catalog}`,
+    existsSync(paths.catalog)
+      ? `catalog has invalid items: ${catalog.errors.join("; ")}`
+      : `no catalog at ${paths.catalog} (clone boros-catalog there)`,
+    true,
+  );
+
+  let settings: SettingsStore | null = null;
+  try {
+    settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
+    ok("settings are valid");
+  } catch (e) {
+    fail(`settings are invalid: ${e instanceof Error ? e.message : e}`);
+    problems++;
+  }
+
+  const claude = await new ClaudeAdapter(paths.mounts).status();
+  check(claude.installed, `Claude Code ${claude.version ?? ""}`, claude.detail);
+  const codex = await new CodexAdapter().status();
+  const codexEnabled = settings?.get().runtimes.codex.enabled ?? false;
+  check(
+    codex.installed || !codexEnabled,
+    codex.installed ? `Codex ${codex.version}` : "Codex disabled",
+    codex.detail,
+    !codexEnabled,
+  );
+
+  if (withIsolation && settings) {
+    const runtimes: Array<"claude" | "codex"> = codexEnabled ? ["claude", "codex"] : ["claude"];
+    for (const runtime of runtimes) {
+      const passed = await runIsolationTest(runtime, paths, settings);
+      check(
+        passed,
+        `${runtime} passed the isolation test`,
+        `${runtime} FAILED the isolation test: it will not execute cards`,
+      );
+    }
+  } else {
+    say("  (run `boros doctor --isolation` to prove each runtime's sandbox; it costs a few tokens)");
+  }
+  say(problems === 0 ? "\nBOROS is ready." : `\n${problems} problem(s) to fix.`);
+  return problems;
+}
+
+async function upgrade() {
+  say("Upgrading BOROS");
+  const git = new Git(paths.repo);
+  await git.run("pull", "--ff-only");
+  await execa("pnpm", ["install", "--frozen-lockfile"], { cwd: paths.repo, stdio: "inherit" });
+  await execa("pnpm", ["build"], { cwd: paths.repo, stdio: "inherit" });
+  if (platform() === "darwin")
+    await execa("launchctl", ["kickstart", "-k", `gui/${process.getuid?.()}/${LABEL}`], { reject: false });
+  ok("upgraded; the heart migrates its database on start");
+}
+
+async function main() {
+  const [cmd, ...rest] = process.argv.slice(2);
+  switch (cmd) {
+    case "install":
+      return install();
+    case "start": {
+      const { startHeart } = await import("../main");
+      await startHeart({ demo: rest.includes("--demo") });
+      return;
+    }
+    case "stop":
+      await execa("launchctl", ["bootout", `gui/${process.getuid?.()}/${LABEL}`], { reject: false });
+      return ok("heart stopped");
+    case "pair":
+      return pair();
+    case "doctor":
+      process.exitCode = (await doctor(rest.includes("--isolation"))) > 0 ? 1 : 0;
+      return;
+    case "upgrade":
+      return upgrade();
+    default:
+      say("usage: boros <install | start [--demo] | stop | pair | doctor [--isolation] | upgrade>");
+  }
+}
+
+void main();

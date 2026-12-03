@@ -1,0 +1,86 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { execa } from "execa";
+
+/** Thin wrapper over the git CLI (decision: no abstraction layer; worktrees are native to git). */
+export class Git {
+  constructor(private readonly cwd: string) {}
+
+  async run(...args: string[]): Promise<string> {
+    const { stdout } = await execa("git", args, { cwd: this.cwd });
+    return stdout.trim();
+  }
+
+  async tryRun(...args: string[]): Promise<{ ok: boolean; out: string }> {
+    const r = await execa("git", args, { cwd: this.cwd, reject: false });
+    return { ok: r.exitCode === 0, out: `${r.stdout}\n${r.stderr}`.trim() };
+  }
+
+  async head(): Promise<string> {
+    return this.run("rev-parse", "HEAD");
+  }
+
+  async defaultBranch(): Promise<string> {
+    const r = await this.tryRun("symbolic-ref", "--short", "refs/remotes/origin/HEAD");
+    return r.ok ? r.out.replace(/^origin\//, "") : "main";
+  }
+
+  async isClean(): Promise<boolean> {
+    return (await this.run("status", "--porcelain")) === "";
+  }
+
+  /** Create an isolated worktree on a new branch for one card. */
+  async addWorktree(path: string, branch: string, base: string): Promise<void> {
+    mkdirSync(dirname(path), { recursive: true });
+    if (existsSync(path)) await this.tryRun("worktree", "remove", "--force", path);
+    await this.tryRun("branch", "-D", branch);
+    await this.run("worktree", "add", "-b", branch, path, base);
+  }
+
+  async removeWorktree(path: string): Promise<void> {
+    await this.tryRun("worktree", "remove", "--force", path);
+    await this.tryRun("worktree", "prune");
+  }
+
+  async commitAll(message: string): Promise<boolean> {
+    await this.run("add", "-A");
+    if ((await this.run("status", "--porcelain")) === "") return false;
+    await this.run("commit", "-m", message);
+    return true;
+  }
+
+  async push(branch: string): Promise<void> {
+    await this.run("push", "-u", "origin", branch);
+  }
+
+  /**
+   * Make concurrent appends to a file merge without conflicts, using git's built-in union driver. The attribute
+   * lives in the repository's local `info/attributes`, never in the project's committed files.
+   */
+  async unionMerge(file: string): Promise<void> {
+    const common = await this.run("rev-parse", "--path-format=absolute", "--git-common-dir");
+    const attributes = join(common, "info", "attributes");
+    const line = `${file} merge=union`;
+    const current = existsSync(attributes) ? readFileSync(attributes, "utf8") : "";
+    if (current.split("\n").includes(line)) return;
+    mkdirSync(dirname(attributes), { recursive: true });
+    writeFileSync(attributes, `${current}${current && !current.endsWith("\n") ? "\n" : ""}${line}\n`);
+  }
+
+  /** Bring the branch up to date with its base. Returns false (and aborts) on a conflict. */
+  async rebase(base: string): Promise<boolean> {
+    if ((await this.tryRun("merge-base", "--is-ancestor", base, "HEAD")).ok) return true;
+    const r = await this.tryRun("rebase", base);
+    if (!r.ok) await this.tryRun("rebase", "--abort");
+    return r.ok;
+  }
+
+  async changedFiles(base: string): Promise<string[]> {
+    const out = await this.run("diff", "--name-only", `${base}...HEAD`);
+    return out ? out.split("\n") : [];
+  }
+
+  async diffStat(base: string): Promise<string> {
+    return this.run("diff", "--stat", `${base}...HEAD`);
+  }
+}

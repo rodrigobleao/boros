@@ -1,0 +1,529 @@
+import {
+  EVENTS,
+  PERIODS,
+  PRIORITIES,
+  RISK_LEVELS,
+  ROLES,
+  type RoleAssignment,
+  RUNTIMES,
+  type ScheduleRule,
+  type Settings,
+  TIERS,
+  WEEKDAYS,
+} from "@boros/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { api } from "../lib/api";
+
+interface SettingsResponse {
+  values: Settings;
+  defaults: Settings;
+  overrides: Record<string, unknown>;
+}
+
+const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
+  { key: "feast", title: "Feast", help: "When eating stops and resumes." },
+  { key: "alwaysFeasting", title: "Always Feasting", help: "Using leftover quota before each reset." },
+  {
+    key: "scheduler",
+    title: "Agents",
+    help: "Parallel agents adapt to your Mac and the queue; the ceiling is a safety stop.",
+  },
+  { key: "quality", title: "Quality", help: "Review rounds, failures, and which risks need your approval." },
+  { key: "cards", title: "Cards", help: "Budgets per card." },
+  { key: "interview", title: "Interview", help: "How the BOROS chat asks questions." },
+  { key: "commands", title: "Commands", help: "Confirmations for command buttons." },
+  { key: "transcripts", title: "Transcripts", help: "How long full agent transcripts are kept." },
+  { key: "projects", title: "Projects", help: "Where new projects are created." },
+  { key: "runtimes", title: "Models", help: "Which AI tools are enabled and the model used at each tier." },
+  {
+    key: "roles",
+    title: "Roles",
+    help: "Who does what. The first enabled entry that matches the card's risk wins.",
+  },
+  { key: "sandbox", title: "Sandbox", help: "What agents may reach. Changes ask for Face ID." },
+  { key: "web", title: "Web", help: "Port of the local server (restart needed)." },
+];
+
+const RATIO_KEYS = new Set(["stopAtUsage", "weeklyReserve", "cpuLimit", "memoryLimit", "budgetAlert"]);
+
+function setAt(path: string[], value: unknown): Record<string, unknown> {
+  return path.reduceRight<unknown>((acc, k) => ({ [k]: acc }), value) as Record<string, unknown>;
+}
+
+function Leaf({
+  path,
+  value,
+  fallback,
+  overridden,
+  onSave,
+  onReset,
+}: {
+  path: string[];
+  value: unknown;
+  fallback: unknown;
+  overridden: boolean;
+  onSave: (v: unknown) => void;
+  onReset: () => void;
+}) {
+  const key = path[path.length - 1] ?? "";
+  const [draft, setDraft] = useState<string>(
+    Array.isArray(value) ? (value as unknown[]).join(", ") : String(value),
+  );
+  const label = key.replace(/([A-Z])/g, " $1").toLowerCase();
+  let input: React.ReactNode;
+  if (typeof value === "boolean") {
+    input = (
+      <input
+        type="checkbox"
+        checked={value}
+        onChange={(e) => onSave(e.target.checked)}
+        className="h-5 w-5 accent-teal"
+      />
+    );
+  } else if (typeof value === "number") {
+    const ratio = RATIO_KEYS.has(key);
+    input = (
+      <span className="flex items-center gap-1">
+        <input
+          type="number"
+          value={ratio ? Math.round(Number(draft) * 100) : draft}
+          step={1}
+          onChange={(e) => setDraft(String(ratio ? Number(e.target.value) / 100 : e.target.value))}
+          onBlur={() => Number(draft) !== value && onSave(Number(draft))}
+          className="w-28 rounded-lg border border-line bg-ground px-2 py-1 text-right"
+        />
+        {ratio && "%"}
+      </span>
+    );
+  } else if (Array.isArray(value) && value.every((v) => typeof v === "string")) {
+    input = (
+      <input
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() =>
+          onSave(
+            draft
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean),
+          )
+        }
+        className="w-full min-w-0 rounded-lg border border-line bg-ground px-2 py-1"
+      />
+    );
+  } else {
+    input = (
+      <input
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => draft !== value && onSave(draft)}
+        className="w-56 rounded-lg border border-line bg-ground px-2 py-1"
+      />
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
+      <span className="w-52 capitalize">{label}</span>
+      <span className="min-w-0 flex-1">{input}</span>
+      <span className="text-xs text-muted">
+        {overridden ? (
+          <button type="button" onClick={onReset} className="underline">
+            Reset to{" "}
+            {Array.isArray(fallback) ? (fallback as unknown[]).join(", ") || "none" : String(fallback)}
+          </button>
+        ) : (
+          "default"
+        )}
+      </span>
+    </div>
+  );
+}
+
+const field = "rounded-lg border border-line bg-ground px-2 py-1";
+
+function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: ScheduleRule[]) => void }) {
+  const update = (i: number, patch: Partial<ScheduleRule>) =>
+    onSave(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <div className="flex flex-col gap-2">
+      {rules.map((r, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: rules are ordered and have no identity
+        <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl border border-line p-2 text-sm">
+          <div className="flex gap-1">
+            {WEEKDAYS.map((d) => (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={r.days.includes(d)}
+                onClick={() => {
+                  const days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d];
+                  if (days.length > 0) update(i, { days: WEEKDAYS.filter((w) => days.includes(w)) });
+                }}
+                className={
+                  r.days.includes(d)
+                    ? "rounded-md bg-teal px-1.5 py-0.5 text-surface capitalize"
+                    : "rounded-md px-1.5 py-0.5 text-muted capitalize"
+                }
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+          <input
+            type="time"
+            value={r.from}
+            onChange={(e) => update(i, { from: e.target.value })}
+            className={field}
+            aria-label="From"
+          />
+          <span className="text-muted">to</span>
+          <input
+            type="time"
+            value={r.to}
+            onChange={(e) => update(i, { to: e.target.value })}
+            className={field}
+            aria-label="To"
+          />
+          <select
+            value={r.period}
+            onChange={(e) => update(i, { period: e.target.value as ScheduleRule["period"] })}
+            className={field}
+            aria-label="Period"
+          >
+            {PERIODS.map((p) => (
+              <option key={p} value={p}>
+                {p} time
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => onSave(rules.filter((_, j) => j !== i))}
+            className="ml-auto text-muted underline"
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() =>
+          onSave([
+            ...rules,
+            { days: ["mon", "tue", "wed", "thu", "fri"], from: "09:00", to: "18:00", period: "work" },
+          ])
+        }
+        className="self-start rounded-lg border border-line px-3 py-1 text-sm"
+      >
+        Add hours
+      </button>
+    </div>
+  );
+}
+
+function RolesEditor({
+  roles,
+  runtimes,
+  onSave,
+}: {
+  roles: Settings["roles"];
+  runtimes: Settings["runtimes"];
+  onSave: (r: Settings["roles"]) => void;
+}) {
+  const set = (role: (typeof ROLES)[number], list: RoleAssignment[]) => onSave({ ...roles, [role]: list });
+  return (
+    <div className="flex flex-col divide-y divide-line">
+      {ROLES.map((role) => {
+        const list = roles[role] ?? [];
+        return (
+          <div key={role} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3">
+            <span className="w-28 pt-1 font-semibold capitalize">{role}</span>
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              {list.map((a, i) => {
+                const update = (patch: Partial<RoleAssignment>) =>
+                  set(
+                    role,
+                    list.map((x, j) => (j === i ? { ...x, ...patch } : x)),
+                  );
+                return (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: order is the priority
+                  <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="w-5 text-muted">{i + 1}.</span>
+                    <select
+                      value={a.runtime}
+                      onChange={(e) => update({ runtime: e.target.value as RoleAssignment["runtime"] })}
+                      className={field}
+                      aria-label={`${role} runtime`}
+                    >
+                      {RUNTIMES.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                          {runtimes[r]?.enabled ? "" : " (off)"}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={a.tier}
+                      onChange={(e) => update({ tier: e.target.value as RoleAssignment["tier"] })}
+                      className={field}
+                      aria-label={`${role} tier`}
+                    >
+                      {TIERS.map((t) => (
+                        <option key={t} value={t}>
+                          {t} · {runtimes[a.runtime]?.tiers[t]}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-muted">for</span>
+                    {RISK_LEVELS.map((r) => {
+                      const on = !a.risks || a.risks.length === 0 || a.risks.includes(r);
+                      return (
+                        <label key={r} className="flex items-center gap-1">
+                          <input
+                            type="checkbox"
+                            className="accent-teal"
+                            checked={on}
+                            onChange={() => {
+                              const cur = !a.risks || a.risks.length === 0 ? [...RISK_LEVELS] : a.risks;
+                              const next = on ? cur.filter((x) => x !== r) : [...cur, r];
+                              if (next.length === 0) return;
+                              update({
+                                risks:
+                                  next.length === RISK_LEVELS.length
+                                    ? undefined
+                                    : RISK_LEVELS.filter((x) => next.includes(x)),
+                              });
+                            }}
+                          />
+                          {r}
+                        </label>
+                      );
+                    })}
+                    {list.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          set(
+                            role,
+                            list.filter((_, j) => j !== i),
+                          )
+                        }
+                        className="text-muted underline"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => set(role, [...list, { runtime: "claude", tier: "standard" }])}
+                className="self-start text-sm text-teal underline"
+              >
+                Add fallback
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Notifications({ n, onSave }: { n: Settings["notifications"]; onSave: (patch: unknown) => void }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h3 className="mb-2 font-semibold">Push by period</h3>
+        <table className="text-sm">
+          <thead>
+            <tr>
+              <th className="pr-6 text-left font-normal text-muted">Period</th>
+              {PRIORITIES.map((p) => (
+                <th key={p} className="px-3 font-normal capitalize text-muted">
+                  {p}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {PERIODS.map((period) => (
+              <tr key={period}>
+                <td className="py-1 pr-6 capitalize">{period} time</td>
+                {PRIORITIES.map((p) => (
+                  <td key={p} className="px-3 text-center">
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5 accent-teal"
+                      checked={(n.push[period] ?? []).includes(p)}
+                      aria-label={`${period} ${p}`}
+                      onChange={(e) => {
+                        const cur = n.push[period] ?? [];
+                        onSave({
+                          notifications: {
+                            push: { [period]: e.target.checked ? [...cur, p] : cur.filter((x) => x !== p) },
+                          },
+                        });
+                      }}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <h3 className="mb-1 font-semibold">Hours</h3>
+        <p className="mb-2 text-sm text-muted">
+          Rules are checked in order; anything not covered is {n.defaultPeriod} time.
+        </p>
+        <ScheduleEditor rules={n.schedule} onSave={(schedule) => onSave({ notifications: { schedule } })} />
+      </div>
+      <div>
+        <h3 className="mb-2 font-semibold">Events</h3>
+        <div className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
+          {EVENTS.map((e) => (
+            <label key={e} className="flex items-center justify-between gap-2 text-sm">
+              <span>{e.replace(/[._]/g, " ")}</span>
+              <select
+                value={n.events[e]}
+                onChange={(ev) => onSave({ notifications: { events: { [e]: ev.target.value } } })}
+                className="rounded-lg border border-line bg-ground px-2 py-1"
+              >
+                {PRIORITIES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
+      </div>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          className="h-5 w-5 accent-teal"
+          checked={n.summaryOnSleepEnd}
+          onChange={(e) => onSave({ notifications: { summaryOnSleepEnd: e.target.checked } })}
+        />
+        Send one summary when sleep time ends
+      </label>
+    </div>
+  );
+}
+
+export function SettingsPage() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["settings"],
+    queryFn: () => api<SettingsResponse>("GET", "/api/settings"),
+  });
+  const log = useQuery({
+    queryKey: ["settings-log"],
+    queryFn: () =>
+      api<Array<{ at: string; path: string; from: unknown; to: unknown }>>("GET", "/api/settings/changelog"),
+  });
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(patch: unknown) {
+    try {
+      await api("PUT", "/api/settings", patch);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    await qc.invalidateQueries({ queryKey: ["settings"] });
+    await qc.invalidateQueries({ queryKey: ["settings-log"] });
+    await qc.invalidateQueries({ queryKey: ["state"] });
+  }
+  async function reset(path: string) {
+    await api("POST", "/api/settings/reset", { path });
+    await qc.invalidateQueries({ queryKey: ["settings"] });
+    await qc.invalidateQueries({ queryKey: ["settings-log"] });
+  }
+
+  if (!q.data) return <p className="p-6 text-muted">Loading…</p>;
+  const { values, defaults, overrides } = q.data;
+
+  const leaves = (
+    obj: Record<string, unknown>,
+    def: Record<string, unknown>,
+    path: string[],
+  ): React.JSX.Element[] =>
+    Object.entries(obj).flatMap(([k, v]) => {
+      const p = [...path, k];
+      if (v && typeof v === "object" && !Array.isArray(v) && path[0] !== "feast")
+        return leaves(v as Record<string, unknown>, (def?.[k] ?? {}) as Record<string, unknown>, p);
+      if (path[0] === "feast" && k === "shares") return [];
+      return [
+        <Leaf
+          key={`${p.join(".")}:${JSON.stringify(v)}`}
+          path={p}
+          value={v}
+          fallback={def?.[k]}
+          overridden={Object.keys(overrides).some(
+            (o) => o === p.join(".") || o.startsWith(`${p.join(".")}.`),
+          )}
+          onSave={(nv) => void save(setAt(p, nv))}
+          onReset={() => void reset(p.join("."))}
+        />,
+      ];
+    });
+
+  return (
+    <div className="mx-auto max-w-4xl p-4">
+      <h1 className="mb-1 text-2xl font-semibold">Settings</h1>
+      <p className="mb-4 text-muted">
+        Every value can be changed and reset to its default. Changes are saved to your boros-settings
+        repository.
+      </p>
+      {error && <p className="sticky top-0 mb-3 rounded-lg bg-amber-soft px-3 py-2 text-amber">{error}</p>}
+
+      <section className="mb-4 rounded-2xl bg-surface p-4">
+        <h2 className="text-lg font-semibold">Notifications</h2>
+        <p className="mb-3 text-sm text-muted">
+          Which priorities push in each period, and the priority of each event.
+        </p>
+        <Notifications n={values.notifications} onSave={(p) => void save(p)} />
+      </section>
+
+      {SECTIONS.map((s) => (
+        <section key={s.key} className="mb-4 rounded-2xl bg-surface p-4">
+          <h2 className="text-lg font-semibold">{s.title}</h2>
+          <p className="mb-2 text-sm text-muted">{s.help}</p>
+          {s.key === "roles" ? (
+            <RolesEditor
+              roles={values.roles}
+              runtimes={values.runtimes}
+              onSave={(roles) => void save({ roles })}
+            />
+          ) : (
+            <div className="divide-y divide-line">
+              {leaves(
+                { [s.key]: values[s.key] } as Record<string, unknown>,
+                { [s.key]: defaults[s.key] } as Record<string, unknown>,
+                [],
+              )}
+            </div>
+          )}
+        </section>
+      ))}
+
+      <section className="rounded-2xl bg-surface p-4">
+        <h2 className="mb-2 text-lg font-semibold">Change log</h2>
+        <ul className="text-sm">
+          {(log.data ?? []).slice(0, 50).map((c) => (
+            <li key={`${c.at}${c.path}`} className="py-1">
+              <span className="text-muted">{new Date(c.at).toLocaleString()}</span> {c.path}:{" "}
+              {JSON.stringify(c.from)} → {JSON.stringify(c.to)}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
