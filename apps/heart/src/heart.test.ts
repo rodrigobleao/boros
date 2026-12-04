@@ -792,6 +792,164 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
   });
 });
 
+describe("retrying a blocked card", () => {
+  const BRANCH = "feat/APP-1-card-app-1";
+
+  /**
+   * One card whose first fang writes a file and reports blocked; later fangs add another file and finish. `origin`
+   * adds a bare remote, so the card has a branch and a pull request there, and the first run is blocked by CI.
+   */
+  async function blockedCard({ origin = false } = {}) {
+    let fangs = 0;
+    let headAction: unknown = null;
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return headAction ? `\`\`\`boros-action\n${JSON.stringify(headAction)}\n\`\`\`` : "ok";
+        if (opts.level === "investigator") return approve;
+        fangs++;
+        const first = fangs === 1;
+        mkdirSync(join(opts.cwd, "src"), { recursive: true });
+        if (first) writeFileSync(join(opts.cwd, "src/first.ts"), "first\n");
+        else writeFileSync(join(opts.cwd, "src/second.ts"), "second\n");
+        return first && !origin
+          ? report("blocked", { summary: "the build tool is missing" })
+          : report("done");
+      },
+    });
+    const remote = join(env.root, "origin.git");
+    if (origin) {
+      git(env.root, "init", "-q", "--bare", "-b", "main", remote);
+      git(env.code, "remote", "add", "origin", remote);
+      git(env.code, "push", "-q", "origin", "main");
+      let checks = 0;
+      env.backend.checks = async () => (++checks === 1 ? ("failure" as never) : "none");
+    }
+    const head = env.heart.head("app");
+    const say = async (action: unknown) => {
+      headAction = action;
+      await env.heart.chat(head.id, "do it");
+      headAction = null;
+    };
+    await say({ action: "create_cards", cards: [newCard("APP-1")] });
+    await env.heart.command("app", "bite");
+    await env.heart.idle();
+    const { app } = createApp({
+      heart: env.heart,
+      settings: env.settings,
+      passkeys: { valid: () => true, elevated: () => false } as never,
+      uiDist: join(env.root, "no-ui"),
+      settingsRepo: env.paths.settingsRepo,
+    });
+    const retry = (body?: unknown) =>
+      app.request("/api/cards/app/APP-1/retry", {
+        method: "POST",
+        body: body ? JSON.stringify(body) : undefined,
+        headers: { "content-type": "application/json" },
+      });
+    const rerun = async () => {
+      await env.heart.command("app", "bite");
+      await env.heart.idle();
+    };
+    const status = () => env.backend.cards.get("app/APP-1")?.status;
+    const brief = () => env.fake.sessions.filter((o) => o.level === "executor").at(-1)?.instructions ?? "";
+    const files = () => git(env.code, "ls-tree", "-r", "--name-only", BRANCH);
+    return { ...env, remote, head, say, retry, rerun, status, brief, files };
+  }
+
+  it("resumes on its existing branch, telling the new fang why", async () => {
+    const t = await blockedCard();
+    expect(t.status()).toBe("blocked");
+    expect((await t.retry({ reason: "the tool is installed now" })).status).toBe(200);
+    expect(t.status()).toBe("ready");
+    expect(t.backend.comments.at(-1)?.body).toContain("the tool is installed now");
+    expect(t.backend.comments.at(-1)?.body).toContain(`continues on branch \`${BRANCH}\``);
+
+    await t.rerun();
+    expect(t.status()).toBe("done");
+    expect(t.brief()).toContain("**Why it was blocked:** the build tool is missing");
+    expect(t.brief()).toContain("**Why it is retried:** the tool is installed now");
+    expect(t.files()).toContain("src/first.ts");
+    expect(t.files()).toContain("src/second.ts");
+  });
+
+  it("keeps the pull request and its branch after CI failed", async () => {
+    const t = await blockedCard({ origin: true });
+    expect(t.status()).toBe("blocked");
+    expect((await t.retry()).status).toBe(200);
+    await t.rerun();
+    expect(t.status()).toBe("done");
+    expect(t.brief()).toContain("CI failed on the pull request.");
+    expect(t.backend.prs).toHaveLength(1);
+    expect(t.backend.prs[0]?.merged).toBe(true);
+    const pushed = git(t.remote, "ls-tree", "-r", "--name-only", BRANCH);
+    expect(pushed).toContain("src/first.ts");
+    expect(pushed).toContain("src/second.ts");
+  });
+
+  it("finds the pull request opened before the heart recorded them", async () => {
+    const t = await blockedCard({ origin: true });
+    t.db.run("DELETE FROM kv WHERE key = 'pr:app/APP-1'");
+    const before = git(t.remote, "rev-parse", BRANCH).trim();
+    git(t.remote, "update-ref", "refs/pull/7/head", before);
+    t.backend.openPullRequest = async () => {
+      // As on GitHub, the push has already moved the pull request's head by the time it is asked for.
+      const pushed = git(t.remote, "rev-parse", BRANCH).trim();
+      expect(pushed).not.toBe(before);
+      git(t.remote, "update-ref", "refs/pull/7/head", pushed);
+      throw new Error("Validation Failed: A pull request already exists for me:branch.");
+    };
+    const merged: number[] = [];
+    t.backend.merge = async (_p, _c, pr) => {
+      merged.push(pr);
+    };
+    await t.retry();
+    await t.rerun();
+    expect(t.status()).toBe("done");
+    expect(merged).toEqual([7]);
+  });
+
+  it("starts from the default branch when its branch is gone, and says so on the issue", async () => {
+    const t = await blockedCard();
+    git(t.code, "branch", "-D", BRANCH);
+    expect((await t.retry()).status).toBe(200);
+    expect(t.backend.comments.at(-1)?.body).toContain("no longer exists: it starts again from the default");
+    await t.rerun();
+    expect(t.status()).toBe("done");
+    expect(t.brief()).toContain("earlier branch no longer exists");
+    expect(t.files()).not.toContain("src/first.ts");
+    expect(t.files()).toContain("src/second.ts");
+  });
+
+  it("rejects a card that is not blocked, naming its status, and changes nothing", async () => {
+    const t = await blockedCard();
+    await t.retry();
+    const comments = t.backend.comments.length;
+    const res = await t.retry({ reason: "again" });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toContain("APP-1 is ready, not blocked");
+    expect(t.status()).toBe("ready");
+    expect(t.backend.comments).toHaveLength(comments);
+  });
+
+  it("does the same through the head's action, after the user's tap", async () => {
+    const t = await blockedCard();
+    await t.say({ action: "retry_card", card: "APP-1", reason: "the tool is installed now" });
+    const pending = t.heart.listPendingActions().at(-1);
+    expect(pending).toMatchObject({
+      confirm: "tap",
+      summary: "Retry APP-1 from its existing branch: the tool is installed now",
+    });
+    expect(t.status()).toBe("blocked");
+    await t.heart.approveAction(pending?.id ?? "");
+    expect(t.status()).toBe("ready");
+    expect(t.backend.comments.at(-1)?.body).toContain("the tool is installed now");
+    await t.rerun();
+    expect(t.status()).toBe("done");
+    expect(t.files()).toContain("src/first.ts");
+  });
+});
+
 describe("rescue sessions (ADR 0014)", () => {
   function rescueSetup(chewSays: string[] = [approve]) {
     const told: string[] = [];

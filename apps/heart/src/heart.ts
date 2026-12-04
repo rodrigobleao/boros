@@ -235,7 +235,8 @@ export class Heart {
 
   /**
    * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions,
-   * release its leases and put its cards back in Ready so they run again from the default branch.
+   * release its leases and put its cards back in Ready so they run again from the default branch (a retried card,
+   * from its own branch).
    */
   async recover(): Promise<string[]> {
     const ended = this.now().toISOString();
@@ -268,12 +269,15 @@ export class Heart {
           .catch(() => {});
         continue;
       }
+      const from = this.runner.isRetry(project.slug, card.id)
+        ? "continues on its branch"
+        : "starts again from the default branch";
       await this.setCardStatus(project, card, "ready");
       restarted.push(`${project.slug}/${card.id}`);
       this.notify(
         "card.handoff",
         `${card.id} will start again`,
-        "boros restarted while this card was running. It is back in Ready and starts again from the default branch.",
+        `boros restarted while this card was running. It is back in Ready and ${from}.`,
         `/p/${project.slug}/board`,
       );
     }
@@ -691,6 +695,15 @@ export class Heart {
         this.noteForHead(projectSlug, `Cancelled ${card.id}.`);
         return;
       }
+      case "retry_card": {
+        const project = this.ownProject(projectSlug);
+        const { branch, found } = await this.retryCard(project.slug, action.card, action.reason);
+        this.noteForHead(
+          projectSlug,
+          `${action.card} is back in Ready; it ${found ? `continues on branch ${branch}` : "starts from the default branch (its branch no longer exists)"}.`,
+        );
+        return;
+      }
       case "update_card": {
         const project = this.ownProject(projectSlug);
         const card = await this.unfinishedCard(project, action.card);
@@ -764,6 +777,22 @@ export class Heart {
         return;
       }
     }
+  }
+
+  // ---------- retry ----------
+
+  /** Put a blocked card back in Ready; its next run continues on its existing branch and pull request. */
+  async retryCard(projectSlug: string, cardId: string, reason: string) {
+    const project = this.projects.get(projectSlug);
+    const card = (await this.cards(project)).find((c) => c.id === cardId);
+    if (!card) throw new Error(`${project.slug} has no card ${cardId}`);
+    if (card.status !== "blocked")
+      throw new Error(`${cardId} is ${card.status}, not blocked: only blocked cards can be retried`);
+    if (HEART_CARD.test(card.id))
+      throw new Error(`${cardId} is run by the heart, not by a fang: it cannot be retried`);
+    const retry = await this.runner.prepareRetry(project, card, reason);
+    await this.setCardStatus(project, card, "ready");
+    return retry;
   }
 
   // ---------- rescue (ADR 0014) ----------
@@ -1176,6 +1205,8 @@ export function describeAction(action: HeadAction): string {
       return `Answer ${action.card}'s fang: "${action.text}"`;
     case "cancel_card":
       return `Cancel ${action.card}: ${action.reason}`;
+    case "retry_card":
+      return `Retry ${action.card} from its existing branch: ${action.reason}`;
     case "update_card": {
       const c = action.changes;
       const parts = [
