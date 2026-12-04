@@ -85,6 +85,15 @@ export type ScheduleRule = z.infer<typeof ScheduleRule>;
 export const CacheDir = z.object({
   /** Environment variables that point the tool at the folder (several when its major versions differ). */
   env: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "environment variable name")).min(1),
+  /**
+   * Lock folders the tool insists on creating at a fixed path under /tmp, shared by every project (pnpm >= 11
+   * ignores TMPDIR for them). `{uid}` is the user's id. Only folders directly under /tmp are allowed.
+   */
+  locks: z
+    .array(
+      z.string().regex(/^\/tmp\/[A-Za-z0-9._-]+(\{uid\}[A-Za-z0-9._-]*)?$/, "a folder directly under /tmp"),
+    )
+    .default([]),
 });
 export type CacheDir = z.infer<typeof CacheDir>;
 

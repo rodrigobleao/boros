@@ -44,6 +44,15 @@ describe("SettingsStore", () => {
     expect(add("..", ["X"])).toThrow();
     expect(add("pip", [])).toThrow();
     expect(add("pip", ["NOT A NAME"])).toThrow();
+    const locks = (l: string[]) => () =>
+      s.update({ sandbox: { cacheDirs: { pip: { env: ["PIP_CACHE_DIR"], locks: l } } } });
+    expect(locks(["/etc/pip-locks"])).toThrow();
+    expect(locks(["/tmp/../etc"])).toThrow();
+    expect(locks(["/tmp/a/b"])).toThrow();
+    expect(s.get().sandbox.cacheDirs.pnpm?.locks).toEqual([
+      "/tmp/pnpm-store-operation-locks-{uid}",
+      "/tmp/pnpm-dir-locks-{uid}",
+    ]);
     add("pip", ["PIP_CACHE_DIR"])();
     expect(s.get().sandbox.cacheDirs.pip?.env).toEqual(["PIP_CACHE_DIR"]);
   });

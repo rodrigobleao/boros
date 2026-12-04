@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Project, type Settings } from "@boros/shared";
@@ -58,8 +58,36 @@ function ensureRealDirectory(dir: string): void {
     throw new Error(`cache dir ${dir} is not a real directory (link or file): delete it and try again`);
 }
 
-/** The project's own package caches (settings sandbox.cacheDirs), created if missing. */
-function projectCaches(settings: Settings, storesDir: string, project: string) {
+/**
+ * A lock folder shared by every project and by the user's own tools, outside any sandbox. A fang could plant a
+ * link in it to make a later unsandboxed run write elsewhere, so links are removed before every session.
+ */
+function ensureLockDir(dir: string): void {
+  const stat = lstatSync(dir, { throwIfNoEntry: false });
+  if (!stat) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  else if (!stat.isDirectory())
+    throw new Error(`lock dir ${dir} is not a real directory (link or file): delete it and try again`);
+  const sweep = (d: string, depth: number) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isSymbolicLink()) unlinkSync(p);
+      else if (e.isDirectory() && depth > 0) sweep(p, depth - 1);
+    }
+  };
+  sweep(dir, 3);
+}
+
+/** Where /tmp really is (/private/tmp on macOS): sandboxes match resolved paths. */
+function tmpRoot(): string {
+  try {
+    return realpathSync("/tmp");
+  } catch {
+    return "/tmp";
+  }
+}
+
+/** The project's own package caches (settings sandbox.cacheDirs), created if missing, and the tools' lock dirs. */
+function projectCaches(settings: Settings, storesDir: string, project: string, lockRoot: string) {
   // The slug becomes a folder name: never let it point at another project's caches.
   if (!Project.shape.slug.safeParse(project).success) throw new Error(`invalid project slug: ${project}`);
   const dirs: string[] = [];
@@ -69,6 +97,14 @@ function projectCaches(settings: Settings, storesDir: string, project: string) {
     ensureRealDirectory(dir);
     dirs.push(dir);
     for (const name of cache.env) env[name] = dir;
+    for (const lock of cache.locks ?? []) {
+      const path = join(
+        lockRoot,
+        lock.slice("/tmp/".length).replace("{uid}", String(process.getuid?.() ?? 0)),
+      );
+      ensureLockDir(path);
+      dirs.push(path);
+    }
   }
   return { dirs, env };
 }
@@ -81,6 +117,8 @@ export function buildPolicy(args: {
   project: string | null;
   /** Root of the per-project package caches (~/.boros/stores). */
   storesDir: string;
+  /** Where the tools' /tmp lock folders go (tests); the real /tmp otherwise. */
+  lockRoot?: string;
   /** Folders this session must not read on top of the sensitive paths (other projects' status files). */
   hiddenDirs?: string[];
   /** Worktree (executor, investigator) or the project's main repository (planner, read-only). */
@@ -95,7 +133,7 @@ export function buildPolicy(args: {
   if (level === "executor") for (const d of settings.sandbox.allowedDomains) domains.add(d);
   const caches =
     level === "executor" && args.project !== null
-      ? projectCaches(settings, args.storesDir, args.project)
+      ? projectCaches(settings, args.storesDir, args.project, args.lockRoot ?? tmpRoot())
       : { dirs: [], env: {} };
   return {
     // Planners (heads) and investigators (reviewers) never write: changes reach a repository only through cards.

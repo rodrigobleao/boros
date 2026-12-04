@@ -17,6 +17,8 @@ versioned with semantic versioning together with BOROS. Projects do not pin it: 
 - Rescue protocol (`protocols/rescue.md`): a supervised agent the user talks to directly, for what cards cannot fix,
   shipped through review and CI; the head proposes one with `start_rescue` (ADR 0014).
 
+- Default `sandbox.cacheDirs.pnpm.locks`: pnpm's fixed `/tmp` lock folders, writable by executors (ADR 0015).
+
 ### Changed
 - Head rules: the status files outrank the conversation so far; typed `bite`, `eat`, `bask`, `rattle` go to the heart.
 - Fang protocol: a catalog copy identical to the catalog's current version is applied without asking (ADR 0013).

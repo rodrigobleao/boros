@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -15,6 +15,7 @@ const brain = join(import.meta.dirname, "../../../../brain");
 function setup() {
   const home = mkdtempSync(join(tmpdir(), "boros-policy-"));
   const storesDir = join(home, "stores");
+  const lockRoot = join(home, "tmp");
   const settings = new SettingsStore({
     defaultsFile: join(brain, "defaults.yaml"),
     userFile: join(home, "settings.yaml"),
@@ -27,19 +28,26 @@ function setup() {
       level,
       project,
       storesDir,
+      lockRoot,
       workDir: "/work",
       readDirs: [],
       allowWebSearch: false,
     });
-  return { home, storesDir, settings, policy };
+  return { home, storesDir, lockRoot, settings, policy };
 }
 
 describe("buildPolicy cache dirs", () => {
   it("gives an executor its project's caches, creates them and points the tools at them", () => {
-    const { storesDir, policy } = setup();
+    const { storesDir, lockRoot, policy } = setup();
     const p = policy("executor");
     const dir = (tool: string) => join(storesDir, "app", tool);
-    expect(p.writable).toEqual(["/work", dir("pnpm"), dir("npm"), dir("yarn")]);
+    const uid = String(process.getuid?.() ?? 0);
+    const locks = [
+      join(lockRoot, `pnpm-store-operation-locks-${uid}`),
+      join(lockRoot, `pnpm-dir-locks-${uid}`),
+    ];
+    expect(p.writable).toEqual(["/work", dir("pnpm"), ...locks, dir("npm"), dir("yarn")]);
+    for (const l of locks) expect(existsSync(l)).toBe(true);
     for (const tool of ["pnpm", "npm", "yarn"]) expect(existsSync(dir(tool))).toBe(true);
     expect(p.env).toEqual({
       npm_config_store_dir: dir("pnpm"),
@@ -126,5 +134,35 @@ describe("buildPolicy cache dirs", () => {
     expect(fake.sessions[0]?.sandbox.env.npm_config_cache).toBe(join(storesDir, "app/npm"));
     expect(fake.sessions[0]?.sandbox.writable).toContain(join(storesDir, "app/npm"));
     sessions.end(info.id);
+  });
+});
+
+describe("buildPolicy lock dirs", () => {
+  it("removes links planted in a shared lock dir before a session", () => {
+    const { lockRoot, policy } = setup();
+    policy("executor");
+    const lock = join(lockRoot, `pnpm-dir-locks-${process.getuid?.() ?? 0}`);
+    mkdirSync(join(lock, "nested"), { recursive: true });
+    symlinkSync("/etc/hosts", join(lock, "planted"));
+    symlinkSync("/etc/hosts", join(lock, "nested", "planted"));
+    policy("executor");
+    expect(existsSync(join(lock, "nested"))).toBe(true);
+    expect(() => lstatSync(join(lock, "planted"))).toThrow();
+    expect(() => lstatSync(join(lock, "nested", "planted"))).toThrow();
+  });
+
+  it("refuses a lock dir that was swapped for a link", () => {
+    const { lockRoot, policy } = setup();
+    const lock = join(lockRoot, `pnpm-store-operation-locks-${process.getuid?.() ?? 0}`);
+    mkdirSync(lockRoot, { recursive: true });
+    symlinkSync("/etc", lock);
+    expect(() => policy("executor")).toThrow("not a real directory");
+  });
+
+  it("gives planners and reviewers no lock dirs", () => {
+    const { lockRoot, policy } = setup();
+    expect(policy("planner").writable).toEqual([]);
+    expect(policy("investigator").writable).toEqual([]);
+    expect(existsSync(lockRoot)).toBe(false);
   });
 });
