@@ -649,6 +649,25 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     expect(t.heart.sessions.messages(t.head.id).some((m) => m.text.includes("Stuck cards"))).toBe(false);
   });
 
+  it("drops cards from the status files once their issue is gone", async () => {
+    const t = await waitingCard();
+    const project = t.heart.projects.get("app");
+    t.backend.cards.set("app/APP-7", {
+      ...(t.backend.cards.get("app/APP-1") as Card),
+      id: "APP-7",
+      status: "ready",
+    });
+    await t.heart.cards(project);
+    t.backend.cards.delete("app/APP-7");
+    await t.heart.cards(project);
+    await t.heart.status.write(project);
+    const cards = readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8");
+    expect(cards).toContain("## APP-1");
+    expect(cards).not.toContain("APP-7");
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
   it("answers a waiting fang only after the user's tap", async () => {
     const t = await waitingCard();
     const pending = await t.act({ action: "reply_fang", card: "APP-1", text: "sqlite" });
