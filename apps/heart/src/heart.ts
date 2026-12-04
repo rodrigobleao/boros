@@ -220,6 +220,11 @@ export class Heart {
   async cards(project: Project): Promise<Card[]> {
     const cards = await this.d.backend.listCards(project);
     this.d.db.tx(() => {
+      // GitHub is the source of truth: a card whose issue is gone must not linger in the heads' status files.
+      const ids = new Set(cards.map((c) => c.id));
+      for (const row of this.d.db.all<{ id: string }>("SELECT id FROM cards WHERE project = ?", project.slug))
+        if (!ids.has(row.id))
+          this.d.db.run("DELETE FROM cards WHERE project = ? AND id = ?", project.slug, row.id);
       for (const c of cards) this.cacheCard(project.slug, c);
     });
     return cards;
