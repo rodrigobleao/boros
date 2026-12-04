@@ -12,6 +12,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ### Added
 - Default `sandbox.cacheDirs`: executors get a writable package cache per project for pnpm (store), npm (cache) and
   yarn (cache), under `~/.boros/stores/<project>/<tool>`, with the environment variables that point each tool at it.
+- Head rules: `retry_card` runs a blocked card again from its existing branch and pull request, after the user's tap
+  (also `POST /api/cards/:project/:id/retry`).
 - Fang protocol: protected paths (`.claude/skills`, `agents`, `commands`, `hooks`) are written through a
   `write_request` (a prey copy or fang-authored files), applied by the heart after the user's approval.
 - Head rules: card status files (`~/.boros/status/<project>/`) and three card actions, `reply_fang`, `cancel_card`

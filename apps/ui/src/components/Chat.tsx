@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useHeart, useMessages } from "../lib/hooks";
-import { appendTranscript, type Dictation, getSpeechRecognition, startDictation } from "../lib/speech";
+import { MicButton } from "./MicButton";
 import { PendingActionItem } from "./PendingAction";
 
 const COMMAND_HELP: Record<Command, string> = {
@@ -236,76 +236,6 @@ function ModelSelector({ session }: { session: SessionInfo }) {
   );
 }
 
-/** Dictates into the message field; renders nothing in a browser without speech recognition. */
-function MicButton({
-  disabled,
-  onText,
-  onError,
-}: {
-  disabled: boolean;
-  onText: (text: string) => void;
-  onError: (reason: string) => void;
-}) {
-  const [listening, setListening] = useState(false);
-  const dictation = useRef<Dictation | null>(null);
-  const Recognition = getSpeechRecognition(window);
-
-  useEffect(() => () => dictation.current?.cancel(), []);
-  useEffect(() => {
-    if (!disabled) return;
-    dictation.current?.cancel();
-    setListening(false);
-  }, [disabled]);
-
-  if (!Recognition) return null;
-
-  function toggle(Constructor: NonNullable<typeof Recognition>) {
-    if (listening) {
-      dictation.current?.stop();
-      return;
-    }
-    // Set first: a failure to start calls onEnd synchronously.
-    setListening(true);
-    dictation.current = startDictation(Constructor, {
-      language: navigator.language,
-      onText,
-      onError,
-      onEnd: () => setListening(false),
-    });
-  }
-
-  const label = listening ? "Stop listening" : "Voice input";
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={() => toggle(Recognition)}
-      aria-label={label}
-      aria-pressed={listening}
-      title={label}
-      className={clsx(
-        "flex min-w-11 items-center justify-center rounded-xl border disabled:opacity-40 transition-colors",
-        listening
-          ? "animate-pulse border-danger bg-danger text-on-danger"
-          : "border-border bg-input enabled:hover:text-hover enabled:hover:border-hover",
-      )}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        aria-hidden="true"
-      >
-        <rect x="9" y="3" width="6" height="11" rx="3" />
-        <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-      </svg>
-    </button>
-  );
-}
-
 export function Chat({
   session,
   project,
@@ -320,6 +250,7 @@ export function Chat({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [dictating, setDictating] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const confirm: string[] = heart.data?.settings.commands.confirm ?? [];
 
@@ -330,7 +261,7 @@ export function Chat({
 
   async function send(e?: FormEvent) {
     e?.preventDefault();
-    if (!session || !text.trim()) return;
+    if (!session || dictating || !text.trim()) return;
     const value = text.trim();
     setText("");
     await api("POST", "/api/chat", { sessionId: session.id, text: value });
@@ -435,6 +366,7 @@ export function Chat({
             }
           }}
           rows={1}
+          readOnly={dictating}
           disabled={!session || ended}
           placeholder={ended ? "This chat has ended. It is in the Trail." : "Message Boros Head"}
           className="min-h-11 flex-1 resize-none rounded-xl border border-border bg-input px-3 py-2.5"
@@ -443,12 +375,14 @@ export function Chat({
         <MicButton
           key={session?.id}
           disabled={!session || ended}
-          onText={(spoken) => setText((current) => appendTranscript(current, spoken))}
-          onError={setNotice}
+          value={text}
+          onChange={setText}
+          onNotice={setNotice}
+          onRecording={setDictating}
         />
         <button
           type="submit"
-          disabled={!session || ended || !text.trim()}
+          disabled={!session || ended || dictating || !text.trim()}
           className="rounded-xl bg-accent px-4 font-semibold text-on-accent disabled:opacity-40 hover:bg-accent-hover transition-colors"
         >
           Send

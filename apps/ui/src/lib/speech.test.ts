@@ -1,24 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   appendTranscript,
   getSpeechRecognition,
+  RESTART_DELAY_MS,
   type Recognition,
   type RecognitionResultEvent,
+  SILENCE_MS,
+  STOP_TIMEOUT_MS,
   startDictation,
 } from "./speech";
 
 class FakeRecognition implements Recognition {
-  static last: FakeRecognition | undefined;
   lang = "";
   continuous = true;
   interimResults = true;
+  onaudiostart: Recognition["onaudiostart"] = null;
   onresult: Recognition["onresult"] = null;
   onerror: Recognition["onerror"] = null;
   onend: Recognition["onend"] = null;
   calls: string[] = [];
-  constructor() {
-    FakeRecognition.last = this;
-  }
   start() {
     this.calls.push("start");
   }
@@ -30,12 +30,37 @@ class FakeRecognition implements Recognition {
   }
 }
 
-function listen(Constructor: new () => Recognition = FakeRecognition) {
+function results(resultIndex: number, ...items: [string, boolean][]): RecognitionResultEvent {
+  return { resultIndex, results: items.map(([transcript, isFinal]) => ({ isFinal, 0: { transcript } })) };
+}
+
+let made: FakeRecognition[] = [];
+let Fake = fakeBrowser();
+
+/** A new class per test: the app keeps one instance per browser API. */
+function fakeBrowser() {
+  return class extends FakeRecognition {
+    constructor() {
+      super();
+      made.push(this);
+    }
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  made = [];
+  Fake = fakeBrowser();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function listen(Constructor: new () => Recognition = Fake) {
   const heard: string[] = [];
   const errors: string[] = [];
   let ends = 0;
   const dictation = startDictation(Constructor, {
-    language: "pt-PT",
     onText: (t) => heard.push(t),
     onError: (r) => errors.push(r),
     onEnd: () => ends++,
@@ -44,21 +69,23 @@ function listen(Constructor: new () => Recognition = FakeRecognition) {
 }
 
 function fake(): FakeRecognition {
-  if (!FakeRecognition.last) throw new Error("no recognition was created");
-  return FakeRecognition.last;
+  const last = made.at(-1);
+  if (!last) throw new Error("no recognition was created");
+  return last;
 }
 
-function results(resultIndex: number, ...items: [string, boolean][]): RecognitionResultEvent {
-  return { resultIndex, results: items.map(([transcript, isFinal]) => ({ isFinal, 0: { transcript } })) };
+/** The browser reports a result, then (as it would on its own) possibly the end. */
+function say(...items: [string, boolean][]) {
+  fake().onresult?.(results(0, ...items));
 }
 
 describe("speech recognition support", () => {
   it("finds the standard API", () => {
-    expect(getSpeechRecognition({ SpeechRecognition: FakeRecognition })).toBe(FakeRecognition);
+    expect(getSpeechRecognition({ SpeechRecognition: Fake })).toBe(Fake);
   });
 
   it("finds the webkit prefixed API", () => {
-    expect(getSpeechRecognition({ webkitSpeechRecognition: FakeRecognition })).toBe(FakeRecognition);
+    expect(getSpeechRecognition({ webkitSpeechRecognition: Fake })).toBe(Fake);
   });
 
   it("reports no support without either API", () => {
@@ -68,16 +95,20 @@ describe("speech recognition support", () => {
 });
 
 describe("dictation", () => {
-  it("starts recognition in the given language", () => {
+  it("always recognises Brazilian Portuguese, with interim results", () => {
     listen();
-    expect(fake().lang).toBe("pt-PT");
+    expect(fake().lang).toBe("pt-BR");
+    expect(fake().interimResults).toBe(true);
+    expect(fake().continuous).toBe(true);
     expect(fake().calls).toEqual(["start"]);
   });
 
-  it("delivers only the new final results", () => {
+  it("replaces an interim result with the final one", () => {
     const { heard } = listen();
-    fake().onresult?.(results(1, ["old", true], [" hello", true], ["wor", false]));
-    expect(heard).toEqual([" hello"]);
+    say(["olá mun", false]);
+    say(["olá mundo", true]);
+    say(["olá mundo", true], [" tudo", false]);
+    expect(heard).toEqual(["olá mun", "olá mundo", "olá mundo tudo"]);
   });
 
   it("asks recognition to stop and ends when it does", () => {
@@ -86,6 +117,57 @@ describe("dictation", () => {
     expect(fake().calls).toEqual(["start", "stop"]);
     expect(ends()).toBe(0);
     fake().onend?.();
+    expect(ends()).toBe(1);
+  });
+
+  it("delivers what arrives between the stop and the end", () => {
+    const { dictation, heard } = listen();
+    say(["bom", false]);
+    dictation.stop();
+    say(["bom dia", true]);
+    expect(heard.at(-1)).toBe("bom dia");
+  });
+
+  it("restarts when the browser ends on its own, keeping the text", () => {
+    const { heard, ends } = listen();
+    say(["primeira", true]);
+    vi.advanceTimersByTime(3000);
+    fake().onend?.();
+    say(["segunda", false]);
+    expect(fake().calls).toEqual(["start", "start"]);
+    expect(heard.at(-1)).toBe("primeira segunda");
+    expect(ends()).toBe(0);
+  });
+
+  it.each(["no-speech", "aborted"])("goes on after a %s error", (error) => {
+    const { errors, ends } = listen();
+    fake().onerror?.({ error });
+    fake().onend?.();
+    vi.advanceTimersByTime(RESTART_DELAY_MS);
+    expect(fake().calls).toEqual(["start", "start"]);
+    expect(errors).toEqual([]);
+    expect(ends()).toBe(0);
+  });
+
+  it("waits before restarting a recognition that ended at once", () => {
+    listen();
+    fake().onend?.();
+    expect(fake().calls).toEqual(["start"]);
+    vi.advanceTimersByTime(RESTART_DELAY_MS);
+    expect(fake().calls).toEqual(["start", "start"]);
+  });
+
+  it("gives up when it cannot restart", () => {
+    let starts = 0;
+    class Once extends Fake {
+      override start() {
+        if (starts++ > 0) throw new Error("refused");
+      }
+    }
+    const { errors, ends } = listen(Once);
+    fake().onend?.();
+    vi.advanceTimersByTime(RESTART_DELAY_MS * 10);
+    expect(errors).toContain("Voice input failed: refused.");
     expect(ends()).toBe(1);
   });
 
@@ -107,7 +189,7 @@ describe("dictation", () => {
   });
 
   it("reports a failure to start", () => {
-    class Broken extends FakeRecognition {
+    class Broken extends Fake {
       override start() {
         throw new Error("already started");
       }
@@ -118,13 +200,113 @@ describe("dictation", () => {
   });
 
   it("stays silent after being cancelled", () => {
-    const { dictation, heard, ends } = listen();
+    const { dictation, heard, errors, ends } = listen();
     dictation.cancel();
     fake().onresult?.(results(0, ["late", true]));
     fake().onend?.();
+    vi.advanceTimersByTime(SILENCE_MS);
     expect(heard).toEqual([]);
+    expect(errors).toEqual([]);
     expect(ends()).toBe(0);
     expect(fake().calls).toContain("abort");
+  });
+});
+
+describe("hearing nothing", () => {
+  it("says no audio arrives when the browser reports nothing at all", () => {
+    const { errors, ends } = listen();
+    vi.advanceTimersByTime(SILENCE_MS);
+    expect(errors).toEqual([expect.stringMatching(/^Voice input: no audio/)]);
+    expect(ends()).toBe(0);
+  });
+
+  it("says no speech is detected when there is audio but no result", () => {
+    const { errors } = listen();
+    fake().onaudiostart?.();
+    vi.advanceTimersByTime(SILENCE_MS);
+    expect(errors).toEqual([expect.stringMatching(/^Voice input: no speech/)]);
+  });
+
+  it("asks to hold the button after a stop that came at once", () => {
+    const { dictation, errors } = listen();
+    dictation.stop();
+    fake().onend?.();
+    expect(errors).toEqual([expect.stringMatching(/Hold the button/)]);
+  });
+
+  it("explains a longer dictation stopped before anything was heard", () => {
+    const { dictation, errors } = listen();
+    vi.advanceTimersByTime(3000);
+    dictation.stop();
+    fake().onend?.();
+    expect(errors).toEqual([expect.stringMatching(/^Voice input: no audio/)]);
+  });
+
+  it("stays quiet during a pause after speech", () => {
+    const { errors } = listen();
+    say(["oi", true]);
+    vi.advanceTimersByTime(SILENCE_MS * 2);
+    expect(errors).toEqual([]);
+  });
+});
+
+describe("repeat use", () => {
+  it("ends a stopped dictation even when the browser never reports the end", () => {
+    const { dictation, ends } = listen();
+    dictation.stop();
+    vi.advanceTimersByTime(STOP_TIMEOUT_MS);
+    expect(ends()).toBe(1);
+    expect(fake().calls).toContain("abort");
+  });
+
+  it("replaces a recognition that never reported its end", () => {
+    const first = listen();
+    say(["um", true]);
+    first.dictation.stop();
+    vi.advanceTimersByTime(STOP_TIMEOUT_MS);
+    const second = listen();
+    say(["dois", true]);
+    expect(made).toHaveLength(2);
+    expect(second.heard).toEqual(["dois"]);
+  });
+
+  it("reuses a recognition that ended properly", () => {
+    const first = listen();
+    say(["um", true]);
+    first.dictation.stop();
+    fake().onend?.();
+    const second = listen();
+    say(["dois", true]);
+    expect(made).toHaveLength(1);
+    expect(second.heard).toEqual(["dois"]);
+  });
+
+  it("works again after a cancel", () => {
+    listen().dictation.cancel();
+    const second = listen();
+    say(["dois", true]);
+    expect(made).toHaveLength(2);
+    expect(second.heard).toEqual(["dois"]);
+  });
+
+  it("reuses a cancelled recognition once it reported its end", () => {
+    listen().dictation.cancel();
+    fake().onend?.();
+    listen();
+    expect(made).toHaveLength(1);
+  });
+
+  it("replaces a kept recognition that refuses to start", () => {
+    const first = listen();
+    say(["um", true]);
+    first.dictation.stop();
+    fake().onend?.();
+    fake().start = () => {
+      throw new Error("InvalidStateError");
+    };
+    const second = listen();
+    expect(made).toHaveLength(2);
+    expect(second.errors).toEqual([]);
   });
 });
 

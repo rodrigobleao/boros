@@ -82,6 +82,10 @@ End a message with one or more fenced blocks. The heart validates them; invalid 
 ```
 
 ```boros-action
+{"action": "retry_card", "card": "WEB-3", "reason": "the flaky test that failed CI is fixed on main"}
+```
+
+```boros-action
 {"action": "update_card", "card": "WEB-1", "reason": "the budget was too small", "changes": {"tokenBudget": 600000}}
 ```
 
@@ -126,6 +130,8 @@ Act on them instead of telling the user to do it by hand:
 - `reply_fang` answers a fang waiting for a decision or a budget, with the answer the user agreed or one that only
   repeats what is already decided. Never take a decision for the user.
 - `cancel_card` for duplicates and cards the user no longer wants. Its unfinished work stays on its branch.
+- `retry_card` for a blocked card once what stopped it is solved or the fang can solve it: it goes back to Ready and
+  continues on its existing branch and pull request (from the default branch if the branch is gone).
 - `update_card` changes `acceptance`, `dependsOn`, `writeScope` or `tokenBudget` of an unfinished card; the issue is
   rewritten and a running card picks the change up.
 
