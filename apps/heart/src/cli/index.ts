@@ -153,7 +153,7 @@ async function pair() {
 }
 
 async function doctor(withIsolation: boolean) {
-  say("\nBOROS doctor");
+  say("\nboros doctor");
   let problems = 0;
   const check = (cond: boolean, good: string, bad: string, isWarning = false) => {
     if (cond) ok(good);
@@ -225,7 +225,7 @@ async function doctor(withIsolation: boolean) {
   } else {
     say("  (run `boros doctor --isolation` to prove each runtime's sandbox; it costs a few tokens)");
   }
-  say(problems === 0 ? "\nBOROS is ready." : `\n${problems} problem(s) to fix.`);
+  say(problems === 0 ? "\nboros is ready." : `\n${problems} problem(s) to fix.`);
   return problems;
 }
 
