@@ -30,6 +30,8 @@ export interface UpdaterDeps {
   restart: () => void;
   /** Proves the new code loads before restarting into it. Tests replace it. */
   smoke?: (repoDir: string) => Promise<{ ok: boolean; output: string }>;
+  /** How often to look for a checkout moved by something else than BOROS. Tests set 0. */
+  checkEveryMs?: number;
   /** Installs dependencies when the lockfile changed. Tests replace it. */
   install?: (repoDir: string) => Promise<{ ok: boolean; output: string }>;
 }
@@ -42,6 +44,9 @@ export interface UpdaterDeps {
 export class Updater {
   private pending = false;
   private updating = false;
+  /** The commit this heart booted from: the code it runs, whatever the checkout says now. */
+  private bootCommit: string | null = null;
+  private lastCheck = 0;
 
   constructor(private readonly d: UpdaterDeps) {}
 
@@ -56,60 +61,98 @@ export class Updater {
     return this.pending;
   }
 
-  /** Called on every tick: updates once nothing would be interrupted. Returns what happened. */
+  /**
+   * Called on every tick. After a merge into BOROS it pulls the new commit; and every `checkEveryMs` it also
+   * notices when the checkout moved on its default branch by any other means (a merge with `gh`, a `git pull`),
+   * so the running heart never stays behind its own code. Updates only once nothing would be interrupted.
+   */
   async maybeUpdate(): Promise<"idle" | "waiting" | "current" | "restarting" | "failed"> {
-    if (!this.pending || this.updating) return "idle";
+    if (this.updating) return "idle";
+    const git = new Git(this.d.repoDir);
+    if (this.bootCommit === null) this.bootCommit = await git.head();
+    let moved: string | null = null;
+    if (!this.pending) {
+      const now = Date.now();
+      if (now - this.lastCheck < (this.d.checkEveryMs ?? 60_000)) return "idle";
+      this.lastCheck = now;
+      moved = await this.movedOnMain(git);
+      if (!moved) return "idle";
+    }
     if (this.d.busy()) return "waiting";
     this.updating = true;
     this.pending = false;
     try {
-      return await this.update();
+      return moved ? await this.restartOnto(git, moved, moved) : await this.update(git);
     } finally {
       this.updating = false;
     }
   }
 
-  private async update(): Promise<"current" | "restarting" | "failed"> {
-    const git = new Git(this.d.repoDir);
-    const fail = (why: string) => {
-      this.d.notify("heart.problem", "BOROS did not update itself", why.slice(0, 300));
-      return "failed" as const;
-    };
+  /** The checkout's commit when it moved away from the boot commit, on the default branch and clean. */
+  private async movedOnMain(git: Git): Promise<string | null> {
+    const main = await git.defaultBranch();
+    if ((await git.run("branch", "--show-current")).trim() !== main) return null;
+    if (!(await git.isClean())) return null;
+    const head = await git.head();
+    if (head === this.bootCommit || this.d.kvGet("update.blocked") === head) return null;
+    return head;
+  }
+
+  private fail(why: string): "failed" {
+    this.d.notify("heart.problem", "BOROS did not update itself", why.slice(0, 300));
+    return "failed";
+  }
+
+  private async update(git: Git): Promise<"current" | "restarting" | "failed"> {
     const main = await git.defaultBranch();
     const branch = (await git.run("branch", "--show-current")).trim();
     if (branch !== main)
-      return fail(`its checkout ${this.d.repoDir} is on ${branch || "a detached HEAD"}, not ${main}`);
-    if (!(await git.isClean())) return fail(`its checkout ${this.d.repoDir} has local changes`);
+      return this.fail(`its checkout ${this.d.repoDir} is on ${branch || "a detached HEAD"}, not ${main}`);
+    if (!(await git.isClean())) return this.fail(`its checkout ${this.d.repoDir} has local changes`);
 
-    const from = await git.head();
-    const remote = (await git.tryRun("remote", "get-url", "origin")).ok;
-    if (remote) {
+    const before = await git.head();
+    const blocked = this.d.kvGet("update.blocked");
+    if ((await git.tryRun("remote", "get-url", "origin")).ok) {
       const fetched = await git.tryRun("fetch", "origin", main);
-      if (!fetched.ok) return fail(`git fetch failed: ${fetched.out}`);
+      if (!fetched.ok) return this.fail(`git fetch failed: ${fetched.out}`);
+      const target = await git.run("rev-parse", `origin/${main}`);
+      // A version that was rolled back is not tried again: the checkout stays until a newer commit.
+      if (target !== before && target !== blocked) {
+        const ff = await git.tryRun("merge", "--ff-only", target);
+        if (!ff.ok) return this.fail(`its checkout cannot fast-forward to ${target.slice(0, 7)}: ${ff.out}`);
+      }
     }
-    const to = await git.run("rev-parse", remote ? `origin/${main}` : main);
-    if (to === from) return "current";
-    // A version that was rolled back is not tried again: the checkout stays where it is until a newer commit.
-    if (this.d.kvGet("update.blocked") === to) return "current";
-    const ff = await git.tryRun("merge", "--ff-only", to);
-    if (!ff.ok) return fail(`its checkout cannot fast-forward to ${to.slice(0, 7)}: ${ff.out}`);
+    const to = await git.head();
+    if (to === this.bootCommit || to === blocked) return "current";
+    return this.restartOnto(git, to, before);
+  }
 
+  /**
+   * Prove `to` loads and restart onto it. `before` is where the checkout was before this update moved it: on a
+   * failure the checkout goes back there. When something else moved it (before === to), it is left alone.
+   */
+  private async restartOnto(git: Git, to: string, before: string): Promise<"restarting" | "failed"> {
+    const from = this.bootCommit ?? before;
     const changed = await git.run("diff", "--name-only", from, to);
     const depsChanged = changed.split("\n").some((f) => f === "pnpm-lock.yaml" || f.endsWith("package.json"));
     const install = this.d.install ?? pnpmInstall;
     const smoke = this.d.smoke ?? smokeTest;
-    const rollback = async (why: string) => {
-      await git.run("reset", "--hard", from);
-      if (depsChanged) await install(this.d.repoDir);
+    const refuse = async (why: string) => {
+      if (before !== to) {
+        await git.run("reset", "--hard", before);
+        if (depsChanged) await install(this.d.repoDir);
+      }
       this.d.kvSet("update.blocked", to);
-      return fail(`${why}. It stays on ${from.slice(0, 7)}; ${to.slice(0, 7)} is not retried.`);
+      return this.fail(
+        `${why}. BOROS keeps running ${from.slice(0, 7)}; ${to.slice(0, 7)} is not retried. Start a rescue to fix it.`,
+      );
     };
     if (depsChanged) {
       const r = await install(this.d.repoDir);
-      if (!r.ok) return rollback(`pnpm install failed for ${to.slice(0, 7)}: ${r.output.slice(-200)}`);
+      if (!r.ok) return refuse(`pnpm install failed for ${to.slice(0, 7)}: ${r.output.slice(-200)}`);
     }
     const s = await smoke(this.d.repoDir);
-    if (!s.ok) return rollback(`the new heart does not load: ${s.output.slice(-200)}`);
+    if (!s.ok) return refuse(`the new heart does not load: ${s.output.slice(-200)}`);
 
     const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0 };
     writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));

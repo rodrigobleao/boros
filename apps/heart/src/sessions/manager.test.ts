@@ -71,6 +71,8 @@ function setup(script: FakeScript = {}) {
     backend,
     adapters: { fake: new CacheHeavyAdapter(script) },
     signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0 }),
+    // Never restart the test process, whatever this repository's checkout does.
+    update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
   });
   heart.projects.upsert({
     slug: "app",
