@@ -19,7 +19,12 @@ versioned with semantic versioning together with BOROS. Projects do not pin it: 
 
 - Default `sandbox.cacheDirs.pnpm.locks`: pnpm's fixed `/tmp` lock folders, writable by executors (ADR 0015).
 
+- Head rules: `adopt_items` copies catalog items unchanged in one pull request without agents (ADR 0016); the
+  interview, evolve and hatch skills use it for items that need no adapting.
+
 ### Changed
+- Head rules: acceptance criteria ask for the project's checks only on cards that change code, configuration or
+  tests.
 - Head rules: the status files outrank the conversation so far; typed `bite`, `eat`, `bask`, `rattle` go to the heart.
 - Fang protocol: a catalog copy identical to the catalog's current version is applied without asking (ADR 0013).
 

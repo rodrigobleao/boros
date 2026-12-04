@@ -87,7 +87,7 @@ export const CardChanges = z
 export type CardChanges = z.infer<typeof CardChanges>;
 
 /** Head actions that change cards: they run only after the user confirms with a tap in the chat. */
-export const CARD_ACTIONS = ["reply_fang", "cancel_card", "update_card"] as const;
+export const CARD_ACTIONS = ["reply_fang", "cancel_card", "update_card", "adopt_items"] as const;
 
 export const HeadAction = z.discriminatedUnion("action", [
   z.object({
@@ -140,6 +140,16 @@ export const HeadAction = z.discriminatedUnion("action", [
     card: CardId,
     reason: z.string().min(1).max(2_000),
     changes: CardChanges,
+  }),
+  /** Copy catalog items, unchanged, in one pull request without agents (ADR 0016). Needs a tap. */
+  z.object({
+    action: z.literal("adopt_items"),
+    /** The project's repository; the first one when absent. */
+    repo: z.string().optional(),
+    items: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9-]*@\d+\.\d+\.\d+$/, "<item>@<version>"))
+      .min(1)
+      .max(20),
   }),
   /** Propose a rescue session (ADR 0014) for what cards cannot fix. Needs Face ID. */
   z.object({

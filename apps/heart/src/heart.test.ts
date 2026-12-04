@@ -914,3 +914,84 @@ describe("rescue sessions (ADR 0014)", () => {
     );
   });
 });
+
+describe("adopting catalog items without agents (ADR 0016)", () => {
+  function adoptSetup(verdicts: string[] = [approve]) {
+    let headAction: unknown = null;
+    let reviews = 0;
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return headAction ? `\`\`\`boros-action\n${JSON.stringify(headAction)}\n\`\`\`` : "ok";
+        if (opts.level === "investigator")
+          return verdicts[Math.min(reviews++, verdicts.length - 1)] ?? approve;
+        throw new Error("no fang may run for an adoption");
+      },
+    });
+    const head = env.heart.head("app");
+    const adopt = async (items: string[]) => {
+      headAction = { action: "adopt_items", items };
+      await env.heart.chat(head.id, "adopt them");
+      headAction = null;
+      const pending = env.heart.listPendingActions().at(-1);
+      if (!pending) throw new Error("no pending action");
+      expect(pending.confirm).toBe("tap");
+      await env.heart.approveAction(pending.id);
+      await env.heart.idle();
+    };
+    const notes = () => env.heart.sessions.messages(head.id).map((m) => m.text);
+    return { ...env, head, adopt, notes, reviews: () => reviews };
+  }
+  const branch = "chore/ADOPT-1-catalog";
+
+  it("copies every item in one pull request, with one review and no fang", async () => {
+    const t = adoptSetup();
+    await t.adopt(["testing@1.0.0", "systematic-debugging@1.0.0"]);
+    expect(t.backend.prs).toEqual([expect.objectContaining({ branch, merged: true })]);
+    const files = git(t.code, "ls-tree", "-r", "--name-only", branch).split("\n");
+    expect(files).toContain(".claude/rules/testing.md");
+    expect(files).toContain(".claude/skills/systematic-debugging/SKILL.md");
+    expect(t.backend.cards.get("app/ADOPT-1")?.status).toBe("done");
+    expect(t.fake.sessions.filter((o) => o.level === "executor")).toHaveLength(0);
+    expect(t.reviews()).toBe(1);
+    expect(t.heart.leases()).toEqual([]);
+    expect(
+      t.notes().some((n) => n.includes("ADOPT-1: testing@1.0.0, systematic-debugging@1.0.0 — merged")),
+    ).toBe(true);
+  });
+
+  it("leaves out an item whose file the project changed", async () => {
+    const t = adoptSetup();
+    mkdirSync(join(t.code, ".claude/rules"), { recursive: true });
+    writeFileSync(join(t.code, ".claude/rules/testing.md"), "# our own testing rules\n");
+    git(t.code, "add", "-A");
+    git(t.code, "commit", "-qm", "our rules");
+    await t.adopt(["testing@1.0.0", "conventional-commits@1.0.0"]);
+    expect(git(t.code, "show", `${branch}:.claude/rules/testing.md`)).toBe("# our own testing rules\n");
+    expect(git(t.code, "ls-tree", "-r", "--name-only", branch)).toContain(
+      ".claude/rules/conventional-commits.md",
+    );
+    expect(
+      t
+        .notes()
+        .some((n) => n.includes("Left out: testing@1.0.0: the project changed .claude/rules/testing.md")),
+    ).toBe(true);
+  });
+
+  it("creates nothing for an unknown item or an old version", async () => {
+    const t = adoptSetup();
+    await expect(t.adopt(["nope@1.0.0"])).rejects.toThrow('the catalog has no item "nope"');
+    await expect(t.adopt(["testing@0.9.0"])).rejects.toThrow("testing is at 1.0.0 in the catalog");
+    expect([...t.backend.cards.keys()].some((k) => k.includes("ADOPT"))).toBe(false);
+  });
+
+  it("does not merge when the review asks for changes", async () => {
+    const t = adoptSetup([
+      '```boros-verdict\n{"verdict":"changes","findings":["contradicts AGENTS.md"]}\n```',
+    ]);
+    await t.adopt(["testing@1.0.0"]);
+    expect(t.backend.prs[0]?.merged).toBe(false);
+    expect(t.backend.cards.get("app/ADOPT-1")?.status).toBe("blocked");
+    expect(t.backend.comments.at(-1)?.body).toContain("contradicts AGENTS.md");
+  });
+});

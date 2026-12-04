@@ -22,5 +22,5 @@ description: Use when the user says "hatch" or wants to start a brand-new projec
    and (for multi-repository projects) a "Related repositories" section naming the others and where shared
    contracts live. The heart asks for biometric confirmation, creates private repositories in the user's GitHub
    account under the projects folder, and commits `AGENTS.md` plus a `CLAUDE.md` that imports it.
-7. Tell the user to open the new project's BOROS chat: its first cards are the ADRs, the catalog adoptions and the
-   v0 walking skeleton.
+7. Tell the user to open the new project's BOROS chat: its first cards are the ADRs and the v0 walking skeleton;
+   catalog items are adopted there with `adopt_items`.

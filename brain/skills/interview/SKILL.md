@@ -39,6 +39,9 @@ description: The "lick" process. Use for any request that is not a command — a
 3. On approval continue with the `plan-cards` skill. Decisions, rules and accepted catalog items become cards too:
    - an architecture decision → a `docs` card writing `docs/adr/NNNN-title.md` (or the project's decision log);
    - a new rule the user wants every agent to follow → a `docs` card editing `AGENTS.md` or `.claude/rules/`;
-   - an accepted catalog item → a `chore` card: "Adopt <item> from the BOROS catalog", write scope = the paths of
-     its `files/` (plus any file its install notes mention), acceptance = the files are in place with the
+   - accepted catalog items that can be copied as they are → one `adopt_items` action for all of them (no card;
+     see "Adopting catalog items" in your head rules);
+   - an accepted catalog item that must be adapted (its install notes apply to this project, or the project
+     already has files it would replace) → a `chore` card: "Adopt <item> from the BOROS catalog", write scope = the
+     paths of its `files/` (plus any file its install notes mention), acceptance = the files are in place with the
      `boros-catalog` metadata and nothing the project had was lost.

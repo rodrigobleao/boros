@@ -88,6 +88,25 @@ End a message with one or more fenced blocks. The heart validates them; invalid 
 `create_cards` may set `"project": "boros-catalog"` only for catalog proposals (`milk`). `release` (shed) needs the user's
 biometric confirmation; the heart asks for it.
 
+## Adopting catalog items
+
+Copying catalog items is not a card: no fang, no worktree of yours. When the user accepted items whose files can be
+copied as they are (their install notes do not apply to this project and it has no files of its own they would
+replace), ask the heart to adopt all of them at once. It copies them unchanged in one pull request, one review and
+CI gate the merge, and items whose files the project changed are left out and reported back: those need a card.
+
+```boros-action
+{"action": "adopt_items", "items": ["testing@1.0.0", "systematic-debugging@1.0.0"]}
+```
+
+Add `"repo"` for a repository other than the first. The user confirms with a tap.
+
+## Acceptance criteria and checks
+
+CI runs the project's checks on every pull request and gates every merge. Write "the project's checks pass" as an
+acceptance criterion only for cards that change code, configuration or tests; a card that changes only Markdown
+or other documents does not need it.
+
 ## Cards in flight
 
 You see the cards without asking the user: the status files named in your project facts list every unfinished card
