@@ -34,7 +34,7 @@ function Text({ text }: { text: string }) {
     if (lang.startsWith("boros-")) {
       parts.push(
         <details key={i++} className="my-2 rounded-lg border border-border px-3 py-2 text-sm">
-          <summary className="cursor-pointer text-muted">
+          <summary className="cursor-pointer text-muted hover:text-hover transition-colors">
             {lang === "boros-action"
               ? "Requested an action"
               : lang === "boros-report"
@@ -164,7 +164,7 @@ function RescueControls({ session, project }: { session: SessionInfo | undefined
             type="button"
             disabled={busy || session.state === "running"}
             onClick={() => void ship()}
-            className="rounded-lg bg-warning px-2 py-1 text-sm text-on-warning disabled:opacity-50"
+            className="rounded-lg bg-warning px-2 py-1 text-sm text-on-warning disabled:opacity-50 hover:bg-accent-hover transition-colors"
             title="Pull request, review, CI, merge (Face ID)"
           >
             {busy ? "…" : "Ship"}
@@ -188,7 +188,7 @@ function RescueControls({ session, project }: { session: SessionInfo | undefined
         <button
           type="button"
           onClick={() => setNotice(null)}
-          className="max-w-xs truncate rounded-lg bg-accent-soft px-2 py-1 text-left text-sm"
+          className="max-w-xs truncate rounded-lg bg-accent-soft px-2 py-1 text-left text-sm hover:text-hover transition-colors"
           title={notice}
         >
           {notice}
@@ -286,13 +286,15 @@ export function Chat({
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 border-b border-border px-4 py-2">
-        <h1 className="truncate text-lg font-semibold">{session?.title ?? "boros"}</h1>
+        <h1 className="truncate text-lg font-semibold">
+          {!session || session.kind === "head" || session.kind === "global" ? "Boros Head" : session.title}
+        </h1>
         {session && <span className="text-sm text-muted">${session.costUsd.toFixed(2)}</span>}
         <div className="ml-auto flex items-center gap-2">
           {session && session.state === "running" && (
             <button
               type="button"
-              className="rounded-lg border border-border px-2 py-1 text-sm"
+              className="rounded-lg border border-border px-2 py-1 text-sm hover:text-hover hover:border-hover transition-colors"
               onClick={() => void api("POST", `/api/sessions/${session.id}/interrupt`)}
             >
               Stop
@@ -327,7 +329,7 @@ export function Chat({
         <button
           type="button"
           onClick={() => setNotice(null)}
-          className="mx-4 mb-2 whitespace-pre-wrap rounded-lg bg-accent-soft px-3 py-2 text-left text-sm"
+          className="mx-4 mb-2 whitespace-pre-wrap rounded-lg bg-accent-soft px-3 py-2 text-left text-sm hover:text-hover transition-colors"
         >
           {notice}
         </button>
@@ -341,7 +343,7 @@ export function Chat({
               disabled={busy}
               title={COMMAND_HELP[c]}
               onClick={() => void run(c)}
-              className="shrink-0 rounded-full border border-border bg-surface px-4 py-1.5 text-sm hover:border-accent hover:text-accent disabled:opacity-50"
+              className="shrink-0 rounded-full border border-border bg-surface px-4 py-1.5 text-sm disabled:opacity-50 hover:text-hover hover:border-hover transition-colors"
             >
               {c}
             </button>
@@ -363,14 +365,14 @@ export function Chat({
           }}
           rows={1}
           disabled={!session || ended}
-          placeholder={ended ? "This chat has ended. It is in the Trail." : "Message boros"}
+          placeholder={ended ? "This chat has ended. It is in the Trail." : "Message Boros Head"}
           className="min-h-11 flex-1 resize-none rounded-xl border border-border bg-input px-3 py-2.5"
           aria-label="Message"
         />
         <button
           type="submit"
           disabled={!session || ended || !text.trim()}
-          className="rounded-xl bg-accent px-4 font-semibold text-on-accent disabled:opacity-40"
+          className="rounded-xl bg-accent px-4 font-semibold text-on-accent disabled:opacity-40 hover:bg-accent-hover transition-colors"
         >
           Send
         </button>

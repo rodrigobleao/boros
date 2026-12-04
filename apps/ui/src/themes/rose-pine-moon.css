@@ -36,7 +36,7 @@
   --surface: var(--rp-surface); /* cards, panels, chat bubbles */
   --surface-raised: var(--rp-overlay); /* what sits on a surface: menus, code blocks */
   --input: var(--rp-input);
-  --highlight: color-mix(in srgb, var(--rp-tint) 8%, transparent); /* hover */
+  --highlight: color-mix(in srgb, var(--rp-rose) 12%, transparent); /* background of what is hovered */
   --selected: color-mix(in srgb, var(--rp-tint) 15%, transparent); /* the selected or active item */
   --border: color-mix(in srgb, var(--rp-tint) 20%, transparent); /* the theme separates by shade, not lines */
   --shadow: color-mix(in srgb, black 18%, transparent);
@@ -50,6 +50,11 @@
   /* Accent: the main action, the user's own messages, the active item */
   --accent: var(--user-accent);
   --on-accent: var(--rp-base); /* text on an accent fill */
+
+  /* Interaction: everything hovered or focused turns rose, the theme's own button colour */
+  --hover: var(--rp-rose); /* text, border and icon of what is hovered */
+  --accent-hover: var(--rp-rose); /* an accent fill under the cursor */
+  --focus: var(--rp-rose); /* the focus ring */
 
   /* Feedback */
   --success: var(--rp-foam);

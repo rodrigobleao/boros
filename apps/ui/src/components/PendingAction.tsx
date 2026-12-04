@@ -60,7 +60,7 @@ export function PendingActionItem({ action: a }: { action: PendingAction }) {
             </p>
           )}
           <details className="text-sm">
-            <summary className="cursor-pointer text-muted">Diff</summary>
+            <summary className="cursor-pointer text-muted hover:text-hover transition-colors">Diff</summary>
             <pre className="max-h-96 overflow-auto text-xs">{write.diff || "(no textual changes)"}</pre>
           </details>
         </>
@@ -76,7 +76,7 @@ export function PendingActionItem({ action: a }: { action: PendingAction }) {
           type="button"
           disabled={busy}
           onClick={() => void decide("approve")}
-          className="rounded-lg bg-warning px-3 py-1 text-sm text-on-warning disabled:opacity-50"
+          className="rounded-lg bg-warning px-3 py-1 text-sm text-on-warning disabled:opacity-50 hover:bg-accent-hover transition-colors"
         >
           {busy ? "…" : a.confirm === "tap" ? "Confirm" : "Approve (Face ID)"}
         </button>
@@ -84,7 +84,7 @@ export function PendingActionItem({ action: a }: { action: PendingAction }) {
           type="button"
           disabled={busy}
           onClick={() => void decide("reject")}
-          className="rounded-lg border border-border px-3 py-1 text-sm disabled:opacity-50"
+          className="rounded-lg border border-border px-3 py-1 text-sm disabled:opacity-50 hover:text-hover hover:border-hover transition-colors"
         >
           Reject
         </button>

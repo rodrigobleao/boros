@@ -13,6 +13,7 @@ import {
   FangPage,
   HomePage,
   LoginPage,
+  NewProjectPage,
   NotificationsPage,
   ProjectChatPage,
   ProjectsPage,
@@ -25,6 +26,7 @@ import "./styles.css";
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 const shell = createRoute({ getParentRoute: () => rootRoute, id: "shell", component: Shell });
 const home = createRoute({ getParentRoute: () => shell, path: "/", component: HomePage });
+const newProject = createRoute({ getParentRoute: () => shell, path: "/new", component: NewProjectPage });
 const projectChat = createRoute({
   getParentRoute: () => shell,
   path: "/p/$project",
@@ -51,6 +53,7 @@ const projects = createRoute({ getParentRoute: () => shell, path: "/projects", c
 const routeTree = rootRoute.addChildren([
   shell.addChildren([
     home,
+    newProject,
     projectChat,
     fang,
     trail,
