@@ -8,3 +8,5 @@ longer true.
 - In the sandbox, if `pnpm` fails with ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK, run the pinned version instead: `npx -y pnpm@10.28.0 install --frozen-lockfile` and `npx -y pnpm@10.28.0 check` (CAT-5)
 - Write check logs to a unique file (`mktemp "$TMPDIR/check.XXXXXX"`): $TMPDIR is shared with concurrent card sessions and a fixed name gets mixed with their output (CAT-5)
 - apps/heart tests can hit the 5 s vitest timeout when the machine is heavily loaded (load average around 20); rerun `pnpm check` before treating a single timeout as a regression (CAT-5)
+- In the sandbox, if pnpm fails with ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK, run the version pinned in package.json with `npx --yes pnpm@10.28.0 <command>` (CAT-2)
+- apps/heart tests that use real git can exceed Vitest's 5s default on a loaded machine; confirm with `pnpm exec vitest run --testTimeout=30000` in apps/heart before treating timeouts as regressions (CAT-2)
