@@ -1,0 +1,49 @@
+/*
+ * Colour roles: what components use (bg-surface, text-muted, bg-accent, text-on-accent…). Each role points at the
+ * active scheme (src/themes/), and the variants are derived here, so a scheme only sets base colours.
+ * Never add a raw colour in a component: add a role here, and a value in the scheme if it needs a new one.
+ */
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-raised: var(--surface-raised);
+  --color-input: var(--input);
+  --color-highlight: var(--highlight);
+  --color-selected: var(--selected);
+  --color-border: var(--border);
+  --color-shadow: var(--shadow);
+
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-subtle: var(--text-subtle);
+  --color-link: var(--link);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: color-mix(in oklab, var(--accent) 85%, var(--text));
+  --color-accent-soft: color-mix(in oklab, var(--accent) 20%, var(--background));
+  --color-on-accent: var(--on-accent);
+
+  --color-success: var(--success);
+  --color-success-soft: color-mix(in oklab, var(--success) 20%, var(--background));
+  --color-on-success: var(--on-success);
+  --color-warning: var(--warning);
+  --color-warning-soft: color-mix(in oklab, var(--warning) 20%, var(--background));
+  --color-on-warning: var(--on-warning);
+  --color-danger: var(--danger);
+  --color-danger-soft: color-mix(in oklab, var(--danger) 20%, var(--background));
+  --color-on-danger: var(--on-danger);
+  --color-info: var(--info);
+  --color-info-soft: color-mix(in oklab, var(--info) 20%, var(--background));
+  --color-on-info: var(--on-info);
+
+  --color-status-ready: var(--status-ready);
+  --color-status-running: var(--status-running);
+  --color-status-review: var(--status-review);
+  --color-status-attention: var(--status-attention);
+  --color-status-blocked: var(--status-blocked);
+  --color-status-done: var(--status-done);
+  --color-status-idle: var(--status-idle);
+
+  --color-focus: var(--accent);
+  --color-selection: color-mix(in oklab, var(--accent) 35%, var(--background));
+}

@@ -40,7 +40,7 @@ export function PendingActionItem({ action: a }: { action: PendingAction }) {
   }
 
   return (
-    <div className="rounded-xl border border-gold bg-surface px-3 py-2">
+    <div className="rounded-xl border border-warning bg-surface px-3 py-2">
       {write ? (
         <>
           <p className="text-sm">
@@ -55,7 +55,7 @@ export function PendingActionItem({ action: a }: { action: PendingAction }) {
             ))}
           </ul>
           {hooks && (
-            <p className="my-1 rounded-lg bg-gold-soft px-2 py-1 text-sm text-gold">
+            <p className="my-1 rounded-lg bg-warning-soft px-2 py-1 text-sm text-warning">
               Hooks run code on your machine when agents work in this project.
             </p>
           )}
@@ -76,7 +76,7 @@ export function PendingActionItem({ action: a }: { action: PendingAction }) {
           type="button"
           disabled={busy}
           onClick={() => void decide("approve")}
-          className="rounded-lg bg-gold px-3 py-1 text-sm text-ground disabled:opacity-50"
+          className="rounded-lg bg-warning px-3 py-1 text-sm text-on-warning disabled:opacity-50"
         >
           {busy ? "…" : a.confirm === "tap" ? "Confirm" : "Approve (Face ID)"}
         </button>
@@ -84,7 +84,7 @@ export function PendingActionItem({ action: a }: { action: PendingAction }) {
           type="button"
           disabled={busy}
           onClick={() => void decide("reject")}
-          className="rounded-lg border border-line px-3 py-1 text-sm disabled:opacity-50"
+          className="rounded-lg border border-border px-3 py-1 text-sm disabled:opacity-50"
         >
           Reject
         </button>

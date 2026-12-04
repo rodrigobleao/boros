@@ -19,7 +19,7 @@ function Channel(props: {
   return (
     <div className="flex w-28 shrink-0 flex-col items-center gap-3">
       <span className="text-2xl font-semibold tabular-nums">{Math.round(props.share)}%</span>
-      <div className="relative h-64 w-16 rounded-2xl bg-ground py-3">
+      <div className="relative h-64 w-16 rounded-2xl bg-background py-3">
         <div
           className="absolute inset-x-0 bottom-0 rounded-2xl bg-accent-soft"
           style={{ height: `${Math.min(100, props.actual)}%` }}
@@ -41,7 +41,11 @@ function Channel(props: {
       <span
         className={clsx(
           "text-sm",
-          props.state === "eating" ? "text-accent" : props.state === "paused" ? "text-gold" : "text-muted",
+          props.state === "eating"
+            ? "text-status-running"
+            : props.state === "paused"
+              ? "text-warning"
+              : "text-muted",
         )}
       >
         {props.state === "eating" ? `eating ${props.running.join(", ")}` : props.state}
@@ -140,7 +144,7 @@ export function FeastPage() {
             Planned start: {new Date(data.alwaysFeasting.nextStartAt).toLocaleTimeString()}
           </p>
         )}
-        <label className="mt-4 flex items-center gap-2 border-t border-line pt-4">
+        <label className="mt-4 flex items-center gap-2 border-t border-border pt-4">
           <input
             type="checkbox"
             checked={data?.alwaysFeasting.todayWeAreFeasting ?? false}

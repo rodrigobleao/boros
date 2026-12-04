@@ -23,7 +23,7 @@ function UsageChip() {
         className={clsx(
           "whitespace-nowrap rounded-full px-3 py-1 text-sm",
           pct !== null && pct !== undefined && pct >= 90
-            ? "bg-gold-soft text-gold"
+            ? "bg-warning-soft text-warning"
             : "bg-accent-soft text-accent",
         )}
         aria-expanded={open}
@@ -31,7 +31,7 @@ function UsageChip() {
         {pct === null || pct === undefined ? `${label}: –` : `${label}: ${Math.round(pct)}%`}
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-64 rounded-xl border border-line bg-surface p-4 text-sm shadow-lg">
+        <div className="absolute right-0 z-30 mt-2 w-64 rounded-xl border border-border bg-surface p-4 text-sm shadow-lg">
           {usage.length === 0 && (
             <p className="text-muted">
               No usage reported yet. It appears after the first answer of a session.
@@ -68,7 +68,7 @@ function ProjectSelector({ current }: { current: string | undefined }) {
         onChange={(e) =>
           void navigate({ to: e.target.value ? "/p/$project" : "/", params: { project: e.target.value } })
         }
-        className="min-w-0 max-w-[14rem] truncate rounded-lg border border-line bg-surface px-3 py-1.5 text-base font-semibold"
+        className="min-w-0 max-w-[14rem] truncate rounded-lg border border-border bg-input px-3 py-1.5 text-base font-semibold"
       >
         <option value="">All projects</option>
         {heart.data?.projects.map((p) => (
@@ -87,13 +87,21 @@ function SessionLink({ s, project }: { s: SessionInfo; project: string }) {
     <Link
       to="/p/$project/fang/$session"
       params={{ project, session: s.id }}
-      className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-accent-soft [&.active]:bg-accent-soft"
+      className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-highlight [&.active]:bg-selected"
     >
       <span className="truncate">{s.title}</span>
       <span
         className={clsx(
           "shrink-0 text-xs",
-          waiting ? "text-gold" : s.state === "basked" ? "text-muted" : "text-accent",
+          waiting
+            ? "text-status-attention"
+            : s.state === "basked"
+              ? "text-status-idle"
+              : s.kind === "chew"
+                ? "text-status-review"
+                : s.kind === "rescue"
+                  ? "text-status-blocked"
+                  : "text-status-running",
         )}
       >
         {waiting
@@ -116,7 +124,7 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
     (s) => (s.kind === "fang" || s.kind === "chew" || s.kind === "rescue") && s.state !== "ended",
   );
   const item =
-    "block rounded-lg px-3 py-2 hover:bg-accent-soft [&.active]:bg-accent-soft [&.active]:font-semibold";
+    "block rounded-lg px-3 py-2 hover:bg-highlight [&.active]:bg-selected [&.active]:font-semibold";
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: closes the mobile drawer after a link is followed
     <nav className="flex h-full flex-col gap-6 p-4" aria-label="Main" onClick={onNavigate}>
@@ -178,7 +186,7 @@ export function Shell() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-3 border-b border-line bg-surface px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      <header className="flex items-center gap-3 border-b border-border bg-surface px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <button
           type="button"
           className="rounded-lg p-1 md:hidden"
@@ -193,33 +201,33 @@ export function Shell() {
         <ProjectSelector current={params.project} />
         <div className="ml-auto flex items-center gap-2">
           {approvals > 0 && (
-            <Link to="/approvals" className="rounded-full bg-gold-soft px-3 py-1 text-sm text-gold">
+            <Link to="/approvals" className="rounded-full bg-warning-soft px-3 py-1 text-sm text-warning">
               {approvals} to approve
             </Link>
           )}
           <UsageChip />
           <Link
             to="/notifications"
-            className="relative rounded-full px-2 py-1 text-sm hover:bg-accent-soft"
+            className="relative rounded-full px-2 py-1 text-sm hover:bg-highlight"
             aria-label={`Notifications, ${unread} unread`}
           >
             Inbox
             {unread > 0 && (
-              <span className="ml-1 rounded-full bg-accent px-1.5 text-xs text-ground">{unread}</span>
+              <span className="ml-1 rounded-full bg-accent px-1.5 text-xs text-on-accent">{unread}</span>
             )}
           </Link>
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-64 shrink-0 border-r border-line bg-surface md:block">
+        <aside className="hidden w-64 shrink-0 border-r border-border bg-surface md:block">
           <Sidebar project={params.project} />
         </aside>
         {drawer && (
           <div className="fixed inset-0 z-40 md:hidden">
             <button
               type="button"
-              className="absolute inset-0 bg-ink/30"
+              className="absolute inset-0 bg-text/30"
               onClick={() => setDrawer(false)}
               aria-label="Close menu"
             />
@@ -234,7 +242,7 @@ export function Shell() {
       </div>
 
       <nav
-        className="flex border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="flex border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
         aria-label="Sections"
       >
         {params.project ? (

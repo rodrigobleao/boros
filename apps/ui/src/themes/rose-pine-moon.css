@@ -1,0 +1,72 @@
+/*
+ * Colour scheme: Rosé Pine Moon (github.com/rose-pine/vscode), with #8c83de as the accent.
+ *
+ * This is the only file to edit to change boros's colours. For another scheme, copy this file, set its palette and
+ * roles, and import it in styles.css instead of this one. Components never use these variables: they use the
+ * roles in tokens.css, which also derive hover, soft backgrounds and focus from the values below.
+ *
+ * Keep the PWA's theme colour (apps/ui/vite.config.ts and index.html) equal to --background: they cannot read CSS.
+ */
+:root {
+  color-scheme: dark;
+
+  /* ---- Palette: the scheme's own colours, with its own names ---- */
+  --rp-base: #232136;
+  --rp-surface: #2a273f;
+  --rp-overlay: #393552;
+  --rp-muted: #6e6a86;
+  --rp-subtle: #908caa;
+  --rp-text: #e0def4;
+  --rp-love: #eb6f92;
+  --rp-gold: #f6c177;
+  --rp-rose: #ea9a97;
+  --rp-pine: #3e8fb0;
+  --rp-foam: #9ccfd8;
+  --rp-iris: #c4a7e7;
+  --rp-highlight-low: #2a283e;
+  --rp-highlight-med: #44415a;
+  --rp-highlight-high: #56526e;
+  --rp-tint: #817c9c; /* the theme's translucent hover and selection */
+  --rp-input: #322e49;
+  --user-accent: #8c83de; /* the user's own accent, in place of the theme's rose on buttons and badges */
+
+  /* ---- Roles: what each colour means in boros ---- */
+  /* Layers, from the page up */
+  --background: var(--rp-base); /* the page */
+  --surface: var(--rp-surface); /* cards, panels, chat bubbles */
+  --surface-raised: var(--rp-overlay); /* what sits on a surface: menus, code blocks */
+  --input: var(--rp-input);
+  --highlight: color-mix(in srgb, var(--rp-tint) 8%, transparent); /* hover */
+  --selected: color-mix(in srgb, var(--rp-tint) 15%, transparent); /* the selected or active item */
+  --border: color-mix(in srgb, var(--rp-tint) 20%, transparent); /* the theme separates by shade, not lines */
+  --shadow: color-mix(in srgb, black 18%, transparent);
+
+  /* Text */
+  --text: var(--rp-text);
+  --text-muted: var(--rp-subtle); /* secondary text, labels */
+  --text-subtle: var(--rp-muted); /* hints, placeholders, disabled */
+  --link: var(--rp-iris);
+
+  /* Accent: the main action, the user's own messages, the active item */
+  --accent: var(--user-accent);
+  --on-accent: var(--rp-base); /* text on an accent fill */
+
+  /* Feedback */
+  --success: var(--rp-foam);
+  --on-success: var(--rp-base);
+  --warning: var(--rp-gold); /* something needs the user: approvals, Face ID */
+  --on-warning: var(--rp-base);
+  --danger: var(--rp-love);
+  --on-danger: var(--rp-base);
+  --info: var(--rp-pine);
+  --on-info: var(--rp-text);
+
+  /* Card and agent states */
+  --status-ready: var(--rp-foam);
+  --status-running: var(--rp-iris);
+  --status-review: var(--rp-rose);
+  --status-attention: var(--rp-gold); /* needs the user, awaiting approval */
+  --status-blocked: var(--rp-love);
+  --status-done: var(--rp-pine);
+  --status-idle: var(--rp-muted);
+}
