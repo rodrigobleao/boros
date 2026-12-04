@@ -6,6 +6,7 @@ import { execa } from "execa";
 import { Passkeys } from "../auth/passkeys";
 import { Db } from "../db/database";
 import { Git } from "../git";
+import { pushHealth } from "../notifications/notifier";
 import { borosPaths } from "../paths";
 import { loadPrey } from "../prey/prey";
 import { BOROS_SLUG, PREY_SLUG, Projects } from "../projects";
@@ -204,6 +205,25 @@ async function doctor(withIsolation: boolean) {
   const claude = await new ClaudeAdapter(paths.mounts).status();
   check(claude.installed, `Claude Code ${claude.version ?? ""}`, claude.detail);
   const codex = await new CodexAdapter().status();
+  // Push notifications: devices that asked for them, and any that the push services refuse.
+  if (existsSync(paths.db)) {
+    const db = new Db(paths.db);
+    const push = pushHealth(db);
+    db.close();
+    check(
+      push.devices > 0,
+      `push notifications: ${push.devices} device(s)`,
+      "push notifications: no device turned them on (Settings, then Notifications, on each device)",
+      true,
+    );
+    for (const p of push.problems)
+      check(
+        false,
+        "",
+        `push to ${p.service} fails since ${p.at}: ${p.status ?? ""} ${p.detail}`.replace(/\s+/g, " "),
+        true,
+      );
+  }
   const codexEnabled = settings?.get().runtimes.codex.enabled ?? false;
   check(
     codex.installed || !codexEnabled,

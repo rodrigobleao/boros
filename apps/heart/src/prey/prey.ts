@@ -98,8 +98,7 @@ export function adoptedItems(repoPath: string): Map<string, string> {
     if (!fm) continue;
     try {
       const meta = (YAML.parse(fm) as { metadata?: Record<string, unknown> })?.metadata;
-      // Files adopted before the rename carry the old key (ADR 0018).
-      const tag = meta?.["boros-prey"] ?? meta?.["boros-catalog"];
+      const tag = meta?.["boros-prey"];
       if (typeof tag === "string" && tag.includes("@")) {
         const [name, version] = tag.split("@") as [string, string];
         const current = found.get(name);

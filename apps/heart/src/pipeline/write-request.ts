@@ -89,9 +89,7 @@ function text(bytes: Buffer): string | null {
 }
 
 function adoptedTag(content: string): { name: string; version: string } | null {
-  const m = /^---\n[\s\S]*?boros-(?:prey|catalog):\s*["']?([a-z0-9-]+)@(\d+\.\d+\.\d+)[\s\S]*?\n---/.exec(
-    content,
-  );
+  const m = /^---\n[\s\S]*?boros-prey:\s*["']?([a-z0-9-]+)@(\d+\.\d+\.\d+)[\s\S]*?\n---/.exec(content);
   return m ? { name: m[1] as string, version: m[2] as string } : null;
 }
 
