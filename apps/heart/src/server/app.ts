@@ -8,6 +8,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { Passkeys } from "../auth/passkeys";
 import type { Heart } from "../heart";
+import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 
 const COOKIE = "boros_session";
@@ -158,6 +159,17 @@ export function createApp(d: AppDeps) {
     const denied = requireElevation(c);
     if (denied) return denied;
     return c.json({ ok: h.runner.approve(c.req.param("project"), c.req.param("id")) });
+  });
+  // Retrying a blocked card is a card action: the passkey session's tap is enough, as in the chat.
+  app.post("/api/cards/:project/:id/retry", async (c) => {
+    try {
+      const raw = await c.req.text();
+      const body = z.object({ reason: RetryReason.optional() }).parse(raw ? JSON.parse(raw) : {});
+      await h.retryCard(c.req.param("project"), c.req.param("id"), body.reason ?? "Retried by the user.");
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+    return c.json({ ok: true });
   });
   app.post("/api/actions/:id/approve", async (c) => {
     const id = c.req.param("id");

@@ -75,6 +75,9 @@ const NewCard = Card.omit({ project: true, status: true, createdAt: true, issue:
 
 const CardId = Card.shape.id;
 
+/** Why a blocked card is retried (head action and endpoint). */
+export const RetryReason = z.string().min(1).max(2_000);
+
 /** What update_card may change: criteria, dependencies, scope and budget. Never the risk, repo or type. */
 export const CardChanges = z
   .strictObject({
@@ -87,7 +90,13 @@ export const CardChanges = z
 export type CardChanges = z.infer<typeof CardChanges>;
 
 /** Head actions that change cards: they run only after the user confirms with a tap in the chat. */
-export const CARD_ACTIONS = ["reply_fang", "cancel_card", "update_card", "adopt_items"] as const;
+export const CARD_ACTIONS = [
+  "reply_fang",
+  "cancel_card",
+  "retry_card",
+  "update_card",
+  "adopt_items",
+] as const;
 
 export const HeadAction = z.discriminatedUnion("action", [
   z.object({
@@ -133,6 +142,12 @@ export const HeadAction = z.discriminatedUnion("action", [
     action: z.literal("cancel_card"),
     card: CardId,
     reason: z.string().min(1).max(2_000),
+  }),
+  /** Run a blocked card again from its existing branch and pull request. Needs a tap. */
+  z.object({
+    action: z.literal("retry_card"),
+    card: CardId,
+    reason: RetryReason,
   }),
   /** Change a card that is not done; the issue is rewritten and a running card picks it up. Needs a tap. */
   z.object({
