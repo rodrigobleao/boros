@@ -8,6 +8,7 @@ import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { boardColumns } from "../lib/backlog";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
+import { lickCard } from "../lib/lick";
 import { useCurrentProject } from "../lib/project";
 import { retryCard } from "../lib/retry";
 import { STATUS_DOT, STATUS_TEXT } from "../lib/status";
@@ -220,6 +221,14 @@ function CardItem({
   onApprove: () => void;
 }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const lick = useMutation({
+    mutationFn: () =>
+      lickCard(project, card, {
+        request: api,
+        openChat: () => navigate({ to: "/p/$project", params: { project } }),
+      }),
+  });
   // The card is not moved here: it leaves Blocked when the heart's update refreshes the board.
   const retry = useMutation({
     mutationFn: () =>
@@ -238,6 +247,16 @@ function CardItem({
         <p className="mt-1 line-clamp-3 text-muted">{card.description}</p>
       )}
       <div className="mt-2 flex gap-2">
+        {card.status === "backlog" && (
+          <button
+            type="button"
+            disabled={lick.isPending}
+            onClick={() => lick.mutate()}
+            className="rounded-lg bg-accent px-3 py-1 text-on-accent disabled:opacity-50 hover:bg-accent-hover transition-colors"
+          >
+            Lick this
+          </button>
+        )}
         {card.status === "ready" && (
           <button
             type="button"
@@ -280,6 +299,11 @@ function CardItem({
       {retry.error && (
         <p role="alert" className="mt-2 text-danger">
           Could not retry: {retry.error.message}
+        </p>
+      )}
+      {lick.error && (
+        <p role="alert" className="mt-2 text-danger">
+          Could not lick: {lick.error.message}
         </p>
       )}
     </article>
