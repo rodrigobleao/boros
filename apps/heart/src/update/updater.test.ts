@@ -36,10 +36,14 @@ function checkout() {
   return { repo, home, from, to };
 }
 
-function updater(c: ReturnType<typeof checkout>, opts: { smoke?: boolean; busy?: boolean } = {}) {
+function updater(
+  c: ReturnType<typeof checkout>,
+  opts: { smoke?: boolean; busy?: boolean; build?: boolean } = {},
+) {
   const kv = new Map<string, string>();
   const notes: string[] = [];
   let restarts = 0;
+  const steps: string[] = [];
   const u = new Updater({
     repoDir: c.repo,
     home: c.home,
@@ -47,12 +51,19 @@ function updater(c: ReturnType<typeof checkout>, opts: { smoke?: boolean; busy?:
     notify: (_e, title, body) => notes.push(`${title}: ${body}`),
     kvGet: (k) => kv.get(k) ?? null,
     kvSet: (k, v) => kv.set(k, v),
-    restart: () => restarts++,
+    restart: () => {
+      steps.push("restart");
+      restarts++;
+    },
     smoke: async () => ({ ok: opts.smoke ?? true, output: "boom" }),
     install: async () => ({ ok: true, output: "" }),
+    build: async () => {
+      steps.push("build");
+      return { ok: opts.build ?? true, output: "vite failed" };
+    },
     checkEveryMs: 0,
   });
-  return { u, notes, restarts: () => restarts, kv };
+  return { u, notes, restarts: () => restarts, kv, steps };
 }
 
 const boros = (path: string) => ({
@@ -166,5 +177,23 @@ describe("self-update (ADR 0014)", () => {
     expect(t.notes.at(-1)).toContain(`boros keeps running ${c.from.slice(0, 7)}`);
     expect(await t.u.maybeUpdate()).toBe("idle");
     expect(t.restarts()).toBe(0);
+  });
+
+  it("builds the UI before restarting, so the browser gets the new screens", async () => {
+    const c = checkout();
+    const t = updater(c);
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(t.steps).toEqual(["build", "restart"]);
+  });
+
+  it("does not restart when the UI does not build, and goes back to the old commit", async () => {
+    const c = checkout();
+    const t = updater(c, { build: false });
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("failed");
+    expect(t.restarts()).toBe(0);
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.from);
+    expect(t.notes.at(-1)).toContain("the UI does not build");
   });
 });

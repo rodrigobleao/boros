@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BOROS_SLUG, type EventName, type Project } from "@boros/shared";
 import { execa } from "execa";
@@ -30,6 +30,8 @@ export interface UpdaterDeps {
   restart: () => void;
   /** Proves the new code loads before restarting into it. Tests replace it. */
   smoke?: (repoDir: string) => Promise<{ ok: boolean; output: string }>;
+  /** Builds what the heart serves (the UI) from the new code. Tests replace it. */
+  build?: (repoDir: string) => Promise<{ ok: boolean; output: string }>;
   /** How often to look for a checkout moved by something else than boros. Tests set 0. */
   checkEveryMs?: number;
   /** Installs dependencies when the lockfile changed. Tests replace it. */
@@ -153,6 +155,9 @@ export class Updater {
     }
     const s = await smoke(this.d.repoDir);
     if (!s.ok) return refuse(`the new heart does not load: ${s.output.slice(-200)}`);
+    // The heart serves the UI from its build: without this the browser keeps the old screens.
+    const b = await (this.d.build ?? uiBuilder(this.d.home))(this.d.repoDir);
+    if (!b.ok) return refuse(`the UI does not build: ${b.output.slice(-200)}`);
 
     const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0 };
     writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
@@ -165,6 +170,28 @@ export class Updater {
 async function pnpmInstall(repoDir: string) {
   const r = await execa("pnpm", ["install", "--frozen-lockfile"], { cwd: repoDir, reject: false, all: true });
   return { ok: r.exitCode === 0, output: r.all ?? "" };
+}
+
+/**
+ * Builds the UI into a folder outside the checkout, then swaps it in: a failed build never leaves the heart without
+ * screens, and the checkout stays clean (an untracked folder would stop later updates).
+ */
+function uiBuilder(home: string) {
+  return async (repoDir: string) => {
+    const next = join(home, "ui-next");
+    const r = await execa(
+      "pnpm",
+      ["--filter", "@boros/ui", "exec", "vite", "build", "--outDir", next, "--emptyOutDir"],
+      { cwd: repoDir, reject: false, all: true, timeout: 300_000 },
+    );
+    if (r.exitCode !== 0) return { ok: false, output: r.all ?? "" };
+    const dist = join(repoDir, "apps/ui/dist");
+    const previous = join(home, "ui-previous");
+    rmSync(previous, { recursive: true, force: true });
+    if (existsSync(dist)) renameSync(dist, previous);
+    renameSync(next, dist);
+    return { ok: true, output: r.all ?? "" };
+  };
 }
 
 /** Loads every heart module and the settings in a separate process, without starting anything. */
