@@ -28,6 +28,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   interview, evolve and hatch skills use it for items that need no adapting.
 
 ### Changed
+- Fang protocol: a file outside the write scope is asked for with `"scope"`; the user widens the scope with a tap
+  in the chat, never with an answer, and the heart updates the card and its issue.
+- Follow-up cards are not created for a file that changed on main since the card started: it may be fixed already.
 - Fang protocol: problems found outside the card's scope go in the report's `findings`; the heart turns each into a
   `FIX-N` card, ready to run.
 - Chew protocol: the reviewer no longer runs the project's checks; the fang runs them and CI gates the merge. Its

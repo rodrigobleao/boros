@@ -158,6 +158,7 @@ export class Heart {
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
       merged: (project) => this.updater.merged(project),
       quotaMarginMs: d.quotaMarginMs,
+      widenScope: (project, card, paths) => this.widenScope(project, card, paths),
       followUps: (project, card, findings, sessionId) =>
         this.createFollowUps(project, card, findings, sessionId),
     });
@@ -602,6 +603,13 @@ export class Heart {
         summary: `${request.card}: write ${request.files.map((f) => f.path).join(", ")} (${request.label})`,
         action: { action: "write_request" as const, request },
       })),
+      ...this.runner.pendingScopes().map((request) => ({
+        id: request.id,
+        project: request.project,
+        confirm: "tap" as const,
+        summary: `Widen ${request.card}'s write scope with: ${request.paths.join(", ")}. The fang asks: ${request.question}`,
+        action: { action: "widen_scope" as const, request },
+      })),
     ];
   }
 
@@ -612,6 +620,7 @@ export class Heart {
 
   async approveAction(id: string): Promise<void> {
     if (this.runner.decideWrite(id, { kind: "approved" })) return;
+    if (this.runner.decideScope(id, { kind: "approved" })) return;
     const pending = this.pendingActions.get(id);
     if (!pending) throw new Error("no such pending action");
     this.pendingActions.delete(id);
@@ -628,6 +637,7 @@ export class Heart {
   /** The user refused a pending action: nothing happens, and the fang or the head is told. */
   rejectAction(id: string): void {
     if (this.runner.decideWrite(id, { kind: "rejected" })) return;
+    if (this.runner.decideScope(id, { kind: "rejected" })) return;
     const pending = this.pendingActions.get(id);
     if (!pending) throw new Error("no such pending action");
     this.pendingActions.delete(id);
@@ -806,6 +816,28 @@ export class Heart {
         return;
       }
     }
+  }
+
+  /** The user approved a fang's request: the card's write scope grows, on its issue and in its lease. */
+  private async widenScope(project: Project, card: Card, paths: string[]): Promise<Card> {
+    const updated = Card.parse({ ...card, writeScope: [...new Set([...card.writeScope, ...paths])] });
+    await this.d.backend.updateCard(project, updated);
+    this.cacheCard(project.slug, updated);
+    this.d.db.run(
+      "UPDATE leases SET scopes = ? WHERE project = ? AND card_id = ?",
+      JSON.stringify(updated.writeScope.map((w) => parseScope(w, updated.repo))),
+      project.slug,
+      updated.id,
+    );
+    await this.d.backend
+      .comment(
+        project,
+        updated,
+        `### Write scope widened (approved by the user)\n\nAdded: ${paths.join(", ")}`,
+      )
+      .catch(() => {});
+    this.hub.publish({ type: "actions.updated" }, project.slug);
+    return updated;
   }
 
   // ---------- follow-ups ----------
@@ -1299,6 +1331,15 @@ export type PendingAction = { id: string } & (
       confirm: "biometric";
       summary: string;
       action: { action: "write_request"; request: import("@boros/shared").WriteRequest };
+    }
+  | {
+      project: string;
+      confirm: "tap";
+      summary: string;
+      action: {
+        action: "widen_scope";
+        request: { card: string; paths: string[]; question: string };
+      };
     }
 );
 

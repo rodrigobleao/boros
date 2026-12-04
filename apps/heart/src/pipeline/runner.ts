@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
@@ -32,6 +33,36 @@ interface PendingWrite {
   request: WriteRequest;
   sessionId: string;
   decide: (decision: WriteDecision) => void;
+}
+
+interface PendingScope {
+  id: string;
+  project: string;
+  card: string;
+  paths: string[];
+  question: string;
+  sessionId: string;
+  decide: (decision: WriteDecision) => void;
+}
+
+/** Paths a fang may ask to add to its scope: plain, inside the repository, never a settings file. */
+function scopePaths(asked: unknown[] | undefined): string[] {
+  return [
+    ...new Set(
+      (asked ?? []).flatMap((p) => {
+        if (typeof p !== "string") return [];
+        const path = p.trim().replace(/^\.\//, "");
+        const parts = path.split("/");
+        const plain =
+          path.length > 0 &&
+          path.length <= 300 &&
+          !path.startsWith("/") &&
+          !parts.some((s) => s === ".." || s === "" || s.toLowerCase() === ".git") &&
+          !/(^|\/)\.claude\/settings[^/]*\.json$/i.test(path);
+        return plain ? [path] : [];
+      }),
+    ),
+  ];
 }
 
 /** What follows a write request: resume the fang, ask the user first, or cancel the card. */
@@ -117,6 +148,8 @@ export interface RunnerDeps {
   windowPct: () => number | null;
   /** Show a message from the heart in a session's chat. */
   tell: (project: string, sessionId: string, text: string) => void;
+  /** Add paths to a card's write scope after the user approved it; returns the updated card. */
+  widenScope?: (project: Project, card: Card, paths: string[]) => Promise<Card>;
   /** Extra wait after a quota window resets, before the card continues. Tests set 0. */
   quotaMarginMs?: number;
   /** Problems a fang found outside its card's scope become cards of their own. */
@@ -139,6 +172,8 @@ export class CardRunner {
   private active = new Map<string, { card: Card; fang: string | null; cancelled: string | null }>();
   /** The question each waiting fang asked the user (session id -> question). */
   private questions = new Map<string, string>();
+  /** Fangs waiting for the user to widen their card's write scope (request id -> pending request). */
+  private scopes = new Map<string, PendingScope>();
   /** Cards paused until their runtime's quota resets (project/card -> wake them early). */
   private pauses = new Map<string, () => void>();
 
@@ -151,6 +186,8 @@ export class CardRunner {
 
   /** What a waiting fang asked the user, or null if it is not waiting for an answer. */
   question(sessionId: string): string | null {
+    const scope = [...this.scopes.values()].find((p) => p.sessionId === sessionId);
+    if (scope) return `Waiting for your tap to widen the write scope with ${scope.paths.join(", ")}`;
     const write = [...this.writes.values()].find((p) => p.sessionId === sessionId);
     if (write)
       return `Waiting for your approval to write ${write.request.files.map((f) => f.path).join(", ")} (${write.request.label})`;
@@ -170,6 +207,8 @@ export class CardRunner {
     if (entry.fang) {
       const write = [...this.writes.values()].find((p) => p.sessionId === entry.fang);
       if (write) this.decideWrite(write.request.id, { kind: "reply", text: "cancel" });
+      const scope = [...this.scopes.values()].find((p) => p.sessionId === entry.fang);
+      if (scope) this.decideScope(scope.id, { kind: "reply", text: "cancel" });
       this.replyWaiters.get(entry.fang)?.("cancel");
       this.replyWaiters.delete(entry.fang);
       void this.d.sessions.interrupt(entry.fang).catch(() => {});
@@ -199,6 +238,9 @@ export class CardRunner {
     // A message is never an approval: it answers a pending write request without writing anything.
     const write = [...this.writes.values()].find((p) => p.sessionId === sessionId);
     if (write) return this.decideWrite(write.request.id, { kind: "reply", text });
+    // Nor does it widen a write scope: only the user's tap does.
+    const scope = [...this.scopes.values()].find((p) => p.sessionId === sessionId);
+    if (scope) return this.decideScope(scope.id, { kind: "reply", text });
     const w = this.replyWaiters.get(sessionId);
     if (!w) return false;
     this.replyWaiters.delete(sessionId);
@@ -218,6 +260,26 @@ export class CardRunner {
 
   pendingApprovals(): string[] {
     return [...this.approvals.keys()];
+  }
+
+  /** Requests to widen a card's write scope, waiting for the user's tap. */
+  pendingScopes(): Array<{ id: string; project: string; card: string; paths: string[]; question: string }> {
+    return [...this.scopes.values()].map(({ id, project, card, paths, question }) => ({
+      id,
+      project,
+      card,
+      paths,
+      question,
+    }));
+  }
+
+  /** The user approved (tap), refused, or answered in the chat a request to widen a write scope. */
+  decideScope(id: string, decision: WriteDecision): boolean {
+    const pending = this.scopes.get(id);
+    if (!pending) return false;
+    this.scopes.delete(id);
+    pending.decide(decision);
+    return true;
   }
 
   pendingWrites(): WriteRequest[] {
@@ -436,7 +498,7 @@ export class CardRunner {
         "Implement this card now. Finish with the boros-report block.",
       );
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
-      await this.followUp(project, card, report, fang.id);
+      await this.followUp(project, card, report, fang.id, worktree, base);
       if (report.status === "blocked")
         return await this.stop(project, card, fang.id, worktree, report.summary);
 
@@ -512,7 +574,7 @@ export class CardRunner {
           `The review requested changes. Address every finding, then finish with the boros-report block:\n${verdict.findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
         );
         if (!report || this.cancelledWhy(project, card)) return await cancelled();
-        await this.followUp(project, card, report, fang.id);
+        await this.followUp(project, card, report, fang.id, worktree, base);
         if (report.status !== "done")
           return await this.stop(project, card, fang.id, worktree, report.summary);
         await wt.commitAll(`fix(${card.id}): address review findings`);
@@ -679,6 +741,16 @@ export class CardRunner {
           continue;
         }
         asked = step;
+      }
+
+      // A wider write scope is granted only by the user's tap, never by an answer in the chat.
+      const wider = report?.status === "needs_decision" && !overBudget ? scopePaths(report.scope) : [];
+      if (wider.length > 0 && report && this.d.widenScope) {
+        const next = await this.askScope(project, card, sessionId, wider, report.question ?? report.summary);
+        if (next === null) return null;
+        card = next.card;
+        message = next.message;
+        continue;
       }
 
       // Escalation: pause this card and wait for the user (decision 24).
@@ -873,6 +945,61 @@ export class CardRunner {
     }
   }
 
+  /**
+   * Ask the user, with a tap in the chat, to add paths to the card's write scope. Approved, the card's scope (and
+   * issue) grows; refused or answered in the chat, it stays as it was and the fang is told why. Null if cancelled.
+   */
+  private async askScope(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    paths: string[],
+    question: string,
+  ): Promise<{ card: Card; message: string } | null> {
+    const id = randomUUID();
+    const decided = new Promise<WriteDecision>((decide) =>
+      this.scopes.set(id, { id, project: project.slug, card: card.id, paths, question, sessionId, decide }),
+    );
+    await this.d.setCardStatus(project, card, "needs_decision");
+    this.d.sessions.setState(sessionId, "waiting_user");
+    this.d.tell(
+      project.slug,
+      sessionId,
+      `Asks to widen ${card.id}'s write scope with: ${paths.join(", ")}. Confirm or reject it in the boros chat.`,
+    );
+    this.d.notify(
+      "card.needs_decision",
+      `${card.id} asks for a wider write scope`,
+      paths.join(", ").slice(0, 200),
+      `/p/${project.slug}`,
+    );
+    const decision = await decided;
+    if (
+      (decision.kind === "reply" && /^cancel\b/i.test(decision.text.trim())) ||
+      this.cancelledWhy(project, card)
+    )
+      return null;
+    await this.d.setCardStatus(project, card, "in_progress");
+    const finish = "Continue the card and finish with the boros-report block.";
+    if (decision.kind === "approved" && this.d.widenScope) {
+      const widened = await this.d.widenScope(project, card, paths);
+      this.amend(project.slug, widened);
+      return {
+        card: this.current(project, widened),
+        message: `The user approved: your write scope now also includes: ${paths.join(", ")}. ${finish}`,
+      };
+    }
+    this.escalated.add(sessionId);
+    const answered = decision.kind === "reply" ? ` The user answered: ${decision.text}.` : "";
+    return {
+      card,
+      message:
+        decision.kind === "reply"
+          ? `Your write scope was not widened: only the user's tap in the boros chat widens it.${answered} Finish within your scope, or ask again with "scope" if you still need it. ${finish}`
+          : `The user did not widen your write scope. Finish the card within it, or report blocked if you cannot. ${finish}`,
+    };
+  }
+
   /** Pause the card until the runtime's quota resets. Returns false if it was cancelled meanwhile. */
   private async waitForQuota(
     project: Project,
@@ -913,12 +1040,37 @@ export class CardRunner {
     return !this.cancelledWhy(project, card);
   }
 
-  private async followUp(project: Project, card: Card, report: FangReport, sessionId: string): Promise<void> {
-    const findings = report.findings.flatMap((f) => {
+  private async followUp(
+    project: Project,
+    card: Card,
+    report: FangReport,
+    sessionId: string,
+    worktree: string,
+    base: string,
+  ): Promise<void> {
+    const parsed = report.findings.flatMap((f) => {
       const r = Finding.safeParse(f);
       return r.success ? [r.data] : [];
     });
-    if (findings.length === 0 || !this.d.followUps) return;
+    if (parsed.length === 0 || !this.d.followUps) return;
+    // A file that changed on main since this card's branch started may be fixed already (a retried card's branch is
+    // older than main): never open a card for it.
+    const wt = new Git(worktree);
+    const fork = await wt.tryRun("merge-base", "HEAD", base);
+    const findings: Finding[] = [];
+    const stale: string[] = [];
+    for (const f of parsed) {
+      const changed = fork.ok && !(await wt.tryRun("diff", "--quiet", fork.out, base, "--", f.path)).ok;
+      if (changed) stale.push(f.path);
+      else findings.push(f);
+    }
+    if (stale.length > 0)
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `No follow-up card for ${stale.map((p) => `${p} changed on main since this card started`).join("; ")}: it may be fixed already.`,
+      );
+    if (findings.length === 0) return;
     // A failure here must never stop the card that found the problem.
     await this.d.followUps(project, card, findings, sessionId).catch(() => {});
   }

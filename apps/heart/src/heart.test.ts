@@ -1504,3 +1504,95 @@ describe("CI on the pull request", () => {
     expect(t.backend.comments.at(-1)?.body).toContain("CI was cancelled 3 times");
   });
 });
+
+describe("a fang asking to widen its write scope", () => {
+  function scopeSetup() {
+    const heard: string[] = [];
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        heard.push(text);
+        return heard.length === 1
+          ? report("needs_decision", {
+              lessons: [],
+              question: "The tested helper belongs in lib/retry.ts, outside my scope. May I add it?",
+              scope: ["lib/retry.ts"],
+            })
+          : report("done", { lessons: [] });
+      },
+      // The fang writes inside its scope and the helper it asks for.
+      writes: { "src/a.ts": "a\n", "lib/retry.ts": "export const retry = 1;\n" },
+    });
+    return { ...t, heard };
+  }
+
+  it("widens it only through the user's tap, then the card finishes with the new files", async () => {
+    const t = scopeSetup();
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await until(() =>
+      t.heart.listPendingActions().some((a) => a.summary.includes("Widen APP-1's write scope")),
+    );
+    const pending = t.heart.listPendingActions().find((a) => a.summary.includes("Widen APP-1's write scope"));
+    expect(pending).toMatchObject({ confirm: "tap" });
+    expect(pending?.summary).toContain("lib/retry.ts");
+    await t.heart.approveAction(pending?.id ?? "");
+    await t.heart.idle();
+    expect(t.heard[1]).toContain("now also includes: lib/retry.ts");
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**", "lib/retry.ts"]);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+  });
+
+  it("never widens it from a chat answer", async () => {
+    const t = scopeSetup();
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await until(() => t.heart.listPendingActions().length > 0);
+    const fang = t.heart.sessions.list("app").find((s) => s.kind === "fang")?.id ?? "";
+    await t.heart.chat(fang, "1");
+    await t.heart.idle();
+    expect(t.heard[1]).toContain("Your write scope was not widened");
+    expect(t.heart.listPendingActions()).toEqual([]);
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**"]);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("blocked");
+  });
+});
+
+describe("findings about a file that changed on main since the card started", () => {
+  it("do not become FIX cards: they may be fixed already", async () => {
+    let repo = "";
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        // While the fang works, another merge fixes lib/shell.ts on main.
+        writeFileSync(join(repo, "lib/shell.ts"), "\n");
+        git(repo, "commit", "-qam", "fix shell on main");
+        return report("done", {
+          lessons: [],
+          findings: [
+            { title: "Unused import", path: "lib/shell.ts", detail: "unused import in lib/shell.ts" },
+          ],
+        });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    // lib/shell.ts exists when the card starts, and main fixes it while the card runs.
+    repo = t.code;
+    mkdirSync(join(t.code, "lib"), { recursive: true });
+    writeFileSync(join(t.code, "lib/shell.ts"), "import x;\n");
+    git(t.code, "add", "-A");
+    git(t.code, "commit", "-qm", "shell");
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect([...t.backend.cards.keys()].filter((k) => k.includes("FIX"))).toEqual([]);
+    const fang = t.heart.sessions.list("app").find((s) => s.kind === "fang")?.id ?? "";
+    expect(t.heart.sessions.messages(fang).some((m) => m.text.includes("lib/shell.ts changed on main"))).toBe(
+      true,
+    );
+  });
+});
