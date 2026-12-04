@@ -1,34 +1,25 @@
 @import "tailwindcss";
 
-/* Mineral palette taken from the ouroboros: a pale celadon ground, deep green ink, the logo's teal for action,
-   amber only for things that need the user. System type (Avenir Next on macOS/iOS): fast, offline, native. */
+/* Rosé Pine Moon, the user's editor theme, with their own purple (#8c83de) as the accent for actions. Gold only
+   for things that need the user, love (rose) for errors. One dark palette: the theme has no light variant.
+   System type (Avenir Next on macOS/iOS): fast, offline, native. */
 @theme {
-  --color-ground: #eef3f1;
-  --color-surface: #ffffff;
-  --color-ink: #102a27;
-  --color-muted: #5b716d;
-  --color-line: #d5e0dc;
-  --color-teal: #0f766e;
-  --color-teal-soft: #d7efeb;
-  --color-amber: #b45309;
-  --color-amber-soft: #fdf0dc;
-  --color-danger: #b42318;
+  --color-ground: #232136; /* base */
+  --color-surface: #2a273f; /* surface */
+  --color-ink: #e0def4; /* text */
+  --color-muted: #908caa; /* subtle */
+  --color-line: #44415a; /* highlight med */
+  --color-accent: #8c83de;
+  --color-accent-soft: #38355a; /* the accent at 20% over the base */
+  --color-gold: #f6c177; /* gold */
+  --color-gold-soft: #4d4143; /* gold at 20% over the base */
+  --color-danger: #eb6f92; /* love */
   --font-sans: "Avenir Next", "Avenir", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-ground: #0f1c1a;
-    --color-surface: #162624;
-    --color-ink: #e3eeeb;
-    --color-muted: #94aaa5;
-    --color-line: #26403c;
-    --color-teal: #2dd4bf;
-    --color-teal-soft: #173b37;
-    --color-amber: #f59e0b;
-    --color-amber-soft: #3a2a10;
-  }
+:root {
+  color-scheme: dark;
 }
 
 html,
@@ -43,7 +34,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 :focus-visible {
-  outline: 2px solid var(--color-teal);
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -106,7 +97,7 @@ body {
   height: 22px;
   margin-left: -22px;
   border-radius: 6px;
-  background: var(--color-teal);
+  background: var(--color-accent);
   box-shadow:
     inset 0 -3px 0 rgb(0 0 0 / 0.18),
     0 0 0 3px var(--color-surface);
@@ -116,7 +107,7 @@ body {
   height: 22px;
   border: 0;
   border-radius: 6px;
-  background: var(--color-teal);
+  background: var(--color-accent);
   box-shadow:
     inset 0 -3px 0 rgb(0 0 0 / 0.18),
     0 0 0 3px var(--color-surface);

@@ -54,7 +54,7 @@ export function PreyPage() {
         and adopted through a pull request. Source: <code>{dir}</code>
       </p>
       {errors.length > 0 && (
-        <div className="mb-4 rounded-xl bg-amber-soft px-4 py-3 text-sm text-amber">
+        <div className="mb-4 rounded-xl bg-gold-soft px-4 py-3 text-sm text-gold">
           {errors.length} invalid item(s): {errors.join("; ")}
         </div>
       )}
@@ -77,7 +77,7 @@ export function PreyPage() {
                   <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                     <Evidence e={i.evidence} />
                     {i.reference && (
-                      <span className={clsx(i.referenceStatus === "success" ? "text-teal" : "text-amber")}>
+                      <span className={clsx(i.referenceStatus === "success" ? "text-accent" : "text-gold")}>
                         {CI_LABEL[i.referenceStatus ?? "unknown"]} ({i.reference.github}@
                         {i.reference.sha.slice(0, 7)})
                       </span>

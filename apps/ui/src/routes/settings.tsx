@@ -78,7 +78,7 @@ function Leaf({
         type="checkbox"
         checked={value}
         onChange={(e) => onSave(e.target.checked)}
-        className="h-5 w-5 accent-teal"
+        className="h-5 w-5 accent-accent"
       />
     );
   } else if (typeof value === "number") {
@@ -162,7 +162,7 @@ function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: 
                 }}
                 className={
                   r.days.includes(d)
-                    ? "rounded-md bg-teal px-1.5 py-0.5 text-surface capitalize"
+                    ? "rounded-md bg-accent px-1.5 py-0.5 text-ground capitalize"
                     : "rounded-md px-1.5 py-0.5 text-muted capitalize"
                 }
               >
@@ -282,7 +282,7 @@ function RolesEditor({
                         <label key={r} className="flex items-center gap-1">
                           <input
                             type="checkbox"
-                            className="accent-teal"
+                            className="accent-accent"
                             checked={on}
                             onChange={() => {
                               const cur = !a.risks || a.risks.length === 0 ? [...RISK_LEVELS] : a.risks;
@@ -320,7 +320,7 @@ function RolesEditor({
               <button
                 type="button"
                 onClick={() => set(role, [...list, { runtime: "claude", tier: "standard" }])}
-                className="self-start text-sm text-teal underline"
+                className="self-start text-sm text-accent underline"
               >
                 Add fallback
               </button>
@@ -356,7 +356,7 @@ function Notifications({ n, onSave }: { n: Settings["notifications"]; onSave: (p
                   <td key={p} className="px-3 text-center">
                     <input
                       type="checkbox"
-                      className="h-5 w-5 accent-teal"
+                      className="h-5 w-5 accent-accent"
                       checked={(n.push[period] ?? []).includes(p)}
                       aria-label={`${period} ${p}`}
                       onChange={(e) => {
@@ -406,7 +406,7 @@ function Notifications({ n, onSave }: { n: Settings["notifications"]; onSave: (p
       <label className="flex items-center gap-2">
         <input
           type="checkbox"
-          className="h-5 w-5 accent-teal"
+          className="h-5 w-5 accent-accent"
           checked={n.summaryOnSleepEnd}
           onChange={(e) => onSave({ notifications: { summaryOnSleepEnd: e.target.checked } })}
         />
@@ -481,7 +481,7 @@ export function SettingsPage() {
         Every value can be changed and reset to its default. Changes are saved to your boros-settings
         repository.
       </p>
-      {error && <p className="sticky top-0 mb-3 rounded-lg bg-amber-soft px-3 py-2 text-amber">{error}</p>}
+      {error && <p className="sticky top-0 mb-3 rounded-lg bg-gold-soft px-3 py-2 text-gold">{error}</p>}
 
       <section className="mb-4 rounded-2xl bg-surface p-4">
         <h2 className="text-lg font-semibold">Notifications</h2>
