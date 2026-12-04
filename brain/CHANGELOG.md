@@ -10,6 +10,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
+- Head rules: `lick <ID>` for a backlog card (the board's "Lick this" button) starts the interview about that card and
+  ends with `promote_card`, never a new card.
 - Backlog cards (ADR 0020): status `backlog` in two lanes, `near-term` and `long-term`, that the scheduler never
   starts. The head creates them without an interview (`create_cards` with `backlog` and `description`) and moves
   them to Ready with `promote_card` after the interview and the user's tap; head rules and the plan-cards skill

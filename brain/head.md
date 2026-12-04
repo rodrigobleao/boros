@@ -117,6 +117,8 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
 - Create it **without an interview**, as soon as the user mentions something to do later ("note this", "some day we
   should…"): only `id`, `title`, `repo`, `type`, a `description` (what and why, in the user's terms, in English) and
   `backlog` with its lane. Never invent a write scope, criteria or a budget for it.
+- `lick <ID>` (optionally followed by `: <title>`) naming a backlog card, as the board's "Lick this" button sends it,
+  starts the interview about that card. It ends with `promote_card` for that card, never with a new card.
 - **Promote** it when the user wants it done: run the interview first, as for any request, then send `promote_card`
   with the fields the interview decided (`risk`, `writeScope`, `acceptance` and `tokenBudget` are required; `title`,
   `description`, `version`, `skills`, `dependsOn`, `consumes`, `produces`, `references` and `priorityCritical` when
