@@ -76,9 +76,26 @@ export const FangReport = z.object({
 });
 export type FangReport = z.infer<typeof FangReport>;
 
+/** A finding as reviewers write it: plain text, or an object with file, line, rule and summary. Read as text. */
+const VerdictFinding = z.union([
+  z.string(),
+  z
+    .looseObject({
+      file: z.string().optional(),
+      line: z.union([z.number(), z.string()]).optional(),
+      rule: z.string().optional(),
+      summary: z.string().optional(),
+    })
+    .transform((f) => {
+      const where = f.file ? `${f.file}${f.line !== undefined ? `:${f.line}` : ""}: ` : "";
+      const why = f.rule ? ` (${f.rule})` : "";
+      return f.summary ? `${where}${f.summary}${why}` : JSON.stringify(f);
+    }),
+]);
+
 export const ChewVerdict = z.object({
   verdict: z.enum(["approve", "changes"]),
-  findings: z.array(z.string()).default([]),
+  findings: z.array(VerdictFinding).default([]),
 });
 export type ChewVerdict = z.infer<typeof ChewVerdict>;
 

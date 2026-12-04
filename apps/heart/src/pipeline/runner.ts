@@ -932,14 +932,23 @@ export class CardRunner {
         "Review the change now. Finish with the boros-verdict block.",
         "heart",
       );
-      let verdict = parseVerdict(turn.text);
+      const review = turn.text;
+      let verdict = parseVerdict(review);
       if (!verdict) {
         turn = await this.d.sessions.send(chew.id, "Finish with the boros-verdict block.", "heart");
         verdict = parseVerdict(turn.text);
       }
-      return (
-        verdict ?? { verdict: "changes" as const, findings: ["The reviewer did not produce a verdict."] }
-      );
+      if (verdict) return verdict;
+      // Never lose the review: its findings may be in the text even when the verdict block cannot be read.
+      const text = review.trim().slice(0, 8_000);
+      return {
+        verdict: "changes" as const,
+        findings: [
+          text
+            ? `The reviewer's verdict could not be read. Its review follows; address what it asks:\n${text}`
+            : "The reviewer did not produce a verdict.",
+        ],
+      };
     } finally {
       this.d.sessions.end(chew.id);
     }

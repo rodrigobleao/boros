@@ -23,5 +23,11 @@ the result, and CI runs them again on the pull request: nothing merges without g
 {"verdict": "approve", "findings": []}
 ```
 
-Use `"changes"` with numbered findings, most severe first, each with file, line and the rule it breaks. Never
-approve with open findings. Judge against the card, the project's rules and the Constitution, not personal taste.
+Use `"changes"` with findings, most severe first. Write each finding as one string that names the file, the line
+and the rule it breaks:
+
+```boros-verdict
+{"verdict": "changes", "findings": ["src/cards.ts:92: a cancelled card is dropped from the board (AGENTS.md: ids are never reused)"]}
+```
+
+Never approve with open findings. Judge against the card, the project's rules and the Constitution, not personal taste.
