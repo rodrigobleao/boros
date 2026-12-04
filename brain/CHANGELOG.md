@@ -28,6 +28,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   interview, evolve and hatch skills use it for items that need no adapting.
 
 ### Changed
+- Head rules: `update_card` replaces whole lists; the status files now show each card's write scope and acceptance
+  criteria to start from.
 - Fang protocol: a file outside the write scope is asked for with `"scope"`; the user widens the scope with a tap
   in the chat, never with an answer, and the heart updates the card and its issue.
 - Follow-up cards are not created for a file that changed on main since the card started: it may be fixed already.

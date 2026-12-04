@@ -162,6 +162,9 @@ export class StatusBoard {
       `## ${c.id} ${c.title}`,
       `- status: ${c.status}`,
       `- repo: ${c.repo} · type: ${c.type} · risk: ${c.risk} · depends on: ${c.dependsOn.join(", ") || "none"}`,
+      // Whole lists: update_card replaces them, so the head needs every entry to add one.
+      `- write scope: ${c.writeScope.join(", ")}`,
+      `- acceptance:\n${c.acceptance.map((a) => `  - ${oneLine(a, MAX_ENTRY)}`).join("\n")}`,
     ];
     if (s.question) lines.push(`- waiting for an answer: ${oneLine(s.question, MAX_ENTRY)}`);
     if (s.error) lines.push(`- last error: ${oneLine(s.error, MAX_ENTRY)}`);

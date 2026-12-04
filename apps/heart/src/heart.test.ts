@@ -764,6 +764,9 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     const cards = readFileSync(join(dir, "cards.md"), "utf8");
     expect(cards).toContain("## APP-1 Card APP-1");
     expect(cards).toContain("- status: needs_decision");
+    // The head edits cards with update_card, which replaces lists: it must see them whole.
+    expect(cards).toContain("- write scope: src/**");
+    expect(cards).toContain("- acceptance:\n  - it works");
     expect(cards).toContain("waiting for an answer: Which database?");
     expect(cards).toMatch(/- tokens: [\d,]+ of 300,000 budget/);
     expect(cards).toContain("- changed files in the worktree: src/a.ts");
