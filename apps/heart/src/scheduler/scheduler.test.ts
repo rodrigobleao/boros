@@ -41,6 +41,15 @@ describe("write scopes", () => {
 });
 
 describe("readyQueue", () => {
+  it("never picks a backlog card, even a critical fix with nothing else to run", () => {
+    const cards = [
+      card({ id: "B-1", status: "backlog", backlog: "near-term", type: "fix", priorityCritical: true }),
+      card({ id: "B-2", status: "backlog", backlog: "long-term", writeScope: [], acceptance: [] }),
+    ];
+    expect(readyQueue({ ...base, cards })).toEqual([]);
+    expect(pickBatch({ ...base, cards }, 4)).toEqual([]);
+  });
+
   it("waits for dependencies and frozen contracts", () => {
     const cards = [
       card({ id: "A-1", status: "done" }),

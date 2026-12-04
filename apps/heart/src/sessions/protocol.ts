@@ -1,4 +1,4 @@
-import { Card } from "@boros/shared";
+import { Acceptance, BacklogLane, Card, Reference, Risk, WriteScope } from "@boros/shared";
 import { z } from "zod";
 
 /**
@@ -99,11 +99,64 @@ export const ChewVerdict = z.object({
 });
 export type ChewVerdict = z.infer<typeof ChewVerdict>;
 
-const NewCard = Card.omit({ project: true, status: true, createdAt: true, issue: true }).extend({
+const ReadyNewCard = Card.omit({
+  project: true,
+  status: true,
+  createdAt: true,
+  issue: true,
+  backlog: true,
+}).extend({
   priorityCritical: z.boolean().default(false),
+  writeScope: WriteScope,
+  acceptance: Acceptance,
+});
+
+const Description = z.string().trim().min(1).max(8_000);
+
+/** A backlog card (ADR 0020): a reminder written without an interview. The rest comes when it is promoted. */
+const BacklogNewCard = z.object({
+  id: Card.shape.id,
+  title: Card.shape.title,
+  repo: Card.shape.repo,
+  type: Card.shape.type,
+  description: Description,
+  backlog: BacklogLane,
+});
+export type BacklogNewCard = z.infer<typeof BacklogNewCard>;
+export type ReadyNewCard = z.infer<typeof ReadyNewCard>;
+
+/** A card to create: in the backlog when it names a lane (`backlog`), otherwise ready and complete. */
+const NewCard = z.unknown().transform((value, ctx): BacklogNewCard | ReadyNewCard => {
+  const backlog = typeof value === "object" && value !== null && "backlog" in value;
+  const r = (backlog ? BacklogNewCard : ReadyNewCard).safeParse(value);
+  if (r.success) return r.data;
+  for (const issue of r.error.issues)
+    ctx.addIssue({ code: "custom", message: issue.message, path: issue.path, input: value });
+  return z.NEVER;
 });
 
 const CardId = Card.shape.id;
+
+/**
+ * What promote_card gives a backlog card to make it Ready: what the interview decided. Absent lists keep the
+ * card's own; repo, type and id never change.
+ */
+export const PromoteFields = z.strictObject({
+  writeScope: WriteScope,
+  acceptance: Acceptance,
+  tokenBudget: Card.shape.tokenBudget,
+  risk: Risk,
+  title: Card.shape.title.optional(),
+  description: Description.optional(),
+  version: Card.shape.version.optional(),
+  priorityCritical: z.boolean().optional(),
+  skills: Card.shape.skills.optional(),
+  dependsOn: Card.shape.dependsOn.optional(),
+  consumes: Card.shape.consumes.optional(),
+  produces: Card.shape.produces.optional(),
+  references: z.array(Reference).optional(),
+});
+export type PromoteFields = z.infer<typeof PromoteFields>;
 
 /** Why a blocked card is retried (head action and endpoint). */
 export const RetryReason = z.string().min(1).max(2_000);
@@ -111,9 +164,9 @@ export const RetryReason = z.string().min(1).max(2_000);
 /** What update_card may change: criteria, dependencies, scope and budget. Never the risk, repo or type. */
 export const CardChanges = z
   .strictObject({
-    acceptance: Card.shape.acceptance.optional(),
+    acceptance: Acceptance.optional(),
     dependsOn: Card.shape.dependsOn.optional(),
-    writeScope: Card.shape.writeScope.optional(),
+    writeScope: WriteScope.optional(),
     tokenBudget: Card.shape.tokenBudget.optional(),
   })
   .refine((c) => Object.keys(c).length > 0, "give at least one change");
@@ -125,6 +178,7 @@ export const CARD_ACTIONS = [
   "cancel_card",
   "retry_card",
   "update_card",
+  "promote_card",
   "adopt_items",
 ] as const;
 
@@ -185,6 +239,12 @@ export const HeadAction = z.discriminatedUnion("action", [
     card: CardId,
     reason: z.string().min(1).max(2_000),
     changes: CardChanges,
+  }),
+  /** Move a backlog card to Ready with the fields the interview decided; the issue is rewritten. Needs a tap. */
+  z.object({
+    action: z.literal("promote_card"),
+    card: CardId,
+    fields: PromoteFields,
   }),
   /** Copy prey items, unchanged, in one pull request without agents (ADR 0016). Needs a tap. */
   z.object({

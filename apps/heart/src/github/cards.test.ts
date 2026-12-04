@@ -57,4 +57,64 @@ describe("card <-> issue", () => {
       issueToCard({ number: 1, html_url: "u", title: "random", body: "hello", state: "open", labels: [] }),
     ).toBeNull();
   });
+
+  const asIssue = (c: Card, state = "open") => {
+    const issue = cardToIssue(c);
+    return {
+      issue,
+      back: issueToCard({
+        number: 3,
+        html_url: "u",
+        title: issue.title,
+        body: issue.body,
+        state,
+        labels: issue.labels.map((name) => ({ name })),
+      }),
+    };
+  };
+  const backlogCard: Card = {
+    ...card,
+    id: "WEB-13",
+    status: "backlog",
+    backlog: "long-term",
+    description: "Let users sign in with a passkey.\n\nNo passwords at all.",
+    writeScope: [],
+    acceptance: [],
+    dependsOn: [],
+    consumes: [],
+  };
+
+  it("round-trips a backlog card with its lane label and description", () => {
+    const { issue, back } = asIssue(backlogCard);
+    expect(issue.labels).toContain("status:backlog");
+    expect(issue.labels).toContain("backlog:long-term");
+    expect(back).toMatchObject({
+      status: "backlog",
+      backlog: "long-term",
+      description: "Let users sign in with a passkey.\n\nNo passwords at all.",
+      writeScope: [],
+      acceptance: [],
+    });
+  });
+
+  it("drops the lane once a backlog card is promoted", () => {
+    const promoted: Card = {
+      ...backlogCard,
+      status: "ready",
+      backlog: undefined,
+      writeScope: ["src/**"],
+      acceptance: ["works"],
+    };
+    const { issue, back } = asIssue(promoted);
+    expect(issue.labels.some((l) => l.startsWith("backlog:"))).toBe(false);
+    expect(back?.status).toBe("ready");
+    expect(back?.backlog).toBeUndefined();
+    expect(back?.description).toBe(backlogCard.description);
+    expect(back?.acceptance).toEqual(["works"]);
+  });
+
+  it("ignores a ready card without a write scope", () => {
+    const { back } = asIssue({ ...backlogCard, status: "ready", backlog: undefined });
+    expect(back).toBeNull();
+  });
 });

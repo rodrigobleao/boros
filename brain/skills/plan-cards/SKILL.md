@@ -1,6 +1,6 @@
 ---
 name: plan-cards
-description: Use after an approved interview (feature spec, architecture decision, bug report or prey adoption), or to replan a blocked card. Breaks the work into cards and asks the heart to create them on the project's board.
+description: Use after an approved interview (feature spec, architecture decision, bug report or prey adoption), to replan a blocked card, or to note work for later as a backlog card. Breaks the work into cards and asks the heart to create them on the project's board.
 ---
 
 # Plan cards
@@ -24,3 +24,16 @@ description: Use after an approved interview (feature spec, architecture decisio
 2. Wait for approval.
 3. Request creation with one `create_cards` action (see your instructions for the exact format).
 4. Tell the user the suggested order and that `bite` / `eat` will execute them.
+
+## Backlog cards
+
+Work the user wants to remember for later is a backlog card, in the `near-term` or `long-term` lane. The scheduler
+never starts it.
+
+1. **Create without an interview.** One `create_cards` action whose cards have only `id`, `title`, `repo`, `type`,
+   `description` (what and why, a few sentences) and `backlog` (the lane). Do not ask for approval of a full card
+   list and do not invent scope, criteria or budget.
+2. **Promote after an interview.** When the user wants a backlog card done, run the interview, then plan it like any
+   card (rules above) and send `promote_card` with its full fields instead of creating a new card. Once the user
+   taps to confirm, it moves to Ready. If the interview splits it into several cards, promote it as the first one and
+   create the others with `create_cards`.

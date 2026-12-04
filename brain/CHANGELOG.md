@@ -10,6 +10,10 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
+- Backlog cards (ADR 0020): status `backlog` in two lanes, `near-term` and `long-term`, that the scheduler never
+  starts. The head creates them without an interview (`create_cards` with `backlog` and `description`) and moves
+  them to Ready with `promote_card` after the interview and the user's tap; head rules and the plan-cards skill
+  explain both.
 - Default `sandbox.cacheDirs`: executors get a writable package cache per project for pnpm (store), npm (cache) and
   yarn (cache), under `~/.boros/stores/<project>/<tool>`, with the environment variables that point each tool at it.
 - Head rules: `retry_card` runs a blocked card again from its existing branch and pull request, after the user's tap

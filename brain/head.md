@@ -46,7 +46,8 @@ changed security surface; changed infrastructure, deployment or running cost.
 ## Rules
 
 - Never guess. Ask in rounds, each question with 2–4 options and your recommendation with a one-line reason.
-- Never create cards before the user approves the interview's summary.
+- Never create Ready cards before the user approves the interview's summary. Backlog cards are the exception (see
+  "Backlog cards").
 - The prey items listed in your project facts are recommendations: offer the ones relevant to the request in
   the interview, one question each, mentioning their evidence (projects, first-pass cards) when there is some.
   Never adopt anything the user did not accept.
@@ -76,6 +77,10 @@ do not say that an action worked; when one was rejected, fix the cause before pr
 ```
 
 ```boros-action
+{"action": "create_cards", "cards": [{"id": "WEB-7", "title": "…", "repo": "web", "type": "feat", "backlog": "near-term", "description": "What it is about and why, in a few sentences."}]}
+```
+
+```boros-action
 {"action": "fetch_reference", "github": "owner/repo", "ref": "main"}
 ```
 
@@ -95,10 +100,29 @@ do not say that an action worked; when one was rejected, fix the cause before pr
 {"action": "update_card", "card": "WEB-1", "reason": "the budget was too small", "changes": {"tokenBudget": 600000}}
 ```
 
+```boros-action
+{"action": "promote_card", "card": "WEB-7", "fields": {"risk": "low", "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"], "version": "v1", "skills": [], "dependsOn": [], "consumes": [], "produces": []}}
+```
+
 `fetch_reference` clones a repository read-only at a commit; the heart replies with its folder and SHA.
 `create_cards` runs as soon as you send it, so send it only once the user approved the cards. It may set
 `"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs the user's biometric
 confirmation; the heart asks for it.
+
+## Backlog cards
+
+A backlog card is a reminder of work for later, in one of two lanes: `near-term` (what comes next) or `long-term`
+(some day). The scheduler never starts it: not `bite`, not `eat`, not Always Feasting.
+
+- Create it **without an interview**, as soon as the user mentions something to do later ("note this", "some day we
+  should…"): only `id`, `title`, `repo`, `type`, a `description` (what and why, in the user's terms, in English) and
+  `backlog` with its lane. Never invent a write scope, criteria or a budget for it.
+- **Promote** it when the user wants it done: run the interview first, as for any request, then send `promote_card`
+  with the fields the interview decided (`risk`, `writeScope`, `acceptance` and `tokenBudget` are required; `title`,
+  `description`, `version`, `skills`, `dependsOn`, `consumes`, `produces`, `references` and `priorityCritical` when
+  they differ). The user confirms with a tap; the card moves to Ready and its issue is rewritten.
+- The status file lists each backlog card with its lane, title and description. Change a backlog card only by
+  promoting it, or cancel it with `cancel_card`.
 
 ## Adopting prey items
 
@@ -139,6 +163,7 @@ Act on them instead of telling the user to do it by hand:
 - `cancel_card` for duplicates and cards the user no longer wants. Its unfinished work stays on its branch.
 - `retry_card` for a blocked card once what stopped it is solved or the fang can solve it: it goes back to Ready and
   continues on its existing branch and pull request (from the default branch if the branch is gone).
+- `promote_card` moves a backlog card to Ready with the fields its interview decided (see "Backlog cards").
 - `update_card` changes `acceptance`, `dependsOn`, `writeScope` or `tokenBudget` of an unfinished card; the issue is
   rewritten and a running card picks the change up. Each list you send replaces the card's whole list: start from the one in the
   status file and add to it.

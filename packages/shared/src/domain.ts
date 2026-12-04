@@ -32,6 +32,7 @@ export const Reference = z.object({
 export type Reference = z.infer<typeof Reference>;
 
 export const CARD_STATUSES = [
+  "backlog",
   "ready",
   "in_progress",
   "review",
@@ -43,6 +44,18 @@ export const CARD_STATUSES = [
 ] as const;
 export const CardStatus = z.enum(CARD_STATUSES);
 export type CardStatus = z.infer<typeof CardStatus>;
+
+/**
+ * The lane of a backlog card (ADR 0020): near-term ideas come next, long-term ones some day. A backlog card is a
+ * reminder, never picked by the scheduler; the head promotes it to Ready after the interview.
+ */
+export const BACKLOG_LANES = ["near-term", "long-term"] as const;
+export const BacklogLane = z.enum(BACKLOG_LANES);
+export type BacklogLane = z.infer<typeof BacklogLane>;
+
+/** A ready card's write scope and acceptance criteria: never empty. Backlog cards may not have them yet. */
+export const WriteScope = z.array(z.string()).min(1);
+export const Acceptance = z.array(z.string()).min(1);
 
 export const Card = z.object({
   id: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/),
@@ -58,9 +71,15 @@ export const Card = z.object({
   dependsOn: z.array(z.string()),
   consumes: z.array(z.string()),
   produces: z.array(z.string()),
-  writeScope: z.array(z.string()).min(1),
+  /** Empty only while the card is in the backlog. */
+  writeScope: z.array(z.string()),
   tokenBudget: z.number().int().positive(),
-  acceptance: z.array(z.string()).min(1),
+  /** Empty only while the card is in the backlog. */
+  acceptance: z.array(z.string()),
+  /** What the card is about, in prose. Backlog cards always have one. */
+  description: z.string().optional(),
+  /** Set while the card is in the backlog (status "backlog"). */
+  backlog: BacklogLane.optional(),
   createdAt: z.string(),
   /** Reference implementations the card ports (strike): read-only checkouts pinned to a commit. */
   references: z.array(Reference).default([]),

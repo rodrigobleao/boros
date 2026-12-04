@@ -2,6 +2,7 @@ import type { CardStatus } from "@boros/shared";
 
 /** The text colour of each card state, from the scheme's status roles (src/themes). */
 export const STATUS_TEXT: Record<CardStatus, string> = {
+  backlog: "text-status-idle",
   ready: "text-status-ready",
   in_progress: "text-status-running",
   review: "text-status-review",
@@ -14,6 +15,7 @@ export const STATUS_TEXT: Record<CardStatus, string> = {
 
 /** The dot shown before each card state. */
 export const STATUS_DOT: Record<CardStatus, string> = {
+  backlog: "bg-status-idle",
   ready: "bg-status-ready",
   in_progress: "bg-status-running",
   review: "bg-status-review",
