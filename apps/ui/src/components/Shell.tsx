@@ -102,7 +102,9 @@ function SessionLink({ s, project }: { s: SessionInfo; project: string }) {
             ? "basking"
             : s.kind === "chew"
               ? "reviewing"
-              : "working"}
+              : s.kind === "rescue"
+                ? "rescue"
+                : "working"}
       </span>
     </Link>
   );
@@ -111,7 +113,7 @@ function SessionLink({ s, project }: { s: SessionInfo; project: string }) {
 function Sidebar({ project, onNavigate }: { project: string | undefined; onNavigate?: () => void }) {
   const sessions = useSessions(project ?? null);
   const active = (sessions.data ?? []).filter(
-    (s) => (s.kind === "fang" || s.kind === "chew") && s.state !== "ended",
+    (s) => (s.kind === "fang" || s.kind === "chew" || s.kind === "rescue") && s.state !== "ended",
   );
   const item =
     "block rounded-lg px-3 py-2 hover:bg-teal-soft [&.active]:bg-teal-soft [&.active]:font-semibold";

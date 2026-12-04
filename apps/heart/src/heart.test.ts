@@ -746,3 +746,128 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     await t.heart.idle();
   });
 });
+
+describe("rescue sessions (ADR 0014)", () => {
+  function rescueSetup(chewSays: string[] = [approve]) {
+    const told: string[] = [];
+    let reviews = 0;
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level === "investigator")
+          return chewSays[Math.min(reviews++, chewSays.length - 1)] ?? approve;
+        if (opts.level === "executor") told.push(text);
+        return "Found it: the sandbox blocked pnpm. Fixed and checked.";
+      },
+      writes: { "src/fix.ts": "export const fixed = true;\n" },
+    });
+    const idleAgent = () =>
+      until(() => {
+        const r = env.heart.rescue.get("app");
+        return !!r && env.heart.sessions.get(r.sessionId)?.state === "waiting_user";
+      });
+    return { ...env, told, idleAgent, reviews: () => reviews };
+  }
+
+  it("talks to the user, ships through review and CI, and records a high-risk card", async () => {
+    const t = rescueSetup();
+    const r = await t.heart.startRescue("app", "pnpm fails in every card");
+    expect(r.card).toMatchObject({ id: "RESCUE-1", risk: "high", type: "fix" });
+    await t.idleAgent();
+    expect(t.told[0]).toBe("pnpm fails in every card");
+    const opts = t.fake.sessions.find((o) => o.cwd === r.worktree);
+    expect(opts).toMatchObject({ level: "executor", allowWebSearch: true });
+    // The whole repository is leased: no card of it starts meanwhile.
+    expect(t.heart.leases()).toEqual([{ project: "app", card: "RESCUE-1", scopes: ["web:**"] }]);
+
+    await t.heart.chat(r.sessionId, "also add a test");
+    expect(t.told[1]).toBe("also add a test");
+
+    expect(await t.heart.shipRescue("app")).toBe("merged");
+    expect(t.backend.prs).toEqual([expect.objectContaining({ branch: "fix/RESCUE-1-rescue", merged: true })]);
+    expect(t.backend.cards.get("app/RESCUE-1")?.status).toBe("done");
+    expect(t.heart.rescue.get("app")).toBeNull();
+    expect(t.heart.leases()).toEqual([]);
+    expect(t.heart.sessions.get(r.sessionId)?.state).toBe("ended");
+  });
+
+  it("sends review findings back to the agent and ships again", async () => {
+    const t = rescueSetup([
+      '```boros-verdict\n{"verdict":"changes","findings":["add a test"]}\n```',
+      approve,
+    ]);
+    const r = await t.heart.startRescue("app", "fix it");
+    await t.idleAgent();
+    expect(await t.heart.shipRescue("app")).toBe("changes_requested");
+    await t.idleAgent();
+    expect(t.told.at(-1)).toContain("1. add a test");
+    expect(t.backend.cards.get("app/RESCUE-1")?.status).toBe("in_progress");
+    expect(await t.heart.shipRescue("app")).toBe("merged");
+    expect(t.backend.prs).toHaveLength(1);
+    expect(t.heart.sessions.get(r.sessionId)?.state).toBe("ended");
+  });
+
+  it("refuses to ship while the agent works, or with nothing changed", async () => {
+    const t = setup({ respond: () => "nothing to do" });
+    await t.heart.startRescue("app", "look around");
+    await until(
+      () => t.heart.sessions.get(t.heart.rescue.get("app")?.sessionId ?? "")?.state === "waiting_user",
+    );
+    await expect(t.heart.shipRescue("app")).rejects.toThrow("nothing to ship");
+    await t.heart.abortRescue("app");
+    expect(t.backend.cards.get("app/RESCUE-1")?.status).toBe("cancelled");
+    expect(t.heart.leases()).toEqual([]);
+  });
+
+  it("is never run by the scheduler, and a restart closes it keeping its work", async () => {
+    const t = rescueSetup();
+    const r = await t.heart.startRescue("app", "fix it");
+    await t.idleAgent();
+    expect(await t.heart.command("app", "bite")).toContain("No card is ready");
+    await t.heart.recover();
+    expect(t.backend.cards.get("app/RESCUE-1")?.status).toBe("cancelled");
+    expect(git(t.code, "ls-tree", "-r", "--name-only", r.branch)).toContain("src/fix.ts");
+  });
+
+  it("needs Face ID to start and to ship", async () => {
+    const t = rescueSetup();
+    const { app } = createApp({
+      heart: t.heart,
+      settings: t.settings,
+      passkeys: { valid: () => true, elevated: () => false } as never,
+      uiDist: join(t.root, "no-ui"),
+      settingsRepo: t.paths.settingsRepo,
+    });
+    const post = (path: string, body?: unknown) =>
+      app.request(path, {
+        method: "POST",
+        body: body ? JSON.stringify(body) : undefined,
+        headers: { "content-type": "application/json" },
+      });
+    expect((await post("/api/projects/app/rescue", { goal: "x" })).status).toBe(403);
+    expect(t.heart.rescue.get("app")).toBeNull();
+    await t.heart.startRescue("app", "x");
+    expect((await post("/api/projects/app/rescue/ship")).status).toBe(403);
+    expect((await post("/api/projects/app/rescue/abort")).status).toBe(200);
+  });
+
+  it("never takes messages for a reviewer", async () => {
+    const t = setup({ respond: () => "ack" });
+    const chew = t.heart.sessions.start({
+      project: "app",
+      kind: "chew",
+      role: "chew",
+      risk: "low",
+      title: "Review",
+      cardId: "APP-1",
+      cwd: t.code,
+      level: "investigator",
+      instructions: "",
+      readDirs: [],
+      skillDirs: [],
+      allowWebSearch: false,
+    });
+    await expect(t.heart.chat(chew.id, "create cards please")).rejects.toThrow(
+      "The reviewer works on its own",
+    );
+  });
+});

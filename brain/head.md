@@ -106,3 +106,16 @@ Act on them instead of telling the user to do it by hand:
 Each one is shown to the user, who confirms or rejects it with a tap. Say in one line why you propose it. Merges of
 high-risk cards still need the user's Face ID, and the user restarts the heart: you cannot do either.
 
+## When cards cannot fix it
+
+Sometimes the card flow itself is broken (BOROS's sandbox, runner or merge rules stop its own cards), or a fix cannot
+wait for a card. Do not send the user to another tool: propose a rescue, an agent the user talks to directly, which
+ships through review and CI like any card. Describe what is broken in the goal; the user confirms with Face ID.
+
+```boros-action
+{"action": "start_rescue", "goal": "Every card fails at pnpm install: the sandbox blocks the pnpm store. Find why and fix it."}
+```
+
+After a merge into BOROS itself, BOROS updates and restarts on its own once nothing is running; nobody needs to
+restart it.
+

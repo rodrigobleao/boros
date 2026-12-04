@@ -21,6 +21,7 @@ import { UsageTracker } from "./feast/usage";
 import { Git } from "./git";
 import { Notifier } from "./notifications/notifier";
 import type { BorosPaths } from "./paths";
+import { RescueService } from "./pipeline/rescue";
 import { CardRunner } from "./pipeline/runner";
 import { projectContext } from "./project/context";
 import { References } from "./project/references";
@@ -37,6 +38,7 @@ import { CARD_ACTIONS, type HeadAction, parseActions } from "./sessions/protocol
 import type { SettingsStore } from "./settings/store";
 import { StatusBoard, transcriptFile } from "./status/board";
 import { maskSecrets } from "./transcripts/mask";
+import { clearDeploy, deployRecord, HEALTHY_AFTER_MS, Updater, type UpdaterDeps } from "./update/updater";
 
 export interface HeartDeps {
   paths: BorosPaths;
@@ -52,6 +54,8 @@ export interface HeartDeps {
   now?: () => Date;
   /** Clone URL of a GitHub repository (tests point it to local folders). */
   referenceUrl?: (github: string) => string;
+  /** How BOROS restarts, proves and installs a new version of itself (tests replace them). */
+  update?: Partial<Pick<UpdaterDeps, "restart" | "smoke" | "install">>;
 }
 
 /**
@@ -78,6 +82,8 @@ export class Heart {
   /** Outcomes of confirmed head actions, told to the head with its next message (project slug, "" = global). */
   private headNotes = new Map<string, string[]>();
   readonly status: StatusBoard;
+  readonly rescue: RescueService;
+  readonly updater: Updater;
 
   constructor(private readonly d: HeartDeps) {
     this.projects = new Projects(d.paths.projectsFile);
@@ -138,6 +144,33 @@ export class Heart {
       mergeLock: (fn) => this.mergeLock(fn),
       windowPct: () => this.economy.windowPct(),
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
+      merged: (project) => this.updater.merged(project),
+    });
+    this.rescue = new RescueService({
+      db: d.db,
+      backend: d.backend,
+      sessions: this.sessions,
+      runner: this.runner,
+      instructions: this.instructions,
+      worktreesDir: d.paths.worktrees,
+      logsDir: d.paths.logs,
+      cards: (p) => this.cards(p),
+      setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
+      notify: (e, t, b, u) => this.notify(e, t, b, u),
+      tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
+      mergeLock: (fn) => this.mergeLock(fn),
+      merged: (project) => this.updater.merged(project),
+      now: this.now,
+    });
+    this.updater = new Updater({
+      repoDir: d.paths.repo,
+      home: d.paths.home,
+      busy: () => this.running.size > 0 || this.rescue.isActive(),
+      notify: (e, t, b, u) => this.notify(e, t, b, u),
+      kvGet: (k) => d.db.kvGet(k),
+      kvSet: (k, v) => d.db.kvSet(k, v),
+      restart: () => process.exit(0),
+      ...d.update,
     });
     this.status = new StatusBoard({
       db: d.db,
@@ -194,6 +227,21 @@ export class Heart {
       if (!project) continue;
       const card = (await this.cards(project)).find((c) => c.id === l.card_id);
       if (!card || card.status === "done" || card.status === "cancelled") continue;
+      if (RESCUE.test(card.id)) {
+        // A rescue is a conversation: it cannot resume by itself. Its work is kept on its branch.
+        await new Git(join(this.d.paths.worktrees, project.slug, card.id))
+          .commitAll(`wip(${card.id}): kept at restart`)
+          .catch(() => false);
+        await this.setCardStatus(project, card, "cancelled");
+        await this.d.backend
+          .comment(
+            project,
+            card,
+            "### BOROS restarted during this rescue\n\nIts work was kept on its branch. Start a new rescue to continue.",
+          )
+          .catch(() => {});
+        continue;
+      }
       await this.setCardStatus(project, card, "ready");
       restarted.push(`${project.slug}/${card.id}`);
       this.notify(
@@ -352,13 +400,22 @@ export class Heart {
     this.d.db.kvSet("activity.last", this.now().toISOString());
     const info = this.sessions.get(sessionId);
     if (!info) throw new Error("unknown session");
-    if ((info.kind === "fang" || info.kind === "chew") && this.runner.deliverReply(sessionId, text)) return;
-    if (info.kind === "fang" && info.state !== "ended") {
+    if (info.kind === "fang" || info.kind === "chew") {
+      if (this.runner.deliverReply(sessionId, text)) return;
+      if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
+      // A reviewer's output is a verdict, never a head's request: it takes no messages.
+      if (info.kind === "chew")
+        throw new Error("The reviewer works on its own. Write to the card's fang or to the BOROS chat.");
       // Steering inside the card's scope; scope changes are redirected by the fang protocol itself.
       void this.sessions.send(sessionId, text);
       return;
     }
     if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
+    if (info.kind === "rescue") {
+      // A conversation with the user; its output requests nothing from the heart.
+      await this.sessions.send(sessionId, text);
+      return;
+    }
     const turn = await this.sessions.send(sessionId, text, "user", this.headFacts(info));
     await this.handleHeadOutput(info.project, turn.text);
   }
@@ -412,7 +469,11 @@ export class Heart {
         this.systemMessage(projectSlug, `Waiting for your confirmation: ${summary}`);
         continue;
       }
-      if (action.action === "release" || action.action === "create_project") {
+      if (
+        action.action === "release" ||
+        action.action === "create_project" ||
+        action.action === "start_rescue"
+      ) {
         const id = `${Date.now()}-${this.pendingActions.size}`;
         this.pendingActions.set(id, {
           project: projectSlug,
@@ -592,6 +653,12 @@ export class Heart {
         this.noteForHead(projectSlug, `Updated ${updated.id} (${changed}).`);
         return;
       }
+      case "start_rescue": {
+        const project = this.ownProject(projectSlug);
+        const r = await this.startRescue(project.slug, action.goal);
+        this.noteForHead(projectSlug, `Rescue ${r.card.id} started; the user talks to it in its own tab.`);
+        return;
+      }
       case "register_project": {
         this.provisioner.registerProject(action);
         this.systemMessage(null, `Project ${action.slug} adopted. Its repositories were not touched.`);
@@ -606,6 +673,60 @@ export class Heart {
         return;
       }
     }
+  }
+
+  // ---------- rescue (ADR 0014) ----------
+
+  async startRescue(projectSlug: string, goal: string) {
+    const r = await this.rescue.start(this.projects.get(projectSlug), goal);
+    this.notify(
+      "head.question",
+      `${r.card.id} started`,
+      goal.slice(0, 200),
+      `/p/${projectSlug}/fang/${r.sessionId}`,
+    );
+    return r;
+  }
+
+  async shipRescue(projectSlug: string) {
+    return this.rescue.ship(this.projects.get(projectSlug));
+  }
+
+  async abortRescue(projectSlug: string) {
+    await this.rescue.abort(this.projects.get(projectSlug));
+  }
+
+  /**
+   * After a self-update: report how it went once this boot is healthy, and run the doctor. A rollback by the
+   * deploy guard is reported at once.
+   */
+  afterBoot(doctor: () => Promise<{ ok: boolean; output: string }>): void {
+    const record = deployRecord(this.d.paths.home);
+    if (!record) return;
+    const rolled = record as typeof record & { rolledBack?: boolean };
+    if (rolled.rolledBack) {
+      this.d.db.kvSet("update.blocked", record.to);
+      clearDeploy(this.d.paths.home);
+      this.notify(
+        "heart.problem",
+        "BOROS rolled back an update",
+        `${record.to.slice(0, 7)} did not stay up; BOROS is back on ${record.from.slice(0, 7)}. Start a rescue to fix it.`,
+      );
+      return;
+    }
+    const timer = setTimeout(() => {
+      clearDeploy(this.d.paths.home);
+      void doctor().then((r) => {
+        if (r.ok)
+          this.notify(
+            "card.finished",
+            "BOROS updated itself",
+            `Now on ${record.to.slice(0, 7)}; boros doctor passed.`,
+          );
+        else this.notify("heart.problem", "BOROS updated, but boros doctor failed", r.output.slice(-300));
+      });
+    }, HEALTHY_AFTER_MS);
+    timer.unref?.();
   }
 
   /** Card actions come from a project's own chat and touch only that project. */
@@ -723,7 +844,11 @@ export class Heart {
     const leased = this.d.db
       .all<{ scopes: string }>("SELECT scopes FROM leases")
       .flatMap((r) => JSON.parse(r.scopes) as Array<{ repo: string; glob: string }>);
-    return pickBatch({ cards, frozenContracts: frozenContracts(cards), leased }, 1, filter)[0];
+    return pickBatch(
+      { cards, frozenContracts: frozenContracts(cards), leased },
+      1,
+      (c) => !RESCUE.test(c.id) && filter(c),
+    )[0];
   }
 
   private launch(project: Project, card: Card): void {
@@ -801,7 +926,8 @@ export class Heart {
       .reduce((sum, x) => {
         const cards = cardsBy.get(x.project) ?? [];
         const input = { cards, frozenContracts: frozenContracts(cards), leased };
-        return sum + pickBatch(input, s.scheduler.maxAgents, this.economy.eligible(x.project)).length;
+        const eligible = this.economy.eligible(x.project);
+        return sum + pickBatch(input, s.scheduler.maxAgents, (c) => !RESCUE.test(c.id) && eligible(c)).length;
       }, 0);
     const decision = decideParallelism(this.running.size, startable, this.signals(), s.scheduler);
 
@@ -835,6 +961,7 @@ export class Heart {
       plan,
     );
     this.hub.publish({ type: "feast.updated", feast });
+    await this.updater.maybeUpdate().catch((e) => this.problem(e, "self-update"));
     return feast;
   }
 
@@ -934,6 +1061,8 @@ export function describeAction(action: HeadAction): string {
     }
     case "release":
       return `Release ${action.version}`;
+    case "start_rescue":
+      return `Start a rescue: ${action.goal}`;
     case "create_project":
       return `Create project ${action.slug}`;
     case "register_project":
@@ -944,3 +1073,6 @@ export function describeAction(action: HeadAction): string {
       return `Fetch ${action.github}@${action.ref}`;
   }
 }
+
+/** Rescue sessions are recorded as cards, but the scheduler never runs them (ADR 0014). */
+const RESCUE = /^RESCUE-\d+$/;

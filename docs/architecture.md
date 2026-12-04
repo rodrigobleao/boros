@@ -152,6 +152,10 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 While cards run, the heart keeps masked status files in `~/.boros/status/<project>/` that only heads read, and the
 head can answer a fang, cancel a card or update a card after your tap in the chat (ADR 0012).
 
+When cards cannot fix something (BOROS itself is broken, or a fix cannot wait), a **rescue** is an agent you talk to
+directly from the project's chat, shipped through review and CI. After any merge into BOROS, the heart updates its
+checkout and restarts on its own once nothing is running, and rolls back a version that cannot stay up (ADR 0014).
+
 ## Feast
 
 - Shares are set per project with linked sliders that always sum to 100.

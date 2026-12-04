@@ -62,6 +62,8 @@ export interface RunnerDeps {
   windowPct: () => number | null;
   /** Show a message from the heart in a session's chat. */
   tell: (project: string, sessionId: string, text: string) => void;
+  /** A card of this project was merged (BOROS updates itself after its own merges). */
+  merged?: (project: Project) => void;
 }
 
 /**
@@ -373,6 +375,7 @@ export class CardRunner {
       await this.d.setCardStatus(project, card, "done");
       this.d.sessions.end(fang.id);
       this.d.notify("card.finished", `${card.id} merged`, card.title, `/p/${project.slug}`);
+      this.d.merged?.(project);
       return "merged";
     } finally {
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
@@ -381,7 +384,7 @@ export class CardRunner {
   }
 
   /** Wait for CI to finish (merges hold the lock meanwhile: they are one at a time anyway). */
-  private async waitForChecks(project: Project, card: Card, branch: string) {
+  async waitForChecks(project: Project, card: Card, branch: string) {
     const deadline = Date.now() + (this.d.checksTimeoutMs ?? 60 * 60_000);
     for (;;) {
       const state = await this.d.backend.checks(project, card, branch);
@@ -604,7 +607,7 @@ export class CardRunner {
     }
   }
 
-  private async review(
+  async review(
     project: Project,
     card: Card,
     risk: Card["risk"],

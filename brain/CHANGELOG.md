@@ -14,6 +14,9 @@ versioned with semantic versioning together with BOROS. Projects do not pin it: 
 - Head rules: card status files (`~/.boros/status/<project>/`) and three card actions, `reply_fang`, `cancel_card`
   and `update_card`, which run after the user's tap in the chat (ADR 0012).
 
+- Rescue protocol (`protocols/rescue.md`): a supervised agent the user talks to directly, for what cards cannot fix,
+  shipped through review and CI; the head proposes one with `start_rescue` (ADR 0014).
+
 ### Changed
 - Fang protocol: a catalog copy identical to the catalog's current version is applied without asking (ADR 0013).
 

@@ -16,6 +16,7 @@ import { FakeAdapter } from "./runtimes/fake";
 import { createApp } from "./server/app";
 import { SettingsStore, settingsPaths } from "./settings/store";
 import { SettingsAutoCommit } from "./settings/sync";
+import { deployGuard } from "./update/deploy-guard";
 
 export function isolationResults(home: string): Partial<Record<RuntimeId, boolean>> {
   const file = join(home, "isolation.json");
@@ -25,6 +26,8 @@ export function isolationResults(home: string): Partial<Record<RuntimeId, boolea
 export async function startHeart(opts: { demo?: boolean } = {}) {
   const paths = borosPaths();
   const log = pino({ name: "heart" });
+  // After a self-update that keeps failing at boot, go back to the previous version before anything else.
+  if (!opts.demo && deployGuard(paths.home, paths.repo, (m) => log.error(m))) process.exit(1);
   const db = new Db(paths.db);
   const sync = new SettingsAutoCommit(paths.settingsRepo, log);
   const settings = new SettingsStore({
@@ -53,6 +56,11 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     isolated: (r) => r === "claude" || r === "fake" || isolation[r] === true,
   });
   heart.start();
+  if (!opts.demo)
+    heart.afterBoot(async () => {
+      const r = await execa("pnpm", ["boros", "doctor"], { cwd: paths.repo, reject: false, all: true });
+      return { ok: r.exitCode === 0, output: r.all ?? "" };
+    });
   setInterval(() => heart.sessions.pruneTranscripts(), 6 * 3_600_000).unref();
 
   const passkeys = new Passkeys(db);
