@@ -1,6 +1,6 @@
 ---
 name: coil
-description: Use when the user says "coil" or wants BOROS to adopt an existing repository. Reads the repository without changing it, asks the heart to register it, and offers improvements as optional cards.
+description: Use when the user says "coil" or wants boros to adopt an existing repository. Reads the repository without changing it, asks the heart to register it, and offers improvements as optional cards.
 ---
 
 # Coil — adopt an existing repository
@@ -16,5 +16,5 @@ The repository is used as it is. Adopting it changes nothing in it.
 4. In the new project's chat, offer — each one optional, each one a card if accepted:
    - an `AGENTS.md` describing what exists, if there is none (and a `CLAUDE.md` importing it); for several
      repositories, a "Related repositories" section in each;
-   - the catalog items that fit the stack;
+   - the prey items that fit the stack;
    - debt you found, as low-priority cards. Never fix anything automatically.

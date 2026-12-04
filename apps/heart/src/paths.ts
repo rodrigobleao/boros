@@ -40,8 +40,8 @@ export function borosPaths(env: NodeJS.ProcessEnv = process.env) {
     vapid: join(home, "vapid.json"),
     /** The boros-settings repository (synced, private). */
     settingsRepo,
-    /** The boros-catalog repository: skills, guidelines, processes and recipes recommended to projects. */
-    catalog: expandHome(env.BOROS_CATALOG_DIR ?? join(devRoot, "boros-catalog")),
+    /** The boros-prey repository: skills, guidelines, processes and recipes recommended to projects. */
+    prey: expandHome(env.BOROS_PREY_DIR ?? join(devRoot, "boros-prey")),
     projectsFile: join(settingsRepo, "projects.yaml"),
   };
 }

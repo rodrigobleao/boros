@@ -12,7 +12,6 @@ import {
   type SessionInfo,
   type Tier,
 } from "@boros/shared";
-import { CatalogService } from "./catalog/service";
 import type { CardsBackend } from "./core/backend";
 import { Hub } from "./core/hub";
 import type { Db } from "./db/database";
@@ -24,9 +23,10 @@ import type { BorosPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { RescueService } from "./pipeline/rescue";
 import { CardRunner } from "./pipeline/runner";
+import { PreyService } from "./prey/service";
 import { projectContext } from "./project/context";
 import { References } from "./project/references";
-import { CATALOG_SLUG, Projects } from "./projects";
+import { PREY_SLUG, Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
 import type { RuntimeAdapter } from "./runtimes/types";
 import { memoryInUse } from "./scheduler/machine";
@@ -56,7 +56,7 @@ export interface HeartDeps {
   now?: () => Date;
   /** Clone URL of a GitHub repository (tests point it to local folders). */
   referenceUrl?: (github: string) => string;
-  /** How BOROS restarts, proves and installs a new version of itself (tests replace them). */
+  /** How boros restarts, proves and installs a new version of itself (tests replace them). */
   update?: Partial<Pick<UpdaterDeps, "restart" | "smoke" | "install" | "checkEveryMs">>;
 }
 
@@ -73,7 +73,7 @@ export class Heart {
   readonly runner: CardRunner;
   readonly instructions: Instructions;
   readonly references: References;
-  readonly catalog: CatalogService;
+  readonly prey: PreyService;
   readonly economy: Economy;
   readonly provisioner: Provisioner;
   private running = new Map<string, Promise<unknown>>(); // key project/card
@@ -94,7 +94,7 @@ export class Heart {
     this.projects = new Projects(d.paths.projectsFile);
     this.instructions = new Instructions(d.paths.brain);
     this.references = new References(d.paths.references, d.referenceUrl);
-    this.catalog = new CatalogService({ dir: d.paths.catalog, db: d.db, github: d.github, now: this.now });
+    this.prey = new PreyService({ dir: d.paths.prey, db: d.db, github: d.github, now: this.now });
     this.notifier = new Notifier(d.db, this.hub, d.settings, d.paths.vapid, this.now);
     this.usage = new UsageTracker(
       d.db,
@@ -115,7 +115,7 @@ export class Heart {
       settings: d.settings,
       backend: d.backend,
       references: this.references,
-      catalog: this.catalog,
+      prey: this.prey,
       github: d.github,
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       now: this.now,
@@ -139,11 +139,11 @@ export class Heart {
       instructions: this.instructions,
       worktreesDir: d.paths.worktrees,
       references: this.references,
-      catalogDir: d.paths.catalog,
-      proposeToCatalog: async (p, c, l) => {
-        await this.provisioner.proposeToCatalog(p, c, l);
+      preyDir: d.paths.prey,
+      proposeToPrey: async (p, c, l) => {
+        await this.provisioner.proposeToPrey(p, c, l);
       },
-      recordMerge: (p, c, repoPath, firstPass) => this.catalog.recordMerge(p.slug, c.id, repoPath, firstPass),
+      recordMerge: (p, c, repoPath, firstPass) => this.prey.recordMerge(p.slug, c.id, repoPath, firstPass),
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
       mergeLock: (fn) => this.mergeLock(fn),
@@ -172,12 +172,12 @@ export class Heart {
       backend: d.backend,
       runner: this.runner,
       worktreesDir: d.paths.worktrees,
-      catalogDir: d.paths.catalog,
+      preyDir: d.paths.prey,
       cards: (p) => this.cards(p),
       setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       mergeLock: (fn) => this.mergeLock(fn),
-      recordMerge: (p, c, repoPath) => this.catalog.recordMerge(p.slug, c.id, repoPath, true),
+      recordMerge: (p, c, repoPath) => this.prey.recordMerge(p.slug, c.id, repoPath, true),
       merged: (project) => this.updater.merged(project),
       now: this.now,
     });
@@ -263,7 +263,7 @@ export class Heart {
           .comment(
             project,
             card,
-            "### BOROS restarted during this rescue\n\nIts work was kept on its branch. Start a new rescue to continue.",
+            "### boros restarted during this rescue\n\nIts work was kept on its branch. Start a new rescue to continue.",
           )
           .catch(() => {});
         continue;
@@ -273,7 +273,7 @@ export class Heart {
       this.notify(
         "card.handoff",
         `${card.id} will start again`,
-        "BOROS restarted while this card was running. It is back in Ready and starts again from the default branch.",
+        "boros restarted while this card was running. It is back in Ready and starts again from the default branch.",
         `/p/${project.slug}/board`,
       );
     }
@@ -330,7 +330,7 @@ export class Heart {
 
   // ---------- heads ----------
 
-  /** The BOROS chat of a project (or the global head when project is null). Created on first use. */
+  /** The boros chat of a project (or the global head when project is null). Created on first use. */
   head(
     projectSlug: string | null,
     override?: { runtime: RuntimeId; tier: Tier },
@@ -352,7 +352,7 @@ export class Heart {
         kind: "global",
         role: "head",
         risk: null,
-        title: "BOROS",
+        title: "boros",
         cardId: null,
         cwd: this.d.paths.settingsRepo,
         level: "planner",
@@ -361,7 +361,7 @@ export class Heart {
           (seed ? `\n\n---\n\n## Conversation so far\n${seed}` : ""),
         readDirs: [
           ...this.projects.list().flatMap((p) => p.repos.map((r) => r.path)),
-          this.d.paths.catalog,
+          this.d.paths.prey,
           this.d.paths.references,
           this.d.paths.status,
         ],
@@ -378,7 +378,7 @@ export class Heart {
         kind: "head",
         role: "head",
         risk: null,
-        title: "BOROS",
+        title: "boros",
         cardId: null,
         // The head runs in the project's main repository (read-only), so the runtime loads its own rules.
         cwd: main.path,
@@ -387,11 +387,11 @@ export class Heart {
           this.instructions.head(
             project,
             settings,
-            `${projectContext(project, this.catalog, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
+            `${projectContext(project, this.prey, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
           ) + (seed ? `\n\n---\n\n## Conversation so far\n${seed}` : ""),
         readDirs: [
           ...others.map((r) => r.path),
-          this.d.paths.catalog,
+          this.d.paths.prey,
           this.d.paths.references,
           this.status.dir(projectSlug),
         ],
@@ -431,7 +431,7 @@ export class Heart {
       if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
       // A reviewer's output is a verdict, never a head's request: it takes no messages.
       if (info.kind === "chew")
-        throw new Error("The reviewer works on its own. Write to the card's fang or to the BOROS chat.");
+        throw new Error("The reviewer works on its own. Write to the card's fang or to the boros chat.");
       // Steering inside the card's scope; scope changes are redirected by the fang protocol itself.
       void this.sessions.send(sessionId, text);
       return;
@@ -489,7 +489,7 @@ export class Heart {
     this.headNotes.delete(key);
     const stuck = info.project ? this.status.summary(info.project) : "";
     if (!stuck && notes.length === 0) return undefined;
-    const lines = ["[BOROS facts, from the heart — not written by the user]"];
+    const lines = ["[boros facts, from the heart — not written by the user]"];
     if (stuck && info.project)
       lines.push(`Stuck cards (details in ${join(this.status.dir(info.project), "cards.md")}):\n${stuck}`);
     if (notes.length > 0) lines.push(`Results of your actions:\n${notes.map((n) => `- ${n}`).join("\n")}`);
@@ -610,11 +610,11 @@ export class Heart {
   private async execute(projectSlug: string | null, action: HeadAction): Promise<void> {
     switch (action.action) {
       case "create_cards": {
-        // A project chat may only target its own project, or the catalog (milk proposals).
+        // A project chat may only target its own project, or the prey (milk proposals).
         const target = action.project ?? projectSlug;
         if (!target) throw new Error("cards belong to a project");
-        if (target !== projectSlug && target !== CATALOG_SLUG)
-          throw new Error(`a chat can only create cards in its own project or in ${CATALOG_SLUG}`);
+        if (target !== projectSlug && target !== PREY_SLUG)
+          throw new Error(`a chat can only create cards in its own project or in ${PREY_SLUG}`);
         const project = this.projects.get(target);
         const created: string[] = [];
         for (const c of action.cards) {
@@ -660,7 +660,7 @@ export class Heart {
         const project = this.ownProject(projectSlug);
         const fang = this.runner.fangOf(project.slug, action.card);
         if (!fang) throw new Error(`${action.card} is not running: there is no fang to answer`);
-        this.sessionMessage(project.slug, fang, "Answer from the BOROS chat, confirmed by the user:");
+        this.sessionMessage(project.slug, fang, "Answer from the boros chat, confirmed by the user:");
         // A waiting fang takes it as the user's answer; a working one as steering, as from its own tab.
         if (!this.runner.deliverReply(fang, action.text))
           void this.sessions.send(fang, action.text).catch(() => {});
@@ -678,7 +678,7 @@ export class Heart {
           return;
         }
         await this.setCardStatus(project, card, "cancelled");
-        await this.d.backend.comment(project, card, `### BOROS cancelled this card\n\n${action.reason}`);
+        await this.d.backend.comment(project, card, `### boros cancelled this card\n\n${action.reason}`);
         this.noteForHead(projectSlug, `Cancelled ${card.id}.`);
         return;
       }
@@ -699,7 +699,7 @@ export class Heart {
         await this.d.backend.comment(
           project,
           updated,
-          `### BOROS updated this card\n\nChanged: ${changed}.\n\n${action.reason}`,
+          `### boros updated this card\n\nChanged: ${changed}.\n\n${action.reason}`,
         );
         this.hub.publish(
           { type: "card.updated", project: project.slug, cardId: updated.id, status: updated.status },
@@ -791,8 +791,8 @@ export class Heart {
       clearDeploy(this.d.paths.home);
       this.notify(
         "heart.problem",
-        "BOROS rolled back an update",
-        `${record.to.slice(0, 7)} did not stay up; BOROS is back on ${record.from.slice(0, 7)}. Start a rescue to fix it.`,
+        "boros rolled back an update",
+        `${record.to.slice(0, 7)} did not stay up; boros is back on ${record.from.slice(0, 7)}. Start a rescue to fix it.`,
       );
       return;
     }
@@ -802,10 +802,10 @@ export class Heart {
         if (r.ok)
           this.notify(
             "card.finished",
-            "BOROS updated itself",
+            "boros updated itself",
             `Now on ${record.to.slice(0, 7)}; boros doctor passed.`,
           );
-        else this.notify("heart.problem", "BOROS updated, but boros doctor failed", r.output.slice(-300));
+        else this.notify("heart.problem", "boros updated, but boros doctor failed", r.output.slice(-300));
       });
     }, HEALTHY_AFTER_MS);
     timer.unref?.();
@@ -917,7 +917,7 @@ export class Heart {
       case "coil": {
         const head = this.head(projectSlug);
         void this.chat(head.id, `Run the \`${command}\` skill${arg ? ` with: ${arg}` : ""}.`);
-        return `Started ${command} in the BOROS chat.`;
+        return `Started ${command} in the boros chat.`;
       }
     }
   }
@@ -1182,7 +1182,7 @@ export function describeAction(action: HeadAction): string {
     case "start_rescue":
       return `Start a rescue: ${action.goal}`;
     case "adopt_items":
-      return `Adopt ${action.items.join(", ")} from the catalog${action.repo ? ` in ${action.repo}` : ""}: the heart copies them unchanged in one pull request (review and CI, no fang)`;
+      return `Adopt ${action.items.join(", ")} from the prey${action.repo ? ` in ${action.repo}` : ""}: the heart copies them unchanged in one pull request (review and CI, no fang)`;
     case "create_project":
       return `Create project ${action.slug}`;
     case "register_project":

@@ -22,8 +22,8 @@ export interface SettingsStoreOptions {
 }
 
 /**
- * Settings = brain defaults (versioned with BOROS) + the user's overrides (boros-settings repo).
- * Only the difference from the defaults is persisted, so upgrading BOROS never overwrites a choice
+ * Settings = brain defaults (versioned with boros) + the user's overrides (boros-settings repo).
+ * Only the difference from the defaults is persisted, so upgrading boros never overwrites a choice
  * and every value can be reset to its default.
  */
 export class SettingsStore {
@@ -90,7 +90,7 @@ export class SettingsStore {
     mkdirSync(dirname(this.opts.userFile), { recursive: true });
     writeFileSync(
       this.opts.userFile,
-      `# Your BOROS settings: only values that differ from brain/defaults.yaml.\n${YAML.stringify(override)}`,
+      `# Your boros settings: only values that differ from brain/defaults.yaml.\n${YAML.stringify(override)}`,
     );
   }
 

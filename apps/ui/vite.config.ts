@@ -14,8 +14,8 @@ export default defineConfig({
       filename: "sw.ts",
       injectManifest: { injectionPoint: undefined },
       manifest: {
-        name: "BOROS",
-        short_name: "BOROS",
+        name: "boros",
+        short_name: "boros",
         description: "Plan, build and evolve your projects with AI agents.",
         theme_color: "#0F766E",
         background_color: "#EEF3F1",

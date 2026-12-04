@@ -13,14 +13,14 @@ const COMMAND_HELP: Record<Command, string> = {
   rattle: "Status of this project",
   bask: "Pause after the current card",
   shed: "Release a version",
-  evolve: "Update the catalog items this project uses",
+  evolve: "Update the prey items this project uses",
   strike: "Bring an implementation from another repository",
-  milk: "Turn an implementation into a catalog recipe",
+  milk: "Turn an implementation into a prey recipe",
   hatch: "Start a new project",
   coil: "Adopt an existing repository",
 };
 
-/** Renders text with fenced blocks; BOROS protocol blocks are shown as compact notes, not raw JSON. */
+/** Renders text with fenced blocks; boros protocol blocks are shown as compact notes, not raw JSON. */
 function Text({ text }: { text: string }) {
   const parts: ReactNode[] = [];
   const re = /```([\w-]*)\n([\s\S]*?)```/g;
@@ -139,7 +139,7 @@ function RescueControls({ session, project }: { session: SessionInfo | undefined
       const r = await api<{ outcome: string }>("POST", `/api/projects/${project}/rescue/ship`);
       return (
         {
-          merged: "Merged. BOROS updates itself once nothing is running.",
+          merged: "Merged. boros updates itself once nothing is running.",
           changes_requested:
             "The review asked for changes; the agent is fixing them. Ship again when it is done.",
           ci_failed: "CI failed; the agent is looking into it. Ship again when it is done.",
@@ -286,7 +286,7 @@ export function Chat({
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 border-b border-line px-4 py-2">
-        <h1 className="truncate text-lg font-semibold">{session?.title ?? "BOROS"}</h1>
+        <h1 className="truncate text-lg font-semibold">{session?.title ?? "boros"}</h1>
         {session && <span className="text-sm text-muted">${session.costUsd.toFixed(2)}</span>}
         <div className="ml-auto flex items-center gap-2">
           {session && session.state === "running" && (
@@ -310,7 +310,7 @@ export function Chat({
           {(messages.data ?? []).length === 0 && (
             <p className="mt-12 text-center text-muted">
               {project
-                ? "Tell BOROS what you want to build or change. It asks until nothing is open, then plans the cards."
+                ? "Tell boros what you want to build or change. It asks until nothing is open, then plans the cards."
                 : "Ask about your projects, or start one with hatch or coil."}
             </p>
           )}
@@ -363,7 +363,7 @@ export function Chat({
           }}
           rows={1}
           disabled={!session || ended}
-          placeholder={ended ? "This chat has ended. It is in the Trail." : "Message BOROS"}
+          placeholder={ended ? "This chat has ended. It is in the Trail." : "Message boros"}
           className="min-h-11 flex-1 resize-none rounded-xl border border-line bg-ground px-3 py-2.5"
           aria-label="Message"
         />

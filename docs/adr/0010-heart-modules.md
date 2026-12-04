@@ -5,11 +5,11 @@
 
 ## Context
 
-The heart's composition root had grown to own the loop, the economy, repository provisioning and catalog proposals.
+The heart's composition root had grown to own the loop, the economy, repository provisioning and prey proposals.
 
 ## Decision
 
-`feast/economy.ts` holds the policy (stop/resume, Always Feasting, fair share), `provisioning/provisioner.ts` creates and fetches things outside BOROS, and the heart loop only asks the economy and starts cards.
+`feast/economy.ts` holds the policy (stop/resume, Always Feasting, fair share), `provisioning/provisioner.ts` creates and fetches things outside boros, and the heart loop only asks the economy and starts cards.
 
 ## Consequences
 

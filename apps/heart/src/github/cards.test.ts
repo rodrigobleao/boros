@@ -52,7 +52,7 @@ describe("card <-> issue", () => {
     expect(back?.status).toBe("done");
   });
 
-  it("ignores issues that are not BOROS cards", () => {
+  it("ignores issues that are not boros cards", () => {
     expect(
       issueToCard({ number: 1, html_url: "u", title: "random", body: "hello", state: "open", labels: [] }),
     ).toBeNull();

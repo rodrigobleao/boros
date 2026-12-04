@@ -1,9 +1,9 @@
 ---
 name: milk
-description: Use when the user says "milk" or wants to turn an implementation that works in this project into a reusable recipe in the BOROS catalog, so it can be ported to other projects with strike.
+description: Use when the user says "milk" or wants to turn an implementation that works in this project into a reusable recipe in the boros prey, so it can be ported to other projects with strike.
 ---
 
-# Milk — extract a recipe for the catalog
+# Milk — extract a recipe for the prey
 
 1. **What.** Ask which implementation (state management, auth flow…) if it is not clear, and find its boundaries:
    files, dependencies, configuration, tests.
@@ -15,9 +15,9 @@ description: Use when the user says "milk" or wants to turn an implementation th
    points (what each project may change); dependencies with versions; the tests that prove it works; stacks it
    applies to.
 4. Show the draft and the recipe name. Wait for approval.
-5. Request a card in the catalog with `create_cards` and `"project": "boros-catalog"`: id `CAT-<n>`, type `docs`,
-   repo `boros-catalog`, write scope `recipes/<name>/**` (plus `stacks.yaml` if a new stack tag is needed),
+5. Request a card in the prey with `create_cards` and `"project": "boros-prey"`: id `CAT-<n>`, type `docs`,
+   repo `boros-prey`, write scope `recipes/<name>/**` (plus `stacks.yaml` if a new stack tag is needed),
    references `[{github, sha, paths}]` of this project, and acceptance criteria saying that
    `recipes/<name>/item.yaml` (kind `recipe`, version `1.0.0`, applies, question, reference with the full SHA) and
    `RECIPE.md` (sections Purpose, Invariants, Adaptation points, Dependencies, Tests, with the approved content)
-   exist and `pnpm check` passes. Catalog cards are high risk: the user approves the merge.
+   exist and `pnpm check` passes. Prey cards are high risk: the user approves the merge.

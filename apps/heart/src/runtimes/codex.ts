@@ -1,7 +1,7 @@
 import { execa } from "execa";
 import { type AgentEvent, type AgentSession, Channel, type RuntimeAdapter, type StartOptions } from "./types";
 
-/** Arguments of one `codex exec` turn, with the BOROS policy translated into Codex's own options. */
+/** Arguments of one `codex exec` turn, with the boros policy translated into Codex's own options. */
 export function codexArgs(opts: StartOptions, session: string | null, prompt: string): string[] {
   const sandbox = opts.level === "executor" ? "workspace-write" : "read-only";
   const args = ["exec", "--json", "--sandbox", sandbox, "--skip-git-repo-check", "-C", opts.cwd];
@@ -19,7 +19,7 @@ export function codexArgs(opts: StartOptions, session: string | null, prompt: st
 
 /**
  * Codex CLI adapter (spike S4). Each user message runs one non-interactive `codex exec` turn with JSON
- * events, resuming the same Codex session afterwards. Codex enforces the BOROS policy through its own
+ * events, resuming the same Codex session afterwards. Codex enforces the boros policy through its own
  * OS sandbox in `workspace-write` (executor) or `read-only` (planner/investigator) mode; `boros doctor`
  * must prove isolation before Codex may execute cards. Codex does not expose plan usage: its usage is
  * reported as unknown, never invented.

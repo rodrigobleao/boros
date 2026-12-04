@@ -4,11 +4,11 @@ import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { execa } from "execa";
 import { Passkeys } from "../auth/passkeys";
-import { loadCatalog } from "../catalog/catalog";
 import { Db } from "../db/database";
 import { Git } from "../git";
 import { borosPaths } from "../paths";
-import { BOROS_SLUG, CATALOG_SLUG, Projects } from "../projects";
+import { loadPrey } from "../prey/prey";
+import { BOROS_SLUG, PREY_SLUG, Projects } from "../projects";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
 import { SettingsStore, settingsPaths } from "../settings/store";
@@ -30,7 +30,7 @@ function plistPath() {
 }
 
 async function install() {
-  say("Installing BOROS");
+  say("Installing boros");
   mkdirSync(paths.home, { recursive: true });
   for (const d of [
     paths.transcripts,
@@ -51,7 +51,7 @@ async function install() {
     await sgit.run("init", "-q", "-b", "main");
     writeFileSync(
       join(paths.settingsRepo, "README.md"),
-      "# boros-settings\n\nYour BOROS settings and project registry. Committed automatically by BOROS.\n",
+      "# boros-settings\n\nYour boros settings and project registry. Committed automatically by boros.\n",
     );
     await sgit.commitAll("chore: init boros-settings");
     if (await has("gh", ["auth", "status"])) {
@@ -74,17 +74,15 @@ async function install() {
       : warn("could not run `gh auth setup-git`: cloning private repositories may fail");
   }
 
-  // The catalog lives in its own repository (boros-catalog), next to your projects.
-  if (!existsSync(paths.catalog)) {
-    const r = await execa("gh", ["repo", "clone", "boros-catalog", paths.catalog], { reject: false });
+  // The prey lives in its own repository (boros-prey), next to your projects.
+  if (!existsSync(paths.prey)) {
+    const r = await execa("gh", ["repo", "clone", "boros-prey", paths.prey], { reject: false });
     r.exitCode === 0
-      ? ok(`cloned your boros-catalog into ${paths.catalog}`)
-      : warn(
-          `no catalog at ${paths.catalog}: push the boros-catalog repository to GitHub, then run install again`,
-        );
+      ? ok(`cloned your boros-prey into ${paths.prey}`)
+      : warn(`no prey at ${paths.prey}: push the boros-prey repository to GitHub, then run install again`);
   }
 
-  // Register BOROS and its catalog as projects: they evolve through cards like any other.
+  // Register boros and its prey as projects: they evolve through cards like any other.
   const projects = new Projects(paths.projectsFile);
   const github = async (dir: string, fallback: string) => {
     const remote = await new Git(dir).tryRun("remote", "get-url", "origin");
@@ -93,24 +91,24 @@ async function install() {
   if (!projects.list().some((p) => p.slug === BOROS_SLUG)) {
     projects.upsert({
       slug: BOROS_SLUG,
-      name: "BOROS",
+      name: "boros",
       repos: [{ name: "boros", path: paths.repo, github: await github(paths.repo, "me/boros") }],
     });
-    ok("registered the BOROS project");
+    ok("registered the boros project");
   }
-  if (existsSync(paths.catalog) && !projects.list().some((p) => p.slug === CATALOG_SLUG)) {
+  if (existsSync(paths.prey) && !projects.list().some((p) => p.slug === PREY_SLUG)) {
     projects.upsert({
-      slug: CATALOG_SLUG,
-      name: "BOROS catalog",
+      slug: PREY_SLUG,
+      name: "boros prey",
       repos: [
         {
-          name: "boros-catalog",
-          path: paths.catalog,
-          github: await github(paths.catalog, "me/boros-catalog"),
+          name: "boros-prey",
+          path: paths.prey,
+          github: await github(paths.prey, "me/boros-prey"),
         },
       ],
     });
-    ok("registered the catalog project");
+    ok("registered the prey project");
   }
 
   if (platform() === "darwin") {
@@ -184,13 +182,13 @@ async function doctor(withIsolation: boolean) {
     true,
   );
 
-  const catalog = loadCatalog(paths.catalog);
+  const prey = loadPrey(paths.prey);
   check(
-    existsSync(paths.catalog) && catalog.errors.length === 0,
-    `catalog: ${catalog.items.length} items at ${paths.catalog}`,
-    existsSync(paths.catalog)
-      ? `catalog has invalid items: ${catalog.errors.join("; ")}`
-      : `no catalog at ${paths.catalog} (clone boros-catalog there)`,
+    existsSync(paths.prey) && prey.errors.length === 0,
+    `prey: ${prey.items.length} items at ${paths.prey}`,
+    existsSync(paths.prey)
+      ? `prey has invalid items: ${prey.errors.join("; ")}`
+      : `no prey at ${paths.prey} (clone boros-prey there)`,
     true,
   );
 
@@ -232,7 +230,7 @@ async function doctor(withIsolation: boolean) {
 }
 
 async function upgrade() {
-  say("Upgrading BOROS");
+  say("Upgrading boros");
   const git = new Git(paths.repo);
   await git.run("pull", "--ff-only");
   await execa("pnpm", ["install", "--frozen-lockfile"], { cwd: paths.repo, stdio: "inherit" });

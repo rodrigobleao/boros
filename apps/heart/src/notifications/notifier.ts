@@ -105,7 +105,7 @@ export class Notifier {
     if (silent > 0)
       await this.push({
         title: "While you slept",
-        body: `${silent} updates are waiting in BOROS.`,
+        body: `${silent} updates are waiting in boros.`,
         url: "/",
       });
   }

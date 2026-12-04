@@ -1,6 +1,6 @@
 ---
 name: plan-cards
-description: Use after an approved interview (feature spec, architecture decision, bug report or catalog adoption), or to replan a blocked card. Breaks the work into cards and asks the heart to create them on the project's board.
+description: Use after an approved interview (feature spec, architecture decision, bug report or prey adoption), or to replan a blocked card. Breaks the work into cards and asks the heart to create them on the project's board.
 ---
 
 # Plan cards
@@ -12,7 +12,7 @@ description: Use after an approved interview (feature spec, architecture decisio
   card first (`produces`); cards on the other side `consume` it and wait for it.
 - Write scopes as narrow as possible; cards that can run in parallel never overlap.
 - Order inside a version: contracts and data → walking skeleton (thinnest end-to-end flow with CI) → features →
-  hardening. Records (ADRs, rules, catalog adoptions) come first when later cards depend on them.
+  hardening. Records (ADRs, rules, prey adoptions) come first when later cards depend on them.
 - Versions: `v0` walking skeleton, `v1` MVP, then increments.
 - Ids: `<AREA>-<n>`, unique in the project.
 - `skills`: names of the project's own skills (`.claude/skills/`) the card should use, if any.

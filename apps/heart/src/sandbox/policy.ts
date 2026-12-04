@@ -36,7 +36,7 @@ export function sensitivePaths(home = homedir()): string[] {
     join(home, ".netrc"),
     join(home, ".npmrc"),
     join(home, "Library/Keychains"),
-    // BOROS's own state; worktrees, references and skill mounts under ~/.boros stay readable.
+    // boros's own state; worktrees, references and skill mounts under ~/.boros stay readable.
     join(home, ".boros/state.db"),
     join(home, ".boros/state.db-wal"),
     join(home, ".boros/state.db-shm"),

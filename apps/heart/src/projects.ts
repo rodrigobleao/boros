@@ -27,4 +27,4 @@ export class Projects {
   }
 }
 
-export { BOROS_SLUG, CATALOG_SLUG } from "@boros/shared";
+export { BOROS_SLUG, PREY_SLUG } from "@boros/shared";

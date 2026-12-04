@@ -1,6 +1,6 @@
 ---
 metadata:
-  boros-catalog: adr@1.0.0
+  boros-prey: adr@1.0.0
 ---
 
 # Architecture decisions

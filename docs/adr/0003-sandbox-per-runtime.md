@@ -5,11 +5,11 @@
 
 ## Context
 
-macOS cannot nest sandboxes, so a single outer BOROS sandbox around vendor CLIs that sandbox themselves is not possible.
+macOS cannot nest sandboxes, so a single outer boros sandbox around vendor CLIs that sandbox themselves is not possible.
 
 ## Decision
 
-One BOROS policy (writable, readable, denied paths, domains, commands) is translated into each runtime's own OS sandbox, and `boros doctor --isolation` proves it per runtime. A runtime that fails never executes cards.
+One boros policy (writable, readable, denied paths, domains, commands) is translated into each runtime's own OS sandbox, and `boros doctor --isolation` proves it per runtime. A runtime that fails never executes cards.
 
 ## Consequences
 

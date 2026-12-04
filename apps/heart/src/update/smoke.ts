@@ -1,5 +1,5 @@
 /**
- * Run by the updater in a separate process before BOROS restarts into new code: every module of the heart must
+ * Run by the updater in a separate process before boros restarts into new code: every module of the heart must
  * load and the settings (defaults plus the user's) must be valid. Starts nothing.
  */
 const main = await import("../main");

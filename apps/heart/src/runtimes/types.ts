@@ -9,11 +9,11 @@ export interface StartOptions {
   cwd: string;
   model: string;
   level: PermissionLevel;
-  /** BOROS's own rules + the card or project facts (Constitution, protocol, card brief). */
+  /** boros's own rules + the card or project facts (Constitution, protocol, card brief). */
   instructions: string;
-  /** Extra read-only directories: other repos of the project, reference implementations, the catalog. */
+  /** Extra read-only directories: other repos of the project, reference implementations, the prey. */
   readDirs: string[];
-  /** BOROS's own control skills (brain/skills), mounted for heads. Project skills load from the repository. */
+  /** boros's own control skills (brain/skills), mounted for heads. Project skills load from the repository. */
   skillDirs: string[];
   sandbox: SandboxPolicy;
   /** Resume a previous runtime session (same model) instead of starting fresh. */

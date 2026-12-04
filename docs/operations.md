@@ -1,12 +1,12 @@
 # Operations
 
-Setup is in the [README](../README.md). This page covers running, updating and fixing BOROS.
+Setup is in the [README](../README.md). This page covers running, updating and fixing boros.
 
 ## Everyday commands
 
 | Command | What it does |
 | --- | --- |
-| `boros install` | First install: state folder, `boros-settings`, BOROS project, launchd service, pairing code, doctor |
+| `boros install` | First install: state folder, `boros-settings`, boros project, launchd service, pairing code, doctor |
 | `boros start` / `boros stop` | Start or stop the background service |
 | `boros pair` | New pairing code for another device (valid 10 minutes) |
 | `boros doctor` | Checks git, GitHub CLI and its scopes, Tailscale, settings, Claude Code, Codex |
@@ -18,12 +18,12 @@ to your tailnet over HTTPS.
 
 ## Updating
 
-- **BOROS itself:** `boros upgrade`. Best done when no card is running (`bask` first): cards that were running go
+- **boros itself:** `boros upgrade`. Best done when no card is running (`bask` first): cards that were running go
   back to Ready after the restart and start again from the default branch. The same happens after a crash or a
   reboot.
-- **The catalog:** `git pull` in `~/Dev/boros-catalog` (or let BOROS change it through `boros-catalog` cards, which
+- **The prey:** `git pull` in `~/Dev/boros-prey` (or let boros change it through `boros-prey` cards, which
   always need your approval). `boros doctor` validates it.
-- **A project's catalog items:** `evolve` in the project chat. BOROS shows what changed in each adopted item and
+- **A project's prey items:** `evolve` in the project chat. boros shows what changed in each adopted item and
   plans a card per update you accept.
 
 ## Settings
@@ -40,7 +40,7 @@ value. The change log is at the bottom of the page and in `changelog.jsonl`.
 | "Usage unknown" | Usage appears after the first answer of a Claude session in the current window |
 | A runtime never executes cards | `boros doctor --isolation`: a runtime that failed the test only plans and reviews |
 | Cards stay in Ready | **Feast**: the project may be paused, at 90% of the window, or limited by CPU or memory |
-| No push on iPhone | BOROS must be opened from the Home Screen icon; then Inbox → Enable push on this device |
+| No push on iPhone | boros must be opened from the Home Screen icon; then Inbox → Enable push on this device |
 | GitHub errors | `gh auth status`; the token needs the `project` scope (`gh auth refresh -s project`) |
 | Cloning a private repository fails (new project, strike) | `gh auth setup-git` (done by `boros install`) |
 | Anything else | `~/.boros/logs/heart.err.log` and `heart.log` |
@@ -64,12 +64,12 @@ BOROS_HOME=/tmp/boros-demo BOROS_SETTINGS_DIR=/tmp/boros-demo-settings BOROS_AUT
 
 ## First run verification
 
-These depend on your accounts and your Mac, so they could not be proven when BOROS was built. Check them once:
+These depend on your accounts and your Mac, so they could not be proven when boros was built. Check them once:
 
 | # | What | How to check | If it fails |
 | --- | --- | --- | --- |
 | S1 | Claude usage (5-hour and weekly, with reset) is read from sessions | After one chat answer, the usage chip shows a percentage | Usage falls back to "unknown"; Feast stops planning ahead |
 | S2 | The sandbox holds for each runtime | `boros doctor --isolation` passes | Fallback: a dedicated macOS user for agents |
-| S3 | Sessions load the project's own `CLAUDE.md`, rules and skills, and heads get BOROS's control skills | In a project with a `.claude/skills` folder, ask the head "which skills and rules do you have?" | Inject the project's instruction files into the system prompt |
+| S3 | Sessions load the project's own `CLAUDE.md`, rules and skills, and heads get boros's control skills | In a project with a `.claude/skills` folder, ask the head "which skills and rules do you have?" | Inject the project's instruction files into the system prompt |
 | S4 | Codex runs headless with your ChatGPT login and reports its limits | Enable Codex in Settings, then `boros doctor --isolation`; after a Codex session, its usage appears in the usage chip | Keep Codex disabled; Claude plays every role |
 | S5 | Web Push reaches the iPhone through `tailscale serve` | Inbox → Enable push, then trigger any event | Use the Inbox only |

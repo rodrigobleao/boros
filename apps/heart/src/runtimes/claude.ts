@@ -11,7 +11,7 @@ const TOOLS = {
 } as const;
 
 /**
- * Mount BOROS's own control skills (brain/skills) as a local plugin, so a head has them without touching the
+ * Mount boros's own control skills (brain/skills) as a local plugin, so a head has them without touching the
  * project repository (spike S3). The mount lives under ~/.boros/mounts and is rebuilt per session.
  */
 export function mountSkills(mountRoot: string, sessionId: string, skillDirs: string[]): string | null {
@@ -23,7 +23,7 @@ export function mountSkills(mountRoot: string, sessionId: string, skillDirs: str
   mkdirSync(join(root, "skills"), { recursive: true });
   writeFileSync(
     join(root, ".claude-plugin", "plugin.json"),
-    JSON.stringify({ name: "boros", version: "1.0.0", description: "BOROS control skills" }, null, 2),
+    JSON.stringify({ name: "boros", version: "1.0.0", description: "boros control skills" }, null, 2),
   );
   for (const dir of dirs) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -43,7 +43,7 @@ export function claudeOptions(opts: StartOptions, pluginPath: string | null): Op
     model: opts.model,
     additionalDirectories: opts.readDirs,
     // Load the repository's own CLAUDE.md, rules, skills and settings exactly like Claude Code does, but never
-    // the user's personal ~/.claude: projects stay standard and work the same with or without BOROS.
+    // the user's personal ~/.claude: projects stay standard and work the same with or without boros.
     settingSources: ["project"],
     systemPrompt: { type: "preset", preset: "claude_code", append: opts.instructions },
     allowedTools: allowed,

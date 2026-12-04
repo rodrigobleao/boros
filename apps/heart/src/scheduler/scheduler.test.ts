@@ -76,7 +76,7 @@ describe("pickBatch", () => {
       card({ id: "C-1", writeScope: ["src/auth/**"] }),
       card({ id: "C-2", writeScope: ["src/auth/reset/**"] }),
       card({ id: "C-3", writeScope: ["src/orders/**"] }),
-      card({ id: "C-4", writeScope: ["src/catalog/**"] }),
+      card({ id: "C-4", writeScope: ["src/prey/**"] }),
     ];
     const batch = pickBatch({ ...base, cards }, 5).map((c) => c.id);
     expect(batch).toContain("C-3");
@@ -115,11 +115,11 @@ describe("decideParallelism", () => {
 });
 
 describe("effectiveRisk", () => {
-  it("raises BOROS cards touching sensitive areas to high", () => {
+  it("raises boros cards touching sensitive areas to high", () => {
     const c = card({ id: "E-1", risk: "low", writeScope: ["apps/heart/src/scheduler/**"] });
     expect(effectiveRisk(c, "boros")).toBe("high");
     expect(effectiveRisk(c, "app")).toBe("low");
-    expect(effectiveRisk(card({ id: "E-4", writeScope: ["guidelines/**"] }), "boros-catalog")).toBe("high");
+    expect(effectiveRisk(card({ id: "E-4", writeScope: ["guidelines/**"] }), "boros-prey")).toBe("high");
   });
 
   it("treats a broad scope that contains a sensitive area as high", () => {

@@ -218,7 +218,7 @@ export class RescueService {
       await this.d.backend.comment(
         project,
         r.card,
-        `### BOROS rescue merged\n\n- PR: ${r.pr.url}\n- Changed: ${changed.join(", ")}`,
+        `### boros rescue merged\n\n- PR: ${r.pr.url}\n- Changed: ${changed.join(", ")}`,
       );
       this.d.tell(r.project, r.sessionId, `Merged: ${r.pr.url}`);
       this.d.notify("card.finished", `${r.card.id} merged`, r.card.title, `/p/${project.slug}`);
@@ -240,7 +240,7 @@ export class RescueService {
     await this.d.backend.comment(
       project,
       r.card,
-      `### BOROS rescue closed without shipping${kept ? `\n\nThe work was kept on branch \`${r.branch}\`.` : ""}`,
+      `### boros rescue closed without shipping${kept ? `\n\nThe work was kept on branch \`${r.branch}\`.` : ""}`,
     );
     this.d.tell(r.project, r.sessionId, "Rescue closed without shipping.");
     await this.close(project, r);

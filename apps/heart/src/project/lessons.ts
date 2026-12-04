@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-/** Project lessons live in a standard Claude Code rules file, so they work with or without BOROS. */
+/** Project lessons live in a standard Claude Code rules file, so they work with or without boros. */
 export const LESSONS_FILE = ".claude/rules/lessons.md";
 
 const HEADER = `# Lessons learned

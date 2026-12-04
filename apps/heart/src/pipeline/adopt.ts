@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import type { Card, CardStatus, EventName, Project } from "@boros/shared";
-import { loadCatalog } from "../catalog/catalog";
 import type { CardsBackend } from "../core/backend";
 import type { Db } from "../db/database";
 import { Git } from "../git";
+import { loadPrey } from "../prey/prey";
 import { effectiveRisk } from "../scheduler/risk";
 import { parseScope } from "../scheduler/scope";
 import type { CardRunner } from "./runner";
@@ -23,7 +23,7 @@ export interface AdoptDeps {
   backend: CardsBackend;
   runner: CardRunner;
   worktreesDir: string;
-  catalogDir: string;
+  preyDir: string;
   cards: (project: Project) => Promise<Card[]>;
   setCardStatus: (project: Project, card: Card, status: CardStatus) => Promise<void>;
   notify: (event: EventName, title: string, body: string, url?: string) => void;
@@ -34,7 +34,7 @@ export interface AdoptDeps {
 }
 
 /**
- * Adopting catalog items without agents (ADR 0016): the heart copies each item's files, identical to the catalog's
+ * Adopting prey items without agents (ADR 0016): the heart copies each item's files, identical to the prey's
  * current version, into one branch and one pull request, recorded as an `ADOPT-N` card. One review and green CI
  * gate the merge, as for every change. A file the project changed since it adopted it is never overwritten: that
  * item is left out and needs a card.
@@ -56,15 +56,15 @@ export class AdoptService {
   ): { repo: Project["repos"][number]; files: string[] } {
     const repo = repoName ? project.repos.find((r) => r.name === repoName) : project.repos[0];
     if (!repo) throw new Error(`${project.slug} has no repository ${repoName ?? ""}`.trim());
-    const catalog = loadCatalog(this.d.catalogDir).items;
+    const prey = loadPrey(this.d.preyDir).items;
     const problems: string[] = [];
     const files: string[] = [];
     for (const tag of tags) {
       const [name, version] = tag.split("@");
-      const item = catalog.find((i) => i.name === name);
-      if (!item) problems.push(`the catalog has no item "${name}"`);
+      const item = prey.find((i) => i.name === name);
+      if (!item) problems.push(`the prey has no item "${name}"`);
       else if (item.version !== version)
-        problems.push(`${name} is at ${item.version} in the catalog, not ${version}`);
+        problems.push(`${name} is at ${item.version} in the prey, not ${version}`);
       else if (item.files.length === 0) problems.push(`${name} has no files to copy (a recipe needs a card)`);
       else files.push(...item.files);
     }
@@ -79,13 +79,13 @@ export class AdoptService {
       Math.max(0, ...(await this.d.cards(project)).map((c) => Number(/^ADOPT-(\d+)$/.exec(c.id)?.[1] ?? 0)));
     const draft: Card = {
       id: `ADOPT-${n}`,
-      title: `Adopt ${tags.join(", ")} from the BOROS catalog`,
+      title: `Adopt ${tags.join(", ")} from the boros prey`,
       project: project.slug,
       repo: repo.name,
       type: "chore",
       risk: "low",
       status: "in_progress",
-      version: "catalog",
+      version: "prey",
       priorityCritical: false,
       skills: [],
       dependsOn: [],
@@ -93,7 +93,7 @@ export class AdoptService {
       produces: [],
       writeScope: files,
       tokenBudget: 1,
-      acceptance: ["The files are identical to the catalog's current version.", "CI is green."],
+      acceptance: ["The files are identical to the prey's current version.", "CI is green."],
       references: [],
       createdAt: this.d.now().toISOString(),
     };
@@ -116,18 +116,18 @@ export class AdoptService {
       if (hasRemote) await git.tryRun("fetch", "origin");
       const defaultBranch = await git.defaultBranch();
       const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
-      const branch = `chore/${card.id}-catalog`;
+      const branch = `chore/${card.id}-prey`;
       await git.addWorktree(worktree, branch, base);
 
       const adopted: string[] = [];
       const skipped: string[] = [];
       for (const tag of tags) {
         const prepared = await prepareWrite({
-          ask: { catalog: tag },
+          ask: { prey: tag },
           project: project.slug,
           card,
           worktree,
-          catalogDir: this.d.catalogDir,
+          preyDir: this.d.preyDir,
           protectedOnly: false,
         });
         if (prepared.outcome === "rejected") skipped.push(`${tag}: ${prepared.reason}`);
@@ -136,7 +136,7 @@ export class AdoptService {
             `${tag}: the project changed ${prepared.paths.join(", ")} since adopting it; this needs a card`,
           );
         else {
-          await applyWrite(worktree, prepared, `chore(${card.id}): copy ${tag} from the catalog`);
+          await applyWrite(worktree, prepared, `chore(${card.id}): copy ${tag} from the prey`);
           adopted.push(tag);
         }
       }
@@ -159,7 +159,7 @@ export class AdoptService {
 
       const wt = new Git(worktree);
       if (hasRemote) await wt.push(branch);
-      const title = `chore(${card.id}): adopt ${adopted.join(", ")} from the BOROS catalog`;
+      const title = `chore(${card.id}): adopt ${adopted.join(", ")} from the boros prey`;
       const pr = await this.d.backend.openPullRequest(
         project,
         card,
@@ -169,14 +169,14 @@ export class AdoptService {
         [
           `Closes #${card.issue?.number ?? "?"}`,
           "",
-          "Files copied by the heart, identical to the catalog's current versions (ADR 0016).",
+          "Files copied by the heart, identical to the prey's current versions (ADR 0016).",
           "",
           ...adopted.map((t) => `- ${t}`),
           ...(skipped.length > 0 ? ["", "Left out:", ...skipped.map((s) => `- ${s}`)] : []),
         ].join("\n"),
       );
       await this.d.setCardStatus(project, card, "review");
-      const brief = `# ${card.id} ${card.title}\n\nThe heart copied these catalog items, unchanged, into the project: ${adopted.join(", ")}. Check that they fit the project's existing instructions and do not contradict them; the files themselves were reviewed in the catalog.`;
+      const brief = `# ${card.id} ${card.title}\n\nThe heart copied these prey items, unchanged, into the project: ${adopted.join(", ")}. Check that they fit the project's existing instructions and do not contradict them; the files themselves were reviewed in the prey.`;
       const verdict = await this.d.runner.review(project, card, card.risk, worktree, base, brief);
       if (verdict.verdict !== "approve") {
         await this.d.setCardStatus(project, card, "blocked");

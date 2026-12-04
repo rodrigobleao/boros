@@ -48,10 +48,10 @@ export interface RunnerDeps {
   instructions: Instructions;
   worktreesDir: string;
   references: References;
-  catalogDir: string;
-  /** General lessons become a proposal for the BOROS catalog (decision: lessons in two levels). */
-  proposeToCatalog: (project: Project, card: Card, lessons: Lesson[]) => Promise<void>;
-  /** Evidence for the catalog: the card merged, with the items its repository had adopted. */
+  preyDir: string;
+  /** General lessons become a proposal for the boros prey (decision: lessons in two levels). */
+  proposeToPrey: (project: Project, card: Card, lessons: Lesson[]) => Promise<void>;
+  /** Evidence for the prey: the card merged, with the items its repository had adopted. */
   recordMerge: (project: Project, card: Card, repoPath: string, firstPass: boolean) => void;
   /** How long to wait for CI before merging. */
   checksTimeoutMs?: number;
@@ -62,7 +62,7 @@ export interface RunnerDeps {
   windowPct: () => number | null;
   /** Show a message from the heart in a session's chat. */
   tell: (project: string, sessionId: string, text: string) => void;
-  /** A card of this project was merged (BOROS updates itself after its own merges). */
+  /** A card of this project was merged (boros updates itself after its own merges). */
   merged?: (project: Project) => void;
 }
 
@@ -209,7 +209,7 @@ export class CardRunner {
       this.d.notify("card.started", `${card.id} started`, card.title, `/p/${project.slug}`);
 
       const references = await this.d.references.checkoutAll(card.references);
-      const brief = cardBrief(project, { ...card, risk }, { references, catalogDir: this.d.catalogDir });
+      const brief = cardBrief(project, { ...card, risk }, { references, preyDir: this.d.preyDir });
       const fang = this.d.sessions.start({
         project: project.slug,
         kind: "fang",
@@ -223,7 +223,7 @@ export class CardRunner {
         readDirs: [
           ...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path),
           ...references.map((r) => r.dir),
-          this.d.catalogDir,
+          this.d.preyDir,
         ],
         skillDirs: [],
         allowWebSearch: false,
@@ -355,16 +355,16 @@ export class CardRunner {
         return await this.stop(project, card, fang.id, "blocked", why);
       }
 
-      // Digest: evidence for the catalog, the card report on the issue, general lessons as a catalog proposal.
+      // Digest: evidence for the prey, the card report on the issue, general lessons as a prey proposal.
       this.d.recordMerge(project, card, worktree, rounds === 1 && !this.escalated.has(fang.id));
       this.escalated.delete(fang.id);
       await this.d.backend.comment(
         project,
         card,
-        `### BOROS card report\n\n- PR: ${pr.url}\n- Risk: ${risk}\n\n${report.summary}\n\n**Decisions**\n${report.decisions.map((x) => `- ${x}`).join("\n") || "- none"}`,
+        `### boros card report\n\n- PR: ${pr.url}\n- Risk: ${risk}\n\n${report.summary}\n\n**Decisions**\n${report.decisions.map((x) => `- ${x}`).join("\n") || "- none"}`,
       );
       const general = report.lessons.filter((l) => l.scope === "general");
-      if (general.length > 0) await this.d.proposeToCatalog(project, card, general).catch(() => {});
+      if (general.length > 0) await this.d.proposeToPrey(project, card, general).catch(() => {});
       this.d.db.run(
         "UPDATE runs SET window_pct_start = ?, window_pct_end = ? WHERE card_id = ? AND project = ? AND window_pct_start IS NULL",
         windowStart,
@@ -491,7 +491,7 @@ export class CardRunner {
   }
 
   /**
-   * A fang asked for a write in a protected path. Invalid requests go straight back to it; a catalog copy that
+   * A fang asked for a write in a protected path. Invalid requests go straight back to it; a prey copy that
    * would overwrite the project's changes becomes a question; the rest waits for the user's approval.
    */
   private async handleWrite(
@@ -511,26 +511,26 @@ export class CardRunner {
       project: project.slug,
       card,
       worktree,
-      catalogDir: this.d.catalogDir,
+      preyDir: this.d.preyDir,
     });
     if (prepared.outcome === "rejected")
       return resume(`Your write_request was rejected: ${prepared.reason}. Nothing was written.`, true);
     if (prepared.outcome === "conflict") {
       const diff =
         prepared.diff.length > MAX_DIFF ? `${prepared.diff.slice(0, MAX_DIFF)}\n[truncated]` : prepared.diff;
-      const why = `Copying ${prepared.item} would overwrite files that differ from the previously adopted catalog version: ${prepared.paths.join(", ")}.`;
+      const why = `Copying ${prepared.item} would overwrite files that differ from the previously adopted prey version: ${prepared.paths.join(", ")}.`;
       const details = `${why} Nothing was written.\n\n\`\`\`\`diff\n${diff}\n\`\`\`\``;
       this.d.tell(project.slug, sessionId, details);
-      await this.d.backend.comment(project, card, `### BOROS needs a decision\n\n${details}`);
+      await this.d.backend.comment(project, card, `### boros needs a decision\n\n${details}`);
       return {
         next: "ask",
         question: `${why} The diff is in the card's chat and issue. How should the fang proceed?`,
         context: `Your write_request was not applied. ${why} Nothing was written.`,
       };
     }
-    // A copy identical to the catalog's current version needs no approval (ADR 0013): the catalog is reviewed,
+    // A copy identical to the prey's current version needs no approval (ADR 0013): the prey is reviewed,
     // the heart read the files itself, and the card's pull request is reviewed and merged as usual.
-    if (prepared.request.kind === "catalog")
+    if (prepared.request.kind === "prey")
       return this.writeApproved(project, card, sessionId, worktree, prepared, resume, "The heart copied");
     return this.awaitWrite(project, card, sessionId, worktree, prepared, resume);
   }
@@ -595,7 +595,7 @@ export class CardRunner {
         worktree,
         prepared,
         request.item
-          ? `chore(${card.id}): copy ${request.item} from the catalog`
+          ? `chore(${card.id}): copy ${request.item} from the prey`
           : `chore(${card.id}): write protected files approved by the user`,
       );
       this.d.tell(project.slug, sessionId, `Wrote ${request.label}: ${written.join(", ")}`);
@@ -626,7 +626,7 @@ export class CardRunner {
       cwd: worktree,
       level: "investigator",
       instructions: this.d.instructions.chew(brief, diff),
-      readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.catalogDir],
+      readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
       skillDirs: [],
       allowWebSearch: false,
     });
@@ -663,7 +663,7 @@ export class CardRunner {
     await this.d.backend.comment(
       project,
       card,
-      `### BOROS cancelled this card\n\n${why}${kept ? `\n\nUnfinished work was kept on branch \`${branchName(card)}\`.` : ""}`,
+      `### boros cancelled this card\n\n${why}${kept ? `\n\nUnfinished work was kept on branch \`${branchName(card)}\`.` : ""}`,
     );
     this.d.tell(project.slug, sessionId, `Card cancelled: ${why}`);
     this.d.sessions.end(sessionId);
@@ -679,9 +679,9 @@ export class CardRunner {
   ): Promise<Outcome> {
     await this.d.setCardStatus(project, card, status);
     // The handoff lives on the issue, where the next run (or a person) will look.
-    await this.d.backend.comment(project, card, `### BOROS stopped this card\n\n${why}`);
+    await this.d.backend.comment(project, card, `### boros stopped this card\n\n${why}`);
     // Kept in the chat too, so the head's status file shows why the card stopped.
-    this.d.tell(project.slug, sessionId, `BOROS stopped this card: ${why}`);
+    this.d.tell(project.slug, sessionId, `boros stopped this card: ${why}`);
     this.d.sessions.end(sessionId);
     this.d.notify("card.blocked", `${card.id} blocked`, why.slice(0, 200), `/p/${project.slug}`);
     return "blocked";

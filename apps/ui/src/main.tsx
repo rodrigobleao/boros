@@ -6,7 +6,6 @@ import { Shell } from "./components/Shell";
 import { api } from "./lib/api";
 import { LiveContext } from "./lib/hooks";
 import { Live } from "./lib/live";
-import { CatalogPage } from "./routes/catalog";
 import { FeastPage } from "./routes/feast";
 import {
   ApprovalsPage,
@@ -19,6 +18,7 @@ import {
   ProjectsPage,
   TrailPage,
 } from "./routes/pages";
+import { PreyPage } from "./routes/prey";
 import { SettingsPage } from "./routes/settings";
 import "./styles.css";
 
@@ -45,7 +45,7 @@ const notifications = createRoute({
   component: NotificationsPage,
 });
 const approvals = createRoute({ getParentRoute: () => shell, path: "/approvals", component: ApprovalsPage });
-const catalog = createRoute({ getParentRoute: () => shell, path: "/catalog", component: CatalogPage });
+const prey = createRoute({ getParentRoute: () => shell, path: "/prey", component: PreyPage });
 const projects = createRoute({ getParentRoute: () => shell, path: "/projects", component: ProjectsPage });
 
 const routeTree = rootRoute.addChildren([
@@ -60,7 +60,7 @@ const routeTree = rootRoute.addChildren([
     notifications,
     approvals,
     projects,
-    catalog,
+    prey,
   ]),
 ]);
 const router = createRouter({ routeTree });

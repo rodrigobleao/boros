@@ -1,8 +1,8 @@
 # Constitution
 
-Binding for every BOROS session in every project. It is deliberately small: how a project is built (architecture,
+Binding for every boros session in every project. It is deliberately small: how a project is built (architecture,
 style, stack rules) belongs to the project's own files — `AGENTS.md`, `CLAUDE.md`, `.claude/rules/`, its ADRs —
-and those always win on those topics. Recommended ways of building live in the BOROS catalog and are adopted per
+and those always win on those topics. Recommended ways of building live in the boros prey and are adopted per
 project, never imposed. This text changes only through a decision approved by the user.
 
 ## Respect the project
