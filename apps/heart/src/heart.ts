@@ -208,7 +208,9 @@ export class Heart {
 
   start(tickMs = 5_000): void {
     this.notifier.markSleepStart();
-    void this.recover().catch((e) => this.problem(e));
+    void this.recover()
+      .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
+      .catch((e) => this.problem(e));
     this.timer = setInterval(() => void this.tick().catch((e) => this.problem(e)), tickMs);
   }
 
@@ -411,6 +413,24 @@ export class Heart {
       return;
     }
     if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
+    // Commands the heart runs itself, typed in a head's chat: the head cannot run them.
+    const typed = TYPED_COMMAND.exec(text.trim());
+    if (typed && (info.kind === "head" || info.kind === "global")) {
+      this.sessionMessage(info.project, sessionId, text, "user");
+      let reply: string;
+      try {
+        reply = await this.command(
+          info.project,
+          (typed[1] as string).toLowerCase() as Command,
+          typed[2]?.trim(),
+        );
+      } catch (e) {
+        reply = `${typed[1]} failed: ${e instanceof Error ? e.message : String(e)}`;
+      }
+      this.sessionMessage(info.project, sessionId, reply);
+      return;
+    }
+    if (info.kind === "head" && info.project) await this.refreshStatus(info.project);
     if (info.kind === "rescue") {
       // A conversation with the user; its output requests nothing from the heart.
       await this.sessions.send(sessionId, text);
@@ -418,6 +438,14 @@ export class Heart {
     }
     const turn = await this.sessions.send(sessionId, text, "user", this.headFacts(info));
     await this.handleHeadOutput(info.project, turn.text);
+  }
+
+  /** The board from GitHub and the status files from it, so a head never reads cards that changed or vanished. */
+  private async refreshStatus(projectSlug: string): Promise<void> {
+    const project = this.projects.list().find((p) => p.slug === projectSlug);
+    if (!project) return;
+    await this.cards(project).catch((e) => this.problem(e, "card list"));
+    await this.status.write(project).catch((e) => this.problem(e, "status files"));
   }
 
   /** Where a project's status files are, for the head's instructions. */
@@ -457,7 +485,7 @@ export class Heart {
     for (const action of actions) {
       if ((CARD_ACTIONS as readonly string[]).includes(action.action)) {
         const id = randomUUID();
-        const summary = describeAction(action);
+        const summary = describeAction(action) + this.unknownCards(projectSlug, action);
         this.pendingActions.set(id, { project: projectSlug, action, confirm: "tap", summary });
         this.hub.publish({ type: "actions.updated" }, projectSlug);
         this.notify(
@@ -729,6 +757,20 @@ export class Heart {
     timer.unref?.();
   }
 
+  /** A warning when a card action names cards the project does not have (a head may believe stale facts). */
+  private unknownCards(projectSlug: string | null, action: HeadAction): string {
+    if (!projectSlug) return "";
+    const text = JSON.stringify(action);
+    const named = new Set(text.match(/\b[A-Z][A-Z0-9]*-\d+\b/g) ?? []);
+    const known = new Set(
+      this.d.db.all<{ id: string }>("SELECT id FROM cards WHERE project = ?", projectSlug).map((r) => r.id),
+    );
+    const unknown = [...named].filter((id) => !known.has(id));
+    return unknown.length === 0
+      ? ""
+      : `\n⚠ Not cards of this project: ${unknown.join(", ")}. The head may be wrong.`;
+  }
+
   /** Card actions come from a project's own chat and touch only that project. */
   private ownProject(projectSlug: string | null): Project {
     if (!projectSlug) throw new Error("card actions belong to a project's chat");
@@ -761,11 +803,16 @@ export class Heart {
   }
 
   /** A message from the heart kept in a session's chat history. */
-  private sessionMessage(projectSlug: string, sessionId: string, text: string): void {
+  private sessionMessage(
+    projectSlug: string | null,
+    sessionId: string,
+    text: string,
+    role: "system" | "user" = "system",
+  ): void {
     const message = {
       id: randomUUID(),
       sessionId,
-      role: "system" as const,
+      role,
       text: this.d.settings.get().transcripts.maskSecrets ? maskSecrets(text) : text,
       at: this.now().toISOString(),
     };
@@ -790,6 +837,7 @@ export class Heart {
         if (!project) throw new Error("bite needs a project");
         const cards = await this.cards(project);
         const target = arg ? cards.find((c) => c.id === arg.replace(/^#/, "")) : this.pick(cards, () => true);
+        if (!target && arg) return `${arg} is not a card of ${project.slug}.`;
         if (!target)
           return "No card is ready: they are all blocked, waiting on decisions or the board is empty.";
         if (target.status !== "ready") return `${target.id} is ${target.status}, not ready.`;
@@ -1076,3 +1124,6 @@ export function describeAction(action: HeadAction): string {
 
 /** Rescue sessions are recorded as cards, but the scheduler never runs them (ADR 0014). */
 const RESCUE = /^RESCUE-\d+$/;
+
+/** Commands the heart runs when typed alone in a head's chat. shed, evolve and the skills stay on their buttons. */
+const TYPED_COMMAND = /^(bite|eat|bask|rattle)(?:\s+(\S.*))?$/i;
