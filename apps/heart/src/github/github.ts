@@ -94,6 +94,14 @@ export class GitHub {
     });
   }
 
+  async updateCard(fullName: string, card: Card): Promise<void> {
+    if (!card.issue) throw new Error(`card ${card.id} has no issue`);
+    const { owner, repo } = this.split(fullName);
+    const issue = cardToIssue(card);
+    for (const l of issue.labels) await this.ensureLabel(fullName, l);
+    await this.octokit.rest.issues.update({ owner, repo, issue_number: card.issue.number, ...issue });
+  }
+
   async comment(fullName: string, issueNumber: number, body: string): Promise<void> {
     const { owner, repo } = this.split(fullName);
     await this.octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body });

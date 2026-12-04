@@ -35,8 +35,22 @@ export const Lesson = z.union([
 ]);
 export type Lesson = z.infer<typeof Lesson>;
 
+const CatalogCopy = z.strictObject({
+  catalog: z.string().regex(/^[a-z0-9][a-z0-9-]*@\d+\.\d+\.\d+$/, "<item>@<version>"),
+});
+const AuthoredFiles = z.strictObject({
+  files: z
+    .array(z.strictObject({ path: z.string().min(1).max(500), content: z.string().max(200_000) }))
+    .min(1)
+    .max(50),
+});
+
+/** What a fang asks the heart to write in a protected path: a catalog copy, or files it authored. */
+export const WriteAsk = z.union([CatalogCopy, AuthoredFiles]);
+export type WriteAsk = z.infer<typeof WriteAsk>;
+
 export const FangReport = z.object({
-  status: z.enum(["done", "blocked", "needs_decision", "research_request"]),
+  status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request"]),
   summary: z.string(),
   decisions: z.array(z.string()).default([]),
   lessons: z.array(Lesson).default([]),
@@ -44,6 +58,8 @@ export const FangReport = z.object({
   options: z.array(z.string()).optional(),
   recommendation: z.string().optional(),
   commitMessage: z.string().optional(),
+  /** Only with status "write_request". Validated separately, so a bad one is answered with the reason. */
+  write: z.unknown().optional(),
 });
 export type FangReport = z.infer<typeof FangReport>;
 
@@ -56,6 +72,22 @@ export type ChewVerdict = z.infer<typeof ChewVerdict>;
 const NewCard = Card.omit({ project: true, status: true, createdAt: true, issue: true }).extend({
   priorityCritical: z.boolean().default(false),
 });
+
+const CardId = Card.shape.id;
+
+/** What update_card may change: criteria, dependencies, scope and budget. Never the risk, repo or type. */
+export const CardChanges = z
+  .strictObject({
+    acceptance: Card.shape.acceptance.optional(),
+    dependsOn: Card.shape.dependsOn.optional(),
+    writeScope: Card.shape.writeScope.optional(),
+    tokenBudget: Card.shape.tokenBudget.optional(),
+  })
+  .refine((c) => Object.keys(c).length > 0, "give at least one change");
+export type CardChanges = z.infer<typeof CardChanges>;
+
+/** Head actions that change cards: they run only after the user confirms with a tap in the chat. */
+export const CARD_ACTIONS = ["reply_fang", "cancel_card", "update_card"] as const;
 
 export const HeadAction = z.discriminatedUnion("action", [
   z.object({
@@ -89,6 +121,25 @@ export const HeadAction = z.discriminatedUnion("action", [
         }),
       )
       .min(1),
+  }),
+  /** Answer a fang that waits for the user (needs_decision, research_request, budget). Needs a tap. */
+  z.object({
+    action: z.literal("reply_fang"),
+    card: CardId,
+    text: z.string().min(1).max(8_000),
+  }),
+  /** Cancel a card that is not done; a running one stops at its next step. Needs a tap. */
+  z.object({
+    action: z.literal("cancel_card"),
+    card: CardId,
+    reason: z.string().min(1).max(2_000),
+  }),
+  /** Change a card that is not done; the issue is rewritten and a running card picks it up. Needs a tap. */
+  z.object({
+    action: z.literal("update_card"),
+    card: CardId,
+    reason: z.string().min(1).max(2_000),
+    changes: CardChanges,
   }),
   z.object({
     action: z.literal("register_project"),

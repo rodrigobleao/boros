@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type {
   ChatMessage,
   Risk,
@@ -13,6 +13,7 @@ import type {
 } from "@boros/shared";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
+import { statusIn, storesIn } from "../paths";
 import type { AgentEvent, AgentSession, PermissionLevel, RuntimeAdapter } from "../runtimes/types";
 import { buildPolicy } from "../sandbox/policy";
 import { resolveRole } from "../settings/roles";
@@ -115,6 +116,10 @@ export class SessionManager {
       settings,
       runtime,
       level: spec.level,
+      project: spec.project,
+      // Transcripts, caches and status files are siblings in the state folder.
+      storesDir: storesIn(dirname(this.deps.transcriptsDir)),
+      hiddenDirs: hiddenStatus(statusIn(dirname(this.deps.transcriptsDir)), spec),
       workDir: spec.cwd,
       readDirs: spec.readDirs,
       extraDomains: spec.extraDomains,
@@ -190,14 +195,22 @@ export class SessionManager {
     );
   }
 
-  /** Send a user message; resolves with the agent's result for this turn. */
-  send(sessionId: string, text: string, from: "user" | "heart" = "user"): Promise<TurnResult> {
+  /**
+   * Send a user message; resolves with the agent's result for this turn. `facts` go to the agent before the
+   * message without being recorded as part of it (the head's card status).
+   */
+  send(
+    sessionId: string,
+    text: string,
+    from: "user" | "heart" = "user",
+    facts?: string,
+  ): Promise<TurnResult> {
     const live = this.live.get(sessionId);
     if (!live) throw new Error("session is not running");
     this.record(sessionId, from === "user" ? "user" : "system", text);
     this.setState(live, "running");
     const done = new Promise<TurnResult>((resolve) => live.waiters.push(resolve));
-    live.agent.send(text);
+    live.agent.send(facts ? `${facts}\n\n---\n\n${text}` : text);
     return done;
   }
 
@@ -310,7 +323,9 @@ export class SessionManager {
         case "result": {
           const delta = Math.max(0, e.costUsd - live.info.costUsd);
           live.info = { ...live.info, costUsd: e.costUsd };
-          live.tokens = e.usage.input + e.usage.output + e.usage.cacheRead + e.usage.cacheWrite;
+          // Budget tokens are new work only: cache reads repeat context already counted and would exhaust
+          // a card's budget within a few turns. They are still recorded in the runs table.
+          live.tokens = e.usage.input + e.usage.output + e.usage.cacheWrite;
           this.deps.db.run("UPDATE sessions SET cost_usd = ? WHERE id = ?", e.costUsd, live.info.id);
           this.deps.db.run(
             `INSERT INTO runs (id, session_id, project, card_id, runtime, model, cost_usd, input_tokens, output_tokens,
@@ -414,4 +429,15 @@ function toInfo(r: SessionRow): SessionInfo {
     startedAt: r.started_at,
     endedAt: r.ended_at,
   };
+}
+
+/**
+ * Status files are for heads only (ADR 0012): executors and reviewers never read them, and a project's head reads
+ * its own project's folder only. The global head reads them all.
+ */
+function hiddenStatus(statusDir: string, spec: StartSession): string[] {
+  if (spec.level !== "planner") return [statusDir];
+  if (spec.project === null) return [];
+  const others = existsSync(statusDir) ? readdirSync(statusDir).filter((p) => p !== spec.project) : [];
+  return others.map((p) => join(statusDir, p));
 }

@@ -1,6 +1,7 @@
+import { lstatSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Settings } from "@boros/shared";
+import { Project, type Settings } from "@boros/shared";
 import type { PermissionLevel } from "../runtimes/types";
 
 /**
@@ -15,6 +16,8 @@ export interface SandboxPolicy {
   allowedDomains: string[];
   allowedCommands: string[];
   allowCommands: boolean;
+  /** Environment variables the runtime adapter must pass to the agent. */
+  env: Record<string, string>;
 }
 
 export const RUNTIME_DOMAINS: Record<string, string[]> = {
@@ -47,10 +50,39 @@ export function sensitivePaths(home = homedir()): string[] {
   ];
 }
 
+/** A folder an executor can write could have been swapped for a link to widen the next session's sandbox. */
+function ensureRealDirectory(dir: string): void {
+  const stat = lstatSync(dir, { throwIfNoEntry: false });
+  if (!stat) mkdirSync(dir, { recursive: true });
+  else if (!stat.isDirectory())
+    throw new Error(`cache dir ${dir} is not a real directory (link or file): delete it and try again`);
+}
+
+/** The project's own package caches (settings sandbox.cacheDirs), created if missing. */
+function projectCaches(settings: Settings, storesDir: string, project: string) {
+  // The slug becomes a folder name: never let it point at another project's caches.
+  if (!Project.shape.slug.safeParse(project).success) throw new Error(`invalid project slug: ${project}`);
+  const dirs: string[] = [];
+  const env: Record<string, string> = {};
+  for (const [tool, cache] of Object.entries(settings.sandbox.cacheDirs)) {
+    const dir = join(storesDir, project, tool);
+    ensureRealDirectory(dir);
+    dirs.push(dir);
+    for (const name of cache.env) env[name] = dir;
+  }
+  return { dirs, env };
+}
+
 export function buildPolicy(args: {
   settings: Settings;
   runtime: string;
   level: PermissionLevel;
+  /** Project slug, or null for sessions outside a project. */
+  project: string | null;
+  /** Root of the per-project package caches (~/.boros/stores). */
+  storesDir: string;
+  /** Folders this session must not read on top of the sensitive paths (other projects' status files). */
+  hiddenDirs?: string[];
   /** Worktree (executor, investigator) or the project's main repository (planner, read-only). */
   workDir: string;
   readDirs: string[];
@@ -61,14 +93,19 @@ export function buildPolicy(args: {
   const { settings, level } = args;
   const domains = new Set<string>([...(RUNTIME_DOMAINS[args.runtime] ?? []), ...(args.extraDomains ?? [])]);
   if (level === "executor") for (const d of settings.sandbox.allowedDomains) domains.add(d);
+  const caches =
+    level === "executor" && args.project !== null
+      ? projectCaches(settings, args.storesDir, args.project)
+      : { dirs: [], env: {} };
   return {
     // Planners (heads) and investigators (reviewers) never write: changes reach a repository only through cards.
-    writable: level === "executor" ? [args.workDir] : [],
-    readable: [args.workDir, ...args.readDirs],
-    deniedReads: sensitivePaths(),
+    writable: level === "executor" ? [args.workDir, ...caches.dirs] : [],
+    readable: [args.workDir, ...args.readDirs, ...caches.dirs],
+    deniedReads: [...sensitivePaths(), ...(args.hiddenDirs ?? [])],
     allowedDomains: [...domains],
     allowedCommands:
       level === "planner" ? [] : [...settings.sandbox.allowedCommands, ...(args.extraCommands ?? [])],
     allowCommands: level !== "planner",
+    env: caches.env,
   };
 }

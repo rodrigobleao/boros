@@ -19,6 +19,15 @@ export const useLive = () => {
   return live;
 };
 
+/** Something waiting for the user: a tap in the chat (a head's card action) or Face ID / Touch ID. */
+export interface PendingAction {
+  id: string;
+  project: string | null;
+  confirm: "tap" | "biometric";
+  summary: string;
+  action: { action: string };
+}
+
 export interface HeartState {
   brainVersion: string;
   projects: Project[];
@@ -27,7 +36,7 @@ export interface HeartState {
   feastRuntime: string;
   unread: number;
   approvals: string[];
-  pendingActions: Array<{ id: string; project: string | null; action: { action: string } }>;
+  pendingActions: PendingAction[];
   leases: Array<{ project: string; card: string; scopes: string[] }>;
   settings: { commands: Settings["commands"]; runtimes: Settings["runtimes"] };
 }

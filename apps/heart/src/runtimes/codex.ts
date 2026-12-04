@@ -1,6 +1,22 @@
 import { execa } from "execa";
 import { type AgentEvent, type AgentSession, Channel, type RuntimeAdapter, type StartOptions } from "./types";
 
+/** Arguments of one `codex exec` turn, with the BOROS policy translated into Codex's own options. */
+export function codexArgs(opts: StartOptions, session: string | null, prompt: string): string[] {
+  const sandbox = opts.level === "executor" ? "workspace-write" : "read-only";
+  const args = ["exec", "--json", "--sandbox", sandbox, "--skip-git-repo-check", "-C", opts.cwd];
+  // workspace-write already covers the working folder; every other writable path must be listed. JSON strings
+  // and string arrays are valid TOML values.
+  const extraRoots = opts.sandbox.writable.filter((p) => p !== opts.cwd);
+  if (opts.level === "executor" && extraRoots.length > 0)
+    args.push("-c", `sandbox_workspace_write.writable_roots=${JSON.stringify(extraRoots)}`);
+  // Set explicitly too: the user's Codex config may restrict what the shell inherits from the process.
+  for (const [name, value] of Object.entries(opts.sandbox.env))
+    args.push("-c", `shell_environment_policy.set.${name}=${JSON.stringify(value)}`);
+  if (opts.model && opts.model !== "default") args.push("-m", opts.model);
+  return session ? [...args, "resume", session, prompt] : [...args, prompt];
+}
+
 /**
  * Codex CLI adapter (spike S4). Each user message runs one non-interactive `codex exec` turn with JSON
  * events, resuming the same Codex session afterwards. Codex enforces the BOROS policy through its own
@@ -34,13 +50,10 @@ export class CodexAdapter implements RuntimeAdapter {
     const runTurn = async (text: string) => {
       const prompt = first ? `${opts.instructions}\n\n---\n\n${text}` : text;
       first = false;
-      const sandbox = opts.level === "executor" ? "workspace-write" : "read-only";
-      const base = ["exec", "--json", "--sandbox", sandbox, "--skip-git-repo-check", "-C", opts.cwd];
-      if (opts.model && opts.model !== "default") base.push("-m", opts.model);
-      const args = codexSession ? [...base, "resume", codexSession, prompt] : [...base, prompt];
+      const args = codexArgs(opts, codexSession, prompt);
       const started = Date.now();
       try {
-        running = execa("codex", args, { reject: false, timeout: 3_600_000 });
+        running = execa("codex", args, { reject: false, timeout: 3_600_000, env: opts.sandbox.env });
         let last = "";
         for await (const line of running.iterable()) {
           const evt = safeJson(String(line));

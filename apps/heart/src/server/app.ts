@@ -160,9 +160,27 @@ export function createApp(d: AppDeps) {
     return c.json({ ok: h.runner.approve(c.req.param("project"), c.req.param("id")) });
   });
   app.post("/api/actions/:id/approve", async (c) => {
-    const denied = requireElevation(c);
-    if (denied) return denied;
-    await h.approveAction(c.req.param("id"));
+    const id = c.req.param("id");
+    // Card actions of a head (reply, cancel, update) need only the tap of a passkey session (ADR 0012);
+    // everything else, and any unknown id, needs Face ID / Touch ID.
+    if (h.confirmation(id) !== "tap") {
+      const denied = requireElevation(c);
+      if (denied) return denied;
+    }
+    try {
+      await h.approveAction(id);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+    return c.json({ ok: true });
+  });
+  // Refusing changes nothing, so a passkey session is enough.
+  app.post("/api/actions/:id/reject", (c) => {
+    try {
+      h.rejectAction(c.req.param("id"));
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
     return c.json({ ok: true });
   });
 

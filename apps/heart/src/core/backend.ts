@@ -6,6 +6,8 @@ export interface CardsBackend {
   listCards(project: Project): Promise<Card[]>;
   createCard(project: Project, card: Card): Promise<Card>;
   setStatus(project: Project, card: Card, status: CardStatus): Promise<void>;
+  /** Rewrite a card's issue (title, body, labels) from the card. */
+  updateCard(project: Project, card: Card): Promise<void>;
   comment(project: Project, card: Card, body: string): Promise<void>;
   openPullRequest(
     project: Project,
@@ -41,6 +43,10 @@ export class GitHubBackend implements CardsBackend {
 
   async setStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
     await (await this.gh()).setStatus(repoOf(project, card), card, status);
+  }
+
+  async updateCard(project: Project, card: Card): Promise<void> {
+    await (await this.gh()).updateCard(repoOf(project, card), card);
   }
 
   async comment(project: Project, card: Card, body: string): Promise<void> {
@@ -91,6 +97,13 @@ export class MemoryBackend implements CardsBackend {
     const k = this.key(card.project, card.id);
     const current = this.cards.get(k) ?? card;
     this.cards.set(k, { ...current, status });
+  }
+
+  async updateCard(_project: Project, card: Card): Promise<void> {
+    const k = this.key(card.project, card.id);
+    const current = this.cards.get(k);
+    if (!current) throw new Error(`no card ${card.id}`);
+    this.cards.set(k, { ...card, issue: current.issue });
   }
 
   async comment(_project: Project, card: Card, body: string): Promise<void> {

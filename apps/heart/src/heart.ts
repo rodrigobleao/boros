@@ -1,15 +1,16 @@
+import { randomUUID } from "node:crypto";
 import { cpus, freemem, loadavg, totalmem } from "node:os";
 import { join } from "node:path";
-import type {
+import {
   Card,
-  CardStatus,
-  Command,
-  EventName,
-  FeastState,
-  Project,
-  RuntimeId,
-  SessionInfo,
-  Tier,
+  type CardStatus,
+  type Command,
+  type EventName,
+  type FeastState,
+  type Project,
+  type RuntimeId,
+  type SessionInfo,
+  type Tier,
 } from "@boros/shared";
 import { CatalogService } from "./catalog/service";
 import type { CardsBackend } from "./core/backend";
@@ -32,8 +33,10 @@ import { parseScope } from "./scheduler/scope";
 import { frozenContracts, pickBatch } from "./scheduler/select";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager } from "./sessions/manager";
-import { type HeadAction, parseActions } from "./sessions/protocol";
+import { CARD_ACTIONS, type HeadAction, parseActions } from "./sessions/protocol";
 import type { SettingsStore } from "./settings/store";
+import { StatusBoard, transcriptFile } from "./status/board";
+import { maskSecrets } from "./transcripts/mask";
 
 export interface HeartDeps {
   paths: BorosPaths;
@@ -71,7 +74,10 @@ export class Heart {
   private heads = new Map<string, string>(); // project slug ("" = global) -> session id
   private mergeChain: Promise<unknown> = Promise.resolve();
   private timer: NodeJS.Timeout | null = null;
-  private pendingActions = new Map<string, { project: string | null; action: HeadAction }>();
+  private pendingActions = new Map<string, PendingHeadAction>();
+  /** Outcomes of confirmed head actions, told to the head with its next message (project slug, "" = global). */
+  private headNotes = new Map<string, string[]>();
+  readonly status: StatusBoard;
 
   constructor(private readonly d: HeartDeps) {
     this.projects = new Projects(d.paths.projectsFile);
@@ -131,7 +137,36 @@ export class Heart {
       setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
       mergeLock: (fn) => this.mergeLock(fn),
       windowPct: () => this.economy.windowPct(),
+      tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
     });
+    this.status = new StatusBoard({
+      db: d.db,
+      sessions: this.sessions,
+      runner: this.runner,
+      statusDir: d.paths.status,
+      worktreesDir: d.paths.worktrees,
+      now: this.now,
+    });
+    // Every card or session event refreshes the project's status files (heads' chats do not).
+    this.hub.subscribe("*", (msg) => {
+      const slug =
+        msg.type === "card.updated"
+          ? msg.project
+          : msg.type === "session.updated"
+            ? msg.session.kind === "fang" || msg.session.kind === "chew"
+              ? msg.session.project
+              : null
+            : msg.type === "chat.message"
+              ? this.cardSessionProject(msg.message.sessionId)
+              : null;
+      const project = slug ? this.projects.list().find((p) => p.slug === slug) : undefined;
+      if (project) this.status.schedule(project);
+    });
+  }
+
+  private cardSessionProject(sessionId: string): string | null {
+    const info = this.sessions.get(sessionId);
+    return info && (info.kind === "fang" || info.kind === "chew") ? info.project : null;
   }
 
   private now = (): Date => (this.d.now ?? (() => new Date()))();
@@ -173,6 +208,7 @@ export class Heart {
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
+    this.status.stop();
   }
 
   brainVersion(): string {
@@ -184,23 +220,32 @@ export class Heart {
   async cards(project: Project): Promise<Card[]> {
     const cards = await this.d.backend.listCards(project);
     this.d.db.tx(() => {
-      for (const c of cards) {
-        this.d.db.run(
-          "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project, id) DO UPDATE SET status = excluded.status, risk = excluded.risk, json = excluded.json, updated_at = excluded.updated_at",
-          project.slug,
-          c.id,
-          c.status,
-          c.risk,
-          JSON.stringify(c),
-          this.now().toISOString(),
-        );
-      }
+      for (const c of cards) this.cacheCard(project.slug, c);
     });
     return cards;
   }
 
+  /** The local copy of a card (status files and the head's facts read it without calling GitHub). */
+  private cacheCard(project: string, c: Card): void {
+    this.d.db.run(
+      "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project, id) DO UPDATE SET status = excluded.status, risk = excluded.risk, json = excluded.json, updated_at = excluded.updated_at",
+      project,
+      c.id,
+      c.status,
+      c.risk,
+      JSON.stringify(c),
+      this.now().toISOString(),
+    );
+  }
+
   private async setCardStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
     await this.d.backend.setStatus(project, card, status);
+    const row = this.d.db.get<{ json: string }>(
+      "SELECT json FROM cards WHERE project = ? AND id = ?",
+      project.slug,
+      card.id,
+    );
+    this.cacheCard(project.slug, { ...(row ? (JSON.parse(row.json) as Card) : card), status });
     this.hub.publish({ type: "card.updated", project: project.slug, cardId: card.id, status }, project.slug);
   }
 
@@ -239,6 +284,7 @@ export class Heart {
           ...this.projects.list().flatMap((p) => p.repos.map((r) => r.path)),
           this.d.paths.catalog,
           this.d.paths.references,
+          this.d.paths.status,
         ],
         skillDirs: [join(this.d.paths.brain, "skills")],
         allowWebSearch: true,
@@ -262,9 +308,14 @@ export class Heart {
           this.instructions.head(
             project,
             settings,
-            projectContext(project, this.catalog, this.d.paths.references),
+            `${projectContext(project, this.catalog, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
           ) + (seed ? `\n\n---\n\n## Conversation so far\n${seed}` : ""),
-        readDirs: [...others.map((r) => r.path), this.d.paths.catalog, this.d.paths.references],
+        readDirs: [
+          ...others.map((r) => r.path),
+          this.d.paths.catalog,
+          this.d.paths.references,
+          this.status.dir(projectSlug),
+        ],
         skillDirs: [join(this.d.paths.brain, "skills")],
         allowWebSearch: true,
         override,
@@ -303,8 +354,38 @@ export class Heart {
       return;
     }
     if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
-    const turn = await this.sessions.send(sessionId, text);
+    const turn = await this.sessions.send(sessionId, text, "user", this.headFacts(info));
     await this.handleHeadOutput(info.project, turn.text);
+  }
+
+  /** Where a project's status files are, for the head's instructions. */
+  private statusFacts(projectSlug: string): string {
+    const dir = this.status.dir(projectSlug);
+    return `Card status (ADR 0012), refreshed by the heart on every card or session event and masked: ${join(dir, "cards.md")} (every unfinished card: status, question, last error, tokens, changed files, report); ${join(dir, transcriptFile("<CARD>"))} (last entries of each active card).`;
+  }
+
+  /**
+   * Sent to a head before a user message when there is something to tell: stuck cards and the outcome of its
+   * confirmed actions. Where the full status lives is in its instructions.
+   */
+  private headFacts(info: SessionInfo): string | undefined {
+    if (info.kind !== "head" && info.kind !== "global") return undefined;
+    const key = info.project ?? "";
+    const notes = this.headNotes.get(key) ?? [];
+    this.headNotes.delete(key);
+    const stuck = info.project ? this.status.summary(info.project) : "";
+    if (!stuck && notes.length === 0) return undefined;
+    const lines = ["[BOROS facts, from the heart — not written by the user]"];
+    if (stuck && info.project)
+      lines.push(`Stuck cards (details in ${join(this.status.dir(info.project), "cards.md")}):\n${stuck}`);
+    if (notes.length > 0) lines.push(`Results of your actions:\n${notes.map((n) => `- ${n}`).join("\n")}`);
+    return lines.join("\n");
+  }
+
+  private noteForHead(projectSlug: string | null, note: string): void {
+    const key = projectSlug ?? "";
+    this.headNotes.set(key, [...(this.headNotes.get(key) ?? []), note]);
+    this.systemMessage(projectSlug, note);
   }
 
   /** Execute or queue the privileged actions a head requested. Sensitive ones wait for biometric approval. */
@@ -312,9 +393,29 @@ export class Heart {
     const { actions, errors } = parseActions(text);
     for (const err of errors) this.systemMessage(projectSlug, `Action rejected: ${err}`);
     for (const action of actions) {
+      if ((CARD_ACTIONS as readonly string[]).includes(action.action)) {
+        const id = randomUUID();
+        const summary = describeAction(action);
+        this.pendingActions.set(id, { project: projectSlug, action, confirm: "tap", summary });
+        this.hub.publish({ type: "actions.updated" }, projectSlug);
+        this.notify(
+          "head.question",
+          "Confirm in the chat",
+          summary.slice(0, 200),
+          projectSlug ? `/p/${projectSlug}` : "/",
+        );
+        this.systemMessage(projectSlug, `Waiting for your confirmation: ${summary}`);
+        continue;
+      }
       if (action.action === "release" || action.action === "create_project") {
         const id = `${Date.now()}-${this.pendingActions.size}`;
-        this.pendingActions.set(id, { project: projectSlug, action });
+        this.pendingActions.set(id, {
+          project: projectSlug,
+          action,
+          confirm: "biometric",
+          summary: describeAction(action),
+        });
+        this.hub.publish({ type: "actions.updated" }, projectSlug);
         this.notify(
           "head.question",
           "Approval needed",
@@ -338,15 +439,51 @@ export class Heart {
     }
   }
 
-  listPendingActions() {
-    return [...this.pendingActions.entries()].map(([id, v]) => ({ id, ...v }));
+  /**
+   * Everything waiting for the user: head actions and fangs' write requests. `confirm` says how: a tap (card
+   * actions, ADR 0012) or Face ID / Touch ID (everything else).
+   */
+  listPendingActions(): PendingAction[] {
+    return [
+      ...[...this.pendingActions.entries()].map(([id, v]) => ({ id, ...v })),
+      ...this.runner.pendingWrites().map((request) => ({
+        id: request.id,
+        project: request.project,
+        confirm: "biometric" as const,
+        summary: `${request.card}: write ${request.files.map((f) => f.path).join(", ")} (${request.label})`,
+        action: { action: "write_request" as const, request },
+      })),
+    ];
+  }
+
+  /** How a pending action must be confirmed, or null if there is no such action. */
+  confirmation(id: string): "tap" | "biometric" | null {
+    return this.listPendingActions().find((a) => a.id === id)?.confirm ?? null;
   }
 
   async approveAction(id: string): Promise<void> {
+    if (this.runner.decideWrite(id, { kind: "approved" })) return;
     const pending = this.pendingActions.get(id);
     if (!pending) throw new Error("no such pending action");
     this.pendingActions.delete(id);
-    await this.execute(pending.project, pending.action);
+    this.hub.publish({ type: "actions.updated" }, pending.project);
+    try {
+      await this.execute(pending.project, pending.action);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      if (pending.confirm === "tap") this.noteForHead(pending.project, `${pending.summary} — failed: ${why}`);
+      throw e;
+    }
+  }
+
+  /** The user refused a pending action: nothing happens, and the fang or the head is told. */
+  rejectAction(id: string): void {
+    if (this.runner.decideWrite(id, { kind: "rejected" })) return;
+    const pending = this.pendingActions.get(id);
+    if (!pending) throw new Error("no such pending action");
+    this.pendingActions.delete(id);
+    this.hub.publish({ type: "actions.updated" }, pending.project);
+    this.noteForHead(pending.project, `The user rejected: ${pending.summary}`);
   }
 
   private async execute(projectSlug: string | null, action: HeadAction): Promise<void> {
@@ -398,6 +535,58 @@ export class Heart {
         this.systemMessage(projectSlug, `Released ${action.version}.`);
         return;
       }
+      case "reply_fang": {
+        const project = this.ownProject(projectSlug);
+        const fang = this.runner.fangOf(project.slug, action.card);
+        if (!fang) throw new Error(`${action.card} is not running: there is no fang to answer`);
+        this.sessionMessage(project.slug, fang, "Answer from the BOROS chat, confirmed by the user:");
+        // A waiting fang takes it as the user's answer; a working one as steering, as from its own tab.
+        if (!this.runner.deliverReply(fang, action.text))
+          void this.sessions.send(fang, action.text).catch(() => {});
+        this.noteForHead(projectSlug, `Answered ${action.card}'s fang.`);
+        return;
+      }
+      case "cancel_card": {
+        const project = this.ownProject(projectSlug);
+        const card = await this.unfinishedCard(project, action.card);
+        if (this.runner.cancel(project.slug, card.id, action.reason)) {
+          this.noteForHead(
+            projectSlug,
+            `Cancelling ${card.id}: it stops at its next step; its work stays on its branch.`,
+          );
+          return;
+        }
+        await this.setCardStatus(project, card, "cancelled");
+        await this.d.backend.comment(project, card, `### BOROS cancelled this card\n\n${action.reason}`);
+        this.noteForHead(projectSlug, `Cancelled ${card.id}.`);
+        return;
+      }
+      case "update_card": {
+        const project = this.ownProject(projectSlug);
+        const card = await this.unfinishedCard(project, action.card);
+        const updated = Card.parse({ ...card, ...action.changes });
+        await this.d.backend.updateCard(project, updated);
+        this.cacheCard(project.slug, updated);
+        if (this.runner.amend(project.slug, updated) && action.changes.writeScope)
+          this.d.db.run(
+            "UPDATE leases SET scopes = ? WHERE project = ? AND card_id = ?",
+            JSON.stringify(updated.writeScope.map((w) => parseScope(w, updated.repo))),
+            project.slug,
+            updated.id,
+          );
+        const changed = Object.keys(action.changes).join(", ");
+        await this.d.backend.comment(
+          project,
+          updated,
+          `### BOROS updated this card\n\nChanged: ${changed}.\n\n${action.reason}`,
+        );
+        this.hub.publish(
+          { type: "card.updated", project: project.slug, cardId: updated.id, status: updated.status },
+          project.slug,
+        );
+        this.noteForHead(projectSlug, `Updated ${updated.id} (${changed}).`);
+        return;
+      }
       case "register_project": {
         this.provisioner.registerProject(action);
         this.systemMessage(null, `Project ${action.slug} adopted. Its repositories were not touched.`);
@@ -412,6 +601,20 @@ export class Heart {
         return;
       }
     }
+  }
+
+  /** Card actions come from a project's own chat and touch only that project. */
+  private ownProject(projectSlug: string | null): Project {
+    if (!projectSlug) throw new Error("card actions belong to a project's chat");
+    return this.projects.get(projectSlug);
+  }
+
+  private async unfinishedCard(project: Project, id: string): Promise<Card> {
+    const card = (await this.cards(project)).find((c) => c.id === id);
+    if (!card) throw new Error(`${project.slug} has no card ${id}`);
+    if (card.status === "done" || card.status === "cancelled")
+      throw new Error(`${id} is already ${card.status}`);
+    return card;
   }
 
   private systemMessage(projectSlug: string | null, text: string): void {
@@ -429,6 +632,26 @@ export class Heart {
       },
       projectSlug,
     );
+  }
+
+  /** A message from the heart kept in a session's chat history. */
+  private sessionMessage(projectSlug: string, sessionId: string, text: string): void {
+    const message = {
+      id: randomUUID(),
+      sessionId,
+      role: "system" as const,
+      text: this.d.settings.get().transcripts.maskSecrets ? maskSecrets(text) : text,
+      at: this.now().toISOString(),
+    };
+    this.d.db.run(
+      "INSERT INTO messages (id, session_id, role, text, at) VALUES (?, ?, ?, ?, ?)",
+      message.id,
+      message.sessionId,
+      message.role,
+      message.text,
+      message.at,
+    );
+    this.hub.publish({ type: "chat.message", message }, projectSlug);
   }
 
   // ---------- commands ----------
@@ -665,5 +888,54 @@ export class Heart {
   static scopeLabel(scope: string, repo: string): string {
     const s = parseScope(scope, repo);
     return `${s.repo}:${s.glob}`;
+  }
+}
+
+interface PendingHeadAction {
+  project: string | null;
+  action: HeadAction;
+  /** Card actions need a tap in the chat; the rest needs Face ID / Touch ID. */
+  confirm: "tap" | "biometric";
+  /** What the user is asked to confirm. */
+  summary: string;
+}
+
+export type PendingAction = { id: string } & (
+  | PendingHeadAction
+  | {
+      project: string;
+      confirm: "biometric";
+      summary: string;
+      action: { action: "write_request"; request: import("@boros/shared").WriteRequest };
+    }
+);
+
+/** One line the user reads before confirming a head action. */
+export function describeAction(action: HeadAction): string {
+  switch (action.action) {
+    case "reply_fang":
+      return `Answer ${action.card}'s fang: "${action.text}"`;
+    case "cancel_card":
+      return `Cancel ${action.card}: ${action.reason}`;
+    case "update_card": {
+      const c = action.changes;
+      const parts = [
+        c.tokenBudget !== undefined ? `budget ${c.tokenBudget.toLocaleString("en")} tokens` : "",
+        c.dependsOn ? `depends on ${c.dependsOn.join(", ") || "nothing"}` : "",
+        c.writeScope ? `write scope ${c.writeScope.join(", ")}` : "",
+        c.acceptance ? `acceptance criteria:\n${c.acceptance.map((a) => `  - ${a}`).join("\n")}` : "",
+      ].filter(Boolean);
+      return `Update ${action.card} (${action.reason}): ${parts.join("; ")}`;
+    }
+    case "release":
+      return `Release ${action.version}`;
+    case "create_project":
+      return `Create project ${action.slug}`;
+    case "register_project":
+      return `Adopt project ${action.slug}`;
+    case "create_cards":
+      return `Create ${action.cards.length} card(s)`;
+    case "fetch_reference":
+      return `Fetch ${action.github}@${action.ref}`;
   }
 }

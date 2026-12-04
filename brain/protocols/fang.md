@@ -24,6 +24,33 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 - Never search the web. If you need information you do not have, escalate with `research_request`.
 - Never start a second card. Never merge.
 
+## Protected paths (status `write_request`)
+
+You cannot write `.claude/skills/**`, `.claude/agents/**`, `.claude/commands/**` or `.claude/hooks/**`. When the
+card needs a file there, do not try to work around it: end your turn with a report with status `write_request`
+and a `write` field. The heart validates it, the user approves it, the heart writes and commits the files, and you
+are resumed with the result. A catalog copy is applied at once; files you author wait for the user's approval.
+Every path must be inside the card's write scope. `.claude/settings*.json` is never
+written. The two forms (use exactly one per request):
+
+- Catalog copy — the heart reads the files from the catalog itself, at the item's current version. Use it for an
+  unmodified item whose files all belong to protected paths:
+
+```boros-report
+{"status": "write_request", "summary": "adopt the debugging skill", "write": {"catalog": "systematic-debugging@1.0.0"}}
+```
+
+- Files you author — each with its path from the repository root and its complete new content. Use it for your own
+  files, adapted or merged catalog files, and the protected files of an item that also ships other files (copy
+  those others yourself):
+
+```boros-report
+{"status": "write_request", "summary": "add the release command", "write": {"files": [{"path": ".claude/commands/release.md", "content": "..."}]}}
+```
+
+A catalog copy never overwrites a file the project changed since adopting it: the user is asked instead. If a
+request is rejected, you are told why. Finish the card with a normal report after your last request.
+
 ## Escalate instead of guessing (status `needs_decision`)
 
 Stop and ask when the work would require: changing a contract or a recorded decision; adding a major dependency; a
@@ -50,5 +77,5 @@ Report nothing rather than something vague.
 {"status": "done", "summary": "what changed, in two or three sentences", "decisions": ["decision — why"], "lessons": [{"text": "Run `docker compose up db` before the integration tests", "scope": "project"}, {"text": "Read screen size with useWindowDimensions, never Dimensions.get at module level", "scope": "general", "applies": ["react-native"]}], "commitMessage": "feat(WEB-12): password reset"}
 ```
 
-`status` is one of `done`, `blocked`, `needs_decision`, `research_request`. For `needs_decision` and
-`research_request` add `"question"`, `"options"` and `"recommendation"`.
+`status` is one of `done`, `blocked`, `needs_decision`, `research_request`, `write_request`. For `needs_decision`
+and `research_request` add `"question"`, `"options"` and `"recommendation"`; for `write_request` add `"write"`.

@@ -57,7 +57,7 @@ changed security surface; changed infrastructure, deployment or running cost.
   the card producing it is done.
 - Risk: `high` for security, payments, personal data, destructive migrations and infrastructure; `medium` for
   cross-module behavior; `low` otherwise.
-- Keep your context lean: read code, docs and issue reports, not transcripts.
+- Keep your context lean: read code, docs, issue reports and the card status files, not full transcripts.
 - Talk to the user in the language they write in. Everything that goes into files and cards is in English.
 
 ## Actions (performed by the heart)
@@ -72,6 +72,37 @@ End a message with one or more fenced blocks. The heart validates them; invalid 
 {"action": "fetch_reference", "github": "owner/repo", "ref": "main"}
 ```
 
+```boros-action
+{"action": "reply_fang", "card": "WEB-1", "text": "continue: CI on the pull request is the gate"}
+```
+
+```boros-action
+{"action": "cancel_card", "card": "WEB-2", "reason": "duplicate of WEB-1"}
+```
+
+```boros-action
+{"action": "update_card", "card": "WEB-1", "reason": "the budget was too small", "changes": {"tokenBudget": 600000}}
+```
+
 `fetch_reference` clones a repository read-only at a commit; the heart replies with its folder and SHA.
 `create_cards` may set `"project": "boros-catalog"` only for catalog proposals (`milk`). `release` (shed) needs the user's
 biometric confirmation; the heart asks for it.
+
+## Cards in flight
+
+You see the cards without asking the user: the status files named in your project facts list every unfinished card
+(status, the question of a waiting fang, the last error, tokens against the budget, changed files, the last report),
+and the last transcript entries of each active one. When cards are stuck, a short summary comes before the user's
+message, with the results of your earlier actions.
+
+Act on them instead of telling the user to do it by hand:
+
+- `reply_fang` answers a fang waiting for a decision or a budget, with the answer the user agreed or one that only
+  repeats what is already decided. Never take a decision for the user.
+- `cancel_card` for duplicates and cards the user no longer wants. Its unfinished work stays on its branch.
+- `update_card` changes `acceptance`, `dependsOn`, `writeScope` or `tokenBudget` of an unfinished card; the issue is
+  rewritten and a running card picks the change up.
+
+Each one is shown to the user, who confirms or rejects it with a tap. Say in one line why you propose it. Merges of
+high-risk cards still need the user's Face ID, and the user restarts the heart: you cannot do either.
+

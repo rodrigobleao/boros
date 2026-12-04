@@ -53,6 +53,8 @@ export function claudeOptions(opts: StartOptions, pluginPath: string | null): Op
     skills: "all",
     includePartialMessages: true,
     ...(opts.resume ? { resume: opts.resume } : {}),
+    // The SDK replaces the environment instead of merging it, so the heart's own is spread first.
+    ...(Object.keys(opts.sandbox.env).length > 0 ? { env: { ...process.env, ...opts.sandbox.env } } : {}),
     sandbox: {
       enabled: true,
       failIfUnavailable: true,

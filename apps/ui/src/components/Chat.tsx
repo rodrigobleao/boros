@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useHeart, useMessages } from "../lib/hooks";
+import { PendingActionItem } from "./PendingAction";
 
 const COMMAND_HELP: Record<Command, string> = {
   bite: "Run the next ready card",
@@ -80,6 +81,23 @@ function Bubble({ m }: { m: ChatMessage }) {
     >
       <Text text={m.text} />
     </div>
+  );
+}
+
+/** What waits for the user in this project: the head's card actions (a tap) and fangs' write requests. */
+function PendingActions({ project }: { project: string }) {
+  const heart = useHeart();
+  const pending = (heart.data?.pendingActions ?? []).filter((a) => a.project === project);
+  if (pending.length === 0) return null;
+  return (
+    <section
+      className="mx-4 mb-2 flex max-h-[50vh] flex-col gap-2 overflow-y-auto"
+      aria-label="Waiting for you"
+    >
+      {pending.map((a) => (
+        <PendingActionItem key={a.id} action={a} />
+      ))}
+    </section>
   );
 }
 
@@ -204,6 +222,7 @@ export function Chat({
         </div>
       </div>
 
+      {commands && project && <PendingActions project={project} />}
       {notice && (
         <button
           type="button"

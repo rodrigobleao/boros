@@ -32,7 +32,15 @@ function plistPath() {
 async function install() {
   say("Installing BOROS");
   mkdirSync(paths.home, { recursive: true });
-  for (const d of [paths.transcripts, paths.mounts, paths.worktrees, paths.references, paths.logs])
+  for (const d of [
+    paths.transcripts,
+    paths.mounts,
+    paths.worktrees,
+    paths.references,
+    paths.logs,
+    paths.stores,
+    paths.status,
+  ])
     mkdirSync(d, { recursive: true });
   ok(`state folder ${paths.home}`);
 
