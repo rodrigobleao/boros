@@ -9,6 +9,7 @@ import { Db } from "./db/database";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
 import { FakeAdapter, type FakeScript } from "./runtimes/fake";
+import { createApp } from "./server/app";
 import { SettingsStore } from "./settings/store";
 
 const brain = join(import.meta.dirname, "../../../brain");
@@ -77,7 +78,7 @@ function setup(script: FakeScript, referenceUrl?: (github: string) => string) {
     name: "App",
     repos: [{ name: "web", path: code, github: "me/app" }],
   });
-  return { heart, backend, fake, code, root, db };
+  return { heart, backend, fake, code, root, db, settings, paths };
 }
 
 const newCard = (id: string, extra: Partial<Card> = {}) => ({
@@ -402,5 +403,142 @@ describe("scheduling safety", () => {
     expect(backend.cards.has("boros/CAT-9")).toBe(false);
     await h.chat(head.id, "boros-catalog");
     expect(backend.cards.get("boros-catalog/CAT-9")?.risk).toBe("high");
+  });
+});
+
+describe("write requests for protected paths", () => {
+  const SKILL = ".claude/skills/systematic-debugging/SKILL.md";
+  const catalogCopy = { catalog: "systematic-debugging@1.0.0" };
+  const writeReport = (write: unknown) => report("write_request", { write, lessons: [] });
+
+  /** A fang that sends the given write requests, one per turn, then finishes. */
+  async function bite(asks: unknown[], extra: Partial<Card> = {}, writes: Record<string, string> = {}) {
+    const heard: string[] = [];
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1", { writeScope: [".claude/skills/**", "src/**"], ...extra })] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        heard.push(text);
+        const ask = asks[heard.length - 1];
+        return ask ? writeReport(ask) : report("done", { lessons: [] });
+      },
+      writes,
+    });
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    const status = () => env.backend.cards.get("app/APP-1")?.status;
+    const fang = () => env.heart.sessions.list("app").find((s) => s.kind === "fang")?.id ?? "";
+    const waiting = () =>
+      until(() => status() === "needs_decision" && env.heart.listPendingActions().length > 0);
+    return { ...env, heard, status, fang, waiting };
+  }
+
+  const branch = "chore/APP-1-card-app-1";
+  const committed = (code: string) => git(code, "ls-tree", "-r", "--name-only", branch).split("\n");
+
+  it("waits for biometric approval, then writes, commits and resumes the fang", async () => {
+    const t = await bite([catalogCopy], { type: "chore" });
+    await t.waiting();
+    const [pending] = t.heart.listPendingActions();
+    expect(pending).toMatchObject({
+      project: "app",
+      action: {
+        action: "write_request",
+        request: { card: "APP-1", label: "identical to systematic-debugging@1.0.0" },
+      },
+    });
+    expect(t.heart.notifier.list().some((n) => n.event === "card.needs_decision")).toBe(true);
+    expect(committed(t.code)).not.toContain(SKILL);
+
+    // Without biometric confirmation the API refuses and nothing happens.
+    const passkeys = { valid: () => true, elevated: () => false };
+    const { app } = createApp({
+      heart: t.heart,
+      settings: t.settings,
+      passkeys: passkeys as never,
+      uiDist: join(t.root, "no-ui"),
+      settingsRepo: t.paths.settingsRepo,
+    });
+    const denied = await app.request(`/api/actions/${pending?.id}/approve`, { method: "POST" });
+    expect(denied.status).toBe(403);
+    expect(t.heart.listPendingActions()).toHaveLength(1);
+
+    await t.heart.approveAction(pending?.id ?? "");
+    await t.heart.idle();
+    expect(t.heard[1]).toContain(`wrote and committed these files:\n- ${SKILL}`);
+    expect(t.status()).toBe("done");
+    expect(committed(t.code)).toContain(SKILL);
+    expect(t.heart.listPendingActions()).toEqual([]);
+  });
+
+  it("writes nothing when the user rejects, and tells the fang", async () => {
+    const t = await bite(
+      [{ files: [{ path: ".claude/skills/mine/SKILL.md", content: "mine\n" }] }],
+      { type: "chore" },
+      {
+        "src/a.ts": "a\n",
+      },
+    );
+    await t.waiting();
+    const { app } = createApp({
+      heart: t.heart,
+      settings: t.settings,
+      passkeys: { valid: () => true, elevated: () => false } as never,
+      uiDist: join(t.root, "no-ui"),
+      settingsRepo: t.paths.settingsRepo,
+    });
+    const id = t.heart.listPendingActions()[0]?.id;
+    expect((await app.request(`/api/actions/${id}/reject`, { method: "POST" })).status).toBe(200);
+    await t.heart.idle();
+    expect(t.heard[1]).toContain("The user rejected your write_request. Nothing was written.");
+    expect(committed(t.code)).toContain("src/a.ts");
+    expect(committed(t.code)).not.toContain(".claude/skills/mine/SKILL.md");
+  });
+
+  it("never takes a chat message as approval", async () => {
+    const t = await bite([catalogCopy], { type: "chore" }, { "src/a.ts": "a\n" });
+    await t.waiting();
+    await t.heart.chat(t.fang(), "yes, approved");
+    await t.heart.idle();
+    expect(t.heard[1]).toContain("did not approve your write_request");
+    expect(t.heard[1]).toContain("yes, approved");
+    expect(committed(t.code)).not.toContain(SKILL);
+  });
+
+  it("rejects an invalid request without asking and resumes the fang with the reason", async () => {
+    const t = await bite(
+      [{ files: [{ path: ".claude/settings.json", content: "{}" }] }],
+      { type: "chore" },
+      {
+        "src/a.ts": "a\n",
+      },
+    );
+    await t.heart.idle();
+    expect(t.heard[1]).toContain("rejected");
+    expect(t.heard[1]).toContain("settings file");
+    expect(t.heart.notifier.list().some((n) => n.event === "card.needs_decision")).toBe(false);
+    expect(t.status()).toBe("done");
+  });
+
+  it("blocks a fang that keeps sending invalid requests", async () => {
+    const bad = { files: [{ path: "src/a.ts", content: "a" }] };
+    const t = await bite([bad, bad, bad], { type: "chore" });
+    await t.heart.idle();
+    expect(t.status()).toBe("blocked");
+    expect(t.heard).toHaveLength(2);
+  });
+
+  it("asks the user, with the diff, before a catalog copy would overwrite local changes", async () => {
+    const t = await bite([catalogCopy], { type: "chore" }, { [SKILL]: "# our own version\n" });
+    await until(() => t.status() === "needs_decision");
+    await until(() => t.heart.sessions.get(t.fang())?.state === "waiting_user");
+    expect(t.heart.listPendingActions()).toEqual([]);
+    expect(t.backend.comments[0]?.body).toContain("-# our own version");
+    expect(t.heart.sessions.messages(t.fang()).some((m) => m.text.includes("-# our own version"))).toBe(true);
+    await t.heart.chat(t.fang(), "keep ours");
+    await t.heart.idle();
+    expect(t.heard[1]).toContain("Nothing was written. The user answered: keep ours");
+    expect(git(t.code, "show", `${branch}:${SKILL}`)).toBe("# our own version\n");
   });
 });

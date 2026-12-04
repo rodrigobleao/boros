@@ -35,8 +35,22 @@ export const Lesson = z.union([
 ]);
 export type Lesson = z.infer<typeof Lesson>;
 
+const CatalogCopy = z.strictObject({
+  catalog: z.string().regex(/^[a-z0-9][a-z0-9-]*@\d+\.\d+\.\d+$/, "<item>@<version>"),
+});
+const AuthoredFiles = z.strictObject({
+  files: z
+    .array(z.strictObject({ path: z.string().min(1).max(500), content: z.string().max(200_000) }))
+    .min(1)
+    .max(50),
+});
+
+/** What a fang asks the heart to write in a protected path: a catalog copy, or files it authored. */
+export const WriteAsk = z.union([CatalogCopy, AuthoredFiles]);
+export type WriteAsk = z.infer<typeof WriteAsk>;
+
 export const FangReport = z.object({
-  status: z.enum(["done", "blocked", "needs_decision", "research_request"]),
+  status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request"]),
   summary: z.string(),
   decisions: z.array(z.string()).default([]),
   lessons: z.array(Lesson).default([]),
@@ -44,6 +58,8 @@ export const FangReport = z.object({
   options: z.array(z.string()).optional(),
   recommendation: z.string().optional(),
   commitMessage: z.string().optional(),
+  /** Only with status "write_request". Validated separately, so a bad one is answered with the reason. */
+  write: z.unknown().optional(),
 });
 export type FangReport = z.infer<typeof FangReport>;
 

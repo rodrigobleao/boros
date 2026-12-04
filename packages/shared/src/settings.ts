@@ -81,6 +81,16 @@ export const ScheduleRule = z.object({
 });
 export type ScheduleRule = z.infer<typeof ScheduleRule>;
 
+/** A package-manager cache that executors may write, one folder per project and tool. */
+export const CacheDir = z.object({
+  /** Environment variables that point the tool at the folder (several when its major versions differ). */
+  env: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "environment variable name")).min(1),
+});
+export type CacheDir = z.infer<typeof CacheDir>;
+
+/** The tool name becomes a folder name: no separators and no leading dot. */
+const toolName = z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, "tool name");
+
 export const SettingsSchema = z.object({
   runtimes: z.object({ claude: RuntimeConfig, codex: RuntimeConfig, fake: RuntimeConfig }),
   roles: z.record(Role, z.array(RoleAssignment).min(1)),
@@ -132,6 +142,8 @@ export const SettingsSchema = z.object({
   sandbox: z.object({
     allowedDomains: z.array(z.string()),
     allowedCommands: z.array(z.string()),
+    /** tool -> cache folder under ~/.boros/stores/<project>/<tool>. */
+    cacheDirs: z.record(toolName, CacheDir),
   }),
   web: z.object({ port: z.number().int().min(1024).max(65535) }),
 });

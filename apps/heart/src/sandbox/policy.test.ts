@@ -1,0 +1,130 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { Hub } from "../core/hub";
+import { Db } from "../db/database";
+import { FakeAdapter } from "../runtimes/fake";
+import type { PermissionLevel } from "../runtimes/types";
+import { SessionManager } from "../sessions/manager";
+import { SettingsStore } from "../settings/store";
+import { buildPolicy } from "./policy";
+
+const brain = join(import.meta.dirname, "../../../../brain");
+
+function setup() {
+  const home = mkdtempSync(join(tmpdir(), "boros-policy-"));
+  const storesDir = join(home, "stores");
+  const settings = new SettingsStore({
+    defaultsFile: join(brain, "defaults.yaml"),
+    userFile: join(home, "settings.yaml"),
+    changelogFile: join(home, "changelog.jsonl"),
+  });
+  const policy = (level: PermissionLevel, project: string | null = "app") =>
+    buildPolicy({
+      settings: settings.get(),
+      runtime: "fake",
+      level,
+      project,
+      storesDir,
+      workDir: "/work",
+      readDirs: [],
+      allowWebSearch: false,
+    });
+  return { home, storesDir, settings, policy };
+}
+
+describe("buildPolicy cache dirs", () => {
+  it("gives an executor its project's caches, creates them and points the tools at them", () => {
+    const { storesDir, policy } = setup();
+    const p = policy("executor");
+    const dir = (tool: string) => join(storesDir, "app", tool);
+    expect(p.writable).toEqual(["/work", dir("pnpm"), dir("npm"), dir("yarn")]);
+    for (const tool of ["pnpm", "npm", "yarn"]) expect(existsSync(dir(tool))).toBe(true);
+    expect(p.env).toEqual({
+      npm_config_store_dir: dir("pnpm"),
+      pnpm_config_store_dir: dir("pnpm"),
+      npm_config_cache: dir("npm"),
+      YARN_CACHE_FOLDER: dir("yarn"),
+      YARN_GLOBAL_FOLDER: dir("yarn"),
+    });
+    expect(() => policy("executor")).not.toThrow();
+  });
+
+  it.each(["planner", "investigator"] as const)("gives a %s no cache dir and no variables", (level) => {
+    const { storesDir, policy } = setup();
+    const p = policy(level);
+    expect(p.writable).toEqual([]);
+    expect(p.env).toEqual({});
+    expect(existsSync(storesDir)).toBe(false);
+  });
+
+  it("gives no caches to a session outside a project", () => {
+    const { policy } = setup();
+    expect(policy("executor", null).writable).toEqual(["/work"]);
+    expect(policy("executor", null).env).toEqual({});
+  });
+
+  it("never lets a project write another project's caches", () => {
+    const { storesDir, policy } = setup();
+    const a = policy("executor", "alpha");
+    const b = policy("executor", "beta");
+    const within = (paths: string[], project: string) =>
+      paths.filter((p) => `${p}/`.startsWith(`${join(storesDir, project)}/`));
+    expect(within(a.writable, "beta")).toEqual([]);
+    expect(within(b.writable, "alpha")).toEqual([]);
+    // Neither the shared root nor a whole project folder is writable.
+    expect(a.writable).not.toContain(storesDir);
+    expect(a.writable).not.toContain(join(storesDir, "alpha"));
+    expect(Object.values(a.env).filter((v) => b.writable.includes(v))).toEqual([]);
+  });
+
+  it.each(["..", "../beta", "a/b", ""])("rejects the project slug %j", (slug) => {
+    const { policy } = setup();
+    expect(() => policy("executor", slug)).toThrow(/invalid project slug/);
+  });
+
+  it("refuses a cache dir replaced by a link to somewhere else", () => {
+    const { home, storesDir, policy } = setup();
+    policy("executor");
+    const target = join(home, "elsewhere");
+    mkdirSync(target);
+    rmSync(join(storesDir, "app/npm"), { recursive: true });
+    symlinkSync(target, join(storesDir, "app/npm"), "dir");
+    expect(() => policy("executor")).toThrow(/not a real directory/);
+  });
+
+  it("reaches the runtime adapter from a session, under the state folder", () => {
+    const { home, storesDir, settings } = setup();
+    settings.update({ runtimes: { fake: { enabled: true } } });
+    const fake = new FakeAdapter();
+    const sessions = new SessionManager({
+      db: new Db(":memory:"),
+      hub: new Hub(),
+      settings,
+      adapters: { fake },
+      transcriptsDir: join(home, "transcripts"),
+      usage: { onRateLimit: () => {} },
+      isolated: () => true,
+      brainVersion: "1.0.0",
+    });
+    const info = sessions.start({
+      project: "app",
+      kind: "fang",
+      role: "fang",
+      risk: null,
+      title: "t",
+      cardId: null,
+      cwd: home,
+      level: "executor",
+      instructions: "",
+      readDirs: [],
+      skillDirs: [],
+      allowWebSearch: false,
+      override: { runtime: "fake", tier: "standard" },
+    });
+    expect(fake.sessions[0]?.sandbox.env.npm_config_cache).toBe(join(storesDir, "app/npm"));
+    expect(fake.sessions[0]?.sandbox.writable).toContain(join(storesDir, "app/npm"));
+    sessions.end(info.id);
+  });
+});

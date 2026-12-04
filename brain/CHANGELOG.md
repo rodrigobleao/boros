@@ -4,6 +4,14 @@ The brain is BOROS's own set of rules and control skills: the Constitution, the 
 and chew protocols, and the skills behind lick, plan-cards, shed, evolve, hatch, coil, strike and milk. It is
 versioned with semantic versioning together with BOROS. Projects do not pin it: they only adopt catalog items.
 
+## [Unreleased]
+
+### Added
+- Default `sandbox.cacheDirs`: executors get a writable package cache per project for pnpm (store), npm (cache) and
+  yarn (cache), under `~/.boros/stores/<project>/<tool>`, with the environment variables that point each tool at it.
+- Fang protocol: protected paths (`.claude/skills`, `agents`, `commands`, `hooks`) are written through a
+  `write_request` (a catalog copy or fang-authored files), applied by the heart after the user's approval.
+
 ## [1.0.0] - 2026-12-03
 
 ### Added

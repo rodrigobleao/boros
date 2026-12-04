@@ -165,6 +165,11 @@ export function createApp(d: AppDeps) {
     await h.approveAction(c.req.param("id"));
     return c.json({ ok: true });
   });
+  // Refusing writes nothing, so a passkey session is enough.
+  app.post("/api/actions/:id/reject", (c) => {
+    h.rejectAction(c.req.param("id"));
+    return c.json({ ok: true });
+  });
 
   // Feast.
   app.get("/api/feast", async (c) => c.json(await h.tick()));

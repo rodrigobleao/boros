@@ -27,6 +27,27 @@ describe("SettingsStore", () => {
     expect(s.get().alwaysFeasting.weeklyReserve).toBe(0.2);
   });
 
+  it("provides a cache dir per package manager with the variables that point at it", () => {
+    const { s } = store();
+    const { cacheDirs } = s.get().sandbox;
+    expect(Object.keys(cacheDirs).sort()).toEqual(["npm", "pnpm", "yarn"]);
+    expect(cacheDirs.pnpm?.env).toContain("npm_config_store_dir");
+    expect(cacheDirs.npm?.env).toContain("npm_config_cache");
+    expect(cacheDirs.yarn?.env).toContain("YARN_CACHE_FOLDER");
+  });
+
+  it("rejects cache dirs that could leave the project's folder or break the environment", () => {
+    const { s } = store();
+    const add = (name: string, env: string[]) => () =>
+      s.update({ sandbox: { cacheDirs: { [name]: { env } } } });
+    expect(add("../other", ["X"])).toThrow();
+    expect(add("..", ["X"])).toThrow();
+    expect(add("pip", [])).toThrow();
+    expect(add("pip", ["NOT A NAME"])).toThrow();
+    add("pip", ["PIP_CACHE_DIR"])();
+    expect(s.get().sandbox.cacheDirs.pip?.env).toEqual(["PIP_CACHE_DIR"]);
+  });
+
   it("persists only the difference from the defaults and logs each change", () => {
     const { s, dir } = store();
     s.update({ alwaysFeasting: { weeklyReserve: 0.15 } });

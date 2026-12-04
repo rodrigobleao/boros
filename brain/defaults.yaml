@@ -140,6 +140,12 @@ sandbox:
       pod,
       swift,
     ]
+  # Package caches executors may write, one folder per project: ~/.boros/stores/<project>/<tool>.
+  # Each variable listed in env points the tool at that folder.
+  cacheDirs:
+    pnpm: { env: [npm_config_store_dir, pnpm_config_store_dir] } # pnpm <= 10 and >= 11
+    npm: { env: [npm_config_cache] }
+    yarn: { env: [YARN_CACHE_FOLDER, YARN_GLOBAL_FOLDER] } # classic and berry
 
 web:
   port: 7414

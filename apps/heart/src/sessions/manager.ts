@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type {
   ChatMessage,
   Risk,
@@ -13,6 +13,7 @@ import type {
 } from "@boros/shared";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
+import { storesIn } from "../paths";
 import type { AgentEvent, AgentSession, PermissionLevel, RuntimeAdapter } from "../runtimes/types";
 import { buildPolicy } from "../sandbox/policy";
 import { resolveRole } from "../settings/roles";
@@ -115,6 +116,9 @@ export class SessionManager {
       settings,
       runtime,
       level: spec.level,
+      project: spec.project,
+      // Transcripts and caches are siblings in the state folder.
+      storesDir: storesIn(dirname(this.deps.transcriptsDir)),
       workDir: spec.cwd,
       readDirs: spec.readDirs,
       extraDomains: spec.extraDomains,
@@ -310,7 +314,9 @@ export class SessionManager {
         case "result": {
           const delta = Math.max(0, e.costUsd - live.info.costUsd);
           live.info = { ...live.info, costUsd: e.costUsd };
-          live.tokens = e.usage.input + e.usage.output + e.usage.cacheRead + e.usage.cacheWrite;
+          // Budget tokens are new work only: cache reads repeat context already counted and would exhaust
+          // a card's budget within a few turns. They are still recorded in the runs table.
+          live.tokens = e.usage.input + e.usage.output + e.usage.cacheWrite;
           this.deps.db.run("UPDATE sessions SET cost_usd = ? WHERE id = ?", e.costUsd, live.info.id);
           this.deps.db.run(
             `INSERT INTO runs (id, session_id, project, card_id, runtime, model, cost_usd, input_tokens, output_tokens,

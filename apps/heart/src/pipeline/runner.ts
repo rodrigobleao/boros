@@ -1,6 +1,12 @@
 import { join } from "node:path";
-import { branchName, type Card, type CardStatus, type EventName, type Project } from "@boros/shared";
-import picomatch from "picomatch";
+import {
+  branchName,
+  type Card,
+  type CardStatus,
+  type EventName,
+  type Project,
+  type WriteRequest,
+} from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
 import type { Db } from "../db/database";
 import { Git } from "../git";
@@ -13,8 +19,26 @@ import type { Instructions } from "../sessions/instructions";
 import type { SessionManager } from "../sessions/manager";
 import { type FangReport, type Lesson, parseFangReport, parseVerdict } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
+import { applyWrite, type PreparedWrite, prepareWrite, scopeMatcher } from "./write-request";
 
 export type Outcome = "merged" | "awaiting_approval" | "blocked" | "needs_decision" | "cancelled";
+
+/** How the user answered a pending write request: the approval itself, a refusal, or a message in the chat. */
+type WriteDecision = { kind: "approved" } | { kind: "rejected" } | { kind: "reply"; text: string };
+
+interface PendingWrite {
+  request: WriteRequest;
+  sessionId: string;
+  decide: (decision: WriteDecision) => void;
+}
+
+/** What follows a write request: resume the fang, ask the user first, or cancel the card. */
+type WriteStep =
+  | { next: "resume"; message: string; invalid: boolean }
+  | { next: "ask"; question: string; context: string }
+  | { next: "cancel" };
+
+const MAX_DIFF = 50_000;
 
 export interface RunnerDeps {
   db: Db;
@@ -36,6 +60,8 @@ export interface RunnerDeps {
   /** Merges are always one at a time (safety rule, not configurable). */
   mergeLock: <T>(fn: () => Promise<T>) => Promise<T>;
   windowPct: () => number | null;
+  /** Show a message from the heart in a session's chat. */
+  tell: (project: string, sessionId: string, text: string) => void;
 }
 
 /**
@@ -45,6 +71,7 @@ export interface RunnerDeps {
 export class CardRunner {
   private replyWaiters = new Map<string, (text: string) => void>();
   private approvals = new Map<string, () => void>();
+  private writes = new Map<string, PendingWrite>();
   /** Fang sessions that had to ask the user (not a first-pass card). */
   private escalated = new Set<string>();
 
@@ -52,6 +79,9 @@ export class CardRunner {
 
   /** The UI routes a user message for a waiting fang here. Returns false if nobody waits for it. */
   deliverReply(sessionId: string, text: string): boolean {
+    // A message is never an approval: it answers a pending write request without writing anything.
+    const write = [...this.writes.values()].find((p) => p.sessionId === sessionId);
+    if (write) return this.decideWrite(write.request.id, { kind: "reply", text });
     const w = this.replyWaiters.get(sessionId);
     if (!w) return false;
     this.replyWaiters.delete(sessionId);
@@ -71,6 +101,19 @@ export class CardRunner {
 
   pendingApprovals(): string[] {
     return [...this.approvals.keys()];
+  }
+
+  pendingWrites(): WriteRequest[] {
+    return [...this.writes.values()].map((p) => p.request);
+  }
+
+  /** The user approved (after biometric confirmation) or rejected a write request. */
+  decideWrite(id: string, decision: WriteDecision): boolean {
+    const pending = this.writes.get(id);
+    if (!pending) return false;
+    this.writes.delete(id);
+    pending.decide(decision);
+    return true;
   }
 
   async run(project: Project, card: Card): Promise<Outcome> {
@@ -124,6 +167,7 @@ export class CardRunner {
         project,
         card,
         fang.id,
+        worktree,
         "Implement this card now. Finish with the boros-report block.",
       );
       if (!report) return "cancelled";
@@ -131,12 +175,11 @@ export class CardRunner {
         return await this.stop(project, card, fang.id, "blocked", report.summary);
 
       // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
-      const scopes = card.writeScope.map((w) => parseScope(w, card.repo)).filter((x) => x.repo === card.repo);
-      const matchers = scopes.map((x) => picomatch(x.glob, { dot: true }));
+      const inScope = scopeMatcher(card);
       const wt = new Git(worktree);
       await wt.commitAll(report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`);
       const changed = await wt.changedFiles(base);
-      const outside = changed.filter((f) => !matchers.some((m) => m(f)));
+      const outside = changed.filter((f) => !inScope(f));
       if (outside.length > 0) {
         return await this.stop(
           project,
@@ -193,6 +236,7 @@ export class CardRunner {
           project,
           card,
           fang.id,
+          worktree,
           `The review requested changes. Address every finding, then finish with the boros-report block:\n${verdict.findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
         );
         if (report?.status !== "done")
@@ -277,12 +321,14 @@ export class CardRunner {
     project: Project,
     card: Card,
     sessionId: string,
+    worktree: string,
     prompt: string,
   ): Promise<FangReport | null> {
     const s = this.d.settings.get();
     let message = prompt;
     let alerted = false;
     let failures = 0;
+    let invalidWrites = 0;
     for (;;) {
       const turn = await this.d.sessions.send(sessionId, message, "heart");
       if (turn.tokens >= card.tokenBudget * s.cards.budgetAlert && !alerted) {
@@ -310,11 +356,32 @@ export class CardRunner {
       }
       if (report && (report.status === "done" || report.status === "blocked") && !overBudget) return report;
 
+      let asked: { question: string; context: string } | null = null;
+      if (report?.status === "write_request" && !overBudget) {
+        const step = await this.handleWrite(project, card, sessionId, worktree, report);
+        if (step.next === "cancel") return null;
+        if (step.next === "resume") {
+          invalidWrites = step.invalid ? invalidWrites + 1 : 0;
+          if (invalidWrites >= s.quality.cardFailureLimit) {
+            return {
+              status: "blocked",
+              summary: `The agent sent ${invalidWrites} invalid write requests. ${step.message}`,
+              decisions: [],
+              lessons: [],
+            };
+          }
+          message = step.message;
+          continue;
+        }
+        asked = step;
+      }
+
       // Escalation: pause this card and wait for the user (decision 24).
       this.escalated.add(sessionId);
       const question = overBudget
         ? `Token budget exhausted (${turn.tokens} of ${card.tokenBudget}). Reply "continue" to allow another budget, or tell me what to do.`
-        : `${report?.question ?? report?.summary}\n${(report?.options ?? []).map((o, i) => `${i + 1}. ${o}`).join("\n")}${report?.recommendation ? `\nRecommended: ${report.recommendation}` : ""}`;
+        : (asked?.question ??
+          `${report?.question ?? report?.summary}\n${(report?.options ?? []).map((o, i) => `${i + 1}. ${o}`).join("\n")}${report?.recommendation ? `\nRecommended: ${report.recommendation}` : ""}`);
       const event: EventName =
         report?.status === "research_request" ? "card.research_request" : "card.needs_decision";
       await this.d.setCardStatus(project, card, "needs_decision");
@@ -329,7 +396,102 @@ export class CardRunner {
       if (/^cancel\b/i.test(reply.trim())) return null;
       await this.d.setCardStatus(project, card, "in_progress");
       if (overBudget) card = { ...card, tokenBudget: card.tokenBudget * 2 };
-      message = `The user answered: ${reply}`;
+      message = `${asked ? `${asked.context} ` : ""}The user answered: ${reply}`;
+      if (overBudget && report?.status === "write_request")
+        message += "\nYour write_request was not processed; send it again if you still need it.";
+    }
+  }
+
+  /**
+   * A fang asked for a write in a protected path. Invalid requests go straight back to it; a catalog copy that
+   * would overwrite the project's changes becomes a question; the rest waits for the user's approval.
+   */
+  private async handleWrite(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    report: FangReport,
+  ): Promise<WriteStep> {
+    const resume = (message: string, invalid = false): WriteStep => ({
+      next: "resume",
+      message: `${message}\nContinue the card and finish with the boros-report block.`,
+      invalid,
+    });
+    const prepared = await prepareWrite({
+      ask: report.write,
+      project: project.slug,
+      card,
+      worktree,
+      catalogDir: this.d.catalogDir,
+    });
+    if (prepared.outcome === "rejected")
+      return resume(`Your write_request was rejected: ${prepared.reason}. Nothing was written.`, true);
+    if (prepared.outcome === "conflict") {
+      const diff =
+        prepared.diff.length > MAX_DIFF ? `${prepared.diff.slice(0, MAX_DIFF)}\n[truncated]` : prepared.diff;
+      const why = `Copying ${prepared.item} would overwrite files that differ from the previously adopted catalog version: ${prepared.paths.join(", ")}.`;
+      const details = `${why} Nothing was written.\n\n\`\`\`\`diff\n${diff}\n\`\`\`\``;
+      this.d.tell(project.slug, sessionId, details);
+      await this.d.backend.comment(project, card, `### BOROS needs a decision\n\n${details}`);
+      return {
+        next: "ask",
+        question: `${why} The diff is in the card's chat and issue. How should the fang proceed?`,
+        context: `Your write_request was not applied. ${why} Nothing was written.`,
+      };
+    }
+    return this.awaitWrite(project, card, sessionId, worktree, prepared, resume);
+  }
+
+  private async awaitWrite(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    prepared: PreparedWrite,
+    resume: (message: string) => WriteStep,
+  ): Promise<WriteStep> {
+    const { request } = prepared;
+    const decided = new Promise<WriteDecision>((decide) =>
+      this.writes.set(request.id, { request, sessionId, decide }),
+    );
+    const summary = `Write ${request.files.length} protected file(s), ${request.label}: ${request.files.map((f) => f.path).join(", ")}`;
+    await this.d.setCardStatus(project, card, "needs_decision");
+    this.d.sessions.setState(sessionId, "waiting_user");
+    this.d.tell(project.slug, sessionId, `${summary}\nWaiting for your approval in the approvals panel.`);
+    this.d.notify(
+      "card.needs_decision",
+      `${card.id} needs your approval`,
+      summary.slice(0, 200),
+      "/approvals",
+    );
+    const decision = await decided;
+
+    if (decision.kind === "reply" && /^cancel\b/i.test(decision.text.trim())) return { next: "cancel" };
+    await this.d.setCardStatus(project, card, "in_progress");
+    if (decision.kind !== "approved") {
+      this.escalated.add(sessionId);
+      return resume(
+        decision.kind === "rejected"
+          ? "The user rejected your write_request. Nothing was written."
+          : `The user did not approve your write_request. Nothing was written. The user answered: ${decision.text}`,
+      );
+    }
+    try {
+      const written = await applyWrite(
+        worktree,
+        prepared,
+        `chore(${card.id}): apply approved write request (${request.label})`,
+      );
+      return resume(
+        `The user approved your write_request. The heart wrote and committed these files:\n${written.map((p) => `- ${p}`).join("\n")}`,
+      );
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      this.d.tell(project.slug, sessionId, `The approved write failed: ${why}`);
+      return resume(
+        `The user approved your write_request, but writing it failed: ${why}. Nothing was written.`,
+      );
     }
   }
 

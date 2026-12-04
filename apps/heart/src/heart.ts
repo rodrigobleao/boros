@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { cpus, freemem, loadavg, totalmem } from "node:os";
 import { join } from "node:path";
 import type {
@@ -34,6 +35,7 @@ import { Instructions } from "./sessions/instructions";
 import { SessionManager } from "./sessions/manager";
 import { type HeadAction, parseActions } from "./sessions/protocol";
 import type { SettingsStore } from "./settings/store";
+import { maskSecrets } from "./transcripts/mask";
 
 export interface HeartDeps {
   paths: BorosPaths;
@@ -131,6 +133,7 @@ export class Heart {
       setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
       mergeLock: (fn) => this.mergeLock(fn),
       windowPct: () => this.economy.windowPct(),
+      tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
     });
   }
 
@@ -338,15 +341,29 @@ export class Heart {
     }
   }
 
+  /** Everything waiting for the user's biometric approval: head actions and fangs' write requests. */
   listPendingActions() {
-    return [...this.pendingActions.entries()].map(([id, v]) => ({ id, ...v }));
+    return [
+      ...[...this.pendingActions.entries()].map(([id, v]) => ({ id, ...v })),
+      ...this.runner.pendingWrites().map((request) => ({
+        id: request.id,
+        project: request.project,
+        action: { action: "write_request" as const, request },
+      })),
+    ];
   }
 
   async approveAction(id: string): Promise<void> {
+    if (this.runner.decideWrite(id, { kind: "approved" })) return;
     const pending = this.pendingActions.get(id);
     if (!pending) throw new Error("no such pending action");
     this.pendingActions.delete(id);
     await this.execute(pending.project, pending.action);
+  }
+
+  /** The user refused a fang's write request: nothing is written and the fang is told. */
+  rejectAction(id: string): void {
+    if (!this.runner.decideWrite(id, { kind: "rejected" })) throw new Error("no such pending write request");
   }
 
   private async execute(projectSlug: string | null, action: HeadAction): Promise<void> {
@@ -429,6 +446,26 @@ export class Heart {
       },
       projectSlug,
     );
+  }
+
+  /** A message from the heart kept in a session's chat history. */
+  private sessionMessage(projectSlug: string, sessionId: string, text: string): void {
+    const message = {
+      id: randomUUID(),
+      sessionId,
+      role: "system" as const,
+      text: this.d.settings.get().transcripts.maskSecrets ? maskSecrets(text) : text,
+      at: this.now().toISOString(),
+    };
+    this.d.db.run(
+      "INSERT INTO messages (id, session_id, role, text, at) VALUES (?, ?, ?, ?, ?)",
+      message.id,
+      message.sessionId,
+      message.role,
+      message.text,
+      message.at,
+    );
+    this.hub.publish({ type: "chat.message", message }, projectSlug);
   }
 
   // ---------- commands ----------
