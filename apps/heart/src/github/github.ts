@@ -120,14 +120,36 @@ export class GitHub {
   }
 
   /** Combined CI state of a PR head: success | pending | failure | none. */
-  async checks(fullName: string, ref: string): Promise<"success" | "pending" | "failure" | "none"> {
+  /** CI on a ref: `cancelled` when a check was cancelled and none failed (often no runner picked it up). */
+  async checks(
+    fullName: string,
+    ref: string,
+  ): Promise<"success" | "pending" | "failure" | "cancelled" | "none"> {
     const { owner, repo } = this.split(fullName);
     const { data } = await this.octokit.rest.checks.listForRef({ owner, repo, ref });
     if (data.total_count === 0) return "none";
-    if (data.check_runs.some((r) => r.conclusion === "failure" || r.conclusion === "cancelled"))
+    if (data.check_runs.some((r) => r.conclusion === "failure" || r.conclusion === "timed_out"))
       return "failure";
+    if (data.check_runs.some((r) => r.conclusion === "cancelled")) return "cancelled";
     if (data.check_runs.some((r) => r.status !== "completed")) return "pending";
     return "success";
+  }
+
+  /** Run again the workflow runs behind a ref's cancelled checks. */
+  async rerunCancelled(fullName: string, ref: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.checks.listForRef({ owner, repo, ref });
+    const suites = new Set(
+      data.check_runs
+        .filter((r) => r.conclusion === "cancelled")
+        .flatMap((r) => (r.check_suite ? [r.check_suite.id] : [])),
+    );
+    for (const check_suite_id of suites) {
+      const runs = await this.octokit.rest.actions.listWorkflowRunsForRepo({ owner, repo, check_suite_id });
+      for (const run of runs.data.workflow_runs)
+        if (run.conclusion === "cancelled")
+          await this.octokit.rest.actions.reRunWorkflow({ owner, repo, run_id: run.id });
+    }
   }
 
   async squashMerge(fullName: string, number: number, title: string): Promise<void> {

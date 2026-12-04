@@ -58,6 +58,8 @@ export interface HeartDeps {
   referenceUrl?: (github: string) => string;
   /** How boros restarts, proves and installs a new version of itself (tests replace them). */
   update?: Partial<Pick<UpdaterDeps, "restart" | "smoke" | "install" | "build" | "checkEveryMs">>;
+  /** How often to look at CI while waiting to merge (tests shorten it). */
+  checksPollMs?: number;
 }
 
 /**
@@ -140,6 +142,7 @@ export class Heart {
       worktreesDir: d.paths.worktrees,
       references: this.references,
       preyDir: d.paths.prey,
+      checksPollMs: d.checksPollMs,
       proposeToPrey: async (p, c, l) => {
         await this.provisioner.proposeToPrey(p, c, l);
       },

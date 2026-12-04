@@ -92,6 +92,8 @@ export class PreyService {
     if (!this.d.github) return "unknown";
     try {
       const state = await (await this.d.github()).checks(github, sha);
+      // Cancelled CI says nothing about the code, and may run again: not cached.
+      if (state === "cancelled") return "unknown";
       if (state !== "pending") this.d.db.kvSet(key, state);
       return state;
     } catch {
