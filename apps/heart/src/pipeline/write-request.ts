@@ -16,6 +16,8 @@ import { WriteAsk } from "../sessions/protocol";
  * any sandbox, which makes every check here a safety rule.
  */
 const PROTECTED = [".claude/skills/", ".claude/agents/", ".claude/commands/", ".claude/hooks/"];
+/** Longest diff kept in a request; the user sees the files' paths in full either way. */
+const MAX_DIFF = 50_000;
 const SETTINGS = /(^|\/)\.claude\/settings[^/]*\.json$/i;
 
 export interface PreparedWrite {
@@ -209,6 +211,7 @@ export async function prepareWrite(args: {
   }
 
   const tag = item ? `${item.name}@${item.version}` : undefined;
+  const diff = await unifiedDiff(files.filter((f) => f.current !== f.proposed));
   return {
     outcome: "ready",
     request: {
@@ -219,6 +222,7 @@ export async function prepareWrite(args: {
       label: tag ? `identical to ${tag}` : "written by the fang",
       ...(tag ? { item: tag } : {}),
       files,
+      diff: diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n[truncated]` : diff,
     },
     executable: sources.filter((s) => s.executable).map((s) => s.path),
   };

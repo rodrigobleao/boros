@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useHeart, useMessages } from "../lib/hooks";
+import { PendingActionItem } from "./PendingAction";
 
 const COMMAND_HELP: Record<Command, string> = {
   bite: "Run the next ready card",
@@ -83,55 +84,18 @@ function Bubble({ m }: { m: ChatMessage }) {
   );
 }
 
-/** A head's card action (answer a fang, cancel or update a card) runs only after the user confirms it here. */
+/** What waits for the user in this project: the head's card actions (a tap) and fangs' write requests. */
 function PendingActions({ project }: { project: string }) {
   const heart = useHeart();
-  const qc = useQueryClient();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const pending = (heart.data?.pendingActions ?? []).filter(
-    (a) => a.project === project && a.confirm === "tap",
-  );
+  const pending = (heart.data?.pendingActions ?? []).filter((a) => a.project === project);
   if (pending.length === 0) return null;
-
-  async function decide(id: string, verb: "approve" | "reject") {
-    setBusy(id);
-    setError(null);
-    try {
-      await api("POST", `/api/actions/${id}/${verb}`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
-      await qc.invalidateQueries({ queryKey: ["state"] });
-    }
-  }
-
   return (
-    <section className="mx-4 mb-2 flex flex-col gap-2" aria-label="Actions waiting for you">
-      {error && <p className="text-sm text-danger">{error}</p>}
+    <section
+      className="mx-4 mb-2 flex max-h-[50vh] flex-col gap-2 overflow-y-auto"
+      aria-label="Waiting for you"
+    >
       {pending.map((a) => (
-        <div key={a.id} className="rounded-xl border border-amber bg-surface px-3 py-2">
-          <p className="whitespace-pre-wrap text-sm">{a.summary}</p>
-          <div className="mt-2 flex gap-2">
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void decide(a.id, "approve")}
-              className="rounded-lg bg-amber px-3 py-1 text-sm text-surface disabled:opacity-50"
-            >
-              Confirm
-            </button>
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void decide(a.id, "reject")}
-              className="rounded-lg border border-line px-3 py-1 text-sm disabled:opacity-50"
-            >
-              Reject
-            </button>
-          </div>
-        </div>
+        <PendingActionItem key={a.id} action={a} />
       ))}
     </section>
   );

@@ -4,6 +4,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
 import { Chat } from "../components/Chat";
+import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 
@@ -369,40 +370,8 @@ export function ApprovalsPage() {
           );
         })}
         {heart.data?.pendingActions.map((a) => (
-          <li key={a.id} className="flex items-center justify-between rounded-xl bg-surface px-4 py-3">
-            <span className="whitespace-pre-wrap">
-              {a.summary} {a.project ? `in ${a.project}` : ""}
-            </span>
-            <span className="flex shrink-0 gap-2">
-              <button
-                type="button"
-                className="rounded-lg bg-amber px-3 py-1 text-surface"
-                onClick={async () => {
-                  try {
-                    await api("POST", `/api/actions/${a.id}/approve`);
-                    await refresh();
-                  } catch (e) {
-                    setError(e instanceof Error ? e.message : String(e));
-                  }
-                }}
-              >
-                {a.confirm === "tap" ? "Confirm" : "Approve"}
-              </button>
-              <button
-                type="button"
-                className="rounded-lg border border-line px-3 py-1"
-                onClick={async () => {
-                  try {
-                    await api("POST", `/api/actions/${a.id}/reject`);
-                    await refresh();
-                  } catch (e) {
-                    setError(e instanceof Error ? e.message : String(e));
-                  }
-                }}
-              >
-                Reject
-              </button>
-            </span>
+          <li key={a.id}>
+            <PendingActionItem action={a} />
           </li>
         ))}
         {(heart.data?.approvals.length ?? 0) + (heart.data?.pendingActions.length ?? 0) === 0 && (

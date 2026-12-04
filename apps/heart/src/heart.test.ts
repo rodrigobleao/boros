@@ -457,7 +457,11 @@ describe("write requests for protected paths", () => {
       confirm: "biometric",
       action: {
         action: "write_request",
-        request: { card: "APP-1", label: "written by the fang" },
+        request: {
+          card: "APP-1",
+          label: "written by the fang",
+          diff: expect.stringContaining("+# our own debugging skill"),
+        },
       },
     });
     expect(t.heart.notifier.list().some((n) => n.event === "card.needs_decision")).toBe(true);

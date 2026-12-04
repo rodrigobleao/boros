@@ -153,5 +153,7 @@ export const WriteRequest = z.object({
   /** Catalog copies only: `<item>@<version>`. */
   item: z.string().optional(),
   files: z.array(WriteRequestFile).min(1),
+  /** Unified diff of every file against the worktree, as the user reviews it (truncated when very long). */
+  diff: z.string(),
 });
 export type WriteRequest = z.infer<typeof WriteRequest>;

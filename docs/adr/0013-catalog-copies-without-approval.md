@@ -6,7 +6,7 @@
 ## Context
 
 Fangs cannot write protected paths (`.claude/skills`, `agents`, `commands`, `hooks`). They ask the heart with a
-`write_request`, which waited for the user's Face ID in every case. Adopting a catalog item unchanged is the most
+`write_request`, which waited for the user's Face ID in every case (ADR 0011). Adopting a catalog item unchanged is the most
 common request and the least risky one, yet it stopped the card until the user was at hand.
 
 ## Decision
@@ -17,6 +17,8 @@ other check still applies: protected paths only, inside the card's write scope, 
 
 Files authored by the fang still need Face ID / Touch ID. A catalog copy that would overwrite files the project
 changed since adopting them still becomes a question to the user, with the diff.
+
+This changes ADR 0011's rule that every protected write waits for the user; the rest of ADR 0011 stands.
 
 ## Consequences
 
