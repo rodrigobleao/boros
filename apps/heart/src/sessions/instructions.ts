@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Project, Settings } from "@boros/shared";
 
 /**
- * Builds what each session is told: BOROS's own rules from the brain, plus the card or project facts. The
+ * Builds what each session is told: boros's own rules from the brain, plus the card or project facts. The
  * project's rules are never copied here; the runtime reads them from the repository like any coding agent. Stable parts come first, in a fixed order, so the prompt prefix stays cacheable.
  */
 export class Instructions {
@@ -29,7 +29,7 @@ export class Instructions {
 
   /**
    * The project chat. The project's own rules (CLAUDE.md, AGENTS.md, .claude/) are loaded natively by the
-   * runtime from the repository; BOROS only adds its own rules and what it knows about the project.
+   * runtime from the repository; boros only adds its own rules and what it knows about the project.
    */
   head(project: Project, settings: Settings, context: string): string {
     return [

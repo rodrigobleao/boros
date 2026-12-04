@@ -6,7 +6,7 @@ export function cardBrief(
   card: Card,
   extras: {
     references: Array<{ github: string; sha: string; paths: string[]; dir: string }>;
-    catalogDir: string;
+    preyDir: string;
   },
 ): string {
   const others = project.repos.filter((r) => r.name !== card.repo);
@@ -25,7 +25,7 @@ export function cardBrief(
     extras.references.length > 0
       ? `\n### Reference implementations (read-only, pinned)\nPort the behaviour, not the code style: follow this repository's conventions.\n${extras.references.map((r) => `- ${r.github}@${r.sha.slice(0, 12)} at ${r.dir} — ${r.paths.join(", ")}`).join("\n")}`
       : "",
-    `\n### BOROS catalog (read-only)\n${extras.catalogDir} — for cards that adopt or update a catalog item.`,
+    `\n### boros prey (read-only)\n${extras.preyDir} — for cards that adopt or update a prey item.`,
   ]
     .filter((l) => l !== "")
     .join("\n");

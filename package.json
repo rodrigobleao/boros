@@ -2,7 +2,7 @@
   "name": "boros",
   "version": "1.0.0",
   "private": true,
-  "description": "BOROS — a personal AI software-building system that plans, builds and evolves projects.",
+  "description": "boros — a personal AI software-building system that plans, builds and evolves projects.",
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "engines": {

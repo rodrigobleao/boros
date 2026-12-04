@@ -1,13 +1,13 @@
-# 0014. BOROS repairs and updates itself
+# 0014. boros repairs and updates itself
 
 - Status: accepted
 - Date: 2026-12-04
 
 ## Context
 
-When BOROS itself broke (pnpm blocked by the executor sandbox), the cards that would fix it could not run either, and
-the head can only read. The user had to leave BOROS, fix it in an editor with a separate agent, and restart the
-heart by hand after every merge into BOROS. Every repair of the tool happened outside the tool.
+When boros itself broke (pnpm blocked by the executor sandbox), the cards that would fix it could not run either, and
+the head can only read. The user had to leave boros, fix it in an editor with a separate agent, and restart the
+heart by hand after every merge into boros. Every repair of the tool happened outside the tool.
 
 ## Decision
 
@@ -20,12 +20,12 @@ commits, opens the pull request, runs the review and waits for CI; findings, a f
 the agent and the rescue stays open. It merges only with an approving review and green CI, one merge at a time.
 **Close** keeps the work on its branch. A restart closes an open rescue the same way.
 
-**Self-update.** After a card or rescue merges into the BOROS repository the heart runs from, the heart waits until
+**Self-update.** After a card or rescue merges into the boros repository the heart runs from, the heart waits until
 no card or rescue is running, fast-forwards its checkout (only on its default branch and with no local changes),
-installs dependencies if they changed, and loads the new code in a separate process. If it does not load, BOROS
+installs dependencies if they changed, and loads the new code in a separate process. If it does not load, boros
 stays on the old commit and never retries that one. Otherwise it records the deploy and restarts (launchd starts it
 again). A boot guard that uses only git counts boots that do not become healthy; after three it resets to the
-previous commit and restarts the old version. Once healthy for two minutes, BOROS runs `boros doctor` and reports.
+previous commit and restarts the old version. Once healthy for two minutes, boros runs `boros doctor` and reports.
 
 ## Rejected
 
@@ -36,6 +36,6 @@ previous commit and restarts the old version. Once healthy for two minutes, BORO
 
 ## Consequences
 
-The user can repair BOROS from BOROS while every change still passes review and CI. A merge into BOROS reaches the
+The user can repair boros from boros while every change still passes review and CI. A merge into boros reaches the
 running heart without anyone restarting it, and a bad version is undone without anyone at the machine. The heart's
 checkout must stay on its default branch and clean, or self-update stops and says why.

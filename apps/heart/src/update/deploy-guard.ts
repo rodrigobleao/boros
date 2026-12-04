@@ -27,7 +27,7 @@ export function deployGuard(home: string, repoDir: string, log: (msg: string) =>
     return false;
   }
   log(
-    `BOROS ${record.to.slice(0, 7)} did not stay up after ${MAX_BOOT_ATTEMPTS} boots: rolling back to ${record.from.slice(0, 7)}`,
+    `boros ${record.to.slice(0, 7)} did not stay up after ${MAX_BOOT_ATTEMPTS} boots: rolling back to ${record.from.slice(0, 7)}`,
   );
   try {
     execFileSync("git", ["reset", "--hard", record.from], { cwd: repoDir, stdio: "pipe" });

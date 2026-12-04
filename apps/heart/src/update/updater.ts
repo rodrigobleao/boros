@@ -18,7 +18,7 @@ export const DEPLOY_FILE = "deploy.json";
 export const HEALTHY_AFTER_MS = 120_000;
 
 export interface UpdaterDeps {
-  /** The BOROS checkout the heart runs from. */
+  /** The boros checkout the heart runs from. */
   repoDir: string;
   home: string;
   /** Nothing may be interrupted by the restart: no running card, rescue or merge. */
@@ -30,14 +30,14 @@ export interface UpdaterDeps {
   restart: () => void;
   /** Proves the new code loads before restarting into it. Tests replace it. */
   smoke?: (repoDir: string) => Promise<{ ok: boolean; output: string }>;
-  /** How often to look for a checkout moved by something else than BOROS. Tests set 0. */
+  /** How often to look for a checkout moved by something else than boros. Tests set 0. */
   checkEveryMs?: number;
   /** Installs dependencies when the lockfile changed. Tests replace it. */
   install?: (repoDir: string) => Promise<{ ok: boolean; output: string }>;
 }
 
 /**
- * BOROS updates itself after its own merges (ADR 0014): when nothing is running it fast-forwards its checkout,
+ * boros updates itself after its own merges (ADR 0014): when nothing is running it fast-forwards its checkout,
  * installs dependencies if they changed, proves the new code loads, and restarts. If the new version cannot load,
  * it stays on the old one; if it cannot stay up after the restart, the deploy guard rolls back.
  */
@@ -50,7 +50,7 @@ export class Updater {
 
   constructor(private readonly d: UpdaterDeps) {}
 
-  /** A card or rescue was merged: update if it was BOROS's own repository. */
+  /** A card or rescue was merged: update if it was boros's own repository. */
   merged(project: Project): void {
     if (project.slug !== BOROS_SLUG) return;
     if (!project.repos.some((r) => resolve(r.path) === resolve(this.d.repoDir))) return;
@@ -62,7 +62,7 @@ export class Updater {
   }
 
   /**
-   * Called on every tick. After a merge into BOROS it pulls the new commit; and every `checkEveryMs` it also
+   * Called on every tick. After a merge into boros it pulls the new commit; and every `checkEveryMs` it also
    * notices when the checkout moved on its default branch by any other means (a merge with `gh`, a `git pull`),
    * so the running heart never stays behind its own code. Updates only once nothing would be interrupted.
    */
@@ -99,7 +99,7 @@ export class Updater {
   }
 
   private fail(why: string): "failed" {
-    this.d.notify("heart.problem", "BOROS did not update itself", why.slice(0, 300));
+    this.d.notify("heart.problem", "boros did not update itself", why.slice(0, 300));
     return "failed";
   }
 
@@ -144,7 +144,7 @@ export class Updater {
       }
       this.d.kvSet("update.blocked", to);
       return this.fail(
-        `${why}. BOROS keeps running ${from.slice(0, 7)}; ${to.slice(0, 7)} is not retried. Start a rescue to fix it.`,
+        `${why}. boros keeps running ${from.slice(0, 7)}; ${to.slice(0, 7)} is not retried. Start a rescue to fix it.`,
       );
     };
     if (depsChanged) {
@@ -156,7 +156,7 @@ export class Updater {
 
     const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0 };
     writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
-    this.d.notify("card.handoff", "BOROS is updating itself", `Restarting on ${to.slice(0, 7)}.`);
+    this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${to.slice(0, 7)}.`);
     this.d.restart();
     return "restarting";
   }

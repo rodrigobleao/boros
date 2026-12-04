@@ -105,7 +105,7 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   });
   const port = settings.get().web.port;
   const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
-    log.info(`BOROS heart on http://127.0.0.1:${port} (brain ${heart.brainVersion()})`);
+    log.info(`boros heart on http://127.0.0.1:${port} (brain ${heart.brainVersion()})`);
     if (!passkeys.hasDevices())
       log.info(`No device paired yet. Pairing code: ${passkeys.newPairingCode()} (valid 10 minutes)`);
   });

@@ -1,4 +1,4 @@
-import { BOROS_SENSITIVE_PATHS, BOROS_SLUG, CATALOG_SLUG, type Card, type Risk } from "@boros/shared";
+import { BOROS_SENSITIVE_PATHS, BOROS_SLUG, type Card, PREY_SLUG, type Risk } from "@boros/shared";
 import picomatch from "picomatch";
 import { staticPrefix } from "./scope";
 
@@ -9,12 +9,12 @@ export function maxRisk(a: Risk, b: Risk): Risk {
 }
 
 /**
- * The risk BOROS enforces. It can only be raised, never lowered (decision 10):
- * - the catalog feeds every project, so each of its cards is high risk;
- * - in BOROS itself, a card whose write scope can touch a sensitive area is high risk.
+ * The risk boros enforces. It can only be raised, never lowered (decision 10):
+ * - the prey feeds every project, so each of its cards is high risk;
+ * - in boros itself, a card whose write scope can touch a sensitive area is high risk.
  */
 export function effectiveRisk(card: Card, projectSlug: string): Risk {
-  if (projectSlug === CATALOG_SLUG) return "high";
+  if (projectSlug === PREY_SLUG) return "high";
   if (projectSlug !== BOROS_SLUG) return card.risk;
   const sensitive = BOROS_SENSITIVE_PATHS.map((p) => picomatch(p));
   const touches = card.writeScope.some((scope) => {

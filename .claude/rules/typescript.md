@@ -3,7 +3,7 @@ paths:
   - "**/*.ts"
   - "**/*.tsx"
 metadata:
-  boros-catalog: typescript@1.0.0
+  boros-prey: typescript@1.0.0
 ---
 
 # TypeScript

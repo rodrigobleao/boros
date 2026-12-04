@@ -124,13 +124,13 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
         <>
           <div>
             <Link to="/p/$project" params={{ project }} activeOptions={{ exact: true }} className={item}>
-              BOROS
+              boros
             </Link>
           </div>
           <section>
             <h2 className="px-3 pb-1 text-sm text-muted">Fangs</h2>
             {active.length === 0 ? (
-              <p className="px-3 text-sm text-muted">No agent is working. Say "bite" in BOROS.</p>
+              <p className="px-3 text-sm text-muted">No agent is working. Say "bite" in boros.</p>
             ) : (
               active.map((s) => <SessionLink key={s.id} s={s} project={project} />)
             )}
@@ -146,15 +146,15 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
         </>
       ) : (
         <Link to="/" className={item} activeOptions={{ exact: true }}>
-          BOROS
+          boros
         </Link>
       )}
       <div className="mt-auto flex flex-col gap-1">
         <Link to="/feast" className={item}>
           Feast
         </Link>
-        <Link to="/catalog" className={item}>
-          Catalog
+        <Link to="/prey" className={item}>
+          Prey
         </Link>
         <Link to="/notifications" className={item}>
           Notifications

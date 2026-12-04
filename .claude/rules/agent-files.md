@@ -1,6 +1,6 @@
 ---
 metadata:
-  boros-catalog: agent-files@1.0.0
+  boros-prey: agent-files@1.0.0
 ---
 
 # Instructions for AI agents

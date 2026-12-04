@@ -82,11 +82,11 @@ export function branchName(card: Pick<Card, "type" | "id" | "title">): string {
   return `${card.type}/${card.id}-${slug}`;
 }
 
-/** BOROS itself and its catalog are registered projects like any other, with stricter risk rules. */
+/** boros itself and its prey are registered projects like any other, with stricter risk rules. */
 export const BOROS_SLUG = "boros";
-export const CATALOG_SLUG = "boros-catalog";
+export const PREY_SLUG = "boros-prey";
 
-/** Areas of the BOROS repository whose cards are always high risk (decision 10). */
+/** Areas of the boros repository whose cards are always high risk (decision 10). */
 export const BOROS_SENSITIVE_PATHS = [
   "brain/constitution.md",
   "brain/defaults.yaml",

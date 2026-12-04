@@ -18,7 +18,7 @@ const ACTIVE: CardStatus[] = ["in_progress", "review", "needs_decision", "awaiti
 /** Cards that cannot move without someone: they go into the head's facts on every message. */
 const STUCK: CardStatus[] = ["needs_decision", "blocked", "awaiting_approval"];
 /** System messages that report a failure. */
-const ERROR = /^(error:|Stopped:|BOROS stopped this card|The write failed|Writing your write_request failed)/;
+const ERROR = /^(error:|Stopped:|boros stopped this card|The write failed|Writing your write_request failed)/;
 
 interface CardState {
   card: Card;

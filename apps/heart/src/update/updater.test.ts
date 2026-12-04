@@ -9,7 +9,7 @@ import { DEPLOY_FILE, Updater } from "./updater";
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
 
-/** A BOROS checkout cloned from a bare origin, with one new commit on origin waiting to be pulled. */
+/** A boros checkout cloned from a bare origin, with one new commit on origin waiting to be pulled. */
 function checkout() {
   const root = mkdtempSync(join(tmpdir(), "boros-update-"));
   const origin = join(root, "origin.git");
@@ -57,7 +57,7 @@ function updater(c: ReturnType<typeof checkout>, opts: { smoke?: boolean; busy?:
 
 const boros = (path: string) => ({
   slug: "boros",
-  name: "BOROS",
+  name: "boros",
   repos: [{ name: "boros", path, github: "me/boros" }],
 });
 
@@ -163,7 +163,7 @@ describe("self-update (ADR 0014)", () => {
     git(c.repo, "pull", "-q", "--ff-only");
     expect(await t.u.maybeUpdate()).toBe("failed");
     expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.to);
-    expect(t.notes.at(-1)).toContain(`BOROS keeps running ${c.from.slice(0, 7)}`);
+    expect(t.notes.at(-1)).toContain(`boros keeps running ${c.from.slice(0, 7)}`);
     expect(await t.u.maybeUpdate()).toBe("idle");
     expect(t.restarts()).toBe(0);
   });

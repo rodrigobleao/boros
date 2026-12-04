@@ -38,7 +38,7 @@ function setup(script: FakeScript = {}) {
     BOROS_DEV_ROOT: join(root, "Dev"),
     BOROS_SETTINGS_DIR: join(root, "Dev/boros-settings"),
     BOROS_REPO_DIR: join(import.meta.dirname, "../../../.."),
-    BOROS_CATALOG_DIR: join(import.meta.dirname, "../../test/fixtures/catalog"),
+    BOROS_PREY_DIR: join(import.meta.dirname, "../../test/fixtures/prey"),
   });
   const code = join(root, "Dev/app");
   mkdirSync(join(code, "src"), { recursive: true });

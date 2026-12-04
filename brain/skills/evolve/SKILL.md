@@ -1,15 +1,15 @@
 ---
 name: evolve
-description: Use when the user says "evolve". Brings the catalog items this project adopted up to their latest versions, and offers new catalog items that fit the project's stack.
+description: Use when the user says "evolve". Brings the prey items this project adopted up to their latest versions, and offers new prey items that fit the project's stack.
 ---
 
-# Evolve — update adopted catalog items
+# Evolve — update adopted prey items
 
-Your project facts list the catalog items that fit this project, which ones are adopted (with their version) and
+Your project facts list the prey items that fit this project, which ones are adopted (with their version) and
 which have an update available.
 
-1. For each item with an update: read its current `files/` in the catalog and the adopted copy in the project
-   (find it by its `boros-catalog` metadata). Summarise what changes, in one or two lines each.
+1. For each item with an update: read its current `files/` in the prey and the adopted copy in the project
+   (find it by its `boros-prey` metadata). Summarise what changes, in one or two lines each.
 2. List the items that fit the stack and are not adopted, with their question.
 3. Ask the user, item by item: update / adopt / skip.
 4. Wait for approval. Items the project never changed (new adoptions, or updates of an unmodified adopted copy) go

@@ -1,6 +1,6 @@
 ---
 metadata:
-  boros-catalog: testing@1.0.0
+  boros-prey: testing@1.0.0
 ---
 
 # Tests

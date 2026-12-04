@@ -15,7 +15,7 @@ import { type Card, WriteRequest } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { applyWrite, prepareWrite } from "./write-request";
 
-const fixtures = join(import.meta.dirname, "../../test/fixtures/catalog");
+const fixtures = join(import.meta.dirname, "../../test/fixtures/prey");
 const SKILL = ".claude/skills/systematic-debugging/SKILL.md";
 const tmp = () => mkdtempSync(join(tmpdir(), "boros-write-"));
 const git = (cwd: string, ...args: string[]) =>
@@ -37,10 +37,10 @@ function worktree(): string {
 }
 
 const skill = (version: string, body: string) =>
-  `---\nname: tidy\nmetadata:\n  boros-catalog: tidy@${version}\n---\n\n${body}\n`;
+  `---\nname: tidy\nmetadata:\n  boros-prey: tidy@${version}\n---\n\n${body}\n`;
 
-/** A catalog with history: "tidy" was published at 1.0.0 and is now at 1.1.0. */
-function catalog(): string {
+/** A prey with history: "tidy" was published at 1.0.0 and is now at 1.1.0. */
+function prey(): string {
   const dir = tmp();
   const item = "skills/tidy";
   const publish = (version: string, body: string) => {
@@ -80,8 +80,8 @@ const card = (writeScope: string[] = [".claude/**"]): Card => ({
   references: [],
 });
 
-const prepare = (ask: unknown, wt: string, c = card(), catalogDir = fixtures) =>
-  prepareWrite({ ask, project: "app", card: c, worktree: wt, catalogDir });
+const prepare = (ask: unknown, wt: string, c = card(), preyDir = fixtures) =>
+  prepareWrite({ ask, project: "app", card: c, worktree: wt, preyDir });
 const authored = (...paths: string[]) => ({ files: paths.map((path) => ({ path, content: "x\n" })) });
 
 describe("write request validation", () => {
@@ -105,18 +105,18 @@ describe("write request validation", () => {
     expect(existsSync(join(wt, ".claude"))).toBe(false);
   });
 
-  it("rejects malformed requests and unknown or outdated catalog items", async () => {
+  it("rejects malformed requests and unknown or outdated prey items", async () => {
     const wt = worktree();
     for (const ask of [
       undefined,
       {},
       { files: [] },
-      { catalog: "tidy" },
-      { catalog: "systematic-debugging@1.0.0", ...authored(".claude/skills/a/SKILL.md") },
-      { catalog: "missing@1.0.0" },
-      { catalog: "systematic-debugging@0.0.1" },
+      { prey: "tidy" },
+      { prey: "systematic-debugging@1.0.0", ...authored(".claude/skills/a/SKILL.md") },
+      { prey: "missing@1.0.0" },
+      { prey: "systematic-debugging@0.0.1" },
       // Ships a rules file, which is not a protected path.
-      { catalog: "testing@1.0.0" },
+      { prey: "testing@1.0.0" },
       authored(".claude/skills/a/SKILL.md", ".claude/skills/A/SKILL.md"),
     ])
       expect((await prepare(ask, wt)).outcome).toBe("rejected");
@@ -132,26 +132,26 @@ describe("write request validation", () => {
   });
 });
 
-describe("catalog copies", () => {
-  it("reads the files from the catalog at its current version, labelled identical", async () => {
-    const result = await prepare({ catalog: "systematic-debugging@1.0.0" }, worktree());
+describe("prey copies", () => {
+  it("reads the files from the prey at its current version, labelled identical", async () => {
+    const result = await prepare({ prey: "systematic-debugging@1.0.0" }, worktree());
     if (result.outcome !== "ready") throw new Error(result.outcome);
     const shipped = readFileSync(join(fixtures, "skills/systematic-debugging/files", SKILL), "utf8");
     expect(WriteRequest.parse(result.request)).toMatchObject({
       project: "app",
       card: "APP-1",
-      kind: "catalog",
+      kind: "prey",
       item: "systematic-debugging@1.0.0",
       label: "identical to systematic-debugging@1.0.0",
       files: [{ path: SKILL, current: null, proposed: shipped }],
     });
-    expect(shipped).toContain("boros-catalog: systematic-debugging@1.0.0");
+    expect(shipped).toContain("boros-prey: systematic-debugging@1.0.0");
   });
 
   it("updates a file that is still what the adopted version shipped", async () => {
     const wt = worktree();
     put(wt, ".claude/skills/tidy/SKILL.md", skill("1.0.0", "Tidy."));
-    const result = await prepare({ catalog: "tidy@1.1.0" }, wt, card(), catalog());
+    const result = await prepare({ prey: "tidy@1.1.0" }, wt, card(), prey());
     expect(result).toMatchObject({
       outcome: "ready",
       request: { files: [{ current: skill("1.0.0", "Tidy."), proposed: skill("1.1.0", "Tidy well.") }] },
@@ -161,11 +161,11 @@ describe("catalog copies", () => {
   it.each([
     ["changed by the project", skill("1.0.0", "Tidy, but our way.")],
     ["written by the project", "# Our own tidy skill\n"],
-    ["tagged with a version the catalog never published", skill("0.5.0", "Tidy.")],
+    ["tagged with a version the prey never published", skill("0.5.0", "Tidy.")],
   ])("reports a conflict with the diff for a file %s, writing nothing", async (_name, existing) => {
     const wt = worktree();
     put(wt, ".claude/skills/tidy/SKILL.md", existing);
-    const result = await prepare({ catalog: "tidy@1.1.0" }, wt, card(), catalog());
+    const result = await prepare({ prey: "tidy@1.1.0" }, wt, card(), prey());
     if (result.outcome !== "conflict") throw new Error(result.outcome);
     expect(result.paths).toEqual([".claude/skills/tidy/SKILL.md"]);
     expect(result.diff).toContain("+Tidy well.");
@@ -173,21 +173,21 @@ describe("catalog copies", () => {
     expect(readFileSync(join(wt, ".claude/skills/tidy/SKILL.md"), "utf8")).toBe(existing);
   });
 
-  it("cannot confirm the adopted version without the catalog's history", async () => {
+  it("cannot confirm the adopted version without the prey's history", async () => {
     const wt = worktree();
-    const dir = catalog();
+    const dir = prey();
     rmSync(join(dir, ".git"), { recursive: true });
     put(wt, ".claude/skills/tidy/SKILL.md", skill("1.0.0", "Tidy."));
-    expect((await prepare({ catalog: "tidy@1.1.0" }, wt, card(), dir)).outcome).toBe("conflict");
+    expect((await prepare({ prey: "tidy@1.1.0" }, wt, card(), dir)).outcome).toBe("conflict");
   });
 
-  it("keeps catalog scripts executable", async () => {
+  it("keeps prey scripts executable", async () => {
     const dir = tmp();
     cpSync(join(fixtures, "skills"), join(dir, "skills"), { recursive: true });
     const script = join(dir, "skills/systematic-debugging/files/.claude/skills/systematic-debugging/run.sh");
     writeFileSync(script, "#!/bin/sh\n", { mode: 0o755 });
     const wt = worktree();
-    const result = await prepare({ catalog: "systematic-debugging@1.0.0" }, wt, card(), dir);
+    const result = await prepare({ prey: "systematic-debugging@1.0.0" }, wt, card(), dir);
     if (result.outcome !== "ready") throw new Error(result.outcome);
     await applyWrite(wt, result, "chore: apply");
     expect(git(wt, "ls-files", "-s", ".claude/skills/systematic-debugging/run.sh")).toMatch(/^100755/);

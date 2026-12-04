@@ -120,7 +120,7 @@ export function createApp(d: AppDeps) {
   app.get("/api/projects/:slug/cards", async (c) =>
     c.json(await h.cards(h.projects.get(c.req.param("slug")))),
   );
-  app.get("/api/catalog", async (c) => c.json(await h.catalog.overview(h.projects.list())));
+  app.get("/api/prey", async (c) => c.json(await h.prey.overview(h.projects.list())));
 
   app.get("/api/sessions", (c) => {
     const project = c.req.query("project");
@@ -315,7 +315,7 @@ export function createApp(d: AppDeps) {
     app.use("/*", serveStatic({ root: d.uiDist }));
     app.get("*", (c) => c.html(readFileSync(join(d.uiDist, "index.html"), "utf8")));
   } else {
-    app.get("/", (c) => c.text("BOROS heart is running. Build the UI with `pnpm build`."));
+    app.get("/", (c) => c.text("boros heart is running. Build the UI with `pnpm build`."));
   }
 
   app.onError((err, c) => c.json({ error: err.message }, 500));

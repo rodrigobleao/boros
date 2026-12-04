@@ -1,6 +1,6 @@
 ---
 metadata:
-  boros-catalog: conventional-commits@1.0.0
+  boros-prey: conventional-commits@1.0.0
 ---
 
 # Commits

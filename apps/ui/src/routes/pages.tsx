@@ -47,7 +47,7 @@ function SetupChecklist() {
   return (
     <details open className="mx-4 mt-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm">
       <summary className="cursor-pointer font-semibold">
-        Finish setting up BOROS ({items.filter((i) => i.done).length} of {items.length})
+        Finish setting up boros ({items.filter((i) => i.done).length} of {items.length})
       </summary>
       <ul className="mt-2 flex flex-col gap-2">
         {items.map((i) => (
@@ -169,7 +169,7 @@ export function BoardPage() {
       )}
       {cards.data?.length === 0 && (
         <p className="mb-3 text-muted">
-          No cards yet. Tell BOROS what you want in the chat; it plans the cards after the interview.
+          No cards yet. Tell boros what you want in the chat; it plans the cards after the interview.
         </p>
       )}
       <div className="flex gap-3">
@@ -255,7 +255,7 @@ export function ProjectsPage() {
         ))}
       </ul>
       <p className="mt-4 text-sm text-muted">
-        New project or existing repository? Ask BOROS on the home chat (hatch / coil).
+        New project or existing repository? Ask boros on the home chat (hatch / coil).
       </p>
     </div>
   );
@@ -302,7 +302,7 @@ export function NotificationsPage() {
             setPush(
               (await enablePush())
                 ? "Push enabled on this device."
-                : "Push is not available here. On iPhone, add BOROS to the Home Screen first.",
+                : "Push is not available here. On iPhone, add boros to the Home Screen first.",
             )
           }
         >
@@ -388,10 +388,10 @@ export function LoginPage({ hasDevices, onDone }: { hasDevices: boolean; onDone:
   return (
     <div className="flex h-full items-center justify-center p-6">
       <div className="w-full max-w-sm text-center">
-        <img src="/logo.svg" alt="BOROS" className="mx-auto mb-6 h-24 w-24" />
+        <img src="/logo.svg" alt="boros" className="mx-auto mb-6 h-24 w-24" />
         {hasDevices ? (
           <>
-            <p className="mb-4">Unlock BOROS with this device's passkey.</p>
+            <p className="mb-4">Unlock boros with this device's passkey.</p>
             <button
               type="button"
               className="w-full rounded-xl bg-teal py-3 font-semibold text-surface"

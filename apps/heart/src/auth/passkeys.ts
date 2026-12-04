@@ -42,7 +42,7 @@ export class Passkeys {
       throw new Error("pairing code required (run `boros pair` on the Mac)");
     const existing = this.db.all<{ id: string }>("SELECT id FROM passkeys");
     const options = await generateRegistrationOptions({
-      rpName: "BOROS",
+      rpName: "boros",
       rpID,
       userName: "owner",
       attestationType: "none",

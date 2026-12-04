@@ -129,7 +129,7 @@ export interface FeastState {
  * A write to a path agents cannot write themselves (skills, agents, commands, hooks). A fang asks for it, the
  * heart validates it, and only after the user's biometric approval writes it into the card's worktree.
  */
-export const WRITE_REQUEST_KINDS = ["catalog", "content"] as const;
+export const WRITE_REQUEST_KINDS = ["prey", "content"] as const;
 export const WriteRequestKind = z.enum(WRITE_REQUEST_KINDS);
 export type WriteRequestKind = z.infer<typeof WriteRequestKind>;
 
@@ -146,11 +146,11 @@ export const WriteRequest = z.object({
   id: z.string(),
   project: z.string(),
   card: z.string(),
-  /** "catalog": files the heart read from the catalog itself. "content": files authored by the fang. */
+  /** "prey": files the heart read from the prey itself. "content": files authored by the fang. */
   kind: WriteRequestKind,
   /** What the user is told about the origin, e.g. "identical to testing@1.0.0". */
   label: z.string(),
-  /** Catalog copies only: `<item>@<version>`. */
+  /** Prey copies only: `<item>@<version>`. */
   item: z.string().optional(),
   files: z.array(WriteRequestFile).min(1),
   /** Unified diff of every file against the worktree, as the user reviews it (truncated when very long). */

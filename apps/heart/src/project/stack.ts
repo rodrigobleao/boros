@@ -4,8 +4,8 @@ import YAML from "yaml";
 import { z } from "zod";
 
 /**
- * Stack detection rules come from the catalog (`stacks.yaml`): the catalog owns the taxonomy its items use, so a new
- * stack never needs a change in BOROS.
+ * Stack detection rules come from the prey (`stacks.yaml`): the prey owns the taxonomy its items use, so a new
+ * stack never needs a change in boros.
  */
 export const StackRule = z.object({
   tag: z.string(),
@@ -15,8 +15,8 @@ export const StackRule = z.object({
 });
 export type StackRule = z.infer<typeof StackRule>;
 
-export function loadStackRules(catalogDir: string): StackRule[] {
-  const file = join(catalogDir, "stacks.yaml");
+export function loadStackRules(preyDir: string): StackRule[] {
+  const file = join(preyDir, "stacks.yaml");
   if (!existsSync(file)) return [];
   const parsed = z.object({ stacks: z.array(StackRule) }).safeParse(YAML.parse(readFileSync(file, "utf8")));
   return parsed.success ? parsed.data.stacks : [];
@@ -33,7 +33,7 @@ function npmDependencies(repoPath: string): Set<string> {
   }
 }
 
-/** Detect the stack tags of one repository with the catalog's rules. */
+/** Detect the stack tags of one repository with the prey's rules. */
 export function detectStack(repoPath: string, rules: StackRule[]): string[] {
   const deps = npmDependencies(repoPath);
   const read = (f: string) => {
@@ -69,7 +69,7 @@ export function headSha(repoPath: string): string | null {
   }
 }
 
-/** What BOROS tells a head about a repository, without requiring anything from it. */
+/** What boros tells a head about a repository, without requiring anything from it. */
 export function describeRepo(
   repoPath: string,
   rules: StackRule[],

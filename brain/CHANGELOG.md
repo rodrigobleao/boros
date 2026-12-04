@@ -1,16 +1,19 @@
 # Brain changelog
 
-The brain is BOROS's own set of rules and control skills: the Constitution, the head and global head rules, the fang
+The brain is boros's own set of rules and control skills: the Constitution, the head and global head rules, the fang
 and chew protocols, and the skills behind lick, plan-cards, shed, evolve, hatch, coil, strike and milk. It is
-versioned with semantic versioning together with BOROS. Projects do not pin it: they only adopt catalog items.
+versioned with semantic versioning together with boros. Projects do not pin it: they only adopt prey items.
 
 ## [Unreleased]
+
+### Renamed
+- The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
 - Default `sandbox.cacheDirs`: executors get a writable package cache per project for pnpm (store), npm (cache) and
   yarn (cache), under `~/.boros/stores/<project>/<tool>`, with the environment variables that point each tool at it.
 - Fang protocol: protected paths (`.claude/skills`, `agents`, `commands`, `hooks`) are written through a
-  `write_request` (a catalog copy or fang-authored files), applied by the heart after the user's approval.
+  `write_request` (a prey copy or fang-authored files), applied by the heart after the user's approval.
 - Head rules: card status files (`~/.boros/status/<project>/`) and three card actions, `reply_fang`, `cancel_card`
   and `update_card`, which run after the user's tap in the chat (ADR 0012).
 
@@ -19,14 +22,14 @@ versioned with semantic versioning together with BOROS. Projects do not pin it: 
 
 - Default `sandbox.cacheDirs.pnpm.locks`: pnpm's fixed `/tmp` lock folders, writable by executors (ADR 0015).
 
-- Head rules: `adopt_items` copies catalog items unchanged in one pull request without agents (ADR 0016); the
+- Head rules: `adopt_items` copies prey items unchanged in one pull request without agents (ADR 0016); the
   interview, evolve and hatch skills use it for items that need no adapting.
 
 ### Changed
 - Head rules: acceptance criteria ask for the project's checks only on cards that change code, configuration or
   tests.
 - Head rules: the status files outrank the conversation so far; typed `bite`, `eat`, `bask`, `rattle` go to the heart.
-- Fang protocol: a catalog copy identical to the catalog's current version is applied without asking (ADR 0013).
+- Fang protocol: a prey copy identical to the prey's current version is applied without asking (ADR 0013).
 
 ## [1.0.0] - 2026-12-03
 

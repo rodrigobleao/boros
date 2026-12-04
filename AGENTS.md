@@ -1,6 +1,6 @@
-# BOROS
+# boros
 
-BOROS plans, builds and evolves software projects with AI agents. This repository is the tool itself; BOROS works
+boros plans, builds and evolves software projects with AI agents. This repository is the tool itself; boros works
 on it like on any other project (it is registered as the `boros` project).
 
 ## Commands
@@ -12,13 +12,13 @@ on it like on any other project (it is registered as the `boros` project).
 ## Map
 
 - `apps/heart` — the daemon. Orchestration (sessions, runner, scheduler, merge), economy (`feast/`: Feast, Always
-  Feasting, quota), provisioning (`provisioning/`: new projects, coil, references, catalog proposals), catalog
+  Feasting, quota), provisioning (`provisioning/`: new projects, coil, references, prey proposals), prey
   service, sandbox policy, GitHub, server, CLI.
 - `apps/ui` — the PWA.
 - `packages/shared` — schemas and types shared by heart and UI.
-- `brain/` — BOROS's own rules: Constitution, head and protocol rules, control skills, defaults.
-- The catalog is a separate repository, `boros-catalog` (`~/Dev/boros-catalog`); tests use
-  `apps/heart/test/fixtures/catalog`.
+- `brain/` — boros's own rules: Constitution, head and protocol rules, control skills, defaults.
+- The prey is a separate repository, `boros-prey` (`~/Dev/boros-prey`); tests use
+  `apps/heart/test/fixtures/prey`.
 - `docs/` — specification, architecture, operations, glossary; decisions in `docs/adr/`.
 
 ## Rules
@@ -29,4 +29,4 @@ on it like on any other project (it is registered as the `boros` project).
 - A brain change updates `brain/CHANGELOG.md`.
 - Runtimes report quota in the vendor-neutral shape (`session` and `weekly` windows); nothing outside a runtime
   adapter may assume a specific vendor's limits.
-- Projects must never depend on BOROS: nothing BOROS-specific is written into a project's repository.
+- Projects must never depend on boros: nothing boros-specific is written into a project's repository.

@@ -31,7 +31,7 @@ const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
   },
   { key: "quality", title: "Quality", help: "Review rounds, failures, and which risks need your approval." },
   { key: "cards", title: "Cards", help: "Budgets per card." },
-  { key: "interview", title: "Interview", help: "How the BOROS chat asks questions." },
+  { key: "interview", title: "Interview", help: "How the boros chat asks questions." },
   { key: "commands", title: "Commands", help: "Confirmations for command buttons." },
   { key: "transcripts", title: "Transcripts", help: "How long full agent transcripts are kept." },
   { key: "projects", title: "Projects", help: "Where new projects are created." },

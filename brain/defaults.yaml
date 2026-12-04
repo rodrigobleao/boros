@@ -1,4 +1,4 @@
-# BOROS defaults — the single source of every tunable value.
+# boros defaults — the single source of every tunable value.
 # Your changes go to boros-settings/settings.yaml (edited from the Settings page) and override these.
 # Safety rules are intentionally NOT here: merges one at a time, the Constitution, write scopes.
 

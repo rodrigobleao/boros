@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="BOROS logo: an ouroboros">
-  <title>BOROS</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="boros logo: an ouroboros">
+  <title>boros</title>
   <defs>
     <linearGradient id="boros-body" x1="0" y1="1" x2="1" y2="0">
       <stop offset="0" stop-color="#0F766E"/>

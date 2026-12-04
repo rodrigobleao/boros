@@ -1,6 +1,6 @@
 ---
 name: interview
-description: The "lick" process. Use for any request that is not a command — a new feature, a change, a bug, an idea, a question about the project. Triages the request, interviews the user until nothing is open, offers relevant catalog items, and hands over to plan-cards.
+description: The "lick" process. Use for any request that is not a command — a new feature, a change, a bug, an idea, a question about the project. Triages the request, interviews the user until nothing is open, offers relevant prey items, and hands over to plan-cards.
 ---
 
 # Interview (lick)
@@ -25,7 +25,7 @@ description: The "lick" process. Use for any request that is not a command — a
 1. Read what the project already decided: `AGENTS.md`, `.claude/rules/`, its ADRs, and the code involved.
 2. Ask in rounds (at most the configured number of questions). Each question: 2–4 options and your recommendation
    with a one-line reason. Ask first what unblocks other questions.
-3. Catalog: when an item from your project facts fits this request and is not adopted yet, ask its question in the
+3. Prey: when an item from your project facts fits this request and is not adopted yet, ask its question in the
    round where it matters (for example `testing` when the request adds tests, `adr` when a decision is being made).
    Items with an update available are mentioned once, pointing to `evolve`.
 4. Need a fact from the code? Read it (you can read every repository of the project). Never guess.
@@ -34,14 +34,14 @@ description: The "lick" process. Use for any request that is not a command — a
 ## 3. Close
 
 1. Show the summary: architecture decisions first (decision, rejected alternatives, consequences, risks), then the
-   feature spec or the bug report, then the catalog items the user accepted.
+   feature spec or the bug report, then the prey items the user accepted.
 2. Wait for explicit approval.
-3. On approval continue with the `plan-cards` skill. Decisions, rules and accepted catalog items become cards too:
+3. On approval continue with the `plan-cards` skill. Decisions, rules and accepted prey items become cards too:
    - an architecture decision → a `docs` card writing `docs/adr/NNNN-title.md` (or the project's decision log);
    - a new rule the user wants every agent to follow → a `docs` card editing `AGENTS.md` or `.claude/rules/`;
-   - accepted catalog items that can be copied as they are → one `adopt_items` action for all of them (no card;
-     see "Adopting catalog items" in your head rules);
-   - an accepted catalog item that must be adapted (its install notes apply to this project, or the project
-     already has files it would replace) → a `chore` card: "Adopt <item> from the BOROS catalog", write scope = the
+   - accepted prey items that can be copied as they are → one `adopt_items` action for all of them (no card;
+     see "Adopting prey items" in your head rules);
+   - an accepted prey item that must be adapted (its install notes apply to this project, or the project
+     already has files it would replace) → a `chore` card: "Adopt <item> from the boros prey", write scope = the
      paths of its `files/` (plus any file its install notes mention), acceptance = the files are in place with the
-     `boros-catalog` metadata and nothing the project had was lost.
+     `boros-prey` metadata and nothing the project had was lost.

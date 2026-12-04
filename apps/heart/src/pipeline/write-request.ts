@@ -5,9 +5,9 @@ import { dirname, join } from "node:path";
 import type { Card, WriteRequest, WriteRequestFile } from "@boros/shared";
 import { execa } from "execa";
 import picomatch from "picomatch";
-import { type CatalogItem, loadCatalog } from "../catalog/catalog";
-import { shippedAt } from "../catalog/history";
 import { Git } from "../git";
+import { shippedAt } from "../prey/history";
+import { loadPrey, type PreyItem } from "../prey/prey";
 import { parseScope } from "../scheduler/scope";
 import { WriteAsk } from "../sessions/protocol";
 
@@ -22,14 +22,14 @@ const SETTINGS = /(^|\/)\.claude\/settings[^/]*\.json$/i;
 
 export interface PreparedWrite {
   request: WriteRequest;
-  /** Catalog files that are executable in the catalog (hooks, scripts). */
+  /** Prey files that are executable in the prey (hooks, scripts). */
   executable: string[];
 }
 
 export type Preparation =
   /** Not allowed: the user is never asked. */
   | { outcome: "rejected"; reason: string }
-  /** A catalog copy would overwrite the project's own changes: the user decides what to do. */
+  /** A prey copy would overwrite the project's own changes: the user decides what to do. */
   | { outcome: "conflict"; item: string; paths: string[]; diff: string }
   | ({ outcome: "ready" } & PreparedWrite);
 
@@ -89,7 +89,9 @@ function text(bytes: Buffer): string | null {
 }
 
 function adoptedTag(content: string): { name: string; version: string } | null {
-  const m = /^---\n[\s\S]*?boros-catalog:\s*["']?([a-z0-9-]+)@(\d+\.\d+\.\d+)[\s\S]*?\n---/.exec(content);
+  const m = /^---\n[\s\S]*?boros-(?:prey|catalog):\s*["']?([a-z0-9-]+)@(\d+\.\d+\.\d+)[\s\S]*?\n---/.exec(
+    content,
+  );
   return m ? { name: m[1] as string, version: m[2] as string } : null;
 }
 
@@ -129,15 +131,15 @@ interface Source {
   executable: boolean;
 }
 
-function catalogSources(
-  catalogDir: string,
+function preySources(
+  preyDir: string,
   tag: string,
-): { item: CatalogItem; sources: Source[] } | { reason: string } {
+): { item: PreyItem; sources: Source[] } | { reason: string } {
   const [name, version] = tag.split("@") as [string, string];
-  const item = loadCatalog(catalogDir).items.find((i) => i.name === name);
-  if (!item) return { reason: `the catalog has no item "${name}"` };
+  const item = loadPrey(preyDir).items.find((i) => i.name === name);
+  if (!item) return { reason: `the prey has no item "${name}"` };
   if (item.version !== version)
-    return { reason: `the current version of "${name}" in the catalog is ${item.version}, not ${version}` };
+    return { reason: `the current version of "${name}" in the prey is ${item.version}, not ${version}` };
   if (item.files.length === 0) return { reason: `"${name}" has no files to copy` };
   const sources: Source[] = [];
   for (const file of item.files) {
@@ -155,7 +157,7 @@ export async function prepareWrite(args: {
   project: string;
   card: Card;
   worktree: string;
-  catalogDir: string;
+  preyDir: string;
   /** A fang's request may only target protected paths; the heart's own adoptions (ADR 0016) any plain path. */
   protectedOnly?: boolean;
 }): Promise<Preparation> {
@@ -163,14 +165,14 @@ export async function prepareWrite(args: {
   const parsed = WriteAsk.safeParse(args.ask);
   if (!parsed.success)
     return rejected(
-      'invalid "write": give either {"catalog": "<item>@<version>"} or {"files": [{"path", "content"}]}',
+      'invalid "write": give either {"prey": "<item>@<version>"} or {"files": [{"path", "content"}]}',
     );
   const ask = parsed.data;
 
-  let item: CatalogItem | null = null;
+  let item: PreyItem | null = null;
   let sources: Source[];
-  if ("catalog" in ask) {
-    const found = catalogSources(args.catalogDir, ask.catalog);
+  if ("prey" in ask) {
+    const found = preySources(args.preyDir, ask.prey);
     if ("reason" in found) return rejected(found.reason);
     ({ item, sources } = found);
   } else {
@@ -224,7 +226,7 @@ export async function prepareWrite(args: {
       id: randomUUID(),
       project: args.project,
       card: args.card.id,
-      kind: item ? "catalog" : "content",
+      kind: item ? "prey" : "content",
       label: tag ? `identical to ${tag}` : "written by the fang",
       ...(tag ? { item: tag } : {}),
       files,

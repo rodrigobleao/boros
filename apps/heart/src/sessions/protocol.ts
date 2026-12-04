@@ -22,7 +22,7 @@ function lastBlock(text: string, fence: string): unknown | null {
 
 /**
  * A lesson learned while working on a card (decision: two levels). "project" lessons go into the project's
- * `.claude/rules/lessons.md` in the card's own PR; "general" lessons become a proposal for the BOROS catalog,
+ * `.claude/rules/lessons.md` in the card's own PR; "general" lessons become a proposal for the boros prey,
  * tagged with the stacks they apply to. A plain string is a project lesson.
  */
 export const Lesson = z.union([
@@ -35,8 +35,8 @@ export const Lesson = z.union([
 ]);
 export type Lesson = z.infer<typeof Lesson>;
 
-const CatalogCopy = z.strictObject({
-  catalog: z.string().regex(/^[a-z0-9][a-z0-9-]*@\d+\.\d+\.\d+$/, "<item>@<version>"),
+const PreyCopy = z.strictObject({
+  prey: z.string().regex(/^[a-z0-9][a-z0-9-]*@\d+\.\d+\.\d+$/, "<item>@<version>"),
 });
 const AuthoredFiles = z.strictObject({
   files: z
@@ -45,8 +45,8 @@ const AuthoredFiles = z.strictObject({
     .max(50),
 });
 
-/** What a fang asks the heart to write in a protected path: a catalog copy, or files it authored. */
-export const WriteAsk = z.union([CatalogCopy, AuthoredFiles]);
+/** What a fang asks the heart to write in a protected path: a prey copy, or files it authored. */
+export const WriteAsk = z.union([PreyCopy, AuthoredFiles]);
 export type WriteAsk = z.infer<typeof WriteAsk>;
 
 export const FangReport = z.object({
@@ -92,7 +92,7 @@ export const CARD_ACTIONS = ["reply_fang", "cancel_card", "update_card", "adopt_
 export const HeadAction = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create_cards"),
-    /** Only "boros": proposals for the BOROS catalog (milk, general lessons) from any project's chat. */
+    /** Only "boros": proposals for the boros prey (milk, general lessons) from any project's chat. */
     project: z.string().optional(),
     cards: z.array(NewCard).min(1),
   }),
@@ -141,7 +141,7 @@ export const HeadAction = z.discriminatedUnion("action", [
     reason: z.string().min(1).max(2_000),
     changes: CardChanges,
   }),
-  /** Copy catalog items, unchanged, in one pull request without agents (ADR 0016). Needs a tap. */
+  /** Copy prey items, unchanged, in one pull request without agents (ADR 0016). Needs a tap. */
   z.object({
     action: z.literal("adopt_items"),
     /** The project's repository; the first one when absent. */

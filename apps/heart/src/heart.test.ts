@@ -35,7 +35,7 @@ function setup(script: FakeScript, referenceUrl?: (github: string) => string) {
     BOROS_DEV_ROOT: join(root, "Dev"),
     BOROS_SETTINGS_DIR: join(root, "Dev/boros-settings"),
     BOROS_REPO_DIR: join(import.meta.dirname, "../../.."),
-    BOROS_CATALOG_DIR: join(import.meta.dirname, "../test/fixtures/catalog"),
+    BOROS_PREY_DIR: join(import.meta.dirname, "../test/fixtures/prey"),
   };
   const paths = borosPaths(env);
   const code = join(root, "Dev/app");
@@ -126,9 +126,9 @@ describe("heart end to end (fake agents, real git)", () => {
       writes: { "src/feature.ts": "export const feature = 1;\n" },
     });
     h.projects.upsert({
-      slug: "boros-catalog",
-      name: "Catalog",
-      repos: [{ name: "boros-catalog", path: code, github: "me/boros-catalog" }],
+      slug: "boros-prey",
+      name: "Prey",
+      repos: [{ name: "boros-prey", path: code, github: "me/boros-prey" }],
     });
     await createCards(h, []);
     expect([...backend.cards.values()].map((c) => c.id)).toEqual(["APP-1"]);
@@ -145,13 +145,13 @@ describe("heart end to end (fake agents, real git)", () => {
     const lessons = git(code, "show", "feat/APP-1-card-app-1:.claude/rules/lessons.md");
     expect(lessons).toContain("- remember Y (APP-1)");
     expect(lessons).not.toContain("general Z");
-    // The card report goes to the issue; general lessons become a high-risk card in the catalog.
+    // The card report goes to the issue; general lessons become a high-risk card in the prey.
     expect(backend.comments.some((c) => c.card === "APP-1" && c.body.includes("did it"))).toBe(true);
-    const proposal = backend.cards.get("boros-catalog/CAT-1");
+    const proposal = backend.cards.get("boros-prey/CAT-1");
     expect(proposal?.risk).toBe("high");
     expect(proposal?.acceptance.join(" ")).toContain("general Z");
-    // The merge is recorded as evidence for the catalog (first pass: approved in round one, no escalation).
-    expect(h.catalog.evidence().size).toBe(0); // the repository had adopted nothing yet
+    // The merge is recorded as evidence for the prey (first pass: approved in round one, no escalation).
+    expect(h.prey.evidence().size).toBe(0); // the repository had adopted nothing yet
   });
 
   it("blocks a card that writes outside its scope", async () => {
@@ -353,7 +353,7 @@ describe("scheduling safety", () => {
     const refDir = fangOpts?.readDirs.find((d) => d.includes("me__source@"));
     expect(refDir).toBeDefined();
     expect(fangOpts?.instructions).toContain(`me/source@${sha.slice(0, 12)}`);
-    // The head was told which catalog items fit, and runs read-only in the project's own repository.
+    // The head was told which prey items fit, and runs read-only in the project's own repository.
     const headOpts = fake.sessions.find((o) => o.level === "planner");
     expect(headOpts?.instructions).toContain("conventional-commits (process 1.0.0)");
     expect(headOpts?.sandbox.writable).toEqual([]);
@@ -375,7 +375,7 @@ describe("scheduling safety", () => {
     expect(git(code, "status", "--porcelain") + git(code, "log", "--oneline")).toBe(before);
   });
 
-  it("refuses cards for another project, except proposals to the catalog", async () => {
+  it("refuses cards for another project, except proposals to the prey", async () => {
     const {
       heart: h,
       backend,
@@ -389,9 +389,9 @@ describe("scheduling safety", () => {
         })}\n\`\`\``,
     });
     h.projects.upsert({
-      slug: "boros-catalog",
-      name: "Catalog",
-      repos: [{ name: "boros-catalog", path: code, github: "me/boros-catalog" }],
+      slug: "boros-prey",
+      name: "Prey",
+      repos: [{ name: "boros-prey", path: code, github: "me/boros-prey" }],
     });
     h.projects.upsert({
       slug: "other",
@@ -403,14 +403,14 @@ describe("scheduling safety", () => {
     expect(backend.cards.has("other/CAT-9")).toBe(false);
     await h.chat(head.id, "boros");
     expect(backend.cards.has("boros/CAT-9")).toBe(false);
-    await h.chat(head.id, "boros-catalog");
-    expect(backend.cards.get("boros-catalog/CAT-9")?.risk).toBe("high");
+    await h.chat(head.id, "boros-prey");
+    expect(backend.cards.get("boros-prey/CAT-9")?.risk).toBe("high");
   });
 });
 
 describe("write requests for protected paths", () => {
   const SKILL = ".claude/skills/systematic-debugging/SKILL.md";
-  const catalogCopy = { catalog: "systematic-debugging@1.0.0" };
+  const preyCopy = { prey: "systematic-debugging@1.0.0" };
   const writeReport = (write: unknown) => report("write_request", { write, lessons: [] });
 
   /** A fang that sends the given write requests, one per turn, then finishes. */
@@ -441,8 +441,8 @@ describe("write requests for protected paths", () => {
 
   const authored = { files: [{ path: SKILL, content: "# our own debugging skill\n" }] };
 
-  it("copies an item identical to the catalog without asking (ADR 0013)", async () => {
-    const t = await bite([catalogCopy], { type: "chore" });
+  it("copies an item identical to the prey without asking (ADR 0013)", async () => {
+    const t = await bite([preyCopy], { type: "chore" });
     await t.heart.idle();
     expect(t.heard[1]).toContain(`The heart copied and committed these files:\n- ${SKILL}`);
     expect(t.status()).toBe("done");
@@ -547,8 +547,8 @@ describe("write requests for protected paths", () => {
     expect(t.heard).toHaveLength(2);
   });
 
-  it("asks the user, with the diff, before a catalog copy would overwrite local changes", async () => {
-    const t = await bite([catalogCopy], { type: "chore" }, { [SKILL]: "# our own version\n" });
+  it("asks the user, with the diff, before a prey copy would overwrite local changes", async () => {
+    const t = await bite([preyCopy], { type: "chore" }, { [SKILL]: "# our own version\n" });
     await until(() => t.status() === "needs_decision");
     await until(() => t.heart.sessions.get(t.fang())?.state === "waiting_user");
     expect(t.heart.listPendingActions()).toEqual([]);
@@ -917,7 +917,7 @@ describe("rescue sessions (ADR 0014)", () => {
   });
 });
 
-describe("adopting catalog items without agents (ADR 0016)", () => {
+describe("adopting prey items without agents (ADR 0016)", () => {
   function adoptSetup(verdicts: string[] = [approve]) {
     let headAction: unknown = null;
     let reviews = 0;
@@ -944,7 +944,7 @@ describe("adopting catalog items without agents (ADR 0016)", () => {
     const notes = () => env.heart.sessions.messages(head.id).map((m) => m.text);
     return { ...env, head, adopt, notes, reviews: () => reviews };
   }
-  const branch = "chore/ADOPT-1-catalog";
+  const branch = "chore/ADOPT-1-prey";
 
   it("copies every item in one pull request, with one review and no fang", async () => {
     const t = adoptSetup();
@@ -982,8 +982,8 @@ describe("adopting catalog items without agents (ADR 0016)", () => {
 
   it("creates nothing for an unknown item or an old version", async () => {
     const t = adoptSetup();
-    await expect(t.adopt(["nope@1.0.0"])).rejects.toThrow('the catalog has no item "nope"');
-    await expect(t.adopt(["testing@0.9.0"])).rejects.toThrow("testing is at 1.0.0 in the catalog");
+    await expect(t.adopt(["nope@1.0.0"])).rejects.toThrow('the prey has no item "nope"');
+    await expect(t.adopt(["testing@0.9.0"])).rejects.toThrow("testing is at 1.0.0 in the prey");
     expect([...t.backend.cards.keys()].some((k) => k.includes("ADOPT"))).toBe(false);
   });
 
