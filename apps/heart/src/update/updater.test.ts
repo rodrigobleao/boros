@@ -33,7 +33,7 @@ function checkout() {
   const to = git(seed, "rev-parse", "HEAD");
   const home = join(root, "home");
   mkdirSync(home);
-  return { repo, home, from, to };
+  return { repo, home, from, to, seed };
 }
 
 function updater(
@@ -62,6 +62,7 @@ function updater(
       return { ok: opts.build ?? true, output: "vite failed" };
     },
     checkEveryMs: 0,
+    fetchEveryMs: 0,
   });
   return { u, notes, restarts: () => restarts, kv, steps };
 }
@@ -195,5 +196,54 @@ describe("self-update (ADR 0014)", () => {
     expect(t.restarts()).toBe(0);
     expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.from);
     expect(t.notes.at(-1)).toContain("the UI does not build");
+  });
+
+  /** One more commit on origin's main, as a merge elsewhere would add. */
+  function pushAnother(c: ReturnType<typeof checkout>): string {
+    writeFileSync(join(c.seed, "a.txt"), `${Date.now()}\n`);
+    git(c.seed, "commit", "-qam", "another");
+    git(c.seed, "push", "-q", "origin", "main");
+    return git(c.seed, "rev-parse", "HEAD");
+  }
+  const stuck = (notes: string[]) => notes.filter((n) => n.includes("cannot update itself"));
+
+  it("tells the user once per new commit while its checkout is off main", async () => {
+    const c = checkout();
+    const t = updater(c);
+    await t.u.maybeUpdate();
+    git(c.repo, "switch", "-q", "-c", "feature");
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    expect(stuck(t.notes)).toHaveLength(1);
+    expect(stuck(t.notes)[0]).toContain("on branch feature");
+    expect(stuck(t.notes)[0]).toContain(c.to.slice(0, 7));
+    // Every tick checks; the same commit is not announced again.
+    await t.u.maybeUpdate();
+    await t.u.maybeUpdate();
+    expect(stuck(t.notes)).toHaveLength(1);
+    const next = pushAnother(c);
+    await t.u.maybeUpdate();
+    expect(stuck(t.notes)).toHaveLength(2);
+    expect(stuck(t.notes)[1]).toContain(next.slice(0, 7));
+    expect(t.restarts()).toBe(0);
+  });
+
+  it("tells the user when local changes keep it from updating", async () => {
+    const c = checkout();
+    const t = updater(c);
+    await t.u.maybeUpdate();
+    writeFileSync(join(c.repo, "a.txt"), "mine\n");
+    await t.u.maybeUpdate();
+    expect(stuck(t.notes)).toHaveLength(1);
+    expect(stuck(t.notes)[0]).toContain("has local changes");
+  });
+
+  it("says nothing while it runs the latest main", async () => {
+    const c = checkout();
+    git(c.repo, "pull", "-q", "--ff-only");
+    const t = updater(c);
+    await t.u.maybeUpdate();
+    git(c.repo, "switch", "-q", "-c", "feature");
+    await t.u.maybeUpdate();
+    expect(stuck(t.notes)).toEqual([]);
   });
 });

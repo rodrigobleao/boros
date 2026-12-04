@@ -34,6 +34,8 @@ export interface UpdaterDeps {
   build?: (repoDir: string) => Promise<{ ok: boolean; output: string }>;
   /** How often to look for a checkout moved by something else than boros. Tests set 0. */
   checkEveryMs?: number;
+  /** While the checkout cannot update, how often to fetch origin to see whether it is behind. Tests set 0. */
+  fetchEveryMs?: number;
   /** Installs dependencies when the lockfile changed. Tests replace it. */
   install?: (repoDir: string) => Promise<{ ok: boolean; output: string }>;
 }
@@ -49,6 +51,7 @@ export class Updater {
   /** The commit this heart booted from: the code it runs, whatever the checkout says now. */
   private bootCommit: string | null = null;
   private lastCheck = 0;
+  private lastFetch = 0;
 
   constructor(private readonly d: UpdaterDeps) {}
 
@@ -78,7 +81,10 @@ export class Updater {
       if (now - this.lastCheck < (this.d.checkEveryMs ?? 60_000)) return "idle";
       this.lastCheck = now;
       moved = await this.movedOnMain(git);
-      if (!moved) return "idle";
+      if (!moved) {
+        await this.warnIfStuck(git);
+        return "idle";
+      }
     }
     if (this.d.busy()) return "waiting";
     this.updating = true;
@@ -98,6 +104,38 @@ export class Updater {
     const head = await git.head();
     if (head === this.bootCommit || this.d.kvGet("update.blocked") === head) return null;
     return head;
+  }
+
+  /**
+   * The checkout is off its default branch or has local changes, so the heart cannot follow main. Tell the user
+   * once per commit of main it cannot reach (never on every tick), so it never stays behind unnoticed.
+   */
+  private async warnIfStuck(git: Git): Promise<void> {
+    const main = await git.defaultBranch();
+    const branch = (await git.run("branch", "--show-current")).trim();
+    const clean = await git.isClean();
+    if (branch === main && clean) return;
+    let target = main;
+    if ((await git.tryRun("remote", "get-url", "origin")).ok) {
+      if (Date.now() - this.lastFetch >= (this.d.fetchEveryMs ?? 600_000)) {
+        this.lastFetch = Date.now();
+        await git.tryRun("fetch", "origin", main);
+      }
+      target = `origin/${main}`;
+    }
+    const sha = await git.tryRun("rev-parse", target);
+    if (!sha.ok || sha.out === this.bootCommit || this.d.kvGet("update.warned") === sha.out) return;
+    this.d.kvSet("update.warned", sha.out);
+    const why =
+      branch === main ? "has local changes" : `is on branch ${branch || "a detached HEAD"}, not ${main}`;
+    this.d.notify(
+      "heart.problem",
+      "boros cannot update itself",
+      `Its checkout ${this.d.repoDir} ${why}, so boros cannot update itself: it runs ${this.bootCommit?.slice(0, 7)} while ${main} is at ${sha.out.slice(0, 7)}. Put the checkout back on a clean ${main} and work in a git worktree.`.slice(
+        0,
+        300,
+      ),
+    );
   }
 
   private fail(why: string): "failed" {

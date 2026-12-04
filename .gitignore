@@ -9,3 +9,5 @@ coverage/
 *.tsbuildinfo
 playwright-report/
 test-results/
+# Agent worktrees: inside the checkout they would dirty it and stop the heart's self-update.
+.claude/worktrees/
