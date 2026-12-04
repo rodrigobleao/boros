@@ -890,8 +890,13 @@ describe("retrying a blocked card", () => {
   it("finds the pull request opened before the heart recorded them", async () => {
     const t = await blockedCard({ origin: true });
     t.db.run("DELETE FROM kv WHERE key = 'pr:app/APP-1'");
-    git(t.remote, "update-ref", "refs/pull/7/head", git(t.remote, "rev-parse", BRANCH).trim());
+    const before = git(t.remote, "rev-parse", BRANCH).trim();
+    git(t.remote, "update-ref", "refs/pull/7/head", before);
     t.backend.openPullRequest = async () => {
+      // As on GitHub, the push has already moved the pull request's head by the time it is asked for.
+      const pushed = git(t.remote, "rev-parse", BRANCH).trim();
+      expect(pushed).not.toBe(before);
+      git(t.remote, "update-ref", "refs/pull/7/head", pushed);
       throw new Error("Validation Failed: A pull request already exists for me:branch.");
     };
     const merged: number[] = [];

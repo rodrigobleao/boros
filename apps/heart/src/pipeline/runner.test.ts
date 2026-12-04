@@ -60,6 +60,15 @@ describe("finding an existing pull request", () => {
     expect(await findPullRequest(new Git(r.code), sha)).toBe(12);
   });
 
+  it("finds one whose head is any of the given commits", async () => {
+    const r = repos();
+    const before = r.git(r.code, "rev-parse", "HEAD");
+    r.git(r.origin, "update-ref", "refs/pull/5/head", before);
+    r.commit("pushed, not yet shown on the pull request");
+    const pushed = r.git(r.code, "rev-parse", "HEAD");
+    expect(await findPullRequest(new Git(r.code), pushed, before)).toBe(5);
+  });
+
   it("returns nothing when no pull request has that head", async () => {
     const r = repos();
     expect(await findPullRequest(new Git(r.code), r.git(r.code, "rev-parse", "HEAD"))).toBeNull();

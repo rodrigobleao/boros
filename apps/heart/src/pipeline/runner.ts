@@ -78,14 +78,14 @@ export async function findCardBranch(
   return { ref: ahead ? localRef : remoteRef, remote };
 }
 
-/** The newest pull request whose head is a commit, from the `refs/pull/<n>/head` refs GitHub publishes. */
-export async function findPullRequest(git: Git, sha: string): Promise<number | null> {
+/** The newest pull request whose head is one of these commits, from the `refs/pull/<n>/head` refs GitHub publishes. */
+export async function findPullRequest(git: Git, ...shas: string[]): Promise<number | null> {
   const refs = await git.tryRun("ls-remote", "origin", "refs/pull/*/head");
   if (!refs.ok) return null;
   const numbers = refs.out
     .split("\n")
     .map((line) => /^([0-9a-f]+)\s+refs\/pull\/(\d+)\/head$/.exec(line.trim()))
-    .filter((m) => m?.[1] === sha)
+    .filter((m) => shas.includes(m?.[1] ?? ""))
     .map((m) => Number(m?.[2]));
   return numbers.length > 0 ? Math.max(...numbers) : null;
 }
@@ -334,7 +334,9 @@ export class CardRunner {
     } catch (e) {
       // A pull request opened before the heart recorded them: find it by the commit the branch had.
       if (!resumed.remote || !/already exists/i.test(e instanceof Error ? e.message : String(e))) throw e;
-      const number = await findPullRequest(git, resumed.remote);
+      // The push has moved the pull request's head to the new commit; GitHub may not show that yet.
+      const pushed = await git.run("rev-parse", `refs/heads/${open.branch}`);
+      const number = await findPullRequest(git, pushed, resumed.remote);
       const repo = project.repos.find((r) => r.name === card.repo);
       if (number === null || !repo) throw e;
       pr = { number, url: `https://github.com/${repo.github}/pull/${number}` };
