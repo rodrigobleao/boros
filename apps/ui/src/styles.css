@@ -1,25 +1,13 @@
 @import "tailwindcss";
 
-/* Rosé Pine Moon, the user's editor theme, with their own purple (#8c83de) as the accent for actions. Gold only
-   for things that need the user, love (rose) for errors. One dark palette: the theme has no light variant.
+/* Colours: the scheme in src/themes/ (the file to edit) and the roles components use in tokens.css.
    System type (Avenir Next on macOS/iOS): fast, offline, native. */
+@import "./themes/rose-pine-moon.css";
+@import "./tokens.css";
+
 @theme {
-  --color-ground: #232136; /* base */
-  --color-surface: #2a273f; /* surface */
-  --color-ink: #e0def4; /* text */
-  --color-muted: #908caa; /* subtle */
-  --color-line: #44415a; /* highlight med */
-  --color-accent: #8c83de;
-  --color-accent-soft: #38355a; /* the accent at 20% over the base */
-  --color-gold: #f6c177; /* gold */
-  --color-gold-soft: #4d4143; /* gold at 20% over the base */
-  --color-danger: #eb6f92; /* love */
   --font-sans: "Avenir Next", "Avenir", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-}
-
-:root {
-  color-scheme: dark;
 }
 
 html,
@@ -28,13 +16,13 @@ body,
   height: 100%;
 }
 body {
-  background: var(--color-ground);
-  color: var(--color-ink);
+  background: var(--color-background);
+  color: var(--color-text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -57,7 +45,7 @@ body {
   margin: 0.35em 0;
 }
 .prose-chat pre {
-  background: var(--color-ground);
+  background: var(--color-raised);
   padding: 0.75rem;
   border-radius: 8px;
   overflow-x: auto;
@@ -83,12 +71,12 @@ body {
 .fader::-webkit-slider-runnable-track {
   width: 4px;
   margin: 0 auto;
-  background: var(--color-line);
+  background: var(--color-border);
   border-radius: 2px;
 }
 .fader::-moz-range-track {
   width: 4px;
-  background: var(--color-line);
+  background: var(--color-border);
   border-radius: 2px;
 }
 .fader::-webkit-slider-thumb {
@@ -99,7 +87,7 @@ body {
   border-radius: 6px;
   background: var(--color-accent);
   box-shadow:
-    inset 0 -3px 0 rgb(0 0 0 / 0.18),
+    inset 0 -3px 0 var(--color-shadow),
     0 0 0 3px var(--color-surface);
 }
 .fader::-moz-range-thumb {
@@ -109,9 +97,13 @@ body {
   border-radius: 6px;
   background: var(--color-accent);
   box-shadow:
-    inset 0 -3px 0 rgb(0 0 0 / 0.18),
+    inset 0 -3px 0 var(--color-shadow),
     0 0 0 3px var(--color-surface);
 }
 .fader:active {
   cursor: grabbing;
+}
+
+::selection {
+  background: var(--color-selection);
 }

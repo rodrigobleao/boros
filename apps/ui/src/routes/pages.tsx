@@ -7,6 +7,7 @@ import { Chat } from "../components/Chat";
 import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
+import { STATUS_DOT, STATUS_TEXT } from "../lib/status";
 
 function useHead(project: string | null) {
   return useQuery({
@@ -45,14 +46,14 @@ function SetupChecklist() {
   ];
   if (!q.data || items.every((i) => i.done)) return null;
   return (
-    <details open className="mx-4 mt-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm">
+    <details open className="mx-4 mt-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm">
       <summary className="cursor-pointer font-semibold">
         Finish setting up boros ({items.filter((i) => i.done).length} of {items.length})
       </summary>
       <ul className="mt-2 flex flex-col gap-2">
         {items.map((i) => (
           <li key={i.id} className="flex flex-wrap items-baseline gap-x-2">
-            <span className={i.done ? "text-accent" : "text-gold"}>{i.done ? "Done" : "To do"}</span>
+            <span className={i.done ? "text-success" : "text-warning"}>{i.done ? "Done" : "To do"}</span>
             <span className="font-semibold">{i.label}</span>
             {!i.done &&
               (i.id === "push" ? (
@@ -121,7 +122,7 @@ export function TrailPage() {
             <Link
               to="/p/$project/fang/$session"
               params={{ project, session: s.id }}
-              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-accent-soft"
+              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-highlight"
             >
               <span className="truncate">{s.title}</span>
               <span className="shrink-0 text-sm text-muted">
@@ -175,12 +176,8 @@ export function BoardPage() {
       <div className="flex gap-3">
         {columns.map((status) => (
           <section key={status} className="w-72 shrink-0">
-            <h2
-              className={clsx(
-                "mb-2 px-1 font-semibold",
-                (status === "needs_decision" || status === "awaiting_approval") && "text-gold",
-              )}
-            >
+            <h2 className={clsx("mb-2 flex items-center gap-2 px-1 font-semibold", STATUS_TEXT[status])}>
+              <span className={clsx("size-2 rounded-full", STATUS_DOT[status])} aria-hidden="true" />
               {COLUMN_LABEL[status]} <span className="font-normal text-muted">{by(status).length}</span>
             </h2>
             <div className="flex flex-col gap-2">
@@ -202,21 +199,25 @@ export function BoardPage() {
 
 function CardItem({ card, onBite, onApprove }: { card: Card; onBite: () => void; onApprove: () => void }) {
   return (
-    <article className="rounded-xl border border-line bg-surface p-3 text-sm">
+    <article className="rounded-xl border border-border bg-surface p-3 text-sm">
       <p className="text-muted">
         {card.id} · {card.type} · {card.repo}
-        {card.risk === "high" && <span className="ml-1 text-gold">· high risk</span>}
+        {card.risk === "high" && <span className="ml-1 text-warning">· high risk</span>}
       </p>
       <p className="mt-1 font-semibold">{card.title}</p>
       {card.dependsOn.length > 0 && <p className="mt-1 text-muted">After {card.dependsOn.join(", ")}</p>}
       <div className="mt-2 flex gap-2">
         {card.status === "ready" && (
-          <button type="button" onClick={onBite} className="rounded-lg bg-accent px-3 py-1 text-ground">
+          <button type="button" onClick={onBite} className="rounded-lg bg-accent px-3 py-1 text-on-accent">
             Bite this
           </button>
         )}
         {card.status === "awaiting_approval" && (
-          <button type="button" onClick={onApprove} className="rounded-lg bg-gold px-3 py-1 text-ground">
+          <button
+            type="button"
+            onClick={onApprove}
+            className="rounded-lg bg-warning px-3 py-1 text-on-warning"
+          >
             Approve merge
           </button>
         )}
@@ -225,7 +226,7 @@ function CardItem({ card, onBite, onApprove }: { card: Card; onBite: () => void;
             href={card.issue.url}
             target="_blank"
             rel="noreferrer"
-            className="rounded-lg border border-line px-3 py-1"
+            className="rounded-lg border border-border px-3 py-1"
           >
             GitHub
           </a>
@@ -246,7 +247,7 @@ export function ProjectsPage() {
             <Link
               to="/p/$project"
               params={{ project: p.slug }}
-              className="block px-4 py-3 hover:bg-accent-soft"
+              className="block px-4 py-3 hover:bg-highlight"
             >
               <p className="font-semibold">{p.name}</p>
               <p className="text-sm text-muted">{p.repos.map((r) => r.github).join(", ")}</p>
@@ -286,7 +287,7 @@ export function NotificationsPage() {
         <h1 className="text-xl font-semibold">Inbox</h1>
         <button
           type="button"
-          className="ml-auto rounded-lg border border-line px-3 py-1 text-sm"
+          className="ml-auto rounded-lg border border-border px-3 py-1 text-sm"
           onClick={async () => {
             await api("POST", "/api/notifications/read");
             await qc.invalidateQueries({ queryKey: ["state"] });
@@ -297,7 +298,7 @@ export function NotificationsPage() {
         </button>
         <button
           type="button"
-          className="rounded-lg bg-accent px-3 py-1 text-sm text-ground"
+          className="rounded-lg bg-accent px-3 py-1 text-sm text-on-accent"
           onClick={async () =>
             setPush(
               (await enablePush())
@@ -354,7 +355,7 @@ export function ApprovalsPage() {
               </span>
               <button
                 type="button"
-                className="rounded-lg bg-gold px-3 py-1 text-ground"
+                className="rounded-lg bg-warning px-3 py-1 text-on-warning"
                 onClick={async () => {
                   try {
                     await api("POST", `/api/cards/${project}/${card}/approve`);
@@ -394,7 +395,7 @@ export function LoginPage({ hasDevices, onDone }: { hasDevices: boolean; onDone:
             <p className="mb-4">Unlock boros with this device's passkey.</p>
             <button
               type="button"
-              className="w-full rounded-xl bg-accent py-3 font-semibold text-ground"
+              className="w-full rounded-xl bg-accent py-3 font-semibold text-on-accent"
               onClick={async () => {
                 try {
                   await confirmWithPasskey();
@@ -456,9 +457,9 @@ function PairForm({
         autoComplete="one-time-code"
         placeholder="Pairing code"
         aria-label="Pairing code"
-        className="flex-1 rounded-xl border border-line bg-surface px-3 py-2"
+        className="flex-1 rounded-xl border border-border bg-input px-3 py-2"
       />
-      <button type="submit" className="rounded-xl bg-accent px-4 font-semibold text-ground">
+      <button type="submit" className="rounded-xl bg-accent px-4 font-semibold text-on-accent">
         Pair
       </button>
     </form>

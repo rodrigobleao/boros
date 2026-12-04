@@ -33,7 +33,7 @@ function Text({ text }: { text: string }) {
     const lang = m[1] ?? "";
     if (lang.startsWith("boros-")) {
       parts.push(
-        <details key={i++} className="my-2 rounded-lg border border-line px-3 py-2 text-sm">
+        <details key={i++} className="my-2 rounded-lg border border-border px-3 py-2 text-sm">
           <summary className="cursor-pointer text-muted">
             {lang === "boros-action"
               ? "Requested an action"
@@ -77,7 +77,7 @@ function Bubble({ m }: { m: ChatMessage }) {
     <div
       className={clsx(
         "max-w-[44rem] rounded-2xl px-4 py-3",
-        mine ? "ml-auto bg-accent text-ground" : "bg-surface",
+        mine ? "ml-auto bg-accent text-on-accent" : "bg-surface",
       )}
     >
       <Text text={m.text} />
@@ -155,7 +155,7 @@ function RescueControls({ session, project }: { session: SessionInfo | undefined
       return "Closed. Its work stays on its branch.";
     });
 
-  const button = "rounded-lg border border-line px-2 py-1 text-sm disabled:opacity-50";
+  const button = "rounded-lg border border-border px-2 py-1 text-sm disabled:opacity-50";
   return (
     <>
       {rescue && session.state !== "ended" ? (
@@ -164,7 +164,7 @@ function RescueControls({ session, project }: { session: SessionInfo | undefined
             type="button"
             disabled={busy || session.state === "running"}
             onClick={() => void ship()}
-            className="rounded-lg bg-gold px-2 py-1 text-sm text-ground disabled:opacity-50"
+            className="rounded-lg bg-warning px-2 py-1 text-sm text-on-warning disabled:opacity-50"
             title="Pull request, review, CI, merge (Face ID)"
           >
             {busy ? "…" : "Ship"}
@@ -221,7 +221,7 @@ function ModelSelector({ session }: { session: SessionInfo }) {
           await api("POST", `/api/sessions/${session.id}/model`, { runtime, tier });
           await qc.invalidateQueries({ queryKey: ["head"] });
         }}
-        className="rounded-lg border border-line bg-surface px-2 py-1"
+        className="rounded-lg border border-border bg-input px-2 py-1"
       >
         {runtimes.flatMap(([id, r]) =>
           (["reasoning", "standard", "fast"] as const).map((tier) => (
@@ -285,14 +285,14 @@ export function Chat({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-3 border-b border-line px-4 py-2">
+      <div className="flex items-center gap-3 border-b border-border px-4 py-2">
         <h1 className="truncate text-lg font-semibold">{session?.title ?? "boros"}</h1>
         {session && <span className="text-sm text-muted">${session.costUsd.toFixed(2)}</span>}
         <div className="ml-auto flex items-center gap-2">
           {session && session.state === "running" && (
             <button
               type="button"
-              className="rounded-lg border border-line px-2 py-1 text-sm"
+              className="rounded-lg border border-border px-2 py-1 text-sm"
               onClick={() => void api("POST", `/api/sessions/${session.id}/interrupt`)}
             >
               Stop
@@ -341,7 +341,7 @@ export function Chat({
               disabled={busy}
               title={COMMAND_HELP[c]}
               onClick={() => void run(c)}
-              className="shrink-0 rounded-full border border-line bg-surface px-4 py-1.5 text-sm hover:border-accent hover:text-accent disabled:opacity-50"
+              className="shrink-0 rounded-full border border-border bg-surface px-4 py-1.5 text-sm hover:border-accent hover:text-accent disabled:opacity-50"
             >
               {c}
             </button>
@@ -350,7 +350,7 @@ export function Chat({
       )}
       <form
         onSubmit={send}
-        className="flex gap-2 border-t border-line bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        className="flex gap-2 border-t border-border bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
         <textarea
           value={text}
@@ -364,13 +364,13 @@ export function Chat({
           rows={1}
           disabled={!session || ended}
           placeholder={ended ? "This chat has ended. It is in the Trail." : "Message boros"}
-          className="min-h-11 flex-1 resize-none rounded-xl border border-line bg-ground px-3 py-2.5"
+          className="min-h-11 flex-1 resize-none rounded-xl border border-border bg-input px-3 py-2.5"
           aria-label="Message"
         />
         <button
           type="submit"
           disabled={!session || ended || !text.trim()}
-          className="rounded-xl bg-accent px-4 font-semibold text-ground disabled:opacity-40"
+          className="rounded-xl bg-accent px-4 font-semibold text-on-accent disabled:opacity-40"
         >
           Send
         </button>

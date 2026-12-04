@@ -91,7 +91,7 @@ function Leaf({
           step={1}
           onChange={(e) => setDraft(String(ratio ? Number(e.target.value) / 100 : e.target.value))}
           onBlur={() => Number(draft) !== value && onSave(Number(draft))}
-          className="w-28 rounded-lg border border-line bg-ground px-2 py-1 text-right"
+          className="w-28 rounded-lg border border-border bg-input px-2 py-1 text-right"
         />
         {ratio && "%"}
       </span>
@@ -109,7 +109,7 @@ function Leaf({
               .filter(Boolean),
           )
         }
-        className="w-full min-w-0 rounded-lg border border-line bg-ground px-2 py-1"
+        className="w-full min-w-0 rounded-lg border border-border bg-input px-2 py-1"
       />
     );
   } else {
@@ -118,7 +118,7 @@ function Leaf({
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => draft !== value && onSave(draft)}
-        className="w-56 rounded-lg border border-line bg-ground px-2 py-1"
+        className="w-56 rounded-lg border border-border bg-input px-2 py-1"
       />
     );
   }
@@ -140,7 +140,7 @@ function Leaf({
   );
 }
 
-const field = "rounded-lg border border-line bg-ground px-2 py-1";
+const field = "rounded-lg border border-border bg-background px-2 py-1";
 
 function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: ScheduleRule[]) => void }) {
   const update = (i: number, patch: Partial<ScheduleRule>) =>
@@ -148,8 +148,11 @@ function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: 
   return (
     <div className="flex flex-col gap-2">
       {rules.map((r, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: rules are ordered and have no identity
-        <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl border border-line p-2 text-sm">
+        <div
+          // biome-ignore lint/suspicious/noArrayIndexKey: rules are ordered and have no identity
+          key={i}
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-border p-2 text-sm"
+        >
           <div className="flex gap-1">
             {WEEKDAYS.map((d) => (
               <button
@@ -162,7 +165,7 @@ function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: 
                 }}
                 className={
                   r.days.includes(d)
-                    ? "rounded-md bg-accent px-1.5 py-0.5 text-ground capitalize"
+                    ? "rounded-md bg-accent px-1.5 py-0.5 text-on-accent capitalize"
                     : "rounded-md px-1.5 py-0.5 text-muted capitalize"
                 }
               >
@@ -214,7 +217,7 @@ function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: 
             { days: ["mon", "tue", "wed", "thu", "fri"], from: "09:00", to: "18:00", period: "work" },
           ])
         }
-        className="self-start rounded-lg border border-line px-3 py-1 text-sm"
+        className="self-start rounded-lg border border-border px-3 py-1 text-sm"
       >
         Add hours
       </button>
@@ -320,7 +323,7 @@ function RolesEditor({
               <button
                 type="button"
                 onClick={() => set(role, [...list, { runtime: "claude", tier: "standard" }])}
-                className="self-start text-sm text-accent underline"
+                className="self-start text-sm text-link underline"
               >
                 Add fallback
               </button>
@@ -391,7 +394,7 @@ function Notifications({ n, onSave }: { n: Settings["notifications"]; onSave: (p
               <select
                 value={n.events[e]}
                 onChange={(ev) => onSave({ notifications: { events: { [e]: ev.target.value } } })}
-                className="rounded-lg border border-line bg-ground px-2 py-1"
+                className="rounded-lg border border-border bg-input px-2 py-1"
               >
                 {PRIORITIES.map((p) => (
                   <option key={p} value={p}>
@@ -481,7 +484,9 @@ export function SettingsPage() {
         Every value can be changed and reset to its default. Changes are saved to your boros-settings
         repository.
       </p>
-      {error && <p className="sticky top-0 mb-3 rounded-lg bg-gold-soft px-3 py-2 text-gold">{error}</p>}
+      {error && (
+        <p className="sticky top-0 mb-3 rounded-lg bg-warning-soft px-3 py-2 text-warning">{error}</p>
+      )}
 
       <section className="mb-4 rounded-2xl bg-surface p-4">
         <h2 className="text-lg font-semibold">Notifications</h2>
