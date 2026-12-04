@@ -12,6 +12,7 @@ import {
   type SessionInfo,
   type Tier,
 } from "@boros/shared";
+import { z } from "zod";
 import type { CardsBackend } from "./core/backend";
 import { Hub } from "./core/hub";
 import type { Db } from "./db/database";
@@ -533,8 +534,8 @@ export class Heart {
 
   /** Execute or queue the privileged actions a head requested. Sensitive ones wait for biometric approval. */
   private async handleHeadOutput(projectSlug: string | null, text: string): Promise<void> {
-    const { actions, errors } = parseActions(text);
-    for (const err of errors) this.systemMessage(projectSlug, `Action rejected: ${err}`);
+    const { actions, rejections } = readActions(text);
+    for (const rejection of rejections) this.noteForHead(projectSlug, rejection);
     for (const action of actions) {
       if ((CARD_ACTIONS as readonly string[]).includes(action.action)) {
         const id = randomUUID();
@@ -578,9 +579,10 @@ export class Heart {
       try {
         await this.execute(projectSlug, action);
       } catch (e) {
-        this.systemMessage(
+        const ids = action.action === "create_cards" ? action.cards.map((c) => c.id) : [];
+        this.noteForHead(
           projectSlug,
-          `Action ${action.action} failed: ${e instanceof Error ? e.message : String(e)}`,
+          `${actionName(action.action, ids)} failed: ${e instanceof Error ? e.message : String(e)}`,
         );
       }
     }
@@ -618,7 +620,7 @@ export class Heart {
       await this.execute(pending.project, pending.action);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
-      if (pending.confirm === "tap") this.noteForHead(pending.project, `${pending.summary} — failed: ${why}`);
+      this.noteForHead(pending.project, `${pending.summary} — failed: ${why}`);
       throw e;
     }
   }
@@ -660,10 +662,15 @@ export class Heart {
             createdAt: this.now().toISOString(),
           };
           const withRisk = { ...card, risk: effectiveRisk(card, target) };
-          const saved = await this.d.backend.createCard(project, withRisk);
+          const saved = await this.d.backend.createCard(project, withRisk).catch((e) => {
+            const before = created.length > 0 ? ` Created before the failure: ${created.join(", ")}.` : "";
+            throw new Error(`creating ${c.id}: ${e instanceof Error ? e.message : String(e)}.${before}`, {
+              cause: e,
+            });
+          });
           created.push(`${saved.id}${saved.issue ? ` (#${saved.issue.number})` : ""}`);
         }
-        this.systemMessage(
+        this.noteForHead(
           projectSlug,
           `Created ${created.length} card(s)${target !== projectSlug ? ` in ${target}` : ""}: ${created.join(", ")}`,
         );
@@ -688,7 +695,7 @@ export class Heart {
           if ((await git.tryRun("remote", "get-url", "origin")).ok)
             await git.tryRun("push", "origin", action.version);
         }
-        this.systemMessage(projectSlug, `Released ${action.version}.`);
+        this.noteForHead(projectSlug, `Released ${action.version}.`);
         return;
       }
       case "reply_fang": {
@@ -787,13 +794,13 @@ export class Heart {
       }
       case "register_project": {
         this.provisioner.registerProject(action);
-        this.systemMessage(null, `Project ${action.slug} adopted. Its repositories were not touched.`);
+        this.noteForHead(projectSlug, `Project ${action.slug} adopted. Its repositories were not touched.`);
         return;
       }
       case "create_project": {
         const project = await this.provisioner.createProject(action);
-        this.systemMessage(
-          null,
+        this.noteForHead(
+          projectSlug,
           `Project ${project.slug} created: ${project.repos.map((r) => r.github).join(", ")}.`,
         );
         return;
@@ -1294,6 +1301,53 @@ export type PendingAction = { id: string } & (
       action: { action: "write_request"; request: import("@boros/shared").WriteRequest };
     }
 );
+
+/** How a rejection names an action and, for cards, the ids it concerns. */
+function actionName(action: string, ids: string[]): string {
+  return ids.length > 0 ? `Action ${action} (${ids.join(", ")})` : `Action ${action}`;
+}
+
+/** The parts of a refused block worth naming; anything unexpected in them is ignored. */
+const RefusedBlock = z.object({
+  action: z.string().max(40).catch("unknown"),
+  card: z.string().max(40).optional().catch(undefined),
+  cards: z.array(z.object({ id: z.string().max(40).optional() }).catch({})).catch([]),
+});
+
+/** Why one block was refused, naming its action and the offending cards as far as the block can be read. */
+function describeRejection(block: string, error: string): string {
+  const body = block.replace(/^```boros-action\s*\n|\n```$/g, "");
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    // Not JSON (the error says so): pick the names out of the text.
+    const action = /"action"\s*:\s*"(\w{1,40})"/.exec(body)?.[1] ?? "unknown";
+    const ids = [...body.matchAll(/"(?:id|card)"\s*:\s*"([\w-]{1,40})"/g)].map((m) => m[1] ?? "");
+    return `${actionName(action, ids)} rejected: ${error}`;
+  }
+  const read = RefusedBlock.safeParse(json);
+  if (!read.success) return `Action rejected: ${error}`;
+  const { action, card, cards } = read.data;
+  const faulty = new Set([...error.matchAll(/\bcards\.(\d+)/g)].map((m) => Number(m[1])));
+  const ids = [card, ...cards.filter((_, i) => faulty.size === 0 || faulty.has(i)).map((c) => c.id)];
+  return `${actionName(
+    action,
+    ids.filter((id) => id !== undefined),
+  )} rejected: ${error}`;
+}
+
+/** `parseActions` one block at a time, so that each rejection can say what it refused. */
+function readActions(text: string): { actions: HeadAction[]; rejections: string[] } {
+  const parsed = (text.match(/```boros-action\s*\n[\s\S]*?\n```/g) ?? []).map((block) => ({
+    block,
+    ...parseActions(block),
+  }));
+  return {
+    actions: parsed.flatMap((p) => p.actions),
+    rejections: parsed.flatMap((p) => p.errors.map((error) => describeRejection(p.block, error))),
+  };
+}
 
 /** One line the user reads before confirming a head action. */
 export function describeAction(action: HeadAction): string {

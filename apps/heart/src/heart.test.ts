@@ -386,7 +386,8 @@ describe("scheduling safety", () => {
       respond: (_o, text) =>
         `\`\`\`boros-action\n${JSON.stringify({
           action: "create_cards",
-          project: text,
+          // The user's message, after any facts the heart puts before it.
+          project: text.split("\n").at(-1),
           cards: [newCard("CAT-9", { writeScope: ["recipes/store/**"] })],
         })}\n\`\`\``,
     });
@@ -407,6 +408,140 @@ describe("scheduling safety", () => {
     expect(backend.cards.has("boros/CAT-9")).toBe(false);
     await h.chat(head.id, "boros-prey");
     expect(backend.cards.get("boros-prey/CAT-9")?.risk).toBe("high");
+  });
+});
+
+describe("results of immediate head actions", () => {
+  const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+  const createCard = (id: string) => ({ action: "create_cards", cards: [newCard(id)] });
+
+  /** A head that answers `next` with the given text; `heard` is what it received. */
+  function headSaying(referenceUrl?: (github: string) => string) {
+    const heard: string[] = [];
+    let next = "ok";
+    const env = setup(
+      {
+        respond: (_opts, text) => {
+          heard.push(text);
+          const answer = next;
+          next = "ok";
+          return answer;
+        },
+      },
+      referenceUrl,
+    );
+    const head = env.heart.head("app");
+    const say = async (answer: string) => {
+      next = answer;
+      await env.heart.chat(head.id, "do it");
+    };
+    /** The chat as a reload shows it. */
+    const chat = () =>
+      env.heart.sessions
+        .messages(head.id)
+        .filter((m) => m.role === "system")
+        .map((m) => m.text);
+    const nextTurn = async () => {
+      await env.heart.chat(head.id, "and then?");
+      return heard.at(-1) ?? "";
+    };
+    return { ...env, head, say, chat, nextTurn };
+  }
+
+  it("keeps a create_cards rejected for a used id in the chat and tells the head", async () => {
+    const t = headSaying();
+    await t.say(block(createCard("APP-1")));
+    const first = t.backend.cards.get("app/APP-1") as Card;
+    await t.backend.setStatus(t.heart.projects.get("app"), first, "done");
+
+    await t.say(block(createCard("APP-1")));
+
+    const reason = "Action create_cards (APP-1) failed: card id(s) already used in app: APP-1";
+    expect(t.chat().some((m) => m.startsWith(reason))).toBe(true);
+    expect(await t.nextTurn()).toContain(`- ${reason}`);
+  });
+
+  it("records which cards were created and tells the head", async () => {
+    const t = headSaying();
+    await t.say(block(createCard("APP-1")));
+    expect(t.chat()).toContain("Created 1 card(s): APP-1 (#1)");
+    expect(await t.nextTurn()).toContain("- Created 1 card(s): APP-1 (#1)");
+  });
+
+  it("names the card that failed and the cards created before it", async () => {
+    const t = headSaying();
+    const create = t.backend.createCard.bind(t.backend);
+    t.backend.createCard = async (project, card) => {
+      if (card.id === "APP-2") throw new Error("GitHub is down");
+      return create(project, card);
+    };
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1"), newCard("APP-2")] }));
+    expect(await t.nextTurn()).toMatch(
+      /Action create_cards \(APP-1, APP-2\) failed: creating APP-2: GitHub is down.*Created before the failure: APP-1/,
+    );
+  });
+
+  it("names the action and the offending card of a block that fails validation", async () => {
+    const t = headSaying();
+    await t.say(
+      block({ action: "create_cards", cards: [newCard("APP-1"), { ...newCard("APP-2"), title: 7 }] }),
+    );
+    const rejected = t
+      .chat()
+      .find((m) => m.startsWith("Action create_cards (APP-2) rejected: cards.1.title"));
+    expect(rejected).toBeDefined();
+    expect(await t.nextTurn()).toContain(`- ${rejected}`);
+  });
+
+  it("names the action of a block that is not valid JSON", async () => {
+    const t = headSaying();
+    await t.say('```boros-action\n{"action": "cancel_card", "card": "APP-7",}\n```');
+    const rejected = t.chat().find((m) => m.startsWith("Action cancel_card (APP-7) rejected: invalid JSON"));
+    expect(rejected).toBeDefined();
+    expect(await t.nextTurn()).toContain(`- ${rejected}`);
+  });
+
+  it("records an adopted project and tells the head", async () => {
+    const t = headSaying();
+    await t.say(
+      block({
+        action: "register_project",
+        slug: "legacy",
+        name: "Legacy",
+        repos: [{ name: "web", path: t.code, github: "me/legacy" }],
+      }),
+    );
+    expect(t.chat()).toContain("Project legacy adopted. Its repositories were not touched.");
+    expect(await t.nextTurn()).toContain("- Project legacy adopted.");
+  });
+
+  it("keeps a failed reference fetch in the chat and tells the head", async () => {
+    const t = headSaying(() => "/nonexistent/repository");
+    await t.say(block({ action: "fetch_reference", github: "me/source" }));
+    const failed = t.chat().find((m) => m.startsWith("Action fetch_reference failed: "));
+    expect(failed).toBeDefined();
+    expect(await t.nextTurn()).toContain("- Action fetch_reference failed: ");
+  });
+
+  it("tells the head when an action approved with Face ID fails", async () => {
+    const t = headSaying();
+    t.heart.projects.upsert({
+      slug: "app",
+      name: "App",
+      repos: [{ name: "web", path: join(t.root, "gone"), github: "me/app" }],
+    });
+    await t.say(block({ action: "release", version: "v1.0.0", notes: "first" }));
+    const pending = t.heart.listPendingActions()[0];
+    await expect(t.heart.approveAction(pending?.id ?? "")).rejects.toThrow();
+    expect(await t.nextTurn()).toContain("- Release v1.0.0 — failed: ");
+  });
+
+  it("tells the head when a release approved with Face ID succeeds", async () => {
+    const t = headSaying();
+    await t.say(block({ action: "release", version: "v1.0.0", notes: "first" }));
+    await t.heart.approveAction(t.heart.listPendingActions()[0]?.id ?? "");
+    expect(t.chat()).toContain("Released v1.0.0.");
+    expect(await t.nextTurn()).toContain("- Released v1.0.0.");
   });
 });
 

@@ -63,7 +63,13 @@ changed security surface; changed infrastructure, deployment or running cost.
 
 ## Actions (performed by the heart)
 
-End a message with one or more fenced blocks. The heart validates them; invalid ones are rejected and reported back.
+End a message with one or more fenced blocks. The heart validates them. `create_cards`, `fetch_reference` and
+`register_project` run at once, without a confirming tap; the card actions below wait for the user's tap, and
+`release`, `create_project` and `start_rescue` for their Face ID.
+
+The result of every action comes back to you, success or rejection (with the action, the offending card ids and the
+reason): with the facts before the user's next message, and for `fetch_reference` at once. Until you have read it,
+do not say that an action worked; when one was rejected, fix the cause before proposing it again.
 
 ```boros-action
 {"action": "create_cards", "cards": [{"id": "WEB-1", "title": "…", "repo": "web", "type": "feat", "risk": "low", "version": "v1", "priorityCritical": false, "skills": [], "dependsOn": [], "consumes": [], "produces": [], "references": [], "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"]}]}
@@ -90,8 +96,9 @@ End a message with one or more fenced blocks. The heart validates them; invalid 
 ```
 
 `fetch_reference` clones a repository read-only at a commit; the heart replies with its folder and SHA.
-`create_cards` may set `"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs the user's
-biometric confirmation; the heart asks for it.
+`create_cards` runs as soon as you send it, so send it only once the user approved the cards. It may set
+`"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs the user's biometric
+confirmation; the heart asks for it.
 
 ## Adopting prey items
 
