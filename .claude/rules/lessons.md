@@ -13,3 +13,5 @@ longer true.
 - If pnpm 12 fails in the sandbox with ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK, run the pinned version: `npm exec --yes --package=pnpm@10.28.0 -- pnpm install --frozen-lockfile` (and the same prefix for `pnpm check`) (CAT-4)
 - $TMPDIR is shared between concurrent sessions: write logs into a `mktemp -d` directory, never a fixed name such as $TMPDIR/check.log (CAT-4)
 - Heart tests in heart.test.ts and updater.test.ts can exceed the 5000 ms default timeout when the machine is heavily loaded; check `uptime` and rerun `pnpm check` before treating those timeouts as regressions (CAT-4)
+- In the sandbox, if the global pnpm fails with ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK, run `npx -y pnpm@10.28.0 install --frozen-lockfile` and `npx -y pnpm@10.28.0 check` (CAT-1)
+- Heart tests that use real git can exceed the 5 s Vitest timeout when the machine is heavily loaded; confirm with `pnpm --filter @boros/heart exec vitest run --testTimeout=30000` before treating a timeout as a regression (CAT-1)
