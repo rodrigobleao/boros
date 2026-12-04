@@ -1,4 +1,4 @@
-import { CARD_STATUSES, type Card, type CardStatus, type SessionInfo } from "@boros/shared";
+import type { Card, SessionInfo } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Chat } from "../components/Chat";
 import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
+import { boardColumns } from "../lib/backlog";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { useCurrentProject } from "../lib/project";
 import { retryCard } from "../lib/retry";
@@ -156,17 +157,6 @@ export function TrailPage() {
   );
 }
 
-const COLUMN_LABEL: Record<CardStatus, string> = {
-  ready: "Ready",
-  in_progress: "In progress",
-  review: "In review",
-  needs_decision: "Needs you",
-  awaiting_approval: "Awaiting approval",
-  blocked: "Blocked",
-  done: "Done",
-  cancelled: "Cancelled",
-};
-
 export function BoardPage() {
   const { project } = useParams({ from: "/shell/p/$project/board" });
   const cards = useCards(project);
@@ -180,8 +170,7 @@ export function BoardPage() {
     mutationFn: (id: string) => api("POST", `/api/cards/${project}/${id}/approve`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["cards", project] }),
   });
-  const columns = CARD_STATUSES.filter((s) => s !== "cancelled");
-  const by = (s: CardStatus) => (cards.data ?? []).filter((c) => c.status === s);
+  const columns = boardColumns(cards.data ?? []);
   return (
     <div className="h-full overflow-x-auto p-4">
       {cards.error && (
@@ -193,14 +182,16 @@ export function BoardPage() {
         </p>
       )}
       <div className="flex gap-3">
-        {columns.map((status) => (
-          <section key={status} className="w-72 shrink-0">
-            <h2 className={clsx("mb-2 flex items-center gap-2 px-1 font-semibold", STATUS_TEXT[status])}>
-              <span className={clsx("size-2 rounded-full", STATUS_DOT[status])} aria-hidden="true" />
-              {COLUMN_LABEL[status]} <span className="font-normal text-muted">{by(status).length}</span>
+        {columns.map((column) => (
+          <section key={column.key} className="w-72 shrink-0">
+            <h2
+              className={clsx("mb-2 flex items-center gap-2 px-1 font-semibold", STATUS_TEXT[column.status])}
+            >
+              <span className={clsx("size-2 rounded-full", STATUS_DOT[column.status])} aria-hidden="true" />
+              {column.label} <span className="font-normal text-muted">{column.cards.length}</span>
             </h2>
             <div className="flex flex-col gap-2">
-              {by(status).map((c) => (
+              {column.cards.map((c) => (
                 <CardItem
                   key={c.id}
                   project={project}
@@ -243,6 +234,9 @@ function CardItem({
       </p>
       <p className="mt-1 font-semibold">{card.title}</p>
       {card.dependsOn.length > 0 && <p className="mt-1 text-muted">After {card.dependsOn.join(", ")}</p>}
+      {card.status === "backlog" && card.description && (
+        <p className="mt-1 line-clamp-3 text-muted">{card.description}</p>
+      )}
       <div className="mt-2 flex gap-2">
         {card.status === "ready" && (
           <button

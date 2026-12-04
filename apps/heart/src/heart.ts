@@ -38,7 +38,14 @@ import { parseScope } from "./scheduler/scope";
 import { frozenContracts, pickBatch } from "./scheduler/select";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager } from "./sessions/manager";
-import { CARD_ACTIONS, type Finding, type HeadAction, parseActions } from "./sessions/protocol";
+import {
+  type BacklogNewCard,
+  CARD_ACTIONS,
+  type Finding,
+  type HeadAction,
+  parseActions,
+  type ReadyNewCard,
+} from "./sessions/protocol";
 import type { SettingsStore } from "./settings/store";
 import { StatusBoard, transcriptFile } from "./status/board";
 import { maskSecrets } from "./transcripts/mask";
@@ -665,12 +672,7 @@ export class Heart {
           );
         const created: string[] = [];
         for (const c of action.cards) {
-          const card: Card = {
-            ...c,
-            project: target,
-            status: "ready",
-            createdAt: this.now().toISOString(),
-          };
+          const card = this.newCard(target, c);
           const withRisk = { ...card, risk: effectiveRisk(card, target) };
           const saved = await this.d.backend.createCard(project, withRisk).catch((e) => {
             const before = created.length > 0 ? ` Created before the failure: ${created.join(", ")}.` : "";
@@ -678,7 +680,13 @@ export class Heart {
               cause: e,
             });
           });
-          created.push(`${saved.id}${saved.issue ? ` (#${saved.issue.number})` : ""}`);
+          const tags = [
+            saved.issue ? `#${saved.issue.number}` : "",
+            saved.backlog ? `backlog ${saved.backlog}` : "",
+          ]
+            .filter(Boolean)
+            .join(", ");
+          created.push(tags ? `${saved.id} (${tags})` : saved.id);
         }
         this.noteForHead(
           projectSlug,
@@ -746,6 +754,8 @@ export class Heart {
       case "update_card": {
         const project = this.ownProject(projectSlug);
         const card = await this.unfinishedCard(project, action.card);
+        if (card.status === "backlog")
+          throw new Error(`${card.id} is in the backlog: promote it with promote_card`);
         const updated = Card.parse({ ...card, ...action.changes });
         await this.d.backend.updateCard(project, updated);
         this.cacheCard(project.slug, updated);
@@ -767,6 +777,28 @@ export class Heart {
           project.slug,
         );
         this.noteForHead(projectSlug, `Updated ${updated.id} (${changed}).`);
+        return;
+      }
+      case "promote_card": {
+        const project = this.ownProject(projectSlug);
+        const card = (await this.cards(project)).find((c) => c.id === action.card);
+        if (!card) throw new Error(`${project.slug} has no card ${action.card}`);
+        if (card.status !== "backlog")
+          throw new Error(`${card.id} is ${card.status}, not in the backlog: change it with update_card`);
+        const promoted = Card.parse({ ...card, ...action.fields, status: "ready", backlog: undefined });
+        const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug) };
+        await this.d.backend.updateCard(project, ready);
+        this.cacheCard(project.slug, ready);
+        await this.d.backend.comment(
+          project,
+          ready,
+          `### boros promoted this card from the ${card.backlog ?? "near-term"} backlog to Ready`,
+        );
+        this.hub.publish(
+          { type: "card.updated", project: project.slug, cardId: ready.id, status: ready.status },
+          project.slug,
+        );
+        this.noteForHead(projectSlug, `Promoted ${ready.id} to Ready (risk ${ready.risk}).`);
         return;
       }
       case "adopt_items": {
@@ -997,6 +1029,30 @@ export class Heart {
     return unknown.length === 0
       ? ""
       : `\n⚠ Not cards of this project: ${unknown.join(", ")}. The head may be wrong.`;
+  }
+
+  /** A card as the head asked for it: complete and ready, or a backlog reminder with defaults to fill later. */
+  private newCard(project: string, c: BacklogNewCard | ReadyNewCard): Card {
+    const createdAt = this.now().toISOString();
+    if ("backlog" in c)
+      return {
+        ...c,
+        project,
+        status: "backlog",
+        createdAt,
+        risk: "low",
+        version: "v1",
+        priorityCritical: false,
+        skills: [],
+        dependsOn: [],
+        consumes: [],
+        produces: [],
+        writeScope: [],
+        acceptance: [],
+        references: [],
+        tokenBudget: this.d.settings.get().cards.defaultTokenBudget,
+      };
+    return { ...c, project, status: "ready", createdAt };
   }
 
   /** Card actions come from a project's own chat and touch only that project. */
@@ -1408,6 +1464,18 @@ export function describeAction(action: HeadAction): string {
         c.acceptance ? `acceptance criteria:\n${c.acceptance.map((a) => `  - ${a}`).join("\n")}` : "",
       ].filter(Boolean);
       return `Update ${action.card} (${action.reason}): ${parts.join("; ")}`;
+    }
+    case "promote_card": {
+      const f = action.fields;
+      return [
+        `Promote ${action.card} from the backlog to Ready: risk ${f.risk}`,
+        `budget ${f.tokenBudget.toLocaleString("en")} tokens`,
+        `write scope ${f.writeScope.join(", ")}`,
+        f.dependsOn?.length ? `depends on ${f.dependsOn.join(", ")}` : "",
+        `acceptance criteria:\n${f.acceptance.map((a) => `  - ${a}`).join("\n")}`,
+      ]
+        .filter(Boolean)
+        .join("; ");
     }
     case "release":
       return `Release ${action.version}`;

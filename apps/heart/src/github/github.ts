@@ -9,6 +9,7 @@ const LABEL_COLORS: Record<string, string> = {
   risk: "D93F0B",
   version: "BFD4F2",
   priority: "B60205",
+  backlog: "C5DEF5",
 };
 
 /**

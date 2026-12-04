@@ -158,6 +158,16 @@ export class StatusBoard {
 
   private async section(project: Project, s: CardState): Promise<string> {
     const c = s.card;
+    // A backlog card has no scope, criteria or fang yet: what it is about is all the head needs to promote it.
+    if (c.status === "backlog")
+      return maskSecrets(
+        [
+          `## ${c.id} ${c.title}`,
+          `- status: backlog · lane: ${c.backlog ?? "near-term"}`,
+          `- repo: ${c.repo} · type: ${c.type}`,
+          `- description: ${oneLine(c.description ?? "(none)", MAX_ENTRY)}`,
+        ].join("\n"),
+      );
     const lines = [
       `## ${c.id} ${c.title}`,
       `- status: ${c.status}`,

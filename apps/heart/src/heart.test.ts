@@ -1622,3 +1622,167 @@ describe("findings about a file that changed on main since the card started", ()
     );
   });
 });
+
+describe("backlog cards (ADR 0020)", () => {
+  const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+  const idea = (id: string, backlog: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    title: `Idea ${id}`,
+    repo: "web",
+    type: "feat",
+    description: `What ${id} is about.`,
+    backlog,
+    ...extra,
+  });
+  const fields = {
+    writeScope: ["src/**"],
+    acceptance: ["it works"],
+    tokenBudget: 400000,
+    risk: "medium",
+    skills: ["implement-card"],
+  };
+
+  function backlogHead() {
+    const fangHeard: string[] = [];
+    let next = "ok";
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner") {
+          const answer = next;
+          next = "ok";
+          return answer;
+        }
+        if (opts.level === "investigator") return approve;
+        fangHeard.push(text);
+        return report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    const head = env.heart.head("app");
+    const say = async (answer: string) => {
+      next = answer;
+      await env.heart.chat(head.id, "do it");
+    };
+    const chat = () =>
+      env.heart.sessions
+        .messages(head.id)
+        .filter((m) => m.role === "system")
+        .map((m) => m.text);
+    const card = (id: string) => env.backend.cards.get(`app/${id}`);
+    return { ...env, head, say, chat, card, fangHeard };
+  }
+
+  it("creates backlog cards from an id, title, repo, type and description, in their lane", async () => {
+    const t = backlogHead();
+    await t.say(
+      block({ action: "create_cards", cards: [idea("APP-1", "near-term"), idea("APP-2", "long-term")] }),
+    );
+    expect(t.card("APP-1")).toMatchObject({
+      status: "backlog",
+      backlog: "near-term",
+      description: "What APP-1 is about.",
+      writeScope: [],
+      acceptance: [],
+    });
+    expect(t.card("APP-2")).toMatchObject({ status: "backlog", backlog: "long-term" });
+    expect(t.chat()).toContain(
+      "Created 2 card(s): APP-1 (#1, backlog near-term), APP-2 (#2, backlog long-term)",
+    );
+  });
+
+  it("refuses a backlog card without a description", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [idea("APP-1", "near-term", { description: "" })] }));
+    expect(t.card("APP-1")).toBeUndefined();
+    expect(
+      t.chat().some((m) => m.startsWith("Action create_cards (APP-1) rejected: cards.0.description")),
+    ).toBe(true);
+  });
+
+  it("still requires the full fields of a ready card", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1", { writeScope: [] })] }));
+    expect(t.card("APP-1")).toBeUndefined();
+    expect(t.chat().some((m) => m.includes("cards.0.writeScope"))).toBe(true);
+  });
+
+  it("never starts a backlog card: not with eat, nor with bite", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [idea("APP-1", "near-term")] }));
+    expect(await t.heart.command("app", "eat")).toContain("nothing started");
+    expect(await t.heart.command("app", "bite")).toContain("No card is ready");
+    expect(await t.heart.command("app", "bite", "APP-1")).toBe("APP-1 is backlog, not ready.");
+    await t.heart.idle();
+    expect(t.heart.runningCards()).toEqual([]);
+    expect(t.fangHeard).toEqual([]);
+    expect(t.card("APP-1")?.status).toBe("backlog");
+    await t.heart.command("app", "bask");
+  });
+
+  it("lists backlog cards in the head's status file with their lane and description", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [idea("APP-1", "long-term")] }));
+    const project = t.heart.projects.get("app");
+    await t.heart.cards(project);
+    await t.heart.status.write(project);
+    const cards = readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8");
+    expect(cards).toContain("## APP-1 Idea APP-1");
+    expect(cards).toContain("- status: backlog · lane: long-term");
+    expect(cards).toContain("- description: What APP-1 is about.");
+  });
+
+  it("promotes a backlog card to Ready with its full fields after the user's tap", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [idea("APP-1", "near-term")] }));
+    await t.say(block({ action: "promote_card", card: "APP-1", fields }));
+    const pending = t.heart.listPendingActions().at(-1);
+    expect(pending).toMatchObject({ confirm: "tap" });
+    expect(pending?.summary).toContain("Promote APP-1 from the backlog to Ready");
+    expect(t.card("APP-1")?.status).toBe("backlog");
+
+    await t.heart.approveAction(pending?.id ?? "");
+    const promoted = t.card("APP-1");
+    expect(promoted).toMatchObject({
+      status: "ready",
+      writeScope: ["src/**"],
+      acceptance: ["it works"],
+      tokenBudget: 400000,
+      risk: "medium",
+      skills: ["implement-card"],
+      description: "What APP-1 is about.",
+    });
+    expect(promoted?.backlog).toBeUndefined();
+    expect(t.backend.comments.at(-1)?.body).toContain("promoted this card from the near-term backlog");
+  });
+
+  it("refuses to promote a card that is not in the backlog", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1")] }));
+    await t.say(block({ action: "promote_card", card: "APP-1", fields }));
+    const pending = t.heart.listPendingActions().at(-1);
+    await expect(t.heart.approveAction(pending?.id ?? "")).rejects.toThrow(
+      "APP-1 is ready, not in the backlog",
+    );
+  });
+
+  it("changes a backlog card only by promoting it", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [idea("APP-1", "near-term")] }));
+    await t.say(
+      block({ action: "update_card", card: "APP-1", reason: "x", changes: { writeScope: ["src/**"] } }),
+    );
+    const pending = t.heart.listPendingActions().at(-1);
+    await expect(t.heart.approveAction(pending?.id ?? "")).rejects.toThrow("promote it with promote_card");
+    expect(t.card("APP-1")?.writeScope).toEqual([]);
+  });
+
+  it("refuses a promotion without the fields the interview decides", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [idea("APP-1", "near-term")] }));
+    await t.say(block({ action: "promote_card", card: "APP-1", fields: { writeScope: ["src/**"] } }));
+    expect(t.heart.listPendingActions()).toEqual([]);
+    expect(
+      t.chat().some((m) => m.startsWith("Action promote_card (APP-1) rejected: fields.acceptance")),
+    ).toBe(true);
+  });
+});

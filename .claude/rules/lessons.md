@@ -18,3 +18,4 @@ longer true.
 - apps/ui tests run without a DOM: put interaction logic in src/lib and test it with fakes, keeping components as thin wiring (UI-5)
 - In the sandbox, `npx biome` fails trying to create ~/.biome; use `npx -y pnpm@10.28.0 exec biome check --write <path>` after installing (HEART-10)
 - In heart.test.ts a fake head's input is prefixed with `[boros facts…]` after any head action result; match the end of the text, never use the whole input as a value (HEART-11)
+- The pinned pnpm (npx -y pnpm@10.28.0) runs `exec` from the package directory: use paths relative to that package (e.g. `vitest run src/scheduler` inside apps/heart) (HEART-12)
