@@ -1149,6 +1149,29 @@ describe("rescue sessions (ADR 0014)", () => {
     expect(t.heart.sessions.get(r.sessionId)?.state).toBe("ended");
   });
 
+  it("sends review findings written as objects back to the agent", async () => {
+    const t = rescueSetup([
+      '```boros-verdict\n{"verdict":"changes","findings":[{"id":1,"file":"src/fix.ts","line":3,"rule":"AGENTS.md","summary":"cancelled cards vanish"}]}\n```',
+    ]);
+    await t.heart.startRescue("app", "fix it");
+    await t.idleAgent();
+    expect(await t.heart.shipRescue("app")).toBe("changes_requested");
+    await t.idleAgent();
+    expect(t.told.at(-1)).toContain("1. src/fix.ts:3: cancelled cards vanish (AGENTS.md)");
+  });
+
+  it("sends the review's own text to the agent when its verdict cannot be read", async () => {
+    const unreadable =
+      'Cancelled cards vanish from the board.\n```boros-verdict\n{"verdict":"changes","findings":[42]}\n```';
+    // The heart asks once more for the verdict, which is still unreadable.
+    const t = rescueSetup([unreadable, unreadable, approve]);
+    await t.heart.startRescue("app", "fix it");
+    await t.idleAgent();
+    expect(await t.heart.shipRescue("app")).toBe("changes_requested");
+    await t.idleAgent();
+    expect(t.told.at(-1)).toContain("Cancelled cards vanish from the board.");
+  });
+
   it("refuses to ship while the agent works, or with nothing changed", async () => {
     const t = setup({ respond: () => "nothing to do" });
     await t.heart.startRescue("app", "look around");

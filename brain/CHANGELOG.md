@@ -28,6 +28,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   interview, evolve and hatch skills use it for items that need no adapting.
 
 ### Changed
+- Chew protocol: the verdict's example shows a finding as one string with file, line and rule. The heart also reads
+  findings written as objects, and when a verdict cannot be read it gives the fang the review's own text.
 - Head rules: `update_card` replaces whole lists; the status files now show each card's write scope and acceptance
   criteria to start from.
 - Fang protocol: a file outside the write scope is asked for with `"scope"`; the user widens the scope with a tap
