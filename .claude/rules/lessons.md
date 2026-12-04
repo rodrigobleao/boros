@@ -15,3 +15,4 @@ longer true.
 - Heart tests in heart.test.ts and updater.test.ts can exceed the 5000 ms default timeout when the machine is heavily loaded; check `uptime` and rerun `pnpm check` before treating those timeouts as regressions (CAT-4)
 - In the sandbox, if the global pnpm fails with ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK, run `npx -y pnpm@10.28.0 install --frozen-lockfile` and `npx -y pnpm@10.28.0 check` (CAT-1)
 - Heart tests that use real git can exceed the 5 s Vitest timeout when the machine is heavily loaded; confirm with `pnpm --filter @boros/heart exec vitest run --testTimeout=30000` before treating a timeout as a regression (CAT-1)
+- apps/ui tests run without a DOM: put interaction logic in src/lib and test it with fakes, keeping components as thin wiring (UI-5)
