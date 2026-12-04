@@ -50,6 +50,7 @@ function updater(c: ReturnType<typeof checkout>, opts: { smoke?: boolean; busy?:
     restart: () => restarts++,
     smoke: async () => ({ ok: opts.smoke ?? true, output: "boom" }),
     install: async () => ({ ok: true, output: "" }),
+    checkEveryMs: 0,
   });
   return { u, notes, restarts: () => restarts, kv };
 }
@@ -122,5 +123,48 @@ describe("self-update (ADR 0014)", () => {
     // The old version boots normally afterwards.
     expect(deployGuard(c.home, c.repo, () => {})).toBe(false);
     expect(existsSync(join(c.home, DEPLOY_FILE))).toBe(true);
+  });
+
+  it("restarts when something else moved its checkout (a git pull, a merge with gh)", async () => {
+    const c = checkout();
+    const t = updater(c);
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    git(c.repo, "pull", "-q", "--ff-only");
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(JSON.parse(readFileSync(join(c.home, DEPLOY_FILE), "utf8"))).toMatchObject({
+      from: c.from,
+      to: c.to,
+    });
+  });
+
+  it("still restarts after a merge when the checkout was already pulled", async () => {
+    const c = checkout();
+    const t = updater(c);
+    await t.u.maybeUpdate();
+    git(c.repo, "pull", "-q", "--ff-only");
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+  });
+
+  it("ignores work on another branch", async () => {
+    const c = checkout();
+    const t = updater(c);
+    await t.u.maybeUpdate();
+    git(c.repo, "switch", "-q", "-c", "feature");
+    git(c.repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "wip");
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    expect(t.restarts()).toBe(0);
+  });
+
+  it("leaves a checkout moved by someone else alone when it does not load, and does not retry", async () => {
+    const c = checkout();
+    const t = updater(c, { smoke: false });
+    await t.u.maybeUpdate();
+    git(c.repo, "pull", "-q", "--ff-only");
+    expect(await t.u.maybeUpdate()).toBe("failed");
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.to);
+    expect(t.notes.at(-1)).toContain(`BOROS keeps running ${c.from.slice(0, 7)}`);
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    expect(t.restarts()).toBe(0);
   });
 });

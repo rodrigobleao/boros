@@ -71,6 +71,8 @@ function setup(script: FakeScript, referenceUrl?: (github: string) => string) {
     backend,
     adapters: { fake },
     signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0 }),
+    // Never restart the test process, whatever this repository's checkout does.
+    update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
     referenceUrl,
   });
   heart.projects.upsert({

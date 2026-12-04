@@ -57,7 +57,7 @@ export interface HeartDeps {
   /** Clone URL of a GitHub repository (tests point it to local folders). */
   referenceUrl?: (github: string) => string;
   /** How BOROS restarts, proves and installs a new version of itself (tests replace them). */
-  update?: Partial<Pick<UpdaterDeps, "restart" | "smoke" | "install">>;
+  update?: Partial<Pick<UpdaterDeps, "restart" | "smoke" | "install" | "checkEveryMs">>;
 }
 
 /**
