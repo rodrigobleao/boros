@@ -6,7 +6,7 @@ const fang = (state: string) => ({ kind: "fang", state });
 describe("agent state in the sidebar", () => {
   it("never says the user is needed just because the fang is idle", () => {
     // The fang finished; its card is being reviewed, waits for CI or merges.
-    expect(agentState(fang("waiting_user"), "review").label).toBe("in review");
+    expect(agentState(fang("waiting_user"), "review").label).toBe("waiting reviewer");
     expect(agentState(fang("waiting_user"), "in_progress").label).toBe("working");
   });
 

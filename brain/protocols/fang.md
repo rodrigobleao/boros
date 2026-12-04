@@ -24,6 +24,20 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 - Never search the web. If you need information you do not have, escalate with `research_request`.
 - Never start a second card. Never merge.
 
+## Problems outside your scope (`findings`)
+
+When you find a problem in a file outside your write scope (a lint error or warning, a failing or flaky test, a
+bug), never fix it and never leave it only in your message: list it in your report's `findings`, one entry per file.
+The heart turns each one into a card of its own (`FIX-N`), ready to run, and tells you which. The card's status does
+not change: finish it normally. Inside your scope, fix the problem yourself instead.
+
+```boros-report
+{"status": "done", "summary": "…", "findings": [{"title": "Unused import in Shell.tsx", "path": "apps/ui/src/components/Shell.tsx", "detail": "biome lint/correctness/noUnusedImports: `Tier` is imported and never used (line 3)."}]}
+```
+
+`path` is one file of this repository, relative to its root. `detail` says what is wrong and how it was found, so the
+next fang can fix it without searching.
+
 ## Protected paths (status `write_request`)
 
 You cannot write `.claude/skills/**`, `.claude/agents/**`, `.claude/commands/**` or `.claude/hooks/**`. When the
@@ -78,4 +92,5 @@ Report nothing rather than something vague.
 ```
 
 `status` is one of `done`, `blocked`, `needs_decision`, `research_request`, `write_request`. For `needs_decision`
-and `research_request` add `"question"`, `"options"` and `"recommendation"`; for `write_request` add `"write"`.
+and `research_request` add `"question"`, `"options"` and `"recommendation"`; for `write_request` add `"write"`. Any
+status may carry `"findings"`.

@@ -17,7 +17,7 @@ import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { parseScope } from "../scheduler/scope";
 import type { Instructions } from "../sessions/instructions";
 import type { SessionManager } from "../sessions/manager";
-import { type FangReport, type Lesson, parseFangReport, parseVerdict } from "../sessions/protocol";
+import { type FangReport, Finding, type Lesson, parseFangReport, parseVerdict } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { applyWrite, type PreparedWrite, prepareWrite, scopeMatcher } from "./write-request";
 
@@ -62,6 +62,8 @@ export interface RunnerDeps {
   windowPct: () => number | null;
   /** Show a message from the heart in a session's chat. */
   tell: (project: string, sessionId: string, text: string) => void;
+  /** Problems a fang found outside its card's scope become cards of their own. */
+  followUps?: (project: Project, card: Card, findings: Finding[], sessionId: string) => Promise<void>;
   /** A card of this project was merged (boros updates itself after its own merges). */
   merged?: (project: Project) => void;
 }
@@ -241,6 +243,7 @@ export class CardRunner {
         "Implement this card now. Finish with the boros-report block.",
       );
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
+      await this.followUp(project, card, report, fang.id);
       if (report.status === "blocked")
         return await this.stop(project, card, fang.id, "blocked", report.summary);
 
@@ -312,6 +315,7 @@ export class CardRunner {
           `The review requested changes. Address every finding, then finish with the boros-report block:\n${verdict.findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
         );
         if (!report || this.cancelledWhy(project, card)) return await cancelled();
+        await this.followUp(project, card, report, fang.id);
         if (report.status !== "done")
           return await this.stop(project, card, fang.id, "blocked", report?.summary ?? "stopped");
         await wt.commitAll(`fix(${card.id}): address review findings`);
@@ -430,6 +434,7 @@ export class CardRunner {
             summary: `The agent failed ${failures} times: ${turn.text.slice(-500)}`,
             decisions: [],
             lessons: [],
+            findings: [],
           };
         }
         message = "Finish with the boros-report block as described in your instructions.";
@@ -449,6 +454,7 @@ export class CardRunner {
               summary: `The agent sent ${invalidWrites} invalid write requests. ${step.message}`,
               decisions: [],
               lessons: [],
+              findings: [],
             };
           }
           message = step.message;
@@ -647,6 +653,16 @@ export class CardRunner {
     } finally {
       this.d.sessions.end(chew.id);
     }
+  }
+
+  private async followUp(project: Project, card: Card, report: FangReport, sessionId: string): Promise<void> {
+    const findings = report.findings.flatMap((f) => {
+      const r = Finding.safeParse(f);
+      return r.success ? [r.data] : [];
+    });
+    if (findings.length === 0 || !this.d.followUps) return;
+    // A failure here must never stop the card that found the problem.
+    await this.d.followUps(project, card, findings, sessionId).catch(() => {});
   }
 
   /** The card was cancelled (by the user, or by the head with the user's confirmation). */
