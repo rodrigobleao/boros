@@ -113,6 +113,13 @@ describe("card <-> issue", () => {
     expect(back?.acceptance).toEqual(["works"]);
   });
 
+  it("keeps a cancelled backlog card, so its id stays taken", () => {
+    const { issue, back } = asIssue({ ...backlogCard, status: "cancelled" }, "closed");
+    expect(issue.labels.some((l) => l.startsWith("backlog:"))).toBe(false);
+    expect(back).toMatchObject({ id: backlogCard.id, status: "cancelled", writeScope: [] });
+    expect(back?.backlog).toBeUndefined();
+  });
+
   it("ignores a ready card without a write scope", () => {
     const { back } = asIssue({ ...backlogCard, status: "ready", backlog: undefined });
     expect(back).toBeNull();

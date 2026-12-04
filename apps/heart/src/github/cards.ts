@@ -76,19 +76,22 @@ export function issueToCard(issue: {
         : "done"
       : (statusLabel ?? "ready");
   const inBacklog = status === "backlog";
+  // A closed card never runs again: a backlog card cancelled before promotion has no write scope, yet it must stay
+  // listed so its id is never reused.
+  const closed = status === "cancelled" || status === "done";
   const laneLabel = labelNames.find((l) => l.startsWith("backlog:"))?.slice(8);
   const lane = BacklogLane.safeParse(meta.backlog ?? laneLabel);
   const parsed = Card.safeParse({
     ...meta,
     title: issue.title.startsWith(`${id} `) ? issue.title.slice(id.length + 1) : issue.title,
     status,
-    acceptance: acceptance && acceptance.length > 0 ? acceptance : inBacklog ? [] : ["(see issue)"],
+    acceptance: acceptance && acceptance.length > 0 ? acceptance : inBacklog || closed ? [] : ["(see issue)"],
     ...(description ? { description } : {}),
     backlog: inBacklog ? (lane.success ? lane.data : "near-term") : undefined,
     issue: { number: issue.number, url: issue.html_url },
   });
   if (!parsed.success) return null;
-  // Only backlog cards may lack a write scope: anything else could not be run.
-  if (!inBacklog && parsed.data.writeScope.length === 0) return null;
+  // Only backlog and closed cards may lack a write scope: anything else could not be run.
+  if (!inBacklog && !closed && parsed.data.writeScope.length === 0) return null;
   return parsed.data;
 }
