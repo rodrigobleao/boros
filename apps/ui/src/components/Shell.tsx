@@ -23,8 +23,8 @@ function UsageChip() {
         className={clsx(
           "whitespace-nowrap rounded-full px-3 py-1 text-sm",
           pct !== null && pct !== undefined && pct >= 90
-            ? "bg-amber-soft text-amber"
-            : "bg-teal-soft text-teal",
+            ? "bg-gold-soft text-gold"
+            : "bg-accent-soft text-accent",
         )}
         aria-expanded={open}
       >
@@ -87,13 +87,13 @@ function SessionLink({ s, project }: { s: SessionInfo; project: string }) {
     <Link
       to="/p/$project/fang/$session"
       params={{ project, session: s.id }}
-      className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-teal-soft [&.active]:bg-teal-soft"
+      className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-accent-soft [&.active]:bg-accent-soft"
     >
       <span className="truncate">{s.title}</span>
       <span
         className={clsx(
           "shrink-0 text-xs",
-          waiting ? "text-amber" : s.state === "basked" ? "text-muted" : "text-teal",
+          waiting ? "text-gold" : s.state === "basked" ? "text-muted" : "text-accent",
         )}
       >
         {waiting
@@ -116,7 +116,7 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
     (s) => (s.kind === "fang" || s.kind === "chew" || s.kind === "rescue") && s.state !== "ended",
   );
   const item =
-    "block rounded-lg px-3 py-2 hover:bg-teal-soft [&.active]:bg-teal-soft [&.active]:font-semibold";
+    "block rounded-lg px-3 py-2 hover:bg-accent-soft [&.active]:bg-accent-soft [&.active]:font-semibold";
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: closes the mobile drawer after a link is followed
     <nav className="flex h-full flex-col gap-6 p-4" aria-label="Main" onClick={onNavigate}>
@@ -193,19 +193,19 @@ export function Shell() {
         <ProjectSelector current={params.project} />
         <div className="ml-auto flex items-center gap-2">
           {approvals > 0 && (
-            <Link to="/approvals" className="rounded-full bg-amber-soft px-3 py-1 text-sm text-amber">
+            <Link to="/approvals" className="rounded-full bg-gold-soft px-3 py-1 text-sm text-gold">
               {approvals} to approve
             </Link>
           )}
           <UsageChip />
           <Link
             to="/notifications"
-            className="relative rounded-full px-2 py-1 text-sm hover:bg-teal-soft"
+            className="relative rounded-full px-2 py-1 text-sm hover:bg-accent-soft"
             aria-label={`Notifications, ${unread} unread`}
           >
             Inbox
             {unread > 0 && (
-              <span className="ml-1 rounded-full bg-teal px-1.5 text-xs text-surface">{unread}</span>
+              <span className="ml-1 rounded-full bg-accent px-1.5 text-xs text-ground">{unread}</span>
             )}
           </Link>
         </div>
@@ -243,14 +243,14 @@ export function Shell() {
               to="/p/$project"
               params={{ project: params.project }}
               activeOptions={{ exact: true }}
-              className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-teal"
+              className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent"
             >
               Chat
             </Link>
             <Link
               to="/p/$project/board"
               params={{ project: params.project }}
-              className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-teal"
+              className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent"
             >
               Board
             </Link>
@@ -259,20 +259,20 @@ export function Shell() {
           <Link
             to="/"
             activeOptions={{ exact: true }}
-            className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-teal"
+            className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent"
           >
             Chat
           </Link>
         )}
         <Link
           to="/feast"
-          className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-teal"
+          className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent"
         >
           Feast
         </Link>
         <Link
           to="/projects"
-          className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-teal"
+          className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent"
         >
           All projects
         </Link>

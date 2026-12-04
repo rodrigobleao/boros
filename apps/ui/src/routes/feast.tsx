@@ -21,7 +21,7 @@ function Channel(props: {
       <span className="text-2xl font-semibold tabular-nums">{Math.round(props.share)}%</span>
       <div className="relative h-64 w-16 rounded-2xl bg-ground py-3">
         <div
-          className="absolute inset-x-0 bottom-0 rounded-2xl bg-teal-soft"
+          className="absolute inset-x-0 bottom-0 rounded-2xl bg-accent-soft"
           style={{ height: `${Math.min(100, props.actual)}%` }}
           aria-hidden
         />
@@ -41,7 +41,7 @@ function Channel(props: {
       <span
         className={clsx(
           "text-sm",
-          props.state === "eating" ? "text-teal" : props.state === "paused" ? "text-amber" : "text-muted",
+          props.state === "eating" ? "text-accent" : props.state === "paused" ? "text-gold" : "text-muted",
         )}
       >
         {props.state === "eating" ? `eating ${props.running.join(", ")}` : props.state}
@@ -129,7 +129,7 @@ export function FeastPage() {
               type="checkbox"
               checked={data?.alwaysFeasting.enabled ?? false}
               onChange={(e) => void toggleAlways(e.target.checked)}
-              className="h-5 w-5 accent-teal"
+              className="h-5 w-5 accent-accent"
             />
             Use leftover quota before each reset
           </label>
@@ -145,7 +145,7 @@ export function FeastPage() {
             type="checkbox"
             checked={data?.alwaysFeasting.todayWeAreFeasting ?? false}
             onChange={(e) => void toggleToday(e.target.checked)}
-            className="h-5 w-5 accent-teal"
+            className="h-5 w-5 accent-accent"
           />
           <span>
             <strong>Today we are feasting</strong>{" "}

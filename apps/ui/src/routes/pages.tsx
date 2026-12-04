@@ -52,7 +52,7 @@ function SetupChecklist() {
       <ul className="mt-2 flex flex-col gap-2">
         {items.map((i) => (
           <li key={i.id} className="flex flex-wrap items-baseline gap-x-2">
-            <span className={i.done ? "text-teal" : "text-amber"}>{i.done ? "Done" : "To do"}</span>
+            <span className={i.done ? "text-accent" : "text-gold"}>{i.done ? "Done" : "To do"}</span>
             <span className="font-semibold">{i.label}</span>
             {!i.done &&
               (i.id === "push" ? (
@@ -121,7 +121,7 @@ export function TrailPage() {
             <Link
               to="/p/$project/fang/$session"
               params={{ project, session: s.id }}
-              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-teal-soft"
+              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-accent-soft"
             >
               <span className="truncate">{s.title}</span>
               <span className="shrink-0 text-sm text-muted">
@@ -178,7 +178,7 @@ export function BoardPage() {
             <h2
               className={clsx(
                 "mb-2 px-1 font-semibold",
-                (status === "needs_decision" || status === "awaiting_approval") && "text-amber",
+                (status === "needs_decision" || status === "awaiting_approval") && "text-gold",
               )}
             >
               {COLUMN_LABEL[status]} <span className="font-normal text-muted">{by(status).length}</span>
@@ -205,18 +205,18 @@ function CardItem({ card, onBite, onApprove }: { card: Card; onBite: () => void;
     <article className="rounded-xl border border-line bg-surface p-3 text-sm">
       <p className="text-muted">
         {card.id} · {card.type} · {card.repo}
-        {card.risk === "high" && <span className="ml-1 text-amber">· high risk</span>}
+        {card.risk === "high" && <span className="ml-1 text-gold">· high risk</span>}
       </p>
       <p className="mt-1 font-semibold">{card.title}</p>
       {card.dependsOn.length > 0 && <p className="mt-1 text-muted">After {card.dependsOn.join(", ")}</p>}
       <div className="mt-2 flex gap-2">
         {card.status === "ready" && (
-          <button type="button" onClick={onBite} className="rounded-lg bg-teal px-3 py-1 text-surface">
+          <button type="button" onClick={onBite} className="rounded-lg bg-accent px-3 py-1 text-ground">
             Bite this
           </button>
         )}
         {card.status === "awaiting_approval" && (
-          <button type="button" onClick={onApprove} className="rounded-lg bg-amber px-3 py-1 text-surface">
+          <button type="button" onClick={onApprove} className="rounded-lg bg-gold px-3 py-1 text-ground">
             Approve merge
           </button>
         )}
@@ -246,7 +246,7 @@ export function ProjectsPage() {
             <Link
               to="/p/$project"
               params={{ project: p.slug }}
-              className="block px-4 py-3 hover:bg-teal-soft"
+              className="block px-4 py-3 hover:bg-accent-soft"
             >
               <p className="font-semibold">{p.name}</p>
               <p className="text-sm text-muted">{p.repos.map((r) => r.github).join(", ")}</p>
@@ -297,7 +297,7 @@ export function NotificationsPage() {
         </button>
         <button
           type="button"
-          className="rounded-lg bg-teal px-3 py-1 text-sm text-surface"
+          className="rounded-lg bg-accent px-3 py-1 text-sm text-ground"
           onClick={async () =>
             setPush(
               (await enablePush())
@@ -309,10 +309,10 @@ export function NotificationsPage() {
           Enable push on this device
         </button>
       </div>
-      {push && <p className="mb-3 rounded-lg bg-teal-soft px-3 py-2 text-sm">{push}</p>}
+      {push && <p className="mb-3 rounded-lg bg-accent-soft px-3 py-2 text-sm">{push}</p>}
       <ul className="divide-y divide-line rounded-xl bg-surface">
         {(list.data ?? []).map((n) => (
-          <li key={n.id} className={clsx("px-4 py-3", !n.read && "border-l-4 border-teal")}>
+          <li key={n.id} className={clsx("px-4 py-3", !n.read && "border-l-4 border-accent")}>
             {n.url ? (
               <Link to={n.url} className="font-semibold hover:underline">
                 {n.title}
@@ -354,7 +354,7 @@ export function ApprovalsPage() {
               </span>
               <button
                 type="button"
-                className="rounded-lg bg-amber px-3 py-1 text-surface"
+                className="rounded-lg bg-gold px-3 py-1 text-ground"
                 onClick={async () => {
                   try {
                     await api("POST", `/api/cards/${project}/${card}/approve`);
@@ -394,7 +394,7 @@ export function LoginPage({ hasDevices, onDone }: { hasDevices: boolean; onDone:
             <p className="mb-4">Unlock boros with this device's passkey.</p>
             <button
               type="button"
-              className="w-full rounded-xl bg-teal py-3 font-semibold text-surface"
+              className="w-full rounded-xl bg-accent py-3 font-semibold text-ground"
               onClick={async () => {
                 try {
                   await confirmWithPasskey();
@@ -458,7 +458,7 @@ function PairForm({
         aria-label="Pairing code"
         className="flex-1 rounded-xl border border-line bg-surface px-3 py-2"
       />
-      <button type="submit" className="rounded-xl bg-teal px-4 font-semibold text-surface">
+      <button type="submit" className="rounded-xl bg-accent px-4 font-semibold text-ground">
         Pair
       </button>
     </form>

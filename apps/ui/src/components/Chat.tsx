@@ -71,13 +71,13 @@ function Paragraphs({ text }: { text: string }) {
 
 function Bubble({ m }: { m: ChatMessage }) {
   if (m.role === "tool") return <p className="px-1 text-xs text-muted">{m.text.slice(0, 140)}</p>;
-  if (m.role === "system") return <p className="rounded-lg bg-teal-soft px-3 py-2 text-sm">{m.text}</p>;
+  if (m.role === "system") return <p className="rounded-lg bg-accent-soft px-3 py-2 text-sm">{m.text}</p>;
   const mine = m.role === "user";
   return (
     <div
       className={clsx(
         "max-w-[44rem] rounded-2xl px-4 py-3",
-        mine ? "ml-auto bg-teal text-surface" : "bg-surface",
+        mine ? "ml-auto bg-accent text-ground" : "bg-surface",
       )}
     >
       <Text text={m.text} />
@@ -164,7 +164,7 @@ function RescueControls({ session, project }: { session: SessionInfo | undefined
             type="button"
             disabled={busy || session.state === "running"}
             onClick={() => void ship()}
-            className="rounded-lg bg-amber px-2 py-1 text-sm text-surface disabled:opacity-50"
+            className="rounded-lg bg-gold px-2 py-1 text-sm text-ground disabled:opacity-50"
             title="Pull request, review, CI, merge (Face ID)"
           >
             {busy ? "…" : "Ship"}
@@ -188,7 +188,7 @@ function RescueControls({ session, project }: { session: SessionInfo | undefined
         <button
           type="button"
           onClick={() => setNotice(null)}
-          className="max-w-xs truncate rounded-lg bg-teal-soft px-2 py-1 text-left text-sm"
+          className="max-w-xs truncate rounded-lg bg-accent-soft px-2 py-1 text-left text-sm"
           title={notice}
         >
           {notice}
@@ -327,7 +327,7 @@ export function Chat({
         <button
           type="button"
           onClick={() => setNotice(null)}
-          className="mx-4 mb-2 whitespace-pre-wrap rounded-lg bg-teal-soft px-3 py-2 text-left text-sm"
+          className="mx-4 mb-2 whitespace-pre-wrap rounded-lg bg-accent-soft px-3 py-2 text-left text-sm"
         >
           {notice}
         </button>
@@ -341,7 +341,7 @@ export function Chat({
               disabled={busy}
               title={COMMAND_HELP[c]}
               onClick={() => void run(c)}
-              className="shrink-0 rounded-full border border-line bg-surface px-4 py-1.5 text-sm hover:border-teal hover:text-teal disabled:opacity-50"
+              className="shrink-0 rounded-full border border-line bg-surface px-4 py-1.5 text-sm hover:border-accent hover:text-accent disabled:opacity-50"
             >
               {c}
             </button>
@@ -370,7 +370,7 @@ export function Chat({
         <button
           type="submit"
           disabled={!session || ended || !text.trim()}
-          className="rounded-xl bg-teal px-4 font-semibold text-surface disabled:opacity-40"
+          className="rounded-xl bg-accent px-4 font-semibold text-ground disabled:opacity-40"
         >
           Send
         </button>
