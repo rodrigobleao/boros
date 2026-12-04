@@ -57,6 +57,8 @@ export interface HeartDeps {
   now?: () => Date;
   /** Clone URL of a GitHub repository (tests point it to local folders). */
   referenceUrl?: (github: string) => string;
+  /** Extra wait after a runtime's quota resets before a paused card continues (tests set 0). */
+  quotaMarginMs?: number;
   /** How boros restarts, proves and installs a new version of itself (tests replace them). */
   update?: Partial<Pick<UpdaterDeps, "restart" | "smoke" | "install" | "build" | "checkEveryMs">>;
   /** How often to look at CI while waiting to merge (tests shorten it). */
@@ -154,6 +156,7 @@ export class Heart {
       windowPct: () => this.economy.windowPct(),
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
       merged: (project) => this.updater.merged(project),
+      quotaMarginMs: d.quotaMarginMs,
       followUps: (project, card, findings, sessionId) =>
         this.createFollowUps(project, card, findings, sessionId),
     });

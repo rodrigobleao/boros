@@ -69,6 +69,57 @@ export function claudeOptions(opts: StartOptions, pluginPath: string | null): Op
   };
 }
 
+/** Minutes to add to a UTC time to get the wall-clock time in a zone. */
+function zoneOffsetMinutes(utcMs: number, zone: string): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+      .formatToParts(new Date(utcMs))
+      .map((p) => [p.type, p.value]),
+  );
+  const n = (k: string) => Number(parts[k] ?? 0);
+  const wall = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"));
+  return Math.round((wall - utcMs) / 60_000);
+}
+
+/**
+ * Claude's own refusal for quota ("You've hit your 5-hour limit · resets 4:50pm (America/Fortaleza)"), read here so
+ * nothing outside this adapter knows its wording: the window, and the next time the reset clock time comes round in
+ * the zone it names. Null when the text is not such a refusal.
+ */
+export function quotaRefusal(
+  text: string,
+  now: Date = new Date(),
+): { window: "session" | "weekly"; resetsAt: string | null } | null {
+  const hit = /you(?:'|’)ve hit your ([^·\n]*?)limit/i.exec(text);
+  if (!hit) return null;
+  const window = /week|7-day/i.test(hit[1] ?? "") ? "weekly" : "session";
+  const reset = /resets\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?/i.exec(text);
+  if (!reset) return { window, resetsAt: null };
+  let hour = Number(reset[1]) % 12;
+  if ((reset[3] ?? "").toLowerCase() === "pm") hour += 12;
+  const minute = Number(reset[2] ?? 0);
+  const zone = reset[4] ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  try {
+    const offset = zoneOffsetMinutes(now.getTime(), zone);
+    const local = new Date(now.getTime() + offset * 60_000);
+    let at =
+      Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), hour, minute) -
+      offset * 60_000;
+    if (at <= now.getTime()) at += 24 * 3_600_000;
+    return { window, resetsAt: new Date(at).toISOString() };
+  } catch {
+    return { window, resetsAt: null }; // an unknown zone name
+  }
+}
+
 function toEvents(m: SDKMessage): AgentEvent[] {
   switch (m.type) {
     case "system":
@@ -100,11 +151,27 @@ function toEvents(m: SDKMessage): AgentEvent[] {
         }),
         { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       );
+      const text = m.subtype === "success" ? m.result : `error: ${m.subtype}`;
+      // In case the SDK sent no rejected rate_limit_event: the refusal reaches the heart in the common shape.
+      const refusal = quotaRefusal(text);
+      const refused: AgentEvent[] = refusal
+        ? [
+            {
+              type: "rate_limit",
+              window: refusal.window,
+              windowMinutes: refusal.window === "session" ? 300 : 7 * 24 * 60,
+              utilizationPct: 100,
+              resetsAt: refusal.resetsAt,
+              rejected: true,
+            },
+          ]
+        : [];
       return [
+        ...refused,
         {
           type: "result",
-          isError: m.is_error,
-          text: m.subtype === "success" ? m.result : `error: ${m.subtype}`,
+          isError: m.is_error || refusal !== null,
+          text,
           costUsd: m.total_cost_usd, // cumulative for the session: the heart keeps the latest
           durationMs: m.duration_ms,
           usage,

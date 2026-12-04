@@ -71,6 +71,7 @@ function setup(script: FakeScript, referenceUrl?: (github: string) => string) {
     backend,
     adapters: { fake },
     signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0 }),
+    quotaMarginMs: 0,
     // Never restart the test process, whatever this repository's checkout does.
     update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
     referenceUrl,
@@ -1288,6 +1289,48 @@ describe("card branches", () => {
     expect(isCardBranch("chore/ADOPT-2-catalog", "ADOPT-2")).toBe(true);
     expect(isCardBranch("feat/APP-10-other", "APP-1")).toBe(false);
     expect(isCardBranch("feat/XAPP-1-other", "APP-1")).toBe(false);
+  });
+});
+
+describe("a runtime quota exhausted while a card runs", () => {
+  function quotaSetup(refusals: number, resetsAt: () => string | null) {
+    let left = refusals;
+    const heard: string[] = [];
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        heard.push(text);
+        return report("done", { lessons: [] });
+      },
+      quota: (opts) => (opts.level === "executor" && left-- > 0 ? { resetsAt: resetsAt() } : undefined),
+      writes: { "src/a.ts": "a\n" },
+    });
+    return { ...t, heard };
+  }
+
+  it("pauses the card until the quota resets and resends the same message, never blocking it", async () => {
+    // More refusals than quality.cardFailureLimit (2): a quota is not a failure of the agent.
+    const t = quotaSetup(3, () => new Date(Date.now() - 1_000).toISOString());
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.heard).toEqual(["Implement this card now. Finish with the boros-report block."]);
+    expect(t.heart.sessions.list("app").filter((s) => s.kind === "fang")).toHaveLength(1);
+    expect(t.heart.notifier.list().some((n) => n.title.includes("APP-1 paused"))).toBe(true);
+  });
+
+  it("can be cancelled while it waits for the quota", async () => {
+    const t = quotaSetup(1, () => new Date(Date.now() + 3_600_000).toISOString());
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await until(() => t.heart.notifier.list().some((n) => n.title.includes("APP-1 paused")));
+    expect(t.heart.runner.cancel("app", "APP-1", "not now")).toBe(true);
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("cancelled");
+    expect(t.heard).toEqual([]);
   });
 });
 

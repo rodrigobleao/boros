@@ -44,6 +44,8 @@ export interface TurnResult {
   isError: boolean;
   costUsd: number;
   tokens: number;
+  /** Set when the runtime refused the turn because one of its quota windows is used up. */
+  quota?: { window: "session" | "weekly"; resetsAt: string | null } | null;
 }
 
 interface Live {
@@ -59,6 +61,8 @@ interface Live {
   repeats: number;
   /** After a loop stop, the interrupted turn's own result must not answer the next waiter. */
   swallowResult: boolean;
+  /** The quota window that refused the current turn, if any (vendor-neutral, from the runtime's rate_limit). */
+  quota: { window: "session" | "weekly"; resetsAt: string | null } | null;
 }
 
 export interface UsageSink {
@@ -148,6 +152,7 @@ export class SessionManager {
       lastTool: "",
       repeats: 0,
       swallowResult: false,
+      quota: null,
     };
     this.live.set(info.id, live);
     this.deps.db.run(
@@ -208,6 +213,7 @@ export class SessionManager {
     const live = this.live.get(sessionId);
     if (!live) throw new Error("session is not running");
     this.record(sessionId, from === "user" ? "user" : "system", text);
+    live.quota = null;
     this.setState(live, "running");
     const done = new Promise<TurnResult>((resolve) => live.waiters.push(resolve));
     live.agent.send(facts ? `${facts}\n\n---\n\n${text}` : text);
@@ -310,6 +316,7 @@ export class SessionManager {
         }
         case "rate_limit":
           this.deps.usage.onRateLimit(live.info.runtime, e);
+          if (e.rejected) live.quota = { window: e.window, resetsAt: e.resetsAt };
           break;
         case "error":
           this.record(live.info.id, "system", `error: ${e.message}`);
@@ -367,7 +374,7 @@ export class SessionManager {
 
   private resolve(live: Live, r: TurnResult): void {
     const w = live.waiters.shift();
-    if (w) w(r);
+    if (w) w({ ...r, quota: r.isError ? live.quota : null });
     if (live.waiters.length === 0 && live.info.state === "running") this.setState(live, "waiting_user");
   }
 
