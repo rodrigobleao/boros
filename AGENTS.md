@@ -25,6 +25,8 @@ on it like on any other project (it is registered as the `boros` project).
 ## Rules
 
 - Everything in this repository is written in English.
+- Never switch branches in the boros checkout (`~/Dev/boros`): the heart runs from it and updates itself only on a
+  clean `main`. Work in a git worktree outside the repository (`git worktree add ../boros-wt/<branch> -b <branch>`).
 - Cards touching the Constitution, `brain/defaults.yaml`, the sandbox, the scheduler, merge rules or the
   settings schema are high risk automatically and need the user's approval.
 - A brain change updates `brain/CHANGELOG.md`.
