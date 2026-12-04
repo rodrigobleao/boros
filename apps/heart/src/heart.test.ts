@@ -74,6 +74,7 @@ function setup(script: FakeScript, referenceUrl?: (github: string) => string) {
     // Never restart the test process, whatever this repository's checkout does.
     update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
     referenceUrl,
+    checksPollMs: 1,
   });
   heart.projects.upsert({
     slug: "app",
@@ -1279,5 +1280,41 @@ describe("card branches", () => {
     expect(isCardBranch("chore/ADOPT-2-catalog", "ADOPT-2")).toBe(true);
     expect(isCardBranch("feat/APP-10-other", "APP-1")).toBe(false);
     expect(isCardBranch("feat/XAPP-1-other", "APP-1")).toBe(false);
+  });
+});
+
+describe("CI on the pull request", () => {
+  const ship = (id: string) =>
+    setup({
+      respond: (opts) =>
+        opts.level === "planner"
+          ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard(id)] })}\n\`\`\``
+          : opts.level === "investigator"
+            ? approve
+            : report("done"),
+      writes: { "src/feature.ts": "export const feature = 1;\n" },
+    });
+
+  it("runs CI again when it was cancelled before running, then merges", async () => {
+    const t = ship("APP-1");
+    t.backend.checkStates = ["cancelled", "pending", "success"];
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.reruns).toEqual(["feat/APP-1-card-app-1"]);
+    expect(t.backend.prs[0]?.merged).toBe(true);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+  });
+
+  it("blocks the card when CI keeps being cancelled", async () => {
+    const t = ship("APP-1");
+    t.backend.checkStates = ["cancelled", "cancelled", "cancelled"];
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.reruns).toHaveLength(2);
+    expect(t.backend.prs[0]?.merged).toBe(false);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("blocked");
+    expect(t.backend.comments.at(-1)?.body).toContain("CI was cancelled 3 times");
   });
 });
