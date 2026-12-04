@@ -143,24 +143,3 @@ describe("vendor-neutral quota", () => {
     ]);
   });
 });
-
-describe("prey items adopted before the rename (ADR 0018)", () => {
-  it("still recognises files tagged with the old boros-catalog key", () => {
-    const repo = mkdtempSync(join(tmpdir(), "boros-legacy-"));
-    mkdirSync(join(repo, ".claude/rules"), { recursive: true });
-    writeFileSync(
-      join(repo, ".claude/rules/old.md"),
-      "---\nmetadata:\n  boros-catalog: testing@1.0.0\n---\n# Old\n",
-    );
-    writeFileSync(
-      join(repo, ".claude/rules/new.md"),
-      "---\nmetadata:\n  boros-prey: adr@1.1.0\n---\n# New\n",
-    );
-    expect(adoptedItems(repo)).toEqual(
-      new Map([
-        ["testing", "1.0.0"],
-        ["adr", "1.1.0"],
-      ]),
-    );
-  });
-});

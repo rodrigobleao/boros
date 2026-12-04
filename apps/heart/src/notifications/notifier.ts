@@ -26,6 +26,34 @@ export interface NotificationRecord {
  * period (work / awake / sleep) and the event's priority (decisions 44–45). When sleep ends, one summary push
  * covers what stayed silent.
  */
+/**
+ * The contact the push services see in every push (VAPID `sub`). It must be a valid mailto: or https: address:
+ * Apple rejects `localhost` with 403 BadJwtToken. A reserved example domain, so no personal address leaves the Mac.
+ */
+export const VAPID_SUBJECT = "mailto:boros@example.com";
+
+/** The last failed push to a device's push service, kept until a push to it succeeds. */
+export interface PushProblem {
+  service: string;
+  status: number | null;
+  detail: string;
+  at: string;
+}
+
+export interface PushHealth {
+  devices: number;
+  problems: PushProblem[];
+}
+
+/** Read from the database alone, so `boros doctor` can show it while the heart runs. */
+export function pushHealth(db: Db): PushHealth {
+  const devices = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM push_subscriptions")?.n ?? 0;
+  const problems = db
+    .all<{ value: string }>("SELECT value FROM kv WHERE key LIKE 'push.error:%'")
+    .map((r) => JSON.parse(r.value) as PushProblem);
+  return { devices, problems };
+}
+
 export class Notifier {
   private vapid: { publicKey: string; privateKey: string };
 
@@ -37,7 +65,7 @@ export class Notifier {
     private readonly now: () => Date = () => new Date(),
   ) {
     this.vapid = loadOrCreateVapid(vapidFile);
-    webpush.setVapidDetails("mailto:boros@localhost", this.vapid.publicKey, this.vapid.privateKey);
+    webpush.setVapidDetails(VAPID_SUBJECT, this.vapid.publicKey, this.vapid.privateKey);
   }
 
   publicKey(): string {
@@ -110,6 +138,11 @@ export class Notifier {
       });
   }
 
+  /** Devices that receive push notifications, and the last failure of each one that is failing. */
+  pushHealth(): PushHealth {
+    return pushHealth(this.db);
+  }
+
   markSleepStart(): void {
     const n = this.settings.get().notifications;
     if (
@@ -124,12 +157,26 @@ export class Notifier {
     const subs = this.db.all<{ endpoint: string; json: string }>("SELECT * FROM push_subscriptions");
     await Promise.all(
       subs.map(async (s) => {
+        const key = `push.error:${s.endpoint}`;
         try {
           await webpush.sendNotification(JSON.parse(s.json), JSON.stringify(payload));
+          this.db.run("DELETE FROM kv WHERE key = ?", key);
         } catch (err) {
-          const status = (err as { statusCode?: number }).statusCode;
-          if (status === 404 || status === 410)
+          const e = err as { statusCode?: number; body?: string; message?: string };
+          if (e.statusCode === 404 || e.statusCode === 410) {
+            // The device turned notifications off or the subscription expired.
             this.db.run("DELETE FROM push_subscriptions WHERE endpoint = ?", s.endpoint);
+            this.db.run("DELETE FROM kv WHERE key = ?", key);
+            return;
+          }
+          // Never a notification about it: it would fail the same way. boros doctor shows it.
+          const problem: PushProblem = {
+            service: new URL(s.endpoint).host,
+            status: e.statusCode ?? null,
+            detail: String(e.body ?? e.message ?? err).slice(0, 300),
+            at: this.now().toISOString(),
+          };
+          this.db.kvSet(key, JSON.stringify(problem));
         }
       }),
     );
