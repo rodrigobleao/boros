@@ -184,6 +184,42 @@ export function createApp(d: AppDeps) {
     return c.json({ ok: true });
   });
 
+  // Rescue (ADR 0014): starting and shipping are biometric; closing without shipping changes nothing.
+  const failed = (c: Context, e: unknown) =>
+    c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+  app.get("/api/projects/:slug/rescue", (c) => {
+    const r = h.rescue.get(c.req.param("slug"));
+    return c.json(r ? { card: r.card.id, sessionId: r.sessionId, pr: r.pr, shipping: r.shipping } : null);
+  });
+  app.post("/api/projects/:slug/rescue", async (c) => {
+    const denied = requireElevation(c);
+    if (denied) return denied;
+    const body = z.object({ goal: z.string().min(1).max(4_000) }).parse(await c.req.json());
+    try {
+      const r = await h.startRescue(c.req.param("slug"), body.goal);
+      return c.json({ card: r.card.id, sessionId: r.sessionId });
+    } catch (e) {
+      return failed(c, e);
+    }
+  });
+  app.post("/api/projects/:slug/rescue/ship", async (c) => {
+    const denied = requireElevation(c);
+    if (denied) return denied;
+    try {
+      return c.json({ outcome: await h.shipRescue(c.req.param("slug")) });
+    } catch (e) {
+      return failed(c, e);
+    }
+  });
+  app.post("/api/projects/:slug/rescue/abort", async (c) => {
+    try {
+      await h.abortRescue(c.req.param("slug"));
+      return c.json({ ok: true });
+    } catch (e) {
+      return failed(c, e);
+    }
+  });
+
   // Feast.
   app.get("/api/feast", async (c) => c.json(await h.tick()));
   app.post("/api/feast/shares", async (c) => {

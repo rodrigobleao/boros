@@ -1,0 +1,126 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { deployGuard, MAX_BOOT_ATTEMPTS } from "./deploy-guard";
+import { DEPLOY_FILE, Updater } from "./updater";
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
+
+/** A BOROS checkout cloned from a bare origin, with one new commit on origin waiting to be pulled. */
+function checkout() {
+  const root = mkdtempSync(join(tmpdir(), "boros-update-"));
+  const origin = join(root, "origin.git");
+  const seed = join(root, "seed");
+  mkdirSync(seed);
+  git(root, "init", "-q", "--bare", "-b", "main", origin);
+  git(seed, "init", "-q", "-b", "main");
+  git(seed, "config", "user.name", "t");
+  git(seed, "config", "user.email", "t@t");
+  writeFileSync(join(seed, "a.txt"), "1\n");
+  git(seed, "add", "-A");
+  git(seed, "commit", "-qm", "one");
+  git(seed, "remote", "add", "origin", origin);
+  git(seed, "push", "-q", "origin", "main");
+  const repo = join(root, "boros");
+  git(root, "clone", "-q", origin, repo);
+  const from = git(repo, "rev-parse", "HEAD");
+  writeFileSync(join(seed, "a.txt"), "2\n");
+  git(seed, "commit", "-qam", "two");
+  git(seed, "push", "-q", "origin", "main");
+  const to = git(seed, "rev-parse", "HEAD");
+  const home = join(root, "home");
+  mkdirSync(home);
+  return { repo, home, from, to };
+}
+
+function updater(c: ReturnType<typeof checkout>, opts: { smoke?: boolean; busy?: boolean } = {}) {
+  const kv = new Map<string, string>();
+  const notes: string[] = [];
+  let restarts = 0;
+  const u = new Updater({
+    repoDir: c.repo,
+    home: c.home,
+    busy: () => opts.busy ?? false,
+    notify: (_e, title, body) => notes.push(`${title}: ${body}`),
+    kvGet: (k) => kv.get(k) ?? null,
+    kvSet: (k, v) => kv.set(k, v),
+    restart: () => restarts++,
+    smoke: async () => ({ ok: opts.smoke ?? true, output: "boom" }),
+    install: async () => ({ ok: true, output: "" }),
+  });
+  return { u, notes, restarts: () => restarts, kv };
+}
+
+const boros = (path: string) => ({
+  slug: "boros",
+  name: "BOROS",
+  repos: [{ name: "boros", path, github: "me/boros" }],
+});
+
+describe("self-update (ADR 0014)", () => {
+  it("updates after a merge in its own repository, then restarts", async () => {
+    const c = checkout();
+    const t = updater(c);
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    t.u.merged({ ...boros(c.repo), slug: "other" });
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.to);
+    expect(t.restarts()).toBe(1);
+    expect(JSON.parse(readFileSync(join(c.home, DEPLOY_FILE), "utf8"))).toMatchObject({
+      from: c.from,
+      to: c.to,
+      attempts: 0,
+    });
+  });
+
+  it("waits while something runs", async () => {
+    const c = checkout();
+    const t = updater(c, { busy: true });
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("waiting");
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.from);
+  });
+
+  it("stays on the old version when the new one does not load, and does not retry it", async () => {
+    const c = checkout();
+    const t = updater(c, { smoke: false });
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("failed");
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.from);
+    expect(t.restarts()).toBe(0);
+    expect(t.notes.at(-1)).toContain("does not load");
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("current");
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.from);
+  });
+
+  it("refuses a checkout with local changes", async () => {
+    const c = checkout();
+    writeFileSync(join(c.repo, "a.txt"), "mine\n");
+    const t = updater(c);
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("failed");
+    expect(t.notes.at(-1)).toContain("local changes");
+  });
+
+  it("rolls back when the new version keeps failing at boot", () => {
+    const c = checkout();
+    git(c.repo, "pull", "-q", "--ff-only");
+    writeFileSync(join(c.home, DEPLOY_FILE), JSON.stringify({ from: c.from, to: c.to, at: "", attempts: 0 }));
+    const log: string[] = [];
+    for (let i = 0; i < MAX_BOOT_ATTEMPTS; i++)
+      expect(deployGuard(c.home, c.repo, (m) => log.push(m))).toBe(false);
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.to);
+    expect(deployGuard(c.home, c.repo, (m) => log.push(m))).toBe(true);
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.from);
+    expect(JSON.parse(readFileSync(join(c.home, DEPLOY_FILE), "utf8")).rolledBack).toBe(true);
+    // The old version boots normally afterwards.
+    expect(deployGuard(c.home, c.repo, () => {})).toBe(false);
+    expect(existsSync(join(c.home, DEPLOY_FILE))).toBe(true);
+  });
+});

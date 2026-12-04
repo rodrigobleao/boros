@@ -141,6 +141,11 @@ export const HeadAction = z.discriminatedUnion("action", [
     reason: z.string().min(1).max(2_000),
     changes: CardChanges,
   }),
+  /** Propose a rescue session (ADR 0014) for what cards cannot fix. Needs Face ID. */
+  z.object({
+    action: z.literal("start_rescue"),
+    goal: z.string().min(1).max(4_000),
+  }),
   z.object({
     action: z.literal("register_project"),
     slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),

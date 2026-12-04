@@ -17,7 +17,7 @@ export const COMMANDS = [
 export const Command = z.enum(COMMANDS);
 export type Command = z.infer<typeof Command>;
 
-export const SESSION_KINDS = ["head", "global", "fang", "chew"] as const;
+export const SESSION_KINDS = ["head", "global", "fang", "chew", "rescue"] as const;
 export const SessionKind = z.enum(SESSION_KINDS);
 export type SessionKind = z.infer<typeof SessionKind>;
 

@@ -1,5 +1,6 @@
 import type { ChatMessage, Command, RuntimeId, SessionInfo, Tier } from "@boros/shared";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
@@ -98,6 +99,102 @@ function PendingActions({ project }: { project: string }) {
         <PendingActionItem key={a.id} action={a} />
       ))}
     </section>
+  );
+}
+
+/**
+ * Rescue (ADR 0014): from the project's chat, start an agent that fixes what cards cannot (Face ID); in its own
+ * tab, ship it through review and CI (Face ID) or close it.
+ */
+function RescueControls({ session, project }: { session: SessionInfo | undefined; project: string }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const rescue = session?.kind === "rescue";
+
+  async function call(fn: () => Promise<string | null>) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      setNotice(await fn());
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const start = () =>
+    call(async () => {
+      const goal = window.prompt("Rescue: what is broken, or what must be fixed now?");
+      if (!goal?.trim()) return null;
+      const r = await api<{ sessionId: string }>("POST", `/api/projects/${project}/rescue`, {
+        goal: goal.trim(),
+      });
+      await navigate({ to: "/p/$project/fang/$session", params: { project, session: r.sessionId } });
+      return null;
+    });
+  const ship = () =>
+    call(async () => {
+      const r = await api<{ outcome: string }>("POST", `/api/projects/${project}/rescue/ship`);
+      return (
+        {
+          merged: "Merged. BOROS updates itself once nothing is running.",
+          changes_requested:
+            "The review asked for changes; the agent is fixing them. Ship again when it is done.",
+          ci_failed: "CI failed; the agent is looking into it. Ship again when it is done.",
+          conflict:
+            "The branch conflicts with the default branch; the agent is resolving it. Ship again when it is done.",
+        }[r.outcome] ?? r.outcome
+      );
+    });
+  const close = () =>
+    call(async () => {
+      if (!window.confirm("Close this rescue without shipping? Its work stays on its branch.")) return null;
+      await api("POST", `/api/projects/${project}/rescue/abort`);
+      return "Closed. Its work stays on its branch.";
+    });
+
+  const button = "rounded-lg border border-line px-2 py-1 text-sm disabled:opacity-50";
+  return (
+    <>
+      {rescue && session.state !== "ended" ? (
+        <>
+          <button
+            type="button"
+            disabled={busy || session.state === "running"}
+            onClick={() => void ship()}
+            className="rounded-lg bg-amber px-2 py-1 text-sm text-surface disabled:opacity-50"
+            title="Pull request, review, CI, merge (Face ID)"
+          >
+            {busy ? "…" : "Ship"}
+          </button>
+          <button type="button" disabled={busy} onClick={() => void close()} className={button}>
+            Close
+          </button>
+        </>
+      ) : !rescue ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void start()}
+          className={button}
+          title="An agent you talk to directly, for what cards cannot fix (Face ID)"
+        >
+          Rescue
+        </button>
+      ) : null}
+      {notice && (
+        <button
+          type="button"
+          onClick={() => setNotice(null)}
+          className="max-w-xs truncate rounded-lg bg-teal-soft px-2 py-1 text-left text-sm"
+          title={notice}
+        >
+          {notice}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -201,7 +298,10 @@ export function Chat({
               Stop
             </button>
           )}
-          {session && <ModelSelector session={session} />}
+          {project && (commands || session?.kind === "rescue") && (
+            <RescueControls session={session} project={project} />
+          )}
+          {session && session.kind !== "rescue" && <ModelSelector session={session} />}
         </div>
       </div>
 

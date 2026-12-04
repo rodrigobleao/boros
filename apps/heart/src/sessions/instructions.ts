@@ -56,6 +56,16 @@ export class Instructions {
       .join("\n\n---\n\n");
   }
 
+  /** A rescue session (ADR 0014): the user's own supervised fix, outside the card flow. */
+  rescue(project: Project, goal: string, logsDir: string): string {
+    return [
+      this.read("constitution.md"),
+      this.read("protocols/rescue.md"),
+      `## Project: ${project.name} (${project.slug})\nRepositories: ${project.repos.map((r) => `${r.name} (${r.github})`).join(", ")}.\nThe heart's logs are in ${logsDir} (ask the user to paste lines if you cannot read them).`,
+      `## What the user asked\n${goal}`,
+    ].join("\n\n---\n\n");
+  }
+
   chew(brief: string, diff: string): string {
     return [
       this.read("constitution.md"),
