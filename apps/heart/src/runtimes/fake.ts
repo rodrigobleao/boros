@@ -11,6 +11,8 @@ export interface FakeScript {
   writes?: Record<string, string>;
   /** Tool calls the agent "makes" on each turn before answering. */
   tools?: (turn: number) => Array<{ name: string; summary: string }>;
+  /** A turn the runtime refuses because its quota is exhausted (when this returns a reset time or null). */
+  quota?: (opts: StartOptions, text: string, turn: number) => { resetsAt: string | null } | undefined;
   costPerTurn?: number;
   utilizationPerTurn?: number;
 }
@@ -34,13 +36,37 @@ export class FakeAdapter implements RuntimeAdapter {
     this.sessions.push(opts);
     const events = new Channel<AgentEvent>();
     let turn = 0;
+    let wrote = false;
     let cost = 0;
     events.push({ type: "session", runtimeSessionId: `fake-${this.sessions.length}` });
     return {
       events,
       send: (text) => {
         queueMicrotask(() => {
-          if (turn === 0 && opts.level === "executor") {
+          const refused = this.script.quota?.(opts, text, turn);
+          if (refused) {
+            turn++;
+            events.push({
+              type: "rate_limit",
+              window: "session",
+              windowMinutes: 300,
+              utilizationPct: 100,
+              resetsAt: refused.resetsAt,
+              rejected: true,
+            });
+            events.push({
+              type: "result",
+              isError: true,
+              text: "Quota exhausted.",
+              costUsd: cost,
+              durationMs: 5,
+              usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            });
+            return;
+          }
+          // The first answered turn does the work, as a refused turn changes nothing.
+          if (!wrote && opts.level === "executor") {
+            wrote = true;
             for (const [file, content] of Object.entries(this.script.writes ?? {})) {
               const path = join(opts.cwd, file);
               mkdirSync(dirname(path), { recursive: true });

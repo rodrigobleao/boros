@@ -112,6 +112,8 @@ export interface RunnerDeps {
   windowPct: () => number | null;
   /** Show a message from the heart in a session's chat. */
   tell: (project: string, sessionId: string, text: string) => void;
+  /** Extra wait after a quota window resets, before the card continues. Tests set 0. */
+  quotaMarginMs?: number;
   /** Problems a fang found outside its card's scope become cards of their own. */
   followUps?: (project: Project, card: Card, findings: Finding[], sessionId: string) => Promise<void>;
   /** A card of this project was merged (boros updates itself after its own merges). */
@@ -132,6 +134,8 @@ export class CardRunner {
   private active = new Map<string, { card: Card; fang: string | null; cancelled: string | null }>();
   /** The question each waiting fang asked the user (session id -> question). */
   private questions = new Map<string, string>();
+  /** Cards paused until their runtime's quota resets (project/card -> wake them early). */
+  private pauses = new Map<string, () => void>();
 
   constructor(private readonly d: RunnerDeps) {}
 
@@ -157,6 +161,7 @@ export class CardRunner {
     const entry = this.active.get(key);
     if (!entry) return false;
     entry.cancelled = reason;
+    this.pauses.get(key)?.();
     if (entry.fang) {
       const write = [...this.writes.values()].find((p) => p.sessionId === entry.fang);
       if (write) this.decideWrite(write.request.id, { kind: "reply", text: "cancel" });
@@ -602,6 +607,11 @@ export class CardRunner {
     for (;;) {
       const turn = await this.d.sessions.send(sessionId, message, "heart");
       if (this.cancelledWhy(project, card)) return null;
+      // A refusal for quota is not a failure of the agent: wait for the window to reset, then send the same message.
+      if (turn.isError && turn.quota) {
+        if (!(await this.waitForQuota(project, card, sessionId, turn.quota))) return null;
+        continue;
+      }
       // The head may have changed the card (budget, criteria) while the turn ran.
       card = this.current(project, card);
       if (turn.tokens >= card.tokenBudget * s.cards.budgetAlert && !alerted) {
@@ -841,6 +851,46 @@ export class CardRunner {
     } finally {
       this.d.sessions.end(chew.id);
     }
+  }
+
+  /** Pause the card until the runtime's quota resets. Returns false if it was cancelled meanwhile. */
+  private async waitForQuota(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    quota: { window: "session" | "weekly"; resetsAt: string | null },
+  ): Promise<boolean> {
+    const resets = quota.resetsAt ? Date.parse(quota.resetsAt) : Number.NaN;
+    const wait = Number.isFinite(resets)
+      ? Math.max(0, resets - Date.now()) + (this.d.quotaMarginMs ?? 60_000)
+      : 15 * 60_000;
+    const at = new Date(Date.now() + wait).toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const window = quota.window === "weekly" ? "weekly" : "session";
+    this.d.notify(
+      "card.handoff",
+      `${card.id} paused until ${at}`,
+      `The runtime's ${window} quota is used up. The card continues by itself when it resets.`,
+      `/p/${project.slug}/board`,
+    );
+    this.d.tell(
+      project.slug,
+      sessionId,
+      `Paused: the runtime's ${window} quota is used up. The card continues by itself at ${at}.`,
+    );
+    const key = `${project.slug}/${card.id}`;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, wait);
+      timer.unref?.();
+      this.pauses.set(key, () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    this.pauses.delete(key);
+    return !this.cancelledWhy(project, card);
   }
 
   private async followUp(project: Project, card: Card, report: FangReport, sessionId: string): Promise<void> {
