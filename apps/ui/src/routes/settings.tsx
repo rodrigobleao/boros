@@ -236,7 +236,7 @@ function RolesEditor({
 }) {
   const set = (role: (typeof ROLES)[number], list: RoleAssignment[]) => onSave({ ...roles, [role]: list });
   return (
-    <div className="flex flex-col divide-y divide-line">
+    <div className="flex flex-col divide-y divide-border">
       {ROLES.map((role) => {
         const list = roles[role] ?? [];
         return (
@@ -507,7 +507,7 @@ export function SettingsPage() {
               onSave={(roles) => void save({ roles })}
             />
           ) : (
-            <div className="divide-y divide-line">
+            <div className="divide-y divide-border">
               {leaves(
                 { [s.key]: values[s.key] } as Record<string, unknown>,
                 { [s.key]: defaults[s.key] } as Record<string, unknown>,
