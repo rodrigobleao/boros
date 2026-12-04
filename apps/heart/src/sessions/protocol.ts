@@ -69,6 +69,8 @@ export const FangReport = z.object({
   commitMessage: z.string().optional(),
   /** Only with status "write_request". Validated separately, so a bad one is answered with the reason. */
   write: z.unknown().optional(),
+  /** With status needs_decision: paths the fang asks to add to its write scope. Only the user's tap adds them. */
+  scope: z.array(z.unknown()).max(10).optional(),
   /** Problems outside the card's scope. Validated one by one: a bad finding never voids the report. */
   findings: z.array(z.unknown()).max(20).default([]),
 });

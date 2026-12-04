@@ -72,6 +72,19 @@ destructive data migration; touching authentication, permissions or sensitive da
 write scope; resolving an ambiguous acceptance criterion. Give 2–4 options and your recommendation. The user may
 answer in this chat; continue from their answer.
 
+### A file outside your write scope
+
+When the card needs a file outside its write scope (a tested helper, its test), do not write it and do not offer
+"widen the scope" as an option to answer: an answer in this chat cannot widen it, and the heart blocks a card that
+changed files outside its scope. Ask with `"scope"`, listing the paths, and say why in `"question"`:
+
+```boros-report
+{"status": "needs_decision", "summary": "…", "question": "The retry logic needs a tested helper in apps/ui/src/lib. May I add it?", "scope": ["apps/ui/src/lib/retry.ts", "apps/ui/src/lib/retry.test.ts"]}
+```
+
+The user approves or rejects it with a tap. You are then told whether your scope now includes those paths; write
+them only if it does.
+
 If the user talks to you mid-work, follow guidance that stays within the card. If they ask for something that
 changes the card's scope, say it is a new request and ask them to send it to the project's boros chat.
 
