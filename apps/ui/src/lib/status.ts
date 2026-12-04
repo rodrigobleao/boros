@@ -23,3 +23,24 @@ export const STATUS_DOT: Record<CardStatus, string> = {
   done: "bg-status-done",
   cancelled: "bg-status-idle",
 };
+
+/**
+ * What an agent in the sidebar is doing. An idle agent is not a request for the user: a fang is idle while its
+ * card is reviewed, waits for CI or merges. Only its card's state says whether the user is needed.
+ */
+export function agentState(
+  session: { kind: string; state: string },
+  card: CardStatus | undefined,
+): { label: string; className: string } {
+  if (session.state === "basked") return { label: "basking", className: "text-status-idle" };
+  if (session.kind === "chew") return { label: "reviewing", className: "text-status-review" };
+  if (session.kind === "rescue")
+    return session.state === "waiting_user"
+      ? { label: "your turn", className: "text-status-attention" }
+      : { label: "rescue", className: "text-status-blocked" };
+  if (card === "needs_decision") return { label: "needs you", className: "text-status-attention" };
+  if (card === "awaiting_approval") return { label: "needs approval", className: "text-status-attention" };
+  if (card === "review") return { label: "in review", className: "text-status-review" };
+  if (card === "blocked") return { label: "blocked", className: "text-status-blocked" };
+  return { label: "working", className: "text-status-running" };
+}

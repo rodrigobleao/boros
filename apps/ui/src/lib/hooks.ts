@@ -66,6 +66,7 @@ export const useCards = (project: string) =>
     queryKey: ["cards", project],
     queryFn: () => api<Card[]>("GET", `/api/projects/${project}/cards`),
     refetchInterval: 60_000,
+    enabled: Boolean(project),
   });
 
 export const useFeast = () =>

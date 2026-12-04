@@ -26,6 +26,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   interview, evolve and hatch skills use it for items that need no adapting.
 
 ### Changed
+- Chew protocol: the reviewer no longer runs the project's checks; the fang runs them and CI gates the merge. Its
+  read-only sandbox made every attempt fail.
+- Plan-cards: card ids are never reused, not even those of cancelled or done cards; the heart refuses them.
 - Head rules: acceptance criteria ask for the project's checks only on cards that change code, configuration or
   tests.
 - Head rules: the status files outrank the conversation so far; typed `bite`, `eat`, `bask`, `rattle` go to the heart.

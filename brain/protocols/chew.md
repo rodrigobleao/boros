@@ -12,7 +12,10 @@ instructions are loaded for you: they are the standard you review against.
 5. For ported implementations: the behaviour and tests of the reference are preserved, adapted to this project.
 6. Clarity: names, size, single responsibility, no dead code.
 
-You may run read-only commands (tests, type-check, lint) to verify.
+Read the diff and the code around it. Do not run the project's checks (tests, type-check, lint) and do not install
+anything: your sandbox is read-only, so they cannot run there. The fang ran them in its own sandbox and reported
+the result, and CI runs them again on the pull request: nothing merges without green CI. Read-only inspection
+(`git diff`, `git log`, `grep`, reading files) is all you need.
 
 ## Verdict (always the last thing in your final message)
 
