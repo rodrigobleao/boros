@@ -1,0 +1,20 @@
+import { useParams } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { useHeart } from "./hooks";
+
+const KEY = "boros.project";
+
+/**
+ * The project the screens are about: the one in the address, otherwise the last one used, otherwise the first.
+ * There is always one as soon as a project exists.
+ */
+export function useCurrentProject(): string | undefined {
+  const params = useParams({ strict: false }) as { project?: string };
+  const heart = useHeart();
+  const slugs = heart.data?.projects.map((p) => p.slug) ?? [];
+  const stored = localStorage.getItem(KEY);
+  useEffect(() => {
+    if (params.project) localStorage.setItem(KEY, params.project);
+  }, [params.project]);
+  return params.project ?? (stored && slugs.includes(stored) ? stored : slugs[0]);
+}

@@ -19,7 +19,7 @@
   --color-link: var(--link);
 
   --color-accent: var(--accent);
-  --color-accent-hover: color-mix(in oklab, var(--accent) 85%, var(--text));
+  --color-accent-hover: var(--accent-hover);
   --color-accent-soft: color-mix(in oklab, var(--accent) 20%, var(--background));
   --color-on-accent: var(--on-accent);
 
@@ -44,6 +44,7 @@
   --color-status-done: var(--status-done);
   --color-status-idle: var(--status-idle);
 
-  --color-focus: var(--accent);
+  --color-hover: var(--hover);
+  --color-focus: var(--focus);
   --color-selection: color-mix(in oklab, var(--accent) 35%, var(--background));
 }

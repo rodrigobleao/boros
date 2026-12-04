@@ -128,7 +128,7 @@ function Leaf({
       <span className="min-w-0 flex-1">{input}</span>
       <span className="text-xs text-muted">
         {overridden ? (
-          <button type="button" onClick={onReset} className="underline">
+          <button type="button" onClick={onReset} className="underline hover:text-hover transition-colors">
             Reset to{" "}
             {Array.isArray(fallback) ? (fallback as unknown[]).join(", ") || "none" : String(fallback)}
           </button>
@@ -203,7 +203,7 @@ function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: 
           <button
             type="button"
             onClick={() => onSave(rules.filter((_, j) => j !== i))}
-            className="ml-auto text-muted underline"
+            className="ml-auto text-muted underline hover:text-hover transition-colors"
           >
             Remove
           </button>
@@ -217,7 +217,7 @@ function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: 
             { days: ["mon", "tue", "wed", "thu", "fri"], from: "09:00", to: "18:00", period: "work" },
           ])
         }
-        className="self-start rounded-lg border border-border px-3 py-1 text-sm"
+        className="self-start rounded-lg border border-border px-3 py-1 text-sm hover:text-hover hover:border-hover transition-colors"
       >
         Add hours
       </button>
@@ -312,7 +312,7 @@ function RolesEditor({
                             list.filter((_, j) => j !== i),
                           )
                         }
-                        className="text-muted underline"
+                        className="text-muted underline hover:text-hover transition-colors"
                       >
                         Remove
                       </button>
@@ -323,7 +323,7 @@ function RolesEditor({
               <button
                 type="button"
                 onClick={() => set(role, [...list, { runtime: "claude", tier: "standard" }])}
-                className="self-start text-sm text-link underline"
+                className="self-start text-sm text-link underline hover:text-hover transition-colors"
               >
                 Add fallback
               </button>

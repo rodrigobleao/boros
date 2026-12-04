@@ -352,7 +352,7 @@ export class Heart {
         kind: "global",
         role: "head",
         risk: null,
-        title: "boros",
+        title: "Boros Head",
         cardId: null,
         cwd: this.d.paths.settingsRepo,
         level: "planner",
@@ -378,7 +378,7 @@ export class Heart {
         kind: "head",
         role: "head",
         risk: null,
-        title: "boros",
+        title: "Boros Head",
         cardId: null,
         // The head runs in the project's main repository (read-only), so the runtime loads its own rules.
         cwd: main.path,

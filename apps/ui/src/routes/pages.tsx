@@ -1,12 +1,13 @@
 import { CARD_STATUSES, type Card, type CardStatus, type SessionInfo } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Chat } from "../components/Chat";
 import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
+import { useCurrentProject } from "../lib/project";
 import { STATUS_DOT, STATUS_TEXT } from "../lib/status";
 
 function useHead(project: string | null) {
@@ -47,7 +48,7 @@ function SetupChecklist() {
   if (!q.data || items.every((i) => i.done)) return null;
   return (
     <details open className="mx-4 mt-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm">
-      <summary className="cursor-pointer font-semibold">
+      <summary className="cursor-pointer font-semibold hover:text-hover transition-colors">
         Finish setting up boros ({items.filter((i) => i.done).length} of {items.length})
       </summary>
       <ul className="mt-2 flex flex-col gap-2">
@@ -57,7 +58,11 @@ function SetupChecklist() {
             <span className="font-semibold">{i.label}</span>
             {!i.done &&
               (i.id === "push" ? (
-                <button type="button" className="underline" onClick={async () => setPush(await enablePush())}>
+                <button
+                  type="button"
+                  className="underline hover:text-hover transition-colors"
+                  onClick={async () => setPush(await enablePush())}
+                >
                   Enable push
                 </button>
               ) : (
@@ -70,7 +75,20 @@ function SetupChecklist() {
   );
 }
 
+/** The project's own chat when there is a project (the last one used); otherwise starting one. */
 export function HomePage() {
+  const project = useCurrentProject();
+  const heart = useHeart();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (project) void navigate({ to: "/p/$project", params: { project }, replace: true });
+  }, [project, navigate]);
+  if (heart.isLoading || project) return <p className="p-6 text-muted">Loading…</p>;
+  return <NewProjectPage />;
+}
+
+/** The general chat, outside any project: where projects are started (hatch) or adopted (coil). */
+export function NewProjectPage() {
   const head = useHead(null);
   const live = useLiveSession(head.data?.id, null);
   return (
@@ -122,7 +140,7 @@ export function TrailPage() {
             <Link
               to="/p/$project/fang/$session"
               params={{ project, session: s.id }}
-              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-highlight"
+              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-highlight hover:text-hover transition-colors"
             >
               <span className="truncate">{s.title}</span>
               <span className="shrink-0 text-sm text-muted">
@@ -208,7 +226,11 @@ function CardItem({ card, onBite, onApprove }: { card: Card; onBite: () => void;
       {card.dependsOn.length > 0 && <p className="mt-1 text-muted">After {card.dependsOn.join(", ")}</p>}
       <div className="mt-2 flex gap-2">
         {card.status === "ready" && (
-          <button type="button" onClick={onBite} className="rounded-lg bg-accent px-3 py-1 text-on-accent">
+          <button
+            type="button"
+            onClick={onBite}
+            className="rounded-lg bg-accent px-3 py-1 text-on-accent hover:bg-accent-hover transition-colors"
+          >
             Bite this
           </button>
         )}
@@ -216,7 +238,7 @@ function CardItem({ card, onBite, onApprove }: { card: Card; onBite: () => void;
           <button
             type="button"
             onClick={onApprove}
-            className="rounded-lg bg-warning px-3 py-1 text-on-warning"
+            className="rounded-lg bg-warning px-3 py-1 text-on-warning hover:bg-accent-hover transition-colors"
           >
             Approve merge
           </button>
@@ -226,7 +248,7 @@ function CardItem({ card, onBite, onApprove }: { card: Card; onBite: () => void;
             href={card.issue.url}
             target="_blank"
             rel="noreferrer"
-            className="rounded-lg border border-border px-3 py-1"
+            className="rounded-lg border border-border px-3 py-1 hover:text-hover hover:border-hover transition-colors"
           >
             GitHub
           </a>
@@ -247,7 +269,7 @@ export function ProjectsPage() {
             <Link
               to="/p/$project"
               params={{ project: p.slug }}
-              className="block px-4 py-3 hover:bg-highlight"
+              className="block px-4 py-3 hover:bg-highlight hover:text-hover transition-colors"
             >
               <p className="font-semibold">{p.name}</p>
               <p className="text-sm text-muted">{p.repos.map((r) => r.github).join(", ")}</p>
@@ -287,7 +309,7 @@ export function NotificationsPage() {
         <h1 className="text-xl font-semibold">Inbox</h1>
         <button
           type="button"
-          className="ml-auto rounded-lg border border-border px-3 py-1 text-sm"
+          className="ml-auto rounded-lg border border-border px-3 py-1 text-sm hover:text-hover hover:border-hover transition-colors"
           onClick={async () => {
             await api("POST", "/api/notifications/read");
             await qc.invalidateQueries({ queryKey: ["state"] });
@@ -298,7 +320,7 @@ export function NotificationsPage() {
         </button>
         <button
           type="button"
-          className="rounded-lg bg-accent px-3 py-1 text-sm text-on-accent"
+          className="rounded-lg bg-accent px-3 py-1 text-sm text-on-accent hover:bg-accent-hover transition-colors"
           onClick={async () =>
             setPush(
               (await enablePush())
@@ -315,7 +337,7 @@ export function NotificationsPage() {
         {(list.data ?? []).map((n) => (
           <li key={n.id} className={clsx("px-4 py-3", !n.read && "border-l-4 border-accent")}>
             {n.url ? (
-              <Link to={n.url} className="font-semibold hover:underline">
+              <Link to={n.url} className="font-semibold hover:underline hover:text-hover transition-colors">
                 {n.title}
               </Link>
             ) : (
@@ -355,7 +377,7 @@ export function ApprovalsPage() {
               </span>
               <button
                 type="button"
-                className="rounded-lg bg-warning px-3 py-1 text-on-warning"
+                className="rounded-lg bg-warning px-3 py-1 text-on-warning hover:bg-accent-hover transition-colors"
                 onClick={async () => {
                   try {
                     await api("POST", `/api/cards/${project}/${card}/approve`);
@@ -395,7 +417,7 @@ export function LoginPage({ hasDevices, onDone }: { hasDevices: boolean; onDone:
             <p className="mb-4">Unlock boros with this device's passkey.</p>
             <button
               type="button"
-              className="w-full rounded-xl bg-accent py-3 font-semibold text-on-accent"
+              className="w-full rounded-xl bg-accent py-3 font-semibold text-on-accent hover:bg-accent-hover transition-colors"
               onClick={async () => {
                 try {
                   await confirmWithPasskey();
@@ -408,7 +430,9 @@ export function LoginPage({ hasDevices, onDone }: { hasDevices: boolean; onDone:
               Unlock
             </button>
             <details className="mt-6 text-left text-sm">
-              <summary className="cursor-pointer text-muted">Add this device</summary>
+              <summary className="cursor-pointer text-muted hover:text-hover transition-colors">
+                Add this device
+              </summary>
               <PairForm code={code} setCode={setCode} onDone={onDone} setError={setError} />
             </details>
           </>
@@ -459,7 +483,10 @@ function PairForm({
         aria-label="Pairing code"
         className="flex-1 rounded-xl border border-border bg-input px-3 py-2"
       />
-      <button type="submit" className="rounded-xl bg-accent px-4 font-semibold text-on-accent">
+      <button
+        type="submit"
+        className="rounded-xl bg-accent px-4 font-semibold text-on-accent hover:bg-accent-hover transition-colors"
+      >
         Pair
       </button>
     </form>

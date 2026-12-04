@@ -3,6 +3,7 @@ import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
 import { hoursLabel, timeUntil, useHeart, useSessions } from "../lib/hooks";
+import { useCurrentProject } from "../lib/project";
 
 function Ring({ active }: { active: boolean }) {
   return <img src="/logo.svg" alt="" aria-hidden className={clsx("h-8 w-8 shrink-0", active && "coiling")} />;
@@ -21,7 +22,7 @@ function UsageChip() {
         type="button"
         onClick={() => setOpen(!open)}
         className={clsx(
-          "whitespace-nowrap rounded-full px-3 py-1 text-sm",
+          "whitespace-nowrap rounded-full px-3 py-1 text-sm hover:text-hover transition-colors",
           pct !== null && pct !== undefined && pct >= 90
             ? "bg-warning-soft text-warning"
             : "bg-accent-soft text-accent",
@@ -65,12 +66,9 @@ function ProjectSelector({ current }: { current: string | undefined }) {
       <span className="sr-only">Project</span>
       <select
         value={current ?? ""}
-        onChange={(e) =>
-          void navigate({ to: e.target.value ? "/p/$project" : "/", params: { project: e.target.value } })
-        }
+        onChange={(e) => void navigate({ to: "/p/$project", params: { project: e.target.value } })}
         className="min-w-0 max-w-[14rem] truncate rounded-lg border border-border bg-input px-3 py-1.5 text-base font-semibold"
       >
-        <option value="">All projects</option>
         {heart.data?.projects.map((p) => (
           <option key={p.slug} value={p.slug}>
             {p.name}
@@ -87,7 +85,7 @@ function SessionLink({ s, project }: { s: SessionInfo; project: string }) {
     <Link
       to="/p/$project/fang/$session"
       params={{ project, session: s.id }}
-      className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-highlight [&.active]:bg-selected"
+      className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-highlight [&.active]:bg-selected hover:text-hover transition-colors"
     >
       <span className="truncate">{s.title}</span>
       <span
@@ -124,7 +122,7 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
     (s) => (s.kind === "fang" || s.kind === "chew" || s.kind === "rescue") && s.state !== "ended",
   );
   const item =
-    "block rounded-lg px-3 py-2 hover:bg-highlight [&.active]:bg-selected [&.active]:font-semibold";
+    "block rounded-lg px-3 py-2 transition-colors hover:bg-highlight hover:text-hover [&.active]:bg-selected [&.active]:font-semibold";
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: closes the mobile drawer after a link is followed
     <nav className="flex h-full flex-col gap-6 p-4" aria-label="Main" onClick={onNavigate}>
@@ -132,13 +130,13 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
         <>
           <div>
             <Link to="/p/$project" params={{ project }} activeOptions={{ exact: true }} className={item}>
-              boros
+              Boros Head
             </Link>
           </div>
           <section>
             <h2 className="px-3 pb-1 text-sm text-muted">Fangs</h2>
             {active.length === 0 ? (
-              <p className="px-3 text-sm text-muted">No agent is working. Say "bite" in boros.</p>
+              <p className="px-3 text-sm text-muted">No agent is working. Say "bite" to Boros Head.</p>
             ) : (
               active.map((s) => <SessionLink key={s.id} s={s} project={project} />)
             )}
@@ -152,12 +150,11 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
             </Link>
           </div>
         </>
-      ) : (
-        <Link to="/" className={item} activeOptions={{ exact: true }}>
-          boros
-        </Link>
-      )}
+      ) : null}
       <div className="mt-auto flex flex-col gap-1">
+        <Link to="/new" className={item}>
+          New project
+        </Link>
         <Link to="/feast" className={item}>
           Feast
         </Link>
@@ -176,9 +173,10 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
 }
 
 export function Shell() {
-  const params = useParams({ strict: false }) as { project?: string };
+  // Always a project once one exists: the one in the address, else the last used (never "all projects").
+  const project = useCurrentProject();
   const heart = useHeart();
-  const sessions = useSessions(params.project ?? null);
+  const sessions = useSessions(project ?? null);
   const [drawer, setDrawer] = useState(false);
   const running = (sessions.data ?? []).some((s) => s.kind === "fang" && s.state === "running");
   const unread = heart.data?.unread ?? 0;
@@ -189,7 +187,7 @@ export function Shell() {
       <header className="flex items-center gap-3 border-b border-border bg-surface px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <button
           type="button"
-          className="rounded-lg p-1 md:hidden"
+          className="rounded-lg p-1 md:hidden hover:text-hover transition-colors"
           onClick={() => setDrawer(true)}
           aria-label="Open menu"
         >
@@ -198,17 +196,20 @@ export function Shell() {
         <span className="hidden md:block">
           <Ring active={running} />
         </span>
-        <ProjectSelector current={params.project} />
+        <ProjectSelector current={project} />
         <div className="ml-auto flex items-center gap-2">
           {approvals > 0 && (
-            <Link to="/approvals" className="rounded-full bg-warning-soft px-3 py-1 text-sm text-warning">
+            <Link
+              to="/approvals"
+              className="rounded-full bg-warning-soft px-3 py-1 text-sm text-warning hover:text-hover transition-colors"
+            >
               {approvals} to approve
             </Link>
           )}
           <UsageChip />
           <Link
             to="/notifications"
-            className="relative rounded-full px-2 py-1 text-sm hover:bg-highlight"
+            className="relative rounded-full px-2 py-1 text-sm hover:bg-highlight hover:text-hover transition-colors"
             aria-label={`Notifications, ${unread} unread`}
           >
             Inbox
@@ -221,18 +222,18 @@ export function Shell() {
 
       <div className="flex min-h-0 flex-1">
         <aside className="hidden w-64 shrink-0 border-r border-border bg-surface md:block">
-          <Sidebar project={params.project} />
+          <Sidebar project={project} />
         </aside>
         {drawer && (
           <div className="fixed inset-0 z-40 md:hidden">
             <button
               type="button"
-              className="absolute inset-0 bg-text/30"
+              className="absolute inset-0 bg-text/30 hover:text-hover transition-colors"
               onClick={() => setDrawer(false)}
               aria-label="Close menu"
             />
             <aside className="absolute inset-y-0 left-0 w-72 bg-surface shadow-xl">
-              <Sidebar project={params.project} onNavigate={() => setDrawer(false)} />
+              <Sidebar project={project} onNavigate={() => setDrawer(false)} />
             </aside>
           </div>
         )}
@@ -245,20 +246,20 @@ export function Shell() {
         className="flex border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
         aria-label="Sections"
       >
-        {params.project ? (
+        {project ? (
           <>
             <Link
               to="/p/$project"
-              params={{ project: params.project }}
+              params={{ project }}
               activeOptions={{ exact: true }}
-              className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent"
+              className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent hover:text-hover transition-colors"
             >
               Chat
             </Link>
             <Link
               to="/p/$project/board"
-              params={{ project: params.project }}
-              className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent"
+              params={{ project }}
+              className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent hover:text-hover transition-colors"
             >
               Board
             </Link>
@@ -267,20 +268,20 @@ export function Shell() {
           <Link
             to="/"
             activeOptions={{ exact: true }}
-            className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent"
+            className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent hover:text-hover transition-colors"
           >
             Chat
           </Link>
         )}
         <Link
           to="/feast"
-          className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent"
+          className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent hover:text-hover transition-colors"
         >
           Feast
         </Link>
         <Link
           to="/projects"
-          className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent"
+          className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent hover:text-hover transition-colors"
         >
           All projects
         </Link>
