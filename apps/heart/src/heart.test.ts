@@ -703,7 +703,7 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     expect(t.heart.runningCards()).toContain("app/APP-2");
     const texts = t.heart.sessions.messages(t.head.id).map((m) => `${m.role}: ${m.text}`);
     expect(texts).toContain("user: eat");
-    expect(texts).toContain("system: Eating app. Follow it in the Feast.");
+    expect(texts).toContain("system: Eating app: running APP-1, APP-2. Each one has its tab under Fangs.");
     await t.heart.chat(t.head.id, "bite APP-9");
     expect(t.heart.sessions.messages(t.head.id).at(-1)?.text).toBe("APP-9 is not a card of app.");
     await t.heart.command("app", "bask");

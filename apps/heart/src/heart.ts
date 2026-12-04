@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { cpus, freemem, loadavg, totalmem } from "node:os";
+import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import {
   Card,
@@ -28,6 +28,7 @@ import { References } from "./project/references";
 import { CATALOG_SLUG, Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
 import type { RuntimeAdapter } from "./runtimes/types";
+import { memoryInUse } from "./scheduler/machine";
 import { decideParallelism, type LoadSignals } from "./scheduler/parallel";
 import { effectiveRisk } from "./scheduler/risk";
 import { parseScope } from "./scheduler/scope";
@@ -848,8 +849,7 @@ export class Heart {
         if (!project) throw new Error("eat needs a project");
         this.economy.setEat(project.slug, "eating", arg ?? null);
         this.notify("eat.started", `Eating ${project.slug}`, "Executing ready cards", `/feast`);
-        await this.tick();
-        return `Eating ${project.slug}. Follow it in the Feast.`;
+        return this.eatReply(project, await this.tick());
       case "bask":
         if (!project) throw new Error("bask needs a project");
         this.economy.setEat(project.slug, "paused", "bask");
@@ -867,6 +867,20 @@ export class Heart {
         return `Started ${command} in the BOROS chat.`;
       }
     }
+  }
+
+  /** What eat did: the cards now running, or why none could start. */
+  private async eatReply(project: Project, feast: FeastState): Promise<string> {
+    const running = feast.projects.find((p) => p.project === project.slug)?.running ?? [];
+    if (running.length > 0)
+      return `Eating ${project.slug}: running ${running.join(", ")}. Each one has its tab under Fangs.`;
+    const ready = (await this.cards(project)).filter((c) => c.status === "ready" && !RESCUE.test(c.id));
+    const why = feast.limitedBy
+      ? `the machine or the provider is limiting agents (${feast.limitedBy}). They start as soon as it eases.`
+      : ready.length === 0
+        ? "no card is ready."
+        : `${ready.length} card(s) are ready, but none can start now: they wait on dependencies or contracts, or overlap a running card's write scope.`;
+    return `Eating ${project.slug}, but nothing started: ${why}`;
   }
 
   private async rattle(project: Project): Promise<string> {
@@ -940,7 +954,7 @@ export class Heart {
     if (this.d.signals) return this.d.signals();
     return {
       cpu: Math.min(1, (loadavg()[0] ?? 0) / Math.max(1, cpus().length)),
-      memory: 1 - freemem() / totalmem(),
+      memory: memoryInUse(),
       rateLimitedRecently: this.usage.rateLimitedRecently(),
       mergeQueue: 0,
     };
