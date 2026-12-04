@@ -1,6 +1,8 @@
 import type { Card, CardStatus, Project } from "@boros/shared";
 import type { GitHub } from "../github/github";
 
+export type CheckState = "success" | "pending" | "failure" | "cancelled" | "none";
+
 /** Where cards, pull requests and merges live. GitHub in production; in memory for tests and demos. */
 export interface CardsBackend {
   listCards(project: Project): Promise<Card[]>;
@@ -17,7 +19,10 @@ export interface CardsBackend {
     title: string,
     body: string,
   ): Promise<{ number: number; url: string }>;
-  checks(project: Project, card: Card, branch: string): Promise<"success" | "pending" | "failure" | "none">;
+  /** CI on a branch's latest commit. `cancelled`: a check was cancelled, often before it ran (no runner). */
+  checks(project: Project, card: Card, branch: string): Promise<CheckState>;
+  /** Run the branch's cancelled CI again. */
+  rerunChecks(project: Project, card: Card, branch: string): Promise<void>;
   merge(project: Project, card: Card, pr: number, title: string): Promise<void>;
   /** Close the open pull requests of a card's branch, with a comment. Returns their numbers; branches are kept. */
   closePullRequests(project: Project, card: Card, comment: string): Promise<number[]>;
@@ -71,8 +76,12 @@ export class GitHubBackend implements CardsBackend {
     return (await this.gh()).openPullRequest(repoOf(project, card), branch, base, title, body);
   }
 
-  async checks(project: Project, card: Card, branch: string) {
+  async checks(project: Project, card: Card, branch: string): Promise<CheckState> {
     return (await this.gh()).checks(repoOf(project, card), branch);
+  }
+
+  async rerunChecks(project: Project, card: Card, branch: string): Promise<void> {
+    await (await this.gh()).rerunCancelled(repoOf(project, card), branch);
   }
 
   async merge(project: Project, card: Card, pr: number, title: string): Promise<void> {
@@ -93,6 +102,9 @@ export class MemoryBackend implements CardsBackend {
   cards = new Map<string, Card>();
   prs: Array<{ card: string; branch: string; number: number; merged: boolean; closed?: boolean }> = [];
   comments: Array<{ card: string; body: string }> = [];
+  /** CI states returned one per call, then `none`; branches whose CI was run again. */
+  checkStates: CheckState[] = [];
+  reruns: string[] = [];
 
   private key(project: string, id: string) {
     return `${project}/${id}`;
@@ -131,8 +143,12 @@ export class MemoryBackend implements CardsBackend {
     return { number, url: `memory://pr/${number}` };
   }
 
-  async checks() {
-    return "none" as const;
+  async checks(): Promise<CheckState> {
+    return this.checkStates.shift() ?? "none";
+  }
+
+  async rerunChecks(_project: Project, _card: Card, branch: string): Promise<void> {
+    this.reruns.push(branch);
   }
 
   async merge(_project: Project, _card: Card, pr: number): Promise<void> {

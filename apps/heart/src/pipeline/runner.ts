@@ -90,6 +90,9 @@ export async function findPullRequest(git: Git, ...shas: string[]): Promise<numb
   return numbers.length > 0 ? Math.max(...numbers) : null;
 }
 
+/** Times CI may run on one pull request when it keeps being cancelled. */
+const CI_RUNS = 3;
+
 export interface RunnerDeps {
   db: Db;
   backend: CardsBackend;
@@ -105,6 +108,8 @@ export interface RunnerDeps {
   recordMerge: (project: Project, card: Card, repoPath: string, firstPass: boolean) => void;
   /** How long to wait for CI before merging. */
   checksTimeoutMs?: number;
+  /** How often to look at CI while waiting (tests shorten it). */
+  checksPollMs?: number;
   notify: (event: EventName, title: string, body: string, url?: string) => void;
   setCardStatus: (project: Project, card: Card, status: CardStatus) => Promise<void>;
   /** Merges are always one at a time (safety rule, not configurable). */
@@ -538,6 +543,7 @@ export class CardRunner {
         }
         const state = await this.waitForChecks(project, card, branch);
         if (state === "failure") return "ci_failed" as const;
+        if (state === "cancelled") return "ci_cancelled" as const;
         if (this.cancelledWhy(project, card)) return "cancelled" as const;
         await this.d.backend.merge(project, card, pr.number, `${card.type}(${card.id}): ${card.title}`);
         return "merged" as const;
@@ -547,7 +553,9 @@ export class CardRunner {
         const why =
           merged === "conflict"
             ? `The branch conflicts with ${defaultBranch}; it needs a new run of this card.`
-            : "CI failed on the pull request.";
+            : merged === "ci_cancelled"
+              ? `CI was cancelled ${CI_RUNS} times on the pull request, likely before it ran (no runner available); the code itself did not fail.`
+              : "CI failed on the pull request.";
         return await this.stop(project, card, fang.id, worktree, why);
       }
 
@@ -580,14 +588,26 @@ export class CardRunner {
     }
   }
 
-  /** Wait for CI to finish (merges hold the lock meanwhile: they are one at a time anyway). */
-  async waitForChecks(project: Project, card: Card, branch: string) {
+  /**
+   * Wait for CI to finish (merges hold the lock meanwhile: they are one at a time anyway). CI cancelled, most
+   * often because no runner picked the job, runs again up to CI_RUNS times in all: it says nothing about the code.
+   */
+  async waitForChecks(
+    project: Project,
+    card: Card,
+    branch: string,
+  ): Promise<"success" | "failure" | "cancelled" | "none"> {
     const deadline = Date.now() + (this.d.checksTimeoutMs ?? 60 * 60_000);
+    const poll = this.d.checksPollMs ?? 20_000;
+    let runs = 1;
     for (;;) {
       const state = await this.d.backend.checks(project, card, branch);
-      if (state !== "pending") return state;
-      if (Date.now() > deadline) return "failure" as const;
-      await new Promise((r) => setTimeout(r, 20_000));
+      if (state === "cancelled" && runs < CI_RUNS) {
+        runs++;
+        await this.d.backend.rerunChecks(project, card, branch);
+      } else if (state !== "pending") return state;
+      if (Date.now() > deadline) return "failure";
+      await new Promise((r) => setTimeout(r, poll));
     }
   }
 
