@@ -283,7 +283,7 @@ export function Shell() {
           to="/projects"
           className="flex-1 py-3 text-center text-sm [&.active]:font-semibold [&.active]:text-accent hover:text-hover transition-colors"
         >
-          All projects
+          Projects
         </Link>
       </nav>
     </div>

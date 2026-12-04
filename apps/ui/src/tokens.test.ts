@@ -21,6 +21,18 @@ describe("colour tokens", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("uses no colour name from before the roles", () => {
+    const old = /(?<![\w-])[a-z]+(?::[a-z]+)*-(ground|ink|line|teal|amber|gold)(?:-soft)?(?![\w-])/;
+    const offenders = files(src)
+      .filter((f) => f.endsWith(".tsx"))
+      .flatMap((f) =>
+        readFileSync(f, "utf8")
+          .split("\n")
+          .flatMap((l, i) => (old.test(l) ? [`${relative(src, f)}:${i + 1}`] : [])),
+      );
+    expect(offenders).toEqual([]);
+  });
+
   it("gives every role a value in the scheme", () => {
     const tokens = readFileSync(join(src, "tokens.css"), "utf8");
     const needed = new Set([...tokens.matchAll(/var\((--[a-z-]+)\)/g)].map((m) => m[1]));

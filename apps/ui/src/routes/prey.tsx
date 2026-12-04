@@ -65,7 +65,7 @@ export function PreyPage() {
         return (
           <section key={kind} className="mb-6">
             <h2 className="mb-2 text-lg font-semibold">{title}</h2>
-            <ul className="divide-y divide-line rounded-2xl bg-surface">
+            <ul className="divide-y divide-border rounded-2xl bg-surface">
               {list.map((i) => (
                 <li key={i.name} className="px-4 py-3">
                   <div className="flex flex-wrap items-baseline gap-x-3">

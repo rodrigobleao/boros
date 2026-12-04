@@ -134,7 +134,7 @@ export function TrailPage() {
         stay on the GitHub issues.
       </p>
       {ended.length === 0 && <p className="text-muted">Nothing here yet.</p>}
-      <ul className="divide-y divide-line rounded-xl bg-surface">
+      <ul className="divide-y divide-border rounded-xl bg-surface">
         {ended.map((s) => (
           <li key={s.id}>
             <Link
@@ -262,8 +262,13 @@ export function ProjectsPage() {
   const heart = useHeart();
   return (
     <div className="mx-auto max-w-3xl p-4">
-      <h1 className="mb-4 text-xl font-semibold">All projects</h1>
-      <ul className="divide-y divide-line rounded-xl bg-surface">
+      <div className="mb-4 flex items-center justify-between">
+        <h1 className="text-xl font-semibold">Projects</h1>
+        <Link to="/new" className="rounded-lg px-3 py-1 text-sm text-link transition-colors hover:text-hover">
+          New project
+        </Link>
+      </div>
+      <ul className="divide-y divide-border rounded-xl bg-surface">
         {heart.data?.projects.map((p) => (
           <li key={p.slug}>
             <Link
@@ -333,7 +338,7 @@ export function NotificationsPage() {
         </button>
       </div>
       {push && <p className="mb-3 rounded-lg bg-accent-soft px-3 py-2 text-sm">{push}</p>}
-      <ul className="divide-y divide-line rounded-xl bg-surface">
+      <ul className="divide-y divide-border rounded-xl bg-surface">
         {(list.data ?? []).map((n) => (
           <li key={n.id} className={clsx("px-4 py-3", !n.read && "border-l-4 border-accent")}>
             {n.url ? (
