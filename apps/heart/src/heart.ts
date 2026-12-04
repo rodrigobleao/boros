@@ -616,6 +616,15 @@ export class Heart {
         if (target !== projectSlug && target !== PREY_SLUG)
           throw new Error(`a chat can only create cards in its own project or in ${PREY_SLUG}`);
         const project = this.projects.get(target);
+        // Ids are never reused, not even those of cancelled or done cards: two issues with one id mix up the board.
+        const taken = new Set((await this.d.backend.listCards(project)).map((c) => c.id));
+        const repeated = action.cards
+          .map((c) => c.id)
+          .filter((id, i, all) => taken.has(id) || all.indexOf(id) !== i);
+        if (repeated.length > 0)
+          throw new Error(
+            `card id(s) already used in ${target}: ${[...new Set(repeated)].join(", ")}. Pick ids never used before, including cancelled and done cards.`,
+          );
         const created: string[] = [];
         for (const c of action.cards) {
           const card: Card = {

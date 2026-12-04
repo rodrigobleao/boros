@@ -997,3 +997,28 @@ describe("adopting prey items without agents (ADR 0016)", () => {
     expect(t.backend.comments.at(-1)?.body).toContain("contradicts AGENTS.md");
   });
 });
+
+describe("card ids", () => {
+  it("are never reused, not even those of cancelled cards", async () => {
+    const plan = (id: string) =>
+      `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard(id)] })}\n\`\`\``;
+    let next = "APP-1";
+    const t = setup({ respond: (opts) => (opts.level === "planner" ? plan(next) : "ok") });
+    const said: string[] = [];
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "chat.message") said.push(m.message.text);
+    });
+    const head = t.heart.head("app");
+    await t.heart.chat(head.id, "plan");
+    const first = t.backend.cards.get("app/APP-1") as Card;
+    await t.backend.setStatus(t.heart.projects.get("app"), first, "cancelled");
+
+    await t.heart.chat(head.id, "plan again");
+    expect(said.some((m) => m.includes("card id(s) already used in app: APP-1"))).toBe(true);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("cancelled");
+
+    next = "APP-2";
+    await t.heart.chat(head.id, "plan with a new id");
+    expect(t.backend.cards.get("app/APP-2")?.status).toBe("ready");
+  });
+});

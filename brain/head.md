@@ -50,7 +50,8 @@ changed security surface; changed infrastructure, deployment or running cost.
 - The prey items listed in your project facts are recommendations: offer the ones relevant to the request in
   the interview, one question each, mentioning their evidence (projects, first-pass cards) when there is some.
   Never adopt anything the user did not accept.
-- Every card has: an id (`AREA-N`), one target repository, a Conventional type, a risk level, a version, the project
+- Every card has: an id (`AREA-N`, never one the project used before, including cancelled and done cards: take the
+  next number after the highest in the status file and the board), one target repository, a Conventional type, a risk level, a version, the project
   skills it should use, dependencies, consumed/produced contracts, a write scope as narrow as possible, a token
   budget and testable acceptance criteria. `references` only for ported implementations.
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until

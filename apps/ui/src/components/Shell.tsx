@@ -1,9 +1,10 @@
-import type { SessionInfo } from "@boros/shared";
+import type { CardStatus, SessionInfo } from "@boros/shared";
 import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
-import { hoursLabel, timeUntil, useHeart, useSessions } from "../lib/hooks";
+import { hoursLabel, timeUntil, useCards, useHeart, useSessions } from "../lib/hooks";
 import { useCurrentProject } from "../lib/project";
+import { agentState } from "../lib/status";
 
 function Ring({ active }: { active: boolean }) {
   return <img src="/logo.svg" alt="" aria-hidden className={clsx("h-8 w-8 shrink-0", active && "coiling")} />;
@@ -79,8 +80,16 @@ function ProjectSelector({ current }: { current: string | undefined }) {
   );
 }
 
-function SessionLink({ s, project }: { s: SessionInfo; project: string }) {
-  const waiting = s.state === "waiting_user";
+function SessionLink({
+  s,
+  project,
+  card,
+}: {
+  s: SessionInfo;
+  project: string;
+  card: CardStatus | undefined;
+}) {
+  const state = agentState(s, card);
   return (
     <Link
       to="/p/$project/fang/$session"
@@ -88,36 +97,14 @@ function SessionLink({ s, project }: { s: SessionInfo; project: string }) {
       className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-highlight [&.active]:bg-selected hover:text-hover transition-colors"
     >
       <span className="truncate">{s.title}</span>
-      <span
-        className={clsx(
-          "shrink-0 text-xs",
-          waiting
-            ? "text-status-attention"
-            : s.state === "basked"
-              ? "text-status-idle"
-              : s.kind === "chew"
-                ? "text-status-review"
-                : s.kind === "rescue"
-                  ? "text-status-blocked"
-                  : "text-status-running",
-        )}
-      >
-        {waiting
-          ? "needs you"
-          : s.state === "basked"
-            ? "basking"
-            : s.kind === "chew"
-              ? "reviewing"
-              : s.kind === "rescue"
-                ? "rescue"
-                : "working"}
-      </span>
+      <span className={clsx("shrink-0 text-xs", state.className)}>{state.label}</span>
     </Link>
   );
 }
 
 function Sidebar({ project, onNavigate }: { project: string | undefined; onNavigate?: () => void }) {
   const sessions = useSessions(project ?? null);
+  const cards = useCards(project ?? "");
   const active = (sessions.data ?? []).filter(
     (s) => (s.kind === "fang" || s.kind === "chew" || s.kind === "rescue") && s.state !== "ended",
   );
@@ -138,7 +125,14 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
             {active.length === 0 ? (
               <p className="px-3 text-sm text-muted">No agent is working. Say "bite" to Boros Head.</p>
             ) : (
-              active.map((s) => <SessionLink key={s.id} s={s} project={project} />)
+              active.map((s) => (
+                <SessionLink
+                  key={s.id}
+                  s={s}
+                  project={project}
+                  card={cards.data?.find((c) => c.id === s.cardId)?.status}
+                />
+              ))
             )}
           </section>
           <div className="flex flex-col gap-1">
