@@ -40,7 +40,7 @@ export function agentState(
       : { label: "rescue", className: "text-status-blocked" };
   if (card === "needs_decision") return { label: "needs you", className: "text-status-attention" };
   if (card === "awaiting_approval") return { label: "needs approval", className: "text-status-attention" };
-  if (card === "review") return { label: "in review", className: "text-status-review" };
+  if (card === "review") return { label: "waiting reviewer", className: "text-status-review" };
   if (card === "blocked") return { label: "blocked", className: "text-status-blocked" };
   return { label: "working", className: "text-status-running" };
 }

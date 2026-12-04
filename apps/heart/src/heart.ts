@@ -23,6 +23,7 @@ import type { BorosPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { RescueService } from "./pipeline/rescue";
 import { CardRunner } from "./pipeline/runner";
+import { scopeMatcher } from "./pipeline/write-request";
 import { PreyService } from "./prey/service";
 import { projectContext } from "./project/context";
 import { References } from "./project/references";
@@ -36,7 +37,7 @@ import { parseScope } from "./scheduler/scope";
 import { frozenContracts, pickBatch } from "./scheduler/select";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager } from "./sessions/manager";
-import { CARD_ACTIONS, type HeadAction, parseActions } from "./sessions/protocol";
+import { CARD_ACTIONS, type Finding, type HeadAction, parseActions } from "./sessions/protocol";
 import type { SettingsStore } from "./settings/store";
 import { StatusBoard, transcriptFile } from "./status/board";
 import { maskSecrets } from "./transcripts/mask";
@@ -150,6 +151,8 @@ export class Heart {
       windowPct: () => this.economy.windowPct(),
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
       merged: (project) => this.updater.merged(project),
+      followUps: (project, card, findings, sessionId) =>
+        this.createFollowUps(project, card, findings, sessionId),
     });
     this.rescue = new RescueService({
       db: d.db,
@@ -790,6 +793,81 @@ export class Heart {
         return;
       }
     }
+  }
+
+  // ---------- follow-ups ----------
+
+  /**
+   * Problems a fang found outside its card's scope become FIX-N cards, ready to run: one file each, never a
+   * duplicate of an unfinished card, never something the card itself may fix.
+   */
+  private async createFollowUps(
+    project: Project,
+    from: Card,
+    findings: Finding[],
+    sessionId: string,
+  ): Promise<void> {
+    const ownScope = scopeMatcher(from);
+    const all = await this.d.backend.listCards(project);
+    const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
+    let n = Math.max(0, ...all.map((c) => Number(/^FIX-(\d+)$/.exec(c.id)?.[1] ?? 0)));
+    const created: string[] = [];
+    for (const f of findings) {
+      const path = f.path.replace(/^\.\//, "");
+      const plain =
+        !path.startsWith("/") && !path.split("/").some((s) => s === ".." || s === "" || s === ".git");
+      if (!plain || /[\\*?[\]{}]/.test(path)) continue;
+      if (ownScope(path)) continue; // the fang may fix it within its own card
+      const same = open.some(
+        (c) => c.writeScope.includes(path) && c.title.toLowerCase() === f.title.toLowerCase(),
+      );
+      if (same) continue;
+      const draft: Card = {
+        id: `FIX-${++n}`,
+        title: f.title,
+        project: project.slug,
+        repo: from.repo,
+        type: "fix",
+        risk: "low",
+        status: "ready",
+        version: from.version,
+        priorityCritical: false,
+        skills: [],
+        dependsOn: [],
+        consumes: [],
+        produces: [],
+        writeScope: [path],
+        tokenBudget: 100_000,
+        acceptance: [f.detail, `Only ${path} changes.`, "The project's checks pass."],
+        references: [],
+        createdAt: this.now().toISOString(),
+      };
+      const card = await this.d.backend.createCard(project, {
+        ...draft,
+        risk: effectiveRisk(draft, project.slug),
+      });
+      await this.d.backend.comment(project, card, `### Found by ${from.id}\n\n${f.detail}`).catch(() => {});
+      open.push(card);
+      created.push(`${card.id} ${card.title} (${path})`);
+    }
+    if (created.length === 0) return;
+    const list = created.map((c) => `- ${c}`).join("\n");
+    await this.d.backend.comment(project, from, `### Follow-up cards\n\n${list}`).catch(() => {});
+    this.sessionMessage(
+      project.slug,
+      sessionId,
+      `Created follow-up card(s) for what you found outside your scope:\n${list}`,
+    );
+    this.noteForHead(
+      project.slug,
+      `${from.id}'s fang found problems outside its scope; created: ${created.join("; ")}.`,
+    );
+    this.notify(
+      "card.handoff",
+      `${created.length} follow-up card(s) from ${from.id}`,
+      created.join("; ").slice(0, 200),
+      `/p/${project.slug}/board`,
+    );
   }
 
   // ---------- retry ----------

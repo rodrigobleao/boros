@@ -49,6 +49,15 @@ const AuthoredFiles = z.strictObject({
 export const WriteAsk = z.union([PreyCopy, AuthoredFiles]);
 export type WriteAsk = z.infer<typeof WriteAsk>;
 
+/** A problem the fang found outside its card's write scope: the heart turns it into a card (FIX-N). */
+export const Finding = z.object({
+  title: z.string().trim().min(1).max(120),
+  /** One file of the card's repository, relative to its root. */
+  path: z.string().trim().min(1).max(300),
+  detail: z.string().trim().min(1).max(2_000),
+});
+export type Finding = z.infer<typeof Finding>;
+
 export const FangReport = z.object({
   status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request"]),
   summary: z.string(),
@@ -60,6 +69,8 @@ export const FangReport = z.object({
   commitMessage: z.string().optional(),
   /** Only with status "write_request". Validated separately, so a bad one is answered with the reason. */
   write: z.unknown().optional(),
+  /** Problems outside the card's scope. Validated one by one: a bad finding never voids the report. */
+  findings: z.array(z.unknown()).max(20).default([]),
 });
 export type FangReport = z.infer<typeof FangReport>;
 

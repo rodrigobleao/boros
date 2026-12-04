@@ -28,6 +28,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   interview, evolve and hatch skills use it for items that need no adapting.
 
 ### Changed
+- Fang protocol: problems found outside the card's scope go in the report's `findings`; the heart turns each into a
+  `FIX-N` card, ready to run.
 - Chew protocol: the reviewer no longer runs the project's checks; the fang runs them and CI gates the merge. Its
   read-only sandbox made every attempt fail.
 - Plan-cards: card ids are never reused, not even those of cancelled or done cards; the heart refuses them.

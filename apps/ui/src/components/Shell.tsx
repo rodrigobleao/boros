@@ -1,5 +1,5 @@
 import type { CardStatus, SessionInfo } from "@boros/shared";
-import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
 import { hoursLabel, timeUntil, useCards, useHeart, useSessions } from "../lib/hooks";

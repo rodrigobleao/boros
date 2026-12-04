@@ -1181,6 +1181,68 @@ describe("card ids", () => {
   });
 });
 
+describe("problems a fang finds outside its scope", () => {
+  const finding = (path: string, title = "Unused import") => ({
+    title,
+    path,
+    detail: `biome: unused import in ${path}`,
+  });
+
+  function findingsSetup(findings: unknown[]) {
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        return report("done", { lessons: [], findings });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    return t;
+  }
+
+  it("become ready FIX cards scoped to the file, linked to the card that found them", async () => {
+    const t = findingsSetup([
+      finding("lib/shell.ts"),
+      finding("src/inside.ts"), // inside the card's own scope: the fang fixes it
+      finding("../etc/passwd"), // not a plain path
+      { title: "no path" }, // invalid: ignored, the report still counts
+    ]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.backend.cards.get("app/FIX-1")).toMatchObject({
+      title: "Unused import",
+      type: "fix",
+      status: "ready",
+      writeScope: ["lib/shell.ts"],
+      acceptance: [
+        "biome: unused import in lib/shell.ts",
+        "Only lib/shell.ts changes.",
+        "The project's checks pass.",
+      ],
+    });
+    expect([...t.backend.cards.keys()].filter((k) => k.includes("FIX"))).toEqual(["app/FIX-1"]);
+    expect(
+      t.backend.comments.some(
+        (c) => c.card === "APP-1" && c.body.includes("FIX-1 Unused import (lib/shell.ts)"),
+      ),
+    ).toBe(true);
+    expect(t.backend.comments.some((c) => c.card === "FIX-1" && c.body.includes("Found by APP-1"))).toBe(
+      true,
+    );
+  });
+
+  it("are not created twice while the first card is still open", async () => {
+    const t = findingsSetup([finding("lib/shell.ts"), finding("lib/shell.ts")]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect([...t.backend.cards.keys()].filter((k) => k.includes("FIX"))).toEqual(["app/FIX-1"]);
+  });
+});
+
 describe("cancelling a card", () => {
   it("closes its open pull request and keeps the branch", async () => {
     const t = setup({
