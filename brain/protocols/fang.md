@@ -29,7 +29,8 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 You cannot write `.claude/skills/**`, `.claude/agents/**`, `.claude/commands/**` or `.claude/hooks/**`. When the
 card needs a file there, do not try to work around it: end your turn with a report with status `write_request`
 and a `write` field. The heart validates it, the user approves it, the heart writes and commits the files, and you
-are resumed with the result. Every path must be inside the card's write scope. `.claude/settings*.json` is never
+are resumed with the result. A catalog copy is applied at once; files you author wait for the user's approval.
+Every path must be inside the card's write scope. `.claude/settings*.json` is never
 written. The two forms (use exactly one per request):
 
 - Catalog copy — the heart reads the files from the catalog itself, at the item's current version. Use it for an

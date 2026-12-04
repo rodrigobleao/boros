@@ -73,6 +73,22 @@ const NewCard = Card.omit({ project: true, status: true, createdAt: true, issue:
   priorityCritical: z.boolean().default(false),
 });
 
+const CardId = Card.shape.id;
+
+/** What update_card may change: criteria, dependencies, scope and budget. Never the risk, repo or type. */
+export const CardChanges = z
+  .strictObject({
+    acceptance: Card.shape.acceptance.optional(),
+    dependsOn: Card.shape.dependsOn.optional(),
+    writeScope: Card.shape.writeScope.optional(),
+    tokenBudget: Card.shape.tokenBudget.optional(),
+  })
+  .refine((c) => Object.keys(c).length > 0, "give at least one change");
+export type CardChanges = z.infer<typeof CardChanges>;
+
+/** Head actions that change cards: they run only after the user confirms with a tap in the chat. */
+export const CARD_ACTIONS = ["reply_fang", "cancel_card", "update_card"] as const;
+
 export const HeadAction = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create_cards"),
@@ -105,6 +121,25 @@ export const HeadAction = z.discriminatedUnion("action", [
         }),
       )
       .min(1),
+  }),
+  /** Answer a fang that waits for the user (needs_decision, research_request, budget). Needs a tap. */
+  z.object({
+    action: z.literal("reply_fang"),
+    card: CardId,
+    text: z.string().min(1).max(8_000),
+  }),
+  /** Cancel a card that is not done; a running one stops at its next step. Needs a tap. */
+  z.object({
+    action: z.literal("cancel_card"),
+    card: CardId,
+    reason: z.string().min(1).max(2_000),
+  }),
+  /** Change a card that is not done; the issue is rewritten and a running card picks it up. Needs a tap. */
+  z.object({
+    action: z.literal("update_card"),
+    card: CardId,
+    reason: z.string().min(1).max(2_000),
+    changes: CardChanges,
   }),
   z.object({
     action: z.literal("register_project"),

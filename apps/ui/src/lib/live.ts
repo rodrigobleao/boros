@@ -73,6 +73,9 @@ export class Live {
       case "card.updated":
         void this.qc.invalidateQueries({ queryKey: ["cards", msg.project] });
         break;
+      case "actions.updated":
+        void this.qc.invalidateQueries({ queryKey: ["state"] });
+        break;
       case "notification":
         void this.qc.invalidateQueries({ queryKey: ["state"] });
         void this.qc.invalidateQueries({ queryKey: ["notifications"] });

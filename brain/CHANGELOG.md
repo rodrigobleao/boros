@@ -11,6 +11,11 @@ versioned with semantic versioning together with BOROS. Projects do not pin it: 
   yarn (cache), under `~/.boros/stores/<project>/<tool>`, with the environment variables that point each tool at it.
 - Fang protocol: protected paths (`.claude/skills`, `agents`, `commands`, `hooks`) are written through a
   `write_request` (a catalog copy or fang-authored files), applied by the heart after the user's approval.
+- Head rules: card status files (`~/.boros/status/<project>/`) and three card actions, `reply_fang`, `cancel_card`
+  and `update_card`, which run after the user's tap in the chat (ADR 0012).
+
+### Changed
+- Fang protocol: a catalog copy identical to the catalog's current version is applied without asking (ADR 0013).
 
 ## [1.0.0] - 2026-12-03
 

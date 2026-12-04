@@ -81,6 +81,8 @@ export function buildPolicy(args: {
   project: string | null;
   /** Root of the per-project package caches (~/.boros/stores). */
   storesDir: string;
+  /** Folders this session must not read on top of the sensitive paths (other projects' status files). */
+  hiddenDirs?: string[];
   /** Worktree (executor, investigator) or the project's main repository (planner, read-only). */
   workDir: string;
   readDirs: string[];
@@ -99,7 +101,7 @@ export function buildPolicy(args: {
     // Planners (heads) and investigators (reviewers) never write: changes reach a repository only through cards.
     writable: level === "executor" ? [args.workDir, ...caches.dirs] : [],
     readable: [args.workDir, ...args.readDirs, ...caches.dirs],
-    deniedReads: sensitivePaths(),
+    deniedReads: [...sensitivePaths(), ...(args.hiddenDirs ?? [])],
     allowedDomains: [...domains],
     allowedCommands:
       level === "planner" ? [] : [...settings.sandbox.allowedCommands, ...(args.extraCommands ?? [])],

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card } from "@boros/shared";
@@ -437,15 +437,27 @@ describe("write requests for protected paths", () => {
   const branch = "chore/APP-1-card-app-1";
   const committed = (code: string) => git(code, "ls-tree", "-r", "--name-only", branch).split("\n");
 
-  it("waits for biometric approval, then writes, commits and resumes the fang", async () => {
+  const authored = { files: [{ path: SKILL, content: "# our own debugging skill\n" }] };
+
+  it("copies an item identical to the catalog without asking (ADR 0013)", async () => {
     const t = await bite([catalogCopy], { type: "chore" });
+    await t.heart.idle();
+    expect(t.heard[1]).toContain(`The heart copied and committed these files:\n- ${SKILL}`);
+    expect(t.status()).toBe("done");
+    expect(committed(t.code)).toContain(SKILL);
+    expect(t.heart.notifier.list().some((n) => n.event === "card.needs_decision")).toBe(false);
+  });
+
+  it("waits for biometric approval of authored files, then writes, commits and resumes the fang", async () => {
+    const t = await bite([authored], { type: "chore" });
     await t.waiting();
     const [pending] = t.heart.listPendingActions();
     expect(pending).toMatchObject({
       project: "app",
+      confirm: "biometric",
       action: {
         action: "write_request",
-        request: { card: "APP-1", label: "identical to systematic-debugging@1.0.0" },
+        request: { card: "APP-1", label: "written by the fang" },
       },
     });
     expect(t.heart.notifier.list().some((n) => n.event === "card.needs_decision")).toBe(true);
@@ -497,7 +509,7 @@ describe("write requests for protected paths", () => {
   });
 
   it("never takes a chat message as approval", async () => {
-    const t = await bite([catalogCopy], { type: "chore" }, { "src/a.ts": "a\n" });
+    const t = await bite([authored], { type: "chore" }, { "src/a.ts": "a\n" });
     await t.waiting();
     await t.heart.chat(t.fang(), "yes, approved");
     await t.heart.idle();
@@ -540,5 +552,174 @@ describe("write requests for protected paths", () => {
     await t.heart.idle();
     expect(t.heard[1]).toContain("Nothing was written. The user answered: keep ours");
     expect(git(t.code, "show", `${branch}:${SKILL}`)).toBe("# our own version\n");
+  });
+});
+
+describe("the head sees and acts on cards (ADR 0012)", () => {
+  const SECRET = "sk-ant-abcdefghijklmnopqrstuvwxyz0123";
+  const passkeyOnly = { valid: () => true, elevated: () => false };
+
+  /**
+   * One card whose fang asks a question on its first turn and finishes once answered. The head answers each
+   * message with the action named in it (see `act`).
+   */
+  async function waitingCard(extra: Partial<Card> = {}) {
+    const heard: string[] = [];
+    const headHeard: string[] = [];
+    let headAction: unknown = null;
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner") {
+          headHeard.push(text);
+          if (text.endsWith("plan"))
+            return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1", extra)] })}\n\`\`\``;
+          return headAction ? `On it.\n\`\`\`boros-action\n${JSON.stringify(headAction)}\n\`\`\`` : "ok";
+        }
+        if (opts.level === "investigator") return approve;
+        heard.push(text);
+        return heard.length === 1
+          ? `Using key ${SECRET}.\n${report("needs_decision", { question: "Which database?", options: ["sqlite", "postgres"], recommendation: "sqlite", lessons: [] })}`
+          : report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    const status = () => env.backend.cards.get("app/APP-1")?.status;
+    await until(() => status() === "needs_decision");
+    const head = env.heart.head("app");
+    const { app } = createApp({
+      heart: env.heart,
+      settings: env.settings,
+      passkeys: passkeyOnly as never,
+      uiDist: join(env.root, "no-ui"),
+      settingsRepo: env.paths.settingsRepo,
+    });
+    /** The head requests an action; it waits for the user's tap. */
+    const act = async (action: unknown) => {
+      headAction = action;
+      await env.heart.chat(head.id, "do it");
+      headAction = null;
+      const pending = env.heart.listPendingActions().at(-1);
+      if (!pending) throw new Error("no pending action");
+      return pending;
+    };
+    const fang = () => env.heart.sessions.list("app").find((x) => x.kind === "fang")?.id ?? "";
+    const say = async (action: unknown) => {
+      headAction = action;
+      await env.heart.chat(head.id, "do it");
+      headAction = null;
+    };
+    return { ...env, heard, headHeard, status, head, app, act, fang, say };
+  }
+
+  it("writes masked status files that only heads can read, and tells the head what is stuck", async () => {
+    const t = await waitingCard();
+    const project = t.heart.projects.get("app");
+    await t.heart.status.write(project);
+    const dir = t.heart.status.dir("app");
+    const cards = readFileSync(join(dir, "cards.md"), "utf8");
+    expect(cards).toContain("## APP-1 Card APP-1");
+    expect(cards).toContain("- status: needs_decision");
+    expect(cards).toContain("waiting for an answer: Which database?");
+    expect(cards).toMatch(/- tokens: [\d,]+ of 300,000 budget/);
+    expect(cards).toContain("- changed files in the worktree: src/a.ts");
+    expect(cards).toContain("- last fang report: needs_decision: did it");
+    const transcript = readFileSync(join(dir, "APP-1.transcript.md"), "utf8");
+    expect(transcript).toContain("Using key [REDACTED ANTHROPIC KEY]");
+    expect(transcript).not.toContain(SECRET);
+
+    // The head reads its own status folder; fangs and reviewers never read any.
+    const started = t.fake.sessions;
+    const fang = started.find((o) => o.level === "executor");
+    expect(fang?.sandbox.deniedReads).toContain(t.paths.status);
+    const head = started.filter((o) => o.level === "planner").at(-1);
+    expect(head?.readDirs).toContain(dir);
+    expect(head?.sandbox.deniedReads).not.toContain(t.paths.status);
+    expect(head?.instructions).toContain(join(dir, "cards.md"));
+
+    await t.heart.chat(t.head.id, "how are we?");
+    expect(t.headHeard.at(-1)).toContain("Stuck cards");
+    expect(t.headHeard.at(-1)).toContain("APP-1 (needs_decision): Which database?");
+    // The facts reach the agent, not the user's message in the chat.
+    expect(t.heart.sessions.messages(t.head.id).some((m) => m.text.includes("Stuck cards"))).toBe(false);
+  });
+
+  it("answers a waiting fang only after the user's tap", async () => {
+    const t = await waitingCard();
+    const pending = await t.act({ action: "reply_fang", card: "APP-1", text: "sqlite" });
+    expect(pending).toMatchObject({ confirm: "tap", summary: 'Answer APP-1\'s fang: "sqlite"' });
+    expect(t.heard).toHaveLength(1);
+
+    // A tap is enough: no Face ID.
+    expect((await t.app.request(`/api/actions/${pending.id}/approve`, { method: "POST" })).status).toBe(200);
+    await t.heart.idle();
+    expect(t.heard[1]).toContain("The user answered: sqlite");
+    expect(t.status()).toBe("done");
+    await t.heart.chat(t.head.id, "next");
+    expect(t.headHeard.at(-1)).toContain("Answered APP-1's fang.");
+  });
+
+  it("cancels a running card, keeping its work on the branch", async () => {
+    const t = await waitingCard();
+    const pending = await t.act({ action: "cancel_card", card: "APP-1", reason: "duplicate of APP-2" });
+    expect(t.status()).toBe("needs_decision");
+    await t.heart.approveAction(pending.id);
+    await t.heart.idle();
+    expect(t.status()).toBe("cancelled");
+    expect(t.heard).toHaveLength(1);
+    expect(t.backend.comments.at(-1)?.body).toContain("duplicate of APP-2");
+    expect(git(t.code, "ls-tree", "-r", "--name-only", "feat/APP-1-card-app-1")).toContain("src/a.ts");
+    expect(t.backend.prs).toHaveLength(0);
+  });
+
+  it("updates a running card's budget and criteria, and the issue", async () => {
+    const t = await waitingCard();
+    const pending = await t.act({
+      action: "update_card",
+      card: "APP-1",
+      reason: "the fang needs more room",
+      changes: { tokenBudget: 900000, acceptance: ["it works", "it is fast"] },
+    });
+    expect(pending.summary).toContain("budget 900,000 tokens");
+    await t.heart.approveAction(pending.id);
+    expect(t.backend.cards.get("app/APP-1")).toMatchObject({
+      tokenBudget: 900000,
+      acceptance: ["it works", "it is fast"],
+      status: "needs_decision",
+      risk: "low",
+    });
+    expect(t.backend.comments.at(-1)?.body).toContain("Changed: acceptance, tokenBudget.");
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+    expect(t.status()).toBe("done");
+  });
+
+  it("does nothing when the user rejects, and tells the head", async () => {
+    const t = await waitingCard();
+    const pending = await t.act({ action: "cancel_card", card: "APP-1", reason: "not needed" });
+    expect((await t.app.request(`/api/actions/${pending.id}/reject`, { method: "POST" })).status).toBe(200);
+    expect(t.heart.listPendingActions()).toEqual([]);
+    await t.heart.chat(t.head.id, "ok?");
+    expect(t.headHeard.at(-1)).toContain("The user rejected: Cancel APP-1: not needed");
+    expect(t.status()).toBe("needs_decision");
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+    expect(t.status()).toBe("done");
+  });
+
+  it("rejects card actions on finished or unknown cards, and keeps Face ID for everything else", async () => {
+    const t = await waitingCard();
+    const unknown = await t.act({ action: "cancel_card", card: "APP-9", reason: "x" });
+    expect((await t.app.request(`/api/actions/${unknown.id}/approve`, { method: "POST" })).status).toBe(400);
+    // Only criteria, dependencies, scope and budget can change: anything else is refused before it is asked.
+    await t.say({ action: "update_card", card: "APP-1", reason: "x", changes: { risk: "low" } });
+    expect(t.heart.listPendingActions()).toEqual([]);
+
+    const release = await t.act({ action: "release", version: "v1.0.0", notes: "first" });
+    expect(release.confirm).toBe("biometric");
+    expect((await t.app.request(`/api/actions/${release.id}/approve`, { method: "POST" })).status).toBe(403);
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
   });
 });

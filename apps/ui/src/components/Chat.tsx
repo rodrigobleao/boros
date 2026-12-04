@@ -83,6 +83,60 @@ function Bubble({ m }: { m: ChatMessage }) {
   );
 }
 
+/** A head's card action (answer a fang, cancel or update a card) runs only after the user confirms it here. */
+function PendingActions({ project }: { project: string }) {
+  const heart = useHeart();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pending = (heart.data?.pendingActions ?? []).filter(
+    (a) => a.project === project && a.confirm === "tap",
+  );
+  if (pending.length === 0) return null;
+
+  async function decide(id: string, verb: "approve" | "reject") {
+    setBusy(id);
+    setError(null);
+    try {
+      await api("POST", `/api/actions/${id}/${verb}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+      await qc.invalidateQueries({ queryKey: ["state"] });
+    }
+  }
+
+  return (
+    <section className="mx-4 mb-2 flex flex-col gap-2" aria-label="Actions waiting for you">
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {pending.map((a) => (
+        <div key={a.id} className="rounded-xl border border-amber bg-surface px-3 py-2">
+          <p className="whitespace-pre-wrap text-sm">{a.summary}</p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void decide(a.id, "approve")}
+              className="rounded-lg bg-amber px-3 py-1 text-sm text-surface disabled:opacity-50"
+            >
+              Confirm
+            </button>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void decide(a.id, "reject")}
+              className="rounded-lg border border-line px-3 py-1 text-sm disabled:opacity-50"
+            >
+              Reject
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function ModelSelector({ session }: { session: SessionInfo }) {
   const heart = useHeart();
   const qc = useQueryClient();
@@ -204,6 +258,7 @@ export function Chat({
         </div>
       </div>
 
+      {commands && project && <PendingActions project={project} />}
       {notice && (
         <button
           type="button"

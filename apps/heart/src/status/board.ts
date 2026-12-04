@@ -1,0 +1,232 @@
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Card, CardStatus, ChatMessage, Project } from "@boros/shared";
+import type { Db } from "../db/database";
+import { Git } from "../git";
+import type { CardRunner } from "../pipeline/runner";
+import type { SessionManager } from "../sessions/manager";
+import { parseFangReport } from "../sessions/protocol";
+import { maskSecrets } from "../transcripts/mask";
+
+/** Entries of a running card's transcript kept in its status file. */
+export const TRANSCRIPT_ENTRIES = 50;
+const MAX_ENTRY = 2_000;
+const CARDS_FILE = "cards.md";
+const FINISHED: CardStatus[] = ["done", "cancelled"];
+/** Cards with a live fang: they get a transcript file. */
+const ACTIVE: CardStatus[] = ["in_progress", "review", "needs_decision", "awaiting_approval"];
+/** Cards that cannot move without someone: they go into the head's facts on every message. */
+const STUCK: CardStatus[] = ["needs_decision", "blocked", "awaiting_approval"];
+/** System messages that report a failure. */
+const ERROR = /^(error:|Stopped:|BOROS stopped this card|The write failed|Writing your write_request failed)/;
+
+interface CardState {
+  card: Card;
+  question: string | null;
+  error: string | null;
+  tokens: number | null;
+  report: string | null;
+  fang: string | null;
+}
+
+/**
+ * The cards of a project as their head sees them (ADR 0012): one masked file with every unfinished card, and the
+ * last transcript entries of each active one, under ~/.boros/status/<project>. Only heads can read them.
+ */
+export class StatusBoard {
+  private timers = new Map<string, NodeJS.Timeout>();
+
+  constructor(
+    private readonly d: {
+      db: Db;
+      sessions: SessionManager;
+      runner: CardRunner;
+      statusDir: string;
+      worktreesDir: string;
+      now: () => Date;
+    },
+  ) {}
+
+  dir(project: string): string {
+    return join(this.d.statusDir, project);
+  }
+
+  /** Refresh soon: events come in bursts (a turn records many messages). */
+  schedule(project: Project, delayMs = 500): void {
+    if (this.timers.has(project.slug)) return;
+    const timer = setTimeout(() => {
+      this.timers.delete(project.slug);
+      void this.write(project).catch(() => {});
+    }, delayMs);
+    timer.unref?.();
+    this.timers.set(project.slug, timer);
+  }
+
+  stop(): void {
+    for (const t of this.timers.values()) clearTimeout(t);
+    this.timers.clear();
+  }
+
+  /** Write the project's status files now. */
+  async write(project: Project): Promise<void> {
+    const dir = this.dir(project.slug);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const states = this.states(project.slug);
+    const sections: string[] = [];
+    for (const s of states) sections.push(await this.section(project, s));
+    const head = `# Cards of ${project.name} (${project.slug})\n\nUpdated ${this.d.now().toISOString()}. Unfinished cards only; done and cancelled cards are on the board.`;
+    this.save(
+      join(dir, CARDS_FILE),
+      [head, ...(sections.length ? sections : ["No unfinished cards."])].join("\n\n"),
+    );
+
+    const keep = new Set([CARDS_FILE]);
+    for (const s of states) {
+      if (!s.fang || !ACTIVE.includes(s.card.status)) continue;
+      const file = transcriptFile(s.card.id);
+      keep.add(file);
+      this.save(join(dir, file), this.transcript(s.card, s.fang));
+    }
+    for (const f of readdirSync(dir)) if (!keep.has(f)) rmSync(join(dir, f), { force: true });
+  }
+
+  /** One line per stuck card, for the head's facts on every message. Empty when nothing is stuck. */
+  summary(project: string): string {
+    const lines = this.states(project)
+      .filter((s) => STUCK.includes(s.card.status))
+      .map((s) => {
+        const why =
+          s.card.status === "awaiting_approval"
+            ? "waiting for the user's Face ID to merge"
+            : (s.question ?? s.error ?? "no reason recorded");
+        return `- ${s.card.id} (${s.card.status}): ${oneLine(why, 300)}`;
+      });
+    return lines.length === 0 ? "" : maskSecrets(lines.join("\n"));
+  }
+
+  private states(project: string): CardState[] {
+    const rows = this.d.db.all<{ json: string }>(
+      "SELECT json FROM cards WHERE project = ? ORDER BY id",
+      project,
+    );
+    return rows
+      .map((r) => JSON.parse(r.json) as Card)
+      .filter((c) => !FINISHED.includes(c.status))
+      .sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }))
+      .map((card) => this.state(project, card));
+  }
+
+  private state(project: string, card: Card): CardState {
+    const fang =
+      this.d.runner.fangOf(project, card.id) ??
+      this.d.db.get<{ id: string }>(
+        "SELECT id FROM sessions WHERE project = ? AND card_id = ? AND kind = 'fang' ORDER BY started_at DESC LIMIT 1",
+        project,
+        card.id,
+      )?.id ??
+      null;
+    const messages = fang ? this.d.sessions.messages(fang) : [];
+    const error = [...messages].reverse().find((m) => m.role === "system" && ERROR.test(m.text));
+    let report: string | null = null;
+    for (const m of [...messages].reverse()) {
+      if (m.role !== "assistant" || !m.text.includes("boros-report")) continue;
+      const r = parseFangReport(m.text);
+      if (r) {
+        report = `${r.status}: ${r.summary}`;
+        break;
+      }
+    }
+    return {
+      card,
+      fang,
+      question: fang ? this.d.runner.question(fang) : null,
+      error: error?.text ?? null,
+      tokens: fang ? this.tokens(fang) : null,
+      report,
+    };
+  }
+
+  private tokens(sessionId: string): number | null {
+    const live = this.d.sessions.tokens(sessionId);
+    if (live > 0) return live;
+    const run = this.d.db.get<{ t: number }>(
+      "SELECT input_tokens + output_tokens + cache_write_tokens AS t FROM runs WHERE session_id = ? ORDER BY rowid DESC LIMIT 1",
+      sessionId,
+    );
+    return run?.t ?? null;
+  }
+
+  private async section(project: Project, s: CardState): Promise<string> {
+    const c = s.card;
+    const lines = [
+      `## ${c.id} ${c.title}`,
+      `- status: ${c.status}`,
+      `- repo: ${c.repo} · type: ${c.type} · risk: ${c.risk} · depends on: ${c.dependsOn.join(", ") || "none"}`,
+    ];
+    if (s.question) lines.push(`- waiting for an answer: ${oneLine(s.question, MAX_ENTRY)}`);
+    if (s.error) lines.push(`- last error: ${oneLine(s.error, MAX_ENTRY)}`);
+    lines.push(
+      `- tokens: ${s.tokens === null ? "not started" : `${s.tokens.toLocaleString("en")} of ${c.tokenBudget.toLocaleString("en")} budget`}`,
+    );
+    const changed = await this.changedFiles(project.slug, c.id);
+    if (changed) lines.push(`- changed files in the worktree: ${changed.join(", ") || "none"}`);
+    if (s.report) lines.push(`- last fang report: ${oneLine(s.report, MAX_ENTRY)}`);
+    if (s.fang && ACTIVE.includes(c.status)) lines.push(`- transcript: ${transcriptFile(c.id)}`);
+    return maskSecrets(lines.join("\n"));
+  }
+
+  /** Files the fang changed, committed or not; null when the card has no worktree. */
+  private async changedFiles(project: string, cardId: string): Promise<string[] | null> {
+    const worktree = join(this.d.worktreesDir, project, cardId);
+    if (!existsSync(worktree)) return null;
+    const git = new Git(worktree);
+    const files = new Set<string>();
+    const add = (out: string) => {
+      for (const f of out.split("\n")) if (f.trim()) files.add(f.trim());
+    };
+    try {
+      // Uncommitted: tracked changes and new files.
+      add(await git.run("diff", "--name-only", "HEAD"));
+      add(await git.run("ls-files", "--others", "--exclude-standard"));
+      // Committed on the card's branch.
+      const main = await git.defaultBranch();
+      for (const base of [`origin/${main}`, main]) {
+        const committed = await git.run("diff", "--name-only", `${base}...HEAD`).catch(() => null);
+        if (committed === null) continue;
+        add(committed);
+        break;
+      }
+    } catch {
+      return null;
+    }
+    return [...files].sort();
+  }
+
+  private transcript(card: Card, fang: string): string {
+    const entries = this.d.sessions
+      .messages(fang)
+      .slice(-TRANSCRIPT_ENTRIES)
+      .map((m) => entry(m));
+    return maskSecrets(
+      [`# ${card.id} transcript (last ${TRANSCRIPT_ENTRIES} entries, masked)`, ...entries].join("\n\n"),
+    );
+  }
+
+  private save(file: string, text: string): void {
+    writeFileSync(file, `${text}\n`, { mode: 0o600 });
+  }
+}
+
+export function transcriptFile(cardId: string): string {
+  return `${cardId}.transcript.md`;
+}
+
+function entry(m: ChatMessage): string {
+  const text = m.text.length > MAX_ENTRY ? `${m.text.slice(0, MAX_ENTRY)} […]` : m.text;
+  return `### ${m.role} · ${m.at}\n${text}`;
+}
+
+function oneLine(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}

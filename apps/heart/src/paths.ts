@@ -5,6 +5,11 @@ export function expandHome(p: string): string {
   return p === "~" ? homedir() : p.startsWith("~/") ? join(homedir(), p.slice(2)) : p;
 }
 
+/** Card status files for heads (ADR 0012), one folder per project, inside the state folder. */
+export function statusIn(home: string): string {
+  return join(home, "status");
+}
+
 /** Package caches of sandboxed executors, one folder per project, inside the state folder. */
 export function storesIn(home: string): string {
   return join(home, "stores");
@@ -31,6 +36,7 @@ export function borosPaths(env: NodeJS.ProcessEnv = process.env) {
     references: join(home, "references"),
     logs: join(home, "logs"),
     stores: storesIn(home),
+    status: statusIn(home),
     vapid: join(home, "vapid.json"),
     /** The boros-settings repository (synced, private). */
     settingsRepo,

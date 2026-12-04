@@ -74,8 +74,61 @@ export class CardRunner {
   private writes = new Map<string, PendingWrite>();
   /** Fang sessions that had to ask the user (not a first-pass card). */
   private escalated = new Set<string>();
+  /** Cards running now (project/card): their latest version, their fang and, once cancelled, why. */
+  private active = new Map<string, { card: Card; fang: string | null; cancelled: string | null }>();
+  /** The question each waiting fang asked the user (session id -> question). */
+  private questions = new Map<string, string>();
 
   constructor(private readonly d: RunnerDeps) {}
+
+  /** The fang session of a running card, if it has one. */
+  fangOf(project: string, cardId: string): string | null {
+    return this.active.get(`${project}/${cardId}`)?.fang ?? null;
+  }
+
+  /** What a waiting fang asked the user, or null if it is not waiting for an answer. */
+  question(sessionId: string): string | null {
+    const write = [...this.writes.values()].find((p) => p.sessionId === sessionId);
+    if (write)
+      return `Waiting for your approval to write ${write.request.files.map((f) => f.path).join(", ")} (${write.request.label})`;
+    return this.questions.get(sessionId) ?? null;
+  }
+
+  /**
+   * Stop a running card: whatever it waits for (an answer, a write approval, a merge approval) is released, the
+   * running turn is interrupted, and the card ends as cancelled at its next step. Returns false if it is not running.
+   */
+  cancel(project: string, cardId: string, reason: string): boolean {
+    const key = `${project}/${cardId}`;
+    const entry = this.active.get(key);
+    if (!entry) return false;
+    entry.cancelled = reason;
+    if (entry.fang) {
+      const write = [...this.writes.values()].find((p) => p.sessionId === entry.fang);
+      if (write) this.decideWrite(write.request.id, { kind: "reply", text: "cancel" });
+      this.replyWaiters.get(entry.fang)?.("cancel");
+      this.replyWaiters.delete(entry.fang);
+      void this.d.sessions.interrupt(entry.fang).catch(() => {});
+    }
+    this.approve(project, cardId);
+    return true;
+  }
+
+  /** Apply an edited card (budget, criteria, dependencies, scope) to a running card. Returns false if not running. */
+  amend(project: string, card: Card): boolean {
+    const entry = this.active.get(`${project}/${card.id}`);
+    if (!entry) return false;
+    entry.card = { ...card, status: entry.card.status };
+    return true;
+  }
+
+  private current(project: Project, card: Card): Card {
+    return this.active.get(`${project.slug}/${card.id}`)?.card ?? card;
+  }
+
+  private cancelledWhy(project: Project, card: Card): string | null {
+    return this.active.get(`${project.slug}/${card.id}`)?.cancelled ?? null;
+  }
 
   /** The UI routes a user message for a waiting fang here. Returns false if nobody waits for it. */
   deliverReply(sessionId: string, text: string): boolean {
@@ -117,6 +170,18 @@ export class CardRunner {
   }
 
   async run(project: Project, card: Card): Promise<Outcome> {
+    const key = `${project.slug}/${card.id}`;
+    this.active.set(key, { card, fang: null, cancelled: null });
+    try {
+      return await this.execute(project, card);
+    } finally {
+      const fang = this.active.get(key)?.fang;
+      if (fang) this.questions.delete(fang);
+      this.active.delete(key);
+    }
+  }
+
+  private async execute(project: Project, card: Card): Promise<Outcome> {
     const s = this.d.settings.get();
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo) throw new Error(`unknown repo ${card.repo}`);
@@ -161,6 +226,9 @@ export class CardRunner {
         skillDirs: [],
         allowWebSearch: false,
       });
+      const entry = this.active.get(`${project.slug}/${card.id}`);
+      if (entry) entry.fang = fang.id;
+      const cancelled = () => this.cancelled(project, card, fang.id, worktree);
 
       const windowStart = this.d.windowPct();
       let report = await this.converse(
@@ -170,11 +238,12 @@ export class CardRunner {
         worktree,
         "Implement this card now. Finish with the boros-report block.",
       );
-      if (!report) return "cancelled";
+      if (!report || this.cancelledWhy(project, card)) return await cancelled();
       if (report.status === "blocked")
         return await this.stop(project, card, fang.id, "blocked", report.summary);
 
       // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
+      card = this.current(project, card);
       const inScope = scopeMatcher(card);
       const wt = new Git(worktree);
       await wt.commitAll(report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`);
@@ -215,6 +284,7 @@ export class CardRunner {
       let rounds = 0;
       for (let round = 1; ; round++) {
         rounds = round;
+        if (this.cancelledWhy(project, card)) return await cancelled();
         const verdict = await this.review(project, card, risk, worktree, base, brief);
         if (verdict.verdict === "approve") break;
         if (round >= s.quality.maxReviewRounds) {
@@ -239,7 +309,8 @@ export class CardRunner {
           worktree,
           `The review requested changes. Address every finding, then finish with the boros-report block:\n${verdict.findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
         );
-        if (report?.status !== "done")
+        if (!report || this.cancelledWhy(project, card)) return await cancelled();
+        if (report.status !== "done")
           return await this.stop(project, card, fang.id, "blocked", report?.summary ?? "stopped");
         await wt.commitAll(`fix(${card.id}): address review findings`);
         if (hasRemote) await wt.push(branch);
@@ -258,7 +329,9 @@ export class CardRunner {
       }
 
       // Swallow: merge, one at a time, only with green (or absent) checks.
+      if (this.cancelledWhy(project, card)) return await cancelled();
       const merged = await this.d.mergeLock(async () => {
+        if (this.cancelledWhy(project, card)) return "cancelled" as const;
         if (hasRemote) {
           // Another card may have merged meanwhile: bring the branch up to date (lessons merge as a union).
           await git.tryRun("fetch", "origin");
@@ -267,9 +340,11 @@ export class CardRunner {
         }
         const state = await this.waitForChecks(project, card, branch);
         if (state === "failure") return "ci_failed" as const;
+        if (this.cancelledWhy(project, card)) return "cancelled" as const;
         await this.d.backend.merge(project, card, pr.number, `${card.type}(${card.id}): ${card.title}`);
         return "merged" as const;
       });
+      if (merged === "cancelled") return await cancelled();
       if (merged !== "merged") {
         const why =
           merged === "conflict"
@@ -331,6 +406,9 @@ export class CardRunner {
     let invalidWrites = 0;
     for (;;) {
       const turn = await this.d.sessions.send(sessionId, message, "heart");
+      if (this.cancelledWhy(project, card)) return null;
+      // The head may have changed the card (budget, criteria) while the turn ran.
+      card = this.current(project, card);
       if (turn.tokens >= card.tokenBudget * s.cards.budgetAlert && !alerted) {
         alerted = true;
         this.d.notify(
@@ -392,10 +470,17 @@ export class CardRunner {
         question.slice(0, 200),
         `/p/${project.slug}/fang/${card.id}`,
       );
+      this.questions.set(sessionId, question);
       const reply = await new Promise<string>((resolve) => this.replyWaiters.set(sessionId, resolve));
-      if (/^cancel\b/i.test(reply.trim())) return null;
+      this.questions.delete(sessionId);
+      if (/^cancel\b/i.test(reply.trim()) || this.cancelledWhy(project, card)) return null;
       await this.d.setCardStatus(project, card, "in_progress");
-      if (overBudget) card = { ...card, tokenBudget: card.tokenBudget * 2 };
+      card = this.current(project, card);
+      // Another budget, unless the card was given a larger one while it waited.
+      if (overBudget && card.tokenBudget <= turn.tokens) {
+        card = { ...card, tokenBudget: card.tokenBudget * 2 };
+        this.amend(project.slug, card);
+      }
       message = `${asked ? `${asked.context} ` : ""}The user answered: ${reply}`;
       if (overBudget && report?.status === "write_request")
         message += "\nYour write_request was not processed; send it again if you still need it.";
@@ -440,6 +525,10 @@ export class CardRunner {
         context: `Your write_request was not applied. ${why} Nothing was written.`,
       };
     }
+    // A copy identical to the catalog's current version needs no approval (ADR 0013): the catalog is reviewed,
+    // the heart read the files itself, and the card's pull request is reviewed and merged as usual.
+    if (prepared.request.kind === "catalog")
+      return this.writeApproved(project, card, sessionId, worktree, prepared, resume, "The heart copied");
     return this.awaitWrite(project, card, sessionId, worktree, prepared, resume);
   }
 
@@ -477,21 +566,41 @@ export class CardRunner {
           : `The user did not approve your write_request. Nothing was written. The user answered: ${decision.text}`,
       );
     }
+    return this.writeApproved(
+      project,
+      card,
+      sessionId,
+      worktree,
+      prepared,
+      resume,
+      "The user approved your write_request. The heart wrote",
+    );
+  }
+
+  private async writeApproved(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    prepared: PreparedWrite,
+    resume: (message: string) => WriteStep,
+    done: string,
+  ): Promise<WriteStep> {
+    const { request } = prepared;
     try {
       const written = await applyWrite(
         worktree,
         prepared,
-        `chore(${card.id}): apply approved write request (${request.label})`,
+        request.item
+          ? `chore(${card.id}): copy ${request.item} from the catalog`
+          : `chore(${card.id}): write protected files approved by the user`,
       );
-      return resume(
-        `The user approved your write_request. The heart wrote and committed these files:\n${written.map((p) => `- ${p}`).join("\n")}`,
-      );
+      this.d.tell(project.slug, sessionId, `Wrote ${request.label}: ${written.join(", ")}`);
+      return resume(`${done} and committed these files:\n${written.map((p) => `- ${p}`).join("\n")}`);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
-      this.d.tell(project.slug, sessionId, `The approved write failed: ${why}`);
-      return resume(
-        `The user approved your write_request, but writing it failed: ${why}. Nothing was written.`,
-      );
+      this.d.tell(project.slug, sessionId, `The write failed: ${why}`);
+      return resume(`Writing your write_request failed: ${why}. Nothing was written.`);
     }
   }
 
@@ -537,6 +646,27 @@ export class CardRunner {
     }
   }
 
+  /** The card was cancelled (by the user, or by the head with the user's confirmation). */
+  private async cancelled(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+  ): Promise<Outcome> {
+    const why = this.cancelledWhy(project, card) ?? "The user cancelled it.";
+    // Keep the fang's work on its branch: the worktree is removed next.
+    const kept = await new Git(worktree).commitAll(`wip(${card.id}): cancelled`).catch(() => false);
+    await this.d.setCardStatus(project, card, "cancelled");
+    await this.d.backend.comment(
+      project,
+      card,
+      `### BOROS cancelled this card\n\n${why}${kept ? `\n\nUnfinished work was kept on branch \`${branchName(card)}\`.` : ""}`,
+    );
+    this.d.tell(project.slug, sessionId, `Card cancelled: ${why}`);
+    this.d.sessions.end(sessionId);
+    return "cancelled";
+  }
+
   private async stop(
     project: Project,
     card: Card,
@@ -547,6 +677,8 @@ export class CardRunner {
     await this.d.setCardStatus(project, card, status);
     // The handoff lives on the issue, where the next run (or a person) will look.
     await this.d.backend.comment(project, card, `### BOROS stopped this card\n\n${why}`);
+    // Kept in the chat too, so the head's status file shows why the card stopped.
+    this.d.tell(project.slug, sessionId, `BOROS stopped this card: ${why}`);
     this.d.sessions.end(sessionId);
     this.d.notify("card.blocked", `${card.id} blocked`, why.slice(0, 200), `/p/${project.slug}`);
     return "blocked";

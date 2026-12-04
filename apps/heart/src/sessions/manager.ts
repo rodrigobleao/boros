@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
   ChatMessage,
@@ -13,7 +13,7 @@ import type {
 } from "@boros/shared";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
-import { storesIn } from "../paths";
+import { statusIn, storesIn } from "../paths";
 import type { AgentEvent, AgentSession, PermissionLevel, RuntimeAdapter } from "../runtimes/types";
 import { buildPolicy } from "../sandbox/policy";
 import { resolveRole } from "../settings/roles";
@@ -117,8 +117,9 @@ export class SessionManager {
       runtime,
       level: spec.level,
       project: spec.project,
-      // Transcripts and caches are siblings in the state folder.
+      // Transcripts, caches and status files are siblings in the state folder.
       storesDir: storesIn(dirname(this.deps.transcriptsDir)),
+      hiddenDirs: hiddenStatus(statusIn(dirname(this.deps.transcriptsDir)), spec),
       workDir: spec.cwd,
       readDirs: spec.readDirs,
       extraDomains: spec.extraDomains,
@@ -194,14 +195,22 @@ export class SessionManager {
     );
   }
 
-  /** Send a user message; resolves with the agent's result for this turn. */
-  send(sessionId: string, text: string, from: "user" | "heart" = "user"): Promise<TurnResult> {
+  /**
+   * Send a user message; resolves with the agent's result for this turn. `facts` go to the agent before the
+   * message without being recorded as part of it (the head's card status).
+   */
+  send(
+    sessionId: string,
+    text: string,
+    from: "user" | "heart" = "user",
+    facts?: string,
+  ): Promise<TurnResult> {
     const live = this.live.get(sessionId);
     if (!live) throw new Error("session is not running");
     this.record(sessionId, from === "user" ? "user" : "system", text);
     this.setState(live, "running");
     const done = new Promise<TurnResult>((resolve) => live.waiters.push(resolve));
-    live.agent.send(text);
+    live.agent.send(facts ? `${facts}\n\n---\n\n${text}` : text);
     return done;
   }
 
@@ -420,4 +429,15 @@ function toInfo(r: SessionRow): SessionInfo {
     startedAt: r.started_at,
     endedAt: r.ended_at,
   };
+}
+
+/**
+ * Status files are for heads only (ADR 0012): executors and reviewers never read them, and a project's head reads
+ * its own project's folder only. The global head reads them all.
+ */
+function hiddenStatus(statusDir: string, spec: StartSession): string[] {
+  if (spec.level !== "planner") return [statusDir];
+  if (spec.project === null) return [];
+  const others = existsSync(statusDir) ? readdirSync(statusDir).filter((p) => p !== spec.project) : [];
+  return others.map((p) => join(statusDir, p));
 }

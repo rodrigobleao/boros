@@ -149,6 +149,9 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 10. The heart comments the card report on the issue, turns general lessons into a catalog card, and moves the card
     to done. (Project lessons were already committed to the branch before the PR, so you saw them in review.)
 
+While cards run, the heart keeps masked status files in `~/.boros/status/<project>/` that only heads read, and the
+head can answer a fang, cancel a card or update a card after your tap in the chat (ADR 0012).
+
 ## Feast
 
 - Shares are set per project with linked sliders that always sum to 100.

@@ -96,6 +96,8 @@ export type ServerMessage =
   | { type: "chat.delta"; sessionId: string; messageId: string; text: string }
   | { type: "session.updated"; session: SessionInfo }
   | { type: "card.updated"; project: string; cardId: string; status: CardStatus }
+  /** The list of actions waiting for the user changed: fetch the state again. */
+  | { type: "actions.updated" }
   | { type: "usage.updated"; usage: UsageSnapshot }
   | { type: "feast.updated"; feast: FeastState }
   | { type: "notification"; event: EventName; priority: Priority; title: string; body: string; url?: string }

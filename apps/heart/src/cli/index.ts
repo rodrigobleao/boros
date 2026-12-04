@@ -39,6 +39,7 @@ async function install() {
     paths.references,
     paths.logs,
     paths.stores,
+    paths.status,
   ])
     mkdirSync(d, { recursive: true });
   ok(`state folder ${paths.home}`);

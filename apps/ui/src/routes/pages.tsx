@@ -338,7 +338,10 @@ export function ApprovalsPage() {
   return (
     <div className="mx-auto max-w-3xl p-4">
       <h1 className="mb-1 text-xl font-semibold">Approvals</h1>
-      <p className="mb-4 text-sm text-muted">Each approval asks for Face ID or Touch ID.</p>
+      <p className="mb-4 text-sm text-muted">
+        Merges and writes ask for Face ID or Touch ID. A head's card actions need only a tap, here or in its
+        chat.
+      </p>
       {error && <p className="mb-3 text-danger">{error}</p>}
       <ul className="flex flex-col gap-2">
         {heart.data?.approvals.map((key) => {
@@ -367,24 +370,39 @@ export function ApprovalsPage() {
         })}
         {heart.data?.pendingActions.map((a) => (
           <li key={a.id} className="flex items-center justify-between rounded-xl bg-surface px-4 py-3">
-            <span>
-              {a.action.action === "release" ? "Release" : "Create project"}{" "}
-              {a.project ? `in ${a.project}` : ""}
+            <span className="whitespace-pre-wrap">
+              {a.summary} {a.project ? `in ${a.project}` : ""}
             </span>
-            <button
-              type="button"
-              className="rounded-lg bg-amber px-3 py-1 text-surface"
-              onClick={async () => {
-                try {
-                  await api("POST", `/api/actions/${a.id}/approve`);
-                  await refresh();
-                } catch (e) {
-                  setError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-            >
-              Approve
-            </button>
+            <span className="flex shrink-0 gap-2">
+              <button
+                type="button"
+                className="rounded-lg bg-amber px-3 py-1 text-surface"
+                onClick={async () => {
+                  try {
+                    await api("POST", `/api/actions/${a.id}/approve`);
+                    await refresh();
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : String(e));
+                  }
+                }}
+              >
+                {a.confirm === "tap" ? "Confirm" : "Approve"}
+              </button>
+              <button
+                type="button"
+                className="rounded-lg border border-line px-3 py-1"
+                onClick={async () => {
+                  try {
+                    await api("POST", `/api/actions/${a.id}/reject`);
+                    await refresh();
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : String(e));
+                  }
+                }}
+              >
+                Reject
+              </button>
+            </span>
           </li>
         ))}
         {(heart.data?.approvals.length ?? 0) + (heart.data?.pendingActions.length ?? 0) === 0 && (
