@@ -5,7 +5,13 @@ import clsx from "clsx";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useHeart, useMessages } from "../lib/hooks";
-import { appendTranscript, type Dictation, getSpeechRecognition, startDictation } from "../lib/speech";
+import {
+  type Dictation,
+  dictationField,
+  getSpeechRecognition,
+  type MessageField,
+  startDictation,
+} from "../lib/speech";
 import { PendingActionItem } from "./PendingAction";
 
 const COMMAND_HELP: Record<Command, string> = {
@@ -236,14 +242,14 @@ function ModelSelector({ session }: { session: SessionInfo }) {
   );
 }
 
-/** Dictates into the message field; renders nothing in a browser without speech recognition. */
+/** Toggles dictation into the message field; renders nothing in a browser without speech recognition. */
 function MicButton({
   disabled,
-  onText,
+  field,
   onError,
 }: {
   disabled: boolean;
-  onText: (text: string) => void;
+  field: MessageField;
   onError: (reason: string) => void;
 }) {
   const [listening, setListening] = useState(false);
@@ -268,7 +274,7 @@ function MicButton({
     setListening(true);
     dictation.current = startDictation(Constructor, {
       language: navigator.language,
-      onText,
+      ...dictationField(field),
       onError,
       onEnd: () => setListening(false),
     });
@@ -286,7 +292,7 @@ function MicButton({
       className={clsx(
         "flex min-w-11 items-center justify-center rounded-xl border disabled:opacity-40 transition-colors",
         listening
-          ? "animate-pulse border-danger bg-danger text-on-danger"
+          ? "mic-listening border-danger bg-danger text-on-danger"
           : "border-border bg-input enabled:hover:text-hover enabled:hover:border-hover",
       )}
     >
@@ -318,6 +324,8 @@ export function Chat({
   const messages = useMessages(session?.id);
   const heart = useHeart();
   const [text, setText] = useState("");
+  // Dictation reads the field between renders, so the latest value is also kept in a ref.
+  const latestText = useRef(text);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -328,11 +336,16 @@ export function Chat({
     end.current?.scrollIntoView({ block: "end" });
   }, [messages.data?.length]);
 
+  function updateText(value: string) {
+    latestText.current = value;
+    setText(value);
+  }
+
   async function send(e?: FormEvent) {
     e?.preventDefault();
     if (!session || !text.trim()) return;
     const value = text.trim();
-    setText("");
+    updateText("");
     await api("POST", "/api/chat", { sessionId: session.id, text: value });
   }
 
@@ -427,7 +440,7 @@ export function Chat({
       >
         <textarea
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => updateText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -443,7 +456,7 @@ export function Chat({
         <MicButton
           key={session?.id}
           disabled={!session || ended}
-          onText={(spoken) => setText((current) => appendTranscript(current, spoken))}
+          field={{ read: () => latestText.current, write: updateText }}
           onError={setNotice}
         />
         <button

@@ -35,8 +35,17 @@ body {
 .coiling {
   animation: coil 6s linear infinite;
 }
+@keyframes mic-pulse {
+  50% {
+    transform: scale(1.05);
+  }
+}
+.mic-listening {
+  animation: mic-pulse 1.4s ease-in-out infinite;
+}
 @media (prefers-reduced-motion: reduce) {
-  .coiling {
+  .coiling,
+  .mic-listening {
     animation: none;
   }
 }
