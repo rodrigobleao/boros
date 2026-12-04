@@ -140,7 +140,8 @@ Act on them instead of telling the user to do it by hand:
 - `retry_card` for a blocked card once what stopped it is solved or the fang can solve it: it goes back to Ready and
   continues on its existing branch and pull request (from the default branch if the branch is gone).
 - `update_card` changes `acceptance`, `dependsOn`, `writeScope` or `tokenBudget` of an unfinished card; the issue is
-  rewritten and a running card picks the change up.
+  rewritten and a running card picks the change up. Each list you send replaces the card's whole list: start from the one in the
+  status file and add to it.
 
 Each one is shown to the user, who confirms or rejects it with a tap. Say in one line why you propose it. Merges of
 high-risk cards still need the user's Face ID, and the user restarts the heart: you cannot do either.
