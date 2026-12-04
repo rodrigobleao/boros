@@ -8,6 +8,7 @@ import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { useCurrentProject } from "../lib/project";
+import { retryCard } from "../lib/retry";
 import { STATUS_DOT, STATUS_TEXT } from "../lib/status";
 
 function useHead(project: string | null) {
@@ -202,6 +203,7 @@ export function BoardPage() {
               {by(status).map((c) => (
                 <CardItem
                   key={c.id}
+                  project={project}
                   card={c}
                   onBite={() => bite.mutate(c.id)}
                   onApprove={() => approve.mutate(c.id)}
@@ -215,7 +217,24 @@ export function BoardPage() {
   );
 }
 
-function CardItem({ card, onBite, onApprove }: { card: Card; onBite: () => void; onApprove: () => void }) {
+function CardItem({
+  project,
+  card,
+  onBite,
+  onApprove,
+}: {
+  project: string;
+  card: Card;
+  onBite: () => void;
+  onApprove: () => void;
+}) {
+  const qc = useQueryClient();
+  // The card is not moved here: it leaves Blocked when the heart's update refreshes the board.
+  const retry = useMutation({
+    mutationFn: () =>
+      retryCard(project, card.id, { confirm: (question) => window.confirm(question), request: api }),
+    onSuccess: (sent) => (sent ? qc.invalidateQueries({ queryKey: ["cards", project] }) : undefined),
+  });
   return (
     <article className="rounded-xl border border-border bg-surface p-3 text-sm">
       <p className="text-muted">
@@ -243,6 +262,16 @@ function CardItem({ card, onBite, onApprove }: { card: Card; onBite: () => void;
             Approve merge
           </button>
         )}
+        {card.status === "blocked" && (
+          <button
+            type="button"
+            disabled={retry.isPending}
+            onClick={() => retry.mutate()}
+            className="rounded-lg bg-accent px-3 py-1 text-on-accent disabled:opacity-50 hover:bg-accent-hover transition-colors"
+          >
+            Retry
+          </button>
+        )}
         {card.issue && (
           <a
             href={card.issue.url}
@@ -254,6 +283,11 @@ function CardItem({ card, onBite, onApprove }: { card: Card; onBite: () => void;
           </a>
         )}
       </div>
+      {retry.error && (
+        <p role="alert" className="mt-2 text-danger">
+          Could not retry: {retry.error.message}
+        </p>
+      )}
     </article>
   );
 }
