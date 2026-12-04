@@ -21,6 +21,7 @@ import { UsageTracker } from "./feast/usage";
 import { Git } from "./git";
 import { Notifier } from "./notifications/notifier";
 import type { BorosPaths } from "./paths";
+import { AdoptService } from "./pipeline/adopt";
 import { RescueService } from "./pipeline/rescue";
 import { CardRunner } from "./pipeline/runner";
 import { projectContext } from "./project/context";
@@ -84,6 +85,9 @@ export class Heart {
   private headNotes = new Map<string, string[]>();
   readonly status: StatusBoard;
   readonly rescue: RescueService;
+  readonly adopt: AdoptService;
+  /** Adoptions running in the background (ADR 0016). */
+  private adoptions = new Set<Promise<unknown>>();
   readonly updater: Updater;
 
   constructor(private readonly d: HeartDeps) {
@@ -163,10 +167,24 @@ export class Heart {
       merged: (project) => this.updater.merged(project),
       now: this.now,
     });
+    this.adopt = new AdoptService({
+      db: d.db,
+      backend: d.backend,
+      runner: this.runner,
+      worktreesDir: d.paths.worktrees,
+      catalogDir: d.paths.catalog,
+      cards: (p) => this.cards(p),
+      setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
+      notify: (e, t, b, u) => this.notify(e, t, b, u),
+      mergeLock: (fn) => this.mergeLock(fn),
+      recordMerge: (p, c, repoPath) => this.catalog.recordMerge(p.slug, c.id, repoPath, true),
+      merged: (project) => this.updater.merged(project),
+      now: this.now,
+    });
     this.updater = new Updater({
       repoDir: d.paths.repo,
       home: d.paths.home,
-      busy: () => this.running.size > 0 || this.rescue.isActive(),
+      busy: () => this.running.size > 0 || this.rescue.isActive() || this.adopt.isActive(),
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       kvGet: (k) => d.db.kvGet(k),
       kvSet: (k, v) => d.db.kvSet(k, v),
@@ -230,6 +248,11 @@ export class Heart {
       if (!project) continue;
       const card = (await this.cards(project)).find((c) => c.id === l.card_id);
       if (!card || card.status === "done" || card.status === "cancelled") continue;
+      if (ADOPT.test(card.id)) {
+        // Cheap to do again: the head can ask for the same adoption.
+        await this.setCardStatus(project, card, "cancelled");
+        continue;
+      }
       if (RESCUE.test(card.id)) {
         // A rescue is a conversation: it cannot resume by itself. Its work is kept on its branch.
         await new Git(join(this.d.paths.worktrees, project.slug, card.id))
@@ -476,7 +499,10 @@ export class Heart {
   private noteForHead(projectSlug: string | null, note: string): void {
     const key = projectSlug ?? "";
     this.headNotes.set(key, [...(this.headNotes.get(key) ?? []), note]);
-    this.systemMessage(projectSlug, note);
+    // Kept in the chat: results of background work (an adoption) must survive a reload.
+    const headId = this.heads.get(key);
+    if (headId) this.sessionMessage(projectSlug, headId, note);
+    else this.systemMessage(projectSlug, note);
   }
 
   /** Execute or queue the privileged actions a head requested. Sensitive ones wait for biometric approval. */
@@ -682,6 +708,33 @@ export class Heart {
         this.noteForHead(projectSlug, `Updated ${updated.id} (${changed}).`);
         return;
       }
+      case "adopt_items": {
+        const project = this.ownProject(projectSlug);
+        this.adopt.validate(project, action.repo, action.items);
+        this.noteForHead(
+          projectSlug,
+          `Adopting ${action.items.join(", ")}: the heart copies them in one pull request.`,
+        );
+        const run: Promise<void> = this.adopt
+          .adopt(project, action.repo, action.items)
+          .then((r) => {
+            const left = r.skipped.length > 0 ? ` Left out: ${r.skipped.join("; ")}.` : "";
+            const how = {
+              merged: `merged (${r.pr})`,
+              nothing_to_adopt: "nothing to adopt",
+              review_changes: `the review asked for changes (${r.pr}); adapting them needs a card`,
+              ci_failed: `CI failed (${r.pr})`,
+              conflict: `the branch conflicts with the default branch (${r.pr})`,
+            }[r.outcome];
+            this.noteForHead(projectSlug, `${r.card}: ${r.adopted.join(", ") || "no item"} — ${how}.${left}`);
+          })
+          .catch((e) =>
+            this.noteForHead(projectSlug, `Adoption failed: ${e instanceof Error ? e.message : String(e)}`),
+          )
+          .finally(() => this.adoptions.delete(run));
+        this.adoptions.add(run);
+        return;
+      }
       case "start_rescue": {
         const project = this.ownProject(projectSlug);
         const r = await this.startRescue(project.slug, action.goal);
@@ -874,7 +927,7 @@ export class Heart {
     const running = feast.projects.find((p) => p.project === project.slug)?.running ?? [];
     if (running.length > 0)
       return `Eating ${project.slug}: running ${running.join(", ")}. Each one has its tab under Fangs.`;
-    const ready = (await this.cards(project)).filter((c) => c.status === "ready" && !RESCUE.test(c.id));
+    const ready = (await this.cards(project)).filter((c) => c.status === "ready" && !HEART_CARD.test(c.id));
     const why = feast.limitedBy
       ? `the machine or the provider is limiting agents (${feast.limitedBy}). They start as soon as it eases.`
       : ready.length === 0
@@ -909,7 +962,7 @@ export class Heart {
     return pickBatch(
       { cards, frozenContracts: frozenContracts(cards), leased },
       1,
-      (c) => !RESCUE.test(c.id) && filter(c),
+      (c) => !HEART_CARD.test(c.id) && filter(c),
     )[0];
   }
 
@@ -989,7 +1042,9 @@ export class Heart {
         const cards = cardsBy.get(x.project) ?? [];
         const input = { cards, frozenContracts: frozenContracts(cards), leased };
         const eligible = this.economy.eligible(x.project);
-        return sum + pickBatch(input, s.scheduler.maxAgents, (c) => !RESCUE.test(c.id) && eligible(c)).length;
+        return (
+          sum + pickBatch(input, s.scheduler.maxAgents, (c) => !HEART_CARD.test(c.id) && eligible(c)).length
+        );
       }, 0);
     const decision = decideParallelism(this.running.size, startable, this.signals(), s.scheduler);
 
@@ -1034,7 +1089,8 @@ export class Heart {
 
   /** Wait for every running card (tests). */
   async idle(): Promise<void> {
-    while (this.running.size > 0) await Promise.allSettled([...this.running.values()]);
+    while (this.running.size > 0 || this.adoptions.size > 0)
+      await Promise.allSettled([...this.running.values(), ...this.adoptions]);
   }
 
   // ---------- notifications ----------
@@ -1125,6 +1181,8 @@ export function describeAction(action: HeadAction): string {
       return `Release ${action.version}`;
     case "start_rescue":
       return `Start a rescue: ${action.goal}`;
+    case "adopt_items":
+      return `Adopt ${action.items.join(", ")} from the catalog${action.repo ? ` in ${action.repo}` : ""}: the heart copies them unchanged in one pull request (review and CI, no fang)`;
     case "create_project":
       return `Create project ${action.slug}`;
     case "register_project":
@@ -1138,6 +1196,10 @@ export function describeAction(action: HeadAction): string {
 
 /** Rescue sessions are recorded as cards, but the scheduler never runs them (ADR 0014). */
 const RESCUE = /^RESCUE-\d+$/;
+/** Adoptions done by the heart itself (ADR 0016), likewise never scheduled. */
+const ADOPT = /^ADOPT-\d+$/;
+/** Cards the heart runs itself, never a fang. */
+const HEART_CARD = /^(RESCUE|ADOPT)-\d+$/;
 
 /** Commands the heart runs when typed alone in a head's chat. shed, evolve and the skills stay on their buttons. */
 const TYPED_COMMAND = /^(bite|eat|bask|rattle)(?:\s+(\S.*))?$/i;

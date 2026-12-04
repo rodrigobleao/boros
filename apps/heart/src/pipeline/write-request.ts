@@ -42,7 +42,11 @@ export function scopeMatcher(card: Pick<Card, "repo" | "writeScope">): (path: st
   return (path) => matchers.some((m) => m(path));
 }
 
-function pathProblem(path: string, inScope: (path: string) => boolean): string | null {
+function pathProblem(
+  path: string,
+  inScope: (path: string) => boolean,
+  protectedOnly: boolean,
+): string | null {
   const segments = path.split("/");
   if (
     /[\\\p{Cc}]/u.test(path) ||
@@ -50,7 +54,7 @@ function pathProblem(path: string, inScope: (path: string) => boolean): string |
   )
     return "is not a plain relative path";
   if (SETTINGS.test(path)) return "is a settings file, which is never written for an agent";
-  if (!PROTECTED.some((p) => path.startsWith(p)))
+  if (protectedOnly && !PROTECTED.some((p) => path.startsWith(p)))
     return `is not under a protected path (${PROTECTED.map((p) => `${p}**`).join(", ")})`;
   if (!inScope(path)) return "is outside the card's write scope";
   return null;
@@ -152,6 +156,8 @@ export async function prepareWrite(args: {
   card: Card;
   worktree: string;
   catalogDir: string;
+  /** A fang's request may only target protected paths; the heart's own adoptions (ADR 0016) any plain path. */
+  protectedOnly?: boolean;
 }): Promise<Preparation> {
   const rejected = (reason: string): Preparation => ({ outcome: "rejected", reason });
   const parsed = WriteAsk.safeParse(args.ask);
@@ -176,7 +182,7 @@ export async function prepareWrite(args: {
   const seen = new Set<string>();
   const files: WriteRequestFile[] = [];
   for (const s of sources) {
-    let problem = pathProblem(s.path, inScope);
+    let problem = pathProblem(s.path, inScope, args.protectedOnly ?? true);
     if (!problem && seen.has(s.path.toLowerCase())) problem = "is listed twice";
     seen.add(s.path.toLowerCase());
     if (!problem) {
