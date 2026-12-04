@@ -37,6 +37,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   tests.
 - Head rules: the status files outrank the conversation so far; typed `bite`, `eat`, `bask`, `rattle` go to the heart.
 - Fang protocol: a prey copy identical to the prey's current version is applied without asking (ADR 0013).
+- Head rules: `create_cards` runs without a confirming tap, and the result of every action, rejections included,
+  stays in the chat and reaches the head on its next turn.
 
 ## [1.0.0] - 2026-12-03
 
