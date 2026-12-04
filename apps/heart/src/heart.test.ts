@@ -1146,6 +1146,14 @@ describe("adopting prey items without agents (ADR 0016)", () => {
     expect([...t.backend.cards.keys()].some((k) => k.includes("ADOPT"))).toBe(false);
   });
 
+  it("does not merge when CI keeps being cancelled", async () => {
+    const t = adoptSetup();
+    t.backend.checkStates = ["cancelled", "cancelled", "cancelled"];
+    await t.adopt(["testing@1.0.0"]);
+    expect(t.backend.prs[0]?.merged).toBe(false);
+    expect(t.backend.cards.get("app/ADOPT-1")?.status).toBe("blocked");
+  });
+
   it("does not merge when the review asks for changes", async () => {
     const t = adoptSetup([
       '```boros-verdict\n{"verdict":"changes","findings":["contradicts AGENTS.md"]}\n```',
