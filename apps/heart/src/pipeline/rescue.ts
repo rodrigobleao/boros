@@ -194,7 +194,7 @@ export class RescueService {
           await wt.run("push", "--force-with-lease", "origin", r.branch);
         }
         const checks = await this.d.runner.waitForChecks(project, r.card, r.branch);
-        if (checks === "failure") return "ci_failed" as const;
+        if (checks === "failure" || checks === "cancelled") return "ci_failed" as const;
         await this.d.backend.merge(
           project,
           r.card,

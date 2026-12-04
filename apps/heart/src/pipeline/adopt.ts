@@ -193,8 +193,9 @@ export class AdoptService {
           if (!(await wt.rebase(base))) return "conflict" as const;
           await wt.run("push", "--force-with-lease", "origin", branch);
         }
-        if ((await this.d.runner.waitForChecks(project, card, branch)) === "failure")
-          return "ci_failed" as const;
+        // Only green (or absent) CI merges: a cancelled run proved nothing.
+        const checks = await this.d.runner.waitForChecks(project, card, branch);
+        if (checks !== "success" && checks !== "none") return "ci_failed" as const;
         await this.d.backend.merge(project, card, pr.number, title);
         return "merged" as const;
       });
