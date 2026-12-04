@@ -19,6 +19,13 @@ export interface CardsBackend {
   ): Promise<{ number: number; url: string }>;
   checks(project: Project, card: Card, branch: string): Promise<"success" | "pending" | "failure" | "none">;
   merge(project: Project, card: Card, pr: number, title: string): Promise<void>;
+  /** Close the open pull requests of a card's branch, with a comment. Returns their numbers; branches are kept. */
+  closePullRequests(project: Project, card: Card, comment: string): Promise<number[]>;
+}
+
+/** A branch of this card: `<type>/<ID>-<slug>`, `fix/RESCUE-1-rescue`, `chore/ADOPT-1-catalog`. */
+export function isCardBranch(branch: string, cardId: string): boolean {
+  return new RegExp(`^[^/]+/${cardId.replace(/[^A-Za-z0-9-]/g, "")}-`).test(branch);
 }
 
 function repoOf(project: Project, card: Card): string {
@@ -71,12 +78,20 @@ export class GitHubBackend implements CardsBackend {
   async merge(project: Project, card: Card, pr: number, title: string): Promise<void> {
     await (await this.gh()).squashMerge(repoOf(project, card), pr, title);
   }
+
+  async closePullRequests(project: Project, card: Card, comment: string): Promise<number[]> {
+    return (await this.gh()).closePullRequests(
+      repoOf(project, card),
+      (b) => isCardBranch(b, card.id),
+      comment,
+    );
+  }
 }
 
 /** In-memory backend: used by the test suite and the offline demo. */
 export class MemoryBackend implements CardsBackend {
   cards = new Map<string, Card>();
-  prs: Array<{ card: string; branch: string; number: number; merged: boolean }> = [];
+  prs: Array<{ card: string; branch: string; number: number; merged: boolean; closed?: boolean }> = [];
   comments: Array<{ card: string; body: string }> = [];
 
   private key(project: string, id: string) {
@@ -123,5 +138,11 @@ export class MemoryBackend implements CardsBackend {
   async merge(_project: Project, _card: Card, pr: number): Promise<void> {
     const p = this.prs.find((x) => x.number === pr);
     if (p) p.merged = true;
+  }
+
+  async closePullRequests(_project: Project, card: Card): Promise<number[]> {
+    const open = this.prs.filter((p) => !p.merged && !p.closed && isCardBranch(p.branch, card.id));
+    for (const p of open) p.closed = true;
+    return open.map((p) => p.number);
   }
 }

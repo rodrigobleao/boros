@@ -119,6 +119,27 @@ export class GitHub {
     return { number: data.number, url: data.html_url };
   }
 
+  /** Close every open pull request whose head branch matches, with a comment first. Returns their numbers. */
+  async closePullRequests(
+    fullName: string,
+    matches: (branch: string) => boolean,
+    comment: string,
+  ): Promise<number[]> {
+    const { owner, repo } = this.split(fullName);
+    const open = await this.octokit.paginate(this.octokit.rest.pulls.list, {
+      owner,
+      repo,
+      state: "open",
+      per_page: 100,
+    });
+    const mine = open.filter((pr) => matches(pr.head.ref));
+    for (const pr of mine) {
+      await this.octokit.rest.issues.createComment({ owner, repo, issue_number: pr.number, body: comment });
+      await this.octokit.rest.pulls.update({ owner, repo, pull_number: pr.number, state: "closed" });
+    }
+    return mine.map((pr) => pr.number);
+  }
+
   /** Combined CI state of a PR head: success | pending | failure | none. */
   async checks(fullName: string, ref: string): Promise<"success" | "pending" | "failure" | "none"> {
     const { owner, repo } = this.split(fullName);

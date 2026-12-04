@@ -1180,3 +1180,42 @@ describe("card ids", () => {
     expect(t.backend.cards.get("app/APP-2")?.status).toBe("ready");
   });
 });
+
+describe("cancelling a card", () => {
+  it("closes its open pull request and keeps the branch", async () => {
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1", { risk: "high" })] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        return report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    // High risk: the pull request is open and waits for the user's approval.
+    await until(() => t.backend.cards.get("app/APP-1")?.status === "awaiting_approval");
+    expect(t.backend.prs).toEqual([expect.objectContaining({ merged: false })]);
+
+    expect(t.heart.runner.cancel("app", "APP-1", "not needed anymore")).toBe(true);
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("cancelled");
+    expect(t.backend.prs[0]).toMatchObject({ merged: false, closed: true });
+    expect(
+      t.backend.comments.some((c) => c.card === "APP-1" && c.body.includes("Closed its pull request(s): #1")),
+    ).toBe(true);
+    expect(git(t.code, "branch", "--list", t.backend.prs[0]?.branch ?? "")).toContain("APP-1");
+  });
+});
+
+describe("card branches", () => {
+  it("are told apart by the exact card id", async () => {
+    const { isCardBranch } = await import("./core/backend");
+    expect(isCardBranch("feat/APP-1-voice-input", "APP-1")).toBe(true);
+    expect(isCardBranch("fix/RESCUE-1-rescue", "RESCUE-1")).toBe(true);
+    expect(isCardBranch("chore/ADOPT-2-catalog", "ADOPT-2")).toBe(true);
+    expect(isCardBranch("feat/APP-10-other", "APP-1")).toBe(false);
+    expect(isCardBranch("feat/XAPP-1-other", "APP-1")).toBe(false);
+  });
+});

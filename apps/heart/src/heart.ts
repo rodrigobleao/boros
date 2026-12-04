@@ -323,6 +323,19 @@ export class Heart {
 
   private async setCardStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
     await this.d.backend.setStatus(project, card, status);
+    // A cancelled card leaves no pull request open, whoever cancelled it; its branch keeps the work.
+    if (status === "cancelled") {
+      const closed = await this.d.backend
+        .closePullRequests(project, card, `Closed: card ${card.id} was cancelled. Its branch is kept.`)
+        .catch((e) => {
+          this.problem(e, `closing ${card.id}'s pull request`);
+          return [] as number[];
+        });
+      if (closed.length > 0)
+        await this.d.backend
+          .comment(project, card, `Closed its pull request(s): ${closed.map((n) => `#${n}`).join(", ")}.`)
+          .catch(() => {});
+    }
     const row = this.d.db.get<{ json: string }>(
       "SELECT json FROM cards WHERE project = ? AND id = ?",
       project.slug,
