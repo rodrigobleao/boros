@@ -10,3 +10,6 @@ longer true.
 - apps/heart tests can hit the 5 s vitest timeout when the machine is heavily loaded (load average around 20); rerun `pnpm check` before treating a single timeout as a regression (CAT-5)
 - In the sandbox, if pnpm fails with ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK, run the version pinned in package.json with `npx --yes pnpm@10.28.0 <command>` (CAT-2)
 - apps/heart tests that use real git can exceed Vitest's 5s default on a loaded machine; confirm with `pnpm exec vitest run --testTimeout=30000` in apps/heart before treating timeouts as regressions (CAT-2)
+- If pnpm 12 fails in the sandbox with ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK, run the pinned version: `npm exec --yes --package=pnpm@10.28.0 -- pnpm install --frozen-lockfile` (and the same prefix for `pnpm check`) (CAT-4)
+- $TMPDIR is shared between concurrent sessions: write logs into a `mktemp -d` directory, never a fixed name such as $TMPDIR/check.log (CAT-4)
+- Heart tests in heart.test.ts and updater.test.ts can exceed the 5000 ms default timeout when the machine is heavily loaded; check `uptime` and rerun `pnpm check` before treating those timeouts as regressions (CAT-4)
