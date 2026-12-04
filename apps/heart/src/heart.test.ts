@@ -668,6 +668,49 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     await t.heart.idle();
   });
 
+  it("never lets the head read a card that is gone, and warns when an action names one", async () => {
+    const t = await waitingCard();
+    const project = t.heart.projects.get("app");
+    t.backend.cards.set("app/APP-7", {
+      ...(t.backend.cards.get("app/APP-1") as Card),
+      id: "APP-7",
+      status: "ready",
+    });
+    await t.heart.status.write(project);
+    await t.heart.cards(project);
+    t.backend.cards.delete("app/APP-7");
+    // The issue vanished on GitHub after the last write: the next head turn must not see it.
+    const pending = await t.act({ action: "cancel_card", card: "APP-1", reason: "duplicate of APP-7" });
+    expect(readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8")).not.toContain("APP-7");
+    expect(pending.summary).toContain("⚠ Not cards of this project: APP-7");
+    t.heart.rejectAction(pending.id);
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
+  it("runs commands typed in the head's chat without asking the head", async () => {
+    const t = await waitingCard();
+    t.backend.cards.set("app/APP-2", {
+      ...(t.backend.cards.get("app/APP-1") as Card),
+      id: "APP-2",
+      title: "Card APP-2",
+      status: "ready",
+      writeScope: ["lib/**"],
+    });
+    const heardBefore = t.headHeard.length;
+    await t.heart.chat(t.head.id, "eat");
+    expect(t.headHeard).toHaveLength(heardBefore);
+    expect(t.heart.runningCards()).toContain("app/APP-2");
+    const texts = t.heart.sessions.messages(t.head.id).map((m) => `${m.role}: ${m.text}`);
+    expect(texts).toContain("user: eat");
+    expect(texts).toContain("system: Eating app. Follow it in the Feast.");
+    await t.heart.chat(t.head.id, "bite APP-9");
+    expect(t.heart.sessions.messages(t.head.id).at(-1)?.text).toBe("APP-9 is not a card of app.");
+    await t.heart.command("app", "bask");
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
   it("answers a waiting fang only after the user's tap", async () => {
     const t = await waitingCard();
     const pending = await t.act({ action: "reply_fang", card: "APP-1", text: "sqlite" });
