@@ -463,7 +463,7 @@ export function createApp(d: AppDeps) {
   );
   app.put("/api/settings", async (c) => {
     const patch = await c.req.json();
-    const touchesSecurity = JSON.stringify(patch).match(/"(sandbox|roles|runtimes|quality)"/);
+    const touchesSecurity = JSON.stringify(patch).match(/"(sandbox|roles|runtimes|quality|scope)"/);
     if (touchesSecurity && !elevated(c)) return deny(c);
     try {
       return c.json({ values: d.settings.update(patch), overrides: d.settings.overrides() });
