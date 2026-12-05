@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useHeart, useMessages } from "../lib/hooks";
+import { startRescue } from "../lib/rescue";
 import { MicButton } from "./MicButton";
 import { PendingActionItem } from "./PendingAction";
 
@@ -110,31 +111,35 @@ function PendingActions({ project }: { project: string }) {
 function RescueControls({ session, project }: { session: SessionInfo | undefined; project: string }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const rescue = session?.kind === "rescue";
 
   async function call(fn: () => Promise<string | null>) {
     setBusy(true);
     setNotice(null);
     try {
-      setNotice(await fn());
+      const text = await fn();
+      setNotice(text ? { text, error: false } : null);
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : String(e));
+      setNotice({ text: e instanceof Error ? e.message : String(e), error: true });
     } finally {
       setBusy(false);
     }
   }
 
-  const start = () =>
-    call(async () => {
-      const goal = window.prompt("Rescue: what is broken, or what must be fixed now?");
-      if (!goal?.trim()) return null;
-      const r = await api<{ sessionId: string }>("POST", `/api/projects/${project}/rescue`, {
-        goal: goal.trim(),
-      });
-      await navigate({ to: "/p/$project/fang/$session", params: { project, session: r.sessionId } });
-      return null;
+  const start = async () => {
+    setBusy(true);
+    setNotice(null);
+    const r = await startRescue(project, {
+      ask: () => window.prompt("Rescue: what is broken, or what must be fixed now?"),
+      request: (method, path, body) => api(method, path, body),
+      openSession: async (id) => {
+        await navigate({ to: "/p/$project/fang/$session", params: { project, session: id } });
+      },
     });
+    if (r.kind === "failed") setNotice({ text: r.notice, error: true });
+    setBusy(false);
+  };
   const ship = () =>
     call(async () => {
       const r = await api<{ outcome: string }>("POST", `/api/projects/${project}/rescue/ship`);
@@ -188,11 +193,15 @@ function RescueControls({ session, project }: { session: SessionInfo | undefined
       {notice && (
         <button
           type="button"
+          role={notice.error ? "alert" : undefined}
           onClick={() => setNotice(null)}
-          className="max-w-xs truncate rounded-lg bg-accent-soft px-2 py-1 text-left text-sm hover:text-hover transition-colors"
-          title={notice}
+          className={clsx(
+            "max-w-md rounded-lg px-2 py-1 text-left text-sm transition-colors",
+            notice.error ? "bg-danger-soft text-danger" : "max-w-xs truncate bg-accent-soft hover:text-hover",
+          )}
+          title={notice.error ? "Tap to dismiss" : notice.text}
         >
-          {notice}
+          {notice.text}
         </button>
       )}
     </>

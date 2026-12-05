@@ -42,6 +42,7 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   };
 
   const heart = new Heart({
+    log,
     paths,
     db,
     settings,
