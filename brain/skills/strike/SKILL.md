@@ -18,7 +18,8 @@ A port keeps the behaviour of the reference and adopts the conventions of this p
 4. **Interview only on divergences.** Examples: "the project already uses Redux: migrate, or keep both?", "the
    reference uses Zod and this project uses Yup: port the schemas to Yup?", "version 4 of the library vs version 5
    here". Each question with options and your recommendation.
-5. **Summary.** What will be ported, what will be adapted and how, new dependencies, risks. Wait for approval.
-6. **Plan cards** with the `plan-cards` skill. Each card that ports code carries
+5. **Summary.** What will be ported, what will be adapted and how, new dependencies, risks.
+6. **Plan cards** with the `plan-cards` skill, sending its `create_cards` action in the same message as the summary:
+   the user's tap on it is the approval. Each card that ports code carries
    `"references": [{"github": "owner/repo", "sha": "<pinned sha>", "paths": ["src/store"]}]`. Add a `docs` card for
    an ADR recording the origin (`owner/repo@sha`) when the implementation is architectural.
