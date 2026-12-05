@@ -573,7 +573,13 @@ export class CardRunner {
       for (let round = 1; ; round++) {
         rounds = round;
         if (this.cancelledWhy(project, card)) return await cancelled();
-        const verdict = await this.review(project, card, risk, worktree, base, brief);
+        // The card may have changed while the fang worked (a widened scope, new criteria): review the current one.
+        const reviewBrief = cardBrief(
+          project,
+          { ...this.current(project, card), risk },
+          { references, preyDir: this.d.preyDir },
+        );
+        const verdict = await this.review(project, card, risk, worktree, base, reviewBrief);
         if (verdict.verdict === "approve") break;
         if (round >= s.quality.maxReviewRounds) {
           return await this.stop(
@@ -775,7 +781,8 @@ export class CardRunner {
         message = "Finish with the boros-report block as described in your instructions.";
         continue;
       }
-      if (report && (report.status === "done" || report.status === "blocked") && !overBudget) return report;
+      // A finished or blocked card ends here even past its budget: the work is done, there is nothing to pay for.
+      if (report && (report.status === "done" || report.status === "blocked")) return report;
 
       let asked: { question: string; context: string } | null = null;
       if (report?.status === "write_request" && !overBudget) {
