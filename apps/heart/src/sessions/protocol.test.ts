@@ -25,15 +25,17 @@ function errorOf(text: string): string {
 }
 
 describe("boros-questions blocks", () => {
-  it("puts 'All recommended' before the emitted combinations of each group", () => {
-    const own = { name: "Fast", answers: { db: 0 } };
+  it("reads the groups of a block without combinations", () => {
     const second = { title: "UI", questions: [question("theme")] };
-    expect(parseQuestions(block(group({ combinations: [own] }), second))).toEqual({
-      groups: [
-        { ...group(), combinations: [{ name: "All recommended", answers: { db: 1, cache: 0 } }, own] },
-        { ...second, combinations: [{ name: "All recommended", answers: { theme: 1 } }] },
-      ],
-    });
+    expect(parseQuestions(block(group(), second))).toStrictEqual({ groups: [group(), second] });
+  });
+
+  it.each([
+    ["a list", [{ name: "Fast", answers: { db: 0 } }]],
+    ["no longer valid", [{ name: "All recommended", answers: { nope: 9 } }]],
+    ["not a list", "Fast"],
+  ])("ignores a combinations field that is %s", (_name, combinations) => {
+    expect(parseQuestions(block(group({ combinations })))).toStrictEqual({ groups: [group()] });
   });
 
   it("finds nothing in a message without the block", () => {
@@ -49,7 +51,6 @@ describe("boros-questions blocks", () => {
     expect(errorOf(fence("{"))).toMatch(/^invalid JSON: /);
   });
 
-  const combination = (answers: Record<string, number>, name = "Mine") => ({ name, answers });
   const options = (n: number) => Array.from({ length: n }, (_, i) => ({ label: `o${i}` }));
   const questions = (n: number) => Array.from({ length: n }, (_, i) => question(`q${i}`));
 
@@ -67,35 +68,6 @@ describe("boros-questions blocks", () => {
     ],
     ["a reason of two lines", block(group({ questions: [question("db", { reason: "a\nb" })] })), "reason"],
     ["a repeated question id", block(group(), group()), 'question id "db" is repeated'],
-    [
-      "three combinations",
-      block(group({ combinations: ["a", "b", "c"].map((n) => combination({ db: 0 }, n)) })),
-      "groups.0.combinations",
-    ],
-    [
-      "a combination naming an unknown question",
-      block(group({ combinations: [combination({ nope: 0 })] })),
-      'the group has no question "nope"',
-    ],
-    [
-      "a combination naming another group's question",
-      block(group({ combinations: [combination({ theme: 0 })] }), {
-        title: "UI",
-        questions: [question("theme")],
-      }),
-      'the group has no question "theme"',
-    ],
-    [
-      "a combination with an out-of-range option",
-      block(group({ combinations: [combination({ db: 2 })] })),
-      'question "db" has no option 2',
-    ],
-    ["an empty combination", block(group({ combinations: [combination({})] })), "at least one question"],
-    [
-      "a combination taking the heart's name",
-      block(group({ combinations: [combination({ db: 0 }, "All recommended")] })),
-      "already taken",
-    ],
     ["an unknown field", block(group({ extra: true })), "extra"],
   ])("rejects %s", (_name, text, error) => {
     expect(errorOf(text)).toContain(error);
@@ -115,7 +87,7 @@ describe("chat messages with questions", () => {
     const sent = message(block(group()));
     const shown = withQuestions(sent, kind);
     expect(shown.text).toBe(sent.text);
-    expect(shown.questions?.[0]?.combinations[0]?.name).toBe("All recommended");
+    expect(shown.questions).toStrictEqual([group()]);
   });
 
   it.each([

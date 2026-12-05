@@ -2382,7 +2382,6 @@ describe("interview questions (ADR 0021)", () => {
               reason: "No extra service.",
             },
           ],
-          combinations: [{ name: "Scale", answers: { db: 1 } }],
         },
       ],
     }),
@@ -2405,20 +2404,13 @@ describe("interview questions (ADR 0021)", () => {
     return { ...t, head, heard, published };
   }
 
-  it("publishes and lists a head's questions, 'All recommended' first", async () => {
+  it("publishes and lists a head's questions without adding combinations", async () => {
     const t = await ask(valid);
-    const expected = [
-      {
-        title: "Storage",
-        combinations: [
-          { name: "All recommended", answers: { db: 0 } },
-          { name: "Scale", answers: { db: 1 } },
-        ],
-      },
-    ];
-    expect(t.published.find((m) => m.role === "assistant")?.questions).toMatchObject(expected);
+    const published = t.published.find((m) => m.role === "assistant");
+    expect(published?.questions).toMatchObject([{ title: "Storage" }]);
+    expect(published?.questions?.[0]).not.toHaveProperty("combinations");
     const listed = t.heart.sessions.messages(t.head.id).find((m) => m.role === "assistant");
-    expect(listed?.questions).toMatchObject(expected);
+    expect(listed?.questions).toStrictEqual(published?.questions);
     expect(listed?.text).toBe(valid);
   });
 

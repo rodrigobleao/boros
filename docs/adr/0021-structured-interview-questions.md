@@ -1,6 +1,7 @@
 # 0021. Structured interview questions
 
 - Status: accepted
+- Superseded in part by: [0024](0024-question-groups-have-no-combinations.md) (combinations)
 - Date: 2026-12-05
 
 ## Context
