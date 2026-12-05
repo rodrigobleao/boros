@@ -87,6 +87,26 @@ export const Card = z.object({
 });
 export type Card = z.infer<typeof Card>;
 
+/**
+ * A card and its live state, secrets masked (GET /api/cards/:project/:id). Without a fang session every live field
+ * is null.
+ */
+export const CardDetails = z.object({
+  card: Card,
+  /** The card's latest fang session. */
+  fang: z.string().nullable(),
+  /** What the fang is waiting for the user to answer. */
+  question: z.string().nullable(),
+  /** The last failure boros reported in the fang's session. */
+  error: z.string().nullable(),
+  tokens: z.number().nonnegative().nullable(),
+  /** The fang's last report, as "status: summary". */
+  report: z.string().nullable(),
+  /** Files changed in the card's worktree, committed or not; null when there is no worktree. */
+  changedFiles: z.array(z.string()).nullable(),
+});
+export type CardDetails = z.infer<typeof CardDetails>;
+
 /** Branch name per decision G3: <type>/<card-id>-<slug>. */
 export function branchName(card: Pick<Card, "type" | "id" | "title">): string {
   const slug = card.title

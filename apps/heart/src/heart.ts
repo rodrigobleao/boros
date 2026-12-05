@@ -3,6 +3,7 @@ import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import {
   Card,
+  type CardDetails,
   type CardStatus,
   type Command,
   type EventName,
@@ -324,6 +325,17 @@ export class Heart {
       for (const c of cards) this.cacheCard(project.slug, c);
     });
     return cards;
+  }
+
+  /** A card and its live state, or null when there is no such project or card. */
+  async cardDetails(projectSlug: string, cardId: string): Promise<CardDetails | null> {
+    const project = this.projects.list().find((p) => p.slug === projectSlug);
+    if (!project) return null;
+    // Live updates ask often: only a card the cache does not know yet is looked up on GitHub.
+    const cached = await this.status.details(project.slug, cardId);
+    if (cached) return cached;
+    await this.cards(project);
+    return this.status.details(project.slug, cardId);
   }
 
   /** The local copy of a card (status files and the head's facts read it without calling GitHub). */

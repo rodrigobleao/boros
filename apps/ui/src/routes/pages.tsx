@@ -3,14 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useState } from "react";
+import { CardActions, CardDetailsModal } from "../components/CardDetails";
 import { Chat } from "../components/Chat";
 import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { boardColumns } from "../lib/backlog";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
-import { lickCard } from "../lib/lick";
 import { useCurrentProject } from "../lib/project";
-import { retryCard } from "../lib/retry";
 import { STATUS_DOT, STATUS_TEXT } from "../lib/status";
 
 function useHead(project: string | null) {
@@ -172,6 +171,9 @@ export function BoardPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["cards", project] }),
   });
   const columns = boardColumns(cards.data ?? []);
+  const [selected, setSelected] = useState<{ project: string; id: string } | null>(null);
+  // Looked up on every render, so the modal follows the board's updates.
+  const open = selected?.project === project ? cards.data?.find((c) => c.id === selected.id) : undefined;
   return (
     <div className="h-full overflow-x-auto p-4">
       {cards.error && (
@@ -197,6 +199,7 @@ export function BoardPage() {
                   key={c.id}
                   project={project}
                   card={c}
+                  onOpen={() => setSelected({ project, id: c.id })}
                   onBite={() => bite.mutate(c.id)}
                   onApprove={() => approve.mutate(c.id)}
                 />
@@ -205,6 +208,16 @@ export function BoardPage() {
           </section>
         ))}
       </div>
+      {open && (
+        <CardDetailsModal
+          key={`${project}/${open.id}`}
+          project={project}
+          card={open}
+          onClose={() => setSelected(null)}
+          onBite={() => bite.mutate(open.id)}
+          onApprove={() => approve.mutate(open.id)}
+        />
+      )}
     </div>
   );
 }
@@ -212,31 +225,26 @@ export function BoardPage() {
 function CardItem({
   project,
   card,
+  onOpen,
   onBite,
   onApprove,
 }: {
   project: string;
   card: Card;
+  onOpen: () => void;
   onBite: () => void;
   onApprove: () => void;
 }) {
-  const qc = useQueryClient();
-  const navigate = useNavigate();
-  const lick = useMutation({
-    mutationFn: () =>
-      lickCard(project, card, {
-        request: api,
-        openChat: () => navigate({ to: "/p/$project", params: { project } }),
-      }),
-  });
-  // The card is not moved here: it leaves Blocked when the heart's update refreshes the board.
-  const retry = useMutation({
-    mutationFn: () =>
-      retryCard(project, card.id, { confirm: (question) => window.confirm(question), request: api }),
-    onSuccess: (sent) => (sent ? qc.invalidateQueries({ queryKey: ["cards", project] }) : undefined),
-  });
   return (
-    <article className="rounded-xl border border-border bg-surface p-3 text-sm">
+    <article className="relative rounded-xl border border-border bg-surface p-3 text-sm hover:border-hover transition-colors">
+      {/* Covers the card's body; the action buttons sit above it, so they never open the details. */}
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={`Details of ${card.id}: ${card.title}`}
+        aria-haspopup="dialog"
+        className="absolute inset-0 cursor-pointer rounded-xl"
+      />
       <p className="text-muted">
         {card.id} · {card.type} · {card.repo}
         {card.risk === "high" && <span className="ml-1 text-warning">· high risk</span>}
@@ -246,66 +254,7 @@ function CardItem({
       {card.status === "backlog" && card.description && (
         <p className="mt-1 line-clamp-3 text-muted">{card.description}</p>
       )}
-      <div className="mt-2 flex gap-2">
-        {card.status === "backlog" && (
-          <button
-            type="button"
-            disabled={lick.isPending}
-            onClick={() => lick.mutate()}
-            className="rounded-lg bg-accent px-3 py-1 text-on-accent disabled:opacity-50 hover:bg-accent-hover transition-colors"
-          >
-            Lick this
-          </button>
-        )}
-        {card.status === "ready" && (
-          <button
-            type="button"
-            onClick={onBite}
-            className="rounded-lg bg-accent px-3 py-1 text-on-accent hover:bg-accent-hover transition-colors"
-          >
-            Bite this
-          </button>
-        )}
-        {card.status === "awaiting_approval" && (
-          <button
-            type="button"
-            onClick={onApprove}
-            className="rounded-lg bg-warning px-3 py-1 text-on-warning hover:bg-accent-hover transition-colors"
-          >
-            Approve merge
-          </button>
-        )}
-        {card.status === "blocked" && (
-          <button
-            type="button"
-            disabled={retry.isPending}
-            onClick={() => retry.mutate()}
-            className="rounded-lg bg-accent px-3 py-1 text-on-accent disabled:opacity-50 hover:bg-accent-hover transition-colors"
-          >
-            Retry
-          </button>
-        )}
-        {card.issue && (
-          <a
-            href={card.issue.url}
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-lg border border-border px-3 py-1 hover:text-hover hover:border-hover transition-colors"
-          >
-            GitHub
-          </a>
-        )}
-      </div>
-      {retry.error && (
-        <p role="alert" className="mt-2 text-danger">
-          Could not retry: {retry.error.message}
-        </p>
-      )}
-      {lick.error && (
-        <p role="alert" className="mt-2 text-danger">
-          Could not lick: {lick.error.message}
-        </p>
-      )}
+      <CardActions project={project} card={card} onBite={onBite} onApprove={onApprove} />
     </article>
   );
 }

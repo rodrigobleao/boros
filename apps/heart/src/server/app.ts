@@ -154,6 +154,12 @@ export function createApp(d: AppDeps) {
     return c.json({ reply: await h.command(body.project, body.command, body.arg) });
   });
 
+  app.get("/api/cards/:project/:id", async (c) => {
+    const { project, id } = c.req.param();
+    const details = await h.cardDetails(project, id);
+    return details ? c.json(details) : c.json({ error: `${project} has no card ${id}` }, 404);
+  });
+
   // Approvals: always biometric (decision 37).
   app.post("/api/cards/:project/:id/approve", (c) => {
     const denied = requireElevation(c);
