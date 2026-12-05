@@ -1,4 +1,4 @@
-import { BACKLOG_LANES, type BacklogLane, CARD_STATUSES, type Card, type CardStatus } from "@boros/shared";
+import { type BacklogLane, CARD_STATUSES, type Card, type CardStatus } from "@boros/shared";
 
 /** One column of the board: a backlog lane or a card status. */
 export interface BoardColumn {
@@ -24,21 +24,23 @@ export const COLUMN_LABEL: Record<CardStatus, string> = {
 };
 
 /**
- * The board's columns: the backlog's two lanes first, then one column per status. Backlog cards never show in
- * Ready: the scheduler does not pick them until the head promotes them. Cancelled cards are left out.
+ * The board's columns: Near-term first, then one column per status, with Long-term right before Done. Backlog
+ * cards never show in Ready: the scheduler does not pick them until the head promotes them. Cancelled cards are
+ * left out.
  */
 export function boardColumns(cards: Card[]): BoardColumn[] {
-  const lanes = BACKLOG_LANES.map((lane) => ({
-    key: lane,
-    label: LANE_LABEL[lane],
-    status: "backlog" as const,
-    cards: cards.filter((c) => c.status === "backlog" && (c.backlog ?? "near-term") === lane),
-  }));
-  const statuses = CARD_STATUSES.filter((s) => s !== "backlog" && s !== "cancelled").map((status) => ({
+  const lane = (key: BacklogLane): BoardColumn => ({
+    key,
+    label: LANE_LABEL[key],
+    status: "backlog",
+    cards: cards.filter((c) => c.status === "backlog" && (c.backlog ?? "near-term") === key),
+  });
+  const column = (status: CardStatus): BoardColumn => ({
     key: status,
     label: COLUMN_LABEL[status],
     status,
     cards: cards.filter((c) => c.status === status),
-  }));
-  return [...lanes, ...statuses];
+  });
+  const open = CARD_STATUSES.filter((s) => s !== "backlog" && s !== "done" && s !== "cancelled");
+  return [lane("near-term"), ...open.map(column), lane("long-term"), column("done")];
 }

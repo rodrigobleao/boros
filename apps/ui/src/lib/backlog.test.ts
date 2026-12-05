@@ -34,11 +34,34 @@ describe("board columns", () => {
     card("APP-4", { status: "cancelled" }),
   ];
 
-  it("shows backlog cards in Near-term and Long-term, before Ready", () => {
-    const columns = boardColumns(cards);
-    expect(columns.slice(0, 3).map((c) => c.label)).toEqual(["Near-term", "Long-term", "Ready"]);
-    expect(ids(columns[0]?.cards ?? [])).toEqual(["APP-2"]);
-    expect(ids(columns[1]?.cards ?? [])).toEqual(["APP-3"]);
+  const column = (key: string, from: Card[] = cards) => boardColumns(from).find((c) => c.key === key);
+
+  it("orders the columns with Long-term right before Done", () => {
+    expect(boardColumns(cards).map((c) => c.label)).toEqual([
+      "Near-term",
+      "Ready",
+      "In progress",
+      "In review",
+      "Needs you",
+      "Blocked",
+      "Awaiting approval",
+      "Long-term",
+      "Done",
+    ]);
+  });
+
+  it("keeps the label and the backlog colours on the Long-term column", () => {
+    expect(column("long-term")).toMatchObject({ label: "Long-term", status: "backlog" });
+  });
+
+  it("shows each backlog card only in its own lane", () => {
+    expect(ids(column("near-term")?.cards ?? [])).toEqual(["APP-2"]);
+    expect(ids(column("long-term")?.cards ?? [])).toEqual(["APP-3"]);
+  });
+
+  it("shows a backlog card without a lane in Near-term only", () => {
+    const columns = boardColumns([card("APP-5", { status: "backlog" })]);
+    expect(columns.filter((c) => c.cards.length > 0).map((c) => c.key)).toEqual(["near-term"]);
   });
 
   it("keeps backlog cards out of Ready", () => {
@@ -50,5 +73,9 @@ describe("board columns", () => {
     const keys = boardColumns(cards).map((c) => c.key);
     expect(keys).not.toContain("backlog");
     expect(keys).not.toContain("cancelled");
+  });
+
+  it("shows cancelled cards in no column", () => {
+    expect(boardColumns(cards).flatMap((c) => ids(c.cards))).not.toContain("APP-4");
   });
 });
