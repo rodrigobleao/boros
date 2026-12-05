@@ -1,15 +1,17 @@
 import type { InterviewQuestion, QuestionGroup } from "@boros/shared";
 
 /*
- * The step-by-step form for a head's interview questions (ADR 0021): each group offers its combinations, then asks
- * its questions one by one; one review at the end sends everything as an ordinary chat message.
+ * The step-by-step form for a head's interview questions (ADR 0021): it asks the questions one by one, group after
+ * group, with each recommended option already chosen; one review at the end sends everything as an ordinary chat
+ * message.
  */
 
+/** What the form reads from a questions group. */
+export type FormGroup = Pick<QuestionGroup, "title" | "questions">;
+
 export type Step =
-  | { kind: "combinations"; groupIndex: number; group: QuestionGroup }
   /** `number` counts questions across groups, from 1. */
-  | { kind: "question"; group: QuestionGroup; question: InterviewQuestion; number: number }
-  | { kind: "review" };
+  { kind: "question"; group: FormGroup; question: InterviewQuestion; number: number } | { kind: "review" };
 
 export type Answer = { option: number } | { other: string };
 export type Answers = Readonly<Record<string, Answer>>;
@@ -29,25 +31,29 @@ export interface ReviewLine {
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function stepsOf(groups: QuestionGroup[]): Step[] {
+export function stepsOf(groups: FormGroup[]): Step[] {
   const steps: Step[] = [];
   let number = 0;
-  groups.forEach((group, groupIndex) => {
-    steps.push({ kind: "combinations", groupIndex, group });
+  for (const group of groups)
     for (const question of group.questions)
       steps.push({ kind: "question", group, question, number: ++number });
-  });
   steps.push({ kind: "review" });
   return steps;
 }
 
-export const startForm = (): FormState => ({ step: 0, answers: {} });
+/** The form on its first question, every question answered with its recommended option. */
+export function startForm(groups: FormGroup[]): FormState {
+  const answers = Object.fromEntries(
+    groups.flatMap((g) => g.questions).map((q) => [q.id, { option: q.recommended }]),
+  );
+  return { step: 0, answers };
+}
 
-export function currentStep(groups: QuestionGroup[], state: FormState): Step {
+export function currentStep(groups: FormGroup[], state: FormState): Step {
   return stepsOf(groups)[state.step] ?? { kind: "review" };
 }
 
-export function goNext(groups: QuestionGroup[], state: FormState): FormState {
+export function goNext(groups: FormGroup[], state: FormState): FormState {
   return { ...state, step: Math.min(state.step + 1, stepsOf(groups).length - 1) };
 }
 
@@ -69,7 +75,7 @@ function answerText(question: InterviewQuestion, answer: Answer | undefined): st
   return question.options[answer.option]?.label ?? null;
 }
 
-export function reviewLines(groups: QuestionGroup[], answers: Answers): ReviewLine[] {
+export function reviewLines(groups: FormGroup[], answers: Answers): ReviewLine[] {
   return groups
     .flatMap((g) => g.questions)
     .map((q, i) => ({
@@ -79,41 +85,14 @@ export function reviewLines(groups: QuestionGroup[], answers: Answers): ReviewLi
     }));
 }
 
-export function missingQuestions(groups: QuestionGroup[], answers: Answers): string[] {
+export function missingQuestions(groups: FormGroup[], answers: Answers): string[] {
   return reviewLines(groups, answers)
     .filter((line) => line.answer === null)
     .map((line) => line.question);
 }
 
-/**
- * Fill every answer of a group from one of its combinations: a question the combination does not cover keeps the
- * user's answer, or takes the recommended option. Then jump to the first group still missing an answer, or to the
- * review when there is none.
- */
-export function chooseCombination(
-  groups: QuestionGroup[],
-  state: FormState,
-  groupIndex: number,
-  combinationIndex: number,
-): FormState {
-  const group = groups[groupIndex];
-  const combination = group?.combinations[combinationIndex];
-  if (!group || !combination) return state;
-  const answers: Record<string, Answer> = { ...state.answers };
-  for (const q of group.questions) {
-    const covered = combination.answers[q.id];
-    if (covered !== undefined) answers[q.id] = { option: covered };
-    else if (answerText(q, answers[q.id]) === null) answers[q.id] = { option: q.recommended };
-  }
-  const steps = stepsOf(groups);
-  const unfinished = steps.findIndex(
-    (s) => s.kind === "combinations" && missingQuestions([s.group], answers).length > 0,
-  );
-  return { step: unfinished === -1 ? steps.length - 1 : unfinished, answers };
-}
-
 /** The user message that answers the questions, one line each; null while an answer is missing. */
-export function answerMessage(groups: QuestionGroup[], answers: Answers): string | null {
+export function answerMessage(groups: FormGroup[], answers: Answers): string | null {
   if (missingQuestions(groups, answers).length > 0) return null;
   return reviewLines(groups, answers)
     .map((line) => `${line.question}: ${line.answer}`)
@@ -124,7 +103,7 @@ export type SendResult = { kind: "sent" } | { kind: "failed"; notice: string };
 
 export async function sendAnswers(
   sessionId: string,
-  groups: QuestionGroup[],
+  groups: FormGroup[],
   answers: Answers,
   request: (method: string, path: string, body?: unknown) => Promise<unknown>,
 ): Promise<SendResult> {

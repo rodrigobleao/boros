@@ -1,14 +1,14 @@
-import { ALL_RECOMMENDED, type QuestionGroup } from "@boros/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
   answerMessage,
-  chooseCombination,
   chooseOption,
   currentStep,
+  type FormGroup,
   type FormState,
   goBack,
   goNext,
   missingQuestions,
+  reviewLines,
   sendAnswers,
   startForm,
   stepsOf,
@@ -24,102 +24,85 @@ const question = (id: string, text: string, recommended = 0) => ({
   reason: "Simpler.",
 });
 
-const storage: QuestionGroup = {
+const storage: FormGroup = {
   title: "Storage",
   questions: [question("db", "Which database?"), question("cache", "Which cache?", 1)],
-  combinations: [
-    { name: ALL_RECOMMENDED, answers: { db: 0, cache: 1 } },
-    { name: "Only db", answers: { db: 1 } },
-  ],
 };
-const ui: QuestionGroup = {
+const ui: FormGroup = {
   title: "UI",
   questions: [question("theme", "Which theme?")],
-  combinations: [{ name: ALL_RECOMMENDED, answers: { theme: 0 } }],
 };
 
 const one = [storage];
 const two = [storage, ui];
-const kinds = (groups: QuestionGroup[]) => stepsOf(groups).map((s) => s.kind);
-const complete = () => chooseCombination(one, startForm(), 0, 0);
+const kinds = (groups: FormGroup[]) => stepsOf(groups).map((s) => s.kind);
+const complete = () => startForm(one);
+const nextThrough = (groups: FormGroup[]) => {
+  let state = startForm(groups);
+  while (currentStep(groups, state).kind !== "review") state = goNext(groups, state);
+  return state;
+};
 
 describe("question steps", () => {
-  it("goes from the combinations through each question to the review", () => {
-    expect(kinds(one)).toEqual(["combinations", "question", "question", "review"]);
+  it("goes through each question to the review", () => {
+    expect(kinds(one)).toEqual(["question", "question", "review"]);
   });
 
-  it("gives every group its own combinations step and numbers questions across groups", () => {
-    expect(kinds(two)).toEqual([
-      "combinations",
-      "question",
-      "question",
-      "combinations",
-      "question",
-      "review",
-    ]);
+  it("runs the groups one after another and numbers questions across them", () => {
+    expect(kinds(two)).toEqual(["question", "question", "question", "review"]);
     expect(stepsOf(two).flatMap((s) => (s.kind === "question" ? [s.number] : []))).toEqual([1, 2, 3]);
   });
 
-  it("starts on the combinations, 'All recommended' first", () => {
-    const step = currentStep(one, startForm());
-    expect(step.kind === "combinations" && step.group.combinations[0]?.name).toBe(ALL_RECOMMENDED);
+  it("starts on question 1", () => {
+    const step = currentStep(two, startForm(two));
+    expect(step.kind === "question" && step.question.id).toBe("db");
   });
 
   it("moves forward with Next and back with Back", () => {
-    const next = goNext(one, goNext(one, startForm()));
+    const next = goNext(one, goNext(one, startForm(one)));
     expect(next.step).toBe(2);
     expect(goBack(next).step).toBe(1);
   });
 
   it("stays on the first step on Back", () => {
-    expect(goBack(startForm()).step).toBe(0);
+    expect(goBack(startForm(one)).step).toBe(0);
   });
 
   it("stays on the review on Next", () => {
-    expect(goNext(one, complete()).step).toBe(3);
+    expect(goNext(one, nextThrough(one)).step).toBe(2);
   });
 });
 
-describe("combinations", () => {
-  it("fills every answer and jumps to the review", () => {
-    const state = complete();
-    expect(state.answers).toEqual({ db: { option: 0 }, cache: { option: 1 } });
-    expect(currentStep(one, state).kind).toBe("review");
+describe("recommended answers", () => {
+  it("are already chosen when the form opens, in every group", () => {
+    expect(startForm(two).answers).toEqual({ db: { option: 0 }, cache: { option: 1 }, theme: { option: 0 } });
   });
 
-  it("fills a question a combination does not cover with its recommended option", () => {
-    expect(chooseCombination(one, startForm(), 0, 1).answers).toEqual({
-      db: { option: 1 },
-      cache: { option: 1 },
-    });
+  it("reach the review by tapping Next through every question", () => {
+    expect(reviewLines(two, nextThrough(two).answers).map((line) => line.answer)).toEqual([
+      "db-a",
+      "cache-b",
+      "theme-a",
+    ]);
   });
 
-  it("keeps the user's answer to a question a combination does not cover", () => {
-    const typed = writeOther(startForm(), "cache", "none");
-    expect(chooseCombination(one, typed, 0, 1).answers.cache).toEqual({ other: "none" });
+  it("are replaced by another option the user picks", () => {
+    expect(chooseOption(startForm(one), "db", 1).answers.db).toEqual({ option: 1 });
   });
 
-  it("goes on to the next group that still has an unanswered question", () => {
-    const state = chooseCombination(two, startForm(), 0, 0);
-    const step = currentStep(two, state);
-    expect(step.kind === "combinations" && step.group.title).toBe("UI");
-  });
-
-  it("jumps to the review once the last unanswered group is filled", () => {
-    const state = chooseCombination(two, chooseCombination(two, startForm(), 0, 0), 1, 0);
-    expect(currentStep(two, state).kind).toBe("review");
+  it("are replaced by what the user writes in Other", () => {
+    expect(writeOther(startForm(one), "db", "DuckDB").answers.db).toEqual({ other: "DuckDB" });
   });
 });
 
 describe("answers", () => {
   it("replaces a chosen option with free text", () => {
-    const state = writeOther(chooseOption(startForm(), "db", 1), "db", "DuckDB");
+    const state = writeOther(chooseOption(startForm(one), "db", 1), "db", "DuckDB");
     expect(state.answers.db).toEqual({ other: "DuckDB" });
   });
 
   it("names every question without an answer", () => {
-    const state = chooseOption(startForm(), "db", 0);
-    expect(missingQuestions(one, state.answers)).toEqual(["2. Which cache?"]);
+    expect(missingQuestions(one, { db: { option: 0 } })).toEqual(["2. Which cache?"]);
   });
 
   it("counts blank free text as no answer", () => {
@@ -159,7 +142,7 @@ describe("sending the answers", () => {
   });
 
   it("sends nothing while an answer is missing", async () => {
-    const { request, result } = send(startForm());
+    const { request, result } = send(writeOther(writeOther(complete(), "db", ""), "cache", ""));
     expect(await result).toEqual({
       kind: "failed",
       notice: "Missing an answer: 1. Which database?; 2. Which cache?",
