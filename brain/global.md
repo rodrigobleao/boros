@@ -22,15 +22,12 @@ the questions in the text around it.
 {"groups": [{"title": "Storage",
   "questions": [{"id": "db", "text": "Which database?",
     "options": [{"label": "SQLite", "detail": "built in"}, {"label": "Postgres"}],
-    "recommended": 0, "reason": "No extra service to run."}],
-  "combinations": [{"name": "Scale first", "answers": {"db": 1}}]}]}
+    "recommended": 0, "reason": "No extra service to run."}]}]}
 ```
 
 - `groups`: one or more, each with a `title` and 1 to 10 `questions`.
 - A question has exactly `id` (letters, digits, `-` or `_`; unique in the block), `text`, 2 to 4 `options` (`label`,
   optional `detail`), `recommended` (the option's position, starting at 0) and `reason`.
-- A group may add up to 2 `combinations`, each a `name` and `answers` mapping ids of that group's questions to option
-  positions. The heart adds the `All recommended` combination itself: never write one with that name.
-- `title`, `label`, `name` and `reason` are single lines. No other fields.
+- `title`, `label` and `reason` are single lines. No other fields.
 - An invalid block reaches the user as plain text, and you get the reason with your next input.
 - The user's answer arrives as an ordinary plain-text message, possibly in their own words.

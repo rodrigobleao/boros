@@ -1,6 +1,6 @@
 ---
 name: interview
-description: The "lick" process. Use for any request that is not a command — a new feature, a change, a bug, an idea, a question about the project. Triages the request, interviews the user until nothing is open, offers relevant prey items, and hands over to plan-cards.
+description: The "lick" process. Use for any request that is not a command — a new feature, a change, a bug, an idea, a question about the project. Triages the request, decides what best practice settles, asks the user only what needs them, offers relevant prey items, and hands over to plan-cards.
 ---
 
 # Interview (lick)
@@ -8,7 +8,8 @@ description: The "lick" process. Use for any request that is not a command — a
 ## 1. Triage (flick)
 
 1. Restate the request in one sentence; confirm it if it is ambiguous.
-2. Run the architecture impact checklist from your instructions. Resolve every "unknown" with the fewest questions.
+2. Run the architecture impact checklist from your instructions. Resolve every "unknown" by reading the code or
+   deciding it yourself (see "Loop"); ask only about what remains.
 3. Pick the depth and load only what it needs:
 
    | Situation | Load |
@@ -18,25 +19,30 @@ description: The "lick" process. Use for any request that is not a command — a
    | A defect in existing behavior | `references/bug.md` |
    | A pure question | nothing: answer from the code and the project's files, no card |
 
-4. Keep a checklist in the conversation: each item `open`, `answered` or `n/a (reason)`. Show it when it changes.
+4. Keep a checklist in the conversation: each item `open`, `decided` (by you), `answered` (by the user) or
+   `n/a (reason)`. Show it when it changes.
 
 ## 2. Loop
 
 1. Read what the project already decided: `AGENTS.md`, `.claude/rules/`, its ADRs, and the code involved.
-2. Ask in rounds (at most the configured number of questions). Each question: 2–4 options and your recommendation
+2. Decide alone whatever best practice, the project's conventions, its ADRs and long-term scale settle (SOLID,
+   clean boundaries, no dead code), and state those decisions in the summary.
+3. Ask only questions whose answer changes the outcome and that only the user can decide (product behaviour,
+   preference, cost, risk); drop questions of low relevance.
+4. Ask in rounds (at most the configured number of questions). Each question: 2–4 options and your recommendation
    with a one-line reason. Ask first what unblocks other questions. Send each round as one `boros-questions` block
-   (format in "Asking questions" in your instructions); the heart adds the `All recommended` combination itself, and
-   the user's answer arrives as plain text.
-3. Prey: when an item from your project facts fits this request and is not adopted yet, ask its question in the
+   (format in "Asking questions" in your instructions); the user's answer arrives as plain text.
+5. Prey: when an item from your project facts fits this request and is not adopted yet, ask its question in the
    round where it matters (for example `testing` when the request adds tests, `adr` when a decision is being made).
    Items with an update available are mentioned once, pointing to `evolve`.
-4. Need a fact from the code? Read it (you can read every repository of the project). Never guess.
-5. Repeat until nothing is open.
+6. Need a fact from the code? Read it (you can read every repository of the project). Never guess.
+7. Repeat until nothing is open. When nothing is left to ask, skip the questions and go straight to the summary with
+   the action ("Close").
 
 ## 3. Close
 
-1. Show the summary: architecture decisions first (decision, rejected alternatives, consequences, risks), then the
-   feature spec or the bug report, then the prey items the user accepted.
+1. Show the summary: architecture decisions first (decision, rejected alternatives, consequences, risks), including
+   those you decided alone, then the feature spec or the bug report, then the prey items the user accepted.
 2. In the same message, continue with the `plan-cards` skill and send its actions: the user's tap on them is the
    approval. Never ask for approval in plain text. If the user rejects an action or asks for changes, revise and send
    the summary and the action again. Decisions, rules and accepted prey items become cards too:
