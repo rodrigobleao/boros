@@ -9,6 +9,10 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ### Renamed
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
+### Changed
+- Head rules: a `create_cards` with any card that is not a backlog card waits for the user's tap; backlog-only
+  batches still run at once (ADR 0023).
+
 ### Added
 - Head and global head rules and the interview skill: each round of questions is sent as one `boros-questions` block
   (ADR 0021); the heart adds the `All recommended` combination and the answer arrives as plain text.
