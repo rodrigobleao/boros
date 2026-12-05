@@ -12,8 +12,9 @@ import {
   WEEKDAYS,
 } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api } from "../lib/api";
+import { loadOpenSections, toggleSection } from "../lib/settings-sections";
 
 interface SettingsResponse {
   values: Settings;
@@ -419,6 +420,56 @@ function Notifications({ n, onSave }: { n: Settings["notifications"]; onSave: (p
   );
 }
 
+function CollapsibleSection({
+  title,
+  help,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  help: string;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section className="mb-4 rounded-2xl bg-surface">
+      <h2>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          aria-labelledby={`${id}-title`}
+          aria-describedby={`${id}-help`}
+          onClick={onToggle}
+          className="flex w-full items-center gap-3 rounded-2xl p-4 text-left hover:text-hover transition-colors"
+        >
+          <span className="min-w-0 flex-1">
+            <span id={`${id}-title`} className="block text-lg font-semibold">
+              {title}
+            </span>
+            <span id={`${id}-help`} className="block text-sm text-muted">
+              {help}
+            </span>
+          </span>
+          <span
+            aria-hidden="true"
+            className={`text-2xl text-muted transition-transform ${open ? "rotate-90" : ""}`}
+          >
+            ›
+          </span>
+        </button>
+      </h2>
+      {/* Hidden rather than unmounted, so a collapsed section keeps what was typed in it. */}
+      <div id={`${id}-body`} hidden={!open} className="px-4 pb-4">
+        {children}
+      </div>
+    </section>
+  );
+}
+
 export function SettingsPage() {
   const qc = useQueryClient();
   const q = useQuery({
@@ -431,6 +482,11 @@ export function SettingsPage() {
       api<Array<{ at: string; path: string; from: unknown; to: unknown }>>("GET", "/api/settings/changelog"),
   });
   const [error, setError] = useState<string | null>(null);
+  const [openSections, setOpenSections] = useState(() => loadOpenSections());
+  const collapsible = (id: string) => ({
+    open: openSections.has(id),
+    onToggle: () => setOpenSections(toggleSection(openSections, id)),
+  });
 
   async function save(patch: unknown) {
     try {
@@ -488,18 +544,16 @@ export function SettingsPage() {
         <p className="sticky top-0 mb-3 rounded-lg bg-warning-soft px-3 py-2 text-warning">{error}</p>
       )}
 
-      <section className="mb-4 rounded-2xl bg-surface p-4">
-        <h2 className="text-lg font-semibold">Notifications</h2>
-        <p className="mb-3 text-sm text-muted">
-          Which priorities push in each period, and the priority of each event.
-        </p>
+      <CollapsibleSection
+        title="Notifications"
+        help="Which priorities push in each period, and the priority of each event."
+        {...collapsible("notifications")}
+      >
         <Notifications n={values.notifications} onSave={(p) => void save(p)} />
-      </section>
+      </CollapsibleSection>
 
       {SECTIONS.map((s) => (
-        <section key={s.key} className="mb-4 rounded-2xl bg-surface p-4">
-          <h2 className="text-lg font-semibold">{s.title}</h2>
-          <p className="mb-2 text-sm text-muted">{s.help}</p>
+        <CollapsibleSection key={s.key} title={s.title} help={s.help} {...collapsible(s.key)}>
           {s.key === "roles" ? (
             <RolesEditor
               roles={values.roles}
@@ -515,11 +569,14 @@ export function SettingsPage() {
               )}
             </div>
           )}
-        </section>
+        </CollapsibleSection>
       ))}
 
-      <section className="rounded-2xl bg-surface p-4">
-        <h2 className="mb-2 text-lg font-semibold">Change log</h2>
+      <CollapsibleSection
+        title="Change log"
+        help="The latest changes made to these settings."
+        {...collapsible("changelog")}
+      >
         <ul className="text-sm">
           {(log.data ?? []).slice(0, 50).map((c) => (
             <li key={`${c.at}${c.path}`} className="py-1">
@@ -528,7 +585,7 @@ export function SettingsPage() {
             </li>
           ))}
         </ul>
-      </section>
+      </CollapsibleSection>
     </div>
   );
 }
