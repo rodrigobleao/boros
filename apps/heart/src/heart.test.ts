@@ -20,7 +20,7 @@ const report = (status: string, extra: Record<string, unknown> = {}) =>
 const approve = '```boros-verdict\n{"verdict":"approve","findings":[]}\n```';
 
 /** Wait for a condition instead of a fixed delay: real git is slower on some machines. */
-async function until(cond: () => boolean, timeoutMs = 10_000): Promise<void> {
+async function until(cond: () => boolean, timeoutMs = 25_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
 }

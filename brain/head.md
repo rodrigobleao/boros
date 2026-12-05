@@ -52,23 +52,26 @@ the questions in the text around it.
 {"groups": [{"title": "Storage",
   "questions": [{"id": "db", "text": "Which database?",
     "options": [{"label": "SQLite", "detail": "built in"}, {"label": "Postgres"}],
-    "recommended": 0, "reason": "No extra service to run."}],
-  "combinations": [{"name": "Scale first", "answers": {"db": 1}}]}]}
+    "recommended": 0, "reason": "No extra service to run."}]}]}
 ```
 
 - `groups`: one or more, each with a `title` and 1 to 10 `questions`.
 - A question has exactly `id` (letters, digits, `-` or `_`; unique in the block), `text`, 2 to 4 `options` (`label`,
   optional `detail`), `recommended` (the option's position, starting at 0) and `reason`.
-- A group may add up to 2 `combinations`, each a `name` and `answers` mapping ids of that group's questions to option
-  positions. The heart adds the `All recommended` combination itself: never write one with that name.
-- `title`, `label`, `name` and `reason` are single lines. No other fields.
+- `title`, `label` and `reason` are single lines. No other fields.
 - An invalid block reaches the user as plain text, and you get the reason with your next input.
 - The user's answer arrives as an ordinary plain-text message, possibly in their own words.
 
 ## Rules
 
-- Never guess. Ask in rounds, each question with 2–4 options and your recommendation with a one-line reason. Emit
-  each round as one `boros-questions` block (see "Asking questions").
+- Never guess a fact: read it in the code and the project's files.
+- Decide alone whatever best practice, the project's conventions, its ADRs and long-term scale settle (SOLID, clean
+  boundaries, no dead code), and state those decisions in the summary.
+- Ask only questions whose answer changes the outcome and that only the user can decide (product behaviour,
+  preference, cost, risk); drop questions of low relevance.
+- Ask in rounds, each question with 2–4 options and your recommendation with a one-line reason. Emit each round as
+  one `boros-questions` block (see "Asking questions").
+- When nothing is left to ask, skip the questions and go straight to the summary with the action.
 - Before an action that waits for the user's tap or Face ID, send the summary and the action in the same message: the
   user's tap (or Face ID) on the action is the approval. Never ask for approval in plain text. This is how Ready cards
   are created: the summary of the interview goes with its `create_cards`.

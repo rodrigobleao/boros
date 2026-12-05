@@ -10,6 +10,7 @@ import type { Passkeys } from "../auth/passkeys";
 import type { Heart } from "../heart";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
+import { maskSecrets } from "../transcripts/mask";
 import { bearerMatches } from "./cli-token";
 
 const COOKIE = "boros_session";
@@ -112,6 +113,37 @@ export function createApp(d: AppDeps) {
   const deny = (c: Context) => c.json({ error: "confirm with Face ID / Touch ID", elevation: true }, 403);
   const requireElevation = (c: Context) => (elevated(c) ? null : deny(c));
 
+  /**
+   * Hands a chat message to the heart without waiting for the agent's turn. Resolves with why the heart refused
+   * it, when it does so at once, and with null otherwise; a failure after that is logged and notified.
+   */
+  const deliver = (sessionId: string, text: string) =>
+    new Promise<string | null>((resolve) => {
+      let answered = false;
+      h.chat(sessionId, text).then(
+        () => resolve(null),
+        (e: unknown) => {
+          const why = e instanceof Error ? e.message : String(e);
+          if (answered) void reportUndelivered(sessionId, why);
+          resolve(why);
+        },
+      );
+      // Runs after the promise jobs: a refusal that needs no I/O has arrived by then.
+      setImmediate(() => {
+        answered = true;
+        resolve(null);
+      });
+    });
+  const reportUndelivered = async (sessionId: string, why: string) => {
+    const message = maskSecrets(`chat message to session ${sessionId} failed: ${why}`);
+    console.error(message);
+    try {
+      await h.notifier.emit("heart.problem", "Problem in chat", message.slice(0, 300));
+    } catch (e) {
+      console.error(`could not notify the chat failure: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
   app.get("/api/state", async (c) => {
     return c.json({
       brainVersion: h.brainVersion(),
@@ -144,8 +176,9 @@ export function createApp(d: AppDeps) {
   });
   app.post("/api/chat", async (c) => {
     const body = z.object({ sessionId: z.string(), text: z.string().min(1) }).parse(await c.req.json());
-    void h.chat(body.sessionId, body.text).catch(() => {});
-    return c.json({ ok: true });
+    if (!h.sessions.get(body.sessionId)) return c.json({ error: "unknown session" }, 404);
+    const refusal = await deliver(body.sessionId, body.text);
+    return refusal === null ? c.json({ ok: true }) : c.json({ error: refusal }, 400);
   });
   app.post("/api/sessions/:id/interrupt", async (c) => {
     await h.sessions.interrupt(c.req.param("id"));
