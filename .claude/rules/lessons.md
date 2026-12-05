@@ -21,3 +21,5 @@ longer true.
 - The pinned pnpm (npx -y pnpm@10.28.0) runs `exec` from the package directory: use paths relative to that package (e.g. `vitest run src/scheduler` inside apps/heart) (HEART-12)
 - The shell is zsh, which does not word-split variables: wrap the pinned pnpm in a function (`b() { npx -y pnpm@10.28.0 "$@"; }`) rather than storing it in a variable (UI-11)
 - On macOS a bare `mktemp -d` fails in the sandbox; pass a template under $TMPDIR: `mktemp -d "$TMPDIR/x.XXXXXX"` (UI-21)
+- A card's branch name derives from its title (branchName), so any feature that changes titles must account for retried cards that continue on their existing branch (HEART-18)
+- GitHub issue bodies are parsed by splitting on '## Description' and '## Acceptance criteria' (github/cards.ts): reject those headings in user-supplied descriptions (HEART-18)
