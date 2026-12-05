@@ -1801,29 +1801,208 @@ describe("CI on the pull request", () => {
 });
 
 describe("a fang asking to widen its write scope", () => {
-  function scopeSetup() {
+  const isJudge = (o: { instructions: string }) => o.instructions.includes("You are the boros judge");
+  const judgement = (answer: Record<string, unknown>) =>
+    `Judged.\n\`\`\`boros-judgement\n${JSON.stringify({ answers: [{ id: "q", ...answer }] })}\n\`\`\``;
+  const grantIt = {
+    verdict: "decide",
+    choice: "Grant",
+    rationale: "the card cannot pass without it",
+    confidence: "high",
+    reversalCost: "low",
+    door: "two-way",
+  };
+
+  /**
+   * APP-1 (scope src/**) asks `asks` times to widen its scope with `paths`, then finishes. `judge` answers the
+   * judge's turns; without one the judge gives no verdict, which leaves the widening to the user's tap.
+   */
+  function scopeSetup(
+    paths: string[] = ["package.json"],
+    judge?: (text: string) => string,
+    opts: { asks?: number; cards?: unknown[] } = {},
+  ) {
     const heard: string[] = [];
+    const judgeHeard: string[] = [];
+    const asks = opts.asks ?? 1;
     const t = setup({
-      respond: (opts, text) => {
-        if (opts.level === "planner")
-          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
-        if (opts.level === "investigator") return approve;
+      respond: (o, text) => {
+        if (o.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: opts.cards ?? [newCard("APP-1")] })}\n\`\`\``;
+        if (isJudge(o)) {
+          judgeHeard.push(text);
+          return judge?.(text) ?? "No verdict.";
+        }
+        if (o.level === "investigator") return approve;
         heard.push(text);
-        return heard.length === 1
+        return heard.length <= asks
           ? report("needs_decision", {
               lessons: [],
-              question: "The tested helper belongs in lib/retry.ts, outside my scope. May I add it?",
-              scope: ["lib/retry.ts"],
+              question: `The tested helper belongs in ${paths.join(", ")}, outside my scope. May I add it?`,
+              scope: paths,
             })
           : report("done", { lessons: [] });
       },
-      // The fang writes inside its scope and the helper it asks for.
-      writes: { "src/a.ts": "a\n", "lib/retry.ts": "export const retry = 1;\n" },
+      // The fang writes inside its scope and the files it asks for.
+      writes: {
+        "src/a.ts": "a\n",
+        ...Object.fromEntries(
+          paths.filter((p) => !p.startsWith("..")).map((p) => [p, "export const x = 1;\n"]),
+        ),
+      },
     });
-    return { ...t, heard };
+    const statuses: string[] = [];
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "card.updated") statuses.push(m.status);
+    });
+    return { ...t, heard, judgeHeard, statuses };
   }
 
-  it("widens it only through the user's tap, then the card finishes with the new files", async () => {
+  it("widens a free path inside the repository at once, without asking anyone", async () => {
+    const t = scopeSetup(["lib/retry.ts"]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.heard[1]).toContain("now also includes: lib/retry.ts");
+    expect(t.judgeHeard).toEqual([]);
+    expect(t.statuses).not.toContain("needs_decision");
+    expect(t.heart.notifier.list().map((n) => n.event)).not.toContain("card.needs_decision");
+    const card = t.backend.cards.get("app/APP-1");
+    expect(card?.writeScope).toEqual(["src/**", "lib/retry.ts"]);
+    expect(card?.status).toBe("done");
+    const comment = t.backend.comments.find((c) => c.body.includes("Write scope widened"))?.body;
+    expect(comment).toContain("granted by the heart");
+    expect(comment).toContain("The tested helper belongs in lib/retry.ts");
+  });
+
+  it("leases the widened paths, so the scheduler keeps overlapping cards apart", async () => {
+    const t = scopeSetup(["lib/retry.ts"]);
+    const leases: string[][] = [];
+    // Read while the card runs: the widening's comment is posted once the lease holds the new paths.
+    const comment = t.backend.comment.bind(t.backend);
+    t.backend.comment = async (project, card, body) => {
+      if (body.includes("Write scope widened"))
+        leases.push(t.heart.leases().find((l) => l.card === "APP-1")?.scopes ?? []);
+      await comment(project, card, body);
+    };
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(leases).toEqual([["web:src/**", "web:lib/retry.ts"]]);
+  });
+
+  it("shows the reviewer the files outside the original scope and asks a comment on each", async () => {
+    const t = scopeSetup(["lib/retry.ts"]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    const chew = t.fake.sessions.find((o) => o.level === "investigator" && !isJudge(o));
+    expect(chew?.instructions).toContain("- Write scope: src/**, lib/retry.ts");
+    expect(chew?.instructions).toContain("## Files outside the card's original write scope");
+    expect(chew?.instructions).toContain("original scope: src/**");
+    expect(chew?.instructions).toContain("must comment on each");
+    expect(chew?.instructions).toContain("- lib/retry.ts");
+    expect(chew?.instructions).not.toContain("- src/a.ts");
+  });
+
+  it("gives the reviewer no such list when the scope was never widened", async () => {
+    const t = setup({
+      respond: (o) => {
+        if (o.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+        return o.level === "investigator" ? approve : report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    const chew = t.fake.sessions.find((o) => o.level === "investigator");
+    expect(chew?.instructions).not.toContain("## Files outside the card's original write scope");
+  });
+
+  it("has the judge decide a protected path, and widens it when the judge grants it", async () => {
+    const t = scopeSetup(["package.json"], () => judgement(grantIt));
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.judgeHeard[0]).toContain("package.json: protected (**/package.json)");
+    expect(t.heard[1]).toContain("judge granted it");
+    expect(t.statuses).not.toContain("needs_decision");
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**", "package.json"]);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.backend.comments.some((c) => c.body.includes("decided by the judge"))).toBe(true);
+    expect(t.heart.decisions.list("app", "APP-1")[0]).toMatchObject({ kind: "write-scope", origin: "judge" });
+  });
+
+  it("applies the protected patterns a project adds in its settings", async () => {
+    const t = scopeSetup(["lib/retry.ts"], () => judgement({ verdict: "deny", why: "lib is frozen" }));
+    t.settings.update({ scope: { projects: { app: ["lib/**"] } } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.judgeHeard[0]).toContain("lib/retry.ts: protected (lib/**)");
+    expect(t.heard[1]).toContain("lib is frozen");
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**"]);
+  });
+
+  it("never grants a path outside the repository, whatever the judge chooses", async () => {
+    const t = scopeSetup(["../other/x.ts"], () => judgement(grantIt));
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await until(() => t.heard.length >= 2);
+    expect(t.judgeHeard[0]).toContain("../other/x.ts: it leaves the repository");
+    expect(t.judgeHeard[0]).not.toContain("Grant:");
+    expect(t.heard[1]).toContain("follow-up card");
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**"]);
+    t.heart.runner.cancel("app", "APP-1", "test over");
+    await t.heart.idle();
+  });
+
+  it("lets the judge hand a change that overlaps a running card's scope to that card", async () => {
+    const t = scopeSetup(
+      ["lib/retry.ts"],
+      () =>
+        judgement({
+          ...grantIt,
+          choice: "Hand the change to APP-2",
+          rationale: "APP-2 owns lib",
+        }),
+      { cards: [newCard("APP-1"), newCard("APP-2", { writeScope: ["lib/**"] })] },
+    );
+    await createCards(t.heart, []);
+    t.db.run(
+      `INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-2', '${JSON.stringify([{ repo: "web", glob: "lib/**" }])}', '2026-01-01')`,
+    );
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heard.length >= 2);
+    expect(t.judgeHeard[0]).toContain("overlaps the write scope of running card APP-2");
+    expect(t.judgeHeard[0]).toContain("Hand the change to APP-2");
+    expect(t.judgeHeard[0]).toContain("Leave it to a follow-up card");
+    expect(t.heard[1]).toContain("handed this change to APP-2");
+    const handed = t.backend.comments.find((c) => c.body.includes("A change handed over from APP-1"));
+    expect(handed?.card).toBe("APP-2");
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**"]);
+    t.heart.runner.cancel("app", "APP-1", "test over");
+    await t.heart.idle();
+  });
+
+  it("waits for the user's tap after the judge denied 3 widenings of the card", async () => {
+    const t = scopeSetup(["package.json"], () => judgement({ verdict: "deny", why: "not needed" }), {
+      asks: 4,
+    });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await until(() =>
+      t.heart.listPendingActions().some((a) => a.summary.includes("Widen APP-1's write scope")),
+    );
+    expect(t.judgeHeard).toHaveLength(3);
+    expect(t.heard[3]).toContain("waits for the user's tap");
+    t.heart.runner.cancel("app", "APP-1", "test over");
+    await t.heart.idle();
+  });
+
+  it("asks the user's tap when the judge gives no verdict, then the card finishes with the new files", async () => {
     const t = scopeSetup();
     await createCards(t.heart, []);
     await t.heart.command("app", "bite");
@@ -1832,23 +2011,13 @@ describe("a fang asking to widen its write scope", () => {
     );
     const pending = t.heart.listPendingActions().find((a) => a.summary.includes("Widen APP-1's write scope"));
     expect(pending).toMatchObject({ confirm: "tap" });
-    expect(pending?.summary).toContain("lib/retry.ts");
+    expect(pending?.summary).toContain("package.json");
     await t.heart.approveAction(pending?.id ?? "");
     await t.heart.idle();
-    expect(t.heard[1]).toContain("now also includes: lib/retry.ts");
-    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**", "lib/retry.ts"]);
+    expect(t.heard[1]).toContain("now also includes: package.json");
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**", "package.json"]);
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
-  });
-
-  it("shows the reviewer the scope the user widened, not the one the card started with", async () => {
-    const t = scopeSetup();
-    await createCards(t.heart, []);
-    await t.heart.command("app", "bite");
-    await until(() => t.heart.listPendingActions().length > 0);
-    await t.heart.approveAction(t.heart.listPendingActions()[0]?.id ?? "");
-    await t.heart.idle();
-    const chew = t.fake.sessions.find((o) => o.level === "investigator");
-    expect(chew?.instructions).toContain("- Write scope: src/**, lib/retry.ts");
+    expect(t.backend.comments.some((c) => c.body.includes("approved by the user"))).toBe(true);
   });
 
   it("keeps the issue in progress when the scope is widened while the fang works", async () => {

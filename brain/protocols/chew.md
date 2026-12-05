@@ -7,6 +7,10 @@ instructions are loaded for you: they are the standard you review against.
 
 1. Every acceptance criterion is implemented **and** covered by a test.
 2. Nothing outside the card's write scope changed (except `.claude/rules/lessons.md`, which the heart maintains).
+   When the brief lists **files outside the card's original write scope** (its scope was widened while it ran),
+   comment on each one in your review: why the card had to change it, and whether the change belongs in this card
+   or in a card of its own. A listed file you do not comment on is an incomplete review; a change that does not
+   belong in the card is a finding.
 3. The Constitution's "Never" list.
 4. The project's rules (`AGENTS.md`, `.claude/rules/`) and its recorded decisions (ADRs).
 5. For ported implementations: the behaviour and tests of the reference are preserved, adapted to this project.

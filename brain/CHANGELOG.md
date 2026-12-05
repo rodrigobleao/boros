@@ -19,6 +19,15 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Defaults: the `judge` role (`roles.judge`).
 
 ### Changed
+- Fang protocol: a widening of the write scope with paths inside the repository that match no protected pattern and
+  no running card's scope is granted at once, with the fang's justification on the card's issue; a protected path, a
+  path with wildcards, a path outside the repository or one overlapping a running card's scope goes to the judge
+  (grant, hand the change to that card, follow-up card, or deny); after 3 denied widenings on a card the next waits
+  for the user's tap.
+- Chew protocol: the reviewer comments on each file outside a widened card's original write scope.
+- Defaults: `scope.protected` (`.github/**`, `.claude/**`, `AGENTS.md`, `CLAUDE.md`, package manifests and
+  lockfiles) and `scope.projects` (patterns a project adds; boros adds the Constitution, `brain/defaults.yaml`, the
+  sandbox, scheduler, merge rules, settings schema, updater and the widening rules).
 - Fang protocol: questions go to the judge first, which may decide, research or deny them; a card denied 3 times in a
   row, or 10 times in its last 50 questions, has its question researched, then proposes a split, and never waits.
 - Head rules: a head chat is manual (the user answers its questions) unless the user switches it to autonomous in the

@@ -146,8 +146,15 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    ([ADR 0025](adr/0025-decision-ledger.md)). A card denied 3 times in a row, or 10 times in its last 50 questions,
    switches strategy: its question is researched, then the fang proposes a split. The judge runs on the `judge` role
    (default: the runtime's reasoning model) and never approves an irreducible action (credentials, payments,
-   deleting data, publishing outside). Only a wider write scope, an exhausted budget, a one-way door's
-   irreversible final step and failures wait for you (`needs_decision`).
+   deleting data, publishing outside). A request to widen the write scope (`pipeline/scope-widening.ts`) is
+   granted at once when every path is inside the repository and matches no protected pattern (`scope.protected`
+   plus the project's `scope.projects` list in the settings) and no running card's lease; the fang's justification
+   is posted on the issue. Otherwise the judge grants it, hands the change to the overlapping running card, leaves
+   it to a follow-up card or denies it; a path outside the repository is never granted. A widening updates the
+   card's lease, so the scheduler counts the new paths, and the reviewer's brief lists the changed files outside the
+   original scope. After 3 denied widenings on a card, and when the judge leaves it to you, the next one waits for
+   your tap. Only that, an exhausted budget, a one-way door's irreversible final step and failures wait for you
+   (`needs_decision`).
 6. The heart commits, rejects changes outside the write scope, pushes and opens the PR.
 7. A **chew** session reviews. Requested changes go back to the fang, up to the configured rounds.
 8. High-risk cards wait for your approval (Face ID / Touch ID). Paths that change boros's own safety (Constitution,

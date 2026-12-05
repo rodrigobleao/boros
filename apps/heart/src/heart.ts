@@ -211,7 +211,7 @@ export class Heart {
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
       merged: (project) => this.updater.merged(project),
       quotaMarginMs: d.quotaMarginMs,
-      widenScope: (project, card, paths) => this.widenScope(project, card, paths),
+      widenScope: (project, card, paths, comment) => this.widenScope(project, card, paths, comment),
       followUps: (project, card, findings, sessionId) =>
         this.createFollowUps(project, card, findings, sessionId),
       decisions: this.decisions,
@@ -1105,8 +1105,12 @@ export class Heart {
     }
   }
 
-  /** The user approved a fang's request: the card's write scope grows, on its issue and in its lease. */
-  private async widenScope(project: Project, card: Card, paths: string[]): Promise<Card> {
+  /**
+   * A fang's widening was granted (by the heart, the judge or the user's tap): the card's write scope grows, on its
+   * issue and in its lease, so the scheduler counts the new paths, and `comment` (with the fang's justification) is
+   * posted on the issue.
+   */
+  private async widenScope(project: Project, card: Card, paths: string[], comment: string): Promise<Card> {
     // The runner's copy keeps the status the card started with; the issue must keep the one it has now.
     const row = this.d.db.get<{ status: CardStatus }>(
       "SELECT status FROM cards WHERE project = ? AND id = ?",
@@ -1127,12 +1131,12 @@ export class Heart {
       updated.id,
     );
     await this.d.backend
-      .comment(
-        project,
-        updated,
-        `### Write scope widened (approved by the user)\n\nAdded: ${paths.join(", ")}`,
-      )
-      .catch(() => {});
+      .comment(project, updated, comment)
+      .catch((e) =>
+        this.d.log?.warn(
+          `the widened write scope of ${card.id} could not be posted on its issue: ${e instanceof Error ? e.message : String(e)}`,
+        ),
+      );
     this.hub.publish({ type: "actions.updated" }, project.slug);
     return updated;
   }

@@ -116,8 +116,15 @@ changed files outside its scope. Ask with `"scope"`, listing the paths, and say 
 {"status": "needs_decision", "summary": "…", "question": "The retry logic needs a tested helper in apps/ui/src/lib. May I add it?", "scope": ["apps/ui/src/lib/retry.ts", "apps/ui/src/lib/retry.test.ts"]}
 ```
 
-The user approves or rejects it with a tap. You are then told whether your scope now includes those paths; write
-them only if it does.
+Paths inside the repository that match no protected pattern (`.github/**`, `.claude/**`, `AGENTS.md`, `CLAUDE.md`,
+package manifests and lockfiles, plus the project's own list in its settings) and no other running card's write
+scope are added at once: your justification is posted on the card's issue and you continue. Anything else (a
+protected path, a path with wildcards, a path outside the repository, a path another running card may write) goes to
+the judge, which grants it, hands the change to the running card that owns it, leaves it to a follow-up card (list it
+in your `findings`) or denies it. A path outside the repository is never granted. After 3 denied widenings on the
+card, the next one waits for the user's tap. You are always told whether your scope now includes those paths; write
+them only if it does, and never ask for more than the card needs: the reviewer comments on every file outside the
+card's original scope.
 
 If the user talks to you mid-work, follow guidance that stays within the card. If they ask for something that
 changes the card's scope, say it is a new request and ask them to send it to the project's boros chat.
