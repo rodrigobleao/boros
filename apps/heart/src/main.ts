@@ -14,6 +14,7 @@ import { ClaudeAdapter } from "./runtimes/claude";
 import { CodexAdapter } from "./runtimes/codex";
 import { FakeAdapter } from "./runtimes/fake";
 import { createApp } from "./server/app";
+import { ensureCliToken } from "./server/cli-token";
 import { SettingsStore, settingsPaths } from "./settings/store";
 import { SettingsAutoCommit } from "./settings/sync";
 import { deployGuard } from "./update/deploy-guard";
@@ -72,6 +73,7 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     uiDist: paths.uiDist,
     settingsRepo: paths.settingsRepo,
     authDisabled: process.env.BOROS_AUTH === "off",
+    cliToken: ensureCliToken(paths.cliToken),
     setup: async () => {
       const gh = await execa("gh", ["auth", "status"], { reject: false });
       const claude = await new ClaudeAdapter(paths.mounts).status();
