@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Card, CardDetails } from "@boros/shared";
+import { type Card, CardDetails, type ChatMessage } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
@@ -2046,5 +2046,95 @@ describe("the user edits backlog and Ready cards", () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toContain("continues on branch feat/APP-1-card-app-1");
     expect((await t.edit("APP-1", { tokenBudget: 5000 })).status).toBe(200);
+  });
+});
+
+describe("interview questions (ADR 0021)", () => {
+  const asking = (body: string) => `Some questions.\n\`\`\`boros-questions\n${body}\n\`\`\``;
+  const valid = asking(
+    JSON.stringify({
+      groups: [
+        {
+          title: "Storage",
+          questions: [
+            {
+              id: "db",
+              text: "Which database?",
+              options: [{ label: "SQLite" }, { label: "Postgres" }],
+              recommended: 0,
+              reason: "No extra service.",
+            },
+          ],
+          combinations: [{ name: "Scale", answers: { db: 1 } }],
+        },
+      ],
+    }),
+  );
+
+  async function ask(answer: string) {
+    const heard: string[] = [];
+    const t = setup({
+      respond: (_opts, text) => {
+        heard.push(text);
+        return heard.length === 1 ? answer : "ok";
+      },
+    });
+    const published: ChatMessage[] = [];
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "chat.message") published.push(m.message);
+    });
+    const head = t.heart.head("app");
+    await t.heart.chat(head.id, "plan");
+    return { ...t, head, heard, published };
+  }
+
+  it("publishes and lists a head's questions, 'All recommended' first", async () => {
+    const t = await ask(valid);
+    const expected = [
+      {
+        title: "Storage",
+        combinations: [
+          { name: "All recommended", answers: { db: 0 } },
+          { name: "Scale", answers: { db: 1 } },
+        ],
+      },
+    ];
+    expect(t.published.find((m) => m.role === "assistant")?.questions).toMatchObject(expected);
+    const listed = t.heart.sessions.messages(t.head.id).find((m) => m.role === "assistant");
+    expect(listed?.questions).toMatchObject(expected);
+    expect(listed?.text).toBe(valid);
+  });
+
+  it("adds no field to a message without the block", async () => {
+    const t = await ask("Just talking.");
+    expect([...t.published, ...t.heart.sessions.messages(t.head.id)].some((m) => "questions" in m)).toBe(
+      false,
+    );
+    await t.heart.chat(t.head.id, "next");
+    expect(t.heard.at(-1)).toBe("next");
+  });
+
+  it("shows an invalid block as text and tells the head what is wrong with its next input", async () => {
+    const t = await ask(asking('{"groups": []}'));
+    expect(t.heart.sessions.messages(t.head.id).some((m) => "questions" in m)).toBe(false);
+    await t.heart.chat(t.head.id, "next");
+    expect(t.heard.at(-1)).toContain("Questions block rejected: groups: ");
+    expect(t.heard.at(-1)).toMatch(/next$/);
+  });
+
+  it("reports bad JSON in a block", async () => {
+    const t = await ask(asking("{"));
+    await t.heart.chat(t.head.id, "next");
+    expect(t.heard.at(-1)).toContain("Questions block rejected: invalid JSON: ");
+  });
+
+  it("passes the user's answer to the head as an ordinary message", async () => {
+    const t = await ask(valid);
+    const answer = "db: Postgres";
+    await t.heart.chat(t.head.id, answer);
+    expect(t.heard.at(-1)).toBe(answer);
+    const stored = t.heart.sessions.messages(t.head.id).find((m) => m.text === answer);
+    expect(stored?.role).toBe("user");
+    expect(stored && "questions" in stored).toBe(false);
   });
 });

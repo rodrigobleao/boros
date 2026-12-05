@@ -19,6 +19,7 @@ import { buildPolicy } from "../sandbox/policy";
 import { resolveRole } from "../settings/roles";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
+import { withQuestions } from "./protocol";
 
 export interface StartSession {
   project: string | null;
@@ -194,10 +195,13 @@ export class SessionManager {
   }
 
   messages(sessionId: string): ChatMessage[] {
-    return this.deps.db.all<ChatMessage>(
-      "SELECT id, session_id AS sessionId, role, text, at FROM messages WHERE session_id = ? ORDER BY at, rowid",
-      sessionId,
-    );
+    const kind = this.get(sessionId)?.kind;
+    return this.deps.db
+      .all<ChatMessage>(
+        "SELECT id, session_id AS sessionId, role, text, at FROM messages WHERE session_id = ? ORDER BY at, rowid",
+        sessionId,
+      )
+      .map((m) => withQuestions(m, kind));
   }
 
   /**
@@ -392,8 +396,11 @@ export class SessionManager {
     );
     mkdirSync(this.deps.transcriptsDir, { recursive: true });
     appendFileSync(join(this.deps.transcriptsDir, `${sessionId}.jsonl`), `${JSON.stringify(message)}\n`);
-    const project = this.live.get(sessionId)?.info.project ?? null;
-    this.deps.hub.publish({ type: "chat.message", message }, project);
+    const info = this.live.get(sessionId)?.info;
+    this.deps.hub.publish(
+      { type: "chat.message", message: withQuestions(message, info?.kind) },
+      info?.project ?? null,
+    );
   }
 
   private publishSession(info: SessionInfo): void {

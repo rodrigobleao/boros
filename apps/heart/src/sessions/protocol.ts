@@ -1,17 +1,35 @@
-import { Acceptance, BacklogLane, Card, Reference, Risk, WriteScope } from "@boros/shared";
+import {
+  Acceptance,
+  ALL_RECOMMENDED,
+  BacklogLane,
+  Card,
+  type ChatMessage,
+  InterviewQuestions,
+  type QuestionGroup,
+  Reference,
+  Risk,
+  type SessionKind,
+  WriteScope,
+} from "@boros/shared";
 import { z } from "zod";
 
 /**
  * Agents talk back to the heart with fenced JSON blocks at the end of a message. Executors report their
  * outcome (`boros-report`); reviewers give a verdict (`boros-verdict`); heads request privileged actions
- * that only the heart may perform (`boros-action`), validated here before anything happens.
+ * that only the heart may perform (`boros-action`), validated here before anything happens, and ask the user
+ * structured interview questions (`boros-questions`, ADR 0021).
  */
-function lastBlock(text: string, fence: string): unknown | null {
+function lastFence(text: string, fence: string): string | null {
   const re = new RegExp(`\`\`\`${fence}\\s*\\n([\\s\\S]*?)\\n\`\`\``, "g");
   let m: RegExpExecArray | null;
   let last: string | null = null;
   // biome-ignore lint/suspicious/noAssignInExpressions: standard regex iteration
   while ((m = re.exec(text)) !== null) last = m[1] ?? null;
+  return last;
+}
+
+function lastBlock(text: string, fence: string): unknown | null {
+  const last = lastFence(text, fence);
   if (!last) return null;
   try {
     return JSON.parse(last);
@@ -280,6 +298,50 @@ export function parseVerdict(text: string): ChewVerdict | null {
   return r.success ? r.data : null;
 }
 
+function describeIssues(error: z.ZodError): string {
+  return error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+}
+
+function invalidJson(e: unknown): string {
+  return `invalid JSON: ${e instanceof Error ? e.message : String(e)}`;
+}
+
+/**
+ * The questions of a message's last `boros-questions` block, each group led by the "All recommended"
+ * combination. Null without a block; `error` names what is wrong with an invalid one.
+ */
+export function parseQuestions(text: string): { groups: QuestionGroup[] } | { error: string } | null {
+  const block = lastFence(text, "boros-questions");
+  if (block === null) return null;
+  let json: unknown;
+  try {
+    json = JSON.parse(block);
+  } catch (e) {
+    return { error: invalidJson(e) };
+  }
+  const r = InterviewQuestions.safeParse(json);
+  if (!r.success) return { error: describeIssues(r.error) };
+  return {
+    groups: r.data.groups.map((group) => ({
+      ...group,
+      combinations: [
+        {
+          name: ALL_RECOMMENDED,
+          answers: Object.fromEntries(group.questions.map((q) => [q.id, q.recommended])),
+        },
+        ...group.combinations,
+      ],
+    })),
+  };
+}
+
+/** A chat message as clients receive it: a head's valid questions block is added as `questions`. */
+export function withQuestions(message: ChatMessage, kind: SessionKind | undefined): ChatMessage {
+  if (message.role !== "assistant" || (kind !== "head" && kind !== "global")) return message;
+  const parsed = parseQuestions(message.text);
+  return parsed && "groups" in parsed ? { ...message, questions: parsed.groups } : message;
+}
+
 export function parseActions(text: string): { actions: HeadAction[]; errors: string[] } {
   const re = /```boros-action\s*\n([\s\S]*?)\n```/g;
   const actions: HeadAction[] = [];
@@ -290,9 +352,9 @@ export function parseActions(text: string): { actions: HeadAction[]; errors: str
     try {
       const r = HeadAction.safeParse(JSON.parse(m[1] ?? ""));
       if (r.success) actions.push(r.data);
-      else errors.push(r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+      else errors.push(describeIssues(r.error));
     } catch (e) {
-      errors.push(`invalid JSON: ${e instanceof Error ? e.message : String(e)}`);
+      errors.push(invalidJson(e));
     }
   }
   return { actions, errors };
