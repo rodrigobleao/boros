@@ -30,3 +30,4 @@ longer true.
 - apps/ui/src/tokens.test.ts rejects any .tsx class name ending in -line, -ink, -ground, -teal, -amber or -gold as an old colour name (e.g. `tool-line`) (UI-7)
 - SessionManager.send(…, "heart") stores text as a system message; a user's message that is passed to an agent indirectly must be stored with SessionManager.recordReply (FIX-8)
 - POST /api/chat only returns errors that h.chat raises before its first I/O await; later failures are reported through console.error and a heart.problem notification (FIX-7)
+- The apps/heart timeouts and worker cap are flags in its `test` script: run `pnpm --filter @boros/heart test <filter>` rather than `exec vitest run`, which falls back to the 5 s default (FIX-12)
