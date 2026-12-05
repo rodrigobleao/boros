@@ -41,6 +41,8 @@ export function sensitivePaths(home = homedir()): string[] {
     join(home, ".boros/state.db-wal"),
     join(home, ".boros/state.db-shm"),
     join(home, ".boros/vapid.json"),
+    // Controls the heart (ADR 0022): an agent holding it could start cards and write to the heads.
+    join(home, ".boros/cli-token"),
     join(home, ".boros/transcripts"),
     join(home, ".boros/logs"),
     join(home, "Documents"),

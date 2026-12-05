@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { execa } from "execa";
@@ -13,6 +13,7 @@ import { BOROS_SLUG, PREY_SLUG, Projects } from "../projects";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
 import { SettingsStore, settingsPaths } from "../settings/store";
+import { CONTROL_USAGE, controlRequest, sendControl } from "./control";
 import { runIsolationTest } from "./isolation";
 
 const LABEL = "dev.boros.heart";
@@ -280,8 +281,31 @@ async function main() {
       return;
     case "upgrade":
       return upgrade();
-    default:
-      say("usage: boros <install | start [--demo] | stop | pair | doctor [--isolation] | upgrade>");
+    default: {
+      const request = controlRequest([cmd ?? "", ...rest]);
+      if (!request) {
+        say("usage: boros <install | start [--demo] | stop | pair | doctor [--isolation] | upgrade>");
+        say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);
+        return;
+      }
+      if (!existsSync(paths.cliToken)) {
+        fail(`no CLI token at ${paths.cliToken}: start the heart once (it creates it)`);
+        process.exitCode = 1;
+        return;
+      }
+      const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
+      try {
+        say(
+          await sendControl(
+            { token: readFileSync(paths.cliToken, "utf8").trim(), port: settings.get().web.port, fetch },
+            request,
+          ),
+        );
+      } catch (e) {
+        fail(e instanceof Error ? e.message : String(e));
+        process.exitCode = 1;
+      }
+    }
   }
 }
 

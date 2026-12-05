@@ -8,7 +8,7 @@ import { FakeAdapter } from "../runtimes/fake";
 import type { PermissionLevel } from "../runtimes/types";
 import { SessionManager } from "../sessions/manager";
 import { SettingsStore } from "../settings/store";
-import { buildPolicy } from "./policy";
+import { buildPolicy, sensitivePaths } from "./policy";
 
 const brain = join(import.meta.dirname, "../../../../brain");
 
@@ -164,5 +164,11 @@ describe("buildPolicy lock dirs", () => {
     expect(policy("planner").writable).toEqual([]);
     expect(policy("investigator").writable).toEqual([]);
     expect(existsSync(lockRoot)).toBe(false);
+  });
+});
+
+describe("paths no agent may read", () => {
+  it("include the local CLI token, which controls the heart (ADR 0022)", () => {
+    expect(sensitivePaths("/Users/me")).toContain("/Users/me/.boros/cli-token");
   });
 });

@@ -10,6 +10,7 @@ import type { Passkeys } from "../auth/passkeys";
 import type { Heart } from "../heart";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
+import { bearerMatches } from "./cli-token";
 
 const COOKIE = "boros_session";
 
@@ -21,6 +22,8 @@ export interface AppDeps {
   settingsRepo: string;
   /** Only for local development and tests: skip passkeys. Never enabled by `boros start`. */
   authDisabled?: boolean;
+  /** Token of the local `boros` CLI (ADR 0022). Absent, the /api/cli endpoints stay closed. */
+  cliToken?: string;
   /** First-run checklist (decision G7): what is still missing on this Mac. */
   setup?: () => Promise<SetupItem[]>;
 }
@@ -96,6 +99,13 @@ export function createApp(d: AppDeps) {
   // ---------- everything else requires a passkey session ----------
   app.use("/api/*", async (c, next) => {
     if (c.req.path.startsWith("/api/auth/")) return next();
+    // The local CLI (ADR 0022): its token, on a request made on this Mac, never through a proxy. Nothing else.
+    if (c.req.path.startsWith("/api/cli/")) {
+      const proxied = c.req.header("x-forwarded-for") ?? c.req.header("x-forwarded-host");
+      if (!d.cliToken || proxied || !bearerMatches(d.cliToken, c.req.header("authorization")))
+        return c.json({ error: "unauthenticated" }, 401);
+      return next();
+    }
     if (!authed(c)) return c.json({ error: "unauthenticated" }, 401);
     return next();
   });
@@ -152,6 +162,68 @@ export function createApp(d: AppDeps) {
       .parse(await c.req.json());
     if (body.command === "shed" && !elevated(c)) return deny(c);
     return c.json({ reply: await h.command(body.project, body.command, body.arg) });
+  });
+
+  // ---------- local CLI (ADR 0022): commands and messages, never a tap or Face ID ----------
+  const CliCommand = z.enum(["bite", "eat", "bask", "rattle"]);
+  const cliFailed = (c: Context, e: unknown) =>
+    c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+  app.post("/api/cli/command", async (c) => {
+    const body = z
+      .object({ project: z.string().min(1), command: CliCommand, arg: z.string().min(1).optional() })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "commands: bite, eat, bask, rattle" }, 400);
+    try {
+      return c.json({ reply: await h.command(body.data.project, body.data.command, body.data.arg) });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
+  app.post("/api/cli/say", async (c) => {
+    const body = z
+      .object({ project: z.string().min(1).nullable(), text: z.string().min(1).max(20_000) })
+      .parse(await c.req.json());
+    try {
+      const head = h.head(body.project);
+      const before = h.sessions.messages(head.id).length;
+      await h.chat(head.id, body.text);
+      const said = h.sessions
+        .messages(head.id)
+        .slice(before)
+        .filter((m) => m.role === "assistant" || m.role === "system")
+        .map((m) => m.text);
+      return c.json({ reply: said.join("\n\n") });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
+  app.post("/api/cli/reply", async (c) => {
+    const body = z
+      .object({ project: z.string().min(1), card: z.string().min(1), text: z.string().min(1).max(20_000) })
+      .parse(await c.req.json());
+    const fang = h.sessions
+      .list(body.project)
+      .find(
+        (s) => (s.kind === "fang" || s.kind === "rescue") && s.cardId === body.card && s.state !== "ended",
+      );
+    if (!fang) return c.json({ error: `${body.card} has no open fang chat` }, 404);
+    try {
+      await h.chat(fang.id, body.text);
+      return c.json({ ok: true });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
+  app.post("/api/cli/retry", async (c) => {
+    const body = z
+      .object({ project: z.string().min(1), card: z.string().min(1), reason: RetryReason.optional() })
+      .parse(await c.req.json());
+    try {
+      await h.retryCard(body.project, body.card, body.reason ?? "Retried from the CLI.");
+      return c.json({ ok: true });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
   });
 
   app.get("/api/cards/:project/:id", async (c) => {
