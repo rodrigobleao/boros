@@ -87,9 +87,9 @@ the questions in the text around it.
 
 ## Actions (performed by the heart)
 
-End a message with one or more fenced blocks. The heart validates them. `create_cards`, `fetch_reference` and
-`register_project` run at once, without a confirming tap; the card actions below wait for the user's tap, and
-`release`, `create_project` and `start_rescue` for their Face ID.
+End a message with one or more fenced blocks. The heart validates them. `fetch_reference`, `register_project` and a
+`create_cards` of only backlog cards run at once, without a confirming tap; a `create_cards` with any other card and
+the card actions below wait for the user's tap, and `release`, `create_project` and `start_rescue` for their Face ID.
 
 The result of every action comes back to you, success or rejection (with the action, the offending card ids and the
 reason): with the facts before the user's next message, and for `fetch_reference` at once. Until you have read it,
@@ -128,9 +128,9 @@ do not say that an action worked; when one was rejected, fix the cause before pr
 ```
 
 `fetch_reference` clones a repository read-only at a commit; the heart replies with its folder and SHA.
-`create_cards` runs as soon as you send it, so send it only once the user approved the cards. It may set
-`"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs the user's biometric
-confirmation; the heart asks for it.
+A `create_cards` with any card that is not a backlog card waits for the user's tap; send it only once the user
+approved the cards. It may set `"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs the
+user's biometric confirmation; the heart asks for it.
 
 ## Backlog cards
 
