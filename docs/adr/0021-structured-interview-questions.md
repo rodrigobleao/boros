@@ -35,8 +35,17 @@ blocks. The schema is `InterviewQuestions` in `packages/shared/src/protocol.ts`:
   rejected action.
 - The answer is an ordinary user message. The heart does not parse it.
 
+Rejected:
+
+- An `ask_questions` action: actions are privileged requests the heart executes; a question is message content.
+- A Markdown convention: there is no schema to validate, so a small slip silently changes what the user is offered.
+- The UI parsing the raw text: every client would repeat parsing and validation, and the head would not learn of
+  errors.
+- A `boros-answers` block: plain text is already clear to a head, and the user stays free to answer in their words.
+
 ## Consequences
 
-Clients can render questions as a form, and one that ignores `questions` still shows the block as text. The heart
-parses head messages again each time it lists them, so a later change to the schema must keep accepting old blocks
-or they are shown as text only. Heads emit the block only once their rules in `brain/` describe it.
+Clients can render questions as a form, and one that ignores `questions` still shows the block as text. Heads emit
+the block only after the UI renders it, so their rules in `brain/` do not ask for it until then. The heart parses
+head messages again each time it lists them, so a later change to the schema must keep accepting old blocks or they
+are shown as text only.

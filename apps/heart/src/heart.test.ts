@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Card, CardDetails, type ChatMessage } from "@boros/shared";
+import { type Card, CardDetails } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
@@ -2079,7 +2079,7 @@ describe("interview questions (ADR 0021)", () => {
         return heard.length === 1 ? answer : "ok";
       },
     });
-    const published: ChatMessage[] = [];
+    const published: ReturnType<Heart["sessions"]["messages"]> = [];
     t.heart.hub.subscribe("*", (m) => {
       if (m.type === "chat.message") published.push(m.message);
     });
