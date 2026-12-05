@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import {
+  branchName,
   Card,
   type CardDetails,
   type CardStatus,
   type Command,
+  type EditCardRequest,
   type EventName,
   type FeastState,
   type Project,
@@ -92,6 +94,8 @@ export class Heart {
   readonly provisioner: Provisioner;
   private running = new Map<string, Promise<unknown>>(); // key project/card
   private heads = new Map<string, string>(); // project slug ("" = global) -> session id
+  /** Cards the user's edit is being saved to (project/card): they cannot start meanwhile. */
+  private editing = new Set<string>();
   private mergeChain: Promise<unknown> = Promise.resolve();
   private timer: NodeJS.Timeout | null = null;
   private pendingActions = new Map<string, PendingHeadAction>();
@@ -975,6 +979,54 @@ export class Heart {
     return retry;
   }
 
+  // ---------- edits by the user ----------
+
+  /** The user edits a card nobody is working on: a backlog or Ready one. */
+  async editCard(projectSlug: string, cardId: string, changes: EditCardRequest): Promise<void> {
+    const project = this.projects.get(projectSlug);
+    const key = `${project.slug}/${cardId}`;
+    if (this.editing.has(key)) throw new Error(`another edit of ${cardId} is being saved: try again`);
+    this.editing.add(key);
+    try {
+      const card = (await this.cards(project)).find((c) => c.id === cardId);
+      if (!card) throw new Error(`${project.slug} has no card ${cardId}`);
+      if (card.status !== "backlog" && card.status !== "ready")
+        throw new Error(`${cardId} is ${card.status}: only backlog and Ready cards can be edited`);
+      // Checked after the read: a card launched just before this edit may still read as Ready.
+      if (this.running.has(key)) throw new Error(`${cardId} is running: it can no longer be edited`);
+      const fields = Object.entries(changes)
+        .filter(([, value]) => value !== undefined)
+        .map(([field]) => field);
+      const allowed: readonly string[] = EDITABLE[card.status];
+      const refused = fields.filter((f) => !allowed.includes(f));
+      if (refused.length > 0)
+        throw new Error(
+          `${refused.join(", ")} cannot be edited on a ${card.status} card (editable: ${allowed.join(", ")})`,
+        );
+      const { lane, ...rest } = changes;
+      const updated = Card.parse({ ...card, ...rest, ...(lane ? { backlog: lane } : {}) });
+      // A retried card finds its earlier work by its branch name, which comes from the title.
+      if (this.runner.isRetry(project.slug, card.id) && branchName(updated) !== branchName(card))
+        throw new Error(
+          `the title of ${cardId} cannot change: its next run continues on branch ${branchName(card)}`,
+        );
+      await this.d.backend.updateCard(project, updated);
+      this.cacheCard(project.slug, updated);
+      const changed = fields.join(", ");
+      // The edit is saved: a failed comment is reported, not turned into a failed edit.
+      await this.d.backend
+        .comment(project, updated, `edited by the user: ${changed}`)
+        .catch((e) => this.problem(e, `commenting on ${cardId}'s edit`));
+      this.noteForHead(project.slug, `The user edited ${cardId}: ${changed}.`);
+      this.hub.publish(
+        { type: "card.updated", project: project.slug, cardId, status: updated.status },
+        project.slug,
+      );
+    } finally {
+      this.editing.delete(key);
+    }
+  }
+
   // ---------- rescue (ADR 0014) ----------
 
   async startRescue(projectSlug: string, goal: string) {
@@ -1137,6 +1189,8 @@ export class Heart {
         if (!target)
           return "No card is ready: they are all blocked, waiting on decisions or the board is empty.";
         if (target.status !== "ready") return `${target.id} is ${target.status}, not ready.`;
+        if (this.editing.has(`${project.slug}/${target.id}`))
+          return `${target.id} is being edited: try again in a moment.`;
         this.launch(project, target);
         return `Next: ${target.id} ${target.title} (${target.type}, ${target.version}).`;
       }
@@ -1204,13 +1258,14 @@ export class Heart {
     return pickBatch(
       { cards, frozenContracts: frozenContracts(cards), leased },
       1,
-      (c) => !HEART_CARD.test(c.id) && filter(c),
+      (c) => !HEART_CARD.test(c.id) && !this.editing.has(`${c.project}/${c.id}`) && filter(c),
     )[0];
   }
 
-  private launch(project: Project, card: Card): void {
-    const key = `${project.slug}/${card.id}`;
-    if (this.running.has(key)) return;
+  private launch(project: Project, picked: Card): void {
+    const key = `${project.slug}/${picked.id}`;
+    if (this.running.has(key) || this.editing.has(key)) return;
+    const card = this.withLatestEdits(project.slug, picked);
     // Lease the write scope synchronously so the same tick cannot pick an overlapping card.
     this.d.db.run(
       "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
@@ -1227,6 +1282,18 @@ export class Heart {
         void this.tick().catch(() => {});
       });
     this.running.set(key, p);
+  }
+
+  /** The list a card was picked from may be older than an edit saved since: the cache has the edited fields. */
+  private withLatestEdits(project: string, card: Card): Card {
+    const row = this.d.db.get<{ json: string }>(
+      "SELECT json FROM cards WHERE project = ? AND id = ?",
+      project,
+      card.id,
+    );
+    if (!row) return card;
+    const { title, description, tokenBudget, priorityCritical } = JSON.parse(row.json) as Card;
+    return { ...card, title, description, tokenBudget, priorityCritical };
   }
 
   private async mergeLock<T>(fn: () => Promise<T>): Promise<T> {
@@ -1512,6 +1579,12 @@ const RESCUE = /^RESCUE-\d+$/;
 const ADOPT = /^ADOPT-\d+$/;
 /** Cards the heart runs itself, never a fang. */
 const HEART_CARD = /^(RESCUE|ADOPT)-\d+$/;
+
+/** What the user may edit, by the card's status. */
+const EDITABLE = {
+  backlog: ["title", "description", "lane"],
+  ready: ["title", "description", "tokenBudget", "priorityCritical"],
+} as const;
 
 /** Commands the heart runs when typed alone in a head's chat. shed, evolve and the skills stay on their buttons. */
 const TYPED_COMMAND = /^(bite|eat|bask|rattle)(?:\s+(\S.*))?$/i;

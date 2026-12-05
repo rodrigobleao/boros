@@ -1837,3 +1837,176 @@ describe("backlog cards (ADR 0020)", () => {
     ).toBe(true);
   });
 });
+
+describe("the user edits backlog and Ready cards", () => {
+  const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+
+  /** APP-1 is Ready, APP-2 a near-term backlog card. The fang waits for an answer, so a bitten card stays running. */
+  async function editable() {
+    const headHeard: string[] = [];
+    let next = "ok";
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner") {
+          headHeard.push(text);
+          const answer = next;
+          next = "ok";
+          return answer;
+        }
+        if (opts.level === "investigator") return approve;
+        return report("needs_decision", { question: "Which?", options: ["a", "b"], recommendation: "a" });
+      },
+    });
+    const head = env.heart.head("app");
+    const say = async (answer: string) => {
+      next = answer;
+      await env.heart.chat(head.id, "do it");
+    };
+    await say(
+      block({
+        action: "create_cards",
+        cards: [
+          newCard("APP-1"),
+          {
+            id: "APP-2",
+            title: "Idea",
+            repo: "web",
+            type: "feat",
+            description: "An idea.",
+            backlog: "near-term",
+          },
+        ],
+      }),
+    );
+    const events: unknown[] = [];
+    env.heart.hub.subscribe("*", (msg) => {
+      if (msg.type === "card.updated") events.push(msg);
+    });
+    const { app } = createApp({
+      heart: env.heart,
+      settings: env.settings,
+      passkeys: { valid: () => true, elevated: () => false } as never,
+      uiDist: join(env.root, "no-ui"),
+      settingsRepo: env.paths.settingsRepo,
+    });
+    const edit = async (id: string, body: unknown, project = "app") => {
+      const res = await app.request(`/api/cards/${project}/${id}/edit`, {
+        method: "POST",
+        body: typeof body === "string" ? body : JSON.stringify(body),
+        headers: { "content-type": "application/json" },
+      });
+      return { status: res.status, body: (await res.json()) as { ok?: boolean; error?: string } };
+    };
+    const card = (id: string) => env.backend.cards.get(`app/${id}`);
+    const snapshot = () => structuredClone({ cards: [...env.backend.cards], comments: env.backend.comments });
+    return { ...env, head, say, headHeard, events, app, edit, card, snapshot };
+  }
+
+  it("updates a backlog card's title, description and lane, with only a passkey session's tap", async () => {
+    const t = await editable();
+    const res = await t.edit("APP-2", { title: "Better idea", description: "More.", lane: "long-term" });
+    expect(res).toEqual({ status: 200, body: { ok: true } });
+    expect(t.card("APP-2")).toMatchObject({
+      title: "Better idea",
+      description: "More.",
+      backlog: "long-term",
+      status: "backlog",
+    });
+    expect(t.backend.comments).toEqual([
+      { card: "APP-2", body: "edited by the user: title, description, lane" },
+    ]);
+  });
+
+  it("updates a Ready card's title, description, token budget and critical priority", async () => {
+    const t = await editable();
+    const changes = { title: "Sharper", description: "Why.", tokenBudget: 5000, priorityCritical: true };
+    expect((await t.edit("APP-1", changes)).status).toBe(200);
+    expect(t.card("APP-1")).toMatchObject({ ...changes, status: "ready", acceptance: ["it works"] });
+    expect(t.backend.comments.at(-1)?.body).toBe(
+      "edited by the user: title, description, tokenBudget, priorityCritical",
+    );
+  });
+
+  it("publishes card.updated and tells the head which fields changed", async () => {
+    const t = await editable();
+    await t.edit("APP-1", { tokenBudget: 5000 });
+    expect(t.events).toEqual([{ type: "card.updated", project: "app", cardId: "APP-1", status: "ready" }]);
+    await t.heart.chat(t.head.id, "what now?");
+    expect(t.headHeard.at(-1)).toContain("The user edited APP-1: tokenBudget.");
+  });
+
+  it.each([
+    ["lane on a Ready card", "APP-1", { lane: "long-term" }, "lane cannot be edited on a ready card"],
+    ["a token budget on a backlog card", "APP-2", { tokenBudget: 5 }, "cannot be edited on a backlog card"],
+    ["priority on a backlog card", "APP-2", { priorityCritical: true }, "cannot be edited on a backlog card"],
+    ["acceptance", "APP-1", { title: "x", acceptance: ["y"] }, "acceptance"],
+    ["the write scope", "APP-1", { writeScope: ["**"] }, "writeScope"],
+    ["dependencies", "APP-2", { dependsOn: ["APP-1"] }, "dependsOn"],
+    ["an empty title", "APP-1", { title: "  " }, "title"],
+    ["a title of several lines", "APP-1", { title: "a\nb" }, "single line"],
+    ["a zero token budget", "APP-1", { tokenBudget: 0 }, "tokenBudget"],
+    ["a negative token budget", "APP-1", { tokenBudget: -1 }, "tokenBudget"],
+    [
+      "acceptance smuggled in a description",
+      "APP-1",
+      { description: "## Acceptance criteria\n- no" },
+      "headings",
+    ],
+    ["no field at all", "APP-1", {}, "at least one field"],
+    ["a body that is not JSON", "APP-1", "{", "JSON"],
+    ["an unknown card", "APP-99", { title: "x" }, "app has no card APP-99"],
+  ])("rejects %s and changes nothing", async (_name, id, body, error) => {
+    const t = await editable();
+    const before = t.snapshot();
+    const res = await t.edit(id, body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain(`cannot edit app/${id}: `);
+    expect(res.body.error).toContain(error);
+    expect(t.snapshot()).toEqual(before);
+    expect(t.events).toEqual([]);
+  });
+
+  it("rejects an unknown project", async () => {
+    const t = await editable();
+    const res = await t.edit("APP-1", { title: "x" }, "nope");
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain("cannot edit nope/APP-1: ");
+  });
+
+  it("rejects a card that started running, and changes nothing", async () => {
+    const t = await editable();
+    await t.heart.command("app", "bite", "APP-1");
+    // Launched, but possibly still Ready on the board.
+    const early = await t.edit("APP-1", { title: "x" });
+    expect(early.status).toBe(400);
+    expect(early.body.error).toContain("APP-1 is running");
+    await until(() => t.card("APP-1")?.status === "needs_decision");
+    const late = await t.edit("APP-1", { title: "x" });
+    expect(late.status).toBe(400);
+    expect(late.body.error).toContain("APP-1 is needs_decision: only backlog and Ready cards can be edited");
+    expect(t.card("APP-1")?.title).toBe("Card APP-1");
+    expect(t.backend.comments.some((c) => c.body.startsWith("edited by the user"))).toBe(false);
+  });
+
+  it("does not start a card while its edit is being saved", async () => {
+    const t = await editable();
+    const update = t.backend.updateCard.bind(t.backend);
+    let reply = "";
+    t.backend.updateCard = async (project, card) => {
+      reply = await t.heart.command("app", "bite", "APP-1");
+      await update(project, card);
+    };
+    expect((await t.edit("APP-1", { title: "x" })).status).toBe(200);
+    expect(reply).toContain("APP-1 is being edited");
+    expect(t.heart.runningCards()).toEqual([]);
+  });
+
+  it("keeps the title of a retried card, whose branch is named after it", async () => {
+    const t = await editable();
+    t.db.kvSet("retry:app/APP-1", JSON.stringify({ reason: "again", blocked: "ci", found: true }));
+    const res = await t.edit("APP-1", { title: "Renamed" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain("continues on branch feat/APP-1-card-app-1");
+    expect((await t.edit("APP-1", { tokenBudget: 5000 })).status).toBe(200);
+  });
+});
