@@ -73,7 +73,8 @@ const boros = (path: string) => ({
   repos: [{ name: "boros", path, github: "me/boros" }],
 });
 
-describe("self-update (ADR 0014)", () => {
+// Every test here runs many real git processes, which can take far longer than the 5 s default on a loaded machine.
+describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
   it("updates after a merge in its own repository, then restarts", async () => {
     const c = checkout();
     const t = updater(c);
