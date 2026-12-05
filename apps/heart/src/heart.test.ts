@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Card, CardDetails } from "@boros/shared";
+import { Card, CardDetails } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
@@ -64,7 +64,9 @@ function setup(script: FakeScript, referenceUrl?: (github: string) => string) {
   const fake = new FakeAdapter(script);
   const backend = new MemoryBackend();
   const db = new Db(":memory:");
+  const logged: string[] = [];
   heart = new Heart({
+    log: { warn: (m: string) => logged.push(`warn ${m}`) },
     paths,
     db,
     settings,
@@ -82,7 +84,7 @@ function setup(script: FakeScript, referenceUrl?: (github: string) => string) {
     name: "App",
     repos: [{ name: "web", path: code, github: "me/app" }],
   });
-  return { heart, backend, fake, code, root, db, settings, paths };
+  return { heart, backend, fake, code, root, db, settings, paths, logged };
 }
 
 const newCard = (id: string, extra: Partial<Card> = {}) => ({
@@ -110,6 +112,36 @@ async function createCards(h: Heart, cards: unknown[]) {
 }
 
 describe("heart end to end (fake agents, real git)", () => {
+  it("tells the fang and the reviewer which named cards are already merged", async () => {
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level === "investigator") return approve;
+        return report("done");
+      },
+      writes: { "src/b.ts": "b\n" },
+    });
+    // APP-1 merged by squash: one new commit on main, whatever its branch held.
+    writeFileSync(join(env.code, "src/a.ts"), "a\n");
+    git(env.code, "add", "-A");
+    git(env.code, "commit", "-qm", "feat(APP-1): first part");
+    const sha = git(env.code, "rev-parse", "--short", "HEAD").trim();
+    const project = env.heart.projects.get("app");
+    const stored = (id: string, extra: Partial<Card>) =>
+      Card.parse({ ...newCard(id), project: "app", createdAt: "2026-12-05T00:00:00Z", ...extra });
+    await env.backend.createCard(project, stored("APP-1", { status: "done" }));
+    await env.backend.createCard(
+      project,
+      stored("APP-2", { status: "ready", acceptance: ["Once APP-1 is merged, the second part works"] }),
+    );
+
+    await env.heart.command("app", "bite", "APP-2");
+    await env.heart.idle();
+    const fang = env.fake.sessions.find((o) => o.level === "executor");
+    const chew = env.fake.sessions.find((o) => o.level === "investigator");
+    expect(fang?.instructions).toContain(`- APP-1 Card APP-1: done, merged into main as ${sha}`);
+    expect(chew?.instructions).toContain(`- APP-1 Card APP-1: done, merged into main as ${sha}`);
+  });
+
   it("creates cards from a head action, bites one, reviews, merges and digests", async () => {
     const {
       heart: h,
@@ -1261,6 +1293,15 @@ describe("rescue sessions (ADR 0014)", () => {
     expect(t.told.at(-1)).toContain("Cancelled cards vanish from the board.");
   });
 
+  it("logs a rescue that fails to start", async () => {
+    const t = rescueSetup();
+    t.backend.createCard = async () => {
+      throw new Error("GitHub is down");
+    };
+    await expect(t.heart.startRescue("app", "fix it")).rejects.toThrow("GitHub is down");
+    expect(t.logged).toContainEqual(expect.stringMatching(/^warn .*rescue.*app.*GitHub is down/));
+  });
+
   it("refuses to ship while the agent works, or with nothing changed", async () => {
     const t = setup({ respond: () => "nothing to do" });
     await t.heart.startRescue("app", "look around");
@@ -1660,6 +1701,33 @@ describe("a fang asking to widen its write scope", () => {
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
   });
 
+  it("shows the reviewer the scope the user widened, not the one the card started with", async () => {
+    const t = scopeSetup();
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await until(() => t.heart.listPendingActions().length > 0);
+    await t.heart.approveAction(t.heart.listPendingActions()[0]?.id ?? "");
+    await t.heart.idle();
+    const chew = t.fake.sessions.find((o) => o.level === "investigator");
+    expect(chew?.instructions).toContain("- Write scope: src/**, lib/retry.ts");
+  });
+
+  it("keeps the issue in progress when the scope is widened while the fang works", async () => {
+    const t = scopeSetup();
+    const written: string[] = [];
+    const update = t.backend.updateCard.bind(t.backend);
+    t.backend.updateCard = async (project, card) => {
+      written.push(card.status);
+      await update(project, card);
+    };
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await until(() => t.heart.listPendingActions().length > 0);
+    await t.heart.approveAction(t.heart.listPendingActions()[0]?.id ?? "");
+    await t.heart.idle();
+    expect(written).toEqual(["in_progress"]);
+  });
+
   it("never widens it from a chat answer", async () => {
     const t = scopeSetup();
     await createCards(t.heart, []);
@@ -1672,6 +1740,24 @@ describe("a fang asking to widen its write scope", () => {
     expect(t.heart.listPendingActions()).toEqual([]);
     expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**"]);
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("blocked");
+  });
+});
+
+describe("a card whose fang finishes past its token budget", () => {
+  it("goes on to review and merge instead of asking the user for more budget", async () => {
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1", { tokenBudget: 100 })] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        return report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
   });
 });
 
@@ -1842,6 +1928,120 @@ describe("backlog cards (ADR 0020)", () => {
     });
     expect(promoted?.backlog).toBeUndefined();
     expect(t.backend.comments.at(-1)?.body).toContain("promoted this card from the near-term backlog");
+  });
+
+  it("never bites a card by id while it waits for another card", async () => {
+    const t = backlogHead();
+    await t.say(
+      block({
+        action: "create_cards",
+        cards: [newCard("APP-1"), newCard("APP-2", { dependsOn: ["APP-1"] })],
+      }),
+    );
+    expect(await t.heart.command("app", "bite", "APP-2")).toBe(
+      "APP-2 cannot start yet: it waits for APP-1 (ready).",
+    );
+    await t.heart.idle();
+    expect(t.fangHeard).toEqual([]);
+    expect(t.card("APP-2")?.status).toBe("ready");
+    await t.heart.command("app", "bask");
+  });
+
+  it("refuses cards that depend on a cancelled or unknown card", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1")] }));
+    const project = t.heart.projects.get("app");
+    const one = t.card("APP-1");
+    if (one) await t.backend.setStatus(project, one, "cancelled");
+    await t.say(
+      block({
+        action: "create_cards",
+        cards: [newCard("APP-2", { dependsOn: ["APP-1"] }), newCard("APP-3", { dependsOn: ["APP-9"] })],
+      }),
+    );
+    expect(t.card("APP-2")).toBeUndefined();
+    expect(t.chat().some((m) => m.includes("APP-2 depends on APP-1 (cancelled)"))).toBe(true);
+  });
+
+  it("accepts a dependency on a card created in the same action", async () => {
+    const t = backlogHead();
+    await t.say(
+      block({
+        action: "create_cards",
+        cards: [newCard("APP-1"), newCard("APP-2", { dependsOn: ["APP-1"] })],
+      }),
+    );
+    expect(t.card("APP-2")?.dependsOn).toEqual(["APP-1"]);
+  });
+
+  it("refuses to promote a card that depends on a cancelled card", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1"), idea("APP-2", "near-term")] }));
+    const project = t.heart.projects.get("app");
+    const one = t.card("APP-1");
+    if (one) await t.backend.setStatus(project, one, "cancelled");
+    await t.say(
+      block({ action: "promote_card", card: "APP-2", fields: { ...fields, dependsOn: ["APP-1"] } }),
+    );
+    const pending = t.heart.listPendingActions().at(-1);
+    await expect(t.heart.approveAction(pending?.id ?? "")).rejects.toThrow(
+      "APP-2 depends on APP-1 (cancelled)",
+    );
+    expect(t.card("APP-2")?.status).toBe("backlog");
+  });
+
+  it("lists the ids of finished cards in the head's status file, so they are never reused", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1"), newCard("APP-2")] }));
+    const project = t.heart.projects.get("app");
+    const one = t.card("APP-1");
+    if (one) await t.backend.setStatus(project, one, "cancelled");
+    await t.heart.cards(project);
+    await t.heart.status.write(project);
+    const cards = readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8");
+    expect(cards).toContain("Ids of done and cancelled cards (never reuse them): APP-1");
+  });
+
+  it("promotes a card that one listing from GitHub left out", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [idea("APP-1", "near-term")] }));
+    await t.say(block({ action: "promote_card", card: "APP-1", fields }));
+    const pending = t.heart.listPendingActions().at(-1);
+    const list = t.backend.listCards.bind(t.backend);
+    let calls = 0;
+    t.backend.listCards = async (project) => {
+      const cards = await list(project);
+      return calls++ === 0 ? cards.filter((c) => c.id !== "APP-1") : cards;
+    };
+
+    await t.heart.approveAction(pending?.id ?? "");
+    expect(t.card("APP-1")?.status).toBe("ready");
+    expect(t.logged.some((l) => l.startsWith("warn") && l.includes("APP-1"))).toBe(true);
+  });
+
+  it("logs a confirmed action that fails", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1")] }));
+    await t.say(block({ action: "promote_card", card: "APP-1", fields }));
+    const pending = t.heart.listPendingActions().at(-1);
+    await expect(t.heart.approveAction(pending?.id ?? "")).rejects.toThrow();
+    expect(t.logged).toContainEqual(expect.stringMatching(/^warn .*APP-1 is ready, not in the backlog/));
+  });
+
+  it("removes a cancelled card's worktree, keeping its unfinished work on its branch", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1")] }));
+    // Left by a run the heart no longer tracks (a restart, say), with work never committed.
+    const worktree = join(t.paths.worktrees, "app", "APP-1");
+    git(t.code, "worktree", "add", "-q", "-b", "feat/APP-1-left", worktree, "main");
+    writeFileSync(join(worktree, "left.ts"), "left\n");
+
+    await t.say(block({ action: "cancel_card", card: "APP-1", reason: "not needed" }));
+    await t.heart.approveAction(t.heart.listPendingActions().at(-1)?.id ?? "");
+    expect(t.card("APP-1")?.status).toBe("cancelled");
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(t.code, "log", "-1", "--format=%s", "feat/APP-1-left")).toContain("wip(APP-1)");
+    expect(git(t.code, "ls-tree", "-r", "--name-only", "feat/APP-1-left")).toContain("left.ts");
   });
 
   it("refuses to promote a card that is not in the backlog", async () => {
@@ -2039,13 +2239,11 @@ describe("the user edits backlog and Ready cards", () => {
     expect(t.heart.runningCards()).toEqual([]);
   });
 
-  it("keeps the title of a retried card, whose branch is named after it", async () => {
+  it("renames a retried card", async () => {
     const t = await editable();
     t.db.kvSet("retry:app/APP-1", JSON.stringify({ reason: "again", blocked: "ci", found: true }));
-    const res = await t.edit("APP-1", { title: "Renamed" });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toContain("continues on branch feat/APP-1-card-app-1");
-    expect((await t.edit("APP-1", { tokenBudget: 5000 })).status).toBe(200);
+    expect((await t.edit("APP-1", { title: "Renamed" })).status).toBe(200);
+    expect((await t.card("APP-1"))?.title).toBe("Renamed");
   });
 });
 

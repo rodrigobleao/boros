@@ -38,6 +38,8 @@ export function borosPaths(env: NodeJS.ProcessEnv = process.env) {
     stores: storesIn(home),
     status: statusIn(home),
     vapid: join(home, "vapid.json"),
+    /** Token of the local `boros` CLI (ADR 0022), readable only by its owner. */
+    cliToken: join(home, "cli-token"),
     /** The boros-settings repository (synced, private). */
     settingsRepo,
     /** The boros-prey repository: skills, guidelines, processes and recipes recommended to projects. */

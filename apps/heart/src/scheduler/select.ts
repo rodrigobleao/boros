@@ -24,11 +24,21 @@ export function frozenContracts(cards: Card[]): Set<string> {
   return new Set(cards.flatMap((c) => c.consumes).filter((id) => !pending.has(id)));
 }
 
-/** A card is ready when its status is ready, every dependency is done and every consumed contract is frozen. */
+/** What a card waits for: each dependency that is not done, each consumed contract that is not frozen. */
+export function blockers(card: Card, byId: Map<string, Card>, frozen: Set<string>): string[] {
+  const deps = card.dependsOn
+    .map((id) => ({ id, status: byId.get(id)?.status }))
+    .filter((d) => d.status !== "done")
+    .map((d) => `${d.id} (${d.status ?? "no such card"})`);
+  const contracts = card.consumes
+    .filter((c) => !frozen.has(c))
+    .map((c) => `contract ${c} (produced by an unfinished card)`);
+  return [...deps, ...contracts];
+}
+
+/** A card is ready when its status is ready and nothing blocks it: every dependency done, every contract frozen. */
 export function isReady(card: Card, byId: Map<string, Card>, frozen: Set<string>): boolean {
-  if (card.status !== "ready") return false;
-  if (!card.dependsOn.every((id) => byId.get(id)?.status === "done")) return false;
-  return card.consumes.every((c) => frozen.has(c));
+  return card.status === "ready" && blockers(card, byId, frozen).length === 0;
 }
 
 /** How many open cards depend on this one, directly or transitively (the critical path weight). */

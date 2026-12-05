@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import {
-  branchName,
   Card,
   type CardDetails,
   type CardStatus,
@@ -38,7 +38,7 @@ import { memoryInUse } from "./scheduler/machine";
 import { decideParallelism, type LoadSignals } from "./scheduler/parallel";
 import { effectiveRisk } from "./scheduler/risk";
 import { parseScope } from "./scheduler/scope";
-import { frozenContracts, pickBatch } from "./scheduler/select";
+import { blockers, frozenContracts, pickBatch } from "./scheduler/select";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager } from "./sessions/manager";
 import {
@@ -55,8 +55,15 @@ import { StatusBoard, transcriptFile } from "./status/board";
 import { maskSecrets } from "./transcripts/mask";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS, Updater, type UpdaterDeps } from "./update/updater";
 
+/** Where the heart reports what failed without anyone watching (the daemon's log). */
+export interface HeartLog {
+  warn(msg: string): void;
+}
+
 export interface HeartDeps {
   paths: BorosPaths;
+  /** The daemon's log; absent, failures are only told to the user and the head. */
+  log?: HeartLog;
   db: Db;
   settings: SettingsStore;
   backend: CardsBackend;
@@ -360,6 +367,8 @@ export class Heart {
     await this.d.backend.setStatus(project, card, status);
     // A cancelled card leaves no pull request open, whoever cancelled it; its branch keeps the work.
     if (status === "cancelled") {
+      // A running card's own run keeps its work and removes its worktree when it stops.
+      if (!this.running.has(`${project.slug}/${card.id}`)) await this.dropWorktree(project, card);
       const closed = await this.d.backend
         .closePullRequests(project, card, `Closed: card ${card.id} was cancelled. Its branch is kept.`)
         .catch((e) => {
@@ -378,6 +387,23 @@ export class Heart {
     );
     this.cacheCard(project.slug, { ...(row ? (JSON.parse(row.json) as Card) : card), status });
     this.hub.publish({ type: "card.updated", project: project.slug, cardId: card.id, status }, project.slug);
+  }
+
+  /**
+   * A cancelled card nobody runs no longer needs its worktree: its unfinished work is committed to its branch, which
+   * is kept, and the worktree goes.
+   */
+  private async dropWorktree(project: Project, card: Card): Promise<void> {
+    const worktree = join(this.d.paths.worktrees, project.slug, card.id);
+    const repo = project.repos.find((r) => r.name === card.repo);
+    if (!repo || !existsSync(worktree)) return;
+    try {
+      await new Git(worktree).commitAll(`wip(${card.id}): kept when cancelled`);
+      await new Git(repo.path).removeWorktree(worktree);
+    } catch (e) {
+      // Never remove a worktree whose work could not be kept.
+      this.problem(e, `keeping ${card.id}'s work before removing its worktree`);
+    }
   }
 
   // ---------- heads ----------
@@ -659,6 +685,9 @@ export class Heart {
       await this.execute(pending.project, pending.action);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
+      this.d.log?.warn(
+        `confirmed ${pending.action.action} in ${pending.project ?? "the global chat"} failed: ${why}`,
+      );
       this.noteForHead(pending.project, `${pending.summary} — failed: ${why}`);
       throw e;
     }
@@ -685,7 +714,8 @@ export class Heart {
           throw new Error(`a chat can only create cards in its own project or in ${PREY_SLUG}`);
         const project = this.projects.get(target);
         // Ids are never reused, not even those of cancelled or done cards: two issues with one id mix up the board.
-        const taken = new Set((await this.d.backend.listCards(project)).map((c) => c.id));
+        const existing = await this.d.backend.listCards(project);
+        const taken = new Set(existing.map((c) => c.id));
         const repeated = action.cards
           .map((c) => c.id)
           .filter((id, i, all) => taken.has(id) || all.indexOf(id) !== i);
@@ -693,6 +723,12 @@ export class Heart {
           throw new Error(
             `card id(s) already used in ${target}: ${[...new Set(repeated)].join(", ")}. Pick ids never used before, including cancelled and done cards.`,
           );
+        const batch = new Map(action.cards.map((c) => [c.id, "ready" as const]));
+        this.refuseDeadDependencies(
+          existing,
+          batch,
+          action.cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
+        );
         const created: string[] = [];
         for (const c of action.cards) {
           const card = this.newCard(target, c);
@@ -780,6 +816,8 @@ export class Heart {
         if (card.status === "backlog")
           throw new Error(`${card.id} is in the backlog: promote it with promote_card`);
         const updated = Card.parse({ ...card, ...action.changes });
+        if (action.changes.dependsOn)
+          this.refuseDeadDependencies(await this.cards(project), new Map(), [updated]);
         await this.d.backend.updateCard(project, updated);
         this.cacheCard(project.slug, updated);
         if (this.runner.amend(project.slug, updated) && action.changes.writeScope)
@@ -804,11 +842,11 @@ export class Heart {
       }
       case "promote_card": {
         const project = this.ownProject(projectSlug);
-        const card = (await this.cards(project)).find((c) => c.id === action.card);
-        if (!card) throw new Error(`${project.slug} has no card ${action.card}`);
+        const card = await this.findCard(project, action.card);
         if (card.status !== "backlog")
           throw new Error(`${card.id} is ${card.status}, not in the backlog: change it with update_card`);
         const promoted = Card.parse({ ...card, ...action.fields, status: "ready", backlog: undefined });
+        this.refuseDeadDependencies(await this.cards(project), new Map(), [promoted]);
         const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug) };
         await this.d.backend.updateCard(project, ready);
         this.cacheCard(project.slug, ready);
@@ -875,7 +913,17 @@ export class Heart {
 
   /** The user approved a fang's request: the card's write scope grows, on its issue and in its lease. */
   private async widenScope(project: Project, card: Card, paths: string[]): Promise<Card> {
-    const updated = Card.parse({ ...card, writeScope: [...new Set([...card.writeScope, ...paths])] });
+    // The runner's copy keeps the status the card started with; the issue must keep the one it has now.
+    const row = this.d.db.get<{ status: CardStatus }>(
+      "SELECT status FROM cards WHERE project = ? AND id = ?",
+      project.slug,
+      card.id,
+    );
+    const updated = Card.parse({
+      ...card,
+      status: row?.status ?? card.status,
+      writeScope: [...new Set([...card.writeScope, ...paths])],
+    });
     await this.d.backend.updateCard(project, updated);
     this.cacheCard(project.slug, updated);
     this.d.db.run(
@@ -975,8 +1023,7 @@ export class Heart {
   /** Put a blocked card back in Ready; its next run continues on its existing branch and pull request. */
   async retryCard(projectSlug: string, cardId: string, reason: string) {
     const project = this.projects.get(projectSlug);
-    const card = (await this.cards(project)).find((c) => c.id === cardId);
-    if (!card) throw new Error(`${project.slug} has no card ${cardId}`);
+    const card = await this.findCard(project, cardId);
     if (card.status !== "blocked")
       throw new Error(`${cardId} is ${card.status}, not blocked: only blocked cards can be retried`);
     if (HEART_CARD.test(card.id))
@@ -1012,11 +1059,6 @@ export class Heart {
         );
       const { lane, ...rest } = changes;
       const updated = Card.parse({ ...card, ...rest, ...(lane ? { backlog: lane } : {}) });
-      // A retried card finds its earlier work by its branch name, which comes from the title.
-      if (this.runner.isRetry(project.slug, card.id) && branchName(updated) !== branchName(card))
-        throw new Error(
-          `the title of ${cardId} cannot change: its next run continues on branch ${branchName(card)}`,
-        );
       await this.d.backend.updateCard(project, updated);
       this.cacheCard(project.slug, updated);
       const changed = fields.join(", ");
@@ -1037,7 +1079,12 @@ export class Heart {
   // ---------- rescue (ADR 0014) ----------
 
   async startRescue(projectSlug: string, goal: string) {
-    const r = await this.rescue.start(this.projects.get(projectSlug), goal);
+    const r = await this.rescue.start(this.projects.get(projectSlug), goal).catch((e: unknown) => {
+      this.d.log?.warn(
+        `rescue in ${projectSlug} failed to start: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      throw e;
+    });
     this.notify(
       "head.question",
       `${r.card.id} started`,
@@ -1132,9 +1179,43 @@ export class Heart {
     return this.projects.get(projectSlug);
   }
 
+  /**
+   * A card may only depend on a card that can still be done: one that exists (or is created in the same action) and
+   * is not cancelled. Otherwise it would wait forever.
+   */
+  private refuseDeadDependencies(
+    existing: Card[],
+    created: Map<string, CardStatus>,
+    cards: Array<{ id: string; dependsOn: string[] }>,
+  ): void {
+    const status = new Map<string, CardStatus>([
+      ...existing.map((c) => [c.id, c.status] as const),
+      ...created,
+    ]);
+    const dead = cards.flatMap((c) =>
+      c.dependsOn
+        .filter((d) => d === c.id || !status.has(d) || status.get(d) === "cancelled")
+        .map((d) => `${c.id} depends on ${d} (${d === c.id ? "itself" : (status.get(d) ?? "no such card")})`),
+    );
+    if (dead.length > 0)
+      throw new Error(`${dead.join("; ")}. Depend only on cards that exist and are not cancelled.`);
+  }
+
+  /**
+   * A card by id, read from the backend. GitHub's issue list has once left out a card that existed: before saying a
+   * card is missing, read the list once more.
+   */
+  private async findCard(project: Project, id: string): Promise<Card> {
+    const first = (await this.cards(project)).find((c) => c.id === id);
+    if (first) return first;
+    const again = (await this.cards(project)).find((c) => c.id === id);
+    if (!again) throw new Error(`${project.slug} has no card ${id}`);
+    this.d.log?.warn(`${project.slug}: the card list left out ${id}; it was there on a second read`);
+    return again;
+  }
+
   private async unfinishedCard(project: Project, id: string): Promise<Card> {
-    const card = (await this.cards(project)).find((c) => c.id === id);
-    if (!card) throw new Error(`${project.slug} has no card ${id}`);
+    const card = await this.findCard(project, id);
     if (card.status === "done" || card.status === "cancelled")
       throw new Error(`${id} is already ${card.status}`);
     return card;
@@ -1196,6 +1277,9 @@ export class Heart {
         if (!target)
           return "No card is ready: they are all blocked, waiting on decisions or the board is empty.";
         if (target.status !== "ready") return `${target.id} is ${target.status}, not ready.`;
+        // A card named by id waits for the same things as one the scheduler picks.
+        const waits = blockers(target, new Map(cards.map((c) => [c.id, c])), frozenContracts(cards));
+        if (waits.length > 0) return `${target.id} cannot start yet: it waits for ${waits.join(", ")}.`;
         if (this.editing.has(`${project.slug}/${target.id}`))
           return `${target.id} is being edited: try again in a moment.`;
         this.launch(project, target);
