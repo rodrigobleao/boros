@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ClientMessage, Command, RuntimeId, Tier } from "@boros/shared";
+import { ClientMessage, Command, EditCardRequest, RuntimeId, Tier } from "@boros/shared";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
 import { type Context, Hono } from "hono";
@@ -174,6 +174,22 @@ export function createApp(d: AppDeps) {
       await h.retryCard(c.req.param("project"), c.req.param("id"), body.reason ?? "Retried by the user.");
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+    return c.json({ ok: true });
+  });
+  // Editing a card that is not running is a card action too: a tap is enough.
+  app.post("/api/cards/:project/:id/edit", async (c) => {
+    const { project, id } = c.req.param();
+    try {
+      const body = EditCardRequest.safeParse(await c.req.json());
+      if (!body.success) {
+        const why = body.error.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(": "));
+        throw new Error(why.join("; "));
+      }
+      await h.editCard(project, id, body.data);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      return c.json({ error: `cannot edit ${project}/${id}: ${why}` }, 400);
     }
     return c.json({ ok: true });
   });

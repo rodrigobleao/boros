@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CardStatus } from "./domain";
+import { BacklogLane, Card, type CardStatus } from "./domain";
 import { type EventName, type Priority, Role, RuntimeId, Tier } from "./settings";
 
 export const COMMANDS = [
@@ -69,6 +69,38 @@ export const UsageSnapshot = z.object({
   at: z.string(),
 });
 export type UsageSnapshot = z.infer<typeof UsageSnapshot>;
+
+/** Headings that structure a card's issue body: inside a description they would rewrite other sections. */
+const ISSUE_HEADINGS = ["## Description", "## Acceptance criteria"];
+
+/**
+ * What the user may edit on a card (POST /api/cards/:project/:id/edit). Which of these a card accepts depends on its
+ * status, checked by the heart: `lane` only in the backlog, `tokenBudget` and `priorityCritical` only in Ready.
+ */
+export const EditCardRequest = z
+  .strictObject({
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^[^\r\n]*$/, "must be a single line")
+      .optional(),
+    description: z
+      .string()
+      .trim()
+      .min(1)
+      .max(8_000)
+      .refine((d) => !ISSUE_HEADINGS.some((h) => d.includes(h)), {
+        message: `must not contain the headings ${ISSUE_HEADINGS.join(" or ")}`,
+      })
+      .optional(),
+    lane: BacklogLane.optional(),
+    tokenBudget: Card.shape.tokenBudget.optional(),
+    priorityCritical: z.boolean().optional(),
+  })
+  .refine((r) => Object.values(r).some((v) => v !== undefined), "give at least one field to edit");
+export type EditCardRequest = z.infer<typeof EditCardRequest>;
 
 /** Client -> heart */
 export const ClientMessage = z.discriminatedUnion("type", [
