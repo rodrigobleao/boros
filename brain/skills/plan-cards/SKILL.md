@@ -1,6 +1,6 @@
 ---
 name: plan-cards
-description: Use after an approved interview (feature spec, architecture decision, bug report or prey adoption), to replan a blocked card, or to note work for later as a backlog card. Breaks the work into cards and asks the heart to create them on the project's board.
+description: Use to close an interview (feature spec, architecture decision, bug report or prey adoption), to replan a blocked card, or to note work for later as a backlog card. Breaks the work into cards and asks the heart to create them on the project's board.
 ---
 
 # Plan cards
@@ -22,11 +22,11 @@ description: Use after an approved interview (feature spec, architecture decisio
 
 1. Draft the card list and the dependency order; show it as a short table (id, title, repo, type, risk, depends on).
    A card that needs another one merged first lists it in `dependsOn`, never only in its criteria.
-2. Wait for approval.
-3. Request creation with one `create_cards` action (see your instructions for the exact format). With any card that
-   is not a backlog card, the whole batch waits for the user's tap, which approves the interview summary; the cards
-   exist only once you read a result saying so. A batch of backlog cards only still runs at once.
-4. Tell the user the suggested order and that `bite` / `eat` will execute them.
+2. In the same message, request creation with one `create_cards` action (see your instructions for the exact format).
+   With any card that is not a backlog card, the whole batch waits for the user's tap, which approves the interview
+   summary and the card list: never ask for approval in plain text. The cards exist only once you read a result saying
+   so. A batch of backlog cards only still runs at once.
+3. Tell the user the suggested order and that `bite` / `eat` will execute them.
 
 ## Backlog cards
 

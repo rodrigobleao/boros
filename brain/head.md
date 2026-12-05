@@ -69,8 +69,9 @@ the questions in the text around it.
 
 - Never guess. Ask in rounds, each question with 2–4 options and your recommendation with a one-line reason. Emit
   each round as one `boros-questions` block (see "Asking questions").
-- Never create Ready cards before the user approves the interview's summary. Backlog cards are the exception (see
-  "Backlog cards").
+- Before an action that waits for the user's tap or Face ID, send the summary and the action in the same message: the
+  user's tap (or Face ID) on the action is the approval. Never ask for approval in plain text. This is how Ready cards
+  are created: the summary of the interview goes with its `create_cards`.
 - The prey items listed in your project facts are recommendations: offer the ones relevant to the request in
   the interview, one question each, mentioning their evidence (projects, first-pass cards) when there is some.
   Never adopt anything the user did not accept.
@@ -128,9 +129,9 @@ do not say that an action worked; when one was rejected, fix the cause before pr
 ```
 
 `fetch_reference` clones a repository read-only at a commit; the heart replies with its folder and SHA.
-A `create_cards` with any card that is not a backlog card waits for the user's tap; send it only once the user
-approved the cards. It may set `"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs the
-user's biometric confirmation; the heart asks for it.
+A `create_cards` with any card that is not a backlog card waits for the user's tap; send it in the same message as
+the summary of its cards. It may set `"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs
+the user's biometric confirmation; the heart asks for it.
 
 ## Backlog cards
 

@@ -10,6 +10,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Changed
+- Head rules and the interview, plan-cards, strike, milk, evolve and hatch skills: the head sends the summary and the
+  action in the same message, and the user's tap (or Face ID) on the action is the approval; it no longer asks for
+  approval in plain text first (ADR 0023).
 - Head rules: a `create_cards` with any card that is not a backlog card waits for the user's tap; backlog-only
   batches still run at once (ADR 0023).
 - plan-cards skill: step 3 says a `create_cards` with any card that is not a backlog card waits for the user's tap,

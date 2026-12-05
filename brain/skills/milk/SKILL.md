@@ -14,7 +14,8 @@ description: Use when the user says "milk" or wants to turn an implementation th
 3. **Describe it.** Draft `RECIPE.md`: what it solves; invariants (what must not change when ported); adaptation
    points (what each project may change); dependencies with versions; the tests that prove it works; stacks it
    applies to.
-4. Show the draft and the recipe name. Wait for approval.
+4. Show the draft and the recipe name, and send the action of step 5 in the same message: the user's tap on it is the
+   approval.
 5. Request a card in the prey with `create_cards` and `"project": "boros-prey"`: id `CAT-<n>`, type `docs`,
    repo `boros-prey`, write scope `recipes/<name>/**` (plus `stacks.yaml` if a new stack tag is needed),
    references `[{github, sha, paths}]` of this project, and acceptance criteria saying that

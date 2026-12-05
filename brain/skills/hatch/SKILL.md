@@ -15,7 +15,8 @@ description: Use when the user says "hatch" or wants to start a brand-new projec
    a concrete reason.
 4. **Prey.** Offer the prey items that fit the chosen stack, one question each. The accepted ones become the
    first cards of the project.
-5. **Approval.** Show slug, name, repositories, stack, accepted prey items. Wait for approval.
+5. **Summary.** Show slug, name, repositories, stack, accepted prey items, and send the action of step 6 in the same
+   message: the user's Face ID on it is the approval.
 6. **Create.** Request `create_project`:
    `{"action": "create_project", "slug": "…", "name": "…", "repos": [{"name": "app", "description": "…", "agents": "# App\n\n…"}]}`.
    `agents` is the first `AGENTS.md` of each repository: purpose, stack, the commands that will exist, the layout,
