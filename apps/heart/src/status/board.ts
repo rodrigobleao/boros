@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Card, CardStatus, ChatMessage, Project } from "@boros/shared";
+import type { Card, CardDetails, CardStatus, ChatMessage, Project } from "@boros/shared";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import type { CardRunner } from "../pipeline/runner";
@@ -88,6 +88,27 @@ export class StatusBoard {
       this.save(join(dir, file), this.transcript(s.card, s.fang));
     }
     for (const f of readdirSync(dir)) if (!keep.has(f)) rmSync(join(dir, f), { force: true });
+  }
+
+  /** One card and its live state, masked like the status file; null when the project's cache has no such card. */
+  async details(project: string, cardId: string): Promise<CardDetails | null> {
+    const row = this.d.db.get<{ json: string }>(
+      "SELECT json FROM cards WHERE project = ? AND id = ?",
+      project,
+      cardId,
+    );
+    if (!row) return null;
+    const s = this.state(project, JSON.parse(row.json) as Card);
+    const changed = s.fang ? await this.changedFiles(project, cardId) : null;
+    return maskStrings({
+      card: s.card,
+      fang: s.fang,
+      question: s.question,
+      error: s.error,
+      tokens: s.tokens,
+      report: s.report,
+      changedFiles: changed,
+    });
   }
 
   /** One line per stuck card, for the head's facts on every message. Empty when nothing is stuck. */
@@ -232,6 +253,14 @@ export class StatusBoard {
 
 export function transcriptFile(cardId: string): string {
   return `${cardId}.transcript.md`;
+}
+
+/** Masks every string of a JSON value, one by one: masking the serialised text could break it. */
+function maskStrings<T>(value: T): T {
+  if (typeof value === "string") return maskSecrets(value) as T;
+  if (Array.isArray(value)) return value.map(maskStrings) as T;
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, maskStrings(v)])) as T;
 }
 
 function entry(m: ChatMessage): string {

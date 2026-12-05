@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Card } from "@boros/shared";
+import { type Card, CardDetails } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
@@ -789,6 +789,57 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     expect(t.headHeard.at(-1)).toContain("APP-1 (needs_decision): Which database?");
     // The facts reach the agent, not the user's message in the chat.
     expect(t.heart.sessions.messages(t.head.id).some((m) => m.text.includes("Stuck cards"))).toBe(false);
+  });
+
+  it("serves a card's details with the live state of its fang, masking secrets", async () => {
+    const t = await waitingCard({ acceptance: [`calls the API with ${SECRET}`] });
+    const res = await t.app.request("/api/cards/app/APP-1");
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain(SECRET);
+    const details = CardDetails.parse(JSON.parse(text));
+    expect(details.card).toMatchObject({ id: "APP-1", status: "needs_decision" });
+    expect(details.card.acceptance).toEqual(["calls the API with [REDACTED ANTHROPIC KEY]"]);
+    expect(details.fang).toBe(t.fang());
+    expect(details.question).toContain("Which database?");
+    expect(details.error).toBeNull();
+    expect(details.tokens).toBeGreaterThan(0);
+    expect(details.report).toBe("needs_decision: did it");
+    expect(details.changedFiles).toEqual(["src/a.ts"]);
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
+  it("serves null live state for a card no fang has worked on, even one only GitHub knows yet", async () => {
+    const t = await waitingCard();
+    t.backend.cards.set("app/APP-7", {
+      ...(t.backend.cards.get("app/APP-1") as Card),
+      id: "APP-7",
+      status: "backlog",
+      writeScope: [],
+      acceptance: [],
+    });
+    const res = await t.app.request("/api/cards/app/APP-7");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      card: { id: "APP-7", status: "backlog" },
+      fang: null,
+      question: null,
+      error: null,
+      tokens: null,
+      report: null,
+      changedFiles: null,
+    });
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
+  it("answers 404 for an unknown card or project", async () => {
+    const t = await waitingCard();
+    expect((await t.app.request("/api/cards/app/APP-99")).status).toBe(404);
+    expect((await t.app.request("/api/cards/nope/APP-1")).status).toBe(404);
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
   });
 
   it("drops cards from the status files once their issue is gone", async () => {
