@@ -200,6 +200,15 @@ export const CARD_ACTIONS = [
   "adopt_items",
 ] as const;
 
+/**
+ * Whether a head action waits for the user's tap: every card action, and a `create_cards` that would make a card
+ * Ready (ADR 0023). A batch of backlog cards only runs at once.
+ */
+export function needsTap(action: HeadAction): boolean {
+  if (action.action === "create_cards") return action.cards.some((c) => !("backlog" in c));
+  return (CARD_ACTIONS as readonly string[]).includes(action.action);
+}
+
 export const HeadAction = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create_cards"),
