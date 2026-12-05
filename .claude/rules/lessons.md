@@ -20,3 +20,4 @@ longer true.
 - In heart.test.ts a fake head's input is prefixed with `[boros facts…]` after any head action result; match the end of the text, never use the whole input as a value (HEART-11)
 - The pinned pnpm (npx -y pnpm@10.28.0) runs `exec` from the package directory: use paths relative to that package (e.g. `vitest run src/scheduler` inside apps/heart) (HEART-12)
 - The shell is zsh, which does not word-split variables: wrap the pinned pnpm in a function (`b() { npx -y pnpm@10.28.0 "$@"; }`) rather than storing it in a variable (UI-11)
+- On macOS a bare `mktemp -d` fails in the sandbox; pass a template under $TMPDIR: `mktemp -d "$TMPDIR/x.XXXXXX"` (UI-21)
