@@ -37,6 +37,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Fang and chew protocols: whether another card is merged comes from the "Related cards" section boros writes (the
   heart fetches for them); squash merges mean commit ancestry never proves a merge. Head rules and the plan-cards
   skill: a card that needs another merged first lists it in `dependsOn`.
+- Head rules: `dependsOn` names only cards that exist and are not cancelled (the heart refuses others); the status
+  file lists the ids of done and cancelled cards so they are never reused. `bite <id>` waits for the same
+  dependencies and contracts as the scheduler.
 - Chew protocol: the verdict's example shows a finding as one string with file, line and rule. The heart also reads
   findings written as objects, and when a verdict cannot be read it gives the fang the review's own text.
 - Head rules: `update_card` replaces whole lists; the status files now show each card's write scope and acceptance

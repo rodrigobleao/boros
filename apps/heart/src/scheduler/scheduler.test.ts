@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { decideParallelism } from "./parallel";
 import { effectiveRisk } from "./risk";
 import { parseScope, scopesOverlap } from "./scope";
-import { frozenContracts, pickBatch, readyQueue } from "./select";
+import { blockers, frozenContracts, pickBatch, readyQueue } from "./select";
 
 let n = 0;
 function card(p: Partial<Card> & { id: string }): Card {
@@ -143,5 +143,29 @@ describe("contracts", () => {
     const consumer = card({ id: "WEB-1", consumes: ["contract:auth@v1", "contract:legacy@v1"] });
     expect([...frozenContracts([producer, consumer])]).toEqual(["contract:legacy@v1"]);
     expect(frozenContracts([{ ...producer, status: "done" }, consumer]).has("contract:auth@v1")).toBe(true);
+  });
+});
+
+describe("blockers", () => {
+  const blocked = (c: Card, all: Card[]) =>
+    blockers(c, new Map(all.map((x) => [x.id, x])), frozenContracts(all));
+
+  it("names each dependency that is not done, with its status", () => {
+    const dep = card({ id: "A-1", status: "cancelled" });
+    const wip = card({ id: "A-2", status: "in_progress" });
+    const c = card({ id: "A-3", dependsOn: ["A-1", "A-2", "A-9"] });
+    expect(blocked(c, [dep, wip, c])).toEqual(["A-1 (cancelled)", "A-2 (in_progress)", "A-9 (no such card)"]);
+  });
+
+  it("names a contract that is not frozen yet", () => {
+    const producer = card({ id: "B-1", produces: ["contract:x"] });
+    const c = card({ id: "B-2", consumes: ["contract:x"] });
+    expect(blocked(c, [producer, c])).toEqual(["contract contract:x (produced by an unfinished card)"]);
+  });
+
+  it("is empty for a card that can start", () => {
+    const done = card({ id: "C-1", status: "done" });
+    const c = card({ id: "C-2", dependsOn: ["C-1"] });
+    expect(blocked(c, [done, c])).toEqual([]);
   });
 });

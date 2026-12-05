@@ -8,6 +8,7 @@ import { Chat } from "../components/Chat";
 import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { boardColumns } from "../lib/backlog";
+import { biteNotice } from "../lib/bite";
 import { isEditable } from "../lib/card-edit";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { useCurrentProject } from "../lib/project";
@@ -162,10 +163,16 @@ export function BoardPage() {
   const { project } = useParams({ from: "/shell/p/$project/board" });
   const cards = useCards(project);
   const qc = useQueryClient();
+  const [biteRefused, setBiteRefused] = useState<string | null>(null);
   const bite = useMutation({
     mutationFn: (id: string) =>
       api<{ reply: string }>("POST", "/api/command", { project, command: "bite", arg: id }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["cards", project] }),
+    onMutate: () => setBiteRefused(null),
+    onSuccess: (r) => {
+      setBiteRefused(biteNotice(r.reply));
+      return qc.invalidateQueries({ queryKey: ["cards", project] });
+    },
+    onError: (e) => setBiteRefused(e instanceof Error ? e.message : String(e)),
   });
   const approve = useMutation({
     mutationFn: (id: string) => api("POST", `/api/cards/${project}/${id}/approve`),
@@ -179,6 +186,22 @@ export function BoardPage() {
     <div className="h-full overflow-x-auto p-4">
       {cards.error && (
         <p className="mb-3 text-danger">Could not load the board: {(cards.error as Error).message}</p>
+      )}
+      {biteRefused && (
+        <div
+          role="alert"
+          className="mb-3 flex items-start gap-2 rounded-lg bg-danger-soft px-3 py-2 text-danger"
+        >
+          <p className="flex-1">{biteRefused}</p>
+          <button
+            type="button"
+            onClick={() => setBiteRefused(null)}
+            aria-label="Dismiss"
+            className="rounded px-1 hover:text-hover transition-colors"
+          >
+            ×
+          </button>
+        </div>
       )}
       {cards.data?.length === 0 && (
         <p className="mb-3 text-muted">
