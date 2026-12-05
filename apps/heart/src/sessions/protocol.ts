@@ -1,6 +1,5 @@
 import {
   Acceptance,
-  ALL_RECOMMENDED,
   BacklogLane,
   Card,
   type ChatMessage,
@@ -316,8 +315,8 @@ function invalidJson(e: unknown): string {
 }
 
 /**
- * The questions of a message's last `boros-questions` block, each group led by the "All recommended"
- * combination. Null without a block; `error` names what is wrong with an invalid one.
+ * The question groups of a message's last `boros-questions` block. Null without a block; `error` names what is
+ * wrong with an invalid one.
  */
 export function parseQuestions(text: string): { groups: QuestionGroup[] } | { error: string } | null {
   const block = lastFence(text, "boros-questions");
@@ -329,19 +328,7 @@ export function parseQuestions(text: string): { groups: QuestionGroup[] } | { er
     return { error: invalidJson(e) };
   }
   const r = InterviewQuestions.safeParse(json);
-  if (!r.success) return { error: describeIssues(r.error) };
-  return {
-    groups: r.data.groups.map((group) => ({
-      ...group,
-      combinations: [
-        {
-          name: ALL_RECOMMENDED,
-          answers: Object.fromEntries(group.questions.map((q) => [q.id, q.recommended])),
-        },
-        ...group.combinations,
-      ],
-    })),
-  };
+  return r.success ? { groups: r.data.groups } : { error: describeIssues(r.error) };
 }
 
 /** A chat message as clients receive it: a head's valid questions block is added as `questions`. */

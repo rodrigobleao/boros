@@ -25,9 +25,6 @@ export const SESSION_STATES = ["running", "waiting_user", "basked", "ended"] as 
 export const SessionState = z.enum(SESSION_STATES);
 export type SessionState = z.infer<typeof SessionState>;
 
-/** The combination the heart builds from the recommended options and puts first in every group. */
-export const ALL_RECOMMENDED = "All recommended";
-
 const Line = z
   .string()
   .trim()
@@ -58,29 +55,15 @@ export const InterviewQuestion = z.strictObject({
 });
 export type InterviewQuestion = z.infer<typeof InterviewQuestion>;
 
-/** A named set of answers, offered to fill in several questions at once. It may cover only some of them. */
-export const QuestionCombination = z.strictObject({
-  name: Line,
-  answers: z
-    .record(QuestionId, OptionIndex)
-    .refine((a) => Object.keys(a).length > 0, "answer at least one question"),
-});
-export type QuestionCombination = z.infer<typeof QuestionCombination>;
-
 const groupShape = { title: Line, questions: z.array(InterviewQuestion).min(1).max(10) };
 
-/** A group as an AI writes it: at most two combinations of its own. */
-const EmittedGroup = z.strictObject({
-  ...groupShape,
-  combinations: z.array(QuestionCombination).max(2).default([]),
-});
-
-/** A group as a chat message carries it: "All recommended" first, then the emitted combinations. */
-export const QuestionGroup = z.strictObject({
-  ...groupShape,
-  combinations: z.array(QuestionCombination).min(1).max(3),
-});
+export const QuestionGroup = z.strictObject(groupShape);
 export type QuestionGroup = z.infer<typeof QuestionGroup>;
+
+/** A group as an AI writes it. `combinations` is no longer part of it and is dropped unread (ADR 0024). */
+const EmittedGroup = z
+  .strictObject({ ...groupShape, combinations: z.unknown().optional() })
+  .transform(({ combinations: _ignored, ...group }): QuestionGroup => group);
 
 /** The content of a ```boros-questions block (ADR 0021). */
 export const InterviewQuestions = z
@@ -88,7 +71,6 @@ export const InterviewQuestions = z
   .superRefine(({ groups }, ctx) => {
     const seen = new Set<string>();
     groups.forEach((group, g) => {
-      const options = new Map<string, number>();
       group.questions.forEach((q, i) => {
         const path = ["groups", g, "questions", i];
         if (seen.has(q.id))
@@ -98,39 +80,12 @@ export const InterviewQuestions = z
             message: `question id "${q.id}" is repeated`,
           });
         seen.add(q.id);
-        options.set(q.id, q.options.length);
         if (q.recommended >= q.options.length)
           ctx.addIssue({
             code: "custom",
             path: [...path, "recommended"],
             message: `question "${q.id}" has no option ${q.recommended}`,
           });
-      });
-      const names = new Set([ALL_RECOMMENDED]);
-      group.combinations.forEach((combination, c) => {
-        const path = ["groups", g, "combinations", c];
-        if (names.has(combination.name))
-          ctx.addIssue({
-            code: "custom",
-            path: [...path, "name"],
-            message: `combination name "${combination.name}" is already taken`,
-          });
-        names.add(combination.name);
-        for (const [id, index] of Object.entries(combination.answers)) {
-          const count = options.get(id);
-          if (count === undefined)
-            ctx.addIssue({
-              code: "custom",
-              path: [...path, "answers", id],
-              message: `the group has no question "${id}"`,
-            });
-          else if (index >= count)
-            ctx.addIssue({
-              code: "custom",
-              path: [...path, "answers", id],
-              message: `question "${id}" has no option ${index}`,
-            });
-        }
       });
     });
   });
