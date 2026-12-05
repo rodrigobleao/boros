@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { isOutsideTap } from "../lib/card-details";
 import {
-  chooseCombination,
   chooseOption,
   currentStep,
   type FormState,
@@ -37,7 +36,7 @@ export function Questions({
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [state, setState] = useState(startForm);
+  const [state, setState] = useState(() => startForm(groups));
   return (
     <>
       <button type="button" disabled={disabled} onClick={() => setOpen(true)} className={`mt-2 ${PRIMARY}`}>
@@ -52,7 +51,7 @@ export function Questions({
           onClose={() => setOpen(false)}
           onSent={() => {
             setOpen(false);
-            setState(startForm());
+            setState(startForm(groups));
           }}
         />
       )}
@@ -185,24 +184,6 @@ function StepBody({
   state: FormState;
   onChange: (state: FormState) => void;
 }) {
-  if (step.kind === "combinations") {
-    return (
-      <ul className="flex flex-col gap-2">
-        {step.group.combinations.map((c, i) => (
-          <li key={c.name}>
-            <button
-              type="button"
-              onClick={() => onChange(chooseCombination(groups, state, step.groupIndex, i))}
-              className={`${CHOICE} hover:text-hover hover:border-hover transition-colors`}
-            >
-              {c.name}
-            </button>
-          </li>
-        ))}
-      </ul>
-    );
-  }
-
   if (step.kind === "review") {
     return (
       <dl className="flex flex-col gap-3">
