@@ -1100,6 +1100,44 @@ describe("retrying a blocked card", () => {
     expect(merged).toEqual([7]);
   });
 
+  const rename = (t: Awaited<ReturnType<typeof blockedCard>>) => {
+    const card = t.backend.cards.get("app/APP-1");
+    if (!card) throw new Error("APP-1 is missing");
+    t.backend.cards.set("app/APP-1", { ...card, title: "Renamed on GitHub" });
+  };
+
+  it("resumes on its earlier branch when the title changed while it was blocked", async () => {
+    const t = await blockedCard();
+    rename(t);
+    await t.retry();
+    expect(t.backend.comments.at(-1)?.body).toContain(`continues on branch \`${BRANCH}\``);
+    await t.rerun();
+    expect(t.status()).toBe("done");
+    expect(t.files()).toContain("src/first.ts");
+    expect(t.files()).toContain("src/second.ts");
+  });
+
+  it("resumes on its earlier branch when the title changed after the retry was requested", async () => {
+    const t = await blockedCard();
+    await t.retry();
+    rename(t);
+    await t.rerun();
+    expect(t.status()).toBe("done");
+    expect(t.files()).toContain("src/first.ts");
+    expect(t.files()).toContain("src/second.ts");
+  });
+
+  it("finds the branch of a renamed card by its pull request when no run recorded it", async () => {
+    const t = await blockedCard({ origin: true });
+    t.db.run("DELETE FROM kv WHERE key = 'branch:app/APP-1'");
+    rename(t);
+    await t.retry();
+    await t.rerun();
+    expect(t.status()).toBe("done");
+    expect(t.backend.prs).toHaveLength(1);
+    expect(git(t.remote, "ls-tree", "-r", "--name-only", BRANCH)).toContain("src/second.ts");
+  });
+
   it("starts from the default branch when its branch is gone, and says so on the issue", async () => {
     const t = await blockedCard();
     git(t.code, "branch", "-D", BRANCH);

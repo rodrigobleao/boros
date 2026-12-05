@@ -82,6 +82,8 @@ const Retry = z.object({
   blocked: z.string(),
   /** Whether its branch existed when the retry was requested. */
   found: z.boolean(),
+  /** The branch of the earlier work. Records saved before it was kept have none. */
+  branch: z.string().optional(),
 });
 type Retry = z.infer<typeof Retry>;
 
@@ -308,7 +310,7 @@ export class CardRunner {
     if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
     const git = new Git(repo.path);
     if ((await git.tryRun("remote", "get-url", "origin")).ok) await git.tryRun("fetch", "--prune", "origin");
-    const branch = branchName(card);
+    const branch = this.branchOf(project.slug, card);
     const found = (await findCardBranch(git, branch)).ref !== null;
     const blocked = this.blockedWhy(project.slug, card.id);
     const from = found
@@ -319,7 +321,7 @@ export class CardRunner {
       card,
       `### boros retries this card\n\n${reason}\n\n${from}\n\n**It was blocked because:** ${blocked}`,
     );
-    this.saveRetry(project.slug, card.id, { reason, blocked, found });
+    this.saveRetry(project.slug, card.id, { reason, blocked, found, branch });
     return { branch, found };
   }
 
@@ -334,6 +336,20 @@ export class CardRunner {
 
   private saveRetry(project: string, cardId: string, retry: Retry | null): void {
     this.d.db.kvSet(`retry:${project}/${cardId}`, retry ? JSON.stringify(retry) : "");
+  }
+
+  /**
+   * The branch of the card's latest run, which a retry continues on. It is named after the title the card had when
+   * the branch was started, so it is read back rather than derived again: the title may have changed since.
+   */
+  private branchOf(project: string, card: Card): string {
+    const retry = this.retryOf(project, card.id)?.branch;
+    if (retry) return retry;
+    const run = this.d.db.kvGet(`branch:${project}/${card.id}`);
+    if (run) return run;
+    // Runs from before the branch was recorded: their pull request names it.
+    const pr = this.d.db.kvGet(`pr:${project}/${card.id}`);
+    return pr ? SavedPullRequest.parse(JSON.parse(pr)).branch : branchName(card);
   }
 
   private blockedWhy(project: string, cardId: string): string {
@@ -357,9 +373,9 @@ export class CardRunner {
     card: Card,
     git: Git,
     worktree: string,
+    branch: string,
     base: string,
   ): Promise<{ resumed: boolean; remote: string | null }> {
-    const branch = branchName(card);
     const retry = this.retryOf(project.slug, card.id);
     if (retry) {
       // A run cut short by a restart leaves its worktree behind: keep what is in it.
@@ -442,7 +458,8 @@ export class CardRunner {
     if (!repo) throw new Error(`unknown repo ${card.repo}`);
     const risk = effectiveRisk(card, project.slug);
     const git = new Git(repo.path);
-    const branch = branchName(card);
+    // A new run names its branch after the current title; a retry keeps the name of the earlier work.
+    const branch = this.isRetry(project.slug, card.id) ? this.branchOf(project.slug, card) : branchName(card);
     const worktree = join(this.d.worktreesDir, project.slug, card.id);
     const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
     if (hasRemote) await git.tryRun("fetch", "origin");
@@ -458,7 +475,8 @@ export class CardRunner {
     );
     try {
       await this.d.setCardStatus(project, card, "in_progress");
-      const start = await this.openWorktree(project, card, git, worktree, base);
+      this.d.db.kvSet(`branch:${project.slug}/${card.id}`, branch);
+      const start = await this.openWorktree(project, card, git, worktree, branch, base);
       const retry = this.retryOf(project.slug, card.id);
       const startSha = await new Git(worktree).head();
       this.d.notify("card.started", `${card.id} started`, card.title, `/p/${project.slug}`);
@@ -1099,7 +1117,7 @@ export class CardRunner {
     await this.d.backend.comment(
       project,
       card,
-      `### boros cancelled this card\n\n${why}${kept ? `\n\nUnfinished work was kept on branch \`${branchName(card)}\`.` : ""}`,
+      `### boros cancelled this card\n\n${why}${kept ? `\n\nUnfinished work was kept on branch \`${this.branchOf(project.slug, card)}\`.` : ""}`,
     );
     this.d.tell(project.slug, sessionId, `Card cancelled: ${why}`);
     this.d.sessions.end(sessionId);
