@@ -12,7 +12,24 @@ export const CONTROL_USAGE = [
   "boros say <project|global> <text>  write to the boros chat; prints its answer",
   "boros reply <project> <card> <text>  answer a card's fang",
   "boros retry <project> <card> [reason]  run a blocked card again",
+  "boros decisions <project> [card]   decisions of a project, or of one card",
+  "boros decisions accept <id>        accept a provisional decision",
+  "boros decisions swap <id> [option] swap a decision; a backlog card implements it",
 ].join("\n");
+
+const DECISION_ID = /^D-\d+$/;
+
+/** `boros decisions …` (ADR 0025): accept and swap name a decision id; anything else names a project. */
+function decisionsRequest(args: string[]): ControlRequest | null {
+  const [first, second, ...rest] = args;
+  if (!first) return null;
+  if ((first === "accept" || first === "swap") && second && DECISION_ID.test(second)) {
+    if (first === "accept") return { path: "/api/cli/decisions/accept", body: { id: second } };
+    const option = rest.join(" ").trim();
+    return { path: "/api/cli/decisions/swap", body: { id: second, ...(option ? { option } : {}) } };
+  }
+  return { path: "/api/cli/decisions", body: { project: first, ...(second ? { card: second } : {}) } };
+}
 
 const COMMANDS: Record<string, string> = { status: "rattle", eat: "eat", bite: "bite", bask: "bask" };
 
@@ -20,6 +37,7 @@ const COMMANDS: Record<string, string> = { status: "rattle", eat: "eat", bite: "
 export function controlRequest(argv: string[]): ControlRequest | null {
   const [cmd, project, ...rest] = argv;
   if (!cmd || !project) return null;
+  if (cmd === "decisions") return decisionsRequest([project, ...rest]);
   const command = COMMANDS[cmd];
   if (command) {
     const arg = rest[0];

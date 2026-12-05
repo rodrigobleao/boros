@@ -19,6 +19,8 @@ import { z } from "zod";
 import type { CardsBackend } from "./core/backend";
 import { Hub } from "./core/hub";
 import type { Db } from "./db/database";
+import { DecisionLedger } from "./decisions/ledger";
+import { DecisionService } from "./decisions/service";
 import { Economy } from "./feast/economy";
 import { UsageTracker } from "./feast/usage";
 import { Git } from "./git";
@@ -84,6 +86,8 @@ export interface HeartDeps {
   update?: Partial<Pick<UpdaterDeps, "restart" | "smoke" | "install" | "build" | "checkEveryMs">>;
   /** How often to look at CI while waiting to merge (tests shorten it). */
   checksPollMs?: number;
+  /** Tokens a research session may spend (ADR 0025); tests lower it. */
+  researchTokenCap?: number;
 }
 
 /**
@@ -102,6 +106,8 @@ export class Heart {
   readonly prey: PreyService;
   readonly economy: Economy;
   readonly provisioner: Provisioner;
+  /** The decision ledger (ADR 0025). */
+  readonly decisions: DecisionService;
   private running = new Map<string, Promise<unknown>>(); // key project/card
   private heads = new Map<string, string>(); // project slug ("" = global) -> session id
   /** Cards the user's edit is being saved to (project/card): they cannot start meanwhile. */
@@ -159,6 +165,18 @@ export class Heart {
       brainVersion: this.instructions.version(),
       now: this.now,
     });
+    this.decisions = new DecisionService({
+      ledger: new DecisionLedger(d.db, this.now),
+      sessions: this.sessions,
+      instructions: this.instructions,
+      backend: d.backend,
+      project: (slug) => this.projects.get(slug),
+      publish: (project) => this.hub.publish({ type: "decisions.updated", project }, project),
+      warn: (message) => this.d.log?.warn(message),
+      defaultTokenBudget: () => d.settings.get().cards.defaultTokenBudget,
+      tokenCap: d.researchTokenCap,
+      now: this.now,
+    });
     this.runner = new CardRunner({
       db: d.db,
       backend: d.backend,
@@ -183,6 +201,7 @@ export class Heart {
       widenScope: (project, card, paths) => this.widenScope(project, card, paths),
       followUps: (project, card, findings, sessionId) =>
         this.createFollowUps(project, card, findings, sessionId),
+      decisions: this.decisions,
     });
     this.rescue = new RescueService({
       db: d.db,

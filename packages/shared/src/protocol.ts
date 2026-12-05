@@ -17,7 +17,7 @@ export const COMMANDS = [
 export const Command = z.enum(COMMANDS);
 export type Command = z.infer<typeof Command>;
 
-export const SESSION_KINDS = ["head", "global", "fang", "chew", "rescue"] as const;
+export const SESSION_KINDS = ["head", "global", "fang", "chew", "rescue", "research"] as const;
 export const SessionKind = z.enum(SESSION_KINDS);
 export type SessionKind = z.infer<typeof SessionKind>;
 
@@ -198,6 +198,8 @@ export type ServerMessage =
   | { type: "card.updated"; project: string; cardId: string; status: CardStatus }
   /** The list of actions waiting for the user changed: fetch the state again. */
   | { type: "actions.updated" }
+  /** The project's decision ledger changed (ADR 0025): fetch its decisions again. */
+  | { type: "decisions.updated"; project: string }
   | { type: "usage.updated"; usage: UsageSnapshot }
   | { type: "feast.updated"; feast: FeastState }
   | { type: "notification"; event: EventName; priority: Priority; title: string; body: string; url?: string }
@@ -257,3 +259,9 @@ export const WriteRequest = z.object({
   diff: z.string(),
 });
 export type WriteRequest = z.infer<typeof WriteRequest>;
+
+/** Swap a decision (ADR 0025): to the named option, or to the other one when the decision had exactly two. */
+export const SwapDecisionRequest = z.strictObject({
+  option: z.string().trim().min(1).max(2_000).optional(),
+});
+export type SwapDecisionRequest = z.infer<typeof SwapDecisionRequest>;

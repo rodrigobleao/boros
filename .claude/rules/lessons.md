@@ -26,3 +26,6 @@ longer true.
 - SessionManager.send(…, "heart") stores text as a system message; a user's message that is passed to an agent indirectly must be stored with SessionManager.recordReply (FIX-8)
 - POST /api/chat only returns errors that h.chat raises before its first I/O await; later failures are reported through console.error and a heart.problem notification (FIX-7)
 - The apps/heart timeouts and worker cap are flags in its `test` script: run `pnpm --filter @boros/heart test <filter>` rather than `exec vitest run`, which falls back to the 5 s default (FIX-12)
+- In heart.test.ts, a scripted research session is the fake session with allowWebSearch whose level is not planner: heads also have web search (HEART-34)
+- bearerMatches only accepts a 64-character lowercase hex token: use "a".repeat(64) in CLI endpoint tests (HEART-34)
+- Db.tx cannot be nested (SQLite BEGIN inside BEGIN fails): keep a non-transactional private helper for code that a transaction calls (HEART-34)

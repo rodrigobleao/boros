@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { BoardNotices, CardActions, CardDetailsModal, Loader } from "../components/CardDetails";
 import { Chat } from "../components/Chat";
+import { DecisionList } from "../components/DecisionList";
 import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { boardColumns } from "../lib/backlog";
@@ -214,6 +215,7 @@ export function BoardPage() {
           </section>
         ))}
       </div>
+      <DecisionList project={project} />
       {open && (
         <CardDetailsModal
           key={`${project}/${open.id}`}

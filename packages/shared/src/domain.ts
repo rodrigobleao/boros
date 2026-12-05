@@ -134,3 +134,64 @@ export const BOROS_SENSITIVE_PATHS = [
   "apps/heart/src/merge/**",
   "packages/shared/src/settings.ts",
 ] as const;
+
+/**
+ * The decision ledger (ADR 0025). A fang's question is researched and decided provisionally instead of waiting for
+ * the user; every decision, and every decision a fang reports, is a link of its card the user may accept or swap.
+ */
+export const DECISION_STATUSES = ["provisional", "accepted"] as const;
+export const DecisionStatus = z.enum(DECISION_STATUSES);
+export type DecisionStatus = z.infer<typeof DecisionStatus>;
+
+export const LEVELS = ["low", "medium", "high"] as const;
+export const Confidence = z.enum(LEVELS);
+export type Confidence = z.infer<typeof Confidence>;
+export const ReversalCost = z.enum(LEVELS);
+export type ReversalCost = z.infer<typeof ReversalCost>;
+
+/** A one-way door is hard to undo once taken; a two-way door can be walked back cheaply. */
+export const DOOR_TYPES = ["one-way", "two-way"] as const;
+export const DoorType = z.enum(DOOR_TYPES);
+export type DoorType = z.infer<typeof DoorType>;
+
+/** Where a decision came from: a research session, a fang's final report, or the user's swap. */
+export const DECISION_ORIGINS = ["research", "report", "swap"] as const;
+export const DecisionOrigin = z.enum(DECISION_ORIGINS);
+export type DecisionOrigin = z.infer<typeof DecisionOrigin>;
+
+/** A short kebab-case label of what a decision is about, so later decisions of the same kind find it. */
+export const DecisionKind = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "a short kebab-case label");
+
+export const Decision = z.object({
+  id: z.string().regex(/^D-\d+$/),
+  project: z.string(),
+  card: z.string(),
+  kind: DecisionKind,
+  question: z.string().min(1),
+  options: z.array(z.string().min(1)).min(1),
+  choice: z.string().min(1),
+  rationale: z.string(),
+  sources: z.array(z.string()),
+  confidence: Confidence,
+  reversalCost: ReversalCost,
+  door: DoorType,
+  status: DecisionStatus,
+  origin: DecisionOrigin,
+  /** The decision this one replaced (a swap). */
+  supersedes: z.string().nullable(),
+  /** The decision that replaced this one; otherwise a swapped record never changes. */
+  supersededBy: z.string().nullable(),
+  /** The backlog card that implements a swap. */
+  swapCard: z.string().nullable().default(null),
+  createdAt: z.string(),
+});
+export type Decision = z.infer<typeof Decision>;
+
+/** How a decision reads in lists: a superseded one is "swapped", whatever its own status was. */
+export function decisionState(d: Pick<Decision, "status" | "supersededBy">): DecisionStatus | "swapped" {
+  return d.supersededBy ? "swapped" : d.status;
+}
