@@ -1,14 +1,15 @@
 import type { Card, SessionInfo } from "@boros/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useState } from "react";
-import { CardActions, CardDetailsModal } from "../components/CardDetails";
+import { BoardNotices, CardActions, CardDetailsModal, Loader } from "../components/CardDetails";
 import { Chat } from "../components/Chat";
 import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { boardColumns } from "../lib/backlog";
-import { biteNotice } from "../lib/bite";
+import { approveMerge, biteCard } from "../lib/board-actions";
+import { useBoardView, useOptimisticBoard } from "../lib/board-react";
 import { isEditable } from "../lib/card-edit";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { useCurrentProject } from "../lib/project";
@@ -162,47 +163,26 @@ export function TrailPage() {
 export function BoardPage() {
   const { project } = useParams({ from: "/shell/p/$project/board" });
   const cards = useCards(project);
-  const qc = useQueryClient();
-  const [biteRefused, setBiteRefused] = useState<string | null>(null);
-  const bite = useMutation({
-    mutationFn: (id: string) =>
-      api<{ reply: string }>("POST", "/api/command", { project, command: "bite", arg: id }),
-    onMutate: () => setBiteRefused(null),
-    onSuccess: (r) => {
-      setBiteRefused(biteNotice(r.reply));
-      return qc.invalidateQueries({ queryKey: ["cards", project] });
-    },
-    onError: (e) => setBiteRefused(e instanceof Error ? e.message : String(e)),
-  });
-  const approve = useMutation({
-    mutationFn: (id: string) => api("POST", `/api/cards/${project}/${id}/approve`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["cards", project] }),
-  });
-  const columns = boardColumns(cards.data ?? []);
+  const optimistic = useOptimisticBoard();
+  const view = useBoardView(optimistic.board, project, cards.data);
+  const bite = (id: string) => void biteCard(optimistic, project, id);
+  const approve = (id: string) => void approveMerge(optimistic, project, id);
+  const columns = boardColumns(view.cards);
   const [selected, setSelected] = useState<{ project: string; id: string; edit: boolean } | null>(null);
   // Looked up on every render, so the modal follows the board's updates.
-  const open = selected?.project === project ? cards.data?.find((c) => c.id === selected.id) : undefined;
+  const open = selected?.project === project ? view.cards.find((c) => c.id === selected.id) : undefined;
   return (
     <div className="h-full overflow-x-auto p-4">
       {cards.error && (
         <p className="mb-3 text-danger">Could not load the board: {(cards.error as Error).message}</p>
       )}
-      {biteRefused && (
-        <div
-          role="alert"
-          className="mb-3 flex items-start gap-2 rounded-lg bg-danger-soft px-3 py-2 text-danger"
-        >
-          <p className="flex-1">{biteRefused}</p>
-          <button
-            type="button"
-            onClick={() => setBiteRefused(null)}
-            aria-label="Dismiss"
-            className="rounded px-1 hover:text-hover transition-colors"
-          >
-            ×
-          </button>
-        </div>
-      )}
+      <BoardNotices project={project} />
+      {view.removing.map((id) => (
+        <p key={id} className="mb-3 flex items-center gap-2 text-muted">
+          <Loader label={`Waiting for the heart on ${id}`} />
+          Cancelling {id}
+        </p>
+      ))}
       {cards.data?.length === 0 && (
         <p className="mb-3 text-muted">
           No cards yet. Tell boros what you want in the chat; it plans the cards after the interview.
@@ -223,10 +203,11 @@ export function BoardPage() {
                   key={c.id}
                   project={project}
                   card={c}
+                  pending={view.pending.has(c.id)}
                   onOpen={() => setSelected({ project, id: c.id, edit: false })}
                   onEdit={() => setSelected({ project, id: c.id, edit: true })}
-                  onBite={() => bite.mutate(c.id)}
-                  onApprove={() => approve.mutate(c.id)}
+                  onBite={() => bite(c.id)}
+                  onApprove={() => approve(c.id)}
                 />
               ))}
             </div>
@@ -240,8 +221,8 @@ export function BoardPage() {
           card={open}
           startEditing={selected?.edit}
           onClose={() => setSelected(null)}
-          onBite={() => bite.mutate(open.id)}
-          onApprove={() => approve.mutate(open.id)}
+          onBite={() => bite(open.id)}
+          onApprove={() => approve(open.id)}
         />
       )}
     </div>
@@ -251,6 +232,7 @@ export function BoardPage() {
 function CardItem({
   project,
   card,
+  pending,
   onOpen,
   onEdit,
   onBite,
@@ -258,13 +240,18 @@ function CardItem({
 }: {
   project: string;
   card: Card;
+  /** The card waits for the heart to report a change. */
+  pending: boolean;
   onOpen: () => void;
   onEdit: () => void;
   onBite: () => void;
   onApprove: () => void;
 }) {
   return (
-    <article className="relative rounded-xl border border-border bg-surface p-3 text-sm hover:border-hover transition-colors">
+    <article
+      aria-busy={pending}
+      className="relative rounded-xl border border-border bg-surface p-3 text-sm hover:border-hover transition-colors"
+    >
       {/* Covers the card's body; the action buttons sit above it, so they never open the details. */}
       <button
         type="button"
@@ -273,7 +260,7 @@ function CardItem({
         aria-haspopup="dialog"
         className="absolute inset-0 cursor-pointer rounded-xl"
       />
-      {isEditable(card) && (
+      {isEditable(card) && !pending && (
         <button
           type="button"
           onClick={onEdit}
@@ -295,7 +282,12 @@ function CardItem({
           </svg>
         </button>
       )}
-      <p className={clsx("text-muted", isEditable(card) && "pr-7")}>
+      {pending && (
+        <span className="absolute top-3 right-3">
+          <Loader label={`Waiting for the heart on ${card.id}`} />
+        </span>
+      )}
+      <p className={clsx("text-muted", (isEditable(card) || pending) && "pr-7")}>
         {card.id} · {card.type} · {card.repo}
         {card.risk === "high" && <span className="ml-1 text-warning">· high risk</span>}
       </p>

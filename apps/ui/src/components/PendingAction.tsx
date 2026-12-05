@@ -1,6 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../lib/api";
+import { confirmHeadAction } from "../lib/board-actions";
+import { useOptimisticBoard } from "../lib/board-react";
 import type { PendingAction } from "../lib/hooks";
 
 interface WriteDetails {
@@ -21,6 +23,7 @@ function writeDetails(a: PendingAction): WriteDetails | null {
  */
 export function PendingActionItem({ action: a }: { action: PendingAction }) {
   const qc = useQueryClient();
+  const optimistic = useOptimisticBoard();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const write = writeDetails(a);
@@ -30,7 +33,8 @@ export function PendingActionItem({ action: a }: { action: PendingAction }) {
     setBusy(true);
     setError(null);
     try {
-      await api("POST", `/api/actions/${a.id}/${verb}`);
+      if (verb === "approve") await confirmHeadAction(optimistic, a);
+      else await api("POST", `/api/actions/${a.id}/reject`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
