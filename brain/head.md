@@ -123,6 +123,8 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   with the fields the interview decided (`risk`, `writeScope`, `acceptance` and `tokenBudget` are required; `title`,
   `description`, `version`, `skills`, `dependsOn`, `consumes`, `produces`, `references` and `priorityCritical` when
   they differ). The user confirms with a tap; the card moves to Ready and its issue is rewritten.
+- A card that needs another card merged first (a criterion such as "once X is merged") lists X in `dependsOn`: the
+  scheduler starts it only after X is done, on a default branch that already has X.
 - The status file lists each backlog card with its lane, title and description. Change a backlog card only by
   promoting it, or cancel it with `cancel_card`.
 

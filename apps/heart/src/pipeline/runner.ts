@@ -13,7 +13,7 @@ import { z } from "zod";
 import type { CardsBackend } from "../core/backend";
 import type { Db } from "../db/database";
 import { Git } from "../git";
-import { cardBrief } from "../project/brief";
+import { cardBrief, type RelatedCard, relatedCardIds, relatedCardsBrief } from "../project/brief";
 import { appendLessons, LESSONS_FILE } from "../project/lessons";
 import type { References } from "../project/references";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
@@ -493,7 +493,13 @@ export class CardRunner {
         cwd: worktree,
         level: "executor",
         instructions: this.d.instructions.fang(
-          retry ? `${brief}\n\n${retryBrief(retry, start.resumed, branch, defaultBranch)}` : brief,
+          [
+            brief,
+            await this.relatedFacts(project, card, worktree),
+            retry ? retryBrief(retry, start.resumed, branch, defaultBranch) : "",
+          ]
+            .filter((x) => x !== "")
+            .join("\n\n"),
         ),
         readDirs: [
           ...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path),
@@ -589,7 +595,10 @@ export class CardRunner {
           card,
           fang.id,
           worktree,
-          `The review requested changes. Address every finding, then finish with the boros-report block:\n${verdict.findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
+          withFacts(
+            `The review requested changes. Address every finding, then finish with the boros-report block:\n${verdict.findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
+            await this.relatedFacts(project, card, worktree),
+          ),
         );
         if (!report || this.cancelledWhy(project, card)) return await cancelled();
         await this.followUp(project, card, report, fang.id, worktree, base);
@@ -692,6 +701,34 @@ export class CardRunner {
   }
 
   /** One fang turn, handling escalations (needs decision / research) and the token budget until done or blocked. */
+  /**
+   * Fetch the default branch for the card's agents, whose sandbox cannot, and tell them where the cards their card
+   * names stand: status from the backend, merged or not from the default branch (squash merges leave the branch's
+   * own commits off it). Empty when the card names no other card.
+   */
+  private async relatedFacts(project: Project, card: Card, worktree: string): Promise<string> {
+    const git = new Git(worktree);
+    const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
+    if (hasRemote) await git.tryRun("fetch", "--prune", "origin");
+    const ids = relatedCardIds(card);
+    if (ids.length === 0) return "";
+    const defaultBranch = await git.defaultBranch();
+    const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
+    const cards = await this.d.backend.listCards(project).catch(() => [] as Card[]);
+    const related: RelatedCard[] = [];
+    for (const id of ids) {
+      const known = cards.find((c) => c.id === id);
+      const log = await git.tryRun("log", base, "-F", `--grep=(${id}):`, "--format=%h", "-n", "1");
+      related.push({
+        id,
+        title: known?.title,
+        status: known?.status,
+        mergedAs: log.ok && log.out ? log.out : null,
+      });
+    }
+    return relatedCardsBrief(related, base);
+  }
+
   private async converse(
     project: Project,
     card: Card,
@@ -798,7 +835,10 @@ export class CardRunner {
         card = { ...card, tokenBudget: card.tokenBudget * 2 };
         this.amend(project.slug, card);
       }
-      message = `${asked ? `${asked.context} ` : ""}The user answered: ${reply}`;
+      message = withFacts(
+        `${asked ? `${asked.context} ` : ""}The user answered: ${reply}`,
+        await this.relatedFacts(project, card, worktree),
+      );
       if (overBudget && report?.status === "write_request")
         message += "\nYour write_request was not processed; send it again if you still need it.";
     }
@@ -929,6 +969,8 @@ export class CardRunner {
     base: string,
     brief: string,
   ) {
+    // Fetched first: the reviewer cannot fetch, and judges the branch against what the default branch is now.
+    const facts = await this.relatedFacts(project, card, worktree);
     const diff = await new Git(worktree).run("diff", `${base}...HEAD`);
     const chew = this.d.sessions.start({
       project: project.slug,
@@ -939,7 +981,7 @@ export class CardRunner {
       cardId: card.id,
       cwd: worktree,
       level: "investigator",
-      instructions: this.d.instructions.chew(brief, diff),
+      instructions: this.d.instructions.chew(facts ? `${brief}\n\n${facts}` : brief, diff),
       readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
       skillDirs: [],
       allowWebSearch: false,
@@ -1190,4 +1232,9 @@ function prBody(card: Card, report: FangReport, references: Array<{ github: stri
       ? ["", "### Ported from", ...references.map((r) => `- ${r.github}@${r.sha.slice(0, 12)}`)]
       : []),
   ].join("\n");
+}
+
+/** A message to an agent followed by the related cards' state, when there is any. */
+function withFacts(message: string, facts: string): string {
+  return facts ? `${message}\n\n${facts}` : message;
 }

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Card, CardDetails } from "@boros/shared";
+import { Card, CardDetails } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
@@ -110,6 +110,36 @@ async function createCards(h: Heart, cards: unknown[]) {
 }
 
 describe("heart end to end (fake agents, real git)", () => {
+  it("tells the fang and the reviewer which named cards are already merged", async () => {
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level === "investigator") return approve;
+        return report("done");
+      },
+      writes: { "src/b.ts": "b\n" },
+    });
+    // APP-1 merged by squash: one new commit on main, whatever its branch held.
+    writeFileSync(join(env.code, "src/a.ts"), "a\n");
+    git(env.code, "add", "-A");
+    git(env.code, "commit", "-qm", "feat(APP-1): first part");
+    const sha = git(env.code, "rev-parse", "--short", "HEAD").trim();
+    const project = env.heart.projects.get("app");
+    const stored = (id: string, extra: Partial<Card>) =>
+      Card.parse({ ...newCard(id), project: "app", createdAt: "2026-12-05T00:00:00Z", ...extra });
+    await env.backend.createCard(project, stored("APP-1", { status: "done" }));
+    await env.backend.createCard(
+      project,
+      stored("APP-2", { status: "ready", acceptance: ["Once APP-1 is merged, the second part works"] }),
+    );
+
+    await env.heart.command("app", "bite", "APP-2");
+    await env.heart.idle();
+    const fang = env.fake.sessions.find((o) => o.level === "executor");
+    const chew = env.fake.sessions.find((o) => o.level === "investigator");
+    expect(fang?.instructions).toContain(`- APP-1 Card APP-1: done, merged into main as ${sha}`);
+    expect(chew?.instructions).toContain(`- APP-1 Card APP-1: done, merged into main as ${sha}`);
+  });
+
   it("creates cards from a head action, bites one, reviews, merges and digests", async () => {
     const {
       heart: h,

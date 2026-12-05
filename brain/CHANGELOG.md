@@ -34,6 +34,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   interview, evolve and hatch skills use it for items that need no adapting.
 
 ### Changed
+- Fang and chew protocols: whether another card is merged comes from the "Related cards" section boros writes (the
+  heart fetches for them); squash merges mean commit ancestry never proves a merge. Head rules and the plan-cards
+  skill: a card that needs another merged first lists it in `dependsOn`.
 - Chew protocol: the verdict's example shows a finding as one string with file, line and rule. The heart also reads
   findings written as objects, and when a verdict cannot be read it gives the fang the review's own text.
 - Head rules: `update_card` replaces whole lists; the status files now show each card's write scope and acceptance
