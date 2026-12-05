@@ -91,7 +91,11 @@ export class Economy {
   assess(projects: string[], runningAgents: number): AlwaysFeastingPlan {
     const s = this.d.settings.get();
     const u = this.snapshot();
-    const used = u.session.usedPct;
+    // Readings come only from running agents: once the window's reset has passed, the last one says nothing about
+    // the new window. Without this an eat paused at 100% would wait forever, since nothing runs to report again.
+    const reset =
+      u.session.resetsAt !== null && new Date(u.session.resetsAt).getTime() <= this.d.now().getTime();
+    const used = reset ? null : u.session.usedPct;
     const label = windowLabel(u.session.minutes);
 
     for (const p of projects) {
@@ -108,8 +112,7 @@ export class Economy {
         e.state === "paused" &&
         e.reason === "usage" &&
         s.feast.autoResume &&
-        used !== null &&
-        used < s.feast.stopAtUsage * 100
+        (reset || (used !== null && used < s.feast.stopAtUsage * 100))
       ) {
         this.setEat(p, "eating", null);
         this.d.notify("eat.resumed", `Eat resumed for ${p}`, `The ${label} window reset`, "/feast");
