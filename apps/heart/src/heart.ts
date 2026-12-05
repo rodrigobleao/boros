@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import {
-  branchName,
   Card,
   type CardDetails,
   type CardStatus,
@@ -1033,11 +1032,6 @@ export class Heart {
         );
       const { lane, ...rest } = changes;
       const updated = Card.parse({ ...card, ...rest, ...(lane ? { backlog: lane } : {}) });
-      // A retried card finds its earlier work by its branch name, which comes from the title.
-      if (this.runner.isRetry(project.slug, card.id) && branchName(updated) !== branchName(card))
-        throw new Error(
-          `the title of ${cardId} cannot change: its next run continues on branch ${branchName(card)}`,
-        );
       await this.d.backend.updateCard(project, updated);
       this.cacheCard(project.slug, updated);
       const changed = fields.join(", ");
