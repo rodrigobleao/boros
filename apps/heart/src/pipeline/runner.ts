@@ -237,17 +237,28 @@ export class CardRunner {
 
   /** The UI routes a user message for a waiting fang here. Returns false if nobody waits for it. */
   deliverReply(sessionId: string, text: string): boolean {
+    const take = this.waiterFor(sessionId, text);
+    if (!take) return false;
+    // Recorded before anything resumes, so it precedes the heart's message that passes it on.
+    this.d.sessions.recordReply(sessionId, text);
+    take();
+    return true;
+  }
+
+  /** What hands a user message to whatever this fang waits for, or null if it waits for nothing. */
+  private waiterFor(sessionId: string, text: string): (() => void) | null {
     // A message is never an approval: it answers a pending write request without writing anything.
     const write = [...this.writes.values()].find((p) => p.sessionId === sessionId);
-    if (write) return this.decideWrite(write.request.id, { kind: "reply", text });
+    if (write) return () => this.decideWrite(write.request.id, { kind: "reply", text });
     // Nor does it widen a write scope: only the user's tap does.
     const scope = [...this.scopes.values()].find((p) => p.sessionId === sessionId);
-    if (scope) return this.decideScope(scope.id, { kind: "reply", text });
-    const w = this.replyWaiters.get(sessionId);
-    if (!w) return false;
-    this.replyWaiters.delete(sessionId);
-    w(text);
-    return true;
+    if (scope) return () => this.decideScope(scope.id, { kind: "reply", text });
+    const waiter = this.replyWaiters.get(sessionId);
+    if (!waiter) return null;
+    return () => {
+      this.replyWaiters.delete(sessionId);
+      waiter(text);
+    };
   }
 
   /** The user approved a high-risk merge (after biometric confirmation). */
