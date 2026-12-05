@@ -887,7 +887,17 @@ export class Heart {
 
   /** The user approved a fang's request: the card's write scope grows, on its issue and in its lease. */
   private async widenScope(project: Project, card: Card, paths: string[]): Promise<Card> {
-    const updated = Card.parse({ ...card, writeScope: [...new Set([...card.writeScope, ...paths])] });
+    // The runner's copy keeps the status the card started with; the issue must keep the one it has now.
+    const row = this.d.db.get<{ status: CardStatus }>(
+      "SELECT status FROM cards WHERE project = ? AND id = ?",
+      project.slug,
+      card.id,
+    );
+    const updated = Card.parse({
+      ...card,
+      status: row?.status ?? card.status,
+      writeScope: [...new Set([...card.writeScope, ...paths])],
+    });
     await this.d.backend.updateCard(project, updated);
     this.cacheCard(project.slug, updated);
     this.d.db.run(

@@ -1701,6 +1701,33 @@ describe("a fang asking to widen its write scope", () => {
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
   });
 
+  it("shows the reviewer the scope the user widened, not the one the card started with", async () => {
+    const t = scopeSetup();
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await until(() => t.heart.listPendingActions().length > 0);
+    await t.heart.approveAction(t.heart.listPendingActions()[0]?.id ?? "");
+    await t.heart.idle();
+    const chew = t.fake.sessions.find((o) => o.level === "investigator");
+    expect(chew?.instructions).toContain("- Write scope: src/**, lib/retry.ts");
+  });
+
+  it("keeps the issue in progress when the scope is widened while the fang works", async () => {
+    const t = scopeSetup();
+    const written: string[] = [];
+    const update = t.backend.updateCard.bind(t.backend);
+    t.backend.updateCard = async (project, card) => {
+      written.push(card.status);
+      await update(project, card);
+    };
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await until(() => t.heart.listPendingActions().length > 0);
+    await t.heart.approveAction(t.heart.listPendingActions()[0]?.id ?? "");
+    await t.heart.idle();
+    expect(written).toEqual(["in_progress"]);
+  });
+
   it("never widens it from a chat answer", async () => {
     const t = scopeSetup();
     await createCards(t.heart, []);
@@ -1713,6 +1740,24 @@ describe("a fang asking to widen its write scope", () => {
     expect(t.heart.listPendingActions()).toEqual([]);
     expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**"]);
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("blocked");
+  });
+});
+
+describe("a card whose fang finishes past its token budget", () => {
+  it("goes on to review and merge instead of asking the user for more budget", async () => {
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1", { tokenBudget: 100 })] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        return report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
   });
 });
 
