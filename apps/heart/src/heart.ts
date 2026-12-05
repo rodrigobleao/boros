@@ -6,11 +6,13 @@ import {
   Card,
   type CardDetails,
   type CardStatus,
+  type ChatMode,
   type Command,
   type EditCardRequest,
   type EventName,
   type FeastState,
   type Project,
+  type QuestionGroup,
   type RuntimeId,
   type SessionInfo,
   type Tier,
@@ -24,6 +26,8 @@ import { DecisionService } from "./decisions/service";
 import { Economy } from "./feast/economy";
 import { UsageTracker } from "./feast/usage";
 import { Git } from "./git";
+import { DenialTracker } from "./judge/denials";
+import { Judge, type JudgeQuestion } from "./judge/judge";
 import { Notifier } from "./notifications/notifier";
 import type { BorosPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
@@ -108,6 +112,8 @@ export class Heart {
   readonly provisioner: Provisioner;
   /** The decision ledger (ADR 0025). */
   readonly decisions: DecisionService;
+  /** Answers fangs' questions and autonomous interviews instead of the user (brain/protocols/judge.md). */
+  readonly judge: Judge;
   private running = new Map<string, Promise<unknown>>(); // key project/card
   private heads = new Map<string, string>(); // project slug ("" = global) -> session id
   /** Cards the user's edit is being saved to (project/card): they cannot start meanwhile. */
@@ -177,6 +183,13 @@ export class Heart {
       tokenCap: d.researchTokenCap,
       now: this.now,
     });
+    this.judge = new Judge({
+      sessions: this.sessions,
+      instructions: this.instructions,
+      ledger: this.decisions.ledger,
+      projectFacts: (project) => projectContext(project, this.prey, this.d.paths.references),
+      warn: (message) => this.d.log?.warn(message),
+    });
     this.runner = new CardRunner({
       db: d.db,
       backend: d.backend,
@@ -202,6 +215,8 @@ export class Heart {
       followUps: (project, card, findings, sessionId) =>
         this.createFollowUps(project, card, findings, sessionId),
       decisions: this.decisions,
+      judge: this.judge,
+      denials: new DenialTracker(d.db),
     });
     this.rescue = new RescueService({
       db: d.db,
@@ -499,9 +514,14 @@ export class Heart {
         override,
       });
     }
-    if (existing && override) this.sessions.end(existing);
+    if (existing && override) {
+      // A new model keeps the chat's mode: the user chose it for this conversation.
+      const mode = this.sessions.get(existing)?.chatMode;
+      if (mode === "autonomous" && info.kind === "head") info = this.sessions.setChatMode(info.id, mode);
+      this.sessions.end(existing);
+    }
     this.heads.set(key, info.id);
-    return info;
+    return this.sessions.get(info.id) ?? info;
   }
 
   private previousConversation(projectSlug: string | null): string | undefined {
@@ -560,7 +580,145 @@ export class Heart {
       return;
     }
     const turn = await this.sessions.send(sessionId, text, "user", this.headFacts(info));
-    await this.handleHeadOutput(info.project, turn.text);
+    await this.handleHeadOutput(info.project, turn.text, sessionId);
+  }
+
+  /** Who answers a project head's questions: the user (manual) or the judge (autonomous). */
+  setChatMode(sessionId: string, mode: ChatMode): SessionInfo {
+    const info = this.sessions.setChatMode(sessionId, mode);
+    this.sessionMessage(
+      info.project,
+      sessionId,
+      mode === "autonomous"
+        ? "Autonomous mode: the judge answers this chat's next questions for you and records each answer as a provisional decision."
+        : "Manual mode: this chat's next questions wait for your answers.",
+    );
+    return info;
+  }
+
+  /**
+   * An autonomous head chat asked questions: the judge answers each one (directly or through a research session),
+   * each answer becomes a provisional link, and the answers go to the head as the user's reply would. Only an
+   * irreducible question waits for the user.
+   */
+  private async answerForUser(
+    projectSlug: string,
+    headId: string,
+    groups: QuestionGroup[],
+    round: number,
+  ): Promise<void> {
+    const asked = groups.flatMap((g) => g.questions);
+    if (round >= AUTONOMOUS_ROUNDS) {
+      this.notify(
+        "head.question",
+        "Questions wait for you",
+        `The judge answered ${round} rounds in a row; this one is yours.`,
+        `/p/${projectSlug}`,
+      );
+      this.sessionMessage(
+        projectSlug,
+        headId,
+        `The judge answered ${round} rounds of questions in a row, so this round waits for you.`,
+      );
+      return;
+    }
+    const project = this.projects.get(projectSlug);
+    const questions: JudgeQuestion[] = asked.map((q) => ({
+      id: q.id,
+      text: q.text,
+      options: q.options.map((o) => o.label),
+      recommended: q.options[q.recommended]?.label,
+    }));
+    this.sessionMessage(projectSlug, headId, `The judge answers ${questions.length} question(s) for you.`);
+    const verdicts = await this.judge.judge({ project, card: null, risk: null, questions });
+    const answers: string[] = [];
+    const links: string[] = [];
+    const waiting: string[] = [];
+    for (const [i, q] of questions.entries()) {
+      const verdict = verdicts[i];
+      if (!verdict || verdict.verdict === "user") {
+        waiting.push(`${q.text} (${verdict?.why || "only you can answer it"})`);
+        continue;
+      }
+      try {
+        const decision =
+          verdict.verdict === "research"
+            ? (await this.researchInterview(project, q)).decision
+            : await this.decisions.recordJudged(
+                project,
+                null,
+                q,
+                verdict.verdict === "decide"
+                  ? verdict
+                  : {
+                      id: q.id,
+                      verdict: "decide",
+                      choice: q.recommended ?? q.options[0] ?? "the head's recommendation",
+                      rationale: `The head's recommendation; the judge refused another answer: ${verdict.why}`,
+                      confidence: "low",
+                      reversalCost: "medium",
+                      door: "two-way",
+                    },
+              );
+        answers.push(`${q.text}: ${decision.choice}`);
+        links.push(`${decision.id}: ${decision.choice}`);
+      } catch (e) {
+        waiting.push(`${q.text} (the judge's answer failed: ${e instanceof Error ? e.message : String(e)})`);
+      }
+    }
+    if (links.length > 0)
+      this.sessionMessage(
+        projectSlug,
+        headId,
+        `The judge answered for you, provisionally (accept or swap with \`boros decisions\`):\n${links.map((l) => `- ${l}`).join("\n")}`,
+      );
+    if (waiting.length > 0) {
+      this.notify(
+        "head.question",
+        "Only you can answer",
+        waiting.join("; ").slice(0, 200),
+        `/p/${projectSlug}`,
+      );
+      this.sessionMessage(
+        projectSlug,
+        headId,
+        `Waiting for your answer:\n${waiting.map((w) => `- ${w}`).join("\n")}`,
+      );
+    }
+    if (answers.length === 0) return;
+    const reply =
+      waiting.length > 0
+        ? `${answers.join("\n")}\n\nThe user answers the other question(s) themselves.`
+        : answers.join("\n");
+    const info = this.sessions.get(headId);
+    if (!info || info.state === "ended") return;
+    const turn = await this.sessions.send(headId, reply, "heart", this.headFacts(info));
+    await this.handleHeadOutput(projectSlug, turn.text, headId, round + 1);
+  }
+
+  /** A research session decides an interview question; the project's checkout is its read-only workspace. */
+  private researchInterview(project: Project, q: JudgeQuestion) {
+    const repo = project.repos[0];
+    if (!repo) throw new Error(`project ${project.slug} has no repository`);
+    return this.decisions.research({
+      project,
+      card: null,
+      risk: "medium",
+      worktree: repo.path,
+      readDirs: project.repos.slice(1).map((r) => r.path),
+      brief: projectContext(project, this.prey, this.d.paths.references),
+      report: {
+        status: "research_request",
+        summary: q.text,
+        question: q.text,
+        options: q.options,
+        recommendation: q.recommended,
+        kind: q.kind,
+        decisions: [],
+        lessons: [],
+        findings: [],
+      },
+    });
   }
 
   /** The board from GitHub and the status files from it, so a head never reads cards that changed or vanished. */
@@ -608,7 +766,12 @@ export class Heart {
    * Execute or queue the privileged actions a head requested. Sensitive ones wait for biometric approval.
    * Refused actions and an invalid questions block are reported back to the head.
    */
-  private async handleHeadOutput(projectSlug: string | null, text: string): Promise<void> {
+  private async handleHeadOutput(
+    projectSlug: string | null,
+    text: string,
+    sessionId?: string,
+    round = 0,
+  ): Promise<void> {
     const questions = parseQuestions(text);
     if (questions && "error" in questions)
       this.noteForHead(projectSlug, `Questions block rejected: ${questions.error}`);
@@ -664,6 +827,16 @@ export class Heart {
         );
       }
     }
+    // In autonomous mode the judge answers the questions; in manual mode (the default) they wait for the user.
+    const headId = sessionId ?? (projectSlug ? this.heads.get(projectSlug) : undefined);
+    if (
+      questions &&
+      "groups" in questions &&
+      projectSlug &&
+      headId &&
+      this.sessions.chatMode(headId) === "autonomous"
+    )
+      await this.answerForUser(projectSlug, headId, questions.groups, round);
   }
 
   /**
@@ -1739,4 +1912,7 @@ const EDITABLE = {
 } as const;
 
 /** Commands the heart runs when typed alone in a head's chat. shed, evolve and the skills stay on their buttons. */
+/** Rounds of questions the judge answers in a row for an autonomous chat before one waits for the user. */
+const AUTONOMOUS_ROUNDS = 8;
+
 const TYPED_COMMAND = /^(bite|eat|bask|rattle)(?:\s+(\S.*))?$/i;

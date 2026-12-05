@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Card, CardDetails } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { MemoryBackend } from "./core/backend";
+import { type CardsBackend, MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
@@ -64,6 +64,7 @@ function setup(
       fang: [{ runtime: "fake", tier: "standard" }],
       chew: [{ runtime: "fake", tier: "reasoning" }],
       planning: [{ runtime: "fake", tier: "reasoning" }],
+      judge: [{ runtime: "fake", tier: "reasoning" }],
     },
   });
   const fake = new FakeAdapter(script);
@@ -2837,5 +2838,286 @@ describe("the decision ledger (ADR 0025)", () => {
     expect(env.researchHeard[0]).not.toContain("Learned preferences");
     expect(env.researchHeard[1]).toContain("Learned preferences");
     expect(env.researchHeard[1]).toContain('rejected "postgres" for "sqlite"');
+  });
+});
+
+describe("the judge", () => {
+  const judgement = (...answers: Array<Record<string, unknown>>) =>
+    `Judged.\n\`\`\`boros-judgement\n${JSON.stringify({ answers })}\n\`\`\``;
+  const decide = (id: string, choice: string) => ({
+    id,
+    verdict: "decide",
+    choice,
+    rationale: "the project keeps storage built in",
+    confidence: "high",
+    reversalCost: "low",
+    door: "two-way",
+  });
+  const research = `Researched.\n\`\`\`boros-decision\n${JSON.stringify({
+    options: ["sqlite", "postgres"],
+    choice: "postgres",
+    rationale: "it scales",
+    confidence: "medium",
+    reversalCost: "high",
+    door: "two-way",
+  })}\n\`\`\``;
+  const isJudge = (o: { instructions: string }) => o.instructions.includes("You are the boros judge");
+  const dbQuestion = {
+    question: "Which database?",
+    options: ["sqlite", "postgres"],
+    recommendation: "sqlite",
+    kind: "database",
+  };
+
+  /**
+   * A card whose fang asks `asks` times (the given report), then finishes, or reports `blocked` once told to split.
+   * `judge` answers the judge's turns; research sessions (web tools) always answer postgres.
+   */
+  function judgeSetup(ask: Record<string, unknown>, judge: (text: string) => string, asks = 1) {
+    const fangHeard: string[] = [];
+    const judgeHeard: string[] = [];
+    const researchHeard: string[] = [];
+    const turns = new Map<string, number>();
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+        if (isJudge(opts)) {
+          judgeHeard.push(text);
+          return judge(text);
+        }
+        if (opts.allowWebSearch) {
+          researchHeard.push(text);
+          return research;
+        }
+        if (opts.level === "investigator") return approve;
+        fangHeard.push(text);
+        if (text.includes("split this card")) return report("blocked", { summary: "split: APP-1a, APP-1b" });
+        const n = turns.get(opts.cwd) ?? 0;
+        turns.set(opts.cwd, n + 1);
+        return n < asks ? report("needs_decision", { lessons: [], ...ask }) : report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    const statuses: string[] = [];
+    env.heart.hub.subscribe("*", (m) => {
+      if (m.type === "card.updated") statuses.push(m.status);
+    });
+    return { ...env, fangHeard, judgeHeard, researchHeard, statuses };
+  }
+
+  async function bite(env: ReturnType<typeof judgeSetup>) {
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    await env.heart.idle();
+  }
+
+  it("decides a fang's question from the question and the card only, and the fang continues", async () => {
+    const env = judgeSetup(dbQuestion, () => judgement(decide("q", "sqlite")));
+    await bite(env);
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(env.statuses).not.toContain("needs_decision");
+    expect(env.researchHeard).toHaveLength(0);
+    expect(env.heart.decisions.list("app", "APP-1")[0]).toMatchObject({
+      id: "D-1",
+      question: "Which database?",
+      options: ["sqlite", "postgres"],
+      choice: "sqlite",
+      origin: "judge",
+      status: "provisional",
+    });
+    expect(env.fangHeard[1]).toContain("D-1");
+    const [prompt] = env.judgeHeard;
+    expect(prompt).toContain("Which database?");
+    expect(prompt).toContain("Card APP-1");
+    expect(prompt).toContain("it works");
+    // Never the fang's transcript: its report text and its brief stay out.
+    expect(prompt).not.toContain("Working on it.");
+    expect(prompt).not.toContain("implement-card");
+  });
+
+  it("runs read-only, without network, on the model set for its role", async () => {
+    const env = judgeSetup(dbQuestion, () => judgement(decide("q", "sqlite")));
+    env.settings.update({ roles: { judge: [{ runtime: "fake", tier: "fast" }] } });
+    await bite(env);
+    const opts = env.fake.sessions.find(isJudge);
+    expect(opts?.level).toBe("investigator");
+    expect(opts?.allowWebSearch).toBe(false);
+    expect(opts?.sandbox.writable).toEqual([]);
+    const session = env.heart.sessions.list("app").find((s) => s.kind === "judge");
+    expect(session).toMatchObject({ role: "judge", tier: "fast", state: "ended" });
+  });
+
+  it("starts a research session when the judge asks for one", async () => {
+    const env = judgeSetup(dbQuestion, () =>
+      judgement({ id: "q", verdict: "research", why: "needs sources" }),
+    );
+    await bite(env);
+    expect(env.researchHeard).toHaveLength(1);
+    expect(env.heart.decisions.list("app", "APP-1")[0]).toMatchObject({
+      choice: "postgres",
+      origin: "research",
+    });
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("done");
+  });
+
+  it("leaves only an irreducible question to the user", async () => {
+    const env = judgeSetup(dbQuestion, () =>
+      judgement({ id: "q", verdict: "user", why: "drops production data" }),
+    );
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    await until(() => env.backend.cards.get("app/APP-1")?.status === "needs_decision");
+    expect(env.heart.notifier.list().map((n) => n.event)).toContain("card.needs_decision");
+    expect(env.heart.decisions.list("app", "APP-1")).toHaveLength(0);
+    env.heart.runner.cancel("app", "APP-1", "test over");
+    await env.heart.idle();
+  });
+
+  it("never approves an irreducible action, whatever the judge says", async () => {
+    const env = judgeSetup(
+      { question: "Publish version 2.0 to npm?", options: ["yes", "no"], recommendation: "yes" },
+      () => judgement(decide("q", "yes")),
+    );
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    await until(() => env.backend.cards.get("app/APP-1")?.status === "needs_decision");
+    expect(env.judgeHeard).toHaveLength(0);
+    expect(env.heart.decisions.list("app", "APP-1")).toHaveLength(0);
+    env.heart.runner.cancel("app", "APP-1", "test over");
+    await env.heart.idle();
+  });
+
+  it("switches a card denied 3 times in a row to research, then to a split proposal, without waiting", async () => {
+    const env = judgeSetup(
+      { question: "May I change the public API?", options: ["yes", "no"] },
+      () => judgement({ id: "q", verdict: "deny", why: "the card keeps the contract" }),
+      10,
+    );
+    await bite(env);
+    expect(env.judgeHeard).toHaveLength(6);
+    expect(env.researchHeard).toHaveLength(1);
+    expect(env.fangHeard[1]).toContain("denied your request");
+    expect(env.fangHeard.at(-1)).toContain("split this card");
+    expect(env.statuses).not.toContain("needs_decision");
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("blocked");
+  });
+
+  it("lists each judge decision of the card in its pull request with its link id", async () => {
+    const env = judgeSetup(dbQuestion, () => judgement(decide("q", "sqlite")));
+    const bodies: string[] = [];
+    const open = env.backend.openPullRequest.bind(env.backend);
+    Object.assign(env.backend, {
+      openPullRequest: async (...args: Parameters<CardsBackend["openPullRequest"]>) => {
+        bodies.push(args[5]);
+        return open(args[0], args[1], args[2]);
+      },
+    });
+    await bite(env);
+    expect(bodies[0]).toContain("### Assumptions");
+    expect(bodies[0]).toMatch(
+      /- D-1 \(provisional, judge, confidence high\): sqlite — for: Which database\?/,
+    );
+    expect(bodies[0]).toMatch(/- D-2 \(provisional, report/);
+  });
+
+  describe("in a head chat", () => {
+    const questions = (...qs: Array<{ id: string; text: string; options: string[] }>) =>
+      `Some questions.\n\`\`\`boros-questions\n${JSON.stringify({
+        groups: [
+          {
+            title: "Storage",
+            questions: qs.map((q) => ({
+              ...q,
+              options: q.options.map((label) => ({ label })),
+              recommended: 0,
+              reason: "simplest",
+            })),
+          },
+        ],
+      })}\n\`\`\``;
+    const db = { id: "db", text: "Which database?", options: ["SQLite", "Postgres"] };
+
+    function chatSetup(asked: string, judge: (text: string) => string) {
+      const headHeard: string[] = [];
+      const judgeHeard: string[] = [];
+      const env = setup({
+        respond: (opts, text) => {
+          if (isJudge(opts)) {
+            judgeHeard.push(text);
+            return judge(text);
+          }
+          headHeard.push(text);
+          return headHeard.length === 1 ? asked : "Thanks, planning now.";
+        },
+      });
+      const head = env.heart.head("app");
+      return { ...env, head, headHeard, judgeHeard };
+    }
+
+    it("is manual when the user starts it: the questions wait for the user", async () => {
+      const env = chatSetup(questions(db), () => judgement(decide("db", "Postgres")));
+      expect(env.heart.sessions.get(env.head.id)?.chatMode).toBe("manual");
+      await env.heart.chat(env.head.id, "plan");
+      expect(env.judgeHeard).toHaveLength(0);
+      expect(env.headHeard).toHaveLength(1);
+    });
+
+    it("in autonomous mode, the judge answers every question as the user would and nobody asks the user", async () => {
+      const env = chatSetup(
+        questions(db, { id: "cache", text: "Which cache?", options: ["none", "redis"] }),
+        (text) =>
+          text.includes("Which database?")
+            ? judgement(decide("db", "Postgres"), { id: "cache", verdict: "research", why: "needs sources" })
+            : "",
+      );
+      const { app } = createApp({
+        heart: env.heart,
+        settings: env.settings,
+        passkeys: { valid: () => true, elevated: () => false } as never,
+        uiDist: join(env.root, "no-ui"),
+        settingsRepo: env.paths.settingsRepo,
+      });
+      const res = await app.request(`/api/sessions/${env.head.id}/mode`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "autonomous" }),
+      });
+      expect(await res.json()).toMatchObject({ id: env.head.id, chatMode: "autonomous" });
+      await env.heart.chat(env.head.id, "plan");
+      expect(env.judgeHeard).toHaveLength(1);
+      // The research session is the fake session with web tools that is not the head: it answers with an echo,
+      // so its fallback keeps the head's recommendation.
+      expect(env.headHeard.at(-1)).toMatch(/Which database\?: Postgres\nWhich cache\?: none$/);
+      const decisions = env.heart.decisions.list("app", "interview");
+      expect(decisions.map((d) => [d.choice, d.origin, d.status])).toEqual([
+        ["Postgres", "judge", "provisional"],
+        ["none", "research", "provisional"],
+      ]);
+      expect(env.heart.notifier.list().map((n) => n.event)).not.toContain("head.question");
+    });
+
+    it("follows a mode switched in the chat for the next questions block", async () => {
+      const env = chatSetup(questions(db), () => judgement(decide("db", "Postgres")));
+      env.heart.setChatMode(env.head.id, "autonomous");
+      env.heart.setChatMode(env.head.id, "manual");
+      await env.heart.chat(env.head.id, "plan");
+      expect(env.judgeHeard).toHaveLength(0);
+      expect(env.headHeard).toHaveLength(1);
+    });
+
+    it("keeps an irreducible question for the user and answers the rest", async () => {
+      const env = chatSetup(
+        questions(db, { id: "key", text: "Provide the production API key now?", options: ["yes", "later"] }),
+        () => judgement(decide("db", "SQLite"), decide("key", "yes")),
+      );
+      env.heart.setChatMode(env.head.id, "autonomous");
+      await env.heart.chat(env.head.id, "plan");
+      expect(env.judgeHeard[0]).not.toContain("API key");
+      expect(env.headHeard.at(-1)).toContain("Which database?: SQLite");
+      expect(env.headHeard.at(-1)).not.toContain("API key?: yes");
+      expect(env.heart.decisions.list("app", "interview").map((d) => d.choice)).toEqual(["SQLite"]);
+      expect(env.heart.notifier.list().map((n) => n.event)).toContain("head.question");
+    });
   });
 });

@@ -1,6 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ClientMessage, Command, EditCardRequest, RuntimeId, SwapDecisionRequest, Tier } from "@boros/shared";
+import {
+  ClientMessage,
+  Command,
+  EditCardRequest,
+  RuntimeId,
+  SetChatModeRequest,
+  SwapDecisionRequest,
+  Tier,
+} from "@boros/shared";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
 import { type Context, Hono } from "hono";
@@ -188,6 +196,18 @@ export function createApp(d: AppDeps) {
   app.post("/api/sessions/:id/model", async (c) => {
     const body = z.object({ runtime: RuntimeId, tier: Tier }).parse(await c.req.json());
     return c.json(h.switchModel(c.req.param("id"), body.runtime, body.tier));
+  });
+
+  // Who answers a head chat's questions: the user (manual) or the judge (autonomous).
+  app.post("/api/sessions/:id/mode", async (c) => {
+    const body = SetChatModeRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "mode must be manual or autonomous" }, 400);
+    if (!h.sessions.get(c.req.param("id"))) return c.json({ error: "unknown session" }, 404);
+    try {
+      return c.json(h.setChatMode(c.req.param("id"), body.data.mode));
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
   });
 
   app.post("/api/command", async (c) => {

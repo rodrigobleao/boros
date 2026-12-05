@@ -26,6 +26,8 @@ roles:
     - { runtime: codex, tier: standard }
     - { runtime: claude, tier: standard }
   mechanical: [{ runtime: claude, tier: fast }]
+  # Answers fangs' questions and autonomous interviews instead of you: the runtime's strongest model by default.
+  judge: [{ runtime: claude, tier: reasoning }]
 
 feast:
   stopAtUsage: 0.9

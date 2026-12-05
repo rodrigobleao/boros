@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { CHAT_MODE_HELP, chatModeOf, hasChatMode, otherMode, switchChatMode } from "../lib/chat-mode";
 import { awaitingReply } from "../lib/chat-view";
 import { useHeart, useMessages } from "../lib/hooks";
 import { startRescue } from "../lib/rescue";
@@ -146,6 +147,38 @@ function RescueControls({ session, project }: { session: SessionInfo | undefined
   );
 }
 
+/** Who answers this head chat's questions: the user (manual) or the judge (autonomous). */
+function ChatModeSwitch({ session, onNotice }: { session: SessionInfo; onNotice: (text: string) => void }) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const mode = chatModeOf(session);
+  const next = otherMode(mode);
+  return (
+    <button
+      type="button"
+      disabled={busy || session.state === "ended"}
+      aria-pressed={mode === "autonomous"}
+      title={`${CHAT_MODE_HELP[mode]} Tap to switch: ${CHAT_MODE_HELP[next]}`}
+      onClick={async () => {
+        setBusy(true);
+        const r = await switchChatMode(session.id, next, (method, path, body) => api(method, path, body));
+        setBusy(false);
+        if (r.kind === "failed") onNotice(r.notice);
+        await qc.invalidateQueries({ queryKey: ["head"] });
+        await qc.invalidateQueries({ queryKey: ["sessions"] });
+      }}
+      className={clsx(
+        "rounded-lg border px-2 py-1 text-sm capitalize disabled:opacity-50 transition-colors",
+        mode === "autonomous"
+          ? "border-accent bg-accent-soft hover:text-hover"
+          : "border-border hover:text-hover hover:border-hover",
+      )}
+    >
+      {mode}
+    </button>
+  );
+}
+
 function ModelSelector({ session }: { session: SessionInfo }) {
   const heart = useHeart();
   const qc = useQueryClient();
@@ -254,6 +287,7 @@ export function Chat({
           {project && (commands || session?.kind === "rescue") && (
             <RescueControls session={session} project={project} />
           )}
+          {session && hasChatMode(session) && <ChatModeSwitch session={session} onNotice={setNotice} />}
           {session && session.kind !== "rescue" && <ModelSelector session={session} />}
         </div>
       </div>

@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } 
 import { dirname, join } from "node:path";
 import type {
   ChatMessage,
+  ChatMode,
   Risk,
   Role,
   RuntimeId,
@@ -176,7 +177,29 @@ export class SessionManager {
   }
 
   get(id: string): SessionInfo | undefined {
-    return this.live.get(id)?.info ?? this.load(id);
+    const info = this.live.get(id)?.info ?? this.load(id);
+    return info && this.withMode(info);
+  }
+
+  /** Who answers a head chat's questions. Every chat starts manual: the user answers. */
+  chatMode(id: string): ChatMode {
+    return this.deps.db.kvGet(`chat-mode:${id}`) === "autonomous" ? "autonomous" : "manual";
+  }
+
+  /** Switch who answers a head chat's questions; the next boros-questions block follows it. */
+  setChatMode(id: string, mode: ChatMode): SessionInfo {
+    const info = this.get(id);
+    if (!info) throw new Error("unknown session");
+    if (info.kind !== "head")
+      throw new Error("Only a project's boros chat has a mode: cards' questions always go to the judge.");
+    this.deps.db.kvSet(`chat-mode:${id}`, mode);
+    const updated = this.withMode(info);
+    this.publishSession(updated);
+    return updated;
+  }
+
+  private withMode(info: SessionInfo): SessionInfo {
+    return info.kind === "head" ? { ...info, chatMode: this.chatMode(info.id) } : info;
   }
 
   spec(id: string): StartSession | undefined {
@@ -191,7 +214,7 @@ export class SessionManager {
           : "SELECT * FROM sessions WHERE project = ? ORDER BY started_at DESC LIMIT 200",
         ...(project === null ? [] : [project]),
       )
-      .map(toInfo);
+      .map((r) => this.withMode(toInfo(r)));
   }
 
   messages(sessionId: string): ChatMessage[] {
@@ -412,7 +435,7 @@ export class SessionManager {
   }
 
   private publishSession(info: SessionInfo): void {
-    this.deps.hub.publish({ type: "session.updated", session: info }, info.project);
+    this.deps.hub.publish({ type: "session.updated", session: this.withMode(info) }, info.project);
   }
 
   private load(id: string): SessionInfo | undefined {

@@ -12,8 +12,17 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ### Added
 - Research protocol (`protocols/research.md`): a research session answers a fang's question with a provisional
   decision in a `boros-decision` block, read-only, with the runtime's web tools only and its own token cap (ADR 0025).
+- Judge protocol (`protocols/judge.md`): the judge answers fangs' questions and the questions of a head chat in
+  autonomous mode instead of the user, in a `boros-judgement` block: decide, research, deny, or leave an irreducible
+  action (credentials, payments, deleting data, publishing outside) to the user. It runs on the `judge` role
+  (default: the runtime's reasoning model), read-only, without a fang's transcript.
+- Defaults: the `judge` role (`roles.judge`).
 
 ### Changed
+- Fang protocol: questions go to the judge first, which may decide, research or deny them; a card denied 3 times in a
+  row, or 10 times in its last 50 questions, has its question researched, then proposes a split, and never waits.
+- Head rules: a head chat is manual (the user answers its questions) unless the user switches it to autonomous in the
+  chat header; then the judge answers each question and the answers come back as the user's reply would.
 - Fang protocol: `needs_decision` and `research_request` no longer wait for the user; they are researched and decided
   provisionally, and the fang continues. Only a one-way door's irreversible final step (`"irreversible": true`), a
   wider write scope or an exhausted budget wait. Questions carry a `kind`; the decisions of a final report become

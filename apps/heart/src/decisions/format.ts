@@ -64,3 +64,43 @@ export function preferencesBrief(prefs: LearnedPreference[]): string {
     ),
   ].join("\n");
 }
+
+/** What the fang is told after the judge decided its question directly. */
+export function judgedMessage(d: Decision): string {
+  return [
+    `boros's judge decided your question instead of asking the user, provisionally (decision ${d.id}, confidence ${d.confidence}):`,
+    d.choice,
+    "",
+    `Why: ${d.rationale}`,
+    "",
+    "The user may swap this decision later; it is recorded on the card's issue, never in the repository. Continue the card with this choice and finish with the boros-report block.",
+  ].join("\n");
+}
+
+/** What the fang is told when the judge denied its request. */
+export function deniedMessage(why: string): string {
+  return [
+    "boros's judge denied your request:",
+    why,
+    "",
+    "Do not wait for it: continue the card within its write scope and recorded decisions without it, or ask again only with a different, smaller question. Finish with the boros-report block.",
+  ].join("\n");
+}
+
+/** What the fang is told when its card was denied too often: it proposes a split instead of asking again. */
+export function splitMessage(why: string): string {
+  return [
+    "boros's judge denied this card's requests too often, so the card stops asking and is split instead.",
+    `Last denial: ${why}`,
+    "",
+    'Finish now with a boros-report block with "status": "blocked" whose "summary" proposes how to split this card into smaller cards: for each one its title, what it delivers and its write scope. Keep the work you did; do not ask another question.',
+  ].join("\n");
+}
+
+/** A card's decisions as its pull request lists them: each assumption with its link id. */
+export function assumptionLines(decisions: Decision[]): string[] {
+  return decisions.map(
+    (d) =>
+      `- ${d.id} (${d.status}, ${d.origin}, confidence ${d.confidence}): ${d.choice}${d.question !== d.choice ? ` — for: ${d.question.replace(/\s+/g, " ").slice(0, 200)}` : ""}`,
+  );
+}

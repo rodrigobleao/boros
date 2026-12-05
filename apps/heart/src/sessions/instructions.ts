@@ -63,6 +63,16 @@ export class Instructions {
       .join("\n\n---\n\n");
   }
 
+  /**
+   * The judge: answers a fang's or an interview's questions instead of the user. It gets the project's facts here and
+   * the question in its message; never a fang's transcript.
+   */
+  judge(projectFacts: string): string {
+    return [this.read("constitution.md"), this.read("protocols/judge.md"), `## Project\n${projectFacts}`]
+      .filter(Boolean)
+      .join("\n\n---\n\n");
+  }
+
   /** A rescue session (ADR 0014): the user's own supervised fix, outside the card flow. */
   rescue(project: Project, goal: string, logsDir: string): string {
     return [

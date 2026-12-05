@@ -1,8 +1,9 @@
 import { type Card, type Decision, DecisionKind, type Project, type Risk } from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
+import type { JudgeQuestion } from "../judge/judge";
 import type { Instructions } from "../sessions/instructions";
 import type { SessionManager } from "../sessions/manager";
-import { type FangReport, parseResearch, type ResearchAnswer } from "../sessions/protocol";
+import { type FangReport, type JudgeAnswer, parseResearch, type ResearchAnswer } from "../sessions/protocol";
 import { decisionComment, preferencesBrief, resumeMessage } from "./format";
 import type { DecisionLedger, NewDecision } from "./ledger";
 
@@ -24,12 +25,16 @@ export interface DecisionServiceDeps {
   now?: () => Date;
 }
 
-/** A fang's question, with what a research session needs to answer it. */
+/** The card id of decisions taken for a head chat's interview, which belong to no card. */
+export const INTERVIEW = "interview";
+
+/** A fang's question (or an interview's), with what a research session needs to answer it. */
 export interface ResearchAsk {
   project: Project;
-  card: Card;
+  /** Null for a head chat's interview question. */
+  card: Card | null;
   risk: Risk;
-  /** The card's worktree: the research session reads it and never writes. */
+  /** The card's worktree (or the project's checkout): the research session reads it and never writes. */
   worktree: string;
   readDirs: string[];
   brief: string;
@@ -77,8 +82,8 @@ export class DecisionService {
       kind: "research",
       role: "planning",
       risk: ask.risk,
-      title: `Research ${card.id}`,
-      cardId: card.id,
+      title: `Research ${card?.id ?? "interview"}`,
+      cardId: card?.id ?? null,
       cwd: ask.worktree,
       // Never writes: the checkout is read-only, and only the runtime's web tools reach the network.
       level: "investigator",
@@ -91,7 +96,7 @@ export class DecisionService {
     let capped = false;
     try {
       const prompt = [
-        `The fang of ${card.id} asks (${report.status}):`,
+        card ? `The fang of ${card.id} asks (${report.status}):` : "The project's head asks the user:",
         question,
         ...(report.options && report.options.length > 0
           ? ["", "Its options:", ...report.options.map((o, i) => `${i + 1}. ${o}`)]
@@ -117,7 +122,9 @@ export class DecisionService {
         capped = turn.tokens >= cap;
       }
     } catch (e) {
-      this.d.warn(`research for ${card.id} failed: ${e instanceof Error ? e.message : String(e)}`);
+      this.d.warn(
+        `research for ${card?.id ?? INTERVIEW} failed: ${e instanceof Error ? e.message : String(e)}`,
+      );
     } finally {
       this.d.sessions.end(session.id);
     }
@@ -135,7 +142,7 @@ export class DecisionService {
   ): NewDecision {
     return {
       project: ask.project.slug,
-      card: ask.card.id,
+      card: ask.card?.id ?? INTERVIEW,
       kind: kind ?? kindOf(a.kind) ?? "general",
       question: ask.report.question ?? a.question ?? ask.report.summary,
       options: a.options,
@@ -167,7 +174,7 @@ export class DecisionService {
       : options[0];
     return {
       project: ask.project.slug,
-      card: ask.card.id,
+      card: ask.card?.id ?? INTERVIEW,
       kind: kind ?? "general",
       question: report.question ?? report.summary,
       options,
@@ -182,6 +189,38 @@ export class DecisionService {
       status: "provisional",
       origin: "research",
     };
+  }
+
+  /** The judge decided a question directly: a provisional link of its card (or of the interview). */
+  async recordJudged(
+    project: Project,
+    card: Card | null,
+    question: JudgeQuestion,
+    answer: Extract<JudgeAnswer, { verdict: "decide" }>,
+  ): Promise<Decision> {
+    const options = question.options.filter((o) => o.trim() !== "");
+    const decision = this.d.ledger.record({
+      project: project.slug,
+      card: card?.id ?? INTERVIEW,
+      kind: kindOf(question.kind) ?? "general",
+      question: question.text,
+      options: options.length > 0 ? options : [answer.choice],
+      choice: answer.choice,
+      rationale: answer.rationale,
+      sources: [],
+      confidence: answer.confidence,
+      reversalCost: answer.reversalCost,
+      door: answer.door,
+      status: "provisional",
+      origin: "judge",
+    });
+    await this.post(project, card, decision);
+    return decision;
+  }
+
+  /** The decisions a card stands on now (none swapped away), for its pull request. */
+  assumptions(projectSlug: string, card: string): Decision[] {
+    return this.d.ledger.list(projectSlug, card).filter((d) => !d.supersededBy);
   }
 
   /** A fang's final report lists its decisions: each becomes a provisional link of the card, once. */
@@ -281,7 +320,11 @@ export class DecisionService {
   }
 
   /** Every stored decision goes on its card's issue; nothing is written into the project's repository. */
-  private async post(project: Project, card: Card, decision: Decision): Promise<void> {
+  private async post(project: Project, card: Card | null, decision: Decision): Promise<void> {
+    if (!card) {
+      this.d.publish(project.slug);
+      return;
+    }
     await this.d.backend
       .comment(project, card, decisionComment(decision))
       .catch((e) =>

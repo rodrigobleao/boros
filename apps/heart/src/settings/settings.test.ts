@@ -109,6 +109,21 @@ describe("resolveRole", () => {
     expect(resolveRole(s.get(), "chew", "low").runtime).toBe("claude");
   });
 
+  it("runs the judge on the runtime's strongest model by default", () => {
+    const { s } = store();
+    expect(resolveRole(s.get(), "judge", null)).toEqual({
+      runtime: "claude",
+      tier: "reasoning",
+      model: "opus",
+    });
+  });
+
+  it("runs the judge on the model set for it", () => {
+    const { s } = store();
+    s.update({ roles: { judge: [{ runtime: "claude", tier: "standard" }] } });
+    expect(resolveRole(s.get(), "judge", null).model).toBe("sonnet");
+  });
+
   it("never gives execution to a runtime that failed isolation", () => {
     const { s } = store();
     s.update({ runtimes: { codex: { enabled: true } } });
