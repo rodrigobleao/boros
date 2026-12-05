@@ -10,6 +10,11 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Changed
+- plan-cards skill: before sending cards, they are checked against every unfinished card in the status file; hidden
+  dependencies (types, schemas, contracts, files one card creates and another reads) become `dependsOn`, ordered so
+  every intermediate main passes the checks; a new prerequisite of an unfinished card is added to it with
+  `update_card` (or raised with the user when that card is in progress, in review or done); cards with overlapping
+  write scopes always have a dependency between them.
 - Head rules and the interview skill: the head decides alone whatever best practice, the project's conventions, its
   ADRs and long-term scale settle (SOLID, clean boundaries, no dead code) and states those decisions in the summary;
   it asks only questions whose answer changes the outcome and that only the user can decide (product behaviour,
