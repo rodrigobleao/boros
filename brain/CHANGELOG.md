@@ -10,6 +10,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Changed
+- Fang protocol: when other cards are open, the fang judges its findings against them in a `boros-duplicates` block;
+  a finding that repeats an open card becomes a comment on it instead of a new card.
 - shed skill: the head sends the release notes, the version tag and the `release` action in the same message, and the
   user's Face ID is the approval; it no longer waits for approval in plain text first (ADR 0023).
 - plan-cards skill: before sending cards, they are checked against every unfinished card in the status file; hidden

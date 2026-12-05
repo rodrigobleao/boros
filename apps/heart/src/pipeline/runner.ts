@@ -20,7 +20,15 @@ import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { parseScope } from "../scheduler/scope";
 import type { Instructions } from "../sessions/instructions";
 import type { SessionManager } from "../sessions/manager";
-import { type FangReport, Finding, type Lesson, parseFangReport, parseVerdict } from "../sessions/protocol";
+import {
+  type FangReport,
+  Finding,
+  type FollowUp,
+  type Lesson,
+  parseDuplicates,
+  parseFangReport,
+  parseVerdict,
+} from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { applyWrite, type PreparedWrite, prepareWrite, scopeMatcher } from "./write-request";
 
@@ -155,7 +163,7 @@ export interface RunnerDeps {
   /** Extra wait after a quota window resets, before the card continues. Tests set 0. */
   quotaMarginMs?: number;
   /** Problems a fang found outside its card's scope become cards of their own. */
-  followUps?: (project: Project, card: Card, findings: Finding[], sessionId: string) => Promise<void>;
+  followUps?: (project: Project, card: Card, findings: FollowUp[], sessionId: string) => Promise<void>;
   /** A card of this project was merged (boros updates itself after its own merges). */
   merged?: (project: Project) => void;
 }
@@ -1159,7 +1167,56 @@ export class CardRunner {
       );
     if (findings.length === 0) return;
     // A failure here must never stop the card that found the problem.
-    await this.d.followUps(project, card, findings, sessionId).catch(() => {});
+    const judged = await this.judgeDuplicates(project, card, findings, sessionId).catch(() => findings);
+    await this.d.followUps(project, card, judged, sessionId).catch(() => {});
+  }
+
+  /**
+   * Ask the fang that found the problems whether each one repeats an open card. It read the code, so it can tell the
+   * same problem in other words; the list is read now, since cards open while it works. Without a valid answer the
+   * findings go on unjudged (the heart then compares titles).
+   */
+  private async judgeDuplicates(
+    project: Project,
+    card: Card,
+    findings: Finding[],
+    sessionId: string,
+  ): Promise<FollowUp[]> {
+    const open = (await this.d.backend.listCards(project)).filter(
+      (c) => c.id !== card.id && c.status !== "done" && c.status !== "cancelled",
+    );
+    if (open.length === 0) return findings;
+    const cards = open
+      .map(
+        (c) =>
+          `- ${c.id} ${c.title} (${c.writeScope.join(", ") || "no write scope yet"})${c.acceptance[0] ? `: ${c.acceptance[0]}` : ""}`,
+      )
+      .join("\n");
+    const listed = findings.map((f, i) => `${i + 1}. ${f.title} (${f.path}): ${f.detail}`).join("\n");
+    const turn = await this.d.sessions.send(
+      sessionId,
+      [
+        "Before boros files your findings as cards, check them against the cards already open in this project. A finding",
+        "repeats a card when it is the same problem, however differently worded or in whichever file. Answer only with",
+        "a boros-duplicates block, one entry per finding, duplicateOf null when it is new:",
+        "",
+        "```boros-duplicates",
+        '{"findings": [{"finding": 1, "duplicateOf": "FIX-3"}, {"finding": 2, "duplicateOf": null}]}',
+        "```",
+        "",
+        `Open cards:\n${cards}`,
+        "",
+        `Your findings:\n${listed}`,
+      ].join("\n"),
+      "heart",
+    );
+    const judgement = turn.isError ? null : parseDuplicates(turn.text);
+    if (!judgement) return findings;
+    const ids = new Set(open.map((c) => c.id));
+    return findings.map((f, i) => {
+      const dup = judgement.findings.find((j) => j.finding === i + 1)?.duplicateOf;
+      return dup && ids.has(dup) ? { ...f, duplicateOf: dup } : f;
+    });
   }
 
   /** The card was cancelled (by the user, or by the head with the user's confirmation). */

@@ -1599,6 +1599,82 @@ describe("problems a fang finds outside its scope", () => {
   });
 });
 
+describe("findings the fang judges against the open cards", () => {
+  const FOUND = {
+    title: "Real-git heart tests time out under load",
+    path: "lib/slow.test.ts",
+    detail: "vitest: 5 s timeout hit in 3 tests while load average was 80",
+  };
+  /** APP-1 runs and finds FOUND; APP-2 is open, worded so that no two of its words match FOUND's title. */
+  function judgeSetup(answer: string) {
+    const asked: string[] = [];
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({
+            action: "create_cards",
+            cards: [
+              newCard("APP-1"),
+              newCard("APP-2", { title: "Suite flakes when the CPU is busy", writeScope: ["lib/other/**"] }),
+            ],
+          })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        if (text.includes("boros-duplicates")) {
+          asked.push(text);
+          return answer;
+        }
+        return report("done", { lessons: [], findings: [FOUND] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    return { ...t, asked };
+  }
+  const fixCards = (t: ReturnType<typeof judgeSetup>) =>
+    [...t.backend.cards.keys()].filter((k) => k.includes("FIX"));
+
+  it("files a finding the fang judges the same problem as an open card as a comment on it", async () => {
+    const t = judgeSetup('```boros-duplicates\n{"findings": [{"finding": 1, "duplicateOf": "APP-2"}]}\n```');
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+    expect(t.asked[0]).toContain("APP-2 Suite flakes when the CPU is busy");
+    expect(t.asked[0]).toContain("1. Real-git heart tests time out under load (lib/slow.test.ts)");
+    expect(fixCards(t)).toEqual([]);
+    expect(
+      t.backend.comments.some(
+        (c) =>
+          c.card === "APP-2" && c.body.includes("Also found by APP-1") && c.body.includes("lib/slow.test.ts"),
+      ),
+    ).toBe(true);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+  });
+
+  it("opens a card for a finding the fang judges new", async () => {
+    const t = judgeSetup('```boros-duplicates\n{"findings": [{"finding": 1, "duplicateOf": null}]}\n```');
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+    expect(fixCards(t)).toEqual(["app/FIX-1"]);
+  });
+
+  it("ignores a duplicate that names no open card", async () => {
+    const t = judgeSetup('```boros-duplicates\n{"findings": [{"finding": 1, "duplicateOf": "APP-9"}]}\n```');
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+    expect(fixCards(t)).toEqual(["app/FIX-1"]);
+  });
+
+  it("falls back to comparing titles when the fang gives no valid answer", async () => {
+    const t = judgeSetup("I am not sure.");
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+    expect(fixCards(t)).toEqual(["app/FIX-1"]);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+  });
+});
+
 describe("cancelling a card", () => {
   it("closes its open pull request and keeps the branch", async () => {
     const t = setup({
