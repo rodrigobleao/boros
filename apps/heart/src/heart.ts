@@ -43,9 +43,9 @@ import { Instructions } from "./sessions/instructions";
 import { SessionManager } from "./sessions/manager";
 import {
   type BacklogNewCard,
-  CARD_ACTIONS,
   type Finding,
   type HeadAction,
+  needsTap,
   parseActions,
   parseQuestions,
   type ReadyNewCard,
@@ -594,7 +594,7 @@ export class Heart {
     const { actions, rejections } = readActions(text);
     for (const rejection of rejections) this.noteForHead(projectSlug, rejection);
     for (const action of actions) {
-      if ((CARD_ACTIONS as readonly string[]).includes(action.action)) {
+      if (needsTap(action)) {
         const id = randomUUID();
         const summary = describeAction(action) + this.unknownCards(projectSlug, action);
         this.pendingActions.set(id, { project: projectSlug, action, confirm: "tap", summary });
@@ -647,7 +647,7 @@ export class Heart {
 
   /**
    * Everything waiting for the user: head actions and fangs' write requests. `confirm` says how: a tap (card
-   * actions, ADR 0012) or Face ID / Touch ID (everything else).
+   * actions, ADR 0012, and creating Ready cards, ADR 0023) or Face ID / Touch ID (everything else).
    */
   listPendingActions(): PendingAction[] {
     return [
@@ -1139,10 +1139,14 @@ export class Heart {
   private unknownCards(projectSlug: string | null, action: HeadAction): string {
     if (!projectSlug) return "";
     const text = JSON.stringify(action);
+    // The ids a create_cards is about to make are not cards yet; the others are those of its target project.
+    const creating = action.action === "create_cards" ? action.cards.map((c) => c.id) : [];
+    const target = action.action === "create_cards" ? (action.project ?? projectSlug) : projectSlug;
     const named = new Set(text.match(/\b[A-Z][A-Z0-9]*-\d+\b/g) ?? []);
-    const known = new Set(
-      this.d.db.all<{ id: string }>("SELECT id FROM cards WHERE project = ?", projectSlug).map((r) => r.id),
-    );
+    const known = new Set([
+      ...this.d.db.all<{ id: string }>("SELECT id FROM cards WHERE project = ?", target).map((r) => r.id),
+      ...creating,
+    ]);
     const unknown = [...named].filter((id) => !known.has(id));
     return unknown.length === 0
       ? ""
@@ -1657,11 +1661,27 @@ export function describeAction(action: HeadAction): string {
       return `Create project ${action.slug}`;
     case "register_project":
       return `Adopt project ${action.slug}`;
-    case "create_cards":
-      return `Create ${action.cards.length} card(s)`;
+    case "create_cards": {
+      const where = action.project ? ` in ${action.project}` : "";
+      return [`Create ${action.cards.length} card(s)${where}:`, ...action.cards.map(describeNewCard)].join(
+        "\n",
+      );
+    }
     case "fetch_reference":
       return `Fetch ${action.github}@${action.ref}`;
   }
+}
+
+/** One card of a create_cards, with what the user approves by confirming it. */
+function describeNewCard(c: BacklogNewCard | ReadyNewCard): string {
+  if ("backlog" in c) return `${c.id} "${c.title}": ${c.backlog} backlog; ${c.description}`;
+  return [
+    `${c.id} "${c.title}": risk ${c.risk}`,
+    `budget ${c.tokenBudget.toLocaleString("en")} tokens`,
+    `write scope ${c.writeScope.join(", ")}`,
+    `depends on ${c.dependsOn.join(", ") || "nothing"}`,
+    `acceptance criteria:\n${c.acceptance.map((a) => `  - ${a}`).join("\n")}`,
+  ].join("; ");
 }
 
 /** Rescue sessions are recorded as cards, but the scheduler never runs them (ADR 0014). */
