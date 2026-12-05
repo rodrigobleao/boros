@@ -24,7 +24,9 @@ description: The "lick" process. Use for any request that is not a command — a
 
 1. Read what the project already decided: `AGENTS.md`, `.claude/rules/`, its ADRs, and the code involved.
 2. Ask in rounds (at most the configured number of questions). Each question: 2–4 options and your recommendation
-   with a one-line reason. Ask first what unblocks other questions.
+   with a one-line reason. Ask first what unblocks other questions. Send each round as one `boros-questions` block
+   (format in "Asking questions" in your instructions); the heart adds the `All recommended` combination itself, and
+   the user's answer arrives as plain text.
 3. Prey: when an item from your project facts fits this request and is not adopted yet, ask its question in the
    round where it matters (for example `testing` when the request adds tests, `adr` when a decision is being made).
    Items with an update available are mentioned once, pointing to `evolve`.
