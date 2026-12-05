@@ -53,6 +53,9 @@ function splitDecision(text: string): { choice: string; why: string } {
  * becomes a backlog card and a preference for later research of the same kind.
  */
 export class DecisionService {
+  /** Decisions whose swap is waiting for its backlog card. */
+  private swapping = new Set<string>();
+
   constructor(private readonly d: DecisionServiceDeps) {}
 
   private now(): Date {
@@ -221,48 +224,60 @@ export class DecisionService {
 
   /**
    * The user swaps a decision: the new one supersedes it, and a near-term backlog card is created to implement it.
+   * The card is created first and the swap is stored only once it exists, so a failing backend leaves the decision
+   * as it was and the swap can be tried again.
    */
   async swap(id: string, option?: string): Promise<{ old: Decision; replacement: Decision; card: Card }> {
     const current = this.d.ledger.get(id);
     if (!current) throw new Error(`no decision ${id}`);
     const project = this.d.project(current.project);
-    const { old, replacement } = this.d.ledger.swap(id, option);
-    const cards = await this.d.backend.listCards(project);
-    const origin = cards.find((c) => c.id === old.card);
-    const n = Math.max(0, ...cards.map((c) => Number(/^DEC-(\d+)$/.exec(c.id)?.[1] ?? 0))) + 1;
-    const draft: Card = {
-      id: `DEC-${n}`,
-      title: `Swap ${old.id}: ${replacement.choice}`.slice(0, 120),
-      project: project.slug,
-      repo: origin?.repo ?? project.repos[0]?.name ?? "",
-      type: "refactor",
-      risk: "low",
-      status: "backlog",
-      backlog: "near-term",
-      version: origin?.version ?? "v1",
-      priorityCritical: false,
-      skills: [],
-      dependsOn: [],
-      consumes: [],
-      produces: [],
-      writeScope: [],
-      acceptance: [],
-      references: [],
-      tokenBudget: this.d.defaultTokenBudget(),
-      description: [
-        `The user swapped decision ${old.id} of ${old.card} for ${replacement.id}.`,
-        `Question: ${old.question}`,
-        `Was: ${old.choice}`,
-        `Now: ${replacement.choice}`,
-        "Implement the new choice where the old one was built.",
-      ].join("\n"),
-      createdAt: this.now().toISOString(),
-    };
-    const card = await this.d.backend.createCard(project, draft);
-    const linked = this.d.ledger.setSwapCard(replacement.id, card.id);
-    if (origin) await this.post(project, origin, linked);
-    else this.d.publish(project.slug);
-    return { old, replacement: linked, card };
+    if (this.swapping.has(id)) throw new Error(`${id} is being swapped already`);
+    const chosen = this.d.ledger.swapTarget(id, option);
+    this.swapping.add(id);
+    try {
+      const cards = await this.d.backend.listCards(project);
+      const origin = cards.find((c) => c.id === current.card);
+      const n = Math.max(0, ...cards.map((c) => Number(/^DEC-(\d+)$/.exec(c.id)?.[1] ?? 0))) + 1;
+      const draft: Card = {
+        id: `DEC-${n}`,
+        title: `Swap ${current.id}: ${chosen}`.slice(0, 120),
+        project: project.slug,
+        repo: origin?.repo ?? project.repos[0]?.name ?? "",
+        type: "refactor",
+        risk: "low",
+        status: "backlog",
+        backlog: "near-term",
+        version: origin?.version ?? "v1",
+        priorityCritical: false,
+        skills: [],
+        dependsOn: [],
+        consumes: [],
+        produces: [],
+        writeScope: [],
+        acceptance: [],
+        references: [],
+        tokenBudget: this.d.defaultTokenBudget(),
+        description: [
+          `The user swapped decision ${current.id} of ${current.card}.`,
+          `Question: ${current.question}`,
+          `Was: ${current.choice}`,
+          `Now: ${chosen}`,
+          "Implement the new choice where the old one was built.",
+        ].join("\n"),
+        createdAt: this.now().toISOString(),
+      };
+      const card = await this.d.backend.createCard(project, draft).catch((e: unknown) => {
+        throw new Error(
+          `${id} was not swapped: its backlog card could not be created (${e instanceof Error ? e.message : String(e)})`,
+        );
+      });
+      const { old, replacement } = this.d.ledger.swap(id, chosen, card.id);
+      if (origin) await this.post(project, origin, replacement);
+      else this.d.publish(project.slug);
+      return { old, replacement, card };
+    } finally {
+      this.swapping.delete(id);
+    }
   }
 
   /** Every stored decision goes on its card's issue; nothing is written into the project's repository. */

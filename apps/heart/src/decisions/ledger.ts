@@ -90,21 +90,32 @@ export class DecisionLedger {
   }
 
   /**
-   * Replace a decision with another option. The new record supersedes the old one and both link to each other;
-   * the old one is otherwise left as it was. Without an option, the other one of a two-option decision is taken.
+   * The option a swap of this decision would choose, or why it cannot be swapped. Changes nothing, so a caller can
+   * prepare what the swap needs (its backlog card) before the swap is stored.
    */
-  swap(id: string, option?: string): { old: Decision; replacement: Decision } {
+  swapTarget(id: string, option?: string): string {
     const old = this.require(id);
     if (old.supersededBy) throw new Error(`${id} was already swapped for ${old.supersededBy}: swap that one`);
     const others = old.options.filter((o) => !same(o, old.choice));
-    const chosen = option ? (old.options.find((o) => same(o, option)) ?? option.trim()) : others[0];
     if (!option && others.length !== 1)
       throw new Error(
         others.length === 0
           ? `${id} has no other option: name the one to swap to`
           : `${id} has ${others.length} other options: name one (${others.join(" | ")})`,
       );
+    const chosen = option ? (old.options.find((o) => same(o, option)) ?? option.trim()) : others[0];
     if (!chosen || same(chosen, old.choice)) throw new Error(`${id} already chose "${old.choice}"`);
+    return chosen;
+  }
+
+  /**
+   * Replace a decision with another option. The new record supersedes the old one and both link to each other;
+   * the old one is otherwise left as it was. Without an option, the other one of a two-option decision is taken.
+   * `swapCard` is the backlog card that implements it, stored with the new record in the same transaction.
+   */
+  swap(id: string, option?: string, swapCard?: string): { old: Decision; replacement: Decision } {
+    const chosen = this.swapTarget(id, option);
+    const old = this.require(id);
     return this.db.tx(() => {
       const replacement = this.insert(
         {
@@ -124,14 +135,10 @@ export class DecisionLedger {
         },
         old.id,
       );
+      if (swapCard) this.save({ ...replacement, swapCard });
       const linked = this.save({ ...old, supersededBy: replacement.id });
-      return { old: linked, replacement };
+      return { old: linked, replacement: swapCard ? { ...replacement, swapCard } : replacement };
     });
-  }
-
-  /** The backlog card that implements a swap. */
-  setSwapCard(id: string, card: string): Decision {
-    return this.save({ ...this.require(id), swapCard: card });
   }
 
   /** The user's swaps, as preferences: of one kind, or all of them (newest first) when no kind is known. */

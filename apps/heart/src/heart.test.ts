@@ -2795,6 +2795,26 @@ describe("the decision ledger (ADR 0025)", () => {
     expect(env.backend.cards.get("app/DEC-1")).toMatchObject({ status: "backlog", backlog: "near-term" });
   });
 
+  it("leaves a decision unswapped when its backlog card cannot be created, so the swap can be retried", async () => {
+    const env = ledgerSetup(dbQuestion);
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    await env.heart.idle();
+    const before = env.heart.decisions.ledger.get("D-1");
+    const count = env.heart.decisions.list("app").length;
+    const create = env.backend.createCard.bind(env.backend);
+    env.backend.createCard = async () => {
+      throw new Error("GitHub is down");
+    };
+    await expect(env.heart.decisions.swap("D-1")).rejects.toThrow(/D-1 was not swapped.*GitHub is down/);
+    expect(env.heart.decisions.ledger.get("D-1")).toEqual(before);
+    expect(env.heart.decisions.list("app")).toHaveLength(count);
+    env.backend.createCard = create;
+    const r = await env.heart.decisions.swap("D-1");
+    expect(r.replacement).toMatchObject({ supersedes: "D-1", choice: "sqlite", swapCard: r.card.id });
+    expect(env.heart.decisions.ledger.get("D-1")?.supersededBy).toBe(r.replacement.id);
+  });
+
   it("refuses to swap to the same choice or a decision already swapped", async () => {
     const env = ledgerSetup(dbQuestion);
     await createCards(env.heart, []);
