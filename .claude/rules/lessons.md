@@ -28,3 +28,4 @@ longer true.
 - In apps/ui the page scroll container is <main> in Shell.tsx, not the window: scroll-related code must target it (UI-6)
 - In heart tests a head's create_cards with ready cards only pends: approve it (confirmCards in heart.test.ts) before expecting the cards, also in sessions/manager.test.ts (ADR 0023) (HEART-19)
 - apps/ui/src/tokens.test.ts rejects any .tsx class name ending in -line, -ink, -ground, -teal, -amber or -gold as an old colour name (e.g. `tool-line`) (UI-7)
+- SessionManager.send(…, "heart") stores text as a system message; a user's message that is passed to an agent indirectly must be stored with SessionManager.recordReply (FIX-8)
