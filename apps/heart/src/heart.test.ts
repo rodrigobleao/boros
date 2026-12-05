@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Card, CardDetails } from "@boros/shared";
@@ -2026,6 +2026,22 @@ describe("backlog cards (ADR 0020)", () => {
     const pending = t.heart.listPendingActions().at(-1);
     await expect(t.heart.approveAction(pending?.id ?? "")).rejects.toThrow();
     expect(t.logged).toContainEqual(expect.stringMatching(/^warn .*APP-1 is ready, not in the backlog/));
+  });
+
+  it("removes a cancelled card's worktree, keeping its unfinished work on its branch", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1")] }));
+    // Left by a run the heart no longer tracks (a restart, say), with work never committed.
+    const worktree = join(t.paths.worktrees, "app", "APP-1");
+    git(t.code, "worktree", "add", "-q", "-b", "feat/APP-1-left", worktree, "main");
+    writeFileSync(join(worktree, "left.ts"), "left\n");
+
+    await t.say(block({ action: "cancel_card", card: "APP-1", reason: "not needed" }));
+    await t.heart.approveAction(t.heart.listPendingActions().at(-1)?.id ?? "");
+    expect(t.card("APP-1")?.status).toBe("cancelled");
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(t.code, "log", "-1", "--format=%s", "feat/APP-1-left")).toContain("wip(APP-1)");
+    expect(git(t.code, "ls-tree", "-r", "--name-only", "feat/APP-1-left")).toContain("left.ts");
   });
 
   it("refuses to promote a card that is not in the backlog", async () => {
