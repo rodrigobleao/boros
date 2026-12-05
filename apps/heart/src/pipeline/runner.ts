@@ -5,6 +5,7 @@ import {
   branchName,
   type Card,
   type CardStatus,
+  type Decision,
   type EventName,
   type Project,
   type WriteRequest,
@@ -12,8 +13,11 @@ import {
 import { z } from "zod";
 import type { CardsBackend } from "../core/backend";
 import type { Db } from "../db/database";
+import { assumptionLines, deniedMessage, judgedMessage, splitMessage } from "../decisions/format";
 import type { DecisionService } from "../decisions/service";
 import { Git } from "../git";
+import type { DenialTracker } from "../judge/denials";
+import type { Judge, JudgeQuestion } from "../judge/judge";
 import { cardBrief, type RelatedCard, relatedCardIds, relatedCardsBrief } from "../project/brief";
 import { appendLessons, LESSONS_FILE } from "../project/lessons";
 import type { References } from "../project/references";
@@ -171,7 +175,14 @@ export interface RunnerDeps {
    * Researches a fang's question and records a provisional decision instead of asking the user (ADR 0025); also
    * records the decisions a fang reports. Absent, every question waits for the user.
    */
-  decisions?: Pick<DecisionService, "research" | "recordReported">;
+  decisions?: Pick<DecisionService, "research" | "recordReported" | "recordJudged" | "assumptions">;
+  /**
+   * Answers a fang's question before any research: decides it, researches it, denies it, or leaves it to the user
+   * when it is irreducible (brain/protocols/judge.md). Absent, questions go straight to research.
+   */
+  judge?: Pick<Judge, "judge">;
+  /** The judge's denials per card: too many switch the card to research, then to a split proposal. */
+  denials?: Pick<DenialTracker, "record">;
 }
 
 /** What a research session needs to know about the card it answers for. */
@@ -604,7 +615,7 @@ export class CardRunner {
         branch,
         base: defaultBranch,
         title: `${card.type}(${card.id}): ${card.title}`,
-        body: prBody(card, report, references),
+        body: prBody(card, report, references, this.d.decisions?.assumptions(project.slug, card.id) ?? []),
       });
       this.d.notify("card.pr_opened", `${card.id}: PR opened`, pr.url, `/p/${project.slug}`);
       await this.d.setCardStatus(project, card, "review");
@@ -866,10 +877,10 @@ export class CardRunner {
         !report.irreversible &&
         (report.scope ?? []).length === 0
       ) {
-        const researched = await this.research(project, card, sessionId, worktree, report);
+        const answered = await this.decide(project, card, sessionId, worktree, report);
         if (this.cancelledWhy(project, card)) return null;
-        if (researched !== null) {
-          message = withFacts(researched, await this.relatedFacts(project, card, worktree));
+        if (answered !== null) {
+          message = withFacts(answered, await this.relatedFacts(project, card, worktree));
           continue;
         }
       }
@@ -907,6 +918,74 @@ export class CardRunner {
       );
       if (overBudget && report?.status === "write_request")
         message += "\nYour write_request was not processed; send it again if you still need it.";
+    }
+  }
+
+  /**
+   * The judge answers a fang's question, given only the question, the card, the project and the user's swaps: never
+   * the fang's transcript. Resolves with the message that resumes the fang, or null when only the user may answer.
+   */
+  private async decide(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    report: FangReport,
+  ): Promise<string | null> {
+    const context = this.active.get(`${project.slug}/${card.id}`)?.research;
+    if (!this.d.judge || !this.d.decisions || !context)
+      return this.research(project, card, sessionId, worktree, report);
+    const question: JudgeQuestion = {
+      id: "q",
+      text: report.question ?? report.summary,
+      options: (report.options ?? []).filter((o) => o.trim() !== ""),
+      recommended: report.recommendation,
+      kind: report.kind,
+    };
+    this.d.tell(
+      project.slug,
+      sessionId,
+      `The judge decides the fang's question instead of asking you: ${question.text.slice(0, 300)}`,
+    );
+    const [verdict] = await this.d.judge.judge({ project, card, risk: context.risk, questions: [question] });
+    if (!verdict || verdict.verdict === "user") {
+      this.d.tell(project.slug, sessionId, `Only you can answer this one: ${verdict?.why ?? "no verdict"}`);
+      return null;
+    }
+    if (verdict.verdict === "deny") {
+      const next = this.d.denials?.record(project.slug, card.id, true) ?? null;
+      this.d.tell(project.slug, sessionId, `The judge denied the fang's request: ${verdict.why}`);
+      if (next === "research") {
+        this.d.tell(project.slug, sessionId, "Too many denials: this question goes to a research session.");
+        return this.research(project, card, sessionId, worktree, report);
+      }
+      if (next === "split") {
+        this.d.tell(
+          project.slug,
+          sessionId,
+          "Too many denials again: the fang proposes a split of the card.",
+        );
+        return splitMessage(verdict.why);
+      }
+      return deniedMessage(verdict.why);
+    }
+    this.d.denials?.record(project.slug, card.id, false);
+    if (verdict.verdict === "research") return this.research(project, card, sessionId, worktree, report);
+    try {
+      const decision = await this.d.decisions.recordJudged(project, card, question, verdict);
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `The judge decided provisionally (${decision.id}, confidence ${decision.confidence}): ${decision.choice}`,
+      );
+      return judgedMessage(decision);
+    } catch (e) {
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `The judge's decision could not be stored, so it is researched: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return this.research(project, card, sessionId, worktree, report);
     }
   }
 
@@ -1389,7 +1468,12 @@ async function onlyHeartLessons(wt: Git, cardId: string, base: string, startSha:
 
 const lessonsCommit = (cardId: string) => `docs(${cardId}): lessons learned`;
 
-function prBody(card: Card, report: FangReport, references: Array<{ github: string; sha: string }>): string {
+function prBody(
+  card: Card,
+  report: FangReport,
+  references: Array<{ github: string; sha: string }>,
+  assumptions: Decision[],
+): string {
   const lessons = report.lessons.filter((l) => l.scope === "project");
   return [
     `Closes #${card.issue?.number ?? "?"}`,
@@ -1398,6 +1482,13 @@ function prBody(card: Card, report: FangReport, references: Array<{ github: stri
     "",
     "### Decisions",
     report.decisions.map((x) => `- ${x}`).join("\n") || "- none",
+    ...(assumptions.length > 0
+      ? [
+          "",
+          "### Assumptions (decision ledger: accept or swap with `boros decisions`)",
+          ...assumptionLines(assumptions),
+        ]
+      : []),
     ...(lessons.length > 0
       ? ["", "### Lessons (added to `.claude/rules/lessons.md`)", ...lessons.map((l) => `- ${l.text}`)]
       : []),

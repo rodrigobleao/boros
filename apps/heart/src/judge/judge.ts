@@ -1,0 +1,147 @@
+import type { Card, Project, Risk } from "@boros/shared";
+import { preferencesBrief } from "../decisions/format";
+import type { DecisionLedger } from "../decisions/ledger";
+import type { Instructions } from "../sessions/instructions";
+import type { SessionManager } from "../sessions/manager";
+import { type JudgeAnswer, parseJudgement } from "../sessions/protocol";
+import { irreducible } from "./irreducible";
+
+/** One question for the judge: a fang's, or one of a head's boros-questions. */
+export interface JudgeQuestion {
+  id: string;
+  text: string;
+  options: string[];
+  recommended?: string;
+  /** A short kebab-case label of what the question is about. */
+  kind?: string;
+}
+
+/** What the judge is given: never a transcript, only the question, its card, the project and the user's swaps. */
+export interface JudgeAsk {
+  project: Project;
+  /** The card the question belongs to; null for a head chat's interview. */
+  card: Card | null;
+  risk: Risk | null;
+  questions: JudgeQuestion[];
+}
+
+export interface JudgeDeps {
+  sessions: Pick<SessionManager, "start" | "send" | "end">;
+  instructions: Pick<Instructions, "judge">;
+  ledger: Pick<DecisionLedger, "preferences">;
+  /** What the heart knows about the project (its repositories, prey items, references). */
+  projectFacts: (project: Project) => string;
+  warn: (message: string) => void;
+}
+
+/** A card as the judge reads it: what it must do and may touch. */
+export function cardFacts(card: Card): string {
+  return [
+    `## Card ${card.id}: ${card.title}`,
+    `Type: ${card.type} · Risk: ${card.risk} · Repository: ${card.repo}`,
+    ...(card.description ? ["", card.description] : []),
+    "",
+    "### Acceptance criteria",
+    ...(card.acceptance.length > 0 ? card.acceptance.map((a) => `- ${a}`) : ["- none"]),
+    "",
+    `Write scope: ${card.writeScope.join(", ") || "none"}`,
+  ].join("\n");
+}
+
+function questionLines(q: JudgeQuestion): string[] {
+  return [
+    `### Question ${q.id}${q.kind ? ` (kind: ${q.kind})` : ""}`,
+    q.text,
+    ...(q.options.length > 0 ? ["Options:", ...q.options.map((o, i) => `${i + 1}. ${o}`)] : []),
+    ...(q.recommended ? [`Recommended: ${q.recommended}`] : []),
+  ];
+}
+
+/**
+ * The judge (brain/protocols/judge.md): answers questions instead of the user, so nothing waits. It decides a
+ * question directly, sends it to a research session, denies it, or leaves it to the user when it is irreducible.
+ * It reads the project read-only and never writes, runs nothing and has no network.
+ */
+export class Judge {
+  constructor(private readonly d: JudgeDeps) {}
+
+  /** One verdict per question, in order. Whatever the judge leaves unanswered goes to a research session. */
+  async judge(ask: JudgeAsk): Promise<JudgeAnswer[]> {
+    const guarded = new Map<string, JudgeAnswer>();
+    for (const q of ask.questions) {
+      const kind = irreducible([q.text, ...q.options].join("\n"));
+      if (kind)
+        guarded.set(q.id, { id: q.id, verdict: "user", why: `It asks for ${kind}: only the user decides.` });
+    }
+    const open = ask.questions.filter((q) => !guarded.has(q.id));
+    const answered = open.length > 0 ? await this.ask(ask, open) : [];
+    return ask.questions.map((q) => {
+      const g = guarded.get(q.id);
+      if (g) return g;
+      const a = answered.find((x) => x.id === q.id);
+      if (!a) return { id: q.id, verdict: "research", why: "The judge gave no verdict." };
+      // The heart's own net under the judge: a choice that is an irreducible action is never approved.
+      const kind = a.verdict === "decide" ? irreducible(a.choice) : null;
+      if (kind) return { id: q.id, verdict: "user", why: `The choice is ${kind}: only the user decides.` };
+      return a;
+    });
+  }
+
+  private async ask(ask: JudgeAsk, questions: JudgeQuestion[]): Promise<JudgeAnswer[]> {
+    const { project, card } = ask;
+    const repo = project.repos.find((r) => r.name === card?.repo) ?? project.repos[0];
+    if (!repo) return [];
+    let session: { id: string } | null = null;
+    try {
+      session = this.d.sessions.start({
+        project: project.slug,
+        kind: "judge",
+        role: "judge",
+        risk: ask.risk,
+        title: card ? `Judge ${card.id}` : "Judge interview",
+        cardId: card?.id ?? null,
+        // The project's main checkout, read-only: the runtime loads the project's own rules from it.
+        cwd: repo.path,
+        level: "investigator",
+        instructions: this.d.instructions.judge(this.d.projectFacts(project)),
+        readDirs: [],
+        skillDirs: [],
+        allowWebSearch: false,
+      });
+      const kinds = [...new Set(questions.flatMap((q) => (q.kind ? [q.kind] : [])))];
+      const prefs = kinds.length === 1 ? this.d.ledger.preferences(kinds[0]) : this.d.ledger.preferences();
+      const prompt = [
+        card
+          ? `The fang of ${card.id} asks the question below. Its transcript is not given: judge from the card.`
+          : "The project's head asks the user these interview questions. Answer them for the user.",
+        "",
+        card ? cardFacts(card) : "",
+        "",
+        ...questions.flatMap((q) => [...questionLines(q), ""]),
+        preferencesBrief(prefs),
+        "",
+        "Finish with the boros-judgement block: one answer per question id.",
+      ]
+        .filter((line, i, all) => !(line === "" && all[i - 1] === ""))
+        .join("\n");
+      let turn = await this.d.sessions.send(session.id, prompt, "heart");
+      let answers = turn.isError ? null : parseJudgement(turn.text);
+      if (!answers && !turn.quota) {
+        turn = await this.d.sessions.send(
+          session.id,
+          "Finish now with the boros-judgement block, one answer per question id.",
+          "heart",
+        );
+        answers = turn.isError ? null : parseJudgement(turn.text);
+      }
+      return answers ?? [];
+    } catch (e) {
+      this.d.warn(
+        `the judge of ${card?.id ?? `${project.slug}'s interview`} failed: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return [];
+    } finally {
+      if (session) this.d.sessions.end(session.id);
+    }
+  }
+}

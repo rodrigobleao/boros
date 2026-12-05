@@ -16,7 +16,17 @@ export const RUNTIMES = ["claude", "codex", "fake"] as const;
 export const RuntimeId = z.enum(RUNTIMES);
 export type RuntimeId = z.infer<typeof RuntimeId>;
 
-export const ROLES = ["head", "interview", "planning", "fang", "chew", "handoff", "mechanical"] as const;
+/** `judge` answers fangs' and autonomous interviews' questions instead of the user (brain/protocols/judge.md). */
+export const ROLES = [
+  "head",
+  "interview",
+  "planning",
+  "fang",
+  "chew",
+  "handoff",
+  "mechanical",
+  "judge",
+] as const;
 export const Role = z.enum(ROLES);
 export type Role = z.infer<typeof Role>;
 

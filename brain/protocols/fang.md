@@ -85,12 +85,20 @@ destructive data migration; touching authentication, permissions or sensitive da
 write scope; resolving an ambiguous acceptance criterion. Give 2–4 options, your recommendation, and a `"kind"`: a
 short kebab-case label of what the decision is about (`database`, `http-client`, `auth-flow`).
 
-Most questions do not wait for the user (ADR 0025): a research session answers them, the heart stores a provisional
-decision on the card's issue, and you are resumed with the choice. Continue with it; the user may swap it later, and
-a swap is implemented by a card of its own. `research_request` is answered the same way.
+Most questions do not wait for the user (ADR 0025): boros's **judge** reads your question, its options and the card
+(never your transcript, so make the question self-contained) and decides it, or has a research session decide it.
+The heart stores a provisional decision on the card's issue, and you are resumed with the choice. Continue with it;
+the user may swap it later, and a swap is implemented by a card of its own. `research_request` is answered the same
+way.
+
+The judge may also **deny** a request the card or the project does not allow: you are told why. Do not wait and do
+not ask the same thing again: continue without it, or ask a different, smaller question. A card denied too often has
+its question researched, and later is asked to propose a split: then finish with `"status": "blocked"` and a summary
+that proposes the smaller cards.
 
 Only the user answers the **irreversible final step of a one-way door**: an action that cannot be undone once taken
-(dropping data, publishing, a destructive migration, deleting what others depend on). Mark it with
+(dropping data, publishing, a destructive migration, deleting what others depend on), and any irreducible action
+(credentials, payments, deleting data, publishing outside the project), which the judge never approves. Mark it with
 `"irreversible": true`; the card then waits for the user, who may answer in this chat. Prepare everything reversible
 first, so the question is only the last step.
 

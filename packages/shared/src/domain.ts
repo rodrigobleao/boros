@@ -154,8 +154,8 @@ export const DOOR_TYPES = ["one-way", "two-way"] as const;
 export const DoorType = z.enum(DOOR_TYPES);
 export type DoorType = z.infer<typeof DoorType>;
 
-/** Where a decision came from: a research session, a fang's final report, or the user's swap. */
-export const DECISION_ORIGINS = ["research", "report", "swap"] as const;
+/** Where a decision came from: a research session, the judge, a fang's final report, or the user's swap. */
+export const DECISION_ORIGINS = ["research", "judge", "report", "swap"] as const;
 export const DecisionOrigin = z.enum(DECISION_ORIGINS);
 export type DecisionOrigin = z.infer<typeof DecisionOrigin>;
 

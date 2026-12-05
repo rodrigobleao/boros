@@ -17,7 +17,7 @@ export const COMMANDS = [
 export const Command = z.enum(COMMANDS);
 export type Command = z.infer<typeof Command>;
 
-export const SESSION_KINDS = ["head", "global", "fang", "chew", "rescue", "research"] as const;
+export const SESSION_KINDS = ["head", "global", "fang", "chew", "rescue", "research", "judge"] as const;
 export const SessionKind = z.enum(SESSION_KINDS);
 export type SessionKind = z.infer<typeof SessionKind>;
 
@@ -102,6 +102,17 @@ export const ChatMessage = z.object({
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
+/**
+ * Who answers a head chat's boros-questions: the user (manual, every chat the user starts) or the judge
+ * (autonomous), which answers each one and stores it as a provisional decision.
+ */
+export const CHAT_MODES = ["manual", "autonomous"] as const;
+export const ChatMode = z.enum(CHAT_MODES);
+export type ChatMode = z.infer<typeof ChatMode>;
+
+export const SetChatModeRequest = z.strictObject({ mode: ChatMode });
+export type SetChatModeRequest = z.infer<typeof SetChatModeRequest>;
+
 export const SessionInfo = z.object({
   id: z.string(),
   project: z.string().nullable(),
@@ -115,6 +126,8 @@ export const SessionInfo = z.object({
   costUsd: z.number(),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
+  /** A project's head chat only: who answers its questions. */
+  chatMode: ChatMode.optional(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 

@@ -29,3 +29,5 @@ longer true.
 - In heart.test.ts, a scripted research session is the fake session with allowWebSearch whose level is not planner: heads also have web search (HEART-34)
 - bearerMatches only accepts a 64-character lowercase hex token: use "a".repeat(64) in CLI endpoint tests (HEART-34)
 - Db.tx cannot be nested (SQLite BEGIN inside BEGIN fails): keep a non-transactional private helper for code that a transaction calls (HEART-34)
+- MemoryBackend.openPullRequest drops the PR body: to assert a body in heart.test.ts, wrap it with Object.assign and Parameters<CardsBackend["openPullRequest"]> (HEART-26)
+- In heart.test.ts a judge session is told apart by its instructions (`You are the boros judge`): it is an investigator without web tools, like chew (HEART-26)

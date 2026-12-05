@@ -346,6 +346,39 @@ export function parseResearch(text: string): ResearchAnswer | null {
   return r.success ? r.data : null;
 }
 
+/** One question's verdict from the judge (brain/protocols/judge.md), in its last ```boros-judgement block. */
+const JudgedId = z.string().trim().min(1).max(64);
+export const JudgeAnswer = z.discriminatedUnion("verdict", [
+  /** Answered directly: stored as a provisional decision. */
+  z.object({
+    id: JudgedId,
+    verdict: z.literal("decide"),
+    choice: z.string().trim().min(1).max(2_000),
+    rationale: z.string().trim().min(1).max(8_000),
+    confidence: Confidence,
+    reversalCost: ReversalCost,
+    door: DoorType,
+  }),
+  /** Needs current sources: a research session decides it. */
+  z.object({ id: JudgedId, verdict: z.literal("research"), why: z.string().trim().max(2_000).default("") }),
+  /** Refused: the fang must go on without what it asked for. */
+  z.object({ id: JudgedId, verdict: z.literal("deny"), why: z.string().trim().min(1).max(2_000) }),
+  /** An irreducible action (credentials, payments, deleting data, publishing outside): only the user answers. */
+  z.object({ id: JudgedId, verdict: z.literal("user"), why: z.string().trim().max(2_000).default("") }),
+]);
+export type JudgeAnswer = z.infer<typeof JudgeAnswer>;
+
+/** The judge's answers, validated one by one: a bad answer never voids the others. Null without a block. */
+export function parseJudgement(text: string): JudgeAnswer[] | null {
+  const block = lastBlock(text, "boros-judgement");
+  if (!block || typeof block !== "object" || !("answers" in block) || !Array.isArray(block.answers))
+    return null;
+  return block.answers.flatMap((a: unknown) => {
+    const r = JudgeAnswer.safeParse(a);
+    return r.success ? [r.data] : [];
+  });
+}
+
 export function parseVerdict(text: string): ChewVerdict | null {
   const r = ChewVerdict.safeParse(lastBlock(text, "boros-verdict"));
   return r.success ? r.data : null;

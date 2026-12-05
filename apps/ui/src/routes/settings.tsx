@@ -40,7 +40,7 @@ const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
   {
     key: "roles",
     title: "Roles",
-    help: "Who does what. The first enabled entry that matches the card's risk wins.",
+    help: "Who does what. The first enabled entry that matches the card's risk wins. The judge answers fangs' and autonomous chats' questions instead of you: by default the runtime's strongest (reasoning) model.",
   },
   { key: "sandbox", title: "Sandbox", help: "What agents may reach. Changes ask for Face ID." },
   { key: "web", title: "Web", help: "Port of the local server (restart needed)." },
