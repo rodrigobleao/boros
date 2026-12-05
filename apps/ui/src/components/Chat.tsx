@@ -5,9 +5,11 @@ import clsx from "clsx";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useHeart, useMessages } from "../lib/hooks";
+import { stripQuestionsBlocks } from "../lib/questions";
 import { startRescue } from "../lib/rescue";
 import { MicButton } from "./MicButton";
 import { PendingActionItem } from "./PendingAction";
+import { Questions } from "./QuestionsForm";
 
 const COMMAND_HELP: Record<Command, string> = {
   bite: "Run the next ready card",
@@ -33,7 +35,8 @@ function Text({ text }: { text: string }) {
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) parts.push(<Paragraphs key={i++} text={text.slice(last, m.index)} />);
     const lang = m[1] ?? "";
-    if (lang.startsWith("boros-")) {
+    // A questions block still in the text was not accepted by the heart: it stays readable (ADR 0021).
+    if (lang.startsWith("boros-") && lang !== "boros-questions") {
       parts.push(
         <details key={i++} className="my-2 rounded-lg border border-border px-3 py-2 text-sm">
           <summary className="cursor-pointer text-muted hover:text-hover transition-colors">
@@ -71,7 +74,7 @@ function Paragraphs({ text }: { text: string }) {
   );
 }
 
-function Bubble({ m }: { m: ChatMessage }) {
+function Bubble({ m, ended }: { m: ChatMessage; ended: boolean }) {
   if (m.role === "tool") return <p className="px-1 text-xs text-muted">{m.text.slice(0, 140)}</p>;
   if (m.role === "system") return <p className="rounded-lg bg-accent-soft px-3 py-2 text-sm">{m.text}</p>;
   const mine = m.role === "user";
@@ -82,7 +85,8 @@ function Bubble({ m }: { m: ChatMessage }) {
         mine ? "ml-auto bg-accent text-on-accent" : "bg-surface",
       )}
     >
-      <Text text={m.text} />
+      <Text text={m.questions ? stripQuestionsBlocks(m.text) : m.text} />
+      {m.questions && <Questions sessionId={m.sessionId} groups={m.questions} disabled={ended} />}
     </div>
   );
 }
@@ -328,7 +332,7 @@ export function Chat({
             </p>
           )}
           {(messages.data ?? []).map((m) => (
-            <Bubble key={m.id} m={m} />
+            <Bubble key={m.id} m={m} ended={ended} />
           ))}
           {session?.state === "running" && <p className="text-sm text-muted">Working…</p>}
           <div ref={end} />
