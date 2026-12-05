@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Card, CardDetails } from "@boros/shared";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
 import { Heart } from "./heart";
@@ -11,10 +11,6 @@ import { borosPaths } from "./paths";
 import { FakeAdapter, type FakeScript } from "./runtimes/fake";
 import { createApp } from "./server/app";
 import { SettingsStore } from "./settings/store";
-
-// Nearly every test here runs many real git processes, which can take far longer than the 5 s default on a loaded
-// machine.
-vi.setConfig({ testTimeout: 30_000 });
 
 const brain = join(import.meta.dirname, "../../../brain");
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString();
