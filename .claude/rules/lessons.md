@@ -31,3 +31,5 @@ longer true.
 - Db.tx cannot be nested (SQLite BEGIN inside BEGIN fails): keep a non-transactional private helper for code that a transaction calls (HEART-34)
 - MemoryBackend.openPullRequest drops the PR body: to assert a body in heart.test.ts, wrap it with Object.assign and Parameters<CardsBackend["openPullRequest"]> (HEART-26)
 - In heart.test.ts a judge session is told apart by its instructions (`You are the boros judge`): it is an investigator without web tools, like chew (HEART-26)
+- In heart.test.ts a card's lease is updated after backend.updateCard in widenScope: observe widened leases from the widening's backend.comment instead (HEART-27)
+- Chew instructions include brain/protocols/chew.md, so assert on a brief heading (`## …`) rather than a phrase the protocol may also contain (HEART-27)
