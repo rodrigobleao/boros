@@ -15,6 +15,10 @@ const NEXT: Record<Strategy, Exclude<Strategy, "judge">> = {
   split: "split",
 };
 
+/** Judge denials of write-scope widenings on one card after which the next widening waits for the user's tap. */
+export const SCOPE_DENIALS = 3;
+
+const scopeDenialsKey = (project: string, card: string) => `judge.scope-denials:${project}/${card}`;
 const outcomesKey = (project: string, card: string) => `judge.outcomes:${project}/${card}`;
 const strategyKey = (project: string, card: string) => `judge.strategy:${project}/${card}`;
 
@@ -62,5 +66,18 @@ export class DenialTracker {
     }
     this.db.kvSet(outcomesKey(project, card), JSON.stringify(outcomes));
     return null;
+  }
+
+  /** How many widenings of the card's write scope the judge denied. */
+  scopeDenials(project: string, card: string): number {
+    const n = Number(this.db.kvGet(scopeDenialsKey(project, card)) ?? 0);
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  }
+
+  /** Record one denied widening of the card's write scope; resolves with the card's count. */
+  recordScopeDenial(project: string, card: string): number {
+    const n = this.scopeDenials(project, card) + 1;
+    this.db.kvSet(scopeDenialsKey(project, card), String(n));
+    return n;
   }
 }

@@ -43,6 +43,11 @@ const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
     help: "Who does what. The first enabled entry that matches the card's risk wins. The judge answers fangs' and autonomous chats' questions instead of you: by default the runtime's strongest (reasoning) model.",
   },
   { key: "sandbox", title: "Sandbox", help: "What agents may reach. Changes ask for Face ID." },
+  {
+    key: "scope",
+    title: "Write scope",
+    help: "Protected paths: a fang's request to widen its write scope with one of them goes to the judge instead of being granted at once. Projects add their own patterns.",
+  },
   { key: "web", title: "Web", help: "Port of the local server (restart needed)." },
 ];
 

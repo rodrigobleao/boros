@@ -165,6 +165,16 @@ export const SettingsSchema = z.object({
     cacheDirs: z.record(toolName, CacheDir),
   }),
   web: z.object({ port: z.number().int().min(1024).max(65535) }),
+  /**
+   * Widening a card's write scope. A path inside the repository that matches no protected pattern and no running
+   * card's write scope is granted at once; anything else is decided by the judge.
+   */
+  scope: z.object({
+    /** Glob patterns (repository-relative) no fang adds to its write scope without the judge. */
+    protected: z.array(z.string().trim().min(1)),
+    /** project slug -> protected patterns added for that project. */
+    projects: z.record(z.string(), z.array(z.string().trim().min(1))),
+  }),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 

@@ -154,3 +154,51 @@ sandbox:
 
 web:
   port: 7414
+
+# Widening a card's write scope. A fang's request for paths inside the repository that match no protected pattern
+# and no running card's write scope is granted at once; anything else goes to the judge.
+scope:
+  protected:
+    - ".github/**"
+    - ".claude/**"
+    - "**/AGENTS.md"
+    - "**/CLAUDE.md"
+    # Package manifests and lockfiles
+    - "**/package.json"
+    - "**/package-lock.json"
+    - "**/npm-shrinkwrap.json"
+    - "**/pnpm-lock.yaml"
+    - "**/pnpm-workspace.yaml"
+    - "**/yarn.lock"
+    - "**/bun.lock"
+    - "**/bun.lockb"
+    - "**/requirements*.txt"
+    - "**/pyproject.toml"
+    - "**/poetry.lock"
+    - "**/uv.lock"
+    - "**/Pipfile"
+    - "**/Pipfile.lock"
+    - "**/Cargo.toml"
+    - "**/Cargo.lock"
+    - "**/go.mod"
+    - "**/go.sum"
+    - "**/Gemfile"
+    - "**/Gemfile.lock"
+    - "**/Podfile"
+    - "**/Podfile.lock"
+    - "**/Package.swift"
+    - "**/Package.resolved"
+    - "**/build.gradle"
+    - "**/build.gradle.kts"
+    - "**/pom.xml"
+  # Patterns a project adds to the list, by project slug.
+  projects:
+    boros:
+      - brain/constitution.md
+      - brain/defaults.yaml
+      - apps/heart/src/sandbox/**
+      - apps/heart/src/scheduler/**
+      - apps/heart/src/merge/**
+      - apps/heart/src/pipeline/scope*.ts
+      - packages/shared/src/settings.ts
+      - apps/heart/src/update/**

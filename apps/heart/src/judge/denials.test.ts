@@ -44,4 +44,12 @@ describe("judge denials", () => {
     t.record("app", "APP-1", true);
     expect(t.record("app", "APP-2", true)).toBeNull();
   });
+
+  it("counts the denied widenings of each card's write scope, apart from its questions", () => {
+    const t = new DenialTracker(new Db(":memory:"));
+    expect(t.scopeDenials("app", "APP-1")).toBe(0);
+    expect([1, 2, 3].map(() => t.recordScopeDenial("app", "APP-1"))).toEqual([1, 2, 3]);
+    expect(t.scopeDenials("app", "APP-2")).toBe(0);
+    expect(t.outcomes("app", "APP-1")).toEqual([]);
+  });
 });
