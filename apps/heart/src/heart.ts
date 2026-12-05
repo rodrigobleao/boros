@@ -38,7 +38,7 @@ import { memoryInUse } from "./scheduler/machine";
 import { decideParallelism, type LoadSignals } from "./scheduler/parallel";
 import { effectiveRisk } from "./scheduler/risk";
 import { parseScope } from "./scheduler/scope";
-import { frozenContracts, pickBatch } from "./scheduler/select";
+import { blockers, frozenContracts, pickBatch } from "./scheduler/select";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager } from "./sessions/manager";
 import {
@@ -678,7 +678,8 @@ export class Heart {
           throw new Error(`a chat can only create cards in its own project or in ${PREY_SLUG}`);
         const project = this.projects.get(target);
         // Ids are never reused, not even those of cancelled or done cards: two issues with one id mix up the board.
-        const taken = new Set((await this.d.backend.listCards(project)).map((c) => c.id));
+        const existing = await this.d.backend.listCards(project);
+        const taken = new Set(existing.map((c) => c.id));
         const repeated = action.cards
           .map((c) => c.id)
           .filter((id, i, all) => taken.has(id) || all.indexOf(id) !== i);
@@ -686,6 +687,12 @@ export class Heart {
           throw new Error(
             `card id(s) already used in ${target}: ${[...new Set(repeated)].join(", ")}. Pick ids never used before, including cancelled and done cards.`,
           );
+        const batch = new Map(action.cards.map((c) => [c.id, "ready" as const]));
+        this.refuseDeadDependencies(
+          existing,
+          batch,
+          action.cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
+        );
         const created: string[] = [];
         for (const c of action.cards) {
           const card = this.newCard(target, c);
@@ -773,6 +780,8 @@ export class Heart {
         if (card.status === "backlog")
           throw new Error(`${card.id} is in the backlog: promote it with promote_card`);
         const updated = Card.parse({ ...card, ...action.changes });
+        if (action.changes.dependsOn)
+          this.refuseDeadDependencies(await this.cards(project), new Map(), [updated]);
         await this.d.backend.updateCard(project, updated);
         this.cacheCard(project.slug, updated);
         if (this.runner.amend(project.slug, updated) && action.changes.writeScope)
@@ -802,6 +811,7 @@ export class Heart {
         if (card.status !== "backlog")
           throw new Error(`${card.id} is ${card.status}, not in the backlog: change it with update_card`);
         const promoted = Card.parse({ ...card, ...action.fields, status: "ready", backlog: undefined });
+        this.refuseDeadDependencies(await this.cards(project), new Map(), [promoted]);
         const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug) };
         await this.d.backend.updateCard(project, ready);
         this.cacheCard(project.slug, ready);
@@ -1125,6 +1135,28 @@ export class Heart {
     return this.projects.get(projectSlug);
   }
 
+  /**
+   * A card may only depend on a card that can still be done: one that exists (or is created in the same action) and
+   * is not cancelled. Otherwise it would wait forever.
+   */
+  private refuseDeadDependencies(
+    existing: Card[],
+    created: Map<string, CardStatus>,
+    cards: Array<{ id: string; dependsOn: string[] }>,
+  ): void {
+    const status = new Map<string, CardStatus>([
+      ...existing.map((c) => [c.id, c.status] as const),
+      ...created,
+    ]);
+    const dead = cards.flatMap((c) =>
+      c.dependsOn
+        .filter((d) => d === c.id || !status.has(d) || status.get(d) === "cancelled")
+        .map((d) => `${c.id} depends on ${d} (${d === c.id ? "itself" : (status.get(d) ?? "no such card")})`),
+    );
+    if (dead.length > 0)
+      throw new Error(`${dead.join("; ")}. Depend only on cards that exist and are not cancelled.`);
+  }
+
   private async unfinishedCard(project: Project, id: string): Promise<Card> {
     const card = (await this.cards(project)).find((c) => c.id === id);
     if (!card) throw new Error(`${project.slug} has no card ${id}`);
@@ -1189,6 +1221,9 @@ export class Heart {
         if (!target)
           return "No card is ready: they are all blocked, waiting on decisions or the board is empty.";
         if (target.status !== "ready") return `${target.id} is ${target.status}, not ready.`;
+        // A card named by id waits for the same things as one the scheduler picks.
+        const waits = blockers(target, new Map(cards.map((c) => [c.id, c])), frozenContracts(cards));
+        if (waits.length > 0) return `${target.id} cannot start yet: it waits for ${waits.join(", ")}.`;
         if (this.editing.has(`${project.slug}/${target.id}`))
           return `${target.id} is being edited: try again in a moment.`;
         this.launch(project, target);

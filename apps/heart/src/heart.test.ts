@@ -1874,6 +1874,78 @@ describe("backlog cards (ADR 0020)", () => {
     expect(t.backend.comments.at(-1)?.body).toContain("promoted this card from the near-term backlog");
   });
 
+  it("never bites a card by id while it waits for another card", async () => {
+    const t = backlogHead();
+    await t.say(
+      block({
+        action: "create_cards",
+        cards: [newCard("APP-1"), newCard("APP-2", { dependsOn: ["APP-1"] })],
+      }),
+    );
+    expect(await t.heart.command("app", "bite", "APP-2")).toBe(
+      "APP-2 cannot start yet: it waits for APP-1 (ready).",
+    );
+    await t.heart.idle();
+    expect(t.fangHeard).toEqual([]);
+    expect(t.card("APP-2")?.status).toBe("ready");
+    await t.heart.command("app", "bask");
+  });
+
+  it("refuses cards that depend on a cancelled or unknown card", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1")] }));
+    const project = t.heart.projects.get("app");
+    const one = t.card("APP-1");
+    if (one) await t.backend.setStatus(project, one, "cancelled");
+    await t.say(
+      block({
+        action: "create_cards",
+        cards: [newCard("APP-2", { dependsOn: ["APP-1"] }), newCard("APP-3", { dependsOn: ["APP-9"] })],
+      }),
+    );
+    expect(t.card("APP-2")).toBeUndefined();
+    expect(t.chat().some((m) => m.includes("APP-2 depends on APP-1 (cancelled)"))).toBe(true);
+  });
+
+  it("accepts a dependency on a card created in the same action", async () => {
+    const t = backlogHead();
+    await t.say(
+      block({
+        action: "create_cards",
+        cards: [newCard("APP-1"), newCard("APP-2", { dependsOn: ["APP-1"] })],
+      }),
+    );
+    expect(t.card("APP-2")?.dependsOn).toEqual(["APP-1"]);
+  });
+
+  it("refuses to promote a card that depends on a cancelled card", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1"), idea("APP-2", "near-term")] }));
+    const project = t.heart.projects.get("app");
+    const one = t.card("APP-1");
+    if (one) await t.backend.setStatus(project, one, "cancelled");
+    await t.say(
+      block({ action: "promote_card", card: "APP-2", fields: { ...fields, dependsOn: ["APP-1"] } }),
+    );
+    const pending = t.heart.listPendingActions().at(-1);
+    await expect(t.heart.approveAction(pending?.id ?? "")).rejects.toThrow(
+      "APP-2 depends on APP-1 (cancelled)",
+    );
+    expect(t.card("APP-2")?.status).toBe("backlog");
+  });
+
+  it("lists the ids of finished cards in the head's status file, so they are never reused", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1"), newCard("APP-2")] }));
+    const project = t.heart.projects.get("app");
+    const one = t.card("APP-1");
+    if (one) await t.backend.setStatus(project, one, "cancelled");
+    await t.heart.cards(project);
+    await t.heart.status.write(project);
+    const cards = readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8");
+    expect(cards).toContain("Ids of done and cancelled cards (never reuse them): APP-1");
+  });
+
   it("refuses to promote a card that is not in the backlog", async () => {
     const t = backlogHead();
     await t.say(block({ action: "create_cards", cards: [newCard("APP-1")] }));

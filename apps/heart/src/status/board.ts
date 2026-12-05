@@ -74,7 +74,19 @@ export class StatusBoard {
     const states = this.states(project.slug);
     const sections: string[] = [];
     for (const s of states) sections.push(await this.section(project, s));
-    const head = `# Cards of ${project.name} (${project.slug})\n\nUpdated ${this.d.now().toISOString()}. Unfinished cards only; done and cancelled cards are on the board.`;
+    const finished = this.d.db
+      .all<{ id: string }>(
+        "SELECT id FROM cards WHERE project = ? AND status IN ('done', 'cancelled') ORDER BY id",
+        project.slug,
+      )
+      .map((r) => r.id);
+    const head = [
+      `# Cards of ${project.name} (${project.slug})`,
+      `Updated ${this.d.now().toISOString()}. Unfinished cards only; done and cancelled cards are on the board.`,
+      finished.length > 0 ? `Ids of done and cancelled cards (never reuse them): ${finished.join(", ")}` : "",
+    ]
+      .filter((l) => l !== "")
+      .join("\n\n");
     this.save(
       join(dir, CARDS_FILE),
       [head, ...(sections.length ? sections : ["No unfinished cards."])].join("\n\n"),
