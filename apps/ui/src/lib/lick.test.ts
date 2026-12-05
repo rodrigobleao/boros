@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { lickCard } from "./lick";
+import { askHeadToEdit, lickCard } from "./lick";
 
 const card = { id: "UI-22", title: "Lick button" };
 
@@ -46,5 +46,17 @@ describe("licking a backlog card", () => {
     await expect(lickCard("app", card, deps)).rejects.toThrow();
     expect(deps.request).toHaveBeenCalledTimes(1);
     expect(deps.openChat).not.toHaveBeenCalled();
+  });
+});
+
+describe("asking the head to edit a card", () => {
+  it("sends 'edit <id>' to the project's head session, then opens the chat", async () => {
+    const deps = fakes();
+    await askHeadToEdit("app", "UI-23", deps);
+    expect(deps.request.mock.calls).toEqual([
+      ["POST", "/api/head", { project: "app" }],
+      ["POST", "/api/chat", { sessionId: "head-1", text: "edit UI-23" }],
+    ]);
+    expect(deps.openChat).toHaveBeenCalledAfter(deps.request);
   });
 });

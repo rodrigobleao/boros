@@ -8,6 +8,7 @@ import { Chat } from "../components/Chat";
 import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { boardColumns } from "../lib/backlog";
+import { isEditable } from "../lib/card-edit";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { useCurrentProject } from "../lib/project";
 import { STATUS_DOT, STATUS_TEXT } from "../lib/status";
@@ -171,7 +172,7 @@ export function BoardPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["cards", project] }),
   });
   const columns = boardColumns(cards.data ?? []);
-  const [selected, setSelected] = useState<{ project: string; id: string } | null>(null);
+  const [selected, setSelected] = useState<{ project: string; id: string; edit: boolean } | null>(null);
   // Looked up on every render, so the modal follows the board's updates.
   const open = selected?.project === project ? cards.data?.find((c) => c.id === selected.id) : undefined;
   return (
@@ -199,7 +200,8 @@ export function BoardPage() {
                   key={c.id}
                   project={project}
                   card={c}
-                  onOpen={() => setSelected({ project, id: c.id })}
+                  onOpen={() => setSelected({ project, id: c.id, edit: false })}
+                  onEdit={() => setSelected({ project, id: c.id, edit: true })}
                   onBite={() => bite.mutate(c.id)}
                   onApprove={() => approve.mutate(c.id)}
                 />
@@ -213,6 +215,7 @@ export function BoardPage() {
           key={`${project}/${open.id}`}
           project={project}
           card={open}
+          startEditing={selected?.edit}
           onClose={() => setSelected(null)}
           onBite={() => bite.mutate(open.id)}
           onApprove={() => approve.mutate(open.id)}
@@ -226,12 +229,14 @@ function CardItem({
   project,
   card,
   onOpen,
+  onEdit,
   onBite,
   onApprove,
 }: {
   project: string;
   card: Card;
   onOpen: () => void;
+  onEdit: () => void;
   onBite: () => void;
   onApprove: () => void;
 }) {
@@ -245,7 +250,29 @@ function CardItem({
         aria-haspopup="dialog"
         className="absolute inset-0 cursor-pointer rounded-xl"
       />
-      <p className="text-muted">
+      {isEditable(card) && (
+        <button
+          type="button"
+          onClick={onEdit}
+          aria-label={`Edit ${card.id}: ${card.title}`}
+          aria-haspopup="dialog"
+          className="absolute top-2 right-2 cursor-pointer rounded-lg p-1 text-muted hover:text-hover transition-colors"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className="size-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+        </button>
+      )}
+      <p className={clsx("text-muted", isEditable(card) && "pr-7")}>
         {card.id} · {card.type} · {card.repo}
         {card.risk === "high" && <span className="ml-1 text-warning">· high risk</span>}
       </p>
