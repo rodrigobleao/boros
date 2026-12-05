@@ -47,6 +47,7 @@ import {
   type Finding,
   type HeadAction,
   parseActions,
+  parseQuestions,
   type ReadyNewCard,
 } from "./sessions/protocol";
 import type { SettingsStore } from "./settings/store";
@@ -582,8 +583,14 @@ export class Heart {
     else this.systemMessage(projectSlug, note);
   }
 
-  /** Execute or queue the privileged actions a head requested. Sensitive ones wait for biometric approval. */
+  /**
+   * Execute or queue the privileged actions a head requested. Sensitive ones wait for biometric approval.
+   * Refused actions and an invalid questions block are reported back to the head.
+   */
   private async handleHeadOutput(projectSlug: string | null, text: string): Promise<void> {
+    const questions = parseQuestions(text);
+    if (questions && "error" in questions)
+      this.noteForHead(projectSlug, `Questions block rejected: ${questions.error}`);
     const { actions, rejections } = readActions(text);
     for (const rejection of rejections) this.noteForHead(projectSlug, rejection);
     for (const action of actions) {
