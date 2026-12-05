@@ -1,15 +1,16 @@
-import type { ChatMessage, Command, RuntimeId, SessionInfo, Tier } from "@boros/shared";
+import type { Command, RuntimeId, SessionInfo, Tier } from "@boros/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { awaitingReply } from "../lib/chat-view";
 import { useHeart, useMessages } from "../lib/hooks";
-import { stripQuestionsBlocks } from "../lib/questions";
 import { startRescue } from "../lib/rescue";
+import { LocalMessage, StoredMessage, TypingBubble } from "./chat/Messages";
+import { useChatTimeline } from "./chat/useChatTimeline";
 import { MicButton } from "./MicButton";
 import { PendingActionItem } from "./PendingAction";
-import { Questions } from "./QuestionsForm";
 
 const COMMAND_HELP: Record<Command, string> = {
   bite: "Run the next ready card",
@@ -23,73 +24,6 @@ const COMMAND_HELP: Record<Command, string> = {
   hatch: "Start a new project",
   coil: "Adopt an existing repository",
 };
-
-/** Renders text with fenced blocks; boros protocol blocks are shown as compact notes, not raw JSON. */
-function Text({ text }: { text: string }) {
-  const parts: ReactNode[] = [];
-  const re = /```([\w-]*)\n([\s\S]*?)```/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  let i = 0;
-  // biome-ignore lint/suspicious/noAssignInExpressions: regex iteration
-  while ((m = re.exec(text)) !== null) {
-    if (m.index > last) parts.push(<Paragraphs key={i++} text={text.slice(last, m.index)} />);
-    const lang = m[1] ?? "";
-    // A questions block still in the text was not accepted by the heart: it stays readable (ADR 0021).
-    if (lang.startsWith("boros-") && lang !== "boros-questions") {
-      parts.push(
-        <details key={i++} className="my-2 rounded-lg border border-border px-3 py-2 text-sm">
-          <summary className="cursor-pointer text-muted hover:text-hover transition-colors">
-            {lang === "boros-action"
-              ? "Requested an action"
-              : lang === "boros-report"
-                ? "Card report"
-                : "Review verdict"}
-          </summary>
-          <pre>{m[2]}</pre>
-        </details>,
-      );
-    } else {
-      parts.push(<pre key={i++}>{m[2]}</pre>);
-    }
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) parts.push(<Paragraphs key={i++} text={text.slice(last)} />);
-  return <div className="prose-chat">{parts}</div>;
-}
-
-function Paragraphs({ text }: { text: string }) {
-  return (
-    <>
-      {text
-        .split(/\n{2,}/)
-        .filter((p) => p.trim())
-        .map((p, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: static split of one message
-          <p key={i} className="whitespace-pre-wrap">
-            {p.trim()}
-          </p>
-        ))}
-    </>
-  );
-}
-
-function Bubble({ m, ended }: { m: ChatMessage; ended: boolean }) {
-  if (m.role === "tool") return <p className="px-1 text-xs text-muted">{m.text.slice(0, 140)}</p>;
-  if (m.role === "system") return <p className="rounded-lg bg-accent-soft px-3 py-2 text-sm">{m.text}</p>;
-  const mine = m.role === "user";
-  return (
-    <div
-      className={clsx(
-        "max-w-[44rem] rounded-2xl px-4 py-3",
-        mine ? "ml-auto bg-accent text-on-accent" : "bg-surface",
-      )}
-    >
-      <Text text={m.questions ? stripQuestionsBlocks(m.text) : m.text} />
-      {m.questions && <Questions sessionId={m.sessionId} groups={m.questions} disabled={ended} />}
-    </div>
-  );
-}
 
 /** What waits for the user in this project: the head's card actions (a tap) and fangs' write requests. */
 function PendingActions({ project }: { project: string }) {
@@ -267,17 +201,19 @@ export function Chat({
   const end = useRef<HTMLDivElement>(null);
   const confirm: string[] = heart.data?.settings.commands.confirm ?? [];
 
+  const chat = useChatTimeline(session?.id, messages.data);
+  const typing = awaitingReply(session?.state, chat.items);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the list grows
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [messages.data?.length]);
+  }, [chat.items.length, typing]);
 
-  async function send(e?: FormEvent) {
+  function send(e?: FormEvent) {
     e?.preventDefault();
     if (!session || dictating || !text.trim()) return;
-    const value = text.trim();
+    chat.send(text.trim());
     setText("");
-    await api("POST", "/api/chat", { sessionId: session.id, text: value });
   }
 
   async function run(command: Command) {
@@ -324,17 +260,25 @@ export function Chat({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         <div className="mx-auto flex max-w-3xl flex-col gap-3">
-          {(messages.data ?? []).length === 0 && (
+          {chat.items.length === 0 && (
             <p className="mt-12 text-center text-muted">
               {project
                 ? "Tell boros what you want to build or change. It asks until nothing is open, then plans the cards."
                 : "Ask about your projects, or start one with hatch or coil."}
             </p>
           )}
-          {(messages.data ?? []).map((m) => (
-            <Bubble key={m.id} m={m} ended={ended} />
-          ))}
-          {session?.state === "running" && <p className="text-sm text-muted">Working…</p>}
+          {chat.items.map((item) =>
+            item.kind === "stored" ? (
+              <StoredMessage key={item.message.id} message={item.message} ended={ended} />
+            ) : (
+              <LocalMessage
+                key={item.entry.key}
+                entry={item.entry}
+                onResend={() => chat.resend(item.entry.key)}
+              />
+            ),
+          )}
+          {typing && <TypingBubble />}
           <div ref={end} />
         </div>
       </div>
@@ -375,7 +319,7 @@ export function Chat({
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
-              void send();
+              send();
             }
           }}
           rows={1}

@@ -56,20 +56,131 @@ body {
   }
 }
 
+/* Chat messages: the markdown the app renders itself (src/lib/markdown.ts). */
+.prose-chat {
+  overflow-wrap: anywhere;
+}
 .prose-chat p {
   margin: 0.35em 0;
+  white-space: pre-wrap;
 }
-.prose-chat pre {
-  background: var(--color-raised);
-  padding: 0.75rem;
-  border-radius: 8px;
-  overflow-x: auto;
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
+.prose-chat :is(h2, h3, h4, h5, h6) {
+  margin: 0.8em 0 0.35em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.prose-chat [data-level="1"] {
+  font-size: 1.25rem;
+}
+.prose-chat [data-level="2"] {
+  font-size: 1.125rem;
+}
+.prose-chat :is(ul, ol) {
+  margin: 0.35em 0;
+  padding-left: 1.5em;
+}
+.prose-chat ul {
+  list-style: disc;
+}
+.prose-chat ol {
+  list-style: decimal;
+}
+.prose-chat li > p {
+  margin: 0.15em 0;
+}
+.prose-chat blockquote {
+  margin: 0.5em 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--color-accent);
+  color: var(--color-muted);
+}
+.prose-chat a {
+  color: var(--color-link);
+  text-decoration: underline;
+}
+.prose-chat a:hover {
+  color: var(--color-hover);
 }
 .prose-chat code {
   font-family: var(--font-mono);
   font-size: 0.85em;
+}
+.prose-chat :not(pre) > code {
+  background: var(--color-raised);
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+}
+.prose-chat pre {
+  background: var(--color-raised);
+  color: var(--color-text);
+  padding: 0.75rem;
+  border-radius: 8px;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+.prose-chat pre code {
+  font-size: inherit;
+}
+.prose-chat .code-block {
+  margin: 0.5em 0;
+}
+.prose-chat figcaption {
+  background: var(--color-raised);
+  color: var(--color-muted);
+  padding: 0.35rem 0.75rem 0;
+  border-radius: 8px 8px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+.prose-chat figcaption + pre {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.prose-chat > :first-child {
+  margin-top: 0;
+}
+.prose-chat > :last-child {
+  margin-bottom: 0;
+}
+
+/* A tool call: one line that opens to its summary. */
+.tool-call summary {
+  list-style: none;
+}
+.tool-call summary::-webkit-details-marker {
+  display: none;
+}
+.tool-call[open] .tool-arrow {
+  transform: rotate(90deg);
+}
+
+/* The reply being written. */
+@keyframes typing {
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+.typing span {
+  display: inline-block;
+  padding: 0 0.1em;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0.35;
+  animation: typing 1.2s ease-in-out infinite;
+}
+.typing span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing span {
+    animation: none;
+  }
 }
 
 /* Feast fader: a vertical mixing-desk channel. The cap is the target share. */
