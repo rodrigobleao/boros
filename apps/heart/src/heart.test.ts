@@ -2223,12 +2223,10 @@ describe("the user edits backlog and Ready cards", () => {
     expect(t.heart.runningCards()).toEqual([]);
   });
 
-  it("keeps the title of a retried card, whose branch is named after it", async () => {
+  it("renames a retried card", async () => {
     const t = await editable();
     t.db.kvSet("retry:app/APP-1", JSON.stringify({ reason: "again", blocked: "ci", found: true }));
-    const res = await t.edit("APP-1", { title: "Renamed" });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toContain("continues on branch feat/APP-1-card-app-1");
-    expect((await t.edit("APP-1", { tokenBudget: 5000 })).status).toBe(200);
+    expect((await t.edit("APP-1", { title: "Renamed" })).status).toBe(200);
+    expect((await t.card("APP-1"))?.title).toBe("Renamed");
   });
 });
