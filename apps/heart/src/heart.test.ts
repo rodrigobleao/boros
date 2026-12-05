@@ -706,6 +706,16 @@ describe("write requests for protected paths", () => {
     expect(committed(t.code)).not.toContain(SKILL);
   });
 
+  it("keeps a reply to a pending write request in the fang's history as the user's message", async () => {
+    const t = await bite([authored], { type: "chore" }, { "src/a.ts": "a\n" });
+    await t.waiting();
+    await t.heart.chat(t.fang(), "keep it out");
+    await t.heart.idle();
+    expect(t.heart.sessions.messages(t.fang())).toContainEqual(
+      expect.objectContaining({ role: "user", text: "keep it out" }),
+    );
+  });
+
   it("rejects an invalid request without asking and resumes the fang with the reason", async () => {
     const t = await bite(
       [{ files: [{ path: ".claude/settings.json", content: "{}" }] }],
@@ -962,6 +972,15 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     expect(t.status()).toBe("done");
     await t.heart.chat(t.head.id, "next");
     expect(t.headHeard.at(-1)).toContain("Answered APP-1's fang.");
+  });
+
+  it("keeps a reply to a waiting fang in its history as the user's message", async () => {
+    const t = await waitingCard();
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+    expect(t.heart.sessions.messages(t.fang()).filter((m) => m.role === "user")).toEqual([
+      expect.objectContaining({ text: "sqlite" }),
+    ]);
   });
 
   it("cancels a running card, keeping its work on the branch", async () => {

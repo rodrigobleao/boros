@@ -224,6 +224,14 @@ export class SessionManager {
     return done;
   }
 
+  /**
+   * Keep a message of the user's in the chat without starting a turn: an answer something else was waiting for,
+   * which reaches the agent later as part of the heart's message.
+   */
+  recordReply(sessionId: string, text: string): void {
+    this.record(sessionId, "user", text);
+  }
+
   async interrupt(sessionId: string): Promise<void> {
     await this.live.get(sessionId)?.agent.interrupt();
   }
