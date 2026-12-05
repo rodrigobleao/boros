@@ -1,12 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ClientMessage, Command, EditCardRequest, RuntimeId, Tier } from "@boros/shared";
+import { ClientMessage, Command, EditCardRequest, RuntimeId, SwapDecisionRequest, Tier } from "@boros/shared";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
 import { type Context, Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { Passkeys } from "../auth/passkeys";
+import { decisionLines } from "../decisions/format";
 import type { Heart } from "../heart";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
@@ -256,6 +257,70 @@ export function createApp(d: AppDeps) {
       return c.json({ ok: true });
     } catch (e) {
       return cliFailed(c, e);
+    }
+  });
+
+  // Decision ledger (ADR 0025), for the CLI: list, accept and swap print what changed.
+  const DecisionId = z.string().regex(/^D-\d+$/, "a decision id such as D-12");
+  app.post("/api/cli/decisions", async (c) => {
+    const body = z
+      .object({ project: z.string().min(1), card: z.string().min(1).optional() })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "usage: boros decisions <project> [card]" }, 400);
+    try {
+      return c.json({ reply: decisionLines(h.decisions.list(body.data.project, body.data.card)) });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
+  app.post("/api/cli/decisions/accept", async (c) => {
+    const body = z.object({ id: DecisionId }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "usage: boros decisions accept <id>" }, 400);
+    try {
+      const d = h.decisions.accept(body.data.id);
+      return c.json({ reply: `${d.id} accepted: ${d.choice}` });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
+  app.post("/api/cli/decisions/swap", async (c) => {
+    const body = z
+      .object({ id: DecisionId, option: SwapDecisionRequest.shape.option })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "usage: boros decisions swap <id> [option]" }, 400);
+    try {
+      const r = await h.decisions.swap(body.data.id, body.data.option);
+      return c.json({
+        reply: `${r.old.id} swapped for ${r.replacement.id}: ${r.replacement.choice}\nBacklog card ${r.card.id} implements it.`,
+      });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
+
+  // Decision ledger in the app: accepting and swapping are card actions, a tap is enough.
+  app.get("/api/projects/:slug/decisions", (c) => {
+    try {
+      return c.json(h.decisions.list(c.req.param("slug"), c.req.query("card") || undefined));
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
+    }
+  });
+  app.post("/api/decisions/:id/accept", (c) => {
+    try {
+      return c.json(h.decisions.accept(c.req.param("id")));
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  });
+  app.post("/api/decisions/:id/swap", async (c) => {
+    try {
+      const raw = await c.req.text();
+      const body = SwapDecisionRequest.parse(raw ? JSON.parse(raw) : {});
+      const r = await h.decisions.swap(c.req.param("id"), body.option);
+      return c.json({ old: r.old, replacement: r.replacement, card: r.card.id });
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }
   });
 

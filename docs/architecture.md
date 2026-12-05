@@ -139,8 +139,10 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 3. The heart creates a worktree in `~/.boros/worktrees/<project>/<card>` on branch `<type>/<card-id>-<slug>`.
 4. A **fang** session starts in the worktree with the project's own rules loaded, plus the Constitution, the fang
    protocol and the card brief (other repositories, reference implementations and the prey are readable).
-5. The fang works until it ends with a `boros-report`. Questions, budget alerts and failures escalate to the head or
-   to you (`needs_decision`).
+5. The fang works until it ends with a `boros-report`. Its questions (`needs_decision`, `research_request`) go to a
+   read-only **research** session that decides them provisionally into the **decision ledger**, and the fang goes
+   on ([ADR 0025](adr/0025-decision-ledger.md)). Only a wider write scope, an exhausted budget, a one-way door's
+   irreversible final step and failures wait for you (`needs_decision`).
 6. The heart commits, rejects changes outside the write scope, pushes and opens the PR.
 7. A **chew** session reviews. Requested changes go back to the fang, up to the configured rounds.
 8. High-risk cards wait for your approval (Face ID / Touch ID). Paths that change boros's own safety (Constitution,
@@ -153,6 +155,11 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 While cards run, the heart keeps masked status files in `~/.boros/status/<project>/` that only heads read, and the
 head can answer a fang, cancel a card or update a card after your tap in the chat (ADR 0012). Creating cards waits
 for the same kind of tap, unless all of them are backlog cards (ADR 0023).
+
+Every decision a research session takes, and every decision a fang's final report lists, is a link of its card in
+the decision ledger (in `~/.boros/state.db`, posted on the card's issue, never in the repository). You accept or swap
+links from the board or with `boros decisions`; a swap supersedes the old link, creates a near-term backlog card to
+implement the other option, and becomes a preference for later research of the same kind (ADR 0025).
 
 When cards cannot fix something (boros itself is broken, or a fix cannot wait), a **rescue** is an agent you talk to
 directly from the project's chat, shipped through review and CI. After any merge into boros, the heart updates its
@@ -195,7 +202,7 @@ plan-cards, shed, evolve, hatch, coil, strike, milk) and the defaults. It is ver
 
 | Path | What |
 | --- | --- |
-| `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue |
+| `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue, decision ledger |
 | `~/.boros/transcripts/` | Masked full transcripts (30 days) |
 | `~/.boros/worktrees/` | One worktree per running card |
 | `~/.boros/references/` | Read-only checkouts of reference implementations, one per `repo@sha` |

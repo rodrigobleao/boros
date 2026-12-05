@@ -56,6 +56,13 @@ export class Instructions {
       .join("\n\n---\n\n");
   }
 
+  /** A research session (ADR 0025): answers a fang's question so the card goes on without waiting for the user. */
+  research(brief: string): string {
+    return [this.read("constitution.md"), this.read("protocols/research.md"), brief]
+      .filter(Boolean)
+      .join("\n\n---\n\n");
+  }
+
   /** A rescue session (ADR 0014): the user's own supervised fix, outside the card flow. */
   rescue(project: Project, goal: string, logsDir: string): string {
     return [

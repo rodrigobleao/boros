@@ -12,6 +12,7 @@ import {
 import { z } from "zod";
 import type { CardsBackend } from "../core/backend";
 import type { Db } from "../db/database";
+import type { DecisionService } from "../decisions/service";
 import { Git } from "../git";
 import { cardBrief, type RelatedCard, relatedCardIds, relatedCardsBrief } from "../project/brief";
 import { appendLessons, LESSONS_FILE } from "../project/lessons";
@@ -166,6 +167,18 @@ export interface RunnerDeps {
   followUps?: (project: Project, card: Card, findings: FollowUp[], sessionId: string) => Promise<void>;
   /** A card of this project was merged (boros updates itself after its own merges). */
   merged?: (project: Project) => void;
+  /**
+   * Researches a fang's question and records a provisional decision instead of asking the user (ADR 0025); also
+   * records the decisions a fang reports. Absent, every question waits for the user.
+   */
+  decisions?: Pick<DecisionService, "research" | "recordReported">;
+}
+
+/** What a research session needs to know about the card it answers for. */
+interface ResearchContext {
+  risk: Card["risk"];
+  brief: string;
+  readDirs: string[];
 }
 
 /**
@@ -179,7 +192,10 @@ export class CardRunner {
   /** Fang sessions that had to ask the user (not a first-pass card). */
   private escalated = new Set<string>();
   /** Cards running now (project/card): their latest version, their fang and, once cancelled, why. */
-  private active = new Map<string, { card: Card; fang: string | null; cancelled: string | null }>();
+  private active = new Map<
+    string,
+    { card: Card; fang: string | null; cancelled: string | null; research: ResearchContext | null }
+  >();
   /** The question each waiting fang asked the user (session id -> question). */
   private questions = new Map<string, string>();
   /** Fangs waiting for the user to widen their card's write scope (request id -> pending request). */
@@ -461,7 +477,7 @@ export class CardRunner {
 
   async run(project: Project, card: Card): Promise<Outcome> {
     const key = `${project.slug}/${card.id}`;
-    this.active.set(key, { card, fang: null, cancelled: null });
+    this.active.set(key, { card, fang: null, cancelled: null, research: null });
     try {
       return await this.execute(project, card);
     } finally {
@@ -502,6 +518,11 @@ export class CardRunner {
 
       const references = await this.d.references.checkoutAll(card.references);
       const brief = cardBrief(project, { ...card, risk }, { references, preyDir: this.d.preyDir });
+      const readDirs = [
+        ...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path),
+        ...references.map((r) => r.dir),
+        this.d.preyDir,
+      ];
       const fang = this.d.sessions.start({
         project: project.slug,
         kind: "fang",
@@ -520,16 +541,15 @@ export class CardRunner {
             .filter((x) => x !== "")
             .join("\n\n"),
         ),
-        readDirs: [
-          ...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path),
-          ...references.map((r) => r.dir),
-          this.d.preyDir,
-        ],
+        readDirs,
         skillDirs: [],
         allowWebSearch: false,
       });
       const entry = this.active.get(`${project.slug}/${card.id}`);
-      if (entry) entry.fang = fang.id;
+      if (entry) {
+        entry.fang = fang.id;
+        entry.research = { risk, brief, readDirs };
+      }
       const cancelled = () => this.cancelled(project, card, fang.id, worktree);
 
       const windowStart = this.d.windowPct();
@@ -565,6 +585,8 @@ export class CardRunner {
       }
       if (changed.length === 0)
         return await this.stop(project, card, fang.id, worktree, "No changes were produced.");
+      // Only a report whose work stands: a card stopped for its scope keeps no decisions.
+      await this.recordDecisions(project, card, report, fang.id);
 
       // Project lessons travel in the card's own PR, in a standard rules file (heart-owned, outside the scope).
       const projectLessons = report.lessons.filter((l) => l.scope === "project").map((l) => l.text);
@@ -629,6 +651,7 @@ export class CardRunner {
         await this.followUp(project, card, report, fang.id, worktree, base);
         if (report.status !== "done")
           return await this.stop(project, card, fang.id, worktree, report.summary);
+        await this.recordDecisions(project, card, report, fang.id);
         await wt.commitAll(`fix(${card.id}): address review findings`);
         if (hasRemote) await wt.push(branch);
       }
@@ -834,6 +857,23 @@ export class CardRunner {
         continue;
       }
 
+      // A question that is not a scope request nor a one-way door's last step is researched, not asked (ADR 0025).
+      if (
+        report &&
+        !overBudget &&
+        !asked &&
+        (report.status === "needs_decision" || report.status === "research_request") &&
+        !report.irreversible &&
+        (report.scope ?? []).length === 0
+      ) {
+        const researched = await this.research(project, card, sessionId, worktree, report);
+        if (this.cancelledWhy(project, card)) return null;
+        if (researched !== null) {
+          message = withFacts(researched, await this.relatedFacts(project, card, worktree));
+          continue;
+        }
+      }
+
       // Escalation: pause this card and wait for the user (decision 24).
       this.escalated.add(sessionId);
       const question = overBudget
@@ -868,6 +908,64 @@ export class CardRunner {
       if (overBudget && report?.status === "write_request")
         message += "\nYour write_request was not processed; send it again if you still need it.";
     }
+  }
+
+  /**
+   * Have a research session answer a fang's question. Resolves with the message that resumes the fang, or null when
+   * nothing could be decided and the user must be asked.
+   */
+  private async research(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    report: FangReport,
+  ): Promise<string | null> {
+    const context = this.active.get(`${project.slug}/${card.id}`)?.research;
+    if (!this.d.decisions || !context) return null;
+    this.d.tell(
+      project.slug,
+      sessionId,
+      `Researching the fang's question instead of asking you: ${(report.question ?? report.summary).slice(0, 300)}`,
+    );
+    try {
+      const { decision, message } = await this.d.decisions.research({
+        project,
+        card,
+        risk: context.risk,
+        worktree,
+        readDirs: context.readDirs,
+        brief: context.brief,
+        report,
+      });
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `Decided provisionally (${decision.id}, confidence ${decision.confidence}): ${decision.choice}`,
+      );
+      return message;
+    } catch (e) {
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `The research failed, so you are asked instead: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return null;
+    }
+  }
+
+  /** The decisions of a fang's finished report become provisional links of its card; a failure never stops it. */
+  private async recordDecisions(project: Project, card: Card, report: FangReport, sessionId: string) {
+    if (report.status !== "done" || !this.d.decisions || report.decisions.length === 0) return;
+    await this.d.decisions
+      .recordReported(project, card, report.decisions)
+      .catch((e) =>
+        this.d.tell(
+          project.slug,
+          sessionId,
+          `The card's decisions could not be recorded: ${e instanceof Error ? e.message : String(e)}`,
+        ),
+      );
   }
 
   /**

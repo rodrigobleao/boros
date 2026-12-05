@@ -36,6 +36,29 @@ describe("boros control commands", () => {
     });
   });
 
+  it("lists, accepts and swaps decisions", () => {
+    expect(controlRequest(["decisions", "boros"])).toEqual({
+      path: "/api/cli/decisions",
+      body: { project: "boros" },
+    });
+    expect(controlRequest(["decisions", "boros", "HEART-34"])).toEqual({
+      path: "/api/cli/decisions",
+      body: { project: "boros", card: "HEART-34" },
+    });
+    expect(controlRequest(["decisions", "accept", "D-3"])).toEqual({
+      path: "/api/cli/decisions/accept",
+      body: { id: "D-3" },
+    });
+    expect(controlRequest(["decisions", "swap", "D-3"])).toEqual({
+      path: "/api/cli/decisions/swap",
+      body: { id: "D-3" },
+    });
+    expect(controlRequest(["decisions", "swap", "D-3", "use", "fetch"])).toEqual({
+      path: "/api/cli/decisions/swap",
+      body: { id: "D-3", option: "use fetch" },
+    });
+  });
+
   it("is null for anything incomplete or unknown", () => {
     expect(controlRequest(["eat"])).toBeNull();
     expect(controlRequest(["say", "boros"])).toBeNull();

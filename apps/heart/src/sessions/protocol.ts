@@ -3,9 +3,12 @@ import {
   BacklogLane,
   Card,
   type ChatMessage,
+  Confidence,
+  DoorType,
   InterviewQuestions,
   type QuestionGroup,
   Reference,
+  ReversalCost,
   Risk,
   type SessionKind,
   WriteScope,
@@ -90,6 +93,13 @@ export const FangReport = z.object({
   scope: z.array(z.unknown()).max(10).optional(),
   /** Problems outside the card's scope. Validated one by one: a bad finding never voids the report. */
   findings: z.array(z.unknown()).max(20).default([]),
+  /**
+   * With needs_decision: the question is the irreversible final step of a one-way door, so only the user answers it
+   * (ADR 0025). Without it, the heart researches the question and decides provisionally.
+   */
+  irreversible: z.boolean().optional(),
+  /** With needs_decision or research_request: a short kebab-case label of what the decision is about. */
+  kind: z.string().optional(),
 });
 export type FangReport = z.infer<typeof FangReport>;
 
@@ -316,6 +326,25 @@ export function parseDuplicates(text: string): DuplicatesJudgement | null {
 
 /** A finding on its way to a follow-up card, with the open card its fang judged it repeats, if any. */
 export type FollowUp = Finding & { duplicateOf?: string };
+
+/** What a research session answers (ADR 0025), in its last ```boros-decision block. */
+export const ResearchAnswer = z.object({
+  kind: z.string().optional(),
+  question: z.string().trim().min(1).max(4_000).optional(),
+  options: z.array(z.string().trim().min(1).max(2_000)).min(2).max(6),
+  choice: z.string().trim().min(1).max(2_000),
+  rationale: z.string().trim().min(1).max(8_000),
+  sources: z.array(z.string().trim().min(1).max(2_000)).max(20).default([]),
+  confidence: Confidence,
+  reversalCost: ReversalCost,
+  door: DoorType,
+});
+export type ResearchAnswer = z.infer<typeof ResearchAnswer>;
+
+export function parseResearch(text: string): ResearchAnswer | null {
+  const r = ResearchAnswer.safeParse(lastBlock(text, "boros-decision"));
+  return r.success ? r.data : null;
+}
 
 export function parseVerdict(text: string): ChewVerdict | null {
   const r = ChewVerdict.safeParse(lastBlock(text, "boros-verdict"));

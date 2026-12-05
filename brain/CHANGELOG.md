@@ -9,7 +9,15 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ### Renamed
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
+### Added
+- Research protocol (`protocols/research.md`): a research session answers a fang's question with a provisional
+  decision in a `boros-decision` block, read-only, with the runtime's web tools only and its own token cap (ADR 0025).
+
 ### Changed
+- Fang protocol: `needs_decision` and `research_request` no longer wait for the user; they are researched and decided
+  provisionally, and the fang continues. Only a one-way door's irreversible final step (`"irreversible": true`), a
+  wider write scope or an exhausted budget wait. Questions carry a `kind`; the decisions of a final report become
+  provisional decisions of the card (ADR 0025).
 - Fang protocol: when other cards are open, the fang judges its findings against them in a `boros-duplicates` block;
   a finding that repeats an open card becomes a comment on it instead of a new card.
 - shed skill: the head sends the release notes, the version tag and the `release` action in the same message, and the

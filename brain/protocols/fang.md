@@ -82,8 +82,21 @@ request is rejected, you are told why. Finish the card with a normal report afte
 
 Stop and ask when the work would require: changing a contract or a recorded decision; adding a major dependency; a
 destructive data migration; touching authentication, permissions or sensitive data beyond the card; leaving the
-write scope; resolving an ambiguous acceptance criterion. Give 2–4 options and your recommendation. The user may
-answer in this chat; continue from their answer.
+write scope; resolving an ambiguous acceptance criterion. Give 2–4 options, your recommendation, and a `"kind"`: a
+short kebab-case label of what the decision is about (`database`, `http-client`, `auth-flow`).
+
+Most questions do not wait for the user (ADR 0025): a research session answers them, the heart stores a provisional
+decision on the card's issue, and you are resumed with the choice. Continue with it; the user may swap it later, and
+a swap is implemented by a card of its own. `research_request` is answered the same way.
+
+Only the user answers the **irreversible final step of a one-way door**: an action that cannot be undone once taken
+(dropping data, publishing, a destructive migration, deleting what others depend on). Mark it with
+`"irreversible": true`; the card then waits for the user, who may answer in this chat. Prepare everything reversible
+first, so the question is only the last step.
+
+```boros-report
+{"status": "needs_decision", "summary": "…", "question": "Which database?", "options": ["sqlite", "postgres"], "recommendation": "sqlite", "kind": "database"}
+```
 
 ### A file outside your write scope
 
@@ -118,5 +131,8 @@ Report nothing rather than something vague.
 ```
 
 `status` is one of `done`, `blocked`, `needs_decision`, `research_request`, `write_request`. For `needs_decision`
-and `research_request` add `"question"`, `"options"` and `"recommendation"`; for `write_request` add `"write"`. Any
-status may carry `"findings"`.
+and `research_request` add `"question"`, `"options"`, `"recommendation"` and `"kind"` (and `"irreversible": true` for
+a one-way door's final step); for `write_request` add `"write"`. Any status may carry `"findings"`.
+
+Each entry of `"decisions"` in your final report, written `"choice — why"`, becomes a provisional decision of the card
+that the user may accept or swap.
