@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Card, CardDetails } from "@boros/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
 import { Heart } from "./heart";
@@ -11,6 +11,10 @@ import { borosPaths } from "./paths";
 import { FakeAdapter, type FakeScript } from "./runtimes/fake";
 import { createApp } from "./server/app";
 import { SettingsStore } from "./settings/store";
+
+// Nearly every test here runs many real git processes, which can take far longer than the 5 s default on a loaded
+// machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 const brain = join(import.meta.dirname, "../../../brain");
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString();
@@ -20,7 +24,7 @@ const report = (status: string, extra: Record<string, unknown> = {}) =>
 const approve = '```boros-verdict\n{"verdict":"approve","findings":[]}\n```';
 
 /** Wait for a condition instead of a fixed delay: real git is slower on some machines. */
-async function until(cond: () => boolean, timeoutMs = 10_000): Promise<void> {
+async function until(cond: () => boolean, timeoutMs = 25_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
 }
