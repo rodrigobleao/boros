@@ -21,6 +21,7 @@ description: Use after an approved interview (feature spec, architecture decisio
 ## Workflow
 
 1. Draft the card list and the dependency order; show it as a short table (id, title, repo, type, risk, depends on).
+   A card that needs another one merged first lists it in `dependsOn`, never only in its criteria.
 2. Wait for approval.
 3. Request creation with one `create_cards` action (see your instructions for the exact format).
 4. Tell the user the suggested order and that `bite` / `eat` will execute them.

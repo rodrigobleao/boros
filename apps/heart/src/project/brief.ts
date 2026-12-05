@@ -1,4 +1,4 @@
-import type { Card, Project } from "@boros/shared";
+import type { Card, CardStatus, Project } from "@boros/shared";
 
 /** What a fang or chew is told about its card, besides the project's own files. */
 export function cardBrief(
@@ -29,4 +29,39 @@ export function cardBrief(
   ]
     .filter((l) => l !== "")
     .join("\n");
+}
+
+const CARD_ID = /\b[A-Z][A-Z0-9]*-\d+\b/g;
+
+/** The other cards a card depends on or mentions in its title, criteria or description, in that order. */
+export function relatedCardIds(card: Card): string[] {
+  const text = [card.title, ...card.acceptance, card.description ?? ""].join("\n");
+  const ids = [...card.dependsOn, ...(text.match(CARD_ID) ?? [])];
+  return [...new Set(ids)].filter((id) => id !== card.id);
+}
+
+export interface RelatedCard {
+  id: string;
+  title?: string;
+  /** Undefined when boros has no such card. */
+  status?: CardStatus;
+  /** The short sha of the card's commit on the default branch, or null when it is not there. */
+  mergedAs: string | null;
+}
+
+/**
+ * The state of related cards as boros sees it now, for agents that cannot fetch: whether each one is merged comes
+ * from the default branch after a fetch, never from the agent's own, possibly stale, refs.
+ */
+export function relatedCardsBrief(related: RelatedCard[], base: string): string {
+  if (related.length === 0) return "";
+  const line = (r: RelatedCard) =>
+    `- ${r.id}${r.title ? ` ${r.title}` : ""}: ${r.status ?? "unknown to boros"}, ${
+      r.mergedAs ? `merged into ${base} as ${r.mergedAs}` : `not on ${base}`
+    }`;
+  return [
+    "### Related cards (from boros, fetched now)",
+    `Cards merge by squash: a merged card is one new commit on ${base} whose subject holds \`(<ID>):\`. Its branch's own commits never reach ${base}, so commit ancestry never proves or disproves a merge. Your sandbox cannot fetch and local branches may lag: trust this list and \`${base}\`, which boros fetched for you.`,
+    ...related.map(line),
+  ].join("\n");
 }

@@ -23,6 +23,9 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 - Never change a contract or contradict a recorded decision (ADR) without escalating.
 - Never search the web. If you need information you do not have, escalate with `research_request`.
 - Never start a second card. Never merge.
+- Whether another card is merged comes from the "Related cards" section boros gives you. Cards merge by squash, so
+  a card's branch commits never reach the default branch, and your sandbox cannot fetch: never judge a merge from
+  commit ancestry or from local refs.
 
 ## Problems outside your scope (`findings`)
 

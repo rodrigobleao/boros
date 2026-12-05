@@ -17,6 +17,10 @@ anything: your sandbox is read-only, so they cannot run there. The fang ran them
 the result, and CI runs them again on the pull request: nothing merges without green CI. Read-only inspection
 (`git diff`, `git log`, `grep`, reading files) is all you need.
 
+Whether another card is merged comes from the "Related cards" section in the brief. Cards merge by squash, so a
+card's branch commits never reach the default branch, and your sandbox cannot fetch: never judge a merge from commit
+ancestry or from local refs. A branch behind the default branch is not a finding: boros rebases it before merging.
+
 ## Verdict (always the last thing in your final message)
 
 ```boros-verdict
