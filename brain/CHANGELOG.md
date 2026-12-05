@@ -10,6 +10,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Changed
+- shed skill: the head sends the release notes, the version tag and the `release` action in the same message, and the
+  user's Face ID is the approval; it no longer waits for approval in plain text first (ADR 0023).
 - Head rules and the interview, plan-cards, strike, milk, evolve and hatch skills: the head sends the summary and the
   action in the same message, and the user's tap (or Face ID) on the action is the approval; it no longer asks for
   approval in plain text first (ADR 0023).
