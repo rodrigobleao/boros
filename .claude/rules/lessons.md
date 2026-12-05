@@ -24,3 +24,4 @@ longer true.
 - A card's branch name derives from its title (branchName), so any feature that changes titles must account for retried cards that continue on their existing branch (HEART-18)
 - GitHub issue bodies are parsed by splitting on '## Description' and '## Acceptance criteria' (github/cards.ts): reject those headings in user-supplied descriptions (HEART-18)
 - A card's branch name is recorded per run by the runner (kv `branch:<project>/<card>`); for an existing run or retry read it from there instead of calling branchName(card) (FIX-2)
+- In the sandbox the tsx CLI fails with listen EPERM on its IPC pipe; run one-off TypeScript scripts from apps/heart with `node --import tsx <script>` (BRAIN-1)
