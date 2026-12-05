@@ -23,7 +23,9 @@ description: Use after an approved interview (feature spec, architecture decisio
 1. Draft the card list and the dependency order; show it as a short table (id, title, repo, type, risk, depends on).
    A card that needs another one merged first lists it in `dependsOn`, never only in its criteria.
 2. Wait for approval.
-3. Request creation with one `create_cards` action (see your instructions for the exact format).
+3. Request creation with one `create_cards` action (see your instructions for the exact format). With any card that
+   is not a backlog card, the whole batch waits for the user's tap, which approves the interview summary; the cards
+   exist only once you read a result saying so. A batch of backlog cards only still runs at once.
 4. Tell the user the suggested order and that `bite` / `eat` will execute them.
 
 ## Backlog cards
