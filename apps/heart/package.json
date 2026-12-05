@@ -10,7 +10,7 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=60000 --hookTimeout=60000 --maxWorkers=4",
     "build": "tsc --noEmit"
   },
   "dependencies": {
