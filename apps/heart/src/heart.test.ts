@@ -1571,6 +1571,25 @@ describe("problems a fang finds outside its scope", () => {
     );
   });
 
+  it("are not created again for the same problem in another file; the open card hears of it", async () => {
+    const t = findingsSetup([
+      finding("apps/heart/src/heart.test.ts", "Real-git heart tests time out under load"),
+      finding("apps/heart/package.json", "Heart tests time out on a loaded machine"),
+    ]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect([...t.backend.cards.keys()].filter((k) => k.includes("FIX"))).toEqual(["app/FIX-1"]);
+    expect(
+      t.backend.comments.some(
+        (c) =>
+          c.card === "FIX-1" &&
+          c.body.includes("Also found by APP-1") &&
+          c.body.includes("apps/heart/package.json"),
+      ),
+    ).toBe(true);
+  });
+
   it("are not created twice while the first card is still open", async () => {
     const t = findingsSetup([finding("lib/shell.ts"), finding("lib/shell.ts")]);
     await createCards(t.heart, []);
