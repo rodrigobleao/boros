@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import {
@@ -366,6 +367,8 @@ export class Heart {
     await this.d.backend.setStatus(project, card, status);
     // A cancelled card leaves no pull request open, whoever cancelled it; its branch keeps the work.
     if (status === "cancelled") {
+      // A running card's own run keeps its work and removes its worktree when it stops.
+      if (!this.running.has(`${project.slug}/${card.id}`)) await this.dropWorktree(project, card);
       const closed = await this.d.backend
         .closePullRequests(project, card, `Closed: card ${card.id} was cancelled. Its branch is kept.`)
         .catch((e) => {
@@ -384,6 +387,23 @@ export class Heart {
     );
     this.cacheCard(project.slug, { ...(row ? (JSON.parse(row.json) as Card) : card), status });
     this.hub.publish({ type: "card.updated", project: project.slug, cardId: card.id, status }, project.slug);
+  }
+
+  /**
+   * A cancelled card nobody runs no longer needs its worktree: its unfinished work is committed to its branch, which
+   * is kept, and the worktree goes.
+   */
+  private async dropWorktree(project: Project, card: Card): Promise<void> {
+    const worktree = join(this.d.paths.worktrees, project.slug, card.id);
+    const repo = project.repos.find((r) => r.name === card.repo);
+    if (!repo || !existsSync(worktree)) return;
+    try {
+      await new Git(worktree).commitAll(`wip(${card.id}): kept when cancelled`);
+      await new Git(repo.path).removeWorktree(worktree);
+    } catch (e) {
+      // Never remove a worktree whose work could not be kept.
+      this.problem(e, `keeping ${card.id}'s work before removing its worktree`);
+    }
   }
 
   // ---------- heads ----------
