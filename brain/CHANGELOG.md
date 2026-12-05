@@ -12,6 +12,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ### Changed
 - Head rules: a `create_cards` with any card that is not a backlog card waits for the user's tap; backlog-only
   batches still run at once (ADR 0023).
+- plan-cards skill: step 3 says a `create_cards` with any card that is not a backlog card waits for the user's tap,
+  which approves the interview summary, and that backlog-only batches still run at once (ADR 0023).
 
 ### Added
 - Head and global head rules and the interview skill: each round of questions is sent as one `boros-questions` block
