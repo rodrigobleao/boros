@@ -1911,8 +1911,8 @@ const EDITABLE = {
   ready: ["title", "description", "tokenBudget", "priorityCritical"],
 } as const;
 
-/** Commands the heart runs when typed alone in a head's chat. shed, evolve and the skills stay on their buttons. */
 /** Rounds of questions the judge answers in a row for an autonomous chat before one waits for the user. */
 const AUTONOMOUS_ROUNDS = 8;
 
+/** Commands the heart runs when typed alone in a head's chat. shed, evolve and the skills stay on their buttons. */
 const TYPED_COMMAND = /^(bite|eat|bask|rattle)(?:\s+(\S.*))?$/i;
