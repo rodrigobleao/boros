@@ -23,15 +23,43 @@ export class UsageTracker {
   ) {}
 
   get(runtime: RuntimeId): UsageSnapshot {
-    return (
-      this.latest.get(runtime) ?? {
-        runtime,
-        session: { usedPct: null, resetsAt: null, minutes: null },
-        weekly: { usedPct: null, resetsAt: null, minutes: null },
-        source: "unknown",
-        at: this.now().toISOString(),
-      }
+    const known = this.latest.get(runtime) ?? this.stored(runtime);
+    if (known) {
+      this.latest.set(runtime, known);
+      return known;
+    }
+    return {
+      runtime,
+      session: { usedPct: null, resetsAt: null, minutes: null },
+      weekly: { usedPct: null, resetsAt: null, minutes: null },
+      source: "unknown",
+      at: this.now().toISOString(),
+    };
+  }
+
+  /**
+   * The last reading saved before this heart started. Readings come only from running agents, so without it a heart
+   * restarted while an eat waits for the quota would know nothing and wait forever.
+   */
+  private stored(runtime: RuntimeId): UsageSnapshot | null {
+    const row = this.db.get<{
+      at: string;
+      session_pct: number | null;
+      session_resets_at: string | null;
+      weekly_pct: number | null;
+      weekly_resets_at: string | null;
+    }>(
+      "SELECT at, session_pct, session_resets_at, weekly_pct, weekly_resets_at FROM usage WHERE runtime = ? ORDER BY at DESC LIMIT 1",
+      runtime,
     );
+    if (!row) return null;
+    return {
+      runtime,
+      session: { usedPct: row.session_pct, resetsAt: row.session_resets_at, minutes: null },
+      weekly: { usedPct: row.weekly_pct, resetsAt: row.weekly_resets_at, minutes: null },
+      source: "runtime",
+      at: row.at,
+    };
   }
 
   all(): UsageSnapshot[] {

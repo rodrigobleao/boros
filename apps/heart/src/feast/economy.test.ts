@@ -62,3 +62,46 @@ describe("an eat paused when the quota was used up", () => {
     expect(economy.eatState("app").state).toBe("eating");
   });
 });
+
+describe("usage across a restart of the heart", () => {
+  it("keeps the last reading, so an eat paused before the restart resumes after the reset", () => {
+    const home = mkdtempSync(join(tmpdir(), "boros-economy-"));
+    const db = new Db(":memory:");
+    const settings = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(home, "settings.yaml"),
+      changelogFile: join(home, "changelog.jsonl"),
+    });
+    const now = () => NOW;
+    const before = new UsageTracker(
+      db,
+      new Hub(),
+      () => {},
+      () => 0,
+      now,
+    );
+    const runtime = new Economy({ db, settings, usage: before, notify: () => {}, now }).runtime();
+    before.onRateLimit(runtime, {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilizationPct: 100,
+      resetsAt: "2026-12-05T11:40:00Z",
+      rejected: true,
+    });
+
+    // A new heart: a new tracker on the same database.
+    const after = new UsageTracker(
+      db,
+      new Hub(),
+      () => {},
+      () => 0,
+      now,
+    );
+    expect(after.get(runtime).session).toMatchObject({ usedPct: 100, resetsAt: "2026-12-05T11:40:00Z" });
+    const economy = new Economy({ db, settings, usage: after, notify: () => {}, now });
+    economy.setEat("app", "paused", "usage");
+    economy.assess(["app"], 0);
+    expect(economy.eatState("app").state).toBe("eating");
+  });
+});
