@@ -1,7 +1,7 @@
 import type { CardStatus, SessionInfo } from "@boros/shared";
-import { Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate, useRouter } from "@tanstack/react-router";
 import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { hoursLabel, timeUntil, useCards, useHeart, useSessions } from "../lib/hooks";
 import { useCurrentProject } from "../lib/project";
 import { agentState } from "../lib/status";
@@ -173,6 +173,16 @@ export function Shell() {
   const sessions = useSessions(project ?? null);
   const [drawer, setDrawer] = useState(false);
   const running = (sessions.data ?? []).some((s) => s.kind === "fang" && s.state === "running");
+  const router = useRouter();
+  const main = useRef<HTMLElement>(null);
+  // The router only resets the window's scroll, and pages scroll inside <main>.
+  useEffect(
+    () =>
+      router.subscribe("onRendered", (e) => {
+        if (e.pathChanged) main.current?.scrollTo(0, 0);
+      }),
+    [router],
+  );
   const unread = heart.data?.unread ?? 0;
   const approvals = (heart.data?.approvals.length ?? 0) + (heart.data?.pendingActions.length ?? 0);
 
@@ -215,7 +225,7 @@ export function Shell() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-64 shrink-0 border-r border-border bg-surface md:block">
+        <aside className="hidden w-64 shrink-0 overflow-y-auto border-r border-border bg-surface md:block">
           <Sidebar project={project} />
         </aside>
         {drawer && (
@@ -226,12 +236,13 @@ export function Shell() {
               onClick={() => setDrawer(false)}
               aria-label="Close menu"
             />
-            <aside className="absolute inset-y-0 left-0 w-72 bg-surface shadow-xl">
+            <aside className="absolute inset-y-0 left-0 w-72 overflow-y-auto bg-surface shadow-xl">
               <Sidebar project={project} onNavigate={() => setDrawer(false)} />
             </aside>
           </div>
         )}
-        <main className="min-w-0 flex-1">
+        {/* The only part that scrolls. `relative` keeps absolutely positioned content from stretching the document. */}
+        <main ref={main} className="relative min-w-0 flex-1 overflow-y-auto">
           <Outlet />
         </main>
       </div>
