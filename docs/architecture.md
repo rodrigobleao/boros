@@ -132,8 +132,9 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 
 ## A card from start to merge
 
-1. The head finishes the interview and emits a `create_cards` action; the heart creates the issues and puts them
-   on the board.
+1. The head finishes the interview and emits a `create_cards` action. It waits for your tap, which approves the
+   interview summary; only then does the heart create the issues and put them on the board. A batch of backlog cards
+   only runs at once ([ADR 0023](adr/0023-create-cards-waits-for-a-tap.md)).
 2. `bite`, `eat` or Feast picks a ready card and takes a **lease** on its write scope.
 3. The heart creates a worktree in `~/.boros/worktrees/<project>/<card>` on branch `<type>/<card-id>-<slug>`.
 4. A **fang** session starts in the worktree with the project's own rules loaded, plus the Constitution, the fang
@@ -150,7 +151,8 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
     to done. (Project lessons were already committed to the branch before the PR, so you saw them in review.)
 
 While cards run, the heart keeps masked status files in `~/.boros/status/<project>/` that only heads read, and the
-head can answer a fang, cancel a card or update a card after your tap in the chat (ADR 0012).
+head can answer a fang, cancel a card or update a card after your tap in the chat (ADR 0012). Creating cards waits
+for the same kind of tap, unless all of them are backlog cards (ADR 0023).
 
 When cards cannot fix something (boros itself is broken, or a fix cannot wait), a **rescue** is an agent you talk to
 directly from the project's chat, shipped through review and CI. After any merge into boros, the heart updates its
