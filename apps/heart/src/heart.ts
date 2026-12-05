@@ -25,6 +25,7 @@ import { Git } from "./git";
 import { Notifier } from "./notifications/notifier";
 import type { BorosPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
+import { sameProblem } from "./pipeline/duplicates";
 import { RescueService } from "./pipeline/rescue";
 import { CardRunner } from "./pipeline/runner";
 import { scopeMatcher } from "./pipeline/write-request";
@@ -948,7 +949,7 @@ export class Heart {
 
   /**
    * Problems a fang found outside its card's scope become FIX-N cards, ready to run: one file each, never a
-   * duplicate of an unfinished card, never something the card itself may fix.
+   * duplicate of an unfinished card (same problem, in this file or another), never something the card itself may fix.
    */
   private async createFollowUps(
     project: Project,
@@ -967,10 +968,14 @@ export class Heart {
         !path.startsWith("/") && !path.split("/").some((s) => s === ".." || s === "" || s === ".git");
       if (!plain || /[\\*?[\]{}]/.test(path)) continue;
       if (ownScope(path)) continue; // the fang may fix it within its own card
-      const same = open.some(
-        (c) => c.writeScope.includes(path) && c.title.toLowerCase() === f.title.toLowerCase(),
-      );
-      if (same) continue;
+      const same = open.find((c) => sameProblem({ title: f.title, path }, c));
+      if (same) {
+        // Not a new card: the open one hears of it, with where else it shows.
+        await this.d.backend
+          .comment(project, same, `### Also found by ${from.id}\n\n${f.title} (${path}): ${f.detail}`)
+          .catch(() => {});
+        continue;
+      }
       const draft: Card = {
         id: `FIX-${++n}`,
         title: f.title,
