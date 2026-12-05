@@ -1294,11 +1294,14 @@ export class Heart {
         if (!project) throw new Error("eat needs a project");
         // Check the queue first (pure, no tokens): problems keep every card from starting, warnings only inform.
         const check = describePreflight(preflight(await this.cards(project)));
-        if (check.problems.length > 0)
+        if (check.problems.length > 0) {
+          // Pause like bask, so a project that was already eating stops taking new cards too.
+          this.economy.setEat(project.slug, "paused", "preflight");
           return [
-            `Not eating ${project.slug}: fix these cards first.`,
+            `Not eating ${project.slug}: paused, no new card starts (running cards finish). Fix these cards, then eat again.`,
             ...check.problems.map((p) => `- ${p}`),
           ].join("\n");
+        }
         this.economy.setEat(project.slug, "eating", arg ?? null);
         this.notify("eat.started", `Eating ${project.slug}`, "Executing ready cards", `/feast`);
         const reply = await this.eatReply(project, await this.tick());
