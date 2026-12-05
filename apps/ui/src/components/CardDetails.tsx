@@ -4,6 +4,8 @@ import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { retryBlocked, saveEdit } from "../lib/board-actions";
+import { useOptimisticBoard } from "../lib/board-react";
 import {
   cardActions,
   cardSections,
@@ -12,10 +14,9 @@ import {
   isOutsideTap,
   liveFields,
 } from "../lib/card-details";
-import { checkEdit, editFields, editForm, isEditable, LANE_LABEL, saveCardEdit } from "../lib/card-edit";
+import { checkEdit, editFields, editForm, isEditable, LANE_LABEL } from "../lib/card-edit";
 import { useLive } from "../lib/hooks";
 import { askHeadToEdit, lickCard } from "../lib/lick";
-import { retryCard } from "../lib/retry";
 
 const PRIMARY =
   "relative rounded-lg bg-accent px-3 py-1 text-on-accent disabled:opacity-50 hover:bg-accent-hover transition-colors";
@@ -24,6 +25,49 @@ const SECONDARY =
   "relative rounded-lg border border-border px-3 py-1 hover:text-hover hover:border-hover transition-colors";
 
 const INPUT = "w-full rounded-lg border border-border bg-input px-3 py-2";
+
+/** Shown on a card while it waits for the heart. */
+export function Loader({ label }: { label: string }) {
+  return (
+    <span role="status" className="inline-flex items-center">
+      <span
+        aria-hidden="true"
+        className="size-4 animate-spin rounded-full border-2 border-accent border-t-transparent"
+      />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+/** The red bar with why changes of this project's board were rolled back. */
+export function BoardNotices({ project }: { project: string }) {
+  const { board } = useOptimisticBoard();
+  const notices = board.notices(project);
+  if (notices.length === 0) return null;
+  return (
+    <div role="alert" className="mb-3 flex items-start gap-2 rounded-lg bg-danger-soft px-3 py-2 text-danger">
+      <ul className="flex-1">
+        {notices.map((n) => (
+          <li key={n.cardId}>{n.text}</li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        onClick={() => board.dismiss(project)}
+        aria-label="Dismiss"
+        className="rounded px-1 hover:text-hover transition-colors"
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
+/** Whether a card still waits for the heart to report a change the user asked for. */
+function useIsPending(project: string, cardId: string): boolean {
+  const { board } = useOptimisticBoard();
+  return board.changes(project).some((c) => c.cardId === cardId);
+}
 
 /** The buttons of a card for its status, with the errors of those that report one. */
 export function CardActions({
@@ -40,20 +84,15 @@ export function CardActions({
   /** Given by the modal: shows 'Edit' on the cards that can be edited. */
   onEdit?: () => void;
 }) {
-  const qc = useQueryClient();
   const navigate = useNavigate();
+  const optimistic = useOptimisticBoard();
+  const pending = useIsPending(project, card.id);
   const lick = useMutation({
     mutationFn: () =>
       lickCard(project, card, {
         request: api,
         openChat: () => navigate({ to: "/p/$project", params: { project } }),
       }),
-  });
-  // The card is not moved here: it leaves Blocked when the heart's update refreshes the board.
-  const retry = useMutation({
-    mutationFn: () =>
-      retryCard(project, card.id, { confirm: (question) => window.confirm(question), request: api }),
-    onSuccess: (sent) => (sent ? qc.invalidateQueries({ queryKey: ["cards", project] }) : undefined),
   });
   return (
     <>
@@ -65,7 +104,7 @@ export function CardActions({
                 <button
                   key={action}
                   type="button"
-                  disabled={lick.isPending}
+                  disabled={pending || lick.isPending}
                   onClick={() => lick.mutate()}
                   className={PRIMARY}
                 >
@@ -74,7 +113,7 @@ export function CardActions({
               );
             case "bite":
               return (
-                <button key={action} type="button" onClick={onBite} className={PRIMARY}>
+                <button key={action} type="button" disabled={pending} onClick={onBite} className={PRIMARY}>
                   Bite this
                 </button>
               );
@@ -83,8 +122,9 @@ export function CardActions({
                 <button
                   key={action}
                   type="button"
+                  disabled={pending}
                   onClick={onApprove}
-                  className="relative rounded-lg bg-warning px-3 py-1 text-on-warning hover:bg-accent-hover transition-colors"
+                  className="relative rounded-lg bg-warning px-3 py-1 text-on-warning disabled:opacity-50 hover:bg-accent-hover transition-colors"
                 >
                   Approve merge
                 </button>
@@ -94,8 +134,10 @@ export function CardActions({
                 <button
                   key={action}
                   type="button"
-                  disabled={retry.isPending}
-                  onClick={() => retry.mutate()}
+                  disabled={pending}
+                  onClick={() =>
+                    void retryBlocked(optimistic, project, card.id, (question) => window.confirm(question))
+                  }
                   className={PRIMARY}
                 >
                   Retry
@@ -118,16 +160,11 @@ export function CardActions({
           }
         })}
         {onEdit && isEditable(card) && (
-          <button type="button" onClick={onEdit} className={SECONDARY}>
+          <button type="button" disabled={pending} onClick={onEdit} className={SECONDARY}>
             Edit
           </button>
         )}
       </div>
-      {retry.error && (
-        <p role="alert" className="mt-2 text-danger">
-          Could not retry: {retry.error.message}
-        </p>
-      )}
       {lick.error && (
         <p role="alert" className="mt-2 text-danger">
           Could not lick: {lick.error.message}
@@ -165,18 +202,15 @@ function useCardDetails(project: string, id: string) {
 function CardEditForm({ project, card, onDone }: { project: string; card: Card; onDone: () => void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const optimistic = useOptimisticBoard();
   const [form, setForm] = useState(() => editForm(card));
-  const save = useMutation({
-    mutationFn: () => saveCardEdit(project, card, form, api),
-    // The form closes once the board holds the updated card.
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["cards", project] }),
-        qc.invalidateQueries({ queryKey: ["card-details", project, card.id] }),
-      ]);
-      onDone();
-    },
-  });
+  // The form closes at once: the card already shows the new values, and the red bar reports a refusal.
+  const save = () => {
+    void saveEdit(optimistic, project, card, form).then(() =>
+      qc.invalidateQueries({ queryKey: ["card-details", project, card.id] }),
+    );
+    onDone();
+  };
   const askHead = useMutation({
     mutationFn: () =>
       askHeadToEdit(project, card.id, {
@@ -193,7 +227,7 @@ function CardEditForm({ project, card, onDone }: { project: string; card: Card; 
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (problems.length === 0 && !save.isPending) save.mutate();
+        if (problems.length === 0) save();
       }}
     >
       <label className="flex flex-col gap-1">
@@ -254,13 +288,8 @@ function CardEditForm({ project, card, onDone }: { project: string; card: Card; 
           ))}
         </ul>
       )}
-      {save.error && (
-        <p role="alert" className="text-danger">
-          Could not save: {save.error.message}
-        </p>
-      )}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" disabled={problems.length > 0 || save.isPending} className={PRIMARY}>
+        <button type="submit" disabled={problems.length > 0} className={PRIMARY}>
           Save
         </button>
         <button type="button" onClick={onDone} className={SECONDARY}>
@@ -303,6 +332,7 @@ export function CardDetailsModal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const details = useCardDetails(project, card.id);
+  const pending = useIsPending(project, card.id);
   // The card as it was when editing started; null while viewing.
   const [editing, setEditing] = useState<Card | null>(() => (startEditing && isEditable(card) ? card : null));
   useEffect(() => {
@@ -330,6 +360,7 @@ export function CardDetailsModal({
           <h2 id={titleId} className="min-w-0 flex-1 text-lg font-semibold break-words">
             {card.id} · {card.title}
           </h2>
+          {pending && <Loader label={`Waiting for the heart on ${card.id}`} />}
           <button
             type="button"
             onClick={onClose}
@@ -340,6 +371,8 @@ export function CardDetailsModal({
           </button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {/* A modal covers the board's own bar. */}
+          <BoardNotices project={project} />
           {editing ? (
             <CardEditForm project={project} card={editing} onDone={() => setEditing(null)} />
           ) : (
