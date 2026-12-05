@@ -301,6 +301,22 @@ export function parseFangReport(text: string): FangReport | null {
   return r.success ? r.data : null;
 }
 
+/** A fang's judgement of its findings against the open cards: for each finding (1-based), the card it repeats. */
+export const DuplicatesJudgement = z.object({
+  findings: z.array(
+    z.object({ finding: z.number().int().min(1), duplicateOf: z.string().trim().min(1).nullable() }),
+  ),
+});
+export type DuplicatesJudgement = z.infer<typeof DuplicatesJudgement>;
+
+export function parseDuplicates(text: string): DuplicatesJudgement | null {
+  const r = DuplicatesJudgement.safeParse(lastBlock(text, "boros-duplicates"));
+  return r.success ? r.data : null;
+}
+
+/** A finding on its way to a follow-up card, with the open card its fang judged it repeats, if any. */
+export type FollowUp = Finding & { duplicateOf?: string };
+
 export function parseVerdict(text: string): ChewVerdict | null {
   const r = ChewVerdict.safeParse(lastBlock(text, "boros-verdict"));
   return r.success ? r.data : null;

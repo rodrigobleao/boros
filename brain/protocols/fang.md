@@ -41,6 +41,16 @@ not change: finish it normally. Inside your scope, fix the problem yourself inst
 `path` is one file of this repository, relative to its root. `detail` says what is wrong and how it was found, so the
 next fang can fix it without searching.
 
+When other cards are open, the heart then sends you them and your findings, and asks whether each finding is the same
+problem as one of them, however it is worded and in whichever file. Judge from what you saw in the code, and answer
+only with the block (`duplicateOf` is the open card's id, or `null` for a new problem):
+
+```boros-duplicates
+{"findings": [{"finding": 1, "duplicateOf": "FIX-3"}, {"finding": 2, "duplicateOf": null}]}
+```
+
+A repeated finding becomes a comment on the open card instead of a new card.
+
 ## Protected paths (status `write_request`)
 
 You cannot write `.claude/skills/**`, `.claude/agents/**`, `.claude/commands/**` or `.claude/hooks/**`. When the

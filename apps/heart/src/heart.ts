@@ -45,7 +45,7 @@ import { Instructions } from "./sessions/instructions";
 import { SessionManager } from "./sessions/manager";
 import {
   type BacklogNewCard,
-  type Finding,
+  type FollowUp,
   type HeadAction,
   needsTap,
   parseActions,
@@ -954,7 +954,7 @@ export class Heart {
   private async createFollowUps(
     project: Project,
     from: Card,
-    findings: Finding[],
+    findings: FollowUp[],
     sessionId: string,
   ): Promise<void> {
     const ownScope = scopeMatcher(from);
@@ -968,7 +968,9 @@ export class Heart {
         !path.startsWith("/") && !path.split("/").some((s) => s === ".." || s === "" || s === ".git");
       if (!plain || /[\\*?[\]{}]/.test(path)) continue;
       if (ownScope(path)) continue; // the fang may fix it within its own card
-      const same = open.find((c) => sameProblem({ title: f.title, path }, c));
+      // The fang's own judgement first (it read the code); without one, the titles are compared.
+      const judged = f.duplicateOf ? open.find((c) => c.id === f.duplicateOf) : undefined;
+      const same = judged ?? open.find((c) => sameProblem({ title: f.title, path }, c));
       if (same) {
         // Not a new card: the open one hears of it, with where else it shows.
         await this.d.backend
