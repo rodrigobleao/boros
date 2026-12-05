@@ -64,7 +64,9 @@ function setup(script: FakeScript, referenceUrl?: (github: string) => string) {
   const fake = new FakeAdapter(script);
   const backend = new MemoryBackend();
   const db = new Db(":memory:");
+  const logged: string[] = [];
   heart = new Heart({
+    log: { warn: (m: string) => logged.push(`warn ${m}`) },
     paths,
     db,
     settings,
@@ -82,7 +84,7 @@ function setup(script: FakeScript, referenceUrl?: (github: string) => string) {
     name: "App",
     repos: [{ name: "web", path: code, github: "me/app" }],
   });
-  return { heart, backend, fake, code, root, db, settings, paths };
+  return { heart, backend, fake, code, root, db, settings, paths, logged };
 }
 
 const newCard = (id: string, extra: Partial<Card> = {}) => ({
@@ -1291,6 +1293,15 @@ describe("rescue sessions (ADR 0014)", () => {
     expect(t.told.at(-1)).toContain("Cancelled cards vanish from the board.");
   });
 
+  it("logs a rescue that fails to start", async () => {
+    const t = rescueSetup();
+    t.backend.createCard = async () => {
+      throw new Error("GitHub is down");
+    };
+    await expect(t.heart.startRescue("app", "fix it")).rejects.toThrow("GitHub is down");
+    expect(t.logged).toContainEqual(expect.stringMatching(/^warn .*rescue.*app.*GitHub is down/));
+  });
+
   it("refuses to ship while the agent works, or with nothing changed", async () => {
     const t = setup({ respond: () => "nothing to do" });
     await t.heart.startRescue("app", "look around");
@@ -1944,6 +1955,32 @@ describe("backlog cards (ADR 0020)", () => {
     await t.heart.status.write(project);
     const cards = readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8");
     expect(cards).toContain("Ids of done and cancelled cards (never reuse them): APP-1");
+  });
+
+  it("promotes a card that one listing from GitHub left out", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [idea("APP-1", "near-term")] }));
+    await t.say(block({ action: "promote_card", card: "APP-1", fields }));
+    const pending = t.heart.listPendingActions().at(-1);
+    const list = t.backend.listCards.bind(t.backend);
+    let calls = 0;
+    t.backend.listCards = async (project) => {
+      const cards = await list(project);
+      return calls++ === 0 ? cards.filter((c) => c.id !== "APP-1") : cards;
+    };
+
+    await t.heart.approveAction(pending?.id ?? "");
+    expect(t.card("APP-1")?.status).toBe("ready");
+    expect(t.logged.some((l) => l.startsWith("warn") && l.includes("APP-1"))).toBe(true);
+  });
+
+  it("logs a confirmed action that fails", async () => {
+    const t = backlogHead();
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1")] }));
+    await t.say(block({ action: "promote_card", card: "APP-1", fields }));
+    const pending = t.heart.listPendingActions().at(-1);
+    await expect(t.heart.approveAction(pending?.id ?? "")).rejects.toThrow();
+    expect(t.logged).toContainEqual(expect.stringMatching(/^warn .*APP-1 is ready, not in the backlog/));
   });
 
   it("refuses to promote a card that is not in the backlog", async () => {

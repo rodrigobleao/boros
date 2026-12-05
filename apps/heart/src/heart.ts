@@ -54,8 +54,15 @@ import { StatusBoard, transcriptFile } from "./status/board";
 import { maskSecrets } from "./transcripts/mask";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS, Updater, type UpdaterDeps } from "./update/updater";
 
+/** Where the heart reports what failed without anyone watching (the daemon's log). */
+export interface HeartLog {
+  warn(msg: string): void;
+}
+
 export interface HeartDeps {
   paths: BorosPaths;
+  /** The daemon's log; absent, failures are only told to the user and the head. */
+  log?: HeartLog;
   db: Db;
   settings: SettingsStore;
   backend: CardsBackend;
@@ -652,6 +659,9 @@ export class Heart {
       await this.execute(pending.project, pending.action);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
+      this.d.log?.warn(
+        `confirmed ${pending.action.action} in ${pending.project ?? "the global chat"} failed: ${why}`,
+      );
       this.noteForHead(pending.project, `${pending.summary} — failed: ${why}`);
       throw e;
     }
@@ -806,8 +816,7 @@ export class Heart {
       }
       case "promote_card": {
         const project = this.ownProject(projectSlug);
-        const card = (await this.cards(project)).find((c) => c.id === action.card);
-        if (!card) throw new Error(`${project.slug} has no card ${action.card}`);
+        const card = await this.findCard(project, action.card);
         if (card.status !== "backlog")
           throw new Error(`${card.id} is ${card.status}, not in the backlog: change it with update_card`);
         const promoted = Card.parse({ ...card, ...action.fields, status: "ready", backlog: undefined });
@@ -978,8 +987,7 @@ export class Heart {
   /** Put a blocked card back in Ready; its next run continues on its existing branch and pull request. */
   async retryCard(projectSlug: string, cardId: string, reason: string) {
     const project = this.projects.get(projectSlug);
-    const card = (await this.cards(project)).find((c) => c.id === cardId);
-    if (!card) throw new Error(`${project.slug} has no card ${cardId}`);
+    const card = await this.findCard(project, cardId);
     if (card.status !== "blocked")
       throw new Error(`${cardId} is ${card.status}, not blocked: only blocked cards can be retried`);
     if (HEART_CARD.test(card.id))
@@ -1040,7 +1048,12 @@ export class Heart {
   // ---------- rescue (ADR 0014) ----------
 
   async startRescue(projectSlug: string, goal: string) {
-    const r = await this.rescue.start(this.projects.get(projectSlug), goal);
+    const r = await this.rescue.start(this.projects.get(projectSlug), goal).catch((e: unknown) => {
+      this.d.log?.warn(
+        `rescue in ${projectSlug} failed to start: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      throw e;
+    });
     this.notify(
       "head.question",
       `${r.card.id} started`,
@@ -1157,9 +1170,21 @@ export class Heart {
       throw new Error(`${dead.join("; ")}. Depend only on cards that exist and are not cancelled.`);
   }
 
+  /**
+   * A card by id, read from the backend. GitHub's issue list has once left out a card that existed: before saying a
+   * card is missing, read the list once more.
+   */
+  private async findCard(project: Project, id: string): Promise<Card> {
+    const first = (await this.cards(project)).find((c) => c.id === id);
+    if (first) return first;
+    const again = (await this.cards(project)).find((c) => c.id === id);
+    if (!again) throw new Error(`${project.slug} has no card ${id}`);
+    this.d.log?.warn(`${project.slug}: the card list left out ${id}; it was there on a second read`);
+    return again;
+  }
+
   private async unfinishedCard(project: Project, id: string): Promise<Card> {
-    const card = (await this.cards(project)).find((c) => c.id === id);
-    if (!card) throw new Error(`${project.slug} has no card ${id}`);
+    const card = await this.findCard(project, id);
     if (card.status === "done" || card.status === "cancelled")
       throw new Error(`${id} is already ${card.status}`);
     return card;
