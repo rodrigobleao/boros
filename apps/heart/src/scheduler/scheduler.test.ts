@@ -101,7 +101,7 @@ describe("pickBatch", () => {
 });
 
 describe("decideParallelism", () => {
-  const limits = { maxAgents: 6, cpuLimit: 0.85, memoryLimit: 0.85, maxMergeQueue: 3 };
+  const limits = { maxAgents: 6, cpuLimit: 0.85, memoryLimit: 0.85, maxMergeQueue: 3, minFreeDiskGb: 5 };
   const calm = { cpu: 0.3, memory: 0.4, rateLimitedRecently: false, mergeQueue: 0 };
 
   it("runs every independent card when nothing is under pressure", () => {
@@ -116,6 +116,16 @@ describe("decideParallelism", () => {
     const d = decideParallelism(3, 4, { ...calm, cpu: 0.9 }, limits);
     expect(d.allowed).toBe(3);
     expect(d.limitedBy).toContain("CPU");
+  });
+
+  it("starts no new card while the disk is under its free-space floor, without stopping running ones", () => {
+    const d = decideParallelism(2, 4, { ...calm, freeDiskGb: 3.2 }, limits);
+    expect(d).toEqual({ allowed: 2, limitedBy: "disk 3.2 GB free, under 5 GB" });
+  });
+
+  it("starts cards when the disk has room or its free space is unknown", () => {
+    expect(decideParallelism(0, 2, { ...calm, freeDiskGb: 40 }, limits).allowed).toBe(2);
+    expect(decideParallelism(0, 2, { ...calm, freeDiskGb: null }, limits).allowed).toBe(2);
   });
 
   it("halves on provider rate limits", () => {

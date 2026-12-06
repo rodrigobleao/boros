@@ -8,6 +8,7 @@ import { type CardsBackend, MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
+import { cwdFolderName } from "./pipeline/runner";
 import { FakeAdapter, type FakeScript } from "./runtimes/fake";
 import { createApp } from "./server/app";
 import { SettingsStore } from "./settings/store";
@@ -31,7 +32,7 @@ afterEach(() => heart?.stop());
 function setup(
   script: FakeScript,
   referenceUrl?: (github: string) => string,
-  extra: { researchTokenCap?: number } = {},
+  extra: { researchTokenCap?: number; freeDiskGb?: number; agentTempDirs?: string[]; now?: () => Date } = {},
 ) {
   const root = tempDir("e2e");
   const env = {
@@ -78,13 +79,22 @@ function setup(
     settings,
     backend,
     adapters: { fake },
-    signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0 }),
+    signals: () => ({
+      cpu: 0.1,
+      memory: 0.1,
+      rateLimitedRecently: false,
+      mergeQueue: 0,
+      freeDiskGb: extra.freeDiskGb ?? 100,
+    }),
     quotaMarginMs: 0,
     // Never restart the test process, whatever this repository's checkout does.
     update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
     referenceUrl,
     checksPollMs: 1,
     researchTokenCap: extra.researchTokenCap,
+    // Never the runtime's real temporary folders.
+    agentTempDirs: extra.agentTempDirs ?? [],
+    now: extra.now,
   });
   heart.projects.upsert({
     slug: "app",
@@ -3458,5 +3468,90 @@ describe("the judge", () => {
       expect(env.heart.decisions.list("app", "interview").map((d) => d.choice)).toEqual(["SQLite"]);
       expect(env.heart.notifier.list().map((n) => n.event)).toContain("head.question");
     });
+  });
+});
+
+describe("the machine (principles 7 and 9)", () => {
+  const done = (opts: { level: string }) => (opts.level === "investigator" ? approve : report("done"));
+  const stored = (id: string) =>
+    Card.parse({ ...newCard(id), project: "app", status: "ready", createdAt: "2026-12-06T00:00:00Z" });
+
+  function withBoros(env: ReturnType<typeof setup>) {
+    env.heart.projects.upsert({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: env.paths.repo, github: "me/boros" }],
+    });
+  }
+
+  function diskFull(): Error {
+    const e = Object.assign(
+      new Error("ENOSPC: no space left on device, open '/Users/x/.boros/transcripts/02d.jsonl'"),
+      { code: "ENOSPC" },
+    );
+    e.stack = `Error: ENOSPC\n    at writeFileSync (node:fs:1:1)\n    at Transcripts.append (${join(import.meta.dirname, "transcripts/store.ts")}:10:5)`;
+    return e;
+  }
+
+  it("files no FIX card for an environment error and warns once per code per hour", async () => {
+    const env = setup({ respond: done });
+    withBoros(env);
+    await env.heart.reportProblem(diskFull(), "UI-26");
+    await env.heart.reportProblem(diskFull(), "UI-26");
+    await env.heart.reportProblem(
+      Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }),
+      "chat",
+    );
+    expect([...env.backend.cards.values()].filter((c) => c.id.startsWith("FIX-"))).toEqual([]);
+    const events = env.heart.notifier.list().map((n) => n.event);
+    expect(events.filter((e) => e === "machine.problem")).toHaveLength(2);
+    expect(events).not.toContain("heart.problem");
+  });
+
+  it("warns again about the same environment error after an hour", async () => {
+    let now = new Date("2026-12-06T10:00:00Z");
+    const env = setup({ respond: done }, undefined, { now: () => now });
+    await env.heart.reportProblem(diskFull(), "UI-26");
+    now = new Date("2026-12-06T10:59:00Z");
+    await env.heart.reportProblem(diskFull(), "UI-26");
+    now = new Date("2026-12-06T11:01:00Z");
+    await env.heart.reportProblem(diskFull(), "UI-26");
+    const sent = env.heart.notifier.list().filter((n) => n.event === "machine.problem");
+    expect(sent).toHaveLength(2);
+  });
+
+  it("starts no card while the disk is low, and says why in the status and the digest", async () => {
+    const env = setup({ respond: done }, undefined, { freeDiskGb: 2 });
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(project, stored("APP-1"));
+    expect(await env.heart.command("app", "eat")).toContain("disk 2.0 GB free, under 5 GB");
+    await env.heart.idle();
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    expect(await env.heart.command("app", "rattle")).toContain(
+      "Machine: no new card starts while the disk 2.0 GB free, under 5 GB",
+    );
+    await env.heart.status.write(project);
+    expect(readFileSync(join(env.heart.status.dir("app"), "cards.md"), "utf8")).toContain("disk 2.0 GB free");
+    const digest = await env.heart.digest.view("app");
+    expect(digest.idle).toContain("APP-1: no new card starts while the disk 2.0 GB free, under 5 GB");
+    expect(env.heart.notifier.list().map((n) => n.event)).toContain("machine.problem");
+  });
+
+  it("removes the temporary folder a card's sessions got from the runtime when the card ends", async () => {
+    const agentTemp = tempDir("agent-temp");
+    const env = setup({ respond: done, writes: { "src/a.ts": "a\n" } }, undefined, {
+      agentTempDirs: [agentTemp],
+    });
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(project, stored("APP-1"));
+    const mine = join(agentTemp, cwdFolderName(join(env.paths.worktrees, "app", "APP-1")));
+    const other = join(agentTemp, cwdFolderName(join(env.paths.worktrees, "app", "APP-10")));
+    mkdirSync(join(mine, "session", "tasks"), { recursive: true });
+    mkdirSync(other, { recursive: true });
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(existsSync(mine)).toBe(false);
+    expect(existsSync(other)).toBe(true);
   });
 });

@@ -43,6 +43,8 @@ export class StatusBoard {
       runner: CardRunner;
       statusDir: string;
       worktreesDir: string;
+      /** What the machine currently stops (a low disk), shown at the top; null when nothing. */
+      machine?: () => string | null;
       now: () => Date;
     },
   ) {}
@@ -83,6 +85,7 @@ export class StatusBoard {
     const head = [
       `# Cards of ${project.name} (${project.slug})`,
       `Updated ${this.d.now().toISOString()}. Unfinished cards only; done and cancelled cards are on the board.`,
+      this.d.machine?.() ?? "",
       finished.length > 0 ? `Ids of done and cancelled cards (never reuse them): ${finished.join(", ")}` : "",
     ]
       .filter((l) => l !== "")

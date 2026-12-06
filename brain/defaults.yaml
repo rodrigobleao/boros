@@ -49,6 +49,8 @@ scheduler:
   cpuLimit: 0.85
   memoryLimit: 0.85
   maxMergeQueue: 3
+  # Under this many free GB on the volumes of the worktrees and temp folders, no new card starts.
+  minFreeDiskGb: 5
 
 quality:
   maxReviewRounds: 2
@@ -100,6 +102,7 @@ notifications:
     version.ready_to_shed: passive
     brain.update_available: passive
     heart.problem: time_sensitive
+    machine.problem: active
     main.red: time_sensitive
     digest.ready: active
   # Each project's daily digest (local HH:MM); null sends it when the sleep period ends.
