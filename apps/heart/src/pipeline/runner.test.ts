@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
 import { Git } from "../git";
 import { findCardBranch, findPullRequest } from "./runner";
 
@@ -10,7 +9,7 @@ const BRANCH = "feat/APP-1-card";
 
 /** A clone with a bare origin: the card branch exists locally and on the remote, at the same commit. */
 function repos() {
-  const root = mkdtempSync(join(tmpdir(), "boros-retry-"));
+  const root = tempDir("retry");
   const origin = join(root, "origin.git");
   const code = join(root, "code");
   const git = (cwd: string, ...args: string[]) =>

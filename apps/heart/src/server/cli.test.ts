@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { tempDir } from "../../test/temp";
 import type { Heart } from "../heart";
 import { createApp } from "./app";
 import { ensureCliToken } from "./cli-token";
@@ -138,7 +139,7 @@ describe("local CLI control", () => {
 
 describe("the CLI token", () => {
   it("is created once, readable only by its owner", () => {
-    const file = join(mkdtempSync(join(tmpdir(), "boros-token-")), "cli-token");
+    const file = join(tempDir("token"), "cli-token");
     const token = ensureCliToken(file);
     expect(token).toMatch(/^[0-9a-f]{64}$/);
     expect(statSync(file).mode & 0o777).toBe(0o600);

@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
 import { appendLessons } from "../project/lessons";
 import { References } from "../project/references";
@@ -12,7 +12,7 @@ import { adoptedItems, loadPrey, preyFor } from "./prey";
 import { PreyService } from "./service";
 
 const preyDir = join(import.meta.dirname, "../../test/fixtures/prey");
-const tmp = () => mkdtempSync(join(tmpdir(), "boros-cat-"));
+const tmp = () => tempDir("cat");
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
 

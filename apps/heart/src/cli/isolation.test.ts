@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { removeLater, tempDir } from "../../test/temp";
 import { borosPaths } from "../paths";
 import { FakeAdapter } from "../runtimes/fake";
 import type { StartOptions } from "../runtimes/types";
@@ -12,7 +12,7 @@ const brain = join(import.meta.dirname, "../../../../brain");
 
 /** Runs the self-test against a fake agent that writes what a given sandbox would let it write. */
 async function run(behave: (opts: StartOptions, prompt: string) => void) {
-  const home = mkdtempSync(join(tmpdir(), "boros-doctor-"));
+  const home = tempDir("doctor");
   const paths = borosPaths({ BOROS_HOME: home });
   const settings = new SettingsStore({
     defaultsFile: join(brain, "defaults.yaml"),
@@ -21,6 +21,8 @@ async function run(behave: (opts: StartOptions, prompt: string) => void) {
   });
   const adapter = new FakeAdapter({
     respond: (opts, prompt) => {
+      // runIsolationTest leaves its work folder (the agent's cwd) behind: remove it with the test's own folders.
+      removeLater(opts.cwd);
       behave(opts, prompt);
       return "done";
     },
