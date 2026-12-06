@@ -4422,7 +4422,8 @@ describe("lick all: an interview queue over the backlog (ADR 0030)", () => {
     heart = restarted;
     await restarted.recover();
     await restarted.resumeInterviews();
-    await restarted.interviews.idle();
+    // The continue turn runs in the background; idle() waits for it.
+    await restarted.idle();
     expect(restarted.interviews.view("app")?.entries.map((e) => `${e.card}:${e.state}:${e.skips}`)).toEqual([
       "APP-1:open:0",
       "APP-3:queued:0",
@@ -4431,6 +4432,7 @@ describe("lick all: an interview queue over the backlog (ADR 0030)", () => {
     const chat = restarted.sessions.chats.forCard("app", "APP-1")?.sessionId ?? "";
     expect(restarted.sessions.isLive(chat)).toBe(true);
     expect(chatSays(restarted, chat, "lick APP-1")).toBe(true);
+    expect(chatSays(restarted, chat, "boros restarted during this interview")).toBe(true);
 
     restarted.interviews.drop("app", "APP-1");
     await restarted.interviews.idle();

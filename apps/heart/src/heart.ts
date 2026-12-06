@@ -182,6 +182,8 @@ export class Heart {
   readonly adopt: AdoptService;
   /** Adoptions running in the background (ADR 0016). */
   private adoptions = new Set<Promise<unknown>>();
+  /** Interviews told to continue after a restart, running in the background (ADR 0030). */
+  private continuing = new Set<Promise<void>>();
   readonly updater: Updater;
   /** Why no new card starts because the disk is low (as of the last tick); null when it has room. */
   private diskLow: string | null = null;
@@ -437,10 +439,11 @@ export class Heart {
 
   start(tickMs = 5_000): void {
     void this.recover()
-      .then(() => this.resumeInterviews())
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
       // After a restart no session of the previous process runs: the first sweep removes their temp folders.
       .then(() => this.sweepDisk())
+      // Agent turns never hold up recovery: lick all resumes last, its interviews in the background.
+      .then(() => this.resumeInterviews())
       .catch((e) => this.problem(e));
     this.timer = setInterval(() => void this.tick().catch((e) => this.problem(e)), tickMs);
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
@@ -785,7 +788,8 @@ export class Heart {
 
   /**
    * After a restart lick all continues (ADR 0030): interviews whose chat is gone end, autonomous ones are told to go
-   * on where they stopped (nobody else would write to them), and free slots open the next cards.
+   * on where they stopped (nobody else would write to them), and free slots open the next cards. The continue turns
+   * run in the background: this resolves without waiting for any agent.
    */
   async resumeInterviews(): Promise<void> {
     const open = (sessionId: string) => {
@@ -794,20 +798,24 @@ export class Heart {
     };
     for (const { project, sessionId } of this.interviews.recover(open)) {
       if (this.sessions.chatMode(sessionId) !== "autonomous") continue;
-      try {
-        const info = this.reviveChat(sessionId);
-        const turn = await this.sessions.send(
-          sessionId,
-          "boros restarted during this interview: continue it where it stopped.",
-          "heart",
-          this.headFacts(info),
-        );
-        await this.handleHeadOutput(project, turn.text, sessionId);
-      } catch (e) {
-        this.problem(e, `resuming the interview in chat ${sessionId}`);
-      }
+      const run: Promise<void> = this.continueInterview(project, sessionId)
+        .catch((e: unknown) => this.problem(e, `resuming the interview in chat ${sessionId}`))
+        .finally(() => this.continuing.delete(run));
+      this.continuing.add(run);
     }
     await this.interviews.pumpAll();
+  }
+
+  /** Tell an interview's head that boros restarted, and handle its answer like any head turn. */
+  private async continueInterview(project: string, sessionId: string): Promise<void> {
+    const info = this.reviveChat(sessionId);
+    const turn = await this.sessions.send(
+      sessionId,
+      "boros restarted during this interview: continue it where it stopped.",
+      "heart",
+      this.headFacts(info),
+    );
+    await this.handleHeadOutput(project, turn.text, sessionId);
   }
 
   /** A fresh Boros Head: the old one moves to History and project-wide events go to the new one. */
@@ -2427,8 +2435,8 @@ export class Heart {
 
   /** Wait for every running card (tests). */
   async idle(): Promise<void> {
-    while (this.running.size > 0 || this.adoptions.size > 0)
-      await Promise.allSettled([...this.running.values(), ...this.adoptions]);
+    while (this.running.size > 0 || this.adoptions.size > 0 || this.continuing.size > 0)
+      await Promise.allSettled([...this.running.values(), ...this.adoptions, ...this.continuing]);
     await this.interviews.idle();
   }
 
@@ -2747,10 +2755,10 @@ const EDITABLE = {
 /** Rounds of questions the judge answers in a row for an autonomous chat before one waits for the user. */
 const AUTONOMOUS_ROUNDS = 8;
 
-/** Commands the heart runs when typed alone in a head's chat. shed, evolve and the skills stay on their buttons. */
 /** The commands the heart runs: the shared ones, and `lick all` / `lick stop` (ADR 0030). */
 export type HeartCommand = Command | "lick";
 
+/** Commands the heart runs when typed alone in a head's chat. shed, evolve and the skills stay on their buttons. */
 const TYPED_COMMAND = /^(bite|eat|bask|rattle)(?:\s+(\S.*))?$/i;
 /** `lick all [long-term]` and `lick stop` run in the heart; `lick <ID>` goes to the head as an interview. */
 const LICK_COMMAND = /^(lick)\s+(all(?:\s+(?:near-term|long-term))?|stop)$/i;
