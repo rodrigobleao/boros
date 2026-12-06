@@ -2370,6 +2370,37 @@ describe("backlog cards (ADR 0020)", () => {
     expect(t.card("APP-2")?.consumes).toEqual([]);
   });
 
+  it("never lists a Ready card as skipped when a running or done card produces its contract", async () => {
+    const t = backlogHead();
+    const project = t.heart.projects.get("app");
+    const stored = (id: string, extra: Partial<Card>) =>
+      Card.parse({
+        ...newCard(id),
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-05T00:00:00Z",
+        ...extra,
+      });
+    await t.backend.createCard(project, stored("APP-1", { status: "done", produces: ["contract:api@v1"] }));
+    await t.backend.createCard(
+      project,
+      stored("APP-2", { status: "in_progress", produces: ["contract:ui@v1"] }),
+    );
+    await t.backend.createCard(
+      project,
+      stored("APP-3", { consumes: ["contract:api@v1"], writeScope: ["a/**"] }),
+    );
+    await t.backend.createCard(
+      project,
+      stored("APP-4", { consumes: ["contract:ui@v1"], writeScope: ["b/**"] }),
+    );
+    await t.backend.createCard(project, stored("APP-5", { consumes: ["nobody's"], writeScope: ["c/**"] }));
+    const rattle = await t.heart.command("app", "rattle");
+    expect(rattle).toContain("- skipped: APP-5: it consumes nobody's");
+    expect(rattle).not.toContain("skipped: APP-3");
+    expect(rattle).not.toContain("skipped: APP-4");
+  });
+
   it("skips only a Ready card whose contract nobody produces: every other card runs", async () => {
     const t = backlogHead();
     const project = t.heart.projects.get("app");

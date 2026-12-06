@@ -1820,14 +1820,17 @@ export class Heart {
   private async rattle(project: Project): Promise<string> {
     const cards = await this.cards(project);
     const by = (s: CardStatus) => cards.filter((c) => c.status === s);
+    const unproduced = unproducedContracts(cards);
     const lines = [
       `${project.name}: ${by("ready").length} ready · ${by("in_progress").length + by("review").length} running · ${by("needs_decision").length} need you · ${by("blocked").length} blocked · ${by("done").length} done`,
       ...by("needs_decision").map((c) => `- needs you: ${c.id} ${c.title}`),
       ...by("blocked").map((c) => `- blocked: ${c.id} ${c.title}`),
       ...by("awaiting_approval").map((c) => `- awaiting approval: ${c.id} ${c.title}`),
-      ...[...unproducedContracts(by("ready"))].map(
-        ([id, contracts]) => `- skipped: ${id}: ${unproducedReason(contracts)}`,
-      ),
+      // Every card produces, whatever its status: only the Ready cards that are skipped are listed.
+      ...by("ready").flatMap((c) => {
+        const missing = unproduced.get(c.id);
+        return missing ? [`- skipped: ${c.id}: ${unproducedReason(missing)}`] : [];
+      }),
     ];
     const machine = this.machineStatus();
     return (machine ? [...lines, `- ${machine}`] : lines).join("\n");
