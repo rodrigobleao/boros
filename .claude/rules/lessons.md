@@ -39,3 +39,4 @@ longer true.
 - Create temporary folders in heart tests with tempDir() from apps/heart/test/temp.ts (or register folders the code under test creates with removeLater()); a run that leaves a folder with its prefix fails at global teardown (FIX-21)
 - settings.test.ts pins which notification events are time_sensitive by default: adding a time_sensitive event needs that test changed (outside most cards' scope) (HEART-40)
 - In the sandbox $TMPDIR is the shared agent temp root (/tmp/claude-<uid>), not the per-cwd folder: per-card cleanup does not catch `mktemp -d "$TMPDIR/..."` folders, only the session itself can (HEART-40)
+- Consumed contracts that no open card produces count as frozen in select.ts frozenContracts: the heart skips such cards with unproducedContracts (scheduler/preflight.ts) in pick and tick, not in select.ts (FIX-13)

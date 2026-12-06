@@ -2290,6 +2290,163 @@ describe("backlog cards (ADR 0020)", () => {
     expect(t.card("APP-2")?.status).toBe("backlog");
   });
 
+  it("refuses cards that consume a contract no card produces, naming the contracts that exist", async () => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1", { produces: ["contract:auth-api@v1"] }));
+    await t.create(newCard("APP-2", { consumes: ["the auth API from APP-1"] }));
+    expect(t.card("APP-2")).toBeUndefined();
+    expect(
+      t
+        .chat()
+        .some(
+          (m) =>
+            m.includes("APP-2 consumes the auth API from APP-1, which no unfinished or done card produces") &&
+            m.includes("(contract:auth-api@v1)"),
+        ),
+    ).toBe(true);
+  });
+
+  it("accepts a contract produced by a card of the same action", async () => {
+    const t = backlogHead();
+    await t.create(
+      newCard("APP-1", { produces: ["contract:api@v1"] }),
+      newCard("APP-2", { consumes: ["contract:api@v1"] }),
+    );
+    expect(t.card("APP-2")?.consumes).toEqual(["contract:api@v1"]);
+  });
+
+  it("refuses to promote a card that consumes a contract no card produces", async () => {
+    const t = backlogHead();
+    await t.create(idea("APP-1", "near-term"));
+    await t.say(
+      block({ action: "promote_card", card: "APP-1", fields: { ...fields, consumes: ["nothing@v1"] } }),
+    );
+    expect(
+      t
+        .chat()
+        .some((m) => m.includes("APP-1 consumes nothing@v1, which no unfinished or done card produces")),
+    ).toBe(true);
+    expect(t.card("APP-1")?.status).toBe("backlog");
+  });
+
+  it("fixes a card's contracts, title and description in place, on the same issue", async () => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1", { produces: ["contract:api@v1"] }), newCard("APP-2"));
+    const issue = t.card("APP-2")?.issue;
+    await t.say(
+      block({
+        action: "update_card",
+        card: "APP-2",
+        reason: "it uses APP-1's API",
+        changes: {
+          consumes: ["contract:api@v1"],
+          produces: ["contract:ui@v1"],
+          title: "Use the API",
+          description: "The screen calls the API.",
+        },
+      }),
+    );
+    expect(t.card("APP-2")).toMatchObject({
+      id: "APP-2",
+      issue,
+      status: "ready",
+      title: "Use the API",
+      description: "The screen calls the API.",
+      consumes: ["contract:api@v1"],
+      produces: ["contract:ui@v1"],
+    });
+    expect(t.backend.comments.at(-1)?.body).toMatch(/Changed: .*consumes.*produces/);
+  });
+
+  it("refuses an update whose consumes no card produces, keeping the card as it was", async () => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1", { produces: ["contract:api@v1"] }), newCard("APP-2"));
+    await t.say(
+      block({ action: "update_card", card: "APP-2", reason: "x", changes: { consumes: ["contract:API"] } }),
+    );
+    expect(
+      t.chat().some((m) => m.includes("APP-2 consumes contract:API") && m.includes("(contract:api@v1)")),
+    ).toBe(true);
+    expect(t.card("APP-2")?.consumes).toEqual([]);
+  });
+
+  it("never lists a Ready card as skipped when a running or done card produces its contract", async () => {
+    const t = backlogHead();
+    const project = t.heart.projects.get("app");
+    const stored = (id: string, extra: Partial<Card>) =>
+      Card.parse({
+        ...newCard(id),
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-05T00:00:00Z",
+        ...extra,
+      });
+    await t.backend.createCard(project, stored("APP-1", { status: "done", produces: ["contract:api@v1"] }));
+    await t.backend.createCard(
+      project,
+      stored("APP-2", { status: "in_progress", produces: ["contract:ui@v1"] }),
+    );
+    await t.backend.createCard(
+      project,
+      stored("APP-3", { consumes: ["contract:api@v1"], writeScope: ["a/**"] }),
+    );
+    await t.backend.createCard(
+      project,
+      stored("APP-4", { consumes: ["contract:ui@v1"], writeScope: ["b/**"] }),
+    );
+    await t.backend.createCard(project, stored("APP-5", { consumes: ["nobody's"], writeScope: ["c/**"] }));
+    const rattle = await t.heart.command("app", "rattle");
+    expect(rattle).toContain("- skipped: APP-5: it consumes nobody's");
+    expect(rattle).not.toContain("skipped: APP-3");
+    expect(rattle).not.toContain("skipped: APP-4");
+  });
+
+  it("skips only a Ready card whose contract nobody produces: every other card runs", async () => {
+    const t = backlogHead();
+    const project = t.heart.projects.get("app");
+    const stored = (id: string, extra: Partial<Card>) =>
+      Card.parse({
+        ...newCard(id),
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-05T00:00:00Z",
+        ...extra,
+      });
+    await t.backend.createCard(project, stored("APP-1", { produces: ["contract:api@v1"] }));
+    await t.backend.createCard(
+      project,
+      stored("APP-2", { consumes: ["the API of APP-1"], writeScope: ["docs/**"] }),
+    );
+
+    const reply = await t.heart.command("app", "eat");
+    expect(reply).toContain("Eating app: running APP-1.");
+    expect(reply).toContain("- APP-2 consumes the API of APP-1, which no unfinished or done card produces");
+    expect(t.heart.runningCards()).not.toContain("app/APP-2");
+    expect(await t.heart.command("app", "bite", "APP-2")).toContain(
+      "APP-2 cannot start: it consumes the API of APP-1",
+    );
+
+    await t.heart.status.write(project);
+    const cards = readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8");
+    expect(cards).toContain(
+      "Contracts produced by unfinished or done cards (copy them exactly into consumes):\n- contract:api@v1",
+    );
+    expect(cards).toContain("- consumes: the API of APP-1 · produces: none");
+    expect(cards).toContain("- skipped by the scheduler: it consumes the API of APP-1");
+    const digest = await t.heart.digest.view("app");
+    expect(digest.idle.some((l) => l.startsWith("APP-2 is skipped: it consumes the API of APP-1"))).toBe(
+      true,
+    );
+    expect(await t.heart.command("app", "rattle")).toContain(
+      "- skipped: APP-2: it consumes the API of APP-1",
+    );
+
+    await t.heart.command("app", "bask");
+    await t.heart.idle();
+    expect(t.card("APP-1")?.status).toBe("done");
+    expect(t.card("APP-2")?.status).toBe("ready");
+  });
+
   it("never fails on, nor deletes, what others put in the status folder", async () => {
     const t = backlogHead();
     const project = t.heart.projects.get("app");

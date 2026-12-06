@@ -19,6 +19,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Defaults: the `judge` role (`roles.judge`).
 
 ### Changed
+- Head rules: copy contracts verbatim from the status file's list of produced contracts, prefer `dependsOn` when
+  only the order matters, and fix a card in place with `update_card` (now also `title`, `description`, `consumes`
+  and `produces`), never by cancelling and recreating it (FIX-13).
 - Head rules: the user's standing rules about how boros operates are recorded in boros's `docs/principles.md`
   (and an ADR when needed), and boros cards are planned consistent with it (ADR 0028).
 - Head rules, `interview` and `plan-cards` skills: card actions (`create_cards`, `promote_card`, `update_card`,

@@ -4,6 +4,7 @@ import type { Card, CardDetails, CardStatus, ChatMessage, Project } from "@boros
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import type { CardRunner } from "../pipeline/runner";
+import { producedContracts, unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import type { SessionManager } from "../sessions/manager";
 import { parseFangReport } from "../sessions/protocol";
 import { maskSecrets } from "../transcripts/mask";
@@ -74,8 +75,13 @@ export class StatusBoard {
     const dir = this.dir(project.slug);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const states = this.states(project.slug);
+    const all = this.d.db
+      .all<{ json: string }>("SELECT json FROM cards WHERE project = ?", project.slug)
+      .map((r) => JSON.parse(r.json) as Card);
+    const produced = producedContracts(all);
+    const unproduced = unproducedContracts(all);
     const sections: string[] = [];
-    for (const s of states) sections.push(await this.section(project, s));
+    for (const s of states) sections.push(await this.section(project, s, unproduced.get(s.card.id)));
     const finished = this.d.db
       .all<{ id: string }>(
         "SELECT id FROM cards WHERE project = ? AND status IN ('done', 'cancelled') ORDER BY id",
@@ -87,6 +93,10 @@ export class StatusBoard {
       `Updated ${this.d.now().toISOString()}. Unfinished cards only; done and cancelled cards are on the board.`,
       this.d.machine?.() ?? "",
       finished.length > 0 ? `Ids of done and cancelled cards (never reuse them): ${finished.join(", ")}` : "",
+      // Verbatim, one per line: a consumes must copy one of them exactly (FIX-13).
+      produced.length > 0
+        ? `Contracts produced by unfinished or done cards (copy them exactly into consumes):\n${produced.map((c) => `- ${c}`).join("\n")}`
+        : "No card produces a contract yet: use dependsOn when only the order matters.",
     ]
       .filter((l) => l !== "")
       .join("\n\n");
@@ -194,7 +204,7 @@ export class StatusBoard {
     return run?.t ?? null;
   }
 
-  private async section(project: Project, s: CardState): Promise<string> {
+  private async section(project: Project, s: CardState, unproduced?: string[]): Promise<string> {
     const c = s.card;
     // A backlog card has no scope, criteria or fang yet: what it is about is all the head needs to promote it.
     if (c.status === "backlog")
@@ -211,9 +221,11 @@ export class StatusBoard {
       `- status: ${c.status}`,
       `- repo: ${c.repo} · type: ${c.type} · risk: ${c.risk} · depends on: ${c.dependsOn.join(", ") || "none"}`,
       // Whole lists: update_card replaces them, so the head needs every entry to add one.
+      `- consumes: ${c.consumes.join(", ") || "none"} · produces: ${c.produces.join(", ") || "none"}`,
       `- write scope: ${c.writeScope.join(", ")}`,
       `- acceptance:\n${c.acceptance.map((a) => `  - ${oneLine(a, MAX_ENTRY)}`).join("\n")}`,
     ];
+    if (unproduced) lines.push(`- skipped by the scheduler: ${unproducedReason(unproduced)}`);
     if (s.question) lines.push(`- waiting for an answer: ${oneLine(s.question, MAX_ENTRY)}`);
     if (s.error) lines.push(`- last error: ${oneLine(s.error, MAX_ENTRY)}`);
     lines.push(

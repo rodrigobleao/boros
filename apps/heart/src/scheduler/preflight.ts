@@ -2,7 +2,10 @@ import type { Card } from "@boros/shared";
 import { anyOverlap } from "./scope";
 import { orderReady, scopesOf } from "./select";
 
-/** Something that keeps a card from ever starting: eat refuses to begin until it is fixed. */
+/**
+ * Something that keeps a card from ever starting. Only the cards it names are skipped: eat never refuses a whole
+ * project for one card (principle 1).
+ */
 export type PreflightProblem =
   | { kind: "cycle"; cards: string[] }
   | { kind: "missing_dependency"; card: string; dependsOn: string; status: "cancelled" | "unknown" }
@@ -42,14 +45,56 @@ export function preflight(cards: Card[]): Preflight {
     }
   }
 
-  const produced = new Set(cards.filter((c) => c.status !== "cancelled").flatMap((c) => c.produces));
-  for (const card of open) {
-    for (const contract of card.consumes) {
-      if (!produced.has(contract)) problems.push({ kind: "orphan_contract", card: card.id, contract });
-    }
-  }
+  for (const [card, contracts] of unproducedContracts(cards))
+    for (const contract of contracts) problems.push({ kind: "orphan_contract", card, contract });
 
   return { problems, warnings: overlaps(cards, byId) };
+}
+
+/** Every contract an unfinished or done card produces, sorted, once each: what a card may consume. */
+export function producedContracts(cards: Card[]): string[] {
+  return [...new Set(cards.filter((c) => c.status !== "cancelled").flatMap((c) => c.produces))].sort();
+}
+
+/**
+ * The unfinished cards that consume a contract no unfinished or done card produces, with those contracts. The
+ * scheduler skips them, and only them, until the contract is fixed with update_card.
+ */
+export function unproducedContracts(cards: Card[]): Map<string, string[]> {
+  const produced = new Set(producedContracts(cards));
+  const found = new Map<string, string[]>();
+  for (const card of cards.filter((c) => !finished(c))) {
+    const missing = card.consumes.filter((c) => !produced.has(c));
+    if (missing.length > 0) found.set(card.id, missing);
+  }
+  return found;
+}
+
+/** Why the scheduler skips a card that consumes `contracts`, for the status file, the digest and eat. */
+export function unproducedReason(contracts: string[]): string {
+  return `it consumes ${contracts.join(", ")}, which no unfinished or done card produces: fix its consumes with update_card`;
+}
+
+/**
+ * Checks the consumes of cards a head creates, promotes or updates, like an unknown dependsOn: each must be produced
+ * by an unfinished or done card, or by a card of the same action. Returns the reason to reject the action, or null.
+ */
+export function unknownContracts(
+  existing: Card[],
+  cards: Array<{ id: string; consumes: string[]; produces: string[] }>,
+): string | null {
+  const ids = new Set(cards.map((c) => c.id));
+  // A card being changed counts with its new fields only.
+  const produced = new Set([
+    ...producedContracts(existing.filter((c) => !ids.has(c.id))),
+    ...cards.flatMap((c) => c.produces),
+  ]);
+  const unknown = cards.flatMap((c) =>
+    c.consumes.filter((x) => !produced.has(x)).map((x) => `${c.id} consumes ${x}`),
+  );
+  if (unknown.length === 0) return null;
+  const list = [...produced].sort();
+  return `${unknown.join("; ")}, which no unfinished or done card produces. Copy a contract exactly from the ones that exist (${list.length > 0 ? list.join(", ") : "none"}), or use dependsOn when only the order matters.`;
 }
 
 /** Each dependency cycle among the open cards, once, as the ids along it. */

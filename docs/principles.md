@@ -27,8 +27,9 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
 
 6. **A blocked card recovers by itself.** Every cause has a remedy: a conflict is rebased and resolved, a quota
    refusal waits and resumes, a card too large is split, a card waiting for an unmerged card runs after it, a review
-   loop goes to a judge, a red CI gets a verified fix. The user never comes back to find the flow stuck.
-   (2026-12-06; HEART-24, HEART-29)
+   loop goes to a judge, a red CI gets a verified fix. A wrong field is fixed in place on the same card, never by
+   cancelling and recreating it; a card that cannot start (a contract nobody produces) is skipped alone while every
+   other card runs. The user never comes back to find the flow stuck. (2026-12-06; HEART-24, HEART-29, FIX-13)
 7. **Errors are fixed proactively.** An error in boros's own code becomes a FIX card and runs unattended; an
    environment problem (disk, memory, network) becomes a machine warning, and the heart protects itself (it stops
    starting cards, cleans what it can). Nothing repeats silently. (2026-12-06; PR #183, HEART-36, HEART-40)
