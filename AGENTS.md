@@ -23,6 +23,8 @@ on it like on any other project (it is registered as the `boros` project).
 - The prey is a separate repository, `boros-prey` (`~/Dev/boros-prey`); tests use
   `apps/heart/test/fixtures/prey`.
 - `docs/` — specification, architecture, operations, glossary; decisions in `docs/adr/`.
+- `docs/principles.md` — how boros must run (never stop, recover by itself, audit instead of approval…). Every card
+  that changes how boros plans, runs, merges, notifies or recovers follows them (ADR 0028).
 
 ## Rules
 

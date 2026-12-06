@@ -1,23 +1,14 @@
 import { execFileSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Card, WriteRequest } from "@boros/shared";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
 import { applyWrite, prepareWrite } from "./write-request";
 
 const fixtures = join(import.meta.dirname, "../../test/fixtures/prey");
 const SKILL = ".claude/skills/systematic-debugging/SKILL.md";
-const tmp = () => mkdtempSync(join(tmpdir(), "boros-write-"));
+const tmp = () => tempDir("write");
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "pipe" })
     .toString()

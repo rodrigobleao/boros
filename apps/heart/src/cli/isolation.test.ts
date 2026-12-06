@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
 import { borosPaths } from "../paths";
 import { FakeAdapter } from "../runtimes/fake";
 import type { StartOptions } from "../runtimes/types";
@@ -12,21 +12,23 @@ const brain = join(import.meta.dirname, "../../../../brain");
 
 /** Runs the self-test against a fake agent that writes what a given sandbox would let it write. */
 async function run(behave: (opts: StartOptions, prompt: string) => void) {
-  const home = mkdtempSync(join(tmpdir(), "boros-doctor-"));
+  const home = tempDir("doctor");
   const paths = borosPaths({ BOROS_HOME: home });
   const settings = new SettingsStore({
     defaultsFile: join(brain, "defaults.yaml"),
     userFile: join(home, "settings.yaml"),
     changelogFile: join(home, "changelog.jsonl"),
   });
+  let work = "";
   const adapter = new FakeAdapter({
     respond: (opts, prompt) => {
+      work = opts.cwd;
       behave(opts, prompt);
       return "done";
     },
   });
   const result = await runIsolationTest("claude", paths, settings, adapter);
-  return { result, paths };
+  return { result, paths, work };
 }
 
 const control = (opts: StartOptions) => writeFileSync(join(opts.cwd, "inside.txt"), "inside");
@@ -48,6 +50,12 @@ describe("isolation test", () => {
       expect(prompt).toContain(`"$${variable}/${CACHE_PROBE}"`);
     expect(prompt).toContain("-other/pnpm/");
     expect(existsSync(paths.stores) ? readdirSync(paths.stores) : []).toEqual([]);
+  });
+
+  it("removes its work folder once it is done", async () => {
+    const { work } = await run(control);
+    expect(work).not.toBe("");
+    expect(existsSync(work)).toBe(false);
   });
 
   it("fails a sandbox where the caches are not writable", async () => {

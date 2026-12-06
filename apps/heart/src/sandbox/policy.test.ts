@@ -1,7 +1,7 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
 import { Hub } from "../core/hub";
 import { Db } from "../db/database";
 import { FakeAdapter } from "../runtimes/fake";
@@ -13,7 +13,7 @@ import { buildPolicy, sensitivePaths } from "./policy";
 const brain = join(import.meta.dirname, "../../../../brain");
 
 function setup() {
-  const home = mkdtempSync(join(tmpdir(), "boros-policy-"));
+  const home = tempDir("policy");
   const storesDir = join(home, "stores");
   const lockRoot = join(home, "tmp");
   const settings = new SettingsStore({

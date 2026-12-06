@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
 import { deployGuard, MAX_BOOT_ATTEMPTS } from "./deploy-guard";
 import { DEPLOY_FILE, Updater } from "./updater";
 
@@ -11,7 +11,7 @@ const git = (cwd: string, ...args: string[]) =>
 
 /** A boros checkout cloned from a bare origin, with one new commit on origin waiting to be pulled. */
 function checkout() {
-  const root = mkdtempSync(join(tmpdir(), "boros-update-"));
+  const root = tempDir("update");
   const origin = join(root, "origin.git");
   const seed = join(root, "seed");
   mkdirSync(seed);

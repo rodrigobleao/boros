@@ -1,14 +1,14 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
 import { resolveRole } from "./roles";
 import { SettingsStore } from "./store";
 
 const brain = join(import.meta.dirname, "../../../../brain");
 
 function store() {
-  const dir = mkdtempSync(join(tmpdir(), "boros-settings-"));
+  const dir = tempDir("settings");
   return {
     dir,
     s: new SettingsStore({
@@ -22,7 +22,7 @@ function store() {
 
 describe("notification levels", () => {
   it("migrates the old priorities of a user's settings to levels", () => {
-    const dir = mkdtempSync(join(tmpdir(), "boros-settings-"));
+    const dir = tempDir("settings");
     writeFileSync(
       join(dir, "settings.yaml"),
       [

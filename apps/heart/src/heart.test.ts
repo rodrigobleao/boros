@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card, CardDetails } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { tempDir } from "../test/temp";
 import { type CardsBackend, MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
 import { Heart } from "./heart";
@@ -33,7 +33,7 @@ function setup(
   referenceUrl?: (github: string) => string,
   extra: { researchTokenCap?: number } = {},
 ) {
-  const root = mkdtempSync(join(tmpdir(), "boros-e2e-"));
+  const root = tempDir("e2e");
   const env = {
     BOROS_HOME: join(root, "home"),
     BOROS_DEV_ROOT: join(root, "Dev"),
@@ -360,7 +360,7 @@ describe("scheduling safety", () => {
   });
 
   it("strikes: ports a reference implementation pinned to a commit", async () => {
-    const source = mkdtempSync(join(tmpdir(), "boros-src-"));
+    const source = tempDir("src");
     git(source, "init", "-q", "-b", "main");
     mkdirSync(join(source, "src/store"), { recursive: true });
     writeFileSync(join(source, "src/store/index.ts"), "export const store = 1;\n");

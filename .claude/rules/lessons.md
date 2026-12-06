@@ -21,7 +21,6 @@ longer true.
 - A card's branch name is recorded per run by the runner (kv `branch:<project>/<card>`); for an existing run or retry read it from there instead of calling branchName(card) (FIX-2)
 - In the sandbox the tsx CLI fails with listen EPERM on its IPC pipe; run one-off TypeScript scripts from apps/heart with `node --import tsx <script>` (BRAIN-1)
 - In apps/ui the page scroll container is <main> in Shell.tsx, not the window: scroll-related code must target it (UI-6)
-- In heart tests a head's create_cards with ready cards only pends: approve it (confirmCards in heart.test.ts) before expecting the cards, also in sessions/manager.test.ts (ADR 0023) (HEART-19)
 - apps/ui/src/tokens.test.ts rejects any .tsx class name ending in -line, -ink, -ground, -teal, -amber or -gold as an old colour name (e.g. `tool-line`) (UI-7)
 - SessionManager.send(…, "heart") stores text as a system message; a user's message that is passed to an agent indirectly must be stored with SessionManager.recordReply (FIX-8)
 - POST /api/chat only returns errors that h.chat raises before its first I/O await; later failures are reported through console.error and a heart.problem notification (FIX-7)
@@ -36,3 +35,5 @@ longer true.
 - Head card actions run at once (ADR 0026): in heart.test.ts assert their results right after the head's chat turn and read failures from the head chat (chatSays), never via approveAction (HEART-38)
 - DigestService only sends at sleep end after it has seen a tick in the sleep period: in tests call maybeSend once while asleep before moving the clock (HEART-38)
 - zod 4 z.record(z.enum(...), V) requires every key: adding an EventName needs a default level for it in brain/defaults.yaml (HEART-38)
+- Remove every `mktemp -d` directory you create when you are done: pnpm installs there hold a full store (~0.7 GB each) and filled the disk on 2026-12-06 (principle 9)
+- Create temporary folders in heart tests with tempDir() from apps/heart/test/temp.ts (or register folders the code under test creates with removeLater()); a run that leaves a folder with its prefix fails at global teardown (FIX-21)

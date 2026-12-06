@@ -1,7 +1,6 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
 import { Hub } from "../core/hub";
 import { Db } from "../db/database";
 import { SettingsStore } from "../settings/store";
@@ -12,7 +11,7 @@ const brain = join(import.meta.dirname, "../../../../brain");
 const NOW = new Date("2026-12-05T13:30:00Z");
 
 function setup(resetsAt: string) {
-  const home = mkdtempSync(join(tmpdir(), "boros-economy-"));
+  const home = tempDir("economy");
   const db = new Db(":memory:");
   const settings = new SettingsStore({
     defaultsFile: join(brain, "defaults.yaml"),
@@ -65,7 +64,7 @@ describe("an eat paused when the quota was used up", () => {
 
 describe("usage across a restart of the heart", () => {
   it("keeps the last reading, so an eat paused before the restart resumes after the reset", () => {
-    const home = mkdtempSync(join(tmpdir(), "boros-economy-"));
+    const home = tempDir("economy");
     const db = new Db(":memory:");
     const settings = new SettingsStore({
       defaultsFile: join(brain, "defaults.yaml"),
