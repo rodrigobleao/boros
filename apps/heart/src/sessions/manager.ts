@@ -88,9 +88,23 @@ export class SessionManager {
       usage: UsageSink;
       isolated: (runtime: RuntimeId) => boolean;
       brainVersion: string;
+      /** Where each session gets its own temporary folder (principle 9). Default: `tmp` in the state folder. */
+      tempRoot?: string;
+      /** Problems that need no action (a temporary folder left to the janitor). */
+      warn?: (message: string) => void;
       now?: () => Date;
     },
   ) {}
+
+  /** The folder under which every session has its temporary folder, named after the session's id. */
+  get tempRoot(): string {
+    return this.deps.tempRoot ?? tempIn(dirname(this.deps.transcriptsDir));
+  }
+
+  /** Ids of the sessions running in this process: their temporary folders are in use. */
+  liveIds(): ReadonlySet<string> {
+    return new Set(this.live.keys());
+  }
 
   private now(): string {
     return (this.deps.now ?? (() => new Date()))().toISOString();
@@ -131,6 +145,7 @@ export class SessionManager {
       extraDomains: spec.extraDomains,
       extraCommands: spec.extraCommands,
       allowWebSearch: spec.allowWebSearch,
+      tempDir: join(this.tempRoot, info.id),
     });
     const agent = adapter.start({
       cwd: spec.cwd,
@@ -278,6 +293,19 @@ export class SessionManager {
     this.setState(live, "ended");
     live.agent.close();
     this.live.delete(sessionId);
+    this.removeTemp(sessionId);
+  }
+
+  /**
+   * A session's temporary folder goes when it ends. If it cannot go now (a tool still writing), the janitor removes
+   * it within the hour: it removes every folder whose session is not running.
+   */
+  private removeTemp(sessionId: string): void {
+    try {
+      rmSync(join(this.tempRoot, sessionId), { recursive: true, force: true, maxRetries: 3 });
+    } catch (e) {
+      this.deps.warn?.(`session ${sessionId}: temporary folder left to the janitor (${String(e)})`);
+    }
   }
 
   runtimeSessionId(sessionId: string): string | null {
@@ -405,6 +433,7 @@ export class SessionManager {
     this.resolve(live, { text: live.buffer, isError: true, costUsd: live.info.costUsd, tokens: live.tokens });
     if (this.live.has(live.info.id)) this.setState(live, "ended");
     this.live.delete(live.info.id);
+    this.removeTemp(live.info.id);
   }
 
   private resolve(live: Live, r: TurnResult): void {
@@ -480,6 +509,11 @@ function toInfo(r: SessionRow): SessionInfo {
  * Status files are for heads only (ADR 0012): executors and reviewers never read them, and a project's head reads
  * its own project's folder only. The global head reads them all.
  */
+/** Sessions' temporary folders, one per session, inside the state folder. */
+export function tempIn(home: string): string {
+  return join(home, "tmp");
+}
+
 function hiddenStatus(statusDir: string, spec: StartSession): string[] {
   if (spec.level !== "planner") return [statusDir];
   if (spec.project === null) return [];

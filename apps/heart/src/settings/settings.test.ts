@@ -57,7 +57,14 @@ describe("notification levels", () => {
         .map(([e]) => e)
         .sort();
     expect(by("time_sensitive")).toEqual(
-      ["card.high_risk_approval", "card.one_way_door", "heart.problem", "main.red"].sort(),
+      [
+        "card.high_risk_approval",
+        "card.one_way_door",
+        "heart.problem",
+        // A disk under scheduler.minFreeDiskGb pushes at any hour (HEART-42).
+        "machine.problem",
+        "main.red",
+      ].sort(),
     );
     expect(events["card.blocked"]).toBe("active");
     expect(events["usage.90"]).toBe("active");

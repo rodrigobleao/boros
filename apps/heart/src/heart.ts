@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync, rmSync } from "node:fs";
 import { cpus, loadavg, tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import {
@@ -31,6 +31,8 @@ import { UndoLog } from "./digest/undo-log";
 import { Economy } from "./feast/economy";
 import { type QuotaWindow, UsageTracker } from "./feast/usage";
 import { Git } from "./git";
+import { footprintLine } from "./janitor/footprint";
+import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
 import { Judge, type JudgeQuestion } from "./judge/judge";
 import { Notifier } from "./notifications/notifier";
@@ -60,7 +62,7 @@ import { effectiveRisk } from "./scheduler/risk";
 import { parseScope } from "./scheduler/scope";
 import { blockers, frozenContracts, pickBatch } from "./scheduler/select";
 import { Instructions } from "./sessions/instructions";
-import { SessionManager } from "./sessions/manager";
+import { SessionManager, tempIn } from "./sessions/manager";
 import {
   type BacklogNewCard,
   type FollowUp,
@@ -111,7 +113,11 @@ export interface HeartDeps {
    * runtime's `/tmp/claude-<uid>`.
    */
   agentTempDirs?: string[];
+  /** How often the janitor sweeps boros's folders (principle 9); default every hour. */
+  janitorEveryMs?: number;
 }
+
+const JANITOR_EVERY_MS = 60 * 60 * 1000;
 
 /** A machine.problem notification for one error code is sent at most once in this window. */
 const MACHINE_PROBLEM_EVERY_MS = 60 * 60 * 1000;
@@ -157,6 +163,9 @@ export class Heart {
   private editing = new Set<string>();
   private mergeChain: Promise<unknown> = Promise.resolve();
   private timer: NodeJS.Timeout | null = null;
+  private janitorTimer: NodeJS.Timeout | null = null;
+  /** Keeps boros's disk use bounded: leftovers every hour, the disk budget, the footprint (HEART-42). */
+  readonly janitor: Janitor;
   private pendingActions = new Map<string, PendingHeadAction>();
   /** Outcomes of confirmed head actions, told to the head with its next message (project slug, "" = global). */
   private headNotes = new Map<string, string[]>();
@@ -210,6 +219,30 @@ export class Heart {
       usage: this.usage,
       isolated: d.isolated ?? (() => true),
       brainVersion: this.instructions.version(),
+      tempRoot: tempIn(d.paths.home),
+      warn: (m) => this.d.log?.warn(m),
+      now: this.now,
+    });
+    this.janitor = new Janitor({
+      dirs: {
+        home: d.paths.home,
+        worktrees: d.paths.worktrees,
+        stores: d.paths.stores,
+        sessionTemp: tempIn(d.paths.home),
+        transcripts: d.paths.transcripts,
+        logs: d.paths.logs,
+        agentTemp: this.agentTempDirs,
+      },
+      liveSessions: () => this.sessions.liveIds(),
+      runningCards: () => new Set(this.running.keys()),
+      cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
+      removeWorktree: (project, card, path) => this.removeEndedWorktree(project, card, path),
+      settings: () => {
+        const s = d.settings.get();
+        return { retentionDays: s.transcripts.retentionDays, ...s.disk };
+      },
+      notify: (title, body) => this.notify("disk.cleaned", title, body),
+      warn: (m) => this.d.log?.warn(m),
       now: this.now,
     });
     this.decisions = new DecisionService({
@@ -367,8 +400,43 @@ export class Heart {
   start(tickMs = 5_000): void {
     void this.recover()
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
+      // After a restart no session of the previous process runs: the first sweep removes their temp folders.
+      .then(() => this.sweepDisk())
       .catch((e) => this.problem(e));
     this.timer = setInterval(() => void this.tick().catch((e) => this.problem(e)), tickMs);
+    this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
+  }
+
+  /** One janitor sweep (principle 9); its failures are reported, never thrown. */
+  async sweepDisk(): Promise<void> {
+    await this.janitor.sweep().catch((e: unknown) => this.problem(e, "janitor"));
+  }
+
+  /** The last status boros cached for a card, or null when it does not know it. */
+  private cachedCard(project: string, id: string): Card | null {
+    const row = this.d.db.get<{ json: string }>(
+      "SELECT json FROM cards WHERE project = ? AND id = ?",
+      project,
+      id,
+    );
+    return row ? (JSON.parse(row.json) as Card) : null;
+  }
+
+  /**
+   * The janitor's removal of a done or cancelled card's worktree: a cancelled card's work is kept on its branch
+   * first (and its worktree stays if that fails); a done card's work is merged, so its folder goes in any case.
+   */
+  private async removeEndedWorktree(slug: string, id: string, path: string): Promise<void> {
+    const project = this.projects.list().find((p) => p.slug === slug);
+    const card = this.cachedCard(slug, id);
+    if (!project || !card) return;
+    if (card.status === "cancelled") {
+      await this.dropWorktree(project, card);
+      return;
+    }
+    const repo = project.repos.find((r) => r.name === card.repo);
+    if (repo) await new Git(repo.path).removeWorktree(path);
+    if (existsSync(path)) rmSync(path, { recursive: true, force: true, maxRetries: 3 });
   }
 
   /**
@@ -438,6 +506,7 @@ export class Heart {
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.janitorTimer) clearInterval(this.janitorTimer);
     this.status.stop();
   }
 
@@ -1382,7 +1451,8 @@ export class Heart {
       const pct = (w: { usedPct: number | null }) => (w.usedPct === null ? "?" : `${Math.round(w.usedPct)}%`);
       return `${u.runtime} session ${pct(u.session)}, weekly ${pct(u.weekly)}`;
     });
-    return { decisions, actions, stuck, idle, quota };
+    // The digest has no disk section: its last line (quota) carries the footprint too.
+    return { decisions, actions, stuck, idle, quota: [...quota, this.diskStatus()] };
   }
 
   /**
@@ -1850,7 +1920,7 @@ export class Heart {
       }),
     ];
     const machine = this.machineStatus();
-    return (machine ? [...lines, `- ${machine}`] : lines).join("\n");
+    return [...lines, ...(machine ? [`- ${machine}`] : []), `- ${this.diskStatus()}`].join("\n");
   }
 
   private async rattleAll(): Promise<string> {
@@ -1858,10 +1928,8 @@ export class Heart {
       this.projects.list().map((p) => this.rattle(p).then((r) => r.split("\n")[0])),
     );
     const machine = this.machineStatus();
-    return (
-      [...lines, ...(machine ? [machine] : [])].join("\n") ||
-      "No projects yet. Say what you want to build, or use hatch / coil."
-    );
+    if (lines.length === 0) return "No projects yet. Say what you want to build, or use hatch / coil.";
+    return [...lines, ...(machine ? [machine] : []), this.diskStatus()].join("\n");
   }
 
   private pick(cards: Card[], filter: (c: Card) => boolean): Card | undefined {
@@ -1992,6 +2060,15 @@ export class Heart {
     };
   }
 
+  /** boros's disk footprint by category (as of the janitor's last sweep) and the machine's free space. */
+  private diskStatus(): string {
+    return footprintLine(
+      this.janitor.footprint(),
+      this.d.settings.get().disk.budgetGb,
+      this.signals().freeDiskGb ?? null,
+    );
+  }
+
   /** What the machine stops, for the status and the head's status file; null when nothing. */
   private machineStatus(): string | null {
     return this.diskLow
@@ -2035,8 +2112,11 @@ export class Heart {
     const signals = this.signals();
     const decision = decideParallelism(this.running.size, startable, signals, s.scheduler);
     const diskLow = diskLimit(signals.freeDiskGb, s.scheduler.minFreeDiskGb);
-    if (diskLow && !this.diskLow)
+    if (diskLow && !this.diskLow) {
       this.machineProblem("ENOSPC", "scheduler", `No new card starts: ${diskLow}.`);
+      // Clean what can go now rather than within the hour (principle 7).
+      void this.sweepDisk();
+    }
     this.diskLow = diskLow;
 
     let slots = decision.allowed - this.running.size;

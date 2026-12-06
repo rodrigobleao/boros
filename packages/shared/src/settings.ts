@@ -73,6 +73,8 @@ export const EVENTS = [
   "heart.problem",
   /** The machine or the network failed (a full disk, no memory, a dropped connection): not a bug of boros. */
   "machine.problem",
+  /** The janitor deleted boros's oldest leftovers because its disk footprint went over the budget. */
+  "disk.cleaned",
   /** A project's default branch is red and no revert can fix it. */
   "main.red",
   /** A project's daily digest (ADR 0026). */
@@ -175,6 +177,13 @@ export const SettingsSchema = z.object({
     digestAt: time.nullable(),
   }),
   transcripts: z.object({ retentionDays: z.number().int().min(1), maskSecrets: z.boolean() }),
+  /** What boros may keep on disk (principle 9): the hourly janitor enforces it. */
+  disk: z.object({
+    /** boros's whole footprint (worktrees, stores, temp, transcripts, logs), in GB: over it, the oldest go first. */
+    budgetGb: z.number().positive(),
+    /** A heart log over this many MB is rotated (one previous copy is kept). */
+    logMaxMb: z.number().positive(),
+  }),
   projects: z.object({ root: z.string().min(1) }),
   sandbox: z.object({
     allowedDomains: z.array(z.string()),

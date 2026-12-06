@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card, CardDetails } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
@@ -3838,5 +3838,75 @@ describe("the machine (principles 7 and 9)", () => {
     expect(env.backend.cards.get("app/APP-1")?.status).toBe("done");
     expect(existsSync(mine)).toBe(false);
     expect(existsSync(other)).toBe(true);
+  });
+
+  it("gives a card's fang its own TMPDIR under the state folder and removes it when the session ends", async () => {
+    const env = setup({ respond: done, writes: { "src/a.ts": "a\n" } });
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(project, stored("APP-1"));
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+    const fang = env.fake.sessions.find((s) => s.level === "executor");
+    const tmp = fang?.sandbox.env.TMPDIR ?? "";
+    expect(tmp.startsWith(realpathSync(join(env.paths.home, "tmp")))).toBe(true);
+    expect(fang?.sandbox.writable).toContain(tmp);
+    expect(existsSync(tmp)).toBe(false);
+  });
+
+  it("removes a done card's leftover worktree when the janitor sweeps, and keeps a blocked card's", async () => {
+    const env = setup({ respond: done, writes: { "src/a.ts": "a\n" } });
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(project, stored("APP-1"));
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("done");
+    const leftover = join(env.paths.worktrees, "app", "APP-1");
+    mkdirSync(join(leftover, "node_modules"), { recursive: true });
+    await env.backend.createCard(project, Card.parse({ ...stored("APP-2"), status: "blocked" }));
+    await env.heart.command("app", "rattle");
+    const blocked = join(env.paths.worktrees, "app", "APP-2");
+    mkdirSync(blocked, { recursive: true });
+    await env.heart.sweepDisk();
+    expect(existsSync(leftover)).toBe(false);
+    expect(existsSync(blocked)).toBe(true);
+  });
+
+  it("removes the temp folders a previous process's sessions left when the janitor sweeps", async () => {
+    const env = setup({ respond: done });
+    const left = join(env.paths.home, "tmp", "crashed-session");
+    mkdirSync(join(left, "pnpm-store"), { recursive: true });
+    await env.heart.sweepDisk();
+    expect(existsSync(left)).toBe(false);
+  });
+
+  it("shows boros's disk footprint by category and the free space in the status and the digest", async () => {
+    const env = setup({ respond: done });
+    await env.heart.sweepDisk();
+    const line =
+      /Disk: boros uses .* of its 10 GB budget \(worktrees .*, stores .*, temp .*, transcripts .*, logs .*\); 100\.0 GB free on the machine\./;
+    expect(await env.heart.command("app", "rattle")).toMatch(line);
+    expect(await env.heart.command(null, "rattle")).toMatch(line);
+    const digest = await env.heart.digest.view("app");
+    expect(digest.quota.some((q) => line.test(q))).toBe(true);
+  });
+
+  it("sends one disk.cleaned notification when the janitor deletes the oldest items over the budget", async () => {
+    const env = setup({ respond: done });
+    env.settings.update({ disk: { budgetGb: 1 / 1024 ** 2, logMaxMb: 50 } });
+    mkdirSync(env.paths.transcripts, { recursive: true });
+    writeFileSync(join(env.paths.transcripts, "old.jsonl"), "x".repeat(64 * 1024));
+    await env.heart.sweepDisk();
+    const sent = env.heart.notifier.list().filter((n) => n.event === "disk.cleaned");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toContain("old.jsonl");
+    expect(existsSync(join(env.paths.transcripts, "old.jsonl"))).toBe(false);
+  });
+
+  it("pushes a low disk as a time-sensitive machine problem", async () => {
+    const env = setup({ respond: done }, undefined, { freeDiskGb: 2 });
+    await env.heart.command("app", "eat");
+    await env.heart.idle();
+    const sent = env.heart.notifier.list().filter((n) => n.event === "machine.problem");
+    expect(sent.map((n) => [n.level, n.pushed])).toEqual([["time_sensitive", 1]]);
   });
 });
