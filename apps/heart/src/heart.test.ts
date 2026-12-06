@@ -1827,6 +1827,80 @@ describe("a runtime quota exhausted while a card runs", () => {
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("cancelled");
     expect(t.heard).toEqual([]);
   });
+
+  const paused = (t: ReturnType<typeof quotaSetup>) =>
+    until(() => t.heart.notifier.list().some((n) => n.title.includes("APP-1 paused")));
+  const later = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+
+  it("tries again every quotaRetryMinutes, long before the stored reset, and notifies the pause once", async () => {
+    const t = quotaSetup(2, () => later(3.5));
+    t.settings.update({ feast: { quotaRetryMinutes: 0.001 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.heard).toEqual(["Implement this card now. Finish with the boros-report block."]);
+    expect(t.heart.notifier.list().filter((n) => n.title.includes("APP-1 paused"))).toHaveLength(1);
+    const fang = t.heart.sessions.list("app").find((s) => s.kind === "fang");
+    expect(fang && chatSays(t.heart, fang.id, "Resumed: the runtime accepts work again.")).toBe(true);
+  });
+
+  it("resumes a paused eat once a paused card's retry is accepted", async () => {
+    const t = quotaSetup(1, () => later(3.5));
+    t.settings.update({ feast: { quotaRetryMinutes: 0.001 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await paused(t);
+    t.heart.economy.setEat("app", "paused", "usage");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(
+      t.heart.notifier.list().some((n) => n.event === "eat.resumed" && n.body.includes("accepts work again")),
+    ).toBe(true);
+  });
+
+  it("resumes a paused card and a paused eat when a reading shows the window reset early", async () => {
+    const t = quotaSetup(1, () => later(3.5));
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await paused(t);
+    t.heart.economy.setEat("app", "paused", "usage");
+    // The first reading after the early reset: a later reset time and no percentage.
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilizationPct: null,
+      resetsAt: later(5),
+      rejected: false,
+    });
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(1);
+    expect(t.heart.notifier.list().some((n) => n.event === "eat.resumed")).toBe(true);
+    expect(t.heart.sessions.list("app").filter((s) => s.kind === "fang")).toHaveLength(1);
+  });
+
+  it("ends every quota pause of the project on boros resume, keeping the card's session and branch", async () => {
+    const t = quotaSetup(1, () => later(3.5));
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await paused(t);
+    t.heart.economy.setEat("app", "paused", "usage");
+    const reply = await t.heart.resumeQuota("app");
+    expect(reply).toContain("Resumed APP-1");
+    expect(reply).toContain("The eat of app resumed");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.heart.sessions.list("app").filter((s) => s.kind === "fang")).toHaveLength(1);
+    expect(t.backend.prs.map((p) => p.branch)).toEqual(["feat/APP-1-card-app-1"]);
+    expect(t.heart.notifier.list().some((n) => n.title.includes("APP-1 cancelled"))).toBe(false);
+  });
+
+  it("says when nothing of the project is paused for quota", async () => {
+    const t = quotaSetup(0, () => null);
+    expect(await t.heart.resumeQuota("app")).toBe("Nothing of app is paused for quota.");
+  });
 });
 
 describe("CI on the pull request", () => {

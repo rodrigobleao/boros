@@ -20,8 +20,10 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
    keeps merging into main; accepting merges the branch, swapping discards it. boros itself stays on its trunk (it
    runs from main) and is conservative about its own control plane (the protected list). (2026-12-06; HEART-25)
 5. **boros starts work by itself** and resumes it by itself: nobody has to type `eat`, and a card interrupted by
-   the quota, a restart or an update continues where it stopped once it can. (2026-12-05; HEART-15, HEART-22,
-   HEART-23)
+   the quota, a restart or an update continues where it stopped once it can. Work paused for quota tries again
+   every few minutes (a refused try costs nothing) and resumes at once when a provider reading shows the window
+   reset early; `boros resume` ends every quota pause of a project by hand. (2026-12-06; HEART-15, HEART-22,
+   HEART-23, HEART-43)
 
 ## Recovery
 

@@ -66,6 +66,8 @@ export const EVENTS = [
   "usage.75",
   "usage.90",
   "usage.weekly_reserve",
+  /** A runtime's quota window reset (on time or early): work paused for it resumes. */
+  "usage.reset",
   "version.ready_to_shed",
   "brain.update_available",
   "heart.problem",
@@ -128,6 +130,8 @@ export const SettingsSchema = z.object({
   feast: z.object({
     stopAtUsage: ratio,
     autoResume: z.boolean(),
+    /** While work is paused for quota, how often the heart tries again in case the provider reset it early. */
+    quotaRetryMinutes: z.number().positive(),
     /** project slug -> share (0..100). Normalized to sum 100 among active eats. */
     shares: z.record(z.string(), z.number().min(0).max(100)),
   }),

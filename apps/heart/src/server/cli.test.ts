@@ -24,6 +24,7 @@ function fakeHeart() {
       said.push({ sessionId, text });
     }),
     retryCard: vi.fn(async () => ({ branch: "b", found: true })),
+    resumeQuota: vi.fn(async (project: string) => `resumed ${project}`),
     sessions: {
       list: () => sessions,
       messages: (id: string) =>
@@ -134,6 +135,15 @@ describe("local CLI control", () => {
     const t = setup();
     expect((await t.call("/api/cli/retry", { project: "app", card: "APP-1" })).status).toBe(200);
     expect(t.heart.retryCard).toHaveBeenCalledWith("app", "APP-1", "Retried from the CLI.");
+  });
+
+  it("ends every quota pause of a project", async () => {
+    const t = setup();
+    const r = await t.call("/api/cli/resume", { project: "app" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ reply: "resumed app" });
+    expect(t.heart.resumeQuota).toHaveBeenCalledWith("app");
+    expect((await t.call("/api/cli/resume", {})).status).toBe(400);
   });
 });
 

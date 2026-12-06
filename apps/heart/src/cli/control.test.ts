@@ -17,6 +17,15 @@ describe("boros control commands", () => {
     });
   });
 
+  it("turns resume into the quota resume of a project", () => {
+    expect(controlRequest(["resume", "boros"])).toEqual({
+      path: "/api/cli/resume",
+      body: { project: "boros" },
+    });
+    expect(controlRequest(["resume"])).toBeNull();
+    expect(controlRequest(["resume", "boros", "extra"])).toBeNull();
+  });
+
   it("joins the words of a message", () => {
     expect(controlRequest(["say", "boros", "create", "the", "ADR"])).toEqual({
       path: "/api/cli/say",

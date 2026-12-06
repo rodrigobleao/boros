@@ -29,7 +29,7 @@ import { DigestService, type DigestSources } from "./digest/digest";
 import { undoAction } from "./digest/undo";
 import { UndoLog } from "./digest/undo-log";
 import { Economy } from "./feast/economy";
-import { UsageTracker } from "./feast/usage";
+import { type QuotaWindow, UsageTracker } from "./feast/usage";
 import { Git } from "./git";
 import { DenialTracker } from "./judge/denials";
 import { Judge, type JudgeQuestion } from "./judge/judge";
@@ -261,6 +261,7 @@ export class Heart {
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
       merged: (project) => this.updater.merged(project),
       quotaMarginMs: d.quotaMarginMs,
+      quotaRestored: (runtime, window, since) => this.quotaRestored(runtime, window, since),
       widenScope: (project, card, paths, comment) => this.widenScope(project, card, paths, comment),
       followUps: (project, card, findings, sessionId) =>
         this.createFollowUps(project, card, findings, sessionId),
@@ -318,6 +319,8 @@ export class Heart {
       machine: () => this.machineStatus(),
       now: this.now,
     });
+    // A provider reading from a later window (an early reset): everything paused on it resumes (principle 5).
+    this.usage.onReset((runtime, window) => this.quotaReset(runtime, window));
     // Every card or session event refreshes the project's status files (heads' chats do not).
     this.hub.subscribe("*", (msg) => {
       const slug =
@@ -1917,6 +1920,57 @@ export class Heart {
     return next;
   }
 
+  // ---------- quota pauses (principle 5: resume by itself as soon as it can) ----------
+
+  /** A provider reading showed that a window of `runtime` reset: its paused cards and paused eats resume. */
+  private quotaReset(runtime: RuntimeId, window: QuotaWindow): void {
+    this.runner.wakeQuota({ runtime, window });
+    const why = `The ${window === "weekly" ? "weekly" : "session"} window of ${runtime} reset`;
+    const projects = this.projects.list().map((p) => p.slug);
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
+      void this.tick().catch((e) => this.problem(e));
+  }
+
+  /**
+   * A card paused for quota had a turn accepted again: the provider has room on that window, whatever the last
+   * reading said. Everything else waiting on it resumes, and a reading older than the pause stops counting.
+   */
+  private quotaRestored(runtime: RuntimeId, window: QuotaWindow, since: Date): void {
+    this.usage.forget(runtime, window, since);
+    this.runner.wakeQuota({ runtime, window });
+    const why = `${runtime} accepts work again`;
+    const projects = this.projects.list().map((p) => p.slug);
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
+      void this.tick().catch((e) => this.problem(e));
+  }
+
+  /**
+   * `boros resume <project>`: the user says the quota is back. Every quota pause of the project ends at once: its
+   * paused cards resend their message in the same session and branch, and an eat paused for quota resumes. The last
+   * readings' percentages stop counting, so the eat is not paused again by them; the next reading tells.
+   */
+  async resumeQuota(projectSlug: string): Promise<string> {
+    const project = this.projects.get(projectSlug);
+    this.d.db.kvSet("activity.last", this.now().toISOString());
+    const cards = this.runner.wakeQuota({ project: project.slug });
+    const eat = this.economy.eatState(project.slug);
+    const quotaEat = eat.state === "paused" && eat.reason === "usage";
+    if (cards.length === 0 && !quotaEat) return `Nothing of ${project.slug} is paused for quota.`;
+    for (const runtime of new Set([this.economy.runtime(), ...this.usage.all().map((u) => u.runtime)])) {
+      this.usage.forget(runtime, "session");
+      this.usage.forget(runtime, "weekly");
+    }
+    if (quotaEat) this.economy.resume(project.slug, "You resumed it");
+    await this.tick();
+    return [
+      cards.length > 0 ? `Resumed ${cards.join(", ")}: each continues in its own session.` : null,
+      quotaEat ? `The eat of ${project.slug} resumed.` : null,
+      "If the quota is still used up, they pause again by themselves.",
+    ]
+      .filter((l): l is string => l !== null)
+      .join(" ");
+  }
+
   // ---------- the loop: the economy decides, the heart starts agents ----------
 
   todayWeAreFeasting(): boolean {
@@ -1956,7 +2010,7 @@ export class Heart {
     const s = this.d.settings.get();
     const projects = this.projects.list();
     const slugs = projects.map((p) => p.slug);
-    const plan = this.economy.assess(slugs, this.running.size);
+    const plan = this.economy.assess(slugs, this.running.size, (p) => this.runningIn(p).length > 0);
 
     const cardsBy = new Map<string, Card[]>();
     for (const p of projects)
@@ -2001,10 +2055,14 @@ export class Heart {
         slug,
         (cardsBy.get(slug) ?? []).map((c) => (c.id === card.id ? { ...c, status: "in_progress" } : c)),
       );
+      // An eat paused for quota tries one card per interval.
+      this.economy.probed(slug);
+      st.eating = this.economy.hungry(slug);
       st.cost += 0.000001; // avoid starving others within the same tick
-      st.hasStartable = startableIn(slug);
+      st.hasStartable = st.eating && startableIn(slug);
       slots--;
     }
+    this.economy.endProbes();
 
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
     await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
