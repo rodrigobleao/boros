@@ -33,3 +33,6 @@ longer true.
 - In heart.test.ts a judge session is told apart by its instructions (`You are the boros judge`): it is an investigator without web tools, like chew (HEART-26)
 - In heart.test.ts a card's lease is updated after backend.updateCard in widenScope: observe widened leases from the widening's backend.comment instead (HEART-27)
 - Chew instructions include brain/protocols/chew.md, so assert on a brief heading (`## …`) rather than a phrase the protocol may also contain (HEART-27)
+- Head card actions run at once (ADR 0026): in heart.test.ts assert their results right after the head's chat turn and read failures from the head chat (chatSays), never via approveAction (HEART-38)
+- DigestService only sends at sleep end after it has seen a tick in the sleep period: in tests call maybeSend once while asleep before moving the clock (HEART-38)
+- zod 4 z.record(z.enum(...), V) requires every key: adding an EventName needs a default level for it in brain/defaults.yaml (HEART-38)
