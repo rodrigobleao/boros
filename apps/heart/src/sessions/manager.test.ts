@@ -1,15 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { MemoryBackend } from "../core/backend";
+import { Hub } from "../core/hub";
 import { Db } from "../db/database";
 import { Heart } from "../heart";
 import { borosPaths } from "../paths";
 import { FakeAdapter, type FakeScript } from "../runtimes/fake";
 import type { AgentEvent, AgentSession, StartOptions } from "../runtimes/types";
 import { SettingsStore } from "../settings/store";
+import { SessionManager } from "./manager";
 
 const brain = join(import.meta.dirname, "../../../../brain");
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString();
@@ -150,4 +152,83 @@ describe("session token accounting", () => {
 
     expect(status()).toBe("done");
   }, 20_000);
+});
+
+describe("session temporary folders", () => {
+  function manager() {
+    const home = tempDir("session-temp");
+    const settings = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(home, "settings.yaml"),
+      changelogFile: join(home, "changelog.jsonl"),
+    });
+    settings.update({ runtimes: { fake: { enabled: true } } });
+    const fake = new FakeAdapter();
+    const sessions = new SessionManager({
+      db: new Db(":memory:"),
+      hub: new Hub(),
+      settings,
+      adapters: { fake },
+      transcriptsDir: join(home, "transcripts"),
+      usage: { onRateLimit: () => {} },
+      isolated: () => true,
+      brainVersion: "1.0.0",
+    });
+    const start = () =>
+      sessions.start({
+        project: "app",
+        kind: "fang",
+        role: "fang",
+        risk: null,
+        title: "t",
+        cardId: null,
+        cwd: home,
+        level: "executor",
+        instructions: "",
+        readDirs: [],
+        skillDirs: [],
+        allowWebSearch: false,
+        override: { runtime: "fake", tier: "standard" },
+      });
+    return { home, sessions, fake, start };
+  }
+
+  it("gives each session its own TMPDIR under the state folder's tmp", () => {
+    const { home, fake, start, sessions } = manager();
+    const a = start();
+    const b = start();
+    const dirA = realpathSync(join(home, "tmp", a.id));
+    expect(fake.sessions[0]?.sandbox.env.TMPDIR).toBe(dirA);
+    expect(fake.sessions[0]?.sandbox.writable).toContain(dirA);
+    expect(fake.sessions[1]?.sandbox.env.TMPDIR).toBe(realpathSync(join(home, "tmp", b.id)));
+    expect(sessions.liveIds()).toEqual(new Set([a.id, b.id]));
+    sessions.end(a.id);
+    sessions.end(b.id);
+  });
+
+  it("prunes transcripts past the retention and says which", () => {
+    const { home, sessions } = manager();
+    const dir = join(home, "transcripts");
+    mkdirSync(dir, { recursive: true });
+    const old = join(dir, "old.jsonl");
+    const recent = join(dir, "recent.jsonl");
+    writeFileSync(old, "{}\n");
+    writeFileSync(recent, "{}\n");
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+    utimesSync(old, daysAgo(31), daysAgo(31));
+    utimesSync(recent, daysAgo(29), daysAgo(29));
+    expect(sessions.pruneTranscripts()).toEqual([old]);
+    expect(existsSync(recent)).toBe(true);
+  });
+
+  it("removes the session's folder, and what was written in it, when the session ends", () => {
+    const { home, start, sessions } = manager();
+    const info = start();
+    const dir = join(home, "tmp", info.id);
+    mkdirSync(join(dir, "pnpm-store"), { recursive: true });
+    writeFileSync(join(dir, "pnpm-store", "big"), "x");
+    sessions.end(info.id);
+    expect(existsSync(dir)).toBe(false);
+    expect(sessions.liveIds().has(info.id)).toBe(false);
+  });
 });

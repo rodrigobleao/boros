@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { cpus, loadavg } from "node:os";
+import { existsSync, realpathSync, rmSync } from "node:fs";
+import { cpus, loadavg, tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import {
   Card,
@@ -30,8 +30,10 @@ import { DigestService, type DigestSources } from "./digest/digest";
 import { undoAction } from "./digest/undo";
 import { UndoLog } from "./digest/undo-log";
 import { Economy } from "./feast/economy";
-import { UsageTracker } from "./feast/usage";
+import { type QuotaWindow, UsageTracker } from "./feast/usage";
 import { Git } from "./git";
+import { footprintLine } from "./janitor/footprint";
+import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
 import { Judge, type JudgeQuestion } from "./judge/judge";
 import { Notifier } from "./notifications/notifier";
@@ -47,15 +49,22 @@ import { References } from "./project/references";
 import { PREY_SLUG, Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
 import type { RuntimeAdapter } from "./runtimes/types";
+import { environmentCode, freeDiskGb } from "./scheduler/environment";
 import { memoryInUse } from "./scheduler/machine";
-import { decideParallelism, type LoadSignals } from "./scheduler/parallel";
-import { describePreflight, preflight } from "./scheduler/preflight";
+import { decideParallelism, diskLimit, type LoadSignals } from "./scheduler/parallel";
+import {
+  describePreflight,
+  preflight,
+  unknownContracts,
+  unproducedContracts,
+  unproducedReason,
+} from "./scheduler/preflight";
 import { effectiveRisk } from "./scheduler/risk";
 import { parseScope } from "./scheduler/scope";
 import { blockers, frozenContracts, pickBatch } from "./scheduler/select";
 import { cardChatTitle, titleFromMessage } from "./sessions/chats";
 import { Instructions } from "./sessions/instructions";
-import { SessionManager } from "./sessions/manager";
+import { SessionManager, tempIn } from "./sessions/manager";
 import {
   type BacklogNewCard,
   type FollowUp,
@@ -100,6 +109,30 @@ export interface HeartDeps {
   checksPollMs?: number;
   /** Tokens a research session may spend (ADR 0025); tests lower it. */
   researchTokenCap?: number;
+  /**
+   * Folders where agent runtimes keep one temporary folder per working directory (`<root>/<cwd with every
+   * non-alphanumeric character as "-">`): removed when a card ends, and watched for free space. Default: the Claude
+   * runtime's `/tmp/claude-<uid>`.
+   */
+  agentTempDirs?: string[];
+  /** How often the janitor sweeps boros's folders (principle 9); default every hour. */
+  janitorEveryMs?: number;
+}
+
+const JANITOR_EVERY_MS = 60 * 60 * 1000;
+
+/** A machine.problem notification for one error code is sent at most once in this window. */
+const MACHINE_PROBLEM_EVERY_MS = 60 * 60 * 1000;
+
+/** Where the agent runtimes keep their per-working-directory temporary folders. */
+function defaultAgentTempDirs(): string[] {
+  let tmp = "/tmp";
+  try {
+    tmp = realpathSync("/tmp");
+  } catch {
+    // No /tmp to resolve (an unusual machine): the literal path is what the runtime would use too.
+  }
+  return [join(tmp, `claude-${process.getuid?.() ?? 0}`)];
 }
 
 /**
@@ -135,6 +168,9 @@ export class Heart {
   private editing = new Set<string>();
   private mergeChain: Promise<unknown> = Promise.resolve();
   private timer: NodeJS.Timeout | null = null;
+  private janitorTimer: NodeJS.Timeout | null = null;
+  /** Keeps boros's disk use bounded: leftovers every hour, the disk budget, the footprint (HEART-42). */
+  readonly janitor: Janitor;
   private pendingActions = new Map<string, PendingHeadAction>();
   /** Outcomes of head actions, told to the chat that asked with its next message (session id; `none:<project>` while there is no head). */
   private headNotes = new Map<string, string[]>();
@@ -144,8 +180,12 @@ export class Heart {
   /** Adoptions running in the background (ADR 0016). */
   private adoptions = new Set<Promise<unknown>>();
   readonly updater: Updater;
+  /** Why no new card starts because the disk is low (as of the last tick); null when it has room. */
+  private diskLow: string | null = null;
+  private readonly agentTempDirs: string[];
 
   constructor(private readonly d: HeartDeps) {
+    this.agentTempDirs = d.agentTempDirs ?? defaultAgentTempDirs();
     this.projects = new Projects(d.paths.projectsFile);
     this.instructions = new Instructions(d.paths.brain);
     this.references = new References(d.paths.references, d.referenceUrl);
@@ -184,6 +224,28 @@ export class Heart {
       usage: this.usage,
       isolated: d.isolated ?? (() => true),
       brainVersion: this.instructions.version(),
+      tempRoot: tempIn(d.paths.home),
+      warn: (m) => this.d.log?.warn(m),
+      now: this.now,
+    });
+    this.janitor = new Janitor({
+      dirs: {
+        home: d.paths.home,
+        worktrees: d.paths.worktrees,
+        stores: d.paths.stores,
+        sessionTemp: tempIn(d.paths.home),
+        transcripts: d.paths.transcripts,
+        logs: d.paths.logs,
+        agentTemp: this.agentTempDirs,
+      },
+      liveSessions: () => this.sessions.liveIds(),
+      runningCards: () => new Set(this.running.keys()),
+      cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
+      removeWorktree: (project, card, path) => this.removeEndedWorktree(project, card, path),
+      pruneTranscripts: () => this.sessions.pruneTranscripts(),
+      settings: () => d.settings.get().disk,
+      notify: (title, body) => this.notify("disk.cleaned", title, body),
+      warn: (m) => this.d.log?.warn(m),
       now: this.now,
     });
     this.decisions = new DecisionService({
@@ -235,12 +297,14 @@ export class Heart {
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
       merged: (project) => this.updater.merged(project),
       quotaMarginMs: d.quotaMarginMs,
+      quotaRestored: (runtime, window, since) => this.quotaRestored(runtime, window, since),
       widenScope: (project, card, paths, comment) => this.widenScope(project, card, paths, comment),
       followUps: (project, card, findings, sessionId) =>
         this.createFollowUps(project, card, findings, sessionId),
       decisions: this.decisions,
       judge: this.judge,
       denials: new DenialTracker(d.db),
+      agentTempDirs: this.agentTempDirs,
     });
     this.rescue = new RescueService({
       db: d.db,
@@ -295,8 +359,11 @@ export class Heart {
           cardId: c.info.cardId,
           title: this.sessions.get(c.sessionId)?.title ?? "",
         })),
+      machine: () => this.machineStatus(),
       now: this.now,
     });
+    // A provider reading from a later window (an early reset): everything paused on it resumes (principle 5).
+    this.usage.onReset((runtime, window) => this.quotaReset(runtime, window));
     // Every card or session event refreshes the project's status files (heads' chats do not).
     this.hub.subscribe("*", (msg) => {
       const slug =
@@ -343,8 +410,43 @@ export class Heart {
   start(tickMs = 5_000): void {
     void this.recover()
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
+      // After a restart no session of the previous process runs: the first sweep removes their temp folders.
+      .then(() => this.sweepDisk())
       .catch((e) => this.problem(e));
     this.timer = setInterval(() => void this.tick().catch((e) => this.problem(e)), tickMs);
+    this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
+  }
+
+  /** One janitor sweep (principle 9); its failures are reported, never thrown. */
+  async sweepDisk(): Promise<void> {
+    await this.janitor.sweep().catch((e: unknown) => this.problem(e, "janitor"));
+  }
+
+  /** The last status boros cached for a card, or null when it does not know it. */
+  private cachedCard(project: string, id: string): Card | null {
+    const row = this.d.db.get<{ json: string }>(
+      "SELECT json FROM cards WHERE project = ? AND id = ?",
+      project,
+      id,
+    );
+    return row ? (JSON.parse(row.json) as Card) : null;
+  }
+
+  /**
+   * The janitor's removal of a done or cancelled card's worktree: a cancelled card's work is kept on its branch
+   * first (and its worktree stays if that fails); a done card's work is merged, so its folder goes in any case.
+   */
+  private async removeEndedWorktree(slug: string, id: string, path: string): Promise<void> {
+    const project = this.projects.list().find((p) => p.slug === slug);
+    const card = this.cachedCard(slug, id);
+    if (!project || !card) return;
+    if (card.status === "cancelled") {
+      await this.dropWorktree(project, card);
+      return;
+    }
+    const repo = project.repos.find((r) => r.name === card.repo);
+    if (repo) await new Git(repo.path).removeWorktree(path);
+    if (existsSync(path)) rmSync(path, { recursive: true, force: true, maxRetries: 3 });
   }
 
   /**
@@ -358,7 +460,21 @@ export class Heart {
     const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
     this.d.db.run("DELETE FROM leases");
     const restarted: string[] = [];
-    for (const l of leases) {
+    // A card whose run ended without releasing its status holds no lease either: nothing runs it after a restart.
+    const orphans: Array<{ project: string; card_id: string }> = [];
+    for (const project of this.projects.list()) {
+      const cards = await this.cards(project).catch((e) => {
+        this.problem(e, `card list of ${project.slug}`);
+        return [] as Card[];
+      });
+      for (const c of cards)
+        if (
+          (c.status === "in_progress" || c.status === "review" || c.status === "awaiting_approval") &&
+          !leases.some((l) => l.project === project.slug && l.card_id === c.id)
+        )
+          orphans.push({ project: project.slug, card_id: c.id });
+    }
+    for (const l of [...leases, ...orphans]) {
       const project = this.projects.list().find((p) => p.slug === l.project);
       if (!project) continue;
       const card = (await this.cards(project)).find((c) => c.id === l.card_id);
@@ -400,6 +516,7 @@ export class Heart {
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.janitorTimer) clearInterval(this.janitorTimer);
     this.status.stop();
   }
 
@@ -1149,6 +1266,14 @@ export class Heart {
           batch,
           action.cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
         );
+        this.refuseUnknownContracts(
+          existing,
+          action.cards.map((c) => ({
+            id: c.id,
+            consumes: "consumes" in c ? c.consumes : [],
+            produces: "produces" in c ? c.produces : [],
+          })),
+        );
         const created: string[] = [];
         const audited: string[] = [];
         for (const c of action.cards) {
@@ -1240,8 +1365,9 @@ export class Heart {
         if (card.status === "backlog")
           throw new Error(`${card.id} is in the backlog: promote it with promote_card`);
         const updated = Card.parse({ ...card, ...action.changes });
-        if (action.changes.dependsOn)
-          this.refuseDeadDependencies(await this.cards(project), new Map(), [updated]);
+        const all = await this.cards(project);
+        if (action.changes.dependsOn) this.refuseDeadDependencies(all, new Map(), [updated]);
+        if (action.changes.consumes) this.refuseUnknownContracts(all, [updated]);
         await this.d.backend.updateCard(project, updated);
         this.cacheCard(project.slug, updated);
         if (this.runner.amend(project.slug, updated) && action.changes.writeScope)
@@ -1271,7 +1397,9 @@ export class Heart {
         if (card.status !== "backlog")
           throw new Error(`${card.id} is ${card.status}, not in the backlog: change it with update_card`);
         const promoted = Card.parse({ ...card, ...action.fields, status: "ready", backlog: undefined });
-        this.refuseDeadDependencies(await this.cards(project), new Map(), [promoted]);
+        const all = await this.cards(project);
+        this.refuseDeadDependencies(all, new Map(), [promoted]);
+        this.refuseUnknownContracts(all, [promoted]);
         const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug) };
         await this.d.backend.updateCard(project, ready);
         this.cacheCard(project.slug, ready);
@@ -1479,23 +1607,28 @@ export class Heart {
     }
     const byId = new Map(cards.map((c) => [c.id, c]));
     const frozen = frozenContracts(cards);
+    const unproduced = unproducedContracts(cards);
     const eat = this.economy.eatState(projectSlug);
     const idle = cards
       .filter(
         (c) => c.status === "ready" && !HEART_CARD.test(c.id) && !this.running.has(`${projectSlug}/${c.id}`),
       )
       .map((c) => {
+        const missing = unproduced.get(c.id);
+        if (missing) return `${c.id} is skipped: ${unproducedReason(missing)}`;
         const waits = blockers(c, byId, frozen);
         if (waits.length > 0) return `${c.id} waits for ${waits.join(", ")}`;
         if (eat.state !== "eating")
           return `${c.id}: ${projectSlug} is not eating${eat.reason ? ` (${eat.reason})` : ""}`;
+        if (this.diskLow) return `${c.id}: no new card starts while the ${this.diskLow}`;
         return `${c.id}: no free agent, quota or its write scope overlaps a running card`;
       });
     const quota = this.usage.all().map((u) => {
       const pct = (w: { usedPct: number | null }) => (w.usedPct === null ? "?" : `${Math.round(w.usedPct)}%`);
       return `${u.runtime} session ${pct(u.session)}, weekly ${pct(u.weekly)}`;
     });
-    return { decisions, actions, stuck, idle, quota };
+    // The digest has no disk section: its last line (quota) carries the footprint too.
+    return { decisions, actions, stuck, idle, quota: [...quota, this.diskStatus()] };
   }
 
   /**
@@ -1803,6 +1936,15 @@ export class Heart {
       throw new Error(`${dead.join("; ")}. Depend only on cards that exist and are not cancelled.`);
   }
 
+  /** A card may only consume a contract that a card produces, like a dependency must exist (FIX-13). */
+  private refuseUnknownContracts(
+    existing: Card[],
+    cards: Array<{ id: string; consumes: string[]; produces: string[] }>,
+  ): void {
+    const reason = unknownContracts(existing, cards);
+    if (reason) throw new Error(reason);
+  }
+
   /**
    * A card by id, read from the backend. GitHub's issue list has once left out a card that existed: before saying a
    * card is missing, read the list once more.
@@ -1887,6 +2029,8 @@ export class Heart {
         if (!target)
           return "No card is ready: they are all blocked, waiting on decisions or the board is empty.";
         if (target.status !== "ready") return `${target.id} is ${target.status}, not ready.`;
+        const unproduced = unproducedContracts(cards).get(target.id);
+        if (unproduced) return `${target.id} cannot start: ${unproducedReason(unproduced)}.`;
         // A card named by id waits for the same things as one the scheduler picks.
         const waits = blockers(target, new Map(cards.map((c) => [c.id, c])), frozenContracts(cards));
         if (waits.length > 0) return `${target.id} cannot start yet: it waits for ${waits.join(", ")}.`;
@@ -1897,22 +2041,19 @@ export class Heart {
       }
       case "eat": {
         if (!project) throw new Error("eat needs a project");
-        // Check the queue first (pure, no tokens): problems keep every card from starting, warnings only inform.
+        // Check the queue first (pure, no tokens). A problem skips only the cards it names: every other card runs
+        // (principle 1), so eat never refuses the whole project.
         const check = describePreflight(preflight(await this.cards(project)));
-        if (check.problems.length > 0) {
-          // Pause like bask, so a project that was already eating stops taking new cards too.
-          this.economy.setEat(project.slug, "paused", "preflight");
-          return [
-            `Not eating ${project.slug}: paused, no new card starts (running cards finish). Fix these cards, then eat again.`,
-            ...check.problems.map((p) => `- ${p}`),
-          ].join("\n");
-        }
         this.economy.setEat(project.slug, "eating", arg ?? null);
         this.notify("eat.started", `Eating ${project.slug}`, "Executing ready cards", `/feast`);
         const reply = await this.eatReply(project, await this.tick());
-        return check.warnings.length > 0
-          ? [reply, "Warning:", ...check.warnings.map((w) => `- ${w}`)].join("\n")
-          : reply;
+        return [
+          reply,
+          ...(check.problems.length > 0
+            ? ["Skipped until fixed (every other card runs):", ...check.problems.map((p) => `- ${p}`)]
+            : []),
+          ...(check.warnings.length > 0 ? ["Warning:", ...check.warnings.map((w) => `- ${w}`)] : []),
+        ].join("\n");
       }
       case "bask":
         if (!project) throw new Error("bask needs a project");
@@ -1950,30 +2091,44 @@ export class Heart {
   private async rattle(project: Project): Promise<string> {
     const cards = await this.cards(project);
     const by = (s: CardStatus) => cards.filter((c) => c.status === s);
+    const unproduced = unproducedContracts(cards);
     const lines = [
       `${project.name}: ${by("ready").length} ready · ${by("in_progress").length + by("review").length} running · ${by("needs_decision").length} need you · ${by("blocked").length} blocked · ${by("done").length} done`,
       ...by("needs_decision").map((c) => `- needs you: ${c.id} ${c.title}`),
       ...by("blocked").map((c) => `- blocked: ${c.id} ${c.title}`),
       ...by("awaiting_approval").map((c) => `- awaiting approval: ${c.id} ${c.title}`),
+      // Every card produces, whatever its status: only the Ready cards that are skipped are listed.
+      ...by("ready").flatMap((c) => {
+        const missing = unproduced.get(c.id);
+        return missing ? [`- skipped: ${c.id}: ${unproducedReason(missing)}`] : [];
+      }),
     ];
-    return lines.join("\n");
+    const machine = this.machineStatus();
+    return [...lines, ...(machine ? [`- ${machine}`] : []), `- ${this.diskStatus()}`].join("\n");
   }
 
   private async rattleAll(): Promise<string> {
     const lines = await Promise.all(
       this.projects.list().map((p) => this.rattle(p).then((r) => r.split("\n")[0])),
     );
-    return lines.join("\n") || "No projects yet. Say what you want to build, or use hatch / coil.";
+    const machine = this.machineStatus();
+    if (lines.length === 0) return "No projects yet. Say what you want to build, or use hatch / coil.";
+    return [...lines, ...(machine ? [machine] : []), this.diskStatus()].join("\n");
   }
 
   private pick(cards: Card[], filter: (c: Card) => boolean): Card | undefined {
     const leased = this.d.db
       .all<{ scopes: string }>("SELECT scopes FROM leases")
       .flatMap((r) => JSON.parse(r.scopes) as Array<{ repo: string; glob: string }>);
+    const unproduced = unproducedContracts(cards);
     return pickBatch(
       { cards, frozenContracts: frozenContracts(cards), leased },
       1,
-      (c) => !HEART_CARD.test(c.id) && !this.editing.has(`${c.project}/${c.id}`) && filter(c),
+      (c) =>
+        !HEART_CARD.test(c.id) &&
+        !unproduced.has(c.id) &&
+        !this.editing.has(`${c.project}/${c.id}`) &&
+        filter(c),
     )[0];
   }
 
@@ -2017,6 +2172,57 @@ export class Heart {
     return next;
   }
 
+  // ---------- quota pauses (principle 5: resume by itself as soon as it can) ----------
+
+  /** A provider reading showed that a window of `runtime` reset: its paused cards and paused eats resume. */
+  private quotaReset(runtime: RuntimeId, window: QuotaWindow): void {
+    this.runner.wakeQuota({ runtime, window });
+    const why = `The ${window === "weekly" ? "weekly" : "session"} window of ${runtime} reset`;
+    const projects = this.projects.list().map((p) => p.slug);
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
+      void this.tick().catch((e) => this.problem(e));
+  }
+
+  /**
+   * A card paused for quota had a turn accepted again: the provider has room on that window, whatever the last
+   * reading said. Everything else waiting on it resumes, and a reading older than the pause stops counting.
+   */
+  private quotaRestored(runtime: RuntimeId, window: QuotaWindow, since: Date): void {
+    this.usage.forget(runtime, window, since);
+    this.runner.wakeQuota({ runtime, window });
+    const why = `${runtime} accepts work again`;
+    const projects = this.projects.list().map((p) => p.slug);
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
+      void this.tick().catch((e) => this.problem(e));
+  }
+
+  /**
+   * `boros resume <project>`: the user says the quota is back. Every quota pause of the project ends at once: its
+   * paused cards resend their message in the same session and branch, and an eat paused for quota resumes. The last
+   * readings' percentages stop counting, so the eat is not paused again by them; the next reading tells.
+   */
+  async resumeQuota(projectSlug: string): Promise<string> {
+    const project = this.projects.get(projectSlug);
+    this.d.db.kvSet("activity.last", this.now().toISOString());
+    const cards = this.runner.wakeQuota({ project: project.slug });
+    const eat = this.economy.eatState(project.slug);
+    const quotaEat = eat.state === "paused" && eat.reason === "usage";
+    if (cards.length === 0 && !quotaEat) return `Nothing of ${project.slug} is paused for quota.`;
+    for (const runtime of new Set([this.economy.runtime(), ...this.usage.all().map((u) => u.runtime)])) {
+      this.usage.forget(runtime, "session");
+      this.usage.forget(runtime, "weekly");
+    }
+    if (quotaEat) this.economy.resume(project.slug, "You resumed it");
+    await this.tick();
+    return [
+      cards.length > 0 ? `Resumed ${cards.join(", ")}: each continues in its own session.` : null,
+      quotaEat ? `The eat of ${project.slug} resumed.` : null,
+      "If the quota is still used up, they pause again by themselves.",
+    ]
+      .filter((l): l is string => l !== null)
+      .join(" ");
+  }
+
   // ---------- the loop: the economy decides, the heart starts agents ----------
 
   todayWeAreFeasting(): boolean {
@@ -2034,7 +2240,24 @@ export class Heart {
       memory: memoryInUse(),
       rateLimitedRecently: this.usage.rateLimitedRecently(),
       mergeQueue: 0,
+      freeDiskGb: freeDiskGb([this.d.paths.worktrees, tmpdir(), ...this.agentTempDirs]),
     };
+  }
+
+  /** boros's disk footprint by category (as of the janitor's last sweep) and the machine's free space. */
+  private diskStatus(): string {
+    return footprintLine(
+      this.janitor.footprint(),
+      this.d.settings.get().disk.budgetGb,
+      this.signals().freeDiskGb ?? null,
+    );
+  }
+
+  /** What the machine stops, for the status and the head's status file; null when nothing. */
+  private machineStatus(): string | null {
+    return this.diskLow
+      ? `Machine: no new card starts while the ${this.diskLow}; running cards continue.`
+      : null;
   }
 
   private runningIn(project: string): string[] {
@@ -2048,7 +2271,7 @@ export class Heart {
     const s = this.d.settings.get();
     const projects = this.projects.list();
     const slugs = projects.map((p) => p.slug);
-    const plan = this.economy.assess(slugs, this.running.size);
+    const plan = this.economy.assess(slugs, this.running.size, (p) => this.runningIn(p).length > 0);
 
     const cardsBy = new Map<string, Card[]>();
     for (const p of projects)
@@ -2066,11 +2289,19 @@ export class Heart {
         const cards = cardsBy.get(x.project) ?? [];
         const input = { cards, frozenContracts: frozenContracts(cards), leased };
         const eligible = this.economy.eligible(x.project);
-        return (
-          sum + pickBatch(input, s.scheduler.maxAgents, (c) => !HEART_CARD.test(c.id) && eligible(c)).length
-        );
+        const unproduced = unproducedContracts(cards);
+        const runnable = (c: Card) => !HEART_CARD.test(c.id) && !unproduced.has(c.id) && eligible(c);
+        return sum + pickBatch(input, s.scheduler.maxAgents, runnable).length;
       }, 0);
-    const decision = decideParallelism(this.running.size, startable, this.signals(), s.scheduler);
+    const signals = this.signals();
+    const decision = decideParallelism(this.running.size, startable, signals, s.scheduler);
+    const diskLow = diskLimit(signals.freeDiskGb, s.scheduler.minFreeDiskGb);
+    if (diskLow && !this.diskLow) {
+      this.machineProblem("ENOSPC", "scheduler", `No new card starts: ${diskLow}.`, "disk.low");
+      // Clean what can go now rather than within the hour (principle 7).
+      void this.sweepDisk();
+    }
+    this.diskLow = diskLow;
 
     let slots = decision.allowed - this.running.size;
     while (slots > 0) {
@@ -2088,10 +2319,14 @@ export class Heart {
         slug,
         (cardsBy.get(slug) ?? []).map((c) => (c.id === card.id ? { ...c, status: "in_progress" } : c)),
       );
+      // An eat paused for quota tries one card per interval.
+      this.economy.probed(slug);
+      st.eating = this.economy.hungry(slug);
       st.cost += 0.000001; // avoid starving others within the same tick
-      st.hasStartable = startableIn(slug);
+      st.hasStartable = st.eating && startableIn(slug);
       slots--;
     }
+    this.economy.endProbes();
 
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
     await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
@@ -2133,12 +2368,36 @@ export class Heart {
    */
   async reportProblem(e: unknown, where = "heart"): Promise<void> {
     const message = e instanceof Error ? e.message : String(e);
+    const code = environmentCode(e);
+    if (code) {
+      this.machineProblem(code, where, message);
+      return;
+    }
     this.notify("heart.problem", `Problem in ${where}`, message.slice(0, 300));
     await this.fileProblem(e, where, message).catch((err: unknown) =>
       this.d.log?.warn(
         `could not file a card for a heart problem: ${err instanceof Error ? err.message : String(err)}`,
       ),
     );
+  }
+
+  /**
+   * The machine or the network failed (principle 7): a warning, never a FIX card, at most once per code per hour so
+   * a full disk does not notify on every write. Logged every time.
+   */
+  private machineProblem(
+    code: string,
+    where: string,
+    message: string,
+    event: "machine.problem" | "disk.low" = "machine.problem",
+  ): void {
+    this.d.log?.warn(`machine problem in ${where} (${code}): ${message}`);
+    const key = `${event}.${code}`;
+    const last = Date.parse(this.d.db.kvGet(key) ?? "");
+    const now = this.now();
+    if (Number.isFinite(last) && now.getTime() - last < MACHINE_PROBLEM_EVERY_MS) return;
+    this.d.db.kvSet(key, now.toISOString());
+    this.notify(event, `Machine problem in ${where}: ${code}`, message.slice(0, 300));
   }
 
   private async fileProblem(e: unknown, where: string, message: string): Promise<void> {
@@ -2327,8 +2586,12 @@ export function describeAction(action: HeadAction): string {
     case "update_card": {
       const c = action.changes;
       const parts = [
+        c.title !== undefined ? `title "${c.title}"` : "",
+        c.description !== undefined ? `description: ${c.description}` : "",
         c.tokenBudget !== undefined ? `budget ${c.tokenBudget.toLocaleString("en")} tokens` : "",
         c.dependsOn ? `depends on ${c.dependsOn.join(", ") || "nothing"}` : "",
+        c.consumes ? `consumes ${c.consumes.join(", ") || "nothing"}` : "",
+        c.produces ? `produces ${c.produces.join(", ") || "nothing"}` : "",
         c.writeScope ? `write scope ${c.writeScope.join(", ")}` : "",
         c.acceptance ? `acceptance criteria:\n${c.acceptance.map((a) => `  - ${a}`).join("\n")}` : "",
       ].filter(Boolean);

@@ -10,6 +10,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
+- Defaults: `feast.quotaRetryMinutes` (15): work paused for quota tries again this often in case the provider reset
+  the window early; the `usage.reset` event (passive) when a reading shows a window reset (HEART-43).
 - Research protocol (`protocols/research.md`): a research session answers a fang's question with a provisional
   decision in a `boros-decision` block, read-only, with the runtime's web tools only and its own token cap (ADR 0025).
 - Judge protocol (`protocols/judge.md`): the judge answers fangs' questions and the questions of a head chat in
@@ -22,12 +24,23 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Head rules: a project has several head chats (Boros Head, card chats, free chats); action results come back in the
   chat that sent the action, project-wide events go to the current Boros Head, and a card id being created by
   another chat is refused (ADR 0027).
+- Head rules: copy contracts verbatim from the status file's list of produced contracts, prefer `dependsOn` when
+  only the order matters, and fix a card in place with `update_card` (now also `title`, `description`, `consumes`
+  and `produces`), never by cancelling and recreating it (FIX-13).
 - Head rules: the user's standing rules about how boros operates are recorded in boros's `docs/principles.md`
   (and an ADR when needed), and boros cards are planned consistent with it (ADR 0028).
 - Head rules, `interview` and `plan-cards` skills: card actions (`create_cards`, `promote_card`, `update_card`,
   `cancel_card`, `retry_card`, `reply_fang`) run at once and are audited in each project's digest, where the user may
   undo them; a tap no longer approves them. `adopt_items` still waits for a tap; `release`, `create_project` and
   `start_rescue` for Face ID (ADR 0026).
+- Fang and chew protocols: remove every `mktemp -d` folder before reporting (principle 9, HEART-40).
+- Defaults: `scheduler.minFreeDiskGb` (5): under it no new card starts; new event `machine.problem`
+  (`active`) for environment errors (a full disk, no memory, the network), which never become FIX cards
+  (principle 7, HEART-40).
+- Defaults: `disk.budgetGb` (10) and `disk.logMaxMb` (50) for the hourly janitor; new event `disk.cleaned`
+  (`active`) when it deletes the oldest leftovers over the budget; new event `disk.low` (`time_sensitive`), so a disk
+  under `scheduler.minFreeDiskGb` pushes at any hour while other machine problems stay `active` (principle 9,
+  HEART-42, ADR 0029).
 - Defaults: notification levels `passive`, `active` and `time_sensitive` replace priorities and the per-period push
   table; new events `card.one_way_door`, `main.red` and `digest.ready`; `digestAt` (null: when sleep ends) replaces
   `summaryOnSleepEnd`.

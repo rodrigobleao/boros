@@ -1,6 +1,7 @@
 import type { Card } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { decideParallelism } from "./parallel";
+import { producedContracts, unknownContracts, unproducedContracts } from "./preflight";
 import { effectiveRisk } from "./risk";
 import { parseScope, scopesOverlap } from "./scope";
 import { blockers, frozenContracts, pickBatch, readyQueue } from "./select";
@@ -101,7 +102,7 @@ describe("pickBatch", () => {
 });
 
 describe("decideParallelism", () => {
-  const limits = { maxAgents: 6, cpuLimit: 0.85, memoryLimit: 0.85, maxMergeQueue: 3 };
+  const limits = { maxAgents: 6, cpuLimit: 0.85, memoryLimit: 0.85, maxMergeQueue: 3, minFreeDiskGb: 5 };
   const calm = { cpu: 0.3, memory: 0.4, rateLimitedRecently: false, mergeQueue: 0 };
 
   it("runs every independent card when nothing is under pressure", () => {
@@ -116,6 +117,16 @@ describe("decideParallelism", () => {
     const d = decideParallelism(3, 4, { ...calm, cpu: 0.9 }, limits);
     expect(d.allowed).toBe(3);
     expect(d.limitedBy).toContain("CPU");
+  });
+
+  it("starts no new card while the disk is under its free-space floor, without stopping running ones", () => {
+    const d = decideParallelism(2, 4, { ...calm, freeDiskGb: 3.2 }, limits);
+    expect(d).toEqual({ allowed: 2, limitedBy: "disk 3.2 GB free, under 5 GB" });
+  });
+
+  it("starts cards when the disk has room or its free space is unknown", () => {
+    expect(decideParallelism(0, 2, { ...calm, freeDiskGb: 40 }, limits).allowed).toBe(2);
+    expect(decideParallelism(0, 2, { ...calm, freeDiskGb: null }, limits).allowed).toBe(2);
   });
 
   it("halves on provider rate limits", () => {
@@ -167,5 +178,47 @@ describe("blockers", () => {
     const done = card({ id: "C-1", status: "done" });
     const c = card({ id: "C-2", dependsOn: ["C-1"] });
     expect(blocked(c, [done, c])).toEqual([]);
+  });
+});
+
+describe("consumed contracts nobody produces (FIX-13)", () => {
+  it("lists the contracts unfinished and done cards produce, never a cancelled card's", () => {
+    const cards = [
+      card({ id: "C-1", status: "done", produces: ["contract:b@v1"] }),
+      card({ id: "C-2", produces: ["contract:a@v1", "contract:b@v1"] }),
+      card({ id: "C-3", status: "cancelled", produces: ["contract:gone@v1"] }),
+    ];
+    expect(producedContracts(cards)).toEqual(["contract:a@v1", "contract:b@v1"]);
+  });
+
+  it("names only the unfinished cards whose consumes nobody produces", () => {
+    const cards = [
+      card({ id: "C-1", produces: ["contract:a@v1"] }),
+      card({ id: "C-2", consumes: ["contract:a@v1"] }),
+      card({ id: "C-3", consumes: ["contract:a@v1", "the API from C-1"] }),
+      card({ id: "C-4", status: "done", consumes: ["old"] }),
+    ];
+    expect([...unproducedContracts(cards)]).toEqual([["C-3", ["the API from C-1"]]]);
+  });
+
+  it("rejects a consumes no card produces, naming the contracts that exist", () => {
+    const existing = [card({ id: "C-1", produces: ["contract:a@v1"] })];
+    const reason = unknownContracts(existing, [{ id: "C-2", consumes: ["contract:A"], produces: [] }]);
+    expect(reason).toContain("C-2 consumes contract:A, which no unfinished or done card produces");
+    expect(reason).toContain("(contract:a@v1)");
+  });
+
+  it("accepts a contract produced by a card of the same action", () => {
+    const batch = [
+      { id: "C-1", consumes: [], produces: ["contract:a@v1"] },
+      { id: "C-2", consumes: ["contract:a@v1"], produces: [] },
+    ];
+    expect(unknownContracts([], batch)).toBeNull();
+  });
+
+  it("checks a changed card against its new produces, not its old ones", () => {
+    const existing = [card({ id: "C-1", produces: ["contract:a@v1"] })];
+    const changed = { id: "C-1", consumes: ["contract:a@v1"], produces: [] };
+    expect(unknownContracts(existing, [changed])).toContain("C-1 consumes contract:a@v1");
   });
 });

@@ -66,9 +66,17 @@ export const EVENTS = [
   "usage.75",
   "usage.90",
   "usage.weekly_reserve",
+  /** A runtime's quota window reset (on time or early): work paused for it resumes. */
+  "usage.reset",
   "version.ready_to_shed",
   "brain.update_available",
   "heart.problem",
+  /** The machine or the network failed (a full disk, no memory, a dropped connection): not a bug of boros. */
+  "machine.problem",
+  /** Free disk fell under scheduler.minFreeDiskGb: no new card starts until it has room again. */
+  "disk.low",
+  /** The janitor deleted boros's oldest leftovers because its disk footprint went over the budget. */
+  "disk.cleaned",
   /** A project's default branch is red and no revert can fix it. */
   "main.red",
   /** A project's daily digest (ADR 0026). */
@@ -126,6 +134,8 @@ export const SettingsSchema = z.object({
   feast: z.object({
     stopAtUsage: ratio,
     autoResume: z.boolean(),
+    /** While work is paused for quota, how often the heart tries again in case the provider reset it early. */
+    quotaRetryMinutes: z.number().positive(),
     /** project slug -> share (0..100). Normalized to sum 100 among active eats. */
     shares: z.record(z.string(), z.number().min(0).max(100)),
   }),
@@ -144,6 +154,8 @@ export const SettingsSchema = z.object({
     cpuLimit: ratio,
     memoryLimit: ratio,
     maxMergeQueue: z.number().int().min(1),
+    /** Under this many free GB on the volumes of the worktrees and temp folders, no new card starts. */
+    minFreeDiskGb: z.number().min(0),
   }),
   quality: z.object({
     maxReviewRounds: z.number().int().min(1),
@@ -167,6 +179,13 @@ export const SettingsSchema = z.object({
     digestAt: time.nullable(),
   }),
   transcripts: z.object({ retentionDays: z.number().int().min(1), maskSecrets: z.boolean() }),
+  /** What boros may keep on disk (principle 9): the hourly janitor enforces it. */
+  disk: z.object({
+    /** boros's whole footprint (worktrees, stores, temp, transcripts, logs), in GB: over it, the oldest go first. */
+    budgetGb: z.number().positive(),
+    /** A heart log over this many MB is rotated (one previous copy is kept). */
+    logMaxMb: z.number().positive(),
+  }),
   projects: z.object({ root: z.string().min(1) }),
   sandbox: z.object({
     allowedDomains: z.array(z.string()),

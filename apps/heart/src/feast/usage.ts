@@ -4,6 +4,13 @@ import type { Db } from "../db/database";
 import type { AgentEvent } from "../runtimes/types";
 
 type RateLimitEvent = Extract<AgentEvent, { type: "rate_limit" }>;
+export type QuotaWindow = "session" | "weekly";
+
+/**
+ * How much later a window's new reset time must be than the stored one to count as a new window: runtimes that
+ * report a relative reset time drift by seconds between readings.
+ */
+const RESET_DRIFT_MS = 5 * 60_000;
 
 /**
  * Plan usage per runtime, as reported by the runtime itself in the common window shape (Claude: rate limit
@@ -13,6 +20,7 @@ type RateLimitEvent = Extract<AgentEvent, { type: "rate_limit" }>;
 export class UsageTracker {
   private latest = new Map<RuntimeId, UsageSnapshot>();
   private lastRejectedAt: number | null = null;
+  private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow) => void> = [];
 
   constructor(
     private readonly db: Db,
@@ -70,9 +78,15 @@ export class UsageTracker {
     return this.lastRejectedAt !== null && this.now().getTime() - this.lastRejectedAt < windowMs;
   }
 
+  /** Called when a reading shows that a window reset (on time or early): paused work may resume. */
+  onReset(listener: (runtime: RuntimeId, window: QuotaWindow) => void): void {
+    this.resetListeners.push(listener);
+  }
+
   onRateLimit(runtime: RuntimeId, e: RateLimitEvent): void {
     if (e.rejected) this.lastRejectedAt = this.now().getTime();
     const prev = this.get(runtime);
+    const reset = this.isReset(prev[e.window].resetsAt, e);
     const window = { usedPct: e.utilizationPct, resetsAt: e.resetsAt, minutes: e.windowMinutes };
     const next: UsageSnapshot = {
       ...prev,
@@ -81,18 +95,70 @@ export class UsageTracker {
       at: this.now().toISOString(),
     };
     this.latest.set(runtime, next);
-    this.db.run(
-      "INSERT INTO usage (at, runtime, session_pct, session_resets_at, weekly_pct, weekly_resets_at, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      next.at,
-      runtime,
-      next.session.usedPct,
-      next.session.resetsAt,
-      next.weekly.usedPct,
-      next.weekly.resetsAt,
-      next.source,
-    );
+    this.save(runtime, next);
     this.hub.publish({ type: "usage.updated", usage: next });
     this.thresholds(runtime, next);
+    if (reset) this.announceReset(runtime, e.window, reset, next);
+  }
+
+  /**
+   * The stored reset time a reading replaces, when the reading belongs to a later window: the provider reset the
+   * window (early, or on time while nothing ran). A refused reading never counts, nor one without a reset time.
+   */
+  private isReset(stored: string | null, e: RateLimitEvent): string | null {
+    if (e.rejected || !stored || !e.resetsAt) return null;
+    const before = Date.parse(stored);
+    const after = Date.parse(e.resetsAt);
+    return Number.isFinite(before) && Number.isFinite(after) && after - before > RESET_DRIFT_MS
+      ? stored
+      : null;
+  }
+
+  /** usage.reset once per replaced window (keyed by its old reset time), then the listeners. */
+  private announceReset(runtime: RuntimeId, window: QuotaWindow, stored: string, u: UsageSnapshot): void {
+    const key = `usage.${runtime}.${window}.${stored}.reset`;
+    if (this.db.kvGet(key)) return;
+    this.db.kvSet(key, "1");
+    const label = window === "weekly" ? "weekly" : windowLabel(u.session.minutes);
+    this.notify(
+      "usage.reset",
+      `${runtime}: the ${label} window reset`,
+      `It was due to reset at ${stored}. Work paused for quota resumes.`,
+    );
+    for (const listener of this.resetListeners) listener(runtime, window);
+  }
+
+  /**
+   * Drop a window's used percentage (it becomes unknown) when the provider has shown it is out of date: it accepted
+   * work after refusing it, or the user said the quota is back. Only readings taken before `before` are dropped, so a
+   * fresher one is kept. Returns whether the reading changed.
+   */
+  forget(runtime: RuntimeId, window: QuotaWindow, before: Date = this.now()): boolean {
+    const prev = this.get(runtime);
+    if (prev.source === "unknown" || prev[window].usedPct === null) return false;
+    if (Date.parse(prev.at) >= before.getTime()) return false;
+    const next: UsageSnapshot = {
+      ...prev,
+      [window]: { ...prev[window], usedPct: null },
+      at: this.now().toISOString(),
+    };
+    this.latest.set(runtime, next);
+    this.save(runtime, next);
+    this.hub.publish({ type: "usage.updated", usage: next });
+    return true;
+  }
+
+  private save(runtime: RuntimeId, u: UsageSnapshot): void {
+    this.db.run(
+      "INSERT INTO usage (at, runtime, session_pct, session_resets_at, weekly_pct, weekly_resets_at, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      u.at,
+      runtime,
+      u.session.usedPct,
+      u.session.resetsAt,
+      u.weekly.usedPct,
+      u.weekly.resetsAt,
+      u.source,
+    );
   }
 
   private thresholds(runtime: RuntimeId, u: UsageSnapshot): void {

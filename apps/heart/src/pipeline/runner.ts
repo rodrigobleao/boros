@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   branchName,
@@ -8,6 +8,7 @@ import {
   type Decision,
   type EventName,
   type Project,
+  type RuntimeId,
   type WriteRequest,
 } from "@boros/shared";
 import { z } from "zod";
@@ -15,6 +16,7 @@ import type { CardsBackend } from "../core/backend";
 import type { Db } from "../db/database";
 import { assumptionLines, deniedMessage, judgedMessage, splitMessage } from "../decisions/format";
 import type { DecisionService } from "../decisions/service";
+import type { QuotaWindow } from "../feast/usage";
 import { Git } from "../git";
 import { type DenialTracker, SCOPE_DENIALS } from "../judge/denials";
 import type { Judge, JudgeQuestion } from "../judge/judge";
@@ -179,6 +181,11 @@ export interface RunnerDeps {
   widenScope?: (project: Project, card: Card, paths: string[], comment: string) => Promise<Card>;
   /** Extra wait after a quota window resets, before the card continues. Tests set 0. */
   quotaMarginMs?: number;
+  /**
+   * A card paused for quota had a turn accepted again: the window has room, so everything else waiting on it may
+   * resume. `since` is when the card's pause began.
+   */
+  quotaRestored?: (runtime: RuntimeId, window: QuotaWindow, since: Date) => void;
   /** Problems a fang found outside its card's scope become cards of their own. */
   followUps?: (project: Project, card: Card, findings: FollowUp[], sessionId: string) => Promise<void>;
   /** A card of this project was merged (boros updates itself after its own merges). */
@@ -198,6 +205,30 @@ export interface RunnerDeps {
    * widenings send the next one to the user's tap.
    */
   denials?: Pick<DenialTracker, "record" | "scopeDenials" | "recordScopeDenial">;
+  /**
+   * Folders where agent runtimes keep one temporary folder per working directory: a card's folder there is removed
+   * when the card ends (principle 9).
+   */
+  agentTempDirs?: string[];
+}
+
+/** A card paused for quota: what it waits on, and how to wake it at once. */
+interface QuotaPause {
+  project: string;
+  runtime: RuntimeId | null;
+  window: QuotaWindow;
+  wake: () => void;
+}
+
+/** Which quota pauses to wake: all of a project, or all waiting on one runtime's window. */
+export type QuotaPauseMatch = { project: string } | { runtime: RuntimeId; window: QuotaWindow };
+
+/** Outcomes after which a card's sessions are over: their temporary folders go. */
+const ENDED: ReadonlySet<Outcome> = new Set<Outcome>(["merged", "cancelled", "blocked"]);
+
+/** The folder name an agent runtime gives a working directory's temporary folder: every non-alphanumeric is "-". */
+export function cwdFolderName(cwd: string): string {
+  return cwd.replace(/[^a-zA-Z0-9]/g, "-");
 }
 
 /** What a research session needs to know about the card it answers for. */
@@ -226,8 +257,8 @@ export class CardRunner {
   private questions = new Map<string, string>();
   /** Fangs waiting for the user to widen their card's write scope (request id -> pending request). */
   private scopes = new Map<string, PendingScope>();
-  /** Cards paused until their runtime's quota resets (project/card -> wake them early). */
-  private pauses = new Map<string, () => void>();
+  /** Cards paused until their runtime's quota resets (project/card -> what they wait on, wake them early). */
+  private pauses = new Map<string, QuotaPause>();
 
   constructor(private readonly d: RunnerDeps) {}
 
@@ -255,7 +286,7 @@ export class CardRunner {
     const entry = this.active.get(key);
     if (!entry) return false;
     entry.cancelled = reason;
-    this.pauses.get(key)?.();
+    this.pauses.get(key)?.wake();
     if (entry.fang) {
       const write = [...this.writes.values()].find((p) => p.sessionId === entry.fang);
       if (write) this.decideWrite(write.request.id, { kind: "reply", text: "cancel" });
@@ -267,6 +298,24 @@ export class CardRunner {
     }
     this.approve(project, cardId);
     return true;
+  }
+
+  /**
+   * Wake cards paused for quota now: each resends its message in the same session, on the same branch (never a
+   * cancel). A refusal just pauses it again. Returns the ids of the cards woken.
+   */
+  wakeQuota(match: QuotaPauseMatch): string[] {
+    const woken: string[] = [];
+    for (const [key, pause] of this.pauses) {
+      const hit =
+        "project" in match
+          ? pause.project === match.project
+          : pause.runtime === match.runtime && pause.window === match.window;
+      if (!hit) continue;
+      pause.wake();
+      woken.push(key.slice(pause.project.length + 1));
+    }
+    return woken;
   }
 
   /** Apply an edited card (budget, criteria, dependencies, scope) to a running card. Returns false if not running. */
@@ -504,13 +553,53 @@ export class CardRunner {
   async run(project: Project, card: Card): Promise<Outcome> {
     const key = `${project.slug}/${card.id}`;
     this.active.set(key, { card, fang: null, cancelled: null, research: null });
+    let outcome: Outcome | null = null;
     try {
-      return await this.execute(project, card);
+      outcome = await this.execute(project, card);
+      return outcome;
+    } catch (e) {
+      // A run that crashed leaves nobody to move its card on: it is blocked with the error as its reason.
+      await this.blockCrashed(project, card, e);
+      throw e;
     } finally {
       const fang = this.active.get(key)?.fang;
       if (fang) this.questions.delete(fang);
       this.active.delete(key);
+      if (outcome && ENDED.has(outcome)) this.removeAgentTemp(project, card);
     }
+  }
+
+  /** Block a card whose run threw, unless it already ended; never throws, the caller reports the error. */
+  private async blockCrashed(project: Project, card: Card, error: unknown): Promise<void> {
+    const why = `The run crashed: ${error instanceof Error ? error.message : String(error)}`;
+    const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
+    try {
+      const now = (await this.d.backend.listCards(project)).find((c) => c.id === card.id);
+      if (now && (now.status === "done" || now.status === "cancelled")) return;
+      await this.d.setCardStatus(project, card, "blocked");
+      // The comment is a courtesy: the status and the notification below matter more.
+      await this.d.backend.comment(project, card, `### boros stopped this card\n\n${why}`).catch(() => {});
+      if (fang) {
+        this.d.tell(project.slug, fang, `${STOPPED}${why}`);
+        this.d.sessions.end(fang);
+      }
+      this.d.notify("card.blocked", `${card.id} blocked`, why.slice(0, 200), `/p/${project.slug}`);
+    } catch (e) {
+      this.d.notify("heart.problem", `Could not block ${card.id}`, String(e).slice(0, 200));
+    }
+  }
+
+  /** Remove the temporary folders the card's sessions got from their runtime (the per-cwd folder of its worktree). */
+  private removeAgentTemp(project: Project, card: Card): void {
+    const worktrees = [this.d.worktreesDir];
+    try {
+      worktrees.push(realpathSync(this.d.worktreesDir));
+    } catch {
+      // No worktrees folder left to resolve: the path as configured is the one sessions ran in.
+    }
+    const names = new Set(worktrees.map((w) => cwdFolderName(join(w, project.slug, card.id))));
+    for (const root of this.d.agentTempDirs ?? [])
+      for (const name of names) rmSync(join(root, name), { recursive: true, force: true, maxRetries: 3 });
   }
 
   private async execute(project: Project, card: Card): Promise<Outcome> {
@@ -823,13 +912,22 @@ export class CardRunner {
     let alerted = false;
     let failures = 0;
     let invalidWrites = 0;
+    /** Set while the card is paused for quota: the window it waits on, and since when. */
+    let paused: { window: QuotaWindow; since: Date } | null = null;
     for (;;) {
       const turn = await this.d.sessions.send(sessionId, message, "heart");
       if (this.cancelledWhy(project, card)) return null;
-      // A refusal for quota is not a failure of the agent: wait for the window to reset, then send the same message.
+      // A refusal for quota is not a failure of the agent: wait for the window to reset (or the next retry), then
+      // send the same message. A refused retry costs no quota and just keeps the pause.
       if (turn.isError && turn.quota) {
-        if (!(await this.waitForQuota(project, card, sessionId, turn.quota))) return null;
+        const first = paused === null;
+        paused ??= { window: turn.quota.window === "weekly" ? "weekly" : "session", since: new Date() };
+        if (!(await this.waitForQuota(project, card, sessionId, turn.quota, first))) return null;
         continue;
+      }
+      if (paused && !turn.isError) {
+        this.quotaBack(project, sessionId, paused);
+        paused = null;
       }
       // The head may have changed the card (budget, criteria) while the turn ran.
       card = this.current(project, card);
@@ -1579,40 +1677,62 @@ export class CardRunner {
     };
   }
 
-  /** Pause the card until the runtime's quota resets. Returns false if it was cancelled meanwhile. */
+  /** A paused card's turn was accepted again: say so, and let everything waiting on that window resume. */
+  private quotaBack(project: Project, sessionId: string, paused: { window: QuotaWindow; since: Date }): void {
+    this.d.tell(project.slug, sessionId, `Resumed: the runtime accepts work again.`);
+    const runtime = this.d.sessions.get(sessionId)?.runtime;
+    if (runtime) this.d.quotaRestored?.(runtime, paused.window, paused.since);
+  }
+
+  /**
+   * Pause the card until the runtime's quota resets, or until the next retry (`feast.quotaRetryMinutes`) in case the
+   * provider reset it early, whichever comes first; a reset seen in a provider reading or the user's resume wakes it
+   * sooner. Only the first pause of a refusal is notified. Returns false if it was cancelled meanwhile.
+   */
   private async waitForQuota(
     project: Project,
     card: Card,
     sessionId: string,
     quota: { window: "session" | "weekly"; resetsAt: string | null },
+    first: boolean,
   ): Promise<boolean> {
+    const retry = this.d.settings.get().feast.quotaRetryMinutes * 60_000;
     const resets = quota.resetsAt ? Date.parse(quota.resetsAt) : Number.NaN;
-    const wait = Number.isFinite(resets)
+    const untilReset = Number.isFinite(resets)
       ? Math.max(0, resets - Date.now()) + (this.d.quotaMarginMs ?? 60_000)
-      : 15 * 60_000;
-    const at = new Date(Date.now() + wait).toLocaleTimeString(undefined, {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    const window = quota.window === "weekly" ? "weekly" : "session";
-    this.d.notify(
-      "card.handoff",
-      `${card.id} paused until ${at}`,
-      `The runtime's ${window} quota is used up. The card continues by itself when it resets.`,
-      `/p/${project.slug}/board`,
-    );
-    this.d.tell(
-      project.slug,
-      sessionId,
-      `Paused: the runtime's ${window} quota is used up. The card continues by itself at ${at}.`,
-    );
+      : retry;
+    const wait = Math.min(untilReset, retry);
+    const window: QuotaWindow = quota.window === "weekly" ? "weekly" : "session";
+    if (first) {
+      const time = (ms: number) =>
+        new Date(Date.now() + ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+      const at = time(untilReset);
+      const every = `boros tries again every ${this.d.settings.get().feast.quotaRetryMinutes} minutes in case it resets early`;
+      this.d.notify(
+        "card.handoff",
+        `${card.id} paused until ${at}`,
+        `The runtime's ${window} quota is used up. The card continues by itself when it resets; ${every}.`,
+        `/p/${project.slug}/board`,
+      );
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `Paused: the runtime's ${window} quota is used up. The card continues by itself at ${at}; ${every}.`,
+      );
+    }
     const key = `${project.slug}/${card.id}`;
+    const runtime = this.d.sessions.get(sessionId)?.runtime ?? null;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, wait);
       timer.unref?.();
-      this.pauses.set(key, () => {
-        clearTimeout(timer);
-        resolve();
+      this.pauses.set(key, {
+        project: project.slug,
+        runtime,
+        window,
+        wake: () => {
+          clearTimeout(timer);
+          resolve();
+        },
       });
     });
     this.pauses.delete(key);

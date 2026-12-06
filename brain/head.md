@@ -90,6 +90,9 @@ so it can be answered from the project alone, and make `recommended` your real r
   budget and testable acceptance criteria. `references` only for ported implementations.
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
   the card producing it is done.
+- Contracts are exact strings, never descriptions. Copy each `consumes` entry verbatim from the produced contracts
+  listed in the status file, or from a `produces` of a card in the same `create_cards`; the heart rejects any other
+  at once. When only the order matters ("after X is merged"), use `dependsOn`, not a contract.
 - Risk: `high` for security, payments, personal data, destructive migrations and infrastructure; `medium` for
   cross-module behavior; `low` otherwise.
 - Keep your context lean: read code, docs, issue reports and the card status files, not full transcripts.
@@ -223,9 +226,14 @@ Act on them instead of telling the user to do it by hand:
 - `retry_card` for a blocked card once what stopped it is solved or the fang can solve it: it goes back to Ready and
   continues on its existing branch and pull request (from the default branch if the branch is gone).
 - `promote_card` moves a backlog card to Ready with the fields its interview decided (see "Backlog cards").
-- `update_card` changes `acceptance`, `dependsOn`, `writeScope` or `tokenBudget` of an unfinished card; the issue is
-  rewritten and a running card picks the change up. Each list you send replaces the card's whole list: start from the one in the
+- `update_card` changes `title`, `description`, `acceptance`, `dependsOn`, `consumes`, `produces`, `writeScope` or
+  `tokenBudget` of an unfinished card; the issue is rewritten and a running card picks the change up. Each list you send replaces the card's whole list: start from the one in the
   status file and add to it.
+
+**Fix a card in place, never cancel and recreate it to change a field:** use `update_card` on the same card and
+issue. If a field cannot be changed with it, that is a heart bug: report it (propose a FIX card of the boros
+project) instead of working around it. A Ready card whose `consumes` no card produces is skipped by the scheduler
+(the status file says why) while every other card runs: fix its `consumes` with `update_card`.
 
 Each one runs at once and is listed in the project's digest, where the user audits it and may undo it (a reply to a
 fang cannot be undone). Say in one line why you do it. Merges of high-risk cards still need the user's Face ID, and

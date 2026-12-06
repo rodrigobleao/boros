@@ -19,7 +19,8 @@ instructions are loaded for you: they are the standard you review against.
 Read the diff and the code around it. Do not run the project's checks (tests, type-check, lint) and do not install
 anything: your sandbox is read-only, so they cannot run there. The fang ran them in its own sandbox and reported
 the result, and CI runs them again on the pull request: nothing merges without green CI. Read-only inspection
-(`git diff`, `git log`, `grep`, reading files) is all you need.
+(`git diff`, `git log`, `grep`, reading files) is all you need. If you create a temporary folder (`mktemp -d`),
+remove it before you give your verdict: leftovers fill the disk for every session on the machine.
 
 Whether another card is merged comes from the "Related cards" section in the brief. Cards merge by squash, so a
 card's branch commits never reach the default branch, and your sandbox cannot fetch: never judge a merge from commit

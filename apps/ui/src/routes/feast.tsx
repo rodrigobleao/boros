@@ -15,6 +15,7 @@ function Channel(props: {
   cost: number;
   onChange: (v: number) => void;
   onCommit: () => void;
+  onResume: () => void;
 }) {
   return (
     <div className="flex w-28 shrink-0 flex-col items-center gap-3">
@@ -53,6 +54,14 @@ function Channel(props: {
       <span className="text-xs text-muted">
         used {Math.round(props.actual)}% · ${props.cost.toFixed(2)}
       </span>
+      <button
+        type="button"
+        onClick={props.onResume}
+        title="End every quota pause of this project now: paused cards and a paused eat resume"
+        className="cursor-pointer rounded-lg border border-border px-2 py-1 text-xs text-muted hover:text-hover transition-colors"
+      >
+        Resume
+      </button>
     </div>
   );
 }
@@ -62,6 +71,7 @@ export function FeastPage() {
   const heart = useHeart();
   const qc = useQueryClient();
   const [shares, setShares] = useState<Record<string, number>>({});
+  const [resumed, setResumed] = useState<string | null>(null);
   const data = feast.data;
 
   useEffect(() => {
@@ -78,6 +88,17 @@ export function FeastPage() {
     const rounded = Object.fromEntries(Object.entries(shares).map(([k, v]) => [k, Math.round(v)]));
     const next = await api<FeastState>("POST", "/api/feast/shares", rounded);
     qc.setQueryData(["feast"], next);
+  }
+
+  /** End every quota pause of a project (the quota came back early): paused cards and a paused eat resume. */
+  async function resume(project: string) {
+    try {
+      const r = await api<{ reply: string; feast: FeastState }>("POST", "/api/feast/resume", { project });
+      qc.setQueryData(["feast"], r.feast);
+      setResumed(r.reply);
+    } catch (e) {
+      setResumed(`Could not resume ${project}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   async function toggleToday(on: boolean) {
@@ -117,9 +138,15 @@ export function FeastPage() {
             cost={p.costUsd}
             onChange={(v) => setShares((s) => rebalanceShares(s, p.project, v))}
             onCommit={() => void commit()}
+            onResume={() => void resume(p.project)}
           />
         ))}
       </div>
+      {resumed && (
+        <p className="mt-2 text-sm" role="status">
+          {resumed}
+        </p>
+      )}
       <p className="mt-2 text-sm text-muted">
         The slider sets each project's share of the cost in this window; the shaded column is what it has
         actually used.

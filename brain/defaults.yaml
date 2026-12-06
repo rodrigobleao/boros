@@ -32,6 +32,8 @@ roles:
 feast:
   stopAtUsage: 0.9
   autoResume: true
+  # While work is paused for quota, try again this often: a provider may reset a window early.
+  quotaRetryMinutes: 15
   shares: {}
 
 alwaysFeasting:
@@ -49,6 +51,8 @@ scheduler:
   cpuLimit: 0.85
   memoryLimit: 0.85
   maxMergeQueue: 3
+  # Under this many free GB on the volumes of the worktrees and temp folders, no new card starts.
+  minFreeDiskGb: 5
 
 quality:
   maxReviewRounds: 2
@@ -97,9 +101,13 @@ notifications:
     usage.75: passive
     usage.90: active
     usage.weekly_reserve: active
+    usage.reset: passive
     version.ready_to_shed: passive
     brain.update_available: passive
     heart.problem: time_sensitive
+    machine.problem: active
+    disk.low: time_sensitive
+    disk.cleaned: active
     main.red: time_sensitive
     digest.ready: active
   # Each project's daily digest (local HH:MM); null sends it when the sleep period ends.
@@ -108,6 +116,13 @@ notifications:
 transcripts:
   retentionDays: 30
   maskSecrets: true
+
+# What boros may keep on disk (principle 9). Every hour the janitor removes leftovers (temp folders of ended
+# sessions, worktrees of done or cancelled cards, old transcripts) and rotates heart logs; over the budget it deletes
+# the oldest removable items first.
+disk:
+  budgetGb: 10
+  logMaxMb: 50
 
 projects:
   root: ~/Dev
