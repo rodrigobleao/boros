@@ -60,6 +60,7 @@ import {
   type HeadAction,
   needsTap,
   parseActions,
+  parseFangReport,
   parseQuestions,
   type ReadyNewCard,
 } from "./sessions/protocol";
@@ -222,7 +223,7 @@ export class Heart {
         await this.provisioner.proposeToPrey(p, c, l);
       },
       recordMerge: (p, c, repoPath, firstPass) => this.prey.recordMerge(p.slug, c.id, repoPath, firstPass),
-      notify: (e, t, b, u) => this.notify(e, t, b, u),
+      notify: (e, t, b, u) => this.notify(this.fangEvent(e, b, u), t, b, u),
       setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
       mergeLock: (fn) => this.mergeLock(fn),
       windowPct: () => this.economy.windowPct(),
@@ -304,6 +305,23 @@ export class Heart {
   private cardSessionProject(sessionId: string): string | null {
     const info = this.sessions.get(sessionId);
     return info && (info.kind === "fang" || info.kind === "chew") ? info.project : null;
+  }
+
+  /**
+   * A fang that waits for the user on the irreversible final step of a one-way door is time sensitive (ADR 0026):
+   * the runner's escalation of such a question is sent as card.one_way_door instead of card.needs_decision.
+   */
+  private fangEvent(event: EventName, body: string, url?: string): EventName {
+    if (event !== "card.needs_decision" || !url || body.startsWith("Token budget exhausted")) return event;
+    const match = /^\/p\/([^/]+)\/fang\/([^/]+)$/.exec(url);
+    const fang = match ? this.runner.fangOf(match[1] ?? "", match[2] ?? "") : null;
+    if (!fang) return event;
+    const last = this.sessions
+      .messages(fang)
+      .filter((m) => m.role === "assistant")
+      .at(-1);
+    const report = last ? parseFangReport(last.text) : null;
+    return report?.status === "needs_decision" && report.irreversible ? "card.one_way_door" : event;
   }
 
   private now = (): Date => (this.d.now ?? (() => new Date()))();

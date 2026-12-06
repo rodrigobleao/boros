@@ -850,6 +850,14 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     expect(t.heart.sessions.messages(t.head.id).some((m) => m.text.includes("Stuck cards"))).toBe(false);
   });
 
+  it("notifies a fang waiting on a one-way door's final step as time sensitive", async () => {
+    const t = await waitingCard();
+    const sent = t.heart.notifier.list().filter((n) => n.title === "APP-1 needs you");
+    expect(sent.map((n) => [n.event, n.level])).toEqual([["card.one_way_door", "time_sensitive"]]);
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
   it("serves a card's details with the live state of its fang, masking secrets", async () => {
     const t = await waitingCard({ acceptance: [`calls the API with ${SECRET}`] });
     const res = await t.app.request("/api/cards/app/APP-1");
@@ -3015,7 +3023,8 @@ describe("the decision ledger (ADR 0025)", () => {
     await until(() => env.backend.cards.get("app/APP-1")?.status === "needs_decision");
     expect(env.backend.cards.get("app/APP-1")?.status).toBe("needs_decision");
     expect(env.researchHeard).toHaveLength(0);
-    expect(env.heart.notifier.list().map((n) => n.event)).toContain("card.needs_decision");
+    // A one-way door's last step is time sensitive (ADR 0026).
+    expect(env.heart.notifier.list().map((n) => n.event)).toContain("card.one_way_door");
     env.heart.runner.cancel("app", "APP-1", "test over");
     await env.heart.idle();
   });
