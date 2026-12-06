@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
 import { MemoryBackend } from "../core/backend";
 import { Db } from "../db/database";
 import { Heart } from "../heart";
@@ -32,7 +32,7 @@ let heart: Heart | null = null;
 afterEach(() => heart?.stop());
 
 function setup(script: FakeScript = {}) {
-  const root = mkdtempSync(join(tmpdir(), "boros-sessions-"));
+  const root = tempDir("sessions");
   const paths = borosPaths({
     BOROS_HOME: join(root, "home"),
     BOROS_DEV_ROOT: join(root, "Dev"),

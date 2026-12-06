@@ -1,7 +1,6 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { tempDir } from "../../test/temp";
 import { Hub } from "../core/hub";
 import { Db } from "../db/database";
 import { SettingsStore } from "../settings/store";
@@ -26,7 +25,7 @@ const { Notifier, pushHealth } = await import("./notifier");
 const brain = join(import.meta.dirname, "../../../../brain");
 
 function setup() {
-  const dir = mkdtempSync(join(tmpdir(), "boros-notifier-"));
+  const dir = tempDir("notifier");
   const settings = new SettingsStore({
     defaultsFile: join(brain, "defaults.yaml"),
     userFile: join(dir, "settings.yaml"),
