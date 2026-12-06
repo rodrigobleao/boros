@@ -379,7 +379,21 @@ export class Heart {
     const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
     this.d.db.run("DELETE FROM leases");
     const restarted: string[] = [];
-    for (const l of leases) {
+    // A card whose run ended without releasing its status holds no lease either: nothing runs it after a restart.
+    const orphans: Array<{ project: string; card_id: string }> = [];
+    for (const project of this.projects.list()) {
+      const cards = await this.cards(project).catch((e) => {
+        this.problem(e, `card list of ${project.slug}`);
+        return [] as Card[];
+      });
+      for (const c of cards)
+        if (
+          (c.status === "in_progress" || c.status === "review" || c.status === "awaiting_approval") &&
+          !leases.some((l) => l.project === project.slug && l.card_id === c.id)
+        )
+          orphans.push({ project: project.slug, card_id: c.id });
+    }
+    for (const l of [...leases, ...orphans]) {
       const project = this.projects.list().find((p) => p.slug === l.project);
       if (!project) continue;
       const card = (await this.cards(project)).find((c) => c.id === l.card_id);

@@ -521,11 +521,35 @@ export class CardRunner {
     try {
       outcome = await this.execute(project, card);
       return outcome;
+    } catch (e) {
+      // A run that crashed leaves nobody to move its card on: it is blocked with the error as its reason.
+      await this.blockCrashed(project, card, e);
+      throw e;
     } finally {
       const fang = this.active.get(key)?.fang;
       if (fang) this.questions.delete(fang);
       this.active.delete(key);
       if (outcome && ENDED.has(outcome)) this.removeAgentTemp(project, card);
+    }
+  }
+
+  /** Block a card whose run threw, unless it already ended; never throws, the caller reports the error. */
+  private async blockCrashed(project: Project, card: Card, error: unknown): Promise<void> {
+    const why = `The run crashed: ${error instanceof Error ? error.message : String(error)}`;
+    const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
+    try {
+      const now = (await this.d.backend.listCards(project)).find((c) => c.id === card.id);
+      if (now && (now.status === "done" || now.status === "cancelled")) return;
+      await this.d.setCardStatus(project, card, "blocked");
+      // The comment is a courtesy: the status and the notification below matter more.
+      await this.d.backend.comment(project, card, `### boros stopped this card\n\n${why}`).catch(() => {});
+      if (fang) {
+        this.d.tell(project.slug, fang, `${STOPPED}${why}`);
+        this.d.sessions.end(fang);
+      }
+      this.d.notify("card.blocked", `${card.id} blocked`, why.slice(0, 200), `/p/${project.slug}`);
+    } catch (e) {
+      this.d.notify("heart.problem", `Could not block ${card.id}`, String(e).slice(0, 200));
     }
   }
 
