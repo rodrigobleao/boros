@@ -915,8 +915,13 @@ export class CardRunner {
         ? `Token budget exhausted (${turn.tokens} of ${card.tokenBudget}). Reply "continue" to allow another budget, or tell me what to do.`
         : (asked?.question ??
           `${report?.question ?? report?.summary}\n${(report?.options ?? []).map((o, i) => `${i + 1}. ${o}`).join("\n")}${report?.recommendation ? `\nRecommended: ${report.recommendation}` : ""}`);
+      // The irreversible final step of a one-way door is time sensitive (ADR 0026).
       const event: EventName =
-        report?.status === "research_request" ? "card.research_request" : "card.needs_decision";
+        report?.status === "research_request"
+          ? "card.research_request"
+          : report?.status === "needs_decision" && report.irreversible && !overBudget
+            ? "card.one_way_door"
+            : "card.needs_decision";
       await this.d.setCardStatus(project, card, "needs_decision");
       this.d.sessions.setState(sessionId, "waiting_user");
       this.d.notify(
