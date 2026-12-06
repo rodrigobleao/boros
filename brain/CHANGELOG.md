@@ -19,6 +19,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Defaults: the `judge` role (`roles.judge`).
 
 ### Changed
+- Head rules: the user's standing rules about how boros operates are recorded in boros's `docs/principles.md`
+  (and an ADR when needed), and boros cards are planned consistent with it (ADR 0028).
 - Head rules, `interview` and `plan-cards` skills: card actions (`create_cards`, `promote_card`, `update_card`,
   `cancel_card`, `retry_card`, `reply_fang`) run at once and are audited in each project's digest, where the user may
   undo them; a tap no longer approves them. `adopt_items` still waits for a tap; `release`, `create_project` and

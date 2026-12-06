@@ -35,3 +35,4 @@ longer true.
 - Head card actions run at once (ADR 0026): in heart.test.ts assert their results right after the head's chat turn and read failures from the head chat (chatSays), never via approveAction (HEART-38)
 - DigestService only sends at sleep end after it has seen a tick in the sleep period: in tests call maybeSend once while asleep before moving the clock (HEART-38)
 - zod 4 z.record(z.enum(...), V) requires every key: adding an EventName needs a default level for it in brain/defaults.yaml (HEART-38)
+- Remove every `mktemp -d` directory you create when you are done: pnpm installs there hold a full store (~0.7 GB each) and filled the disk on 2026-12-06 (principle 9)
