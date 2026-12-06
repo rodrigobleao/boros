@@ -110,7 +110,9 @@ export class StatusBoard {
       keep.add(file);
       this.save(join(dir, file), this.transcript(s.card, s.fang));
     }
-    for (const f of readdirSync(dir)) if (!keep.has(f)) rmSync(join(dir, f), { force: true });
+    // Only the files the board writes are cleaned up: anything else here (a tool's folder, a note) is not ours.
+    for (const f of readdirSync(dir, { withFileTypes: true }))
+      if (f.isFile() && isBoardFile(f.name) && !keep.has(f.name)) rmSync(join(dir, f.name), { force: true });
   }
 
   /** The open chats, each with the card or subject it is shaping (ADR 0027). */
@@ -300,6 +302,11 @@ export class StatusBoard {
   private save(file: string, text: string): void {
     writeFileSync(file, `${text}\n`, { mode: 0o600 });
   }
+}
+
+/** A file the board writes and may remove: the cards file or a card's transcript. */
+function isBoardFile(name: string): boolean {
+  return name === CARDS_FILE || name.endsWith(".transcript.md");
 }
 
 export function transcriptFile(cardId: string): string {

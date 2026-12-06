@@ -1591,6 +1591,14 @@ describe("problems a fang finds outside its scope", () => {
     ).toBe(true);
   });
 
+  it("wait for the card that found them: they may need its changes", async () => {
+    const t = findingsSetup([finding("lib/shell.ts")]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/FIX-1")?.dependsOn).toEqual(["APP-1"]);
+  });
+
   it("are not created twice while the first card is still open", async () => {
     const t = findingsSetup([finding("lib/shell.ts"), finding("lib/shell.ts")]);
     await createCards(t.heart, []);
@@ -2270,6 +2278,41 @@ describe("backlog cards (ADR 0020)", () => {
     );
     expect(t.chat().some((m) => m.includes("APP-2 depends on APP-1 (cancelled)"))).toBe(true);
     expect(t.card("APP-2")?.status).toBe("backlog");
+  });
+
+  it("never fails on, nor deletes, what others put in the status folder", async () => {
+    const t = backlogHead();
+    const project = t.heart.projects.get("app");
+    const dir = t.heart.status.dir("app");
+    mkdirSync(join(dir, ".claude", ".cc-writes"), { recursive: true });
+    writeFileSync(join(dir, "notes.txt"), "mine\n");
+    writeFileSync(join(dir, "GONE-1.transcript.md"), "stale\n");
+    await t.heart.status.write(project);
+    expect(existsSync(join(dir, ".claude", ".cc-writes"))).toBe(true);
+    expect(existsSync(join(dir, "notes.txt"))).toBe(true);
+    expect(existsSync(join(dir, "GONE-1.transcript.md"))).toBe(false);
+  });
+
+  it("files a problem of the heart itself as a FIX card for the file it came from, once", async () => {
+    const t = backlogHead();
+    t.heart.projects.upsert({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: t.paths.repo, github: "me/boros" }],
+    });
+    const failure = () => {
+      const e = new Error("Path is a directory: rm returned EISDIR /x/.claude");
+      e.stack = `Error: Path is a directory\n    at rmSync (node:fs:1:1)\n    at StatusBoard.write (${join(t.paths.repo, "apps/heart/src/status/board.ts")}:102:44)`;
+      return e;
+    };
+    await t.heart.reportProblem(failure(), "status files");
+    await t.heart.reportProblem(failure(), "status files");
+    const fixes = [...t.backend.cards.values()].filter(
+      (c) => c.project === "boros" && c.id.startsWith("FIX-"),
+    );
+    expect(fixes).toHaveLength(1);
+    expect(fixes[0]).toMatchObject({ status: "ready", writeScope: ["apps/heart/src/status/board.ts"] });
+    expect(fixes[0]?.acceptance[0]).toContain("EISDIR");
   });
 
   it("lists the ids of finished cards in the head's status file, so they are never reused", async () => {

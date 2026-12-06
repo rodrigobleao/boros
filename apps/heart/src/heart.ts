@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
-import { join } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import {
   Card,
   type CardDetails,
@@ -1578,7 +1578,8 @@ export class Heart {
         version: from.version,
         priorityCritical: false,
         skills: [],
-        dependsOn: [],
+        // The finding is about the code as the finding card left it: run after that card is merged.
+        dependsOn: [from.id],
         consumes: [],
         produces: [],
         writeScope: [path],
@@ -2115,8 +2116,84 @@ export class Heart {
   }
 
   private problem(e: unknown, where = "heart"): void {
+    void this.reportProblem(e, where);
+  }
+
+  /**
+   * A problem of the heart itself: notified, and filed once as a FIX card in boros's own project for the source file
+   * it came from, so it gets fixed without anyone watching. Never throws.
+   */
+  async reportProblem(e: unknown, where = "heart"): Promise<void> {
     const message = e instanceof Error ? e.message : String(e);
     this.notify("heart.problem", `Problem in ${where}`, message.slice(0, 300));
+    await this.fileProblem(e, where, message).catch((err: unknown) =>
+      this.d.log?.warn(
+        `could not file a card for a heart problem: ${err instanceof Error ? err.message : String(err)}`,
+      ),
+    );
+  }
+
+  private async fileProblem(e: unknown, where: string, message: string): Promise<void> {
+    const root = resolve(this.d.paths.repo);
+    const project = this.projects.list().find((p) => p.repos.some((r) => resolve(r.path) === root));
+    const repo = project?.repos.find((r) => resolve(r.path) === root);
+    if (!project || !repo) return;
+    const stack = e instanceof Error ? (e.stack ?? "") : "";
+    const path = stack
+      .split("\n")
+      .map((l) => /((?:\/|[A-Za-z]:\\)[^():\s]+):\d+:\d+/.exec(l)?.[1])
+      .find((f): f is string => !!f && f.startsWith(root + sep) && !f.includes("node_modules"));
+    if (!path) return;
+    const file = relative(root, path).split(sep).join("/");
+    // Paths and numbers vary between occurrences of one problem: the key ignores them.
+    const shape = `${where}|${message.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
+    const key = `problem.filed.${createHash("sha1").update(shape).digest("hex").slice(0, 16)}`;
+    if (this.d.db.kvGet(key)) return;
+    const all = await this.d.backend.listCards(project);
+    const title = `Heart problem in ${where}: ${message.replace(/\s+/g, " ").slice(0, 80)}`;
+    const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
+    if (open.some((c) => sameProblem({ title, path: file }, c))) {
+      this.d.db.kvSet(key, "duplicate");
+      return;
+    }
+    const n = Math.max(0, ...all.map((c) => Number(/^FIX-(\d+)$/.exec(c.id)?.[1] ?? 0)));
+    const draft: Card = {
+      id: `FIX-${n + 1}`,
+      title,
+      project: project.slug,
+      repo: repo.name,
+      type: "fix",
+      risk: "low",
+      status: "ready",
+      version: "v1",
+      priorityCritical: false,
+      skills: [],
+      dependsOn: [],
+      consumes: [],
+      produces: [],
+      writeScope: [file],
+      tokenBudget: 100_000,
+      acceptance: [
+        `The heart no longer reports this problem in ${where}: ${message.slice(0, 300)}`,
+        "A test reproduces the problem and passes after the fix.",
+        "The project's checks pass.",
+      ],
+      references: [],
+      createdAt: this.now().toISOString(),
+    };
+    const card = await this.d.backend.createCard(project, {
+      ...draft,
+      risk: effectiveRisk(draft, project.slug),
+    });
+    this.d.db.kvSet(key, card.id);
+    await this.d.backend
+      .comment(
+        project,
+        card,
+        `### Found by the heart\n\n${where}: ${message}\n\n\`\`\`\n${stack.split("\n").slice(0, 12).join("\n")}\n\`\`\``,
+      )
+      .catch(() => {});
+    this.noteForHead(project.slug, `A problem of the heart became ${card.id}: ${title}.`);
   }
 
   /** Scopes leased right now (for the UI). */
