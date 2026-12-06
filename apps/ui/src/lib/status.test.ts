@@ -5,9 +5,14 @@ const fang = (state: string) => ({ kind: "fang", state });
 
 describe("agent state in the sidebar", () => {
   it("never says the user is needed just because the fang is idle", () => {
-    // The fang finished; its card is being reviewed, waits for CI or merges.
-    expect(agentState(fang("waiting_user"), "review").label).toBe("waiting reviewer");
+    expect(agentState(fang("waiting_user"), "review", true).label).toBe("being reviewed");
     expect(agentState(fang("waiting_user"), "in_progress").label).toBe("working");
+  });
+
+  it("never says a reviewer is awaited when none runs", () => {
+    // Between review rounds the fang fixes the findings; after approval the card waits for CI and the merge.
+    expect(agentState(fang("running"), "review").label).toBe("fixing review");
+    expect(agentState(fang("waiting_user"), "review", false).label).toBe("checks and merge");
   });
 
   it("says so when the card really waits for the user", () => {
