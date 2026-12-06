@@ -36,7 +36,9 @@ export interface JanitorDeps {
   cardStatus: (project: string, card: string) => CardStatus | null;
   /** Removes a done or cancelled card's worktree (keeping a cancelled card's work on its branch first). */
   removeWorktree: (project: string, card: string, path: string) => Promise<void>;
-  settings: () => { retentionDays: number; budgetGb: number; logMaxMb: number };
+  /** Deletes transcripts past the retention (SessionManager.pruneTranscripts); returns the files removed. */
+  pruneTranscripts: () => string[];
+  settings: () => { budgetGb: number; logMaxMb: number };
   /** One notification for a sweep that deleted items to get under the budget. */
   notify: (title: string, body: string) => void;
   warn?: (message: string) => void;
@@ -128,7 +130,11 @@ export class Janitor {
     for (const c of this.leftovers())
       if (this.remove(c.path)) removed.push({ category: c.category, path: c.path, why: c.why });
     removed.push(...(await this.oldWorktrees()));
-    removed.push(...this.oldTranscripts());
+    removed.push(
+      ...this.d
+        .pruneTranscripts()
+        .map((path) => ({ category: "transcripts" as const, path, why: "transcript past the retention" })),
+    );
     const rotated = this.rotateLogs();
     let footprint = await this.measure();
     const overBudget: Removal[] = [];
@@ -244,17 +250,6 @@ export class Janitor {
         }
         if (!existsSync(path)) out.push({ category: "worktrees", path, why: `worktree of a ${status} card` });
       }
-    return out;
-  }
-
-  private oldTranscripts(): Removal[] {
-    const cutoff = this.d.now().getTime() - this.d.settings().retentionDays * 86_400_000;
-    const out: Removal[] = [];
-    for (const name of children(this.d.dirs.transcripts)) {
-      const path = join(this.d.dirs.transcripts, name);
-      if (mtime(path) < cutoff && this.remove(path))
-        out.push({ category: "transcripts", path, why: "transcript past the retention" });
-    }
     return out;
   }
 

@@ -61,8 +61,8 @@ describe("notification levels", () => {
         "card.high_risk_approval",
         "card.one_way_door",
         "heart.problem",
-        // A disk under scheduler.minFreeDiskGb pushes at any hour (HEART-42).
-        "machine.problem",
+        // A disk under scheduler.minFreeDiskGb pushes at any hour (HEART-42, ADR 0029).
+        "disk.low",
         "main.red",
       ].sort(),
     );

@@ -3819,7 +3819,7 @@ describe("the machine (principles 7 and 9)", () => {
     expect(readFileSync(join(env.heart.status.dir("app"), "cards.md"), "utf8")).toContain("disk 2.0 GB free");
     const digest = await env.heart.digest.view("app");
     expect(digest.idle).toContain("APP-1: no new card starts while the disk 2.0 GB free, under 5 GB");
-    expect(env.heart.notifier.list().map((n) => n.event)).toContain("machine.problem");
+    expect(env.heart.notifier.list().map((n) => n.event)).toContain("disk.low");
   });
 
   it("removes the temporary folder a card's sessions got from the runtime when the card ends", async () => {
@@ -3902,11 +3902,21 @@ describe("the machine (principles 7 and 9)", () => {
     expect(existsSync(join(env.paths.transcripts, "old.jsonl"))).toBe(false);
   });
 
-  it("pushes a low disk as a time-sensitive machine problem", async () => {
+  it("pushes a low disk as its own time-sensitive event", async () => {
     const env = setup({ respond: done }, undefined, { freeDiskGb: 2 });
     await env.heart.command("app", "eat");
     await env.heart.idle();
-    const sent = env.heart.notifier.list().filter((n) => n.event === "machine.problem");
+    const sent = env.heart.notifier.list().filter((n) => n.event === "disk.low");
     expect(sent.map((n) => [n.level, n.pushed])).toEqual([["time_sensitive", 1]]);
+  });
+
+  it("keeps other machine problems active, not time sensitive", async () => {
+    const env = setup({ respond: done });
+    await env.heart.reportProblem(
+      Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }),
+      "github",
+    );
+    const sent = env.heart.notifier.list().filter((n) => n.event === "machine.problem");
+    expect(sent.map((n) => n.level)).toEqual(["active"]);
   });
 });

@@ -42,7 +42,7 @@ boros keeps everything it creates in its own folders and cleans them determinist
 | `~/.boros/stores/<project>/<tool>` | the project's package stores (pnpm, npm, yarn) | only over the disk budget, never while a card of the project runs |
 | `~/.boros/tmp/<session-id>` | each session's own temporary folder: `TMPDIR`, `TMP`, `TEMP` and `CLAUDE_CODE_TMPDIR` point there | when the session ends, and at the next sweep after a crash or restart |
 | `/tmp/claude-<uid>` (agent temp root) | the agent runtime's per-working-directory folders and agents' `mktemp` leftovers | a card's folder when the card ends; `mktemp` leftovers untouched for a day |
-| `~/.boros/transcripts` | session transcripts | after `transcripts.retentionDays` |
+| `~/.boros/transcripts` | session transcripts (and their stored messages) | after `transcripts.retentionDays`, by the janitor |
 | `~/.boros/logs` | heart logs | rotated over `disk.logMaxMb` into `<name>.1` (one previous copy) |
 
 **The janitor** sweeps these folders when the heart starts and every hour. It never touches anything outside
@@ -53,7 +53,8 @@ card) until boros is under the budget, and sends one `disk.cleaned` notification
 
 `boros status` and each project's digest show the footprint by category (worktrees, stores, temp, transcripts, logs)
 as of the last sweep, and the machine's free space. Under `scheduler.minFreeDiskGb` (default 5 GB) free, no new card
-starts, the janitor sweeps at once, and a time-sensitive `machine.problem` push is sent (at most once an hour).
+starts, the janitor sweeps at once, and a time-sensitive `disk.low` push is sent (at most once an hour; ADR 0029).
+Other machine problems (the network, memory) stay `machine.problem`, which is `active`.
 
 ## Troubleshooting
 

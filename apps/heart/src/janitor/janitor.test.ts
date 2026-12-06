@@ -30,7 +30,7 @@ function age(path: string, ms: number): void {
   utimesSync(path, t, t);
 }
 
-function setup(over: Partial<JanitorDeps> = {}, settings = { retentionDays: 30, budgetGb: 10, logMaxMb: 1 }) {
+function setup(over: Partial<JanitorDeps> = {}, settings = { budgetGb: 10, logMaxMb: 1 }) {
   const root = tempDir("janitor");
   const home = join(root, "home");
   const agentTemp = join(root, "agent-tmp");
@@ -55,6 +55,7 @@ function setup(over: Partial<JanitorDeps> = {}, settings = { retentionDays: 30, 
     removeWorktree: async (project, card) => {
       removedWorktrees.push(`${project}/${card}`);
     },
+    pruneTranscripts: () => [],
     settings: () => settings,
     notify: (title, body) => notes.push({ title, body }),
     now: () => NOW,
@@ -117,19 +118,25 @@ describe("Janitor hourly leftovers", () => {
     expect(env.removedWorktrees.sort()).toEqual(["app/APP-1", "app/APP-2"]);
   });
 
-  it("removes transcripts past the retention", async () => {
-    const env = setup();
-    const old = write(join(env.dirs.transcripts, "old.jsonl"));
-    age(old, 31 * DAY);
-    const recent = write(join(env.dirs.transcripts, "recent.jsonl"));
-    age(recent, 29 * DAY);
-    await env.janitor.sweep();
-    expect(existsSync(old)).toBe(false);
-    expect(existsSync(recent)).toBe(true);
+  it("prunes transcripts through the sessions' retention rule and reports what went", async () => {
+    let asked = 0;
+    const env = setup({
+      pruneTranscripts: () => {
+        asked++;
+        return ["/state/transcripts/old.jsonl"];
+      },
+    });
+    const report = await env.janitor.sweep();
+    expect(asked).toBe(1);
+    expect(report.removed).toContainEqual({
+      category: "transcripts",
+      path: "/state/transcripts/old.jsonl",
+      why: "transcript past the retention",
+    });
   });
 
   it("rotates a heart log over the size cap, keeping one previous copy", async () => {
-    const env = setup({}, { retentionDays: 30, budgetGb: 10, logMaxMb: 0.01 });
+    const env = setup({}, { budgetGb: 10, logMaxMb: 0.01 });
     const big = write(join(env.dirs.logs, "heart.log"), 20 * KB);
     const small = write(join(env.dirs.logs, "heart.err.log"), KB);
     const report = await env.janitor.sweep();
@@ -167,11 +174,7 @@ describe("Janitor disk budget", () => {
   it("deletes the oldest removable items first until under the budget, and notifies once", async () => {
     const env = setup(
       { liveSessions: () => new Set(["live"]) },
-      {
-        retentionDays: 30,
-        budgetGb: budgetGb(200 * KB),
-        logMaxMb: 50,
-      },
+      { budgetGb: budgetGb(200 * KB), logMaxMb: 50 },
     );
     const oldest = write(join(env.dirs.transcripts, "a.jsonl"), 200 * KB);
     age(oldest, 5 * DAY);
@@ -196,11 +199,7 @@ describe("Janitor disk budget", () => {
   it("keeps the package store of a project with a running card", async () => {
     const env = setup(
       { runningCards: () => new Set(["app/APP-1"]) },
-      {
-        retentionDays: 30,
-        budgetGb: budgetGb(KB),
-        logMaxMb: 50,
-      },
+      { budgetGb: budgetGb(KB), logMaxMb: 50 },
     );
     const store = write(join(env.dirs.stores, "app", "pnpm", "pkg"), 100 * KB);
     await env.janitor.sweep();

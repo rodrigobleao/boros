@@ -105,7 +105,8 @@ notifications:
     version.ready_to_shed: passive
     brain.update_available: passive
     heart.problem: time_sensitive
-    machine.problem: time_sensitive
+    machine.problem: active
+    disk.low: time_sensitive
     disk.cleaned: active
     main.red: time_sensitive
     digest.ready: active

@@ -73,6 +73,8 @@ export const EVENTS = [
   "heart.problem",
   /** The machine or the network failed (a full disk, no memory, a dropped connection): not a bug of boros. */
   "machine.problem",
+  /** Free disk fell under scheduler.minFreeDiskGb: no new card starts until it has room again. */
+  "disk.low",
   /** The janitor deleted boros's oldest leftovers because its disk footprint went over the budget. */
   "disk.cleaned",
   /** A project's default branch is red and no revert can fix it. */

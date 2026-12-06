@@ -237,10 +237,8 @@ export class Heart {
       runningCards: () => new Set(this.running.keys()),
       cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
       removeWorktree: (project, card, path) => this.removeEndedWorktree(project, card, path),
-      settings: () => {
-        const s = d.settings.get();
-        return { retentionDays: s.transcripts.retentionDays, ...s.disk };
-      },
+      pruneTranscripts: () => this.sessions.pruneTranscripts(),
+      settings: () => d.settings.get().disk,
       notify: (title, body) => this.notify("disk.cleaned", title, body),
       warn: (m) => this.d.log?.warn(m),
       now: this.now,
@@ -2113,7 +2111,7 @@ export class Heart {
     const decision = decideParallelism(this.running.size, startable, signals, s.scheduler);
     const diskLow = diskLimit(signals.freeDiskGb, s.scheduler.minFreeDiskGb);
     if (diskLow && !this.diskLow) {
-      this.machineProblem("ENOSPC", "scheduler", `No new card starts: ${diskLow}.`);
+      this.machineProblem("ENOSPC", "scheduler", `No new card starts: ${diskLow}.`, "disk.low");
       // Clean what can go now rather than within the hour (principle 7).
       void this.sweepDisk();
     }
@@ -2201,14 +2199,19 @@ export class Heart {
    * The machine or the network failed (principle 7): a warning, never a FIX card, at most once per code per hour so
    * a full disk does not notify on every write. Logged every time.
    */
-  private machineProblem(code: string, where: string, message: string): void {
+  private machineProblem(
+    code: string,
+    where: string,
+    message: string,
+    event: "machine.problem" | "disk.low" = "machine.problem",
+  ): void {
     this.d.log?.warn(`machine problem in ${where} (${code}): ${message}`);
-    const key = `machine.problem.${code}`;
+    const key = `${event}.${code}`;
     const last = Date.parse(this.d.db.kvGet(key) ?? "");
     const now = this.now();
     if (Number.isFinite(last) && now.getTime() - last < MACHINE_PROBLEM_EVERY_MS) return;
     this.d.db.kvSet(key, now.toISOString());
-    this.notify("machine.problem", `Machine problem in ${where}: ${code}`, message.slice(0, 300));
+    this.notify(event, `Machine problem in ${where}: ${code}`, message.slice(0, 300));
   }
 
   private async fileProblem(e: unknown, where: string, message: string): Promise<void> {

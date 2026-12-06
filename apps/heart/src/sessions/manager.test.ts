@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
@@ -204,6 +204,21 @@ describe("session temporary folders", () => {
     expect(sessions.liveIds()).toEqual(new Set([a.id, b.id]));
     sessions.end(a.id);
     sessions.end(b.id);
+  });
+
+  it("prunes transcripts past the retention and says which", () => {
+    const { home, sessions } = manager();
+    const dir = join(home, "transcripts");
+    mkdirSync(dir, { recursive: true });
+    const old = join(dir, "old.jsonl");
+    const recent = join(dir, "recent.jsonl");
+    writeFileSync(old, "{}\n");
+    writeFileSync(recent, "{}\n");
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+    utimesSync(old, daysAgo(31), daysAgo(31));
+    utimesSync(recent, daysAgo(29), daysAgo(29));
+    expect(sessions.pruneTranscripts()).toEqual([old]);
+    expect(existsSync(recent)).toBe(true);
   });
 
   it("removes the session's folder, and what was written in it, when the session ends", () => {

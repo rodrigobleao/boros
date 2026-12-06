@@ -316,22 +316,22 @@ export class SessionManager {
     return this.live.get(sessionId)?.tokens ?? 0;
   }
 
-  /** Delete transcripts older than the retention (decision 47). Card reports live on the issues. */
-  pruneTranscripts(): number {
+  /**
+   * Delete transcripts older than the retention (decision 47), files and stored messages; returns the files removed.
+   * Card reports live on the issues. The janitor runs it every hour.
+   */
+  pruneTranscripts(): string[] {
     const days = this.deps.settings.get().transcripts.retentionDays;
-    const cutoff = Date.now() - days * 86_400_000;
-    let removed = 0;
-    try {
+    const cutoff = (this.deps.now ?? (() => new Date()))().getTime() - days * 86_400_000;
+    const removed: string[] = [];
+    if (existsSync(this.deps.transcriptsDir))
       for (const f of readdirSync(this.deps.transcriptsDir)) {
         const p = join(this.deps.transcriptsDir, f);
-        if (statSync(p).mtimeMs < cutoff) {
+        if ((statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? cutoff) < cutoff) {
           rmSync(p, { force: true });
-          removed++;
+          removed.push(p);
         }
       }
-    } catch {
-      // no transcripts yet
-    }
     const cutoffIso = new Date(cutoff).toISOString();
     this.deps.db.run(
       "DELETE FROM messages WHERE session_id IN (SELECT id FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?)",
