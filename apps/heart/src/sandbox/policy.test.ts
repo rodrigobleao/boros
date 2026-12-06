@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
@@ -134,6 +134,60 @@ describe("buildPolicy cache dirs", () => {
     expect(fake.sessions[0]?.sandbox.env.npm_config_cache).toBe(join(storesDir, "app/npm"));
     expect(fake.sessions[0]?.sandbox.writable).toContain(join(storesDir, "app/npm"));
     sessions.end(info.id);
+  });
+});
+
+describe("buildPolicy session temp dir", () => {
+  const withTemp = (level: PermissionLevel) => {
+    const { home, settings, storesDir } = setup();
+    const dir = join(home, "session-tmp", "s1");
+    const p = buildPolicy({
+      settings: settings.get(),
+      runtime: "fake",
+      level,
+      project: null,
+      storesDir,
+      workDir: "/work",
+      readDirs: [],
+      allowWebSearch: false,
+      tempDir: dir,
+    });
+    return { p, dir: realpathSync(dir) };
+  };
+
+  it("points an executor's temp variables at its own folder, which it may write", () => {
+    const { p, dir } = withTemp("executor");
+    for (const name of ["TMPDIR", "TMP", "TEMP", "CLAUDE_CODE_TMPDIR"]) expect(p.env[name]).toBe(dir);
+    expect(p.writable).toContain(dir);
+    expect(lstatSync(dir).mode & 0o777).toBe(0o700);
+  });
+
+  it.each(["planner", "investigator"] as const)(
+    "points a read-only %s's temp variables at its own folder and lists nothing writable",
+    (level) => {
+      const { p, dir } = withTemp(level);
+      expect(p.writable).toEqual([]);
+      expect(p.env.TMPDIR).toBe(dir);
+    },
+  );
+
+  it("refuses a session temp folder swapped for a link", () => {
+    const { home, settings, storesDir } = setup();
+    const dir = join(home, "s1");
+    symlinkSync("/etc", dir);
+    expect(() =>
+      buildPolicy({
+        settings: settings.get(),
+        runtime: "fake",
+        level: "executor",
+        project: null,
+        storesDir,
+        workDir: "/work",
+        readDirs: [],
+        allowWebSearch: false,
+        tempDir: dir,
+      }),
+    ).toThrow("not a real directory");
   });
 });
 

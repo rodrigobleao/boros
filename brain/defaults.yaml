@@ -106,6 +106,8 @@ notifications:
     brain.update_available: passive
     heart.problem: time_sensitive
     machine.problem: active
+    disk.low: time_sensitive
+    disk.cleaned: active
     main.red: time_sensitive
     digest.ready: active
   # Each project's daily digest (local HH:MM); null sends it when the sleep period ends.
@@ -114,6 +116,13 @@ notifications:
 transcripts:
   retentionDays: 30
   maskSecrets: true
+
+# What boros may keep on disk (principle 9). Every hour the janitor removes leftovers (temp folders of ended
+# sessions, worktrees of done or cancelled cards, old transcripts) and rotates heart logs; over the budget it deletes
+# the oldest removable items first.
+disk:
+  budgetGb: 10
+  logMaxMb: 50
 
 projects:
   root: ~/Dev

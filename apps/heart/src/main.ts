@@ -63,7 +63,6 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
       const r = await execa("pnpm", ["boros", "doctor"], { cwd: paths.repo, reject: false, all: true });
       return { ok: r.exitCode === 0, output: r.all ?? "" };
     });
-  setInterval(() => heart.sessions.pruneTranscripts(), 6 * 3_600_000).unref();
 
   const passkeys = new Passkeys(db);
   const { app, injectWebSocket } = createApp({

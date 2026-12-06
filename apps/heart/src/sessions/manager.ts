@@ -88,9 +88,23 @@ export class SessionManager {
       usage: UsageSink;
       isolated: (runtime: RuntimeId) => boolean;
       brainVersion: string;
+      /** Where each session gets its own temporary folder (principle 9). Default: `tmp` in the state folder. */
+      tempRoot?: string;
+      /** Problems that need no action (a temporary folder left to the janitor). */
+      warn?: (message: string) => void;
       now?: () => Date;
     },
   ) {}
+
+  /** The folder under which every session has its temporary folder, named after the session's id. */
+  get tempRoot(): string {
+    return this.deps.tempRoot ?? tempIn(dirname(this.deps.transcriptsDir));
+  }
+
+  /** Ids of the sessions running in this process: their temporary folders are in use. */
+  liveIds(): ReadonlySet<string> {
+    return new Set(this.live.keys());
+  }
 
   private now(): string {
     return (this.deps.now ?? (() => new Date()))().toISOString();
@@ -131,6 +145,7 @@ export class SessionManager {
       extraDomains: spec.extraDomains,
       extraCommands: spec.extraCommands,
       allowWebSearch: spec.allowWebSearch,
+      tempDir: join(this.tempRoot, info.id),
     });
     const agent = adapter.start({
       cwd: spec.cwd,
@@ -278,6 +293,19 @@ export class SessionManager {
     this.setState(live, "ended");
     live.agent.close();
     this.live.delete(sessionId);
+    this.removeTemp(sessionId);
+  }
+
+  /**
+   * A session's temporary folder goes when it ends. If it cannot go now (a tool still writing), the janitor removes
+   * it within the hour: it removes every folder whose session is not running.
+   */
+  private removeTemp(sessionId: string): void {
+    try {
+      rmSync(join(this.tempRoot, sessionId), { recursive: true, force: true, maxRetries: 3 });
+    } catch (e) {
+      this.deps.warn?.(`session ${sessionId}: temporary folder left to the janitor (${String(e)})`);
+    }
   }
 
   runtimeSessionId(sessionId: string): string | null {
@@ -288,22 +316,22 @@ export class SessionManager {
     return this.live.get(sessionId)?.tokens ?? 0;
   }
 
-  /** Delete transcripts older than the retention (decision 47). Card reports live on the issues. */
-  pruneTranscripts(): number {
+  /**
+   * Delete transcripts older than the retention (decision 47), files and stored messages; returns the files removed.
+   * Card reports live on the issues. The janitor runs it every hour.
+   */
+  pruneTranscripts(): string[] {
     const days = this.deps.settings.get().transcripts.retentionDays;
-    const cutoff = Date.now() - days * 86_400_000;
-    let removed = 0;
-    try {
+    const cutoff = (this.deps.now ?? (() => new Date()))().getTime() - days * 86_400_000;
+    const removed: string[] = [];
+    if (existsSync(this.deps.transcriptsDir))
       for (const f of readdirSync(this.deps.transcriptsDir)) {
         const p = join(this.deps.transcriptsDir, f);
-        if (statSync(p).mtimeMs < cutoff) {
+        if ((statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? cutoff) < cutoff) {
           rmSync(p, { force: true });
-          removed++;
+          removed.push(p);
         }
       }
-    } catch {
-      // no transcripts yet
-    }
     const cutoffIso = new Date(cutoff).toISOString();
     this.deps.db.run(
       "DELETE FROM messages WHERE session_id IN (SELECT id FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?)",
@@ -405,6 +433,7 @@ export class SessionManager {
     this.resolve(live, { text: live.buffer, isError: true, costUsd: live.info.costUsd, tokens: live.tokens });
     if (this.live.has(live.info.id)) this.setState(live, "ended");
     this.live.delete(live.info.id);
+    this.removeTemp(live.info.id);
   }
 
   private resolve(live: Live, r: TurnResult): void {
@@ -476,10 +505,16 @@ function toInfo(r: SessionRow): SessionInfo {
   };
 }
 
+/** Sessions' temporary folders, one per session, inside the state folder. */
+export function tempIn(home: string): string {
+  return join(home, "tmp");
+}
+
 /**
  * Status files are for heads only (ADR 0012): executors and reviewers never read them, and a project's head reads
  * its own project's folder only. The global head reads them all.
  */
+
 function hiddenStatus(statusDir: string, spec: StartSession): string[] {
   if (spec.level !== "planner") return [statusDir];
   if (spec.project === null) return [];

@@ -129,6 +129,11 @@ export function buildPolicy(args: {
   extraDomains?: string[];
   extraCommands?: string[];
   allowWebSearch: boolean;
+  /**
+   * The session's own temporary folder (~/.boros/tmp/<session-id>, principle 9): TMPDIR and the tools' temp variables
+   * point there, an executor may write it, and it is removed when the session ends.
+   */
+  tempDir?: string;
 }): SandboxPolicy {
   const { settings, level } = args;
   const domains = new Set<string>([...(RUNTIME_DOMAINS[args.runtime] ?? []), ...(args.extraDomains ?? [])]);
@@ -137,15 +142,40 @@ export function buildPolicy(args: {
     level === "executor" && args.project !== null
       ? projectCaches(settings, args.storesDir, args.project, args.lockRoot ?? tmpRoot())
       : { dirs: [], env: {} };
+  const temp = args.tempDir ? sessionTemp(args.tempDir) : null;
+  // Read-only sessions get the variables but no writable path: the runtime itself lets an agent write its own temp
+  // folder (Claude Code allows CLAUDE_CODE_TMPDIR), and the policy's writable list stays the repositories' only.
+  const tempDirs = temp && level === "executor" ? [temp] : [];
   return {
     // Planners (heads) and investigators (reviewers) never write: changes reach a repository only through cards.
-    writable: level === "executor" ? [args.workDir, ...caches.dirs] : [],
-    readable: [args.workDir, ...args.readDirs, ...caches.dirs],
+    writable: level === "executor" ? [args.workDir, ...caches.dirs, ...tempDirs] : [],
+    readable: [args.workDir, ...args.readDirs, ...caches.dirs, ...tempDirs],
     deniedReads: [...sensitivePaths(), ...(args.hiddenDirs ?? [])],
     allowedDomains: [...domains],
     allowedCommands:
       level === "planner" ? [] : [...settings.sandbox.allowedCommands, ...(args.extraCommands ?? [])],
     allowCommands: level !== "planner",
-    env: caches.env,
+    env: { ...caches.env, ...(temp ? tempEnv(temp) : {}) },
   };
+}
+
+/**
+ * Variables tools read for their temporary folder: TMPDIR for POSIX tools, TMP and TEMP for others, and the agent
+ * runtime's own (Claude Code puts its sandbox's TMPDIR under CLAUDE_CODE_TMPDIR).
+ */
+export const TEMP_VARIABLES = ["TMPDIR", "TMP", "TEMP", "CLAUDE_CODE_TMPDIR"] as const;
+
+function tempEnv(dir: string): Record<string, string> {
+  return Object.fromEntries(TEMP_VARIABLES.map((name) => [name, dir]));
+}
+
+/** The session's temporary folder, created private and resolved (sandboxes match resolved paths). */
+function sessionTemp(dir: string): string {
+  const stat = lstatSync(dir, { throwIfNoEntry: false });
+  if (!stat) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  else if (!stat.isDirectory())
+    throw new Error(
+      `session temp dir ${dir} is not a real directory (link or file): delete it and try again`,
+    );
+  return realpathSync(dir);
 }

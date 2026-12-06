@@ -32,6 +32,30 @@ Every value is in **Settings** in the app. Only the values you change are stored
 committed automatically a few minutes after the last change. To go back to a default, use **Reset** next to the
 value. The change log is at the bottom of the page and in `changelog.jsonl`.
 
+## Disk
+
+boros keeps everything it creates in its own folders and cleans them deterministically (principle 9, HEART-42):
+
+| Folder | Holds | Removed |
+| --- | --- | --- |
+| `~/.boros/worktrees/<project>/<card>` | a card's git worktree | when the card is merged or cancelled (a cancelled card's work stays on its branch) |
+| `~/.boros/stores/<project>/<tool>` | the project's package stores (pnpm, npm, yarn) | only over the disk budget, never while a card of the project runs |
+| `~/.boros/tmp/<session-id>` | each session's own temporary folder: `TMPDIR`, `TMP`, `TEMP` and `CLAUDE_CODE_TMPDIR` point there | when the session ends, and at the next sweep after a crash or restart |
+| `/tmp/claude-<uid>` (agent temp root) | the agent runtime's per-working-directory folders and agents' `mktemp` leftovers | a card's folder when the card ends; `mktemp` leftovers untouched for a day |
+| `~/.boros/transcripts` | session transcripts (and their stored messages) | after `transcripts.retentionDays`, by the janitor |
+| `~/.boros/logs` | heart logs | rotated over `disk.logMaxMb` into `<name>.1` (one previous copy) |
+
+**The janitor** sweeps these folders when the heart starts and every hour. It never touches anything outside
+`~/.boros` and the agent temp root, and never what a running session or card uses. It then measures boros's
+footprint; over **`disk.budgetGb`** (default 10 GB) it deletes the oldest removable items first (`mktemp`
+leftovers older than an hour, transcripts of ended sessions, rotated logs, package stores of projects with no running
+card) until boros is under the budget, and sends one `disk.cleaned` notification listing what it removed.
+
+`boros status` and each project's digest show the footprint by category (worktrees, stores, temp, transcripts, logs)
+as of the last sweep, and the machine's free space. Under `scheduler.minFreeDiskGb` (default 5 GB) free, no new card
+starts, the janitor sweeps at once, and a time-sensitive `disk.low` push is sent (at most once an hour; ADR 0029).
+Other machine problems (the network, memory) stay `machine.problem`, which is `active`.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -43,6 +67,7 @@ value. The change log is at the bottom of the page and in `changelog.jsonl`.
 | No push on iPhone | boros must be opened from the Home Screen icon; then Inbox → Enable push on this device |
 | GitHub errors | `gh auth status`; the token needs the `project` scope (`gh auth refresh -s project`) |
 | Cloning a private repository fails (new project, strike) | `gh auth setup-git` (done by `boros install`) |
+| The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays` |
 | Anything else | `~/.boros/logs/heart.err.log` and `heart.log` |
 
 ## Development

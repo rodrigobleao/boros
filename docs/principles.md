@@ -38,7 +38,9 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
 8. **A follow-up depends on the card that found it,** and a finding that repeats an open card becomes a comment on
    it, judged by the fang that found it. (2026-12-05/06; PR #151, PR #152, PR #183)
 9. **What a session creates, it cleans up.** Temporary folders, worktrees and test files are removed when they are
-   no longer needed; nothing accumulates until the disk fills. (2026-12-06; FIX-21, HEART-40)
+   no longer needed; nothing accumulates until the disk fills. Each session has its own temporary folder, removed
+   when it ends; an hourly janitor removes leftovers and keeps boros under a disk budget. (2026-12-06; FIX-21,
+   HEART-40, HEART-42)
 
 ## Quality and measurement
 

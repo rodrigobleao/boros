@@ -42,3 +42,6 @@ longer true.
 - Consumed contracts that no open card produces count as frozen in select.ts frozenContracts: the heart skips such cards with unproducedContracts (scheduler/preflight.ts) in pick and tick, not in select.ts (FIX-13)
 - In heart.test.ts, throwing inside a FakeScript respond callback is an uncaught exception, not a turn error: simulate a crashing run step by overriding a MemoryBackend method such as checks (HEART-41)
 - In heart.test.ts, shorten quota retries with t.settings.update({ feast: { quotaRetryMinutes: 0.001 } }) and simulate a provider reading with t.heart.usage.onRateLimit("fake", {...}) (HEART-43)
+- Sessions' temp folders live under SessionManager.tempRoot (~/.boros/tmp/<session-id>); heart tests can assert on fake.sessions[i].sandbox.env.TMPDIR, which is the realpath of that folder (HEART-42)
+- heart.test.ts asserts research and judge sessions have sandbox.writable equal to []: never add writable paths for investigator-level sessions in buildPolicy (HEART-42)
+- In the janitor, any check that a running card or live session uses a path must run after the last await and right before the delete; checks made before an await can be stale (HEART-42)
