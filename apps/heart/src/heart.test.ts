@@ -369,6 +369,60 @@ describe("scheduling safety", () => {
     expect(h.sessions.list("app").every((s) => s.state === "ended")).toBe(true);
   });
 
+  it("blocks a card whose run throws after its pull request opened and reports the error", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/a.ts": "a\n" },
+    });
+    // The step after the review fails the way the reviewer's session did on UI-26.
+    env.backend.checks = async () => {
+      throw new Error("ENOSPC: no space left on device");
+    };
+    const problems: string[] = [];
+    const reportProblem = env.heart.reportProblem.bind(env.heart);
+    env.heart.reportProblem = async (e, where) => {
+      problems.push(e instanceof Error ? e.message : String(e));
+      await reportProblem(e, where);
+    };
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(
+      project,
+      Card.parse({ ...newCard("APP-1"), project: "app", createdAt: "2026-12-06T00:00:00Z", status: "ready" }),
+    );
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("blocked");
+    expect(env.backend.comments.at(-1)?.body).toContain("ENOSPC");
+    expect(problems.some((m) => m.includes("ENOSPC"))).toBe(true);
+    expect(env.heart.leases()).toEqual([]);
+  });
+
+  it("puts an orphaned review card with no lease back in Ready at boot", async () => {
+    const env = setup({ respond: () => "still working" });
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1"),
+        project: "app",
+        createdAt: "2026-12-06T00:00:00Z",
+        status: "review",
+      }),
+    );
+    await env.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-2"),
+        project: "app",
+        createdAt: "2026-12-06T00:00:00Z",
+        status: "awaiting_approval",
+      }),
+    );
+    expect((await env.heart.recover()).sort()).toEqual(["app/APP-1", "app/APP-2"]);
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    expect(env.backend.cards.get("app/APP-2")?.status).toBe("ready");
+  });
+
   it("strikes: ports a reference implementation pinned to a commit", async () => {
     const source = tempDir("src");
     git(source, "init", "-q", "-b", "main");
