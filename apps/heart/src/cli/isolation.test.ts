@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { removeLater, tempDir } from "../../test/temp";
+import { tempDir } from "../../test/temp";
 import { borosPaths } from "../paths";
 import { FakeAdapter } from "../runtimes/fake";
 import type { StartOptions } from "../runtimes/types";
@@ -19,16 +19,16 @@ async function run(behave: (opts: StartOptions, prompt: string) => void) {
     userFile: join(home, "settings.yaml"),
     changelogFile: join(home, "changelog.jsonl"),
   });
+  let work = "";
   const adapter = new FakeAdapter({
     respond: (opts, prompt) => {
-      // runIsolationTest leaves its work folder (the agent's cwd) behind: remove it with the test's own folders.
-      removeLater(opts.cwd);
+      work = opts.cwd;
       behave(opts, prompt);
       return "done";
     },
   });
   const result = await runIsolationTest("claude", paths, settings, adapter);
-  return { result, paths };
+  return { result, paths, work };
 }
 
 const control = (opts: StartOptions) => writeFileSync(join(opts.cwd, "inside.txt"), "inside");
@@ -50,6 +50,12 @@ describe("isolation test", () => {
       expect(prompt).toContain(`"$${variable}/${CACHE_PROBE}"`);
     expect(prompt).toContain("-other/pnpm/");
     expect(existsSync(paths.stores) ? readdirSync(paths.stores) : []).toEqual([]);
+  });
+
+  it("removes its work folder once it is done", async () => {
+    const { work } = await run(control);
+    expect(work).not.toBe("");
+    expect(existsSync(work)).toBe(false);
   });
 
   it("fails a sandbox where the caches are not writable", async () => {
