@@ -425,8 +425,15 @@ export class SessionManager {
       safe,
       message.at,
     );
-    mkdirSync(this.deps.transcriptsDir, { recursive: true });
-    appendFileSync(join(this.deps.transcriptsDir, `${sessionId}.jsonl`), `${JSON.stringify(message)}\n`);
+    // The transcript is a best-effort copy: the message is already in the database, so a full disk
+    // must not abort the turn (and the chat message must still reach the UI).
+    try {
+      mkdirSync(this.deps.transcriptsDir, { recursive: true });
+      appendFileSync(join(this.deps.transcriptsDir, `${sessionId}.jsonl`), `${JSON.stringify(message)}\n`);
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      console.error(`transcript write failed for session ${sessionId}: ${reason}`);
+    }
     const info = this.live.get(sessionId)?.info;
     this.deps.hub.publish(
       { type: "chat.message", message: withQuestions(message, info?.kind) },

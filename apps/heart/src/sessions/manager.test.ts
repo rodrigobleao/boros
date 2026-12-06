@@ -79,8 +79,33 @@ function setup(script: FakeScript = {}) {
     name: "App",
     repos: [{ name: "web", path: code, github: "me/app" }],
   });
-  return { heart, backend, db };
+  return { heart, backend, db, paths };
 }
+
+describe("transcript writes", () => {
+  it("keeps the turn and the message when the transcript cannot be written", async () => {
+    const { heart: h, db, paths } = setup();
+    // A file where the directory should be: mkdir fails like a full disk does.
+    mkdirSync(join(paths.transcripts, ".."), { recursive: true });
+    writeFileSync(paths.transcripts, "not a directory");
+    const errors: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => {
+      errors.push(args);
+    };
+    try {
+      const head = h.head("app");
+      const turn = await h.sessions.send(head.id, "hello");
+      expect(turn.isError).toBe(false);
+      expect(
+        db.all("SELECT role FROM messages WHERE session_id = ? AND role = 'user'", head.id),
+      ).toHaveLength(1);
+      expect(JSON.stringify(errors)).toContain("transcript write failed");
+    } finally {
+      console.error = original;
+    }
+  });
+});
 
 describe("session token accounting", () => {
   it("counts input, output and cache writes towards the budget, but not cache reads", async () => {
