@@ -32,6 +32,8 @@ roles:
 feast:
   stopAtUsage: 0.9
   autoResume: true
+  # While work is paused for quota, try again this often: a provider may reset a window early.
+  quotaRetryMinutes: 15
   shares: {}
 
 alwaysFeasting:
@@ -99,6 +101,7 @@ notifications:
     usage.75: passive
     usage.90: active
     usage.weekly_reserve: active
+    usage.reset: passive
     version.ready_to_shed: passive
     brain.update_available: passive
     heart.problem: time_sensitive

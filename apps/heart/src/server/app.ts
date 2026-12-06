@@ -235,6 +235,16 @@ export function createApp(d: AppDeps) {
       return cliFailed(c, e);
     }
   });
+  // Ends every quota pause of a project at once (principle 5): its paused cards and a paused eat resume.
+  app.post("/api/cli/resume", async (c) => {
+    const body = z.object({ project: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "resume needs a project" }, 400);
+    try {
+      return c.json({ reply: await h.resumeQuota(body.data.project) });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
   app.post("/api/cli/say", async (c) => {
     const body = z
       .object({ project: z.string().min(1).nullable(), text: z.string().min(1).max(20_000) })
@@ -525,6 +535,16 @@ export function createApp(d: AppDeps) {
     const shares = z.record(z.string(), z.number().min(0).max(100)).parse(await c.req.json());
     d.settings.update({ feast: { shares } });
     return c.json(await h.tick());
+  });
+  app.post("/api/feast/resume", async (c) => {
+    const body = z.object({ project: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "resume needs a project" }, 400);
+    try {
+      const reply = await h.resumeQuota(body.data.project);
+      return c.json({ reply, feast: await h.tick() });
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
   });
   app.post("/api/feast/today", async (c) => {
     const { on } = z.object({ on: z.boolean() }).parse(await c.req.json());

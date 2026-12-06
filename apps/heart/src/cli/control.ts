@@ -9,6 +9,7 @@ export const CONTROL_USAGE = [
   "boros eat <project>                run ready cards",
   "boros bite <project> [card]        run the next ready card, or that one",
   "boros bask <project>               stop starting cards",
+  "boros resume <project>             end every quota pause now: paused cards and a paused eat resume",
   "boros say <project|global> <text>  write to the boros chat; prints its answer",
   "boros reply <project> <card> <text>  answer a card's fang",
   "boros retry <project> <card> [reason]  run a blocked card again",
@@ -65,6 +66,7 @@ export function controlRequest(argv: string[]): ControlRequest | null {
   if (!cmd || !project) return null;
   if (cmd === "decisions") return decisionsRequest([project, ...rest]);
   if (cmd === "digest") return digestRequest(project, rest);
+  if (cmd === "resume") return rest.length === 0 ? { path: "/api/cli/resume", body: { project } } : null;
   const command = COMMANDS[cmd];
   if (command) {
     const arg = rest[0];

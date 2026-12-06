@@ -7,7 +7,7 @@ on it like on any other project (it is registered as the `boros` project).
 
 - `pnpm install` · `pnpm build` · `pnpm check` (lint, typecheck, tests — must pass before any merge)
 - `pnpm dev` — heart with reload + UI dev server
-- `boros status|eat|bite|bask|say|reply|retry …` — control the running heart from this Mac (ADR 0022); taps and
+- `boros status|eat|bite|bask|resume|say|reply|retry …` — control the running heart from this Mac (ADR 0022); taps and
   Face ID stay with the user
 - Tests use the fake agent adapter and the in-memory backend: no tokens, no network.
 

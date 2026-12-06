@@ -10,6 +10,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
+- Defaults: `feast.quotaRetryMinutes` (15): work paused for quota tries again this often in case the provider reset
+  the window early; the `usage.reset` event (passive) when a reading shows a window reset (HEART-43).
 - Research protocol (`protocols/research.md`): a research session answers a fang's question with a provisional
   decision in a `boros-decision` block, read-only, with the runtime's web tools only and its own token cap (ADR 0025).
 - Judge protocol (`protocols/judge.md`): the judge answers fangs' questions and the questions of a head chat in

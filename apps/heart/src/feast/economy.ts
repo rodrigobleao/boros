@@ -4,7 +4,7 @@ import { effectiveRisk } from "../scheduler/risk";
 import type { SettingsStore } from "../settings/store";
 import { actualShares, nextProject, type ProjectFeastState } from "./allocate";
 import { type AlwaysFeastingPlan, planAlwaysFeasting } from "./always";
-import { type UsageTracker, windowLabel } from "./usage";
+import { type QuotaWindow, type UsageTracker, windowLabel } from "./usage";
 
 export type EatState = "eating" | "paused" | "idle";
 
@@ -17,6 +17,10 @@ export class Economy {
   private feastingActive = false;
   /** Always Feasting start time and when it was computed (recomputed every `recomputeMinutes`). */
   private feastingStart: { at: number; startAt: Date } | null = null;
+  /** Eats paused for quota: when each may next try one card, in case the provider reset the window early. */
+  private probeDue = new Map<string, number>();
+  /** Eats paused for quota that may dispatch one card in this tick. */
+  private probes = new Set<string>();
 
   constructor(
     private readonly d: {
@@ -87,8 +91,16 @@ export class Economy {
 
   // ---------- the decisions of one tick ----------
 
-  /** Stop at the threshold and resume after the reset (decision 28); then the Always Feasting plan (decision 29). */
-  assess(projects: string[], runningAgents: number): AlwaysFeastingPlan {
+  /**
+   * Stop at the threshold and resume after the reset (decision 28); then the Always Feasting plan (decision 29).
+   * `busy` tells which projects run a card: an eat paused for quota tries one card every `quotaRetryMinutes` only
+   * while none of its cards runs (a running card paused for quota already tries again by itself).
+   */
+  assess(
+    projects: string[],
+    runningAgents: number,
+    busy: (project: string) => boolean = () => false,
+  ): AlwaysFeastingPlan {
     const s = this.d.settings.get();
     const u = this.snapshot();
     // Readings come only from running agents: once the window's reset has passed, the last one says nothing about
@@ -118,6 +130,7 @@ export class Economy {
         this.d.notify("eat.resumed", `Eat resumed for ${p}`, `The ${label} window reset`, "/feast");
       }
     }
+    this.planProbes(projects, used, busy);
 
     const af = s.alwaysFeasting;
     const lastActivity = this.d.db.kvGet("activity.last");
@@ -157,15 +170,77 @@ export class Economy {
     return plan;
   }
 
-  /** May this project take agent slots now (eating, or Always Feasting is on)? */
+  /**
+   * An eat paused for quota tries one card every `quotaRetryMinutes`: a provider may reset a window early, and only a
+   * running agent reads the new window (principle 5). It tries only while the provider refuses work or its usage is
+   * unknown: below 100% the pause is the user's own stop threshold, and a card would spend the reserve they kept.
+   */
+  private planProbes(projects: string[], used: number | null, busy: (project: string) => boolean): void {
+    const s = this.d.settings.get().feast;
+    const now = this.d.now().getTime();
+    const every = s.quotaRetryMinutes * 60_000;
+    for (const p of projects) {
+      const e = this.eatState(p);
+      if (e.state !== "paused" || e.reason !== "usage" || !s.autoResume) {
+        this.probeDue.delete(p);
+        continue;
+      }
+      const due = this.probeDue.get(p);
+      if (due === undefined) {
+        this.probeDue.set(p, now + every);
+        continue;
+      }
+      if (now < due || busy(p) || (used !== null && used < 100)) continue;
+      this.probes.add(p);
+      this.probeDue.set(p, now + every);
+    }
+  }
+
+  /** The heart started a card for an eat paused for quota: its try for this interval is spent. */
+  probed(project: string): void {
+    this.probes.delete(project);
+  }
+
+  /** At the end of a tick: a try that found nothing to start waits for the next interval. */
+  endProbes(): void {
+    this.probes.clear();
+  }
+
+  /**
+   * End a project's eat pause for quota (the user said so, or the provider showed the quota is back). An eat paused
+   * by the user (bask) stays paused. Returns whether it resumed.
+   */
+  resume(project: string, why: string): boolean {
+    const e = this.eatState(project);
+    if (e.state !== "paused" || e.reason !== "usage") return false;
+    this.setEat(project, "eating", null);
+    this.probeDue.delete(project);
+    this.d.notify("eat.resumed", `Eat resumed for ${project}`, why, "/feast");
+    return true;
+  }
+
+  /**
+   * A window of `runtime` has room again: every eat paused for quota resumes when it is the runtime Feast plans
+   * around and the session window (the one eats pause on), unless the user turned automatic resume off.
+   */
+  resumeAll(projects: string[], runtime: RuntimeId, window: QuotaWindow, why: string): string[] {
+    if (runtime !== this.runtime() || window !== "session" || !this.d.settings.get().feast.autoResume)
+      return [];
+    return projects.filter((p) => this.resume(p, why));
+  }
+
+  /** May this project take agent slots now (eating, Always Feasting is on, or a paused eat tries one card)? */
   hungry(project: string): boolean {
-    return this.eatState(project).state === "eating" || this.feastingActive;
+    return this.eatState(project).state === "eating" || this.feastingActive || this.probes.has(project);
   }
 
   /** Which cards a project may start: everything while eating; only eligible risks under Always Feasting. */
   eligible(project: string): (c: Card) => boolean {
     const risks = this.d.settings.get().alwaysFeasting.eligibleRisks;
-    return (c) => this.eatState(project).state === "eating" || risks.includes(effectiveRisk(c, project));
+    return (c) =>
+      this.eatState(project).state === "eating" ||
+      this.probes.has(project) ||
+      risks.includes(effectiveRisk(c, project));
   }
 
   states(projects: string[], hasStartable: (project: string) => boolean): ProjectFeastState[] {
