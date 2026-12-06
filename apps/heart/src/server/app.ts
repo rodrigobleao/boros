@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  AcknowledgeDigestRequest,
   ClientMessage,
   Command,
   EditCardRequest,
@@ -16,6 +17,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { Passkeys } from "../auth/passkeys";
 import { decisionLines } from "../decisions/format";
+import { digestText } from "../digest/digest";
 import type { Heart } from "../heart";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
@@ -318,6 +320,79 @@ export function createApp(d: AppDeps) {
     }
   });
 
+  // Digest (ADR 0026), for the CLI: reading it counts as opening it; accept, swap, undo and acknowledge its items.
+  const DigestItemId = z.coerce.number().int().positive();
+  const DigestAct = z.object({
+    project: z.string().min(1),
+    item: DigestItemId,
+    verb: z.enum(["accept", "swap", "undo", "acknowledge"]),
+    option: z.string().trim().min(1).max(500).optional(),
+  });
+  app.post("/api/cli/digest", async (c) => {
+    const body = z.object({ project: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "usage: boros digest <project>" }, 400);
+    try {
+      return c.json({ reply: digestText(await h.digestOf(body.data.project, true)) });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
+  app.post("/api/cli/digest/act", async (c) => {
+    const body = DigestAct.safeParse(await c.req.json().catch(() => null));
+    if (!body.success)
+      return c.json({ error: "usage: boros digest <project> accept|swap|undo|ack <item> [option]" }, 400);
+    try {
+      const { project, item, verb, option } = body.data;
+      return c.json({ reply: await h.digestAct(project, item, verb, option) });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
+  app.post("/api/cli/digest/ack", async (c) => {
+    const body = z
+      .object({ project: z.string().min(1) })
+      .and(AcknowledgeDigestRequest)
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "usage: boros digest <project> ack <item…|all>" }, 400);
+    try {
+      const done = h.acknowledgeDigest(body.data.project, body.data.items);
+      return c.json({ reply: `Acknowledged ${done.length} item(s).` });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
+
+  // Digest in the app: auditing is a card action, a passkey session's tap is enough (ADR 0026).
+  app.get("/api/projects/:slug/digest", async (c) => {
+    try {
+      return c.json(await h.digestOf(c.req.param("slug"), c.req.query("open") === "1"));
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
+    }
+  });
+  app.post("/api/projects/:slug/digest/items/:item/:verb", async (c) => {
+    try {
+      const raw = await c.req.text();
+      const body = DigestAct.parse({
+        project: c.req.param("slug"),
+        item: c.req.param("item"),
+        verb: c.req.param("verb"),
+        ...(raw ? z.object({ option: z.string().optional() }).parse(JSON.parse(raw)) : {}),
+      });
+      return c.json({ reply: await h.digestAct(body.project, body.item, body.verb, body.option) });
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  });
+  app.post("/api/projects/:slug/digest/ack", async (c) => {
+    try {
+      const body = AcknowledgeDigestRequest.parse(await c.req.json());
+      return c.json({ acknowledged: h.acknowledgeDigest(c.req.param("slug"), body.items) });
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  });
+
   // Decision ledger in the app: accepting and swapping are card actions, a tap is enough.
   app.get("/api/projects/:slug/decisions", (c) => {
     try {
@@ -385,8 +460,8 @@ export function createApp(d: AppDeps) {
   });
   app.post("/api/actions/:id/approve", async (c) => {
     const id = c.req.param("id");
-    // Card actions of a head (reply, cancel, update) need only the tap of a passkey session (ADR 0012);
-    // everything else, and any unknown id, needs Face ID / Touch ID.
+    // An adoption and a scope widening need only the tap of a passkey session (other card actions do not wait,
+    // ADR 0026); everything else, and any unknown id, needs Face ID / Touch ID.
     if (h.confirmation(id) !== "tap") {
       const denied = requireElevation(c);
       if (denied) return denied;
@@ -516,7 +591,7 @@ export function createApp(d: AppDeps) {
                 JSON.stringify({
                   type: "notification",
                   event: "head.question",
-                  priority: "low",
+                  level: "passive",
                   title: m.command,
                   body: await h.command(m.project, m.command, m.arg),
                 }),

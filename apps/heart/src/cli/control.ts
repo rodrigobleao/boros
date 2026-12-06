@@ -15,6 +15,10 @@ export const CONTROL_USAGE = [
   "boros decisions <project> [card]   decisions of a project, or of one card",
   "boros decisions accept <id>        accept a provisional decision",
   "boros decisions swap <id> [option] swap a decision; a backlog card implements it",
+  "boros digest <project>             what boros did and decided for you: audit it, then acknowledge",
+  "boros digest <project> accept|swap <item> [option]  accept or swap a digest's decision",
+  "boros digest <project> undo <item> take back a digest's action",
+  "boros digest <project> ack <item…|all>  acknowledge items",
 ].join("\n");
 
 const DECISION_ID = /^D-\d+$/;
@@ -31,6 +35,28 @@ function decisionsRequest(args: string[]): ControlRequest | null {
   return { path: "/api/cli/decisions", body: { project: first, ...(second ? { card: second } : {}) } };
 }
 
+const ITEM = /^#?(\d+)$/;
+
+/** `boros digest …` (ADR 0026): the project's digest, or a verb on its items (`#3` or `3`). */
+function digestRequest(project: string, args: string[]): ControlRequest | null {
+  const [verb, ...rest] = args;
+  if (!verb) return { path: "/api/cli/digest", body: { project } };
+  if (verb === "ack" || verb === "acknowledge") {
+    if (rest.length === 1 && rest[0] === "all")
+      return { path: "/api/cli/digest/ack", body: { project, items: "all" } };
+    const items = rest.map((r) => ITEM.exec(r)?.[1]);
+    if (items.length === 0 || items.some((i) => i === undefined)) return null;
+    return { path: "/api/cli/digest/ack", body: { project, items: items.map(Number) } };
+  }
+  const item = ITEM.exec(rest[0] ?? "")?.[1];
+  if (!item || (verb !== "accept" && verb !== "swap" && verb !== "undo")) return null;
+  const option = verb === "swap" ? rest.slice(1).join(" ").trim() : "";
+  return {
+    path: "/api/cli/digest/act",
+    body: { project, item: Number(item), verb, ...(option ? { option } : {}) },
+  };
+}
+
 const COMMANDS: Record<string, string> = { status: "rattle", eat: "eat", bite: "bite", bask: "bask" };
 
 /** The request for a control command line, or null when it is unknown or incomplete. */
@@ -38,6 +64,7 @@ export function controlRequest(argv: string[]): ControlRequest | null {
   const [cmd, project, ...rest] = argv;
   if (!cmd || !project) return null;
   if (cmd === "decisions") return decisionsRequest([project, ...rest]);
+  if (cmd === "digest") return digestRequest(project, rest);
   const command = COMMANDS[cmd];
   if (command) {
     const arg = rest[0];

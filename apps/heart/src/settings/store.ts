@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { type Settings, SettingsSchema } from "@boros/shared";
 import YAML from "yaml";
 import { deepMerge, diffOverride, flatten } from "./merge";
+import { migrateOverride } from "./migrate";
 
 export interface SettingsChange {
   at: string;
@@ -79,7 +80,7 @@ export class SettingsStore {
 
   private load(): Settings {
     if (!existsSync(this.opts.userFile)) return this.defaultsCache;
-    const raw = YAML.parse(readFileSync(this.opts.userFile, "utf8")) ?? {};
+    const raw = migrateOverride(YAML.parse(readFileSync(this.opts.userFile, "utf8")) ?? {});
     const merged = SettingsSchema.parse(deepMerge(this.defaultsCache, raw));
     this.assertInvariants(merged);
     return merged;

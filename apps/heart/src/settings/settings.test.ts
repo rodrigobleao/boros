@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,62 @@ function store() {
     }),
   };
 }
+
+describe("notification levels", () => {
+  it("migrates the old priorities of a user's settings to levels", () => {
+    const dir = mkdtempSync(join(tmpdir(), "boros-settings-"));
+    writeFileSync(
+      join(dir, "settings.yaml"),
+      [
+        "notifications:",
+        "  push:",
+        "    sleep: [high, medium]",
+        "  summaryOnSleepEnd: false",
+        "  events:",
+        "    card.started: high",
+        "    card.finished: medium",
+        "    card.blocked: low",
+        "",
+      ].join("\n"),
+    );
+    const s = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(dir, "settings.yaml"),
+      changelogFile: join(dir, "changelog.jsonl"),
+    });
+    const events = s.get().notifications.events;
+    expect(events["card.started"]).toBe("time_sensitive");
+    expect(events["card.finished"]).toBe("active");
+    expect(events["card.blocked"]).toBe("passive");
+  });
+
+  it("makes only the urgent events time sensitive by default", () => {
+    const { s } = store();
+    const events = s.get().notifications.events;
+    const by = (level: string) =>
+      Object.entries(events)
+        .filter(([, l]) => l === level)
+        .map(([e]) => e)
+        .sort();
+    expect(by("time_sensitive")).toEqual(
+      ["card.high_risk_approval", "card.one_way_door", "heart.problem", "main.red"].sort(),
+    );
+    expect(events["card.blocked"]).toBe("active");
+    expect(events["usage.90"]).toBe("active");
+    for (const e of [
+      "card.finished",
+      "card.started",
+      "card.pr_opened",
+      "eat.started",
+      "eat.paused",
+      "eat.resumed",
+      "eat.finished",
+      "feasting.started",
+      "feasting.finished",
+    ] as const)
+      expect(events[e]).toBe("passive");
+  });
+});
 
 describe("SettingsStore", () => {
   it("loads the brain defaults", () => {

@@ -19,6 +19,13 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Defaults: the `judge` role (`roles.judge`).
 
 ### Changed
+- Head rules, `interview` and `plan-cards` skills: card actions (`create_cards`, `promote_card`, `update_card`,
+  `cancel_card`, `retry_card`, `reply_fang`) run at once and are audited in each project's digest, where the user may
+  undo them; a tap no longer approves them. `adopt_items` still waits for a tap; `release`, `create_project` and
+  `start_rescue` for Face ID (ADR 0026).
+- Defaults: notification levels `passive`, `active` and `time_sensitive` replace priorities and the per-period push
+  table; new events `card.one_way_door`, `main.red` and `digest.ready`; `digestAt` (null: when sleep ends) replaces
+  `summaryOnSleepEnd`.
 - Fang protocol: a widening of the write scope with paths inside the repository that match no protected pattern and
   no running card's scope is granted at once, with the fang's justification on the card's issue; a protected path, a
   path with wildcards, a path outside the repository or one overlapping a running card's scope goes to the judge

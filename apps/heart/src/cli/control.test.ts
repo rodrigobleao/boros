@@ -36,6 +36,32 @@ describe("boros control commands", () => {
     });
   });
 
+  it("reads a project's digest and acts on its items", () => {
+    expect(controlRequest(["digest", "app"])).toEqual({ path: "/api/cli/digest", body: { project: "app" } });
+    expect(controlRequest(["digest", "app", "accept", "#3"])).toEqual({
+      path: "/api/cli/digest/act",
+      body: { project: "app", item: 3, verb: "accept" },
+    });
+    expect(controlRequest(["digest", "app", "swap", "3", "use", "postgres"])).toEqual({
+      path: "/api/cli/digest/act",
+      body: { project: "app", item: 3, verb: "swap", option: "use postgres" },
+    });
+    expect(controlRequest(["digest", "app", "undo", "4"])).toEqual({
+      path: "/api/cli/digest/act",
+      body: { project: "app", item: 4, verb: "undo" },
+    });
+    expect(controlRequest(["digest", "app", "ack", "1", "#2"])).toEqual({
+      path: "/api/cli/digest/ack",
+      body: { project: "app", items: [1, 2] },
+    });
+    expect(controlRequest(["digest", "app", "ack", "all"])).toEqual({
+      path: "/api/cli/digest/ack",
+      body: { project: "app", items: "all" },
+    });
+    expect(controlRequest(["digest", "app", "undo"])).toBeNull();
+    expect(controlRequest(["digest", "app", "ack", "x"])).toBeNull();
+  });
+
   it("lists, accepts and swaps decisions", () => {
     expect(controlRequest(["decisions", "boros"])).toEqual({
       path: "/api/cli/decisions",

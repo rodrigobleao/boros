@@ -1,0 +1,391 @@
+import {
+  type Card,
+  type Decision,
+  DIGEST_KINDS,
+  type Digest,
+  type DigestDay,
+  type DigestItem,
+  type DigestKind,
+  type DigestVerb,
+  type Settings,
+  type UndoEntry,
+} from "@boros/shared";
+import type { Db } from "../db/database";
+import { periodAt } from "../notifications/route";
+
+/** What a project's digest is built from, read fresh each time. */
+export interface DigestSources {
+  /** Provisional decisions nobody swapped. */
+  decisions: Decision[];
+  /** Undo log entries not undone yet. */
+  actions: UndoEntry[];
+  /** Blocked cards (failures) and cards waiting for the user (parked), each with why. */
+  stuck: Array<{ card: Card; why: string }>;
+  /** Why Ready cards did not run. */
+  idle: string[];
+  /** One line per runtime. */
+  quota: string[];
+}
+
+export interface DigestDeps {
+  db: Db;
+  settings: () => Settings["notifications"];
+  projects: () => string[];
+  sources: (project: string) => Promise<DigestSources>;
+  /** Send a project's digest to the user (a notification of event digest.ready). */
+  send: (project: string, title: string, body: string, url: string) => void;
+  now: () => Date;
+}
+
+interface ItemRow {
+  seq: number;
+  project: string;
+  kind: DigestKind;
+  ref: string;
+  card_id: string | null;
+  title: string;
+  detail: string;
+  created_at: string;
+}
+
+interface Current {
+  kind: DigestKind;
+  ref: string;
+  card: string | null;
+  title: string;
+  detail: string;
+}
+
+/** Statuses whose cards wait for the user. */
+const PARKED = new Set<Card["status"]>(["needs_decision", "awaiting_approval"]);
+/** Days of rates a digest shows. */
+const STAT_DAYS = 7;
+
+/** A local calendar day, YYYY-MM-DD. */
+export function localDay(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+const minutes = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+};
+
+/**
+ * Each project's digest (ADR 0026): an inbox of what boros did or decided without waiting for the user, persisted so
+ * it survives a restart, sent once a day when there is something new, and emptied item by item as the user
+ * acknowledges, accepts, swaps or undoes.
+ */
+export class DigestService {
+  constructor(private readonly d: DigestDeps) {}
+
+  /** A merged card goes in the next digest, collapsed with the others into one line. */
+  recordMerged(project: string, card: Pick<Card, "id" | "title">): void {
+    this.d.db.run(
+      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'merged', ?, ?, ?, '', ?)
+       ON CONFLICT(project, kind, ref) DO NOTHING`,
+      project,
+      card.id,
+      card.id,
+      card.title,
+      this.d.now().toISOString(),
+    );
+  }
+
+  /**
+   * Bring the inbox up to date with its sources: new decisions, actions, failures and parked cards become items; an
+   * item whose cause went away (accepted elsewhere, undone, the card moved on) leaves the inbox by itself, and comes
+   * back as new if its cause returns.
+   */
+  async sync(project: string): Promise<DigestSources> {
+    const sources = await this.d.sources(project);
+    const current: Current[] = [
+      ...sources.decisions.map((x) => ({
+        kind: "decision" as const,
+        ref: x.id,
+        card: x.card,
+        title: `${x.id} · ${x.card}: ${x.question}`,
+        detail: `${x.choice}${x.rationale ? ` — ${x.rationale}` : ""} (confidence ${x.confidence}, ${x.door} door)`,
+      })),
+      ...sources.actions.map((x) => ({
+        kind: "action" as const,
+        ref: x.id,
+        card: x.card,
+        title: `${x.id} · ${x.card}: ${x.action}`,
+        detail: x.summary,
+      })),
+      ...sources.stuck.map(({ card, why }) => ({
+        kind: PARKED.has(card.status) ? ("parked" as const) : ("failure" as const),
+        ref: card.id,
+        card: card.id,
+        title: `${card.id} ${card.title} (${card.status})`,
+        detail: why,
+      })),
+    ];
+    const at = this.d.now().toISOString();
+    this.d.db.tx(() => {
+      for (const kind of ["decision", "action", "failure", "parked"] as const) {
+        const now = new Map(current.filter((c) => c.kind === kind).map((c) => [c.ref, c]));
+        const rows = this.d.db.all<{ ref: string; acknowledged_at: string | null; resolved: number }>(
+          "SELECT ref, acknowledged_at, resolved FROM digest_items WHERE project = ? AND kind = ?",
+          project,
+          kind,
+        );
+        const known = new Map(rows.map((r) => [r.ref, r]));
+        for (const [ref, c] of now) {
+          const row = known.get(ref);
+          if (!row)
+            this.d.db.run(
+              "INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+              project,
+              kind,
+              ref,
+              c.card,
+              c.title,
+              c.detail,
+              at,
+            );
+          else if (row.resolved === 1)
+            this.d.db.run(
+              "UPDATE digest_items SET title = ?, detail = ?, created_at = ?, acknowledged_at = NULL, resolved = 0 WHERE project = ? AND kind = ? AND ref = ?",
+              c.title,
+              c.detail,
+              at,
+              project,
+              kind,
+              ref,
+            );
+          else if (row.acknowledged_at === null)
+            this.d.db.run(
+              "UPDATE digest_items SET title = ?, detail = ? WHERE project = ? AND kind = ? AND ref = ?",
+              c.title,
+              c.detail,
+              project,
+              kind,
+              ref,
+            );
+        }
+        for (const r of rows)
+          if (!now.has(r.ref) && r.resolved === 0)
+            this.d.db.run(
+              "UPDATE digest_items SET resolved = 1, acknowledged_at = COALESCE(acknowledged_at, ?) WHERE project = ? AND kind = ? AND ref = ?",
+              at,
+              project,
+              kind,
+              r.ref,
+            );
+      }
+    });
+    return sources;
+  }
+
+  /** The project's digest as it stands: its open items in order, why Ready cards wait, quota and the daily rates. */
+  async view(project: string): Promise<Digest> {
+    const sources = await this.sync(project);
+    const decisions = new Map(sources.decisions.map((x) => [x.id, x]));
+    const actions = new Map(sources.actions.map((x) => [x.id, x]));
+    const items = this.openRows(project)
+      .map((r) => this.itemOf(r, decisions, actions))
+      .sort((a, b) => DIGEST_KINDS.indexOf(a.kind) - DIGEST_KINDS.indexOf(b.kind) || a.id - b.id);
+    return { project, items, idle: sources.idle, quota: sources.quota, stats: this.stats(project) };
+  }
+
+  /** One open item, or null. */
+  item(id: number): (DigestItem & { open: boolean }) | null {
+    const row = this.d.db.get<ItemRow & { acknowledged_at: string | null }>(
+      "SELECT * FROM digest_items WHERE seq = ?",
+      id,
+    );
+    if (!row) return null;
+    return { ...this.itemOf(row, new Map(), new Map()), open: row.acknowledged_at === null };
+  }
+
+  /** The user opened the project's digest: its latest digest counts as opened. */
+  open(project: string): void {
+    const latest = this.d.db.get<{ seq: number; opened_at: string | null }>(
+      "SELECT seq, opened_at FROM digests WHERE project = ? ORDER BY seq DESC LIMIT 1",
+      project,
+    );
+    if (latest && latest.opened_at === null)
+      this.d.db.run("UPDATE digests SET opened_at = ? WHERE seq = ?", this.d.now().toISOString(), latest.seq);
+  }
+
+  /** Acknowledge items, one by one; "all" takes every open item. Resolves with those it acknowledged. */
+  acknowledge(project: string, items: number[] | "all"): number[] {
+    const open = this.openRows(project).map((r) => r.seq);
+    const chosen = items === "all" ? open : items;
+    const unknown = chosen.filter((id) => !open.includes(id));
+    if (unknown.length > 0)
+      throw new Error(`not open items of ${project}'s digest: ${unknown.map((id) => `#${id}`).join(", ")}`);
+    const at = this.d.now().toISOString();
+    for (const id of chosen)
+      this.d.db.run(
+        "UPDATE digest_items SET acknowledged_at = ? WHERE seq = ? AND acknowledged_at IS NULL",
+        at,
+        id,
+      );
+    return chosen;
+  }
+
+  /** A decision accepted or swapped from the digest: it counts for the day's veto rate. */
+  recordAudit(project: string, decision: string, verdict: "accepted" | "swapped"): void {
+    const now = this.d.now();
+    this.d.db.run(
+      "INSERT INTO digest_audits (project, day, decision, verdict, at) VALUES (?, ?, ?, ?, ?)",
+      project,
+      localDay(now),
+      decision,
+      verdict,
+      now.toISOString(),
+    );
+  }
+
+  /** The last days' open rate (opened / sent digests) and veto rate (swapped / audited decisions), newest first. */
+  stats(project: string): DigestDay[] {
+    const sent = this.d.db.all<{ day: string; sent: number; opened: number }>(
+      "SELECT day, COUNT(*) AS sent, COUNT(opened_at) AS opened FROM digests WHERE project = ? GROUP BY day",
+      project,
+    );
+    const audits = this.d.db.all<{ day: string; audited: number; swapped: number }>(
+      "SELECT day, COUNT(*) AS audited, SUM(verdict = 'swapped') AS swapped FROM digest_audits WHERE project = ? GROUP BY day",
+      project,
+    );
+    const days = [...new Set([...sent.map((s) => s.day), ...audits.map((a) => a.day)])]
+      .sort()
+      .reverse()
+      .slice(0, STAT_DAYS);
+    return days.map((day) => {
+      const s = sent.find((x) => x.day === day);
+      const a = audits.find((x) => x.day === day);
+      const sentN = s?.sent ?? 0;
+      const openedN = s?.opened ?? 0;
+      const audited = a?.audited ?? 0;
+      const swapped = a?.swapped ?? 0;
+      return {
+        day,
+        sent: sentN,
+        opened: openedN,
+        openRate: sentN > 0 ? openedN / sentN : null,
+        audited,
+        swapped,
+        vetoRate: audited > 0 ? swapped / audited : null,
+      };
+    });
+  }
+
+  /**
+   * Called on every tick: at the digest time (the configured hour, or when the sleep period ends), send each project
+   * its digest, unless nothing new reached its inbox since its last one. Resolves with the projects sent to.
+   */
+  async maybeSend(): Promise<string[]> {
+    if (!this.due()) return [];
+    const sent: string[] = [];
+    for (const project of this.d.projects()) {
+      const digest = await this.view(project);
+      const last = this.d.db.get<{ sent_at: string }>(
+        "SELECT sent_at FROM digests WHERE project = ? ORDER BY seq DESC LIMIT 1",
+        project,
+      );
+      const fresh = this.d.db.get<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM digest_items WHERE project = ? AND acknowledged_at IS NULL AND created_at > ?",
+        project,
+        last?.sent_at ?? "",
+      );
+      if ((fresh?.n ?? 0) === 0) continue;
+      const now = this.d.now();
+      this.d.db.run(
+        "INSERT INTO digests (project, day, sent_at, items) VALUES (?, ?, ?, ?)",
+        project,
+        localDay(now),
+        now.toISOString(),
+        digest.items.length,
+      );
+      this.d.send(
+        project,
+        `${project}: your digest`,
+        digestText(digest).slice(0, 300),
+        `/p/${project}/board`,
+      );
+      sent.push(project);
+    }
+    return sent;
+  }
+
+  /** Whether the digest time has come since the last tick (at most once a day). */
+  private due(): boolean {
+    const n = this.d.settings();
+    const now = this.d.now();
+    const period = periodAt(now, n.schedule, n.defaultPeriod);
+    const lastPeriod = this.d.db.kvGet("digest.lastPeriod");
+    this.d.db.kvSet("digest.lastPeriod", period);
+    const today = localDay(now);
+    if (this.d.db.kvGet("digest.lastDay") === today) return false;
+    const due =
+      n.digestAt === null
+        ? lastPeriod === "sleep" && period !== "sleep"
+        : now.getHours() * 60 + now.getMinutes() >= minutes(n.digestAt);
+    if (due) this.d.db.kvSet("digest.lastDay", today);
+    return due;
+  }
+
+  private openRows(project: string): ItemRow[] {
+    return this.d.db.all<ItemRow>(
+      "SELECT * FROM digest_items WHERE project = ? AND acknowledged_at IS NULL ORDER BY seq",
+      project,
+    );
+  }
+
+  private itemOf(r: ItemRow, decisions: Map<string, Decision>, actions: Map<string, UndoEntry>): DigestItem {
+    const verbs: DigestVerb[] =
+      r.kind === "decision"
+        ? ["accept", "swap"]
+        : r.kind === "action" && actions.get(r.ref)?.undoable !== false
+          ? ["undo"]
+          : [];
+    const decision = decisions.get(r.ref);
+    const choice = decision?.choice.trim().toLowerCase();
+    return {
+      id: r.seq,
+      project: r.project,
+      kind: r.kind,
+      ref: r.ref,
+      card: r.card_id,
+      title: r.title,
+      detail: r.detail,
+      at: r.created_at,
+      verbs,
+      swapOptions: decision ? decision.options.filter((o) => o.trim().toLowerCase() !== choice) : [],
+    };
+  }
+}
+
+const HEADINGS: Record<DigestKind, string> = {
+  decision: "Decisions to audit",
+  action: "Actions to undo",
+  failure: "Failures",
+  parked: "Parked",
+  merged: "Merged",
+};
+
+/**
+ * A digest as text, in its order: decisions to audit, actions to undo, failures and parked cards, why Ready cards did
+ * not run, merged cards in one line, then quota.
+ */
+export function digestText(digest: Digest): string {
+  const lines: string[] = [];
+  for (const kind of ["decision", "action", "failure", "parked"] as const) {
+    const items = digest.items.filter((i) => i.kind === kind);
+    if (items.length === 0) continue;
+    lines.push(`${HEADINGS[kind]}:`);
+    for (const i of items) {
+      const verbs = i.verbs.length > 0 ? ` [${i.verbs.join(", ")}]` : "";
+      lines.push(`  #${i.id} ${i.title}${verbs}`, ...(i.detail ? [`     ${i.detail}`] : []));
+    }
+  }
+  if (digest.idle.length > 0) lines.push("Did not run:", ...digest.idle.map((l) => `  ${l}`));
+  const merged = digest.items.filter((i) => i.kind === "merged");
+  if (merged.length > 0) lines.push(`Merged (${merged.length}): ${merged.map((i) => i.ref).join(", ")}`);
+  if (digest.quota.length > 0) lines.push(`Quota: ${digest.quota.join("; ")}`);
+  return lines.length > 0 ? lines.join("\n") : "Nothing waits for you.";
+}

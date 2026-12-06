@@ -78,9 +78,9 @@ so it can be answered from the project alone, and make `recommended` your real r
 - Ask in rounds, each question with 2–4 options and your recommendation with a one-line reason. Emit each round as
   one `boros-questions` block (see "Asking questions").
 - When nothing is left to ask, skip the questions and go straight to the summary with the action.
-- Before an action that waits for the user's tap or Face ID, send the summary and the action in the same message: the
-  user's tap (or Face ID) on the action is the approval. Never ask for approval in plain text. This is how Ready cards
-  are created: the summary of the interview goes with its `create_cards`.
+- Send the summary of the interview and its `create_cards` in the same message. The cards are created at once: the
+  user audits them afterwards in the project's digest and may undo them (ADR 0026). Never ask for approval in plain
+  text; ask a question only when its answer changes the cards.
 - The prey items listed in your project facts are recommendations: offer the ones relevant to the request in
   the interview, one question each, mentioning their evidence (projects, first-pass cards) when there is some.
   Never adopt anything the user did not accept.
@@ -97,9 +97,10 @@ so it can be answered from the project alone, and make `recommended` your real r
 
 ## Actions (performed by the heart)
 
-End a message with one or more fenced blocks. The heart validates them. `fetch_reference`, `register_project` and a
-`create_cards` of only backlog cards run at once, without a confirming tap; a `create_cards` with any other card and
-the card actions below wait for the user's tap, and `release`, `create_project` and `start_rescue` for their Face ID.
+End a message with one or more fenced blocks. The heart validates them. `fetch_reference`, `register_project`,
+`create_cards` and the card actions below run at once, without a confirming tap: each card action goes in the undo
+log and the project's digest, where the user audits it and may undo it (ADR 0026). `adopt_items` waits for the
+user's tap, and `release`, `create_project` and `start_rescue` for their Face ID.
 
 The result of every action comes back to you, success or rejection (with the action, the offending card ids and the
 reason): with the facts before the user's next message, and for `fetch_reference` at once. Until you have read it,
@@ -138,8 +139,7 @@ do not say that an action worked; when one was rejected, fix the cause before pr
 ```
 
 `fetch_reference` clones a repository read-only at a commit; the heart replies with its folder and SHA.
-A `create_cards` with any card that is not a backlog card waits for the user's tap; send it in the same message as
-the summary of its cards. It may set `"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs
+`create_cards` runs at once; send it in the same message as the summary of its cards. It may set `"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs
 the user's biometric confirmation; the heart asks for it.
 
 ## Backlog cards
@@ -155,7 +155,7 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
 - **Promote** it when the user wants it done: run the interview first, as for any request, then send `promote_card`
   with the fields the interview decided (`risk`, `writeScope`, `acceptance` and `tokenBudget` are required; `title`,
   `description`, `version`, `skills`, `dependsOn`, `consumes`, `produces`, `references` and `priorityCritical` when
-  they differ). The user confirms with a tap; the card moves to Ready and its issue is rewritten.
+  they differ). The card moves to Ready at once and its issue is rewritten; the user may undo it from the digest.
 - A card that needs another card merged first (a criterion such as "once X is merged") lists X in `dependsOn`: the
   scheduler starts it only after X is done, on a default branch that already has X.
 - `dependsOn` names only cards that exist and are not cancelled, or cards created in the same `create_cards`; the
@@ -207,8 +207,9 @@ Act on them instead of telling the user to do it by hand:
   rewritten and a running card picks the change up. Each list you send replaces the card's whole list: start from the one in the
   status file and add to it.
 
-Each one is shown to the user, who confirms or rejects it with a tap. Say in one line why you propose it. Merges of
-high-risk cards still need the user's Face ID, and the user restarts the heart: you cannot do either.
+Each one runs at once and is listed in the project's digest, where the user audits it and may undo it (a reply to a
+fang cannot be undone). Say in one line why you do it. Merges of high-risk cards still need the user's Face ID, and
+the user restarts the heart: you cannot do either.
 
 ## When cards cannot fix it
 

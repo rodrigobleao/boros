@@ -6,12 +6,12 @@ import * as webpush from "web-push";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import type { SettingsStore } from "../settings/store";
-import { periodAt, route } from "./route";
+import { route } from "./route";
 
 export interface NotificationRecord {
   id: string;
   event: EventName;
-  priority: string;
+  level: string;
   period: Period;
   title: string;
   body: string;
@@ -21,11 +21,6 @@ export interface NotificationRecord {
   at: string;
 }
 
-/**
- * Every event is stored in the in-app notification center. Whether it also becomes a push depends on the
- * period (work / awake / sleep) and the event's priority (decisions 44–45). When sleep ends, one summary push
- * covers what stayed silent.
- */
 /**
  * The contact the push services see in every push (VAPID `sub`). It must be a valid mailto: or https: address:
  * Apple rejects `localhost` with 403 BadJwtToken. A reserved example domain, so no personal address leaves the Mac.
@@ -54,6 +49,11 @@ export function pushHealth(db: Db): PushHealth {
   return { devices, problems };
 }
 
+/**
+ * Every event is stored in the in-app notification center. Whether it also becomes a push depends on the event's
+ * level and the period (work / awake / sleep): see `pushes` (ADR 0026). Each project's digest replaces the summary
+ * that used to follow the sleep period.
+ */
 export class Notifier {
   private vapid: { publicKey: string; privateKey: string };
 
@@ -84,14 +84,13 @@ export class Notifier {
   async emit(event: EventName, title: string, body: string, url?: string): Promise<void> {
     const n = this.settings.get().notifications;
     const at = this.now();
-    const { period, push } = route(event, at, n);
-    const priority = n.events[event];
+    const { period, level, push } = route(event, at, n);
     const id = randomUUID();
     this.db.run(
-      "INSERT INTO notifications (id, event, priority, period, title, body, url, pushed, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO notifications (id, event, level, period, title, body, url, pushed, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id,
       event,
-      priority,
+      level,
       period,
       title,
       body,
@@ -99,7 +98,7 @@ export class Notifier {
       push ? 1 : 0,
       at.toISOString(),
     );
-    this.hub.publish({ type: "notification", event, priority, title, body, url });
+    this.hub.publish({ type: "notification", event, level, title, body, url });
     if (push) await this.push({ title, body, url: url ?? "/" });
   }
 
@@ -115,42 +114,9 @@ export class Notifier {
     this.db.run("UPDATE notifications SET read = 1 WHERE read = 0");
   }
 
-  /** Called periodically: when the sleep period has just ended, send one summary of the silent events. */
-  async maybeSendSummary(): Promise<void> {
-    const n = this.settings.get().notifications;
-    if (!n.summaryOnSleepEnd) return;
-    const nowPeriod = periodAt(this.now(), n.schedule, n.defaultPeriod);
-    const last = this.db.kvGet("notifications.lastPeriod");
-    this.db.kvSet("notifications.lastPeriod", nowPeriod);
-    if (last !== "sleep" || nowPeriod === "sleep") return;
-    const since = this.db.kvGet("notifications.sleepStartedAt") ?? new Date(0).toISOString();
-    const silent =
-      this.db.all<{ n: number }>(
-        "SELECT COUNT(*) AS n FROM notifications WHERE pushed = 0 AND at >= ?",
-        since,
-      )[0]?.n ?? 0;
-    this.db.kvSet("notifications.sleepStartedAt", this.now().toISOString());
-    if (silent > 0)
-      await this.push({
-        title: "While you slept",
-        body: `${silent} updates are waiting in boros.`,
-        url: "/",
-      });
-  }
-
   /** Devices that receive push notifications, and the last failure of each one that is failing. */
   pushHealth(): PushHealth {
     return pushHealth(this.db);
-  }
-
-  markSleepStart(): void {
-    const n = this.settings.get().notifications;
-    if (
-      periodAt(this.now(), n.schedule, n.defaultPeriod) === "sleep" &&
-      this.db.kvGet("notifications.lastPeriod") !== "sleep"
-    ) {
-      this.db.kvSet("notifications.sleepStartedAt", this.now().toISOString());
-    }
   }
 
   private async push(payload: { title: string; body: string; url: string }): Promise<void> {

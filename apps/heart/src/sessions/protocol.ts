@@ -199,23 +199,15 @@ export const CardChanges = z
   .refine((c) => Object.keys(c).length > 0, "give at least one change");
 export type CardChanges = z.infer<typeof CardChanges>;
 
-/** Head actions that change cards: they run only after the user confirms with a tap in the chat. */
-export const CARD_ACTIONS = [
-  "reply_fang",
-  "cancel_card",
-  "retry_card",
-  "update_card",
-  "promote_card",
-  "adopt_items",
-] as const;
-
 /**
- * Whether a head action waits for the user's tap: every card action, and a `create_cards` that would make a card
- * Ready (ADR 0023). A batch of backlog cards only runs at once.
+ * Head actions that still wait for the user's tap: an adoption opens a pull request in the project. Every other card
+ * action runs at once and is audited in the digest, where the user can undo it (ADR 0026).
  */
+export const TAP_ACTIONS = ["adopt_items"] as const;
+
+/** Whether a head action waits for the user's tap (ADR 0026). */
 export function needsTap(action: HeadAction): boolean {
-  if (action.action === "create_cards") return action.cards.some((c) => !("backlog" in c));
-  return (CARD_ACTIONS as readonly string[]).includes(action.action);
+  return (TAP_ACTIONS as readonly string[]).includes(action.action);
 }
 
 export const HeadAction = z.discriminatedUnion("action", [

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BacklogLane, Card, type CardStatus } from "./domain";
-import { type EventName, type Priority, Role, RuntimeId, Tier } from "./settings";
+import { type EventName, type NotificationLevel, Role, RuntimeId, Tier } from "./settings";
 
 export const COMMANDS = [
   "bite",
@@ -213,9 +213,18 @@ export type ServerMessage =
   | { type: "actions.updated" }
   /** The project's decision ledger changed (ADR 0025): fetch its decisions again. */
   | { type: "decisions.updated"; project: string }
+  /** The project's digest or undo log changed (ADR 0026): fetch its digest again. */
+  | { type: "digest.updated"; project: string }
   | { type: "usage.updated"; usage: UsageSnapshot }
   | { type: "feast.updated"; feast: FeastState }
-  | { type: "notification"; event: EventName; priority: Priority; title: string; body: string; url?: string }
+  | {
+      type: "notification";
+      event: EventName;
+      level: NotificationLevel;
+      title: string;
+      body: string;
+      url?: string;
+    }
   | { type: "error"; message: string };
 
 export interface FeastProject {

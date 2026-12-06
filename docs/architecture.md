@@ -94,12 +94,15 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
 - **Prey service** (`prey/`): what fits a project, what it adopted, and the evidence for each item.
 - **Scheduler** (`scheduler/`): ready cards (dependencies done, no overlapping write scope with running cards),
   ordering (critical bugs → critical path → lowest version → oldest), effective risk, and adaptive parallelism.
-- **Notifier** (`notifications/`): stores every event, routes push by the current period (work, awake, sleep) and
-  the event's priority, and sends one summary when sleep time ends.
+- **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
+  work and awake periods, `time_sensitive` in every period (ADR 0026).
+- **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's
+  digest: an inbox of provisional decisions, actions to undo, failures, parked cards and merges, sent once a day
+  when there is something new, with its open and veto rates (ADR 0026).
 - **Settings** (`settings/`): defaults from `brain/defaults.yaml` merged with your overrides; validated, with a
   change log; invariants such as "every role has an enabled runtime" and "shares sum to 100".
 - **Heart loop** (`heart.ts`): every few seconds — asks the economy what may run, picks ready cards with the
-  scheduler and starts them; sends the sleep summary.
+  scheduler and starts them; sends each project's digest when it is due.
 
 ### Roles and runtimes
 
@@ -132,9 +135,9 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 
 ## A card from start to merge
 
-1. The head finishes the interview and emits a `create_cards` action. It waits for your tap, which approves the
-   interview summary; only then does the heart create the issues and put them on the board. A batch of backlog cards
-   only runs at once ([ADR 0023](adr/0023-create-cards-waits-for-a-tap.md)).
+1. The head finishes the interview and emits a `create_cards` action. The heart creates the issues at once and records
+   each Ready card in the undo log; you audit them in the project's digest and may undo them
+   ([ADR 0026](adr/0026-audit-instead-of-approval.md)).
 2. `bite`, `eat` or Feast picks a ready card and takes a **lease** on its write scope.
 3. The heart creates a worktree in `~/.boros/worktrees/<project>/<card>` on branch `<type>/<card-id>-<slug>`.
 4. A **fang** session starts in the worktree with the project's own rules loaded, plus the Constitution, the fang
@@ -165,8 +168,8 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
     to done. (Project lessons were already committed to the branch before the PR, so you saw them in review.)
 
 While cards run, the heart keeps masked status files in `~/.boros/status/<project>/` that only heads read, and the
-head can answer a fang, cancel a card or update a card after your tap in the chat (ADR 0012). Creating cards waits
-for the same kind of tap, unless all of them are backlog cards (ADR 0023).
+head can answer a fang, cancel, retry, promote or update a card (ADR 0012). These run at once and go in the undo log;
+the digest lists them for you to undo or acknowledge (ADR 0026). `boros digest <project>` shows it in the terminal.
 
 A project's head chat is **manual** (the user answers its `boros-questions`) until the user switches it to
 **autonomous** in the chat header: then the judge answers each question, each answer is a provisional link (card
@@ -219,7 +222,7 @@ plan-cards, shed, evolve, hatch, coil, strike, milk) and the defaults. It is ver
 
 | Path | What |
 | --- | --- |
-| `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue, decision ledger |
+| `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue, decision ledger, undo log, digest |
 | `~/.boros/transcripts/` | Masked full transcripts (30 days) |
 | `~/.boros/worktrees/` | One worktree per running card |
 | `~/.boros/references/` | Read-only checkouts of reference implementations, one per `repo@sha` |

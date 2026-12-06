@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { SettingsSchema } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
-import { periodAt, route } from "./route";
+import { periodAt, pushes, route } from "./route";
 
 const settings = SettingsSchema.parse(
   YAML.parse(readFileSync(join(import.meta.dirname, "../../../../brain/defaults.yaml"), "utf8")),
@@ -34,10 +34,15 @@ describe("periodAt", () => {
 });
 
 describe("route", () => {
-  it("pushes only the priorities enabled for the period", () => {
-    expect(route("card.finished", at(3, 10), n).push).toBe(true); // medium in work
-    expect(route("card.finished", at(4, 3), n).push).toBe(false); // medium in sleep
-    expect(route("card.high_risk_approval", at(4, 3), n).push).toBe(true); // high in sleep
-    expect(route("card.started", at(3, 20), n).push).toBe(false); // low in awake
+  it("pushes by level: passive never, active in work and awake, time_sensitive always", () => {
+    expect(route("card.blocked", at(3, 10), n).push).toBe(true); // active in work
+    expect(route("card.blocked", at(3, 20), n).push).toBe(true); // active in awake
+    expect(route("card.blocked", at(4, 3), n).push).toBe(false); // active in sleep
+    expect(route("card.high_risk_approval", at(4, 3), n).push).toBe(true); // time_sensitive in sleep
+    expect(route("card.finished", at(3, 10), n).push).toBe(false); // passive in work
+  });
+
+  it("never pushes a passive event in any period", () => {
+    for (const period of ["work", "awake", "sleep"] as const) expect(pushes("passive", period)).toBe(false);
   });
 });

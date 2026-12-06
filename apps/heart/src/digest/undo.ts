@@ -1,0 +1,92 @@
+import type { Card, Project, UndoEntry } from "@boros/shared";
+import type { UndoLog } from "./undo-log";
+
+/** What undoing needs from the heart: reading cards and changing them as a head action would. */
+export interface UndoDeps {
+  log: UndoLog;
+  project: (slug: string) => Project;
+  findCard: (project: Project, id: string) => Promise<Card>;
+  /** Whether a fang runs the card right now. */
+  running: (project: Project, card: Card) => boolean;
+  /** Cancel the card; a running one stops at its next step and its work stays on its branch. */
+  cancel: (project: Project, card: Card, reason: string) => Promise<void>;
+  /** Rewrite the card's issue (title, body, labels) from `card`. */
+  restore: (project: Project, card: Card) => Promise<void>;
+  /**
+   * Put a cancelled card back to work: a backlog card back in its lane, any other Ready again, continuing on its
+   * branch when it has one. `before` is the card as it was when it was cancelled.
+   */
+  retry: (project: Project, card: Card, before: Card | null, reason: string) => Promise<void>;
+  comment: (project: Project, card: Card, body: string) => Promise<void>;
+}
+
+/** Statuses of a card no fang has started. */
+const NOT_STARTED = new Set<Card["status"]>(["backlog", "ready"]);
+
+/**
+ * Take back a head action from the undo log (ADR 0026). A create or promote whose card has not started is undone
+ * exactly (the card is cancelled, or goes back to its backlog lane with its previous issue body); once the card
+ * started, it is cancelled and its work stays on its branch. Resolves with the undone entry.
+ */
+export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
+  const record = d.log.get(id);
+  if (!record) throw new Error(`no undo entry ${id}`);
+  const { entry, before } = record;
+  if (entry.undoneAt) throw new Error(`${id} was already undone: ${entry.undoNote ?? ""}`);
+  if (!entry.undoable)
+    throw new Error(`${id} (${entry.action}) cannot be undone: a reply to a fang stays sent`);
+  const project = d.project(entry.project);
+  const card = await d.findCard(project, entry.card);
+  const reason = `The user undid ${id}: ${entry.summary}`;
+  const started = !NOT_STARTED.has(card.status) || d.running(project, card);
+  const cancel = async (): Promise<string> => {
+    if (card.status === "done") throw new Error(`${card.id} is already merged: ${id} cannot be undone`);
+    if (card.status === "cancelled") return `${card.id} was already cancelled.`;
+    await d.cancel(project, card, reason);
+    return started
+      ? `${card.id} had started: it was cancelled and its work stays on its branch.`
+      : `${card.id} was cancelled.`;
+  };
+  let note: string;
+  switch (entry.action) {
+    case "create_cards":
+    case "retry_card":
+      note = await cancel();
+      break;
+    case "promote_card": {
+      if (started || !before) {
+        note = await cancel();
+        break;
+      }
+      await d.restore(project, { ...before, issue: card.issue ?? before.issue });
+      await d.comment(
+        project,
+        card,
+        `### boros returned this card to the ${before.backlog ?? "near-term"} backlog\n\n${reason}`,
+      );
+      note = `${card.id} is back in the ${before.backlog ?? "near-term"} backlog.`;
+      break;
+    }
+    case "update_card": {
+      if (!before) throw new Error(`${id} kept no previous fields`);
+      if (card.status === "done" || card.status === "cancelled")
+        throw new Error(`${card.id} is already ${card.status}: ${id} cannot be undone`);
+      await d.restore(project, { ...before, status: card.status, issue: card.issue ?? before.issue });
+      await d.comment(project, card, `### boros restored this card's previous fields\n\n${reason}`);
+      note = `${card.id}'s previous fields are restored.`;
+      break;
+    }
+    case "cancel_card": {
+      if (card.status !== "cancelled") throw new Error(`${card.id} is ${card.status}, not cancelled`);
+      await d.retry(project, card, before, reason);
+      note =
+        before?.status === "backlog"
+          ? `${card.id} is back in the ${before.backlog ?? "near-term"} backlog.`
+          : `${card.id} is back in Ready.`;
+      break;
+    }
+    case "reply_fang":
+      throw new Error(`${id} cannot be undone`);
+  }
+  return d.log.markUndone(id, note);
+}
