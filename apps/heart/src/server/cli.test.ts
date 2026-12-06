@@ -66,6 +66,13 @@ describe("local CLI control", () => {
     expect(await r.json()).toEqual({ reply: "did eat" });
   });
 
+  it("runs lick all over a lane of the backlog with the local token", async () => {
+    const t = setup();
+    const r = await t.call("/api/cli/command", { project: "app", command: "lick", arg: "all long-term" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ reply: "did lick all long-term" });
+  });
+
   it("refuses a request without the token, or with a wrong one", async () => {
     const t = setup();
     const none = await t.app.request("/api/cli/command", {

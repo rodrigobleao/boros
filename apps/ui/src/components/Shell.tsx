@@ -187,8 +187,10 @@ export function Shell() {
     [router],
   );
   const unreadCount = heart.data?.unread ?? 0;
-  // Every pending item across chats.
-  const approvals = pendingTotal(heart.data?.approvals ?? [], heart.data?.pendingActions ?? []);
+  // Every pending item across chats, and lick all interviews waiting for an answer only the user can give.
+  const approvals =
+    pendingTotal(heart.data?.approvals ?? [], heart.data?.pendingActions ?? []) +
+    (heart.data?.interviewsWaiting ?? 0);
   // A message in a chat that is not on screen marks it unread.
   const live = useLive();
   useEffect(

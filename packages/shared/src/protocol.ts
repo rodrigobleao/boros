@@ -114,6 +114,45 @@ export const SetChatModeRequest = z.strictObject({ mode: ChatMode });
 export type SetChatModeRequest = z.infer<typeof SetChatModeRequest>;
 
 /**
+ * `lick all` (ADR 0030): a queue of backlog interviews, a few card chats at a time. `queued` waits for a slot,
+ * `open` holds one, `waiting` waits for a question only the user can answer (its chat stays open, its slot is free).
+ */
+export const INTERVIEW_STATES = ["queued", "open", "waiting"] as const;
+export const InterviewState = z.enum(INTERVIEW_STATES);
+export type InterviewState = z.infer<typeof InterviewState>;
+
+export const InterviewEntry = z.object({
+  card: z.string(),
+  title: z.string(),
+  state: InterviewState,
+  /** Times the user skipped it: a second skip takes it out of the queue. */
+  skips: z.number().int().min(0),
+  /** The card chat of an open or waiting interview. */
+  sessionId: z.string().nullable(),
+});
+export type InterviewEntry = z.infer<typeof InterviewEntry>;
+
+export const InterviewQueueView = z.object({
+  project: z.string(),
+  lane: BacklogLane,
+  /** Who answers the interviews' questions; each interview may be switched on its own in its chat. */
+  mode: ChatMode,
+  /** `stopping`: `lick stop` was sent, no new interview opens and the queue ends with the open ones. */
+  state: z.enum(["running", "stopping"]),
+  maxParallel: z.number().int().min(1),
+  /** Why no new interview opens now, if something holds them (the session window). */
+  held: z.string().nullable(),
+  /** Open and waiting interviews first, then the queue in order. */
+  entries: z.array(InterviewEntry),
+  startedAt: z.string(),
+});
+export type InterviewQueueView = z.infer<typeof InterviewQueueView>;
+
+/** POST /api/projects/:slug/interviews: start `lick all` over a lane of the backlog. */
+export const StartInterviewsRequest = z.strictObject({ lane: BacklogLane.optional() });
+export type StartInterviewsRequest = z.infer<typeof StartInterviewsRequest>;
+
+/**
  * A project's head chats (ADR 0027): its Boros Head (the one project-wide events go to), chats about one card, and
  * free chats opened with "+". Every one has its own history, mode and model.
  */
@@ -254,6 +293,8 @@ export type ServerMessage =
   | { type: "decisions.updated"; project: string }
   /** The project's digest or undo log changed (ADR 0026): fetch its digest again. */
   | { type: "digest.updated"; project: string }
+  /** The project's `lick all` queue changed (ADR 0030): fetch it again. */
+  | { type: "interviews.updated"; project: string }
   | { type: "usage.updated"; usage: UsageSnapshot }
   | { type: "feast.updated"; feast: FeastState }
   | {

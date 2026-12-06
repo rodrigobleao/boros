@@ -167,7 +167,14 @@ export const SettingsSchema = z.object({
     defaultTokenBudget: z.number().int().positive(),
     budgetAlert: ratio,
   }),
-  interview: z.object({ maxQuestionsPerRound: z.number().int().min(1).max(10) }),
+  interview: z.object({
+    maxQuestionsPerRound: z.number().int().min(1).max(10),
+    /** How many interview chats `lick all` keeps open at once, by the queue's mode (ADR 0030). */
+    maxParallel: z.object({
+      autonomous: z.number().int().min(1).max(20),
+      manual: z.number().int().min(1).max(20),
+    }),
+  }),
   commands: z.object({
     confirm: z.array(z.enum(["bite", "eat", "shed", "evolve", "coil", "hatch"])),
   }),

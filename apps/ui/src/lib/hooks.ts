@@ -2,6 +2,7 @@ import type {
   Card,
   ChatMessage,
   FeastState,
+  InterviewQueueView,
   Project,
   SessionInfo,
   Settings,
@@ -47,6 +48,8 @@ export interface HeartState {
   unread: number;
   approvals: string[];
   pendingActions: PendingAction[];
+  /** lick all interviews waiting for a question only the user can answer (ADR 0030). */
+  interviewsWaiting?: number;
   leases: Array<{ project: string; card: string; scopes: string[] }>;
   settings: { commands: Settings["commands"]; runtimes: Settings["runtimes"] };
 }
@@ -76,6 +79,16 @@ export const useCards = (project: string) =>
     queryKey: ["cards", project],
     queryFn: () => api<Card[]>("GET", `/api/projects/${project}/cards`),
     refetchInterval: 60_000,
+    enabled: Boolean(project),
+  });
+
+/** The project's `lick all` queue (ADR 0030), or null when none runs. */
+export const useInterviewQueue = (project: string) =>
+  useQuery({
+    queryKey: ["interviews", project],
+    queryFn: () =>
+      api<InterviewQueueView | null>("GET", `/api/projects/${encodeURIComponent(project)}/interviews`),
+    refetchInterval: 30_000,
     enabled: Boolean(project),
   });
 

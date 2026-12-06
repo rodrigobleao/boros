@@ -26,6 +26,23 @@ describe("boros control commands", () => {
     expect(controlRequest(["resume", "boros", "extra"])).toBeNull();
   });
 
+  it("turns lick-all and lick-stop into the lick command of a project", () => {
+    expect(controlRequest(["lick-all", "boros"])).toEqual({
+      path: "/api/cli/command",
+      body: { project: "boros", command: "lick", arg: "all" },
+    });
+    expect(controlRequest(["lick-all", "boros", "--long-term"])).toEqual({
+      path: "/api/cli/command",
+      body: { project: "boros", command: "lick", arg: "all long-term" },
+    });
+    expect(controlRequest(["lick-stop", "boros"])).toEqual({
+      path: "/api/cli/command",
+      body: { project: "boros", command: "lick", arg: "stop" },
+    });
+    expect(controlRequest(["lick-all", "boros", "--other"])).toBeNull();
+    expect(controlRequest(["lick-all"])).toBeNull();
+  });
+
   it("joins the words of a message", () => {
     expect(controlRequest(["say", "boros", "create", "the", "ADR"])).toEqual({
       path: "/api/cli/say",

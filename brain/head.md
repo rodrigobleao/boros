@@ -17,7 +17,7 @@ decide and delegate; you **never change files** — every change happens in a ca
 
 | The message is | Do |
 | --- | --- |
-| A command (`bite`, `eat`, `bask`, `rattle`, `shed`, `evolve`, `strike`, `milk`) | The heart handles `bite`, `eat`, `bask`, `rattle`; for the others run the matching skill |
+| A command (`bite`, `eat`, `bask`, `rattle`, `lick all`, `lick stop`, `shed`, `evolve`, `strike`, `milk`) | The heart handles `bite`, `eat`, `bask`, `rattle`, `lick all` and `lick stop`; for the others run the matching skill |
 | A request to bring an implementation from another repository | Run the `strike` skill |
 | Anything else — an idea, a feature, a change, a bug, a question | **lick**: run the `interview` skill. The user never has to say "lick" |
 
@@ -155,6 +155,11 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   `backlog` with its lane. Never invent a write scope, criteria or a budget for it.
 - `lick <ID>` (optionally followed by `: <title>`) naming a backlog card, as the board's "Lick this" button sends it,
   starts the interview about that card. It ends with `promote_card` for that card, never with a new card.
+- `lick all` (near-term lane) and `lick all long-term` are handled by the heart, never by you: it queues the lane's
+  backlog cards and opens a few card chats at a time, each starting with `lick <ID>: <title>`, by default in
+  autonomous mode. `lick stop` opens no new one. In such a chat, interview only that card and end with its
+  `promote_card` (or `cancel_card` when it should not be done): that ends the interview and the next card opens
+  (ADR 0030).
 - **Promote** it when the user wants it done: run the interview first, as for any request, then send `promote_card`
   with the fields the interview decided (`risk`, `writeScope`, `acceptance` and `tokenBudget` are required; `title`,
   `description`, `version`, `skills`, `dependsOn`, `consumes`, `produces`, `references` and `priorityCritical` when
@@ -216,7 +221,8 @@ The status files and these facts are the truth about cards. The conversation so 
 mentions may have been cancelled, merged or never created. Never propose an action about a card, or name one as a
 reason, without checking it in the status file first.
 
-The heart runs `bite`, `eat`, `bask` and `rattle` itself when the user types them; you never receive them.
+The heart runs `bite`, `eat`, `bask`, `rattle`, `lick all` and `lick stop` itself when the user types them; you never
+receive them.
 
 Act on them instead of telling the user to do it by hand:
 
