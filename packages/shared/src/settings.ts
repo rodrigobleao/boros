@@ -69,6 +69,8 @@ export const EVENTS = [
   "version.ready_to_shed",
   "brain.update_available",
   "heart.problem",
+  /** The machine or the network failed (a full disk, no memory, a dropped connection): not a bug of boros. */
+  "machine.problem",
   /** A project's default branch is red and no revert can fix it. */
   "main.red",
   /** A project's daily digest (ADR 0026). */
@@ -144,6 +146,8 @@ export const SettingsSchema = z.object({
     cpuLimit: ratio,
     memoryLimit: ratio,
     maxMergeQueue: z.number().int().min(1),
+    /** Under this many free GB on the volumes of the worktrees and temp folders, no new card starts. */
+    minFreeDiskGb: z.number().min(0),
   }),
   quality: z.object({
     maxReviewRounds: z.number().int().min(1),

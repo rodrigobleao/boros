@@ -31,11 +31,11 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
    (2026-12-06; HEART-24, HEART-29)
 7. **Errors are fixed proactively.** An error in boros's own code becomes a FIX card and runs unattended; an
    environment problem (disk, memory, network) becomes a machine warning, and the heart protects itself (it stops
-   starting cards, cleans what it can). Nothing repeats silently. (2026-12-06; PR #183, HEART-36)
+   starting cards, cleans what it can). Nothing repeats silently. (2026-12-06; PR #183, HEART-36, HEART-40)
 8. **A follow-up depends on the card that found it,** and a finding that repeats an open card becomes a comment on
    it, judged by the fang that found it. (2026-12-05/06; PR #151, PR #152, PR #183)
 9. **What a session creates, it cleans up.** Temporary folders, worktrees and test files are removed when they are
-   no longer needed; nothing accumulates until the disk fills. (2026-12-06)
+   no longer needed; nothing accumulates until the disk fills. (2026-12-06; FIX-21, HEART-40)
 
 ## Quality and measurement
 

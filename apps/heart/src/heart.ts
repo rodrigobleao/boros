@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { cpus, loadavg } from "node:os";
+import { existsSync, realpathSync } from "node:fs";
+import { cpus, loadavg, tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import {
   Card,
@@ -46,8 +46,9 @@ import { References } from "./project/references";
 import { PREY_SLUG, Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
 import type { RuntimeAdapter } from "./runtimes/types";
+import { environmentCode, freeDiskGb } from "./scheduler/environment";
 import { memoryInUse } from "./scheduler/machine";
-import { decideParallelism, type LoadSignals } from "./scheduler/parallel";
+import { decideParallelism, diskLimit, type LoadSignals } from "./scheduler/parallel";
 import { describePreflight, preflight } from "./scheduler/preflight";
 import { effectiveRisk } from "./scheduler/risk";
 import { parseScope } from "./scheduler/scope";
@@ -98,6 +99,26 @@ export interface HeartDeps {
   checksPollMs?: number;
   /** Tokens a research session may spend (ADR 0025); tests lower it. */
   researchTokenCap?: number;
+  /**
+   * Folders where agent runtimes keep one temporary folder per working directory (`<root>/<cwd with every
+   * non-alphanumeric character as "-">`): removed when a card ends, and watched for free space. Default: the Claude
+   * runtime's `/tmp/claude-<uid>`.
+   */
+  agentTempDirs?: string[];
+}
+
+/** A machine.problem notification for one error code is sent at most once in this window. */
+const MACHINE_PROBLEM_EVERY_MS = 60 * 60 * 1000;
+
+/** Where the agent runtimes keep their per-working-directory temporary folders. */
+function defaultAgentTempDirs(): string[] {
+  let tmp = "/tmp";
+  try {
+    tmp = realpathSync("/tmp");
+  } catch {
+    // No /tmp to resolve (an unusual machine): the literal path is what the runtime would use too.
+  }
+  return [join(tmp, `claude-${process.getuid?.() ?? 0}`)];
 }
 
 /**
@@ -139,8 +160,12 @@ export class Heart {
   /** Adoptions running in the background (ADR 0016). */
   private adoptions = new Set<Promise<unknown>>();
   readonly updater: Updater;
+  /** Why no new card starts because the disk is low (as of the last tick); null when it has room. */
+  private diskLow: string | null = null;
+  private readonly agentTempDirs: string[];
 
   constructor(private readonly d: HeartDeps) {
+    this.agentTempDirs = d.agentTempDirs ?? defaultAgentTempDirs();
     this.projects = new Projects(d.paths.projectsFile);
     this.instructions = new Instructions(d.paths.brain);
     this.references = new References(d.paths.references, d.referenceUrl);
@@ -236,6 +261,7 @@ export class Heart {
       decisions: this.decisions,
       judge: this.judge,
       denials: new DenialTracker(d.db),
+      agentTempDirs: this.agentTempDirs,
     });
     this.rescue = new RescueService({
       db: d.db,
@@ -283,6 +309,7 @@ export class Heart {
       runner: this.runner,
       statusDir: d.paths.status,
       worktreesDir: d.paths.worktrees,
+      machine: () => this.machineStatus(),
       now: this.now,
     });
     // Every card or session event refreshes the project's status files (heads' chats do not).
@@ -1311,6 +1338,7 @@ export class Heart {
         if (waits.length > 0) return `${c.id} waits for ${waits.join(", ")}`;
         if (eat.state !== "eating")
           return `${c.id}: ${projectSlug} is not eating${eat.reason ? ` (${eat.reason})` : ""}`;
+        if (this.diskLow) return `${c.id}: no new card starts while the ${this.diskLow}`;
         return `${c.id}: no free agent, quota or its write scope overlaps a running card`;
       });
     const quota = this.usage.all().map((u) => {
@@ -1770,14 +1798,19 @@ export class Heart {
       ...by("blocked").map((c) => `- blocked: ${c.id} ${c.title}`),
       ...by("awaiting_approval").map((c) => `- awaiting approval: ${c.id} ${c.title}`),
     ];
-    return lines.join("\n");
+    const machine = this.machineStatus();
+    return (machine ? [...lines, `- ${machine}`] : lines).join("\n");
   }
 
   private async rattleAll(): Promise<string> {
     const lines = await Promise.all(
       this.projects.list().map((p) => this.rattle(p).then((r) => r.split("\n")[0])),
     );
-    return lines.join("\n") || "No projects yet. Say what you want to build, or use hatch / coil.";
+    const machine = this.machineStatus();
+    return (
+      [...lines, ...(machine ? [machine] : [])].join("\n") ||
+      "No projects yet. Say what you want to build, or use hatch / coil."
+    );
   }
 
   private pick(cards: Card[], filter: (c: Card) => boolean): Card | undefined {
@@ -1848,7 +1881,15 @@ export class Heart {
       memory: memoryInUse(),
       rateLimitedRecently: this.usage.rateLimitedRecently(),
       mergeQueue: 0,
+      freeDiskGb: freeDiskGb([this.d.paths.worktrees, tmpdir(), ...this.agentTempDirs]),
     };
+  }
+
+  /** What the machine stops, for the status and the head's status file; null when nothing. */
+  private machineStatus(): string | null {
+    return this.diskLow
+      ? `Machine: no new card starts while the ${this.diskLow}; running cards continue.`
+      : null;
   }
 
   private runningIn(project: string): string[] {
@@ -1884,7 +1925,12 @@ export class Heart {
           sum + pickBatch(input, s.scheduler.maxAgents, (c) => !HEART_CARD.test(c.id) && eligible(c)).length
         );
       }, 0);
-    const decision = decideParallelism(this.running.size, startable, this.signals(), s.scheduler);
+    const signals = this.signals();
+    const decision = decideParallelism(this.running.size, startable, signals, s.scheduler);
+    const diskLow = diskLimit(signals.freeDiskGb, s.scheduler.minFreeDiskGb);
+    if (diskLow && !this.diskLow)
+      this.machineProblem("ENOSPC", "scheduler", `No new card starts: ${diskLow}.`);
+    this.diskLow = diskLow;
 
     let slots = decision.allowed - this.running.size;
     while (slots > 0) {
@@ -1947,12 +1993,31 @@ export class Heart {
    */
   async reportProblem(e: unknown, where = "heart"): Promise<void> {
     const message = e instanceof Error ? e.message : String(e);
+    const code = environmentCode(e);
+    if (code) {
+      this.machineProblem(code, where, message);
+      return;
+    }
     this.notify("heart.problem", `Problem in ${where}`, message.slice(0, 300));
     await this.fileProblem(e, where, message).catch((err: unknown) =>
       this.d.log?.warn(
         `could not file a card for a heart problem: ${err instanceof Error ? err.message : String(err)}`,
       ),
     );
+  }
+
+  /**
+   * The machine or the network failed (principle 7): a warning, never a FIX card, at most once per code per hour so
+   * a full disk does not notify on every write. Logged every time.
+   */
+  private machineProblem(code: string, where: string, message: string): void {
+    this.d.log?.warn(`machine problem in ${where} (${code}): ${message}`);
+    const key = `machine.problem.${code}`;
+    const last = Date.parse(this.d.db.kvGet(key) ?? "");
+    const now = this.now();
+    if (Number.isFinite(last) && now.getTime() - last < MACHINE_PROBLEM_EVERY_MS) return;
+    this.d.db.kvSet(key, now.toISOString());
+    this.notify("machine.problem", `Machine problem in ${where}: ${code}`, message.slice(0, 300));
   }
 
   private async fileProblem(e: unknown, where: string, message: string): Promise<void> {

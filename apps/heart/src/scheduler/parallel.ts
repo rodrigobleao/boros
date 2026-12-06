@@ -3,6 +3,8 @@ export interface LoadSignals {
   memory: number; // 0..1
   rateLimitedRecently: boolean;
   mergeQueue: number;
+  /** The least free space, in GB, on the volumes cards write to (worktrees, temp folders); absent or null: unknown. */
+  freeDiskGb?: number | null;
 }
 
 export interface ParallelLimits {
@@ -10,6 +12,8 @@ export interface ParallelLimits {
   cpuLimit: number;
   memoryLimit: number;
   maxMergeQueue: number;
+  /** Under this many free GB, no new card starts (principle 7: the heart protects the disk). */
+  minFreeDiskGb?: number;
 }
 
 export interface ParallelDecision {
@@ -49,8 +53,19 @@ export function decideParallelism(
     allowed = Math.min(allowed, running);
     reasons.push(`merge queue ${s.mergeQueue}`);
   }
+  const disk = diskLimit(s.freeDiskGb, l.minFreeDiskGb);
+  if (disk) {
+    allowed = Math.min(allowed, running);
+    reasons.push(disk);
+  }
   if (reasons.length === 0 && logical === l.maxAgents && running + startable > l.maxAgents) {
     reasons.push(`safety ceiling ${l.maxAgents}`);
   }
   return { allowed: Math.max(0, allowed), limitedBy: reasons.length > 0 ? reasons.join(", ") : null };
+}
+
+/** Why no new card starts while the disk is low, as the status, the Feast and the digest show it; null when it is not. */
+export function diskLimit(freeGb: number | null | undefined, minGb: number | undefined): string | null {
+  if (freeGb === undefined || freeGb === null || minGb === undefined || freeGb >= minGb) return null;
+  return `disk ${freeGb.toFixed(1)} GB free, under ${minGb} GB`;
 }
