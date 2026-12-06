@@ -25,6 +25,10 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   `cancel_card`, `retry_card`, `reply_fang`) run at once and are audited in each project's digest, where the user may
   undo them; a tap no longer approves them. `adopt_items` still waits for a tap; `release`, `create_project` and
   `start_rescue` for Face ID (ADR 0026).
+- Fang and chew protocols: remove every `mktemp -d` folder before reporting (principle 9, HEART-40).
+- Defaults: `scheduler.minFreeDiskGb` (5): under it no new card starts; new event `machine.problem`
+  (`active`) for environment errors (a full disk, no memory, the network), which never become FIX cards
+  (principle 7, HEART-40).
 - Defaults: notification levels `passive`, `active` and `time_sensitive` replace priorities and the per-period push
   table; new events `card.one_way_door`, `main.red` and `digest.ready`; `digestAt` (null: when sleep ends) replaces
   `summaryOnSleepEnd`.

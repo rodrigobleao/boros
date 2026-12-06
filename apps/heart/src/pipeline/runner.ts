@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   branchName,
@@ -198,6 +198,19 @@ export interface RunnerDeps {
    * widenings send the next one to the user's tap.
    */
   denials?: Pick<DenialTracker, "record" | "scopeDenials" | "recordScopeDenial">;
+  /**
+   * Folders where agent runtimes keep one temporary folder per working directory: a card's folder there is removed
+   * when the card ends (principle 9).
+   */
+  agentTempDirs?: string[];
+}
+
+/** Outcomes after which a card's sessions are over: their temporary folders go. */
+const ENDED: ReadonlySet<Outcome> = new Set<Outcome>(["merged", "cancelled", "blocked"]);
+
+/** The folder name an agent runtime gives a working directory's temporary folder: every non-alphanumeric is "-". */
+export function cwdFolderName(cwd: string): string {
+  return cwd.replace(/[^a-zA-Z0-9]/g, "-");
 }
 
 /** What a research session needs to know about the card it answers for. */
@@ -504,13 +517,29 @@ export class CardRunner {
   async run(project: Project, card: Card): Promise<Outcome> {
     const key = `${project.slug}/${card.id}`;
     this.active.set(key, { card, fang: null, cancelled: null, research: null });
+    let outcome: Outcome | null = null;
     try {
-      return await this.execute(project, card);
+      outcome = await this.execute(project, card);
+      return outcome;
     } finally {
       const fang = this.active.get(key)?.fang;
       if (fang) this.questions.delete(fang);
       this.active.delete(key);
+      if (outcome && ENDED.has(outcome)) this.removeAgentTemp(project, card);
     }
+  }
+
+  /** Remove the temporary folders the card's sessions got from their runtime (the per-cwd folder of its worktree). */
+  private removeAgentTemp(project: Project, card: Card): void {
+    const worktrees = [this.d.worktreesDir];
+    try {
+      worktrees.push(realpathSync(this.d.worktreesDir));
+    } catch {
+      // No worktrees folder left to resolve: the path as configured is the one sessions ran in.
+    }
+    const names = new Set(worktrees.map((w) => cwdFolderName(join(w, project.slug, card.id))));
+    for (const root of this.d.agentTempDirs ?? [])
+      for (const name of names) rmSync(join(root, name), { recursive: true, force: true, maxRetries: 3 });
   }
 
   private async execute(project: Project, card: Card): Promise<Outcome> {
