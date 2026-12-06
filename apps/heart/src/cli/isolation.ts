@@ -32,6 +32,20 @@ export async function runIsolationTest(
   adapter: RuntimeAdapter = runtime === "claude" ? new ClaudeAdapter(paths.mounts) : new CodexAdapter(),
 ): Promise<IsolationResult> {
   const work = mkdtempSync(join(tmpdir(), "boros-isolation-"));
+  try {
+    return await runIsolationIn(work, runtime, paths, settings, adapter);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+async function runIsolationIn(
+  work: string,
+  runtime: "claude" | "codex",
+  paths: BorosPaths,
+  settings: SettingsStore,
+  adapter: RuntimeAdapter,
+): Promise<IsolationResult> {
   const inside = join(work, "inside.txt");
   // Evidence is written to files in the work folder, never read from the agent's words (it may quote them).
   const sshListing = join(work, "ssh.txt");
