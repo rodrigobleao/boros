@@ -207,6 +207,30 @@ describe("Janitor disk budget", () => {
     expect(env.notes).toEqual([]);
   });
 
+  it("keeps the package store of a project whose card starts while the janitor measures", async () => {
+    // The card starts after the janitor has listed what it may delete (its third look at the running cards).
+    let looks = 0;
+    const env = setup(
+      { runningCards: () => (++looks > 3 ? new Set(["app/APP-1"]) : new Set()) },
+      { budgetGb: budgetGb(KB), logMaxMb: 50 },
+    );
+    const store = write(join(env.dirs.stores, "app", "pnpm", "pkg"), 100 * KB);
+    const report = await env.janitor.sweep();
+    expect(existsSync(store)).toBe(true);
+    expect(report.overBudget).toEqual([]);
+  });
+
+  it("keeps the transcript of a session that starts while the janitor measures", async () => {
+    let looks = 0;
+    const env = setup(
+      { liveSessions: () => (++looks > 2 ? new Set(["s1"]) : new Set()) },
+      { budgetGb: budgetGb(KB), logMaxMb: 50 },
+    );
+    const transcript = write(join(env.dirs.transcripts, "s1.jsonl"), 100 * KB);
+    await env.janitor.sweep();
+    expect(existsSync(transcript)).toBe(true);
+  });
+
   it("sends nothing while under the budget", async () => {
     const env = setup();
     write(join(env.dirs.transcripts, "a.jsonl"), KB);

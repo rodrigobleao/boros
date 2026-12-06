@@ -75,6 +75,8 @@ interface Candidate {
   path: string;
   mtimeMs: number;
   why: string;
+  /** Whether a session or card uses it now: asked again right before an over-budget removal. */
+  inUse?: () => boolean;
 }
 
 function children(dir: string): string[] {
@@ -141,10 +143,14 @@ export class Janitor {
     const budget = this.d.settings().budgetGb * 1024 ** 3;
     if (footprint.total > budget) {
       let total = footprint.total;
-      for (const c of this.underPressure().sort((a, b) => a.mtimeMs - b.mtimeMs)) {
+      const candidates = this.underPressure().sort((a, b) => a.mtimeMs - b.mtimeMs);
+      // Sizes are measured first: sessions and cards may start while they are, so each candidate is checked again
+      // just before it goes, with no await in between.
+      const sizes = await Promise.all(candidates.map((c) => diskUsage(c.path)));
+      for (const [i, c] of candidates.entries()) {
         if (total <= budget) break;
-        const bytes = await diskUsage(c.path);
-        if (!this.remove(c.path)) continue;
+        const bytes = sizes[i] ?? 0;
+        if (c.inUse?.() || !this.remove(c.path)) continue;
         overBudget.push({ category: c.category, path: c.path, why: c.why });
         total -= bytes;
       }
@@ -277,7 +283,8 @@ export class Janitor {
     const { dirs } = this.d;
     const now = this.d.now().getTime();
     const live = this.d.liveSessions();
-    const running = [...this.d.runningCards()].map((k) => k.split("/")[0]);
+    const runningIn = (project: string) =>
+      [...this.d.runningCards()].some((k) => k.split("/")[0] === project);
     const out: Candidate[] = [];
     for (const root of dirs.agentTemp)
       for (const name of children(root)) {
@@ -288,8 +295,15 @@ export class Janitor {
       }
     for (const name of children(dirs.transcripts)) {
       const path = join(dirs.transcripts, name);
-      if (!live.has(name.replace(/\.jsonl$/, "")))
-        out.push({ category: "transcripts", path, mtimeMs: mtime(path), why: "oldest transcript" });
+      const session = name.replace(/\.jsonl$/, "");
+      if (!live.has(session))
+        out.push({
+          category: "transcripts",
+          path,
+          mtimeMs: mtime(path),
+          why: "oldest transcript",
+          inUse: () => this.d.liveSessions().has(session),
+        });
     }
     for (const name of children(dirs.logs))
       if (name.endsWith(".log.1")) {
@@ -297,10 +311,16 @@ export class Janitor {
         out.push({ category: "logs", path, mtimeMs: mtime(path), why: "rotated log" });
       }
     for (const project of children(dirs.stores)) {
-      if (running.includes(project)) continue;
+      if (runningIn(project)) continue;
       for (const tool of children(join(dirs.stores, project))) {
         const path = join(dirs.stores, project, tool);
-        out.push({ category: "stores", path, mtimeMs: mtime(path), why: `package store of ${project}` });
+        out.push({
+          category: "stores",
+          path,
+          mtimeMs: mtime(path),
+          why: `package store of ${project}`,
+          inUse: () => runningIn(project),
+        });
       }
     }
     return out;

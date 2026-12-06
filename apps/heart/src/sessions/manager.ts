@@ -505,14 +505,15 @@ function toInfo(r: SessionRow): SessionInfo {
   };
 }
 
-/**
- * Status files are for heads only (ADR 0012): executors and reviewers never read them, and a project's head reads
- * its own project's folder only. The global head reads them all.
- */
 /** Sessions' temporary folders, one per session, inside the state folder. */
 export function tempIn(home: string): string {
   return join(home, "tmp");
 }
+
+/**
+ * Status files are for heads only (ADR 0012): executors and reviewers never read them, and a project's head reads
+ * its own project's folder only. The global head reads them all.
+ */
 
 function hiddenStatus(statusDir: string, spec: StartSession): string[] {
   if (spec.level !== "planner") return [statusDir];
