@@ -20,6 +20,7 @@ import { buildPolicy } from "../sandbox/policy";
 import { resolveRole } from "../settings/roles";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
+import { ChatStore } from "./chats";
 import { withQuestions } from "./protocol";
 
 export interface StartSession {
@@ -39,6 +40,8 @@ export interface StartSession {
   allowWebSearch: boolean;
   override?: { runtime: RuntimeId; tier: Tier };
   resume?: string;
+  /** Start again an existing session (a head chat after a restart or a model switch): same id, same history. */
+  id?: string;
 }
 
 export interface TurnResult {
@@ -77,6 +80,8 @@ export interface UsageSink {
  */
 export class SessionManager {
   private live = new Map<string, Live>();
+  /** The project's head chats (ADR 0027). */
+  readonly chats: ChatStore;
 
   constructor(
     private readonly deps: {
@@ -94,7 +99,9 @@ export class SessionManager {
       warn?: (message: string) => void;
       now?: () => Date;
     },
-  ) {}
+  ) {
+    this.chats = new ChatStore(deps.db, () => this.now());
+  }
 
   /** The folder under which every session has its temporary folder, named after the session's id. */
   get tempRoot(): string {
@@ -119,7 +126,7 @@ export class SessionManager {
     const model = settings.runtimes[runtime].tiers[chosen.tier];
 
     const info: SessionInfo = {
-      id: randomUUID(),
+      id: spec.id ?? randomUUID(),
       project: spec.project,
       kind: spec.kind,
       state: "waiting_user", // becomes "running" on the first send
@@ -172,20 +179,36 @@ export class SessionManager {
       quota: null,
     };
     this.live.set(info.id, live);
-    this.deps.db.run(
-      `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, cost_usd, started_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-      info.id,
-      info.project,
-      info.kind,
-      info.state,
-      info.title,
-      info.cardId,
-      info.runtime,
-      info.tier,
-      info.role,
-      info.startedAt,
-    );
+    const previous = spec.id ? this.load(spec.id) : undefined;
+    if (previous) {
+      // The same session again: its history stays, its cost and start carry on.
+      info.costUsd = previous.costUsd;
+      info.startedAt = previous.startedAt;
+      this.deps.db.run(
+        "UPDATE sessions SET state = ?, title = ?, runtime = ?, tier = ?, role = ?, ended_at = NULL WHERE id = ?",
+        info.state,
+        info.title,
+        info.runtime,
+        info.tier,
+        info.role,
+        info.id,
+      );
+    } else {
+      this.deps.db.run(
+        `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, cost_usd, started_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+        info.id,
+        info.project,
+        info.kind,
+        info.state,
+        info.title,
+        info.cardId,
+        info.runtime,
+        info.tier,
+        info.role,
+        info.startedAt,
+      );
+    }
     this.publishSession(info);
     void this.pump(live);
     return info;
@@ -214,7 +237,33 @@ export class SessionManager {
   }
 
   private withMode(info: SessionInfo): SessionInfo {
-    return info.kind === "head" ? { ...info, chatMode: this.chatMode(info.id) } : info;
+    if (info.kind !== "head") return info;
+    const chat = this.chats.get(info.id)?.info;
+    return { ...info, chatMode: this.chatMode(info.id), ...(chat ? { chat } : {}) };
+  }
+
+  /** Whether the session's agent is running in this process (a head chat is not after a restart). */
+  isLive(id: string): boolean {
+    return this.live.has(id);
+  }
+
+  /** Change a session's title and tell the apps. */
+  setTitle(id: string, title: string): SessionInfo {
+    const info = this.get(id);
+    if (!info) throw new Error("unknown session");
+    this.deps.db.run("UPDATE sessions SET title = ? WHERE id = ?", title, id);
+    const live = this.live.get(id);
+    if (live) live.info = { ...live.info, title };
+    const updated = this.withMode({ ...info, title });
+    this.publishSession(updated);
+    return updated;
+  }
+
+  /** Tell the apps a session changed (a chat archived or renamed). */
+  refresh(id: string): SessionInfo | undefined {
+    const info = this.get(id);
+    if (info) this.publishSession(info);
+    return info;
   }
 
   spec(id: string): StartSession | undefined {
@@ -306,6 +355,18 @@ export class SessionManager {
     } catch (e) {
       this.deps.warn?.(`session ${sessionId}: temporary folder left to the janitor (${String(e)})`);
     }
+  }
+
+  /** End a session that may not be running in this process (a head chat after a restart). */
+  close(sessionId: string): void {
+    if (this.live.has(sessionId)) {
+      this.end(sessionId);
+      return;
+    }
+    const info = this.load(sessionId);
+    if (!info || info.state === "ended") return;
+    this.deps.db.run("UPDATE sessions SET state = 'ended', ended_at = ? WHERE id = ?", this.now(), sessionId);
+    this.publishSession({ ...info, state: "ended", endedAt: this.now() });
   }
 
   runtimeSessionId(sessionId: string): string | null {
@@ -429,11 +490,13 @@ export class SessionManager {
         }
       }
     }
-    // The runtime closed the stream.
+    // The runtime closed the stream. A chat started again under the same id must not be ended by its old stream.
     this.resolve(live, { text: live.buffer, isError: true, costUsd: live.info.costUsd, tokens: live.tokens });
-    if (this.live.has(live.info.id)) this.setState(live, "ended");
-    this.live.delete(live.info.id);
-    this.removeTemp(live.info.id);
+    if (this.live.get(live.info.id) === live) {
+      this.setState(live, "ended");
+      this.live.delete(live.info.id);
+      this.removeTemp(live.info.id);
+    }
   }
 
   private resolve(live: Live, r: TurnResult): void {

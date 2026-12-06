@@ -1,28 +1,42 @@
-import { type Card, SessionInfo } from "@boros/shared";
+import { type Card, OpenCardChatResponse } from "@boros/shared";
 
 export interface LickDeps {
   request: (method: string, path: string, body?: unknown) => Promise<unknown>;
-  openChat: () => Promise<void>;
+  /** Show the card's chat. */
+  openChat: (sessionId: string) => Promise<void>;
 }
-
-const HeadSession = SessionInfo.pick({ id: true });
 
 /**
- * Send a message to the project's head, then open its chat. Rejects without leaving the board when the head cannot be
- * reached or the message cannot be sent.
+ * Open the card's chat (ADR 0027): the open one if the card has it, else a new chat titled "<ID> · <title>" that the
+ * heart starts with `message`. A card's chat that already exists is not told the message again, unless `repeat`.
  */
-async function tellHead(project: string, text: string, deps: LickDeps): Promise<void> {
-  const head = HeadSession.parse(await deps.request("POST", "/api/head", { project }));
-  await deps.request("POST", "/api/chat", { sessionId: head.id, text });
-  await deps.openChat();
+async function openCardChat(
+  project: string,
+  cardId: string,
+  message: string,
+  repeat: boolean,
+  deps: LickDeps,
+): Promise<void> {
+  const chat = OpenCardChatResponse.parse(
+    await deps.request(
+      "POST",
+      `/api/projects/${encodeURIComponent(project)}/cards/${encodeURIComponent(cardId)}/chat`,
+      {
+        message,
+      },
+    ),
+  );
+  if (!chat.created && repeat)
+    await deps.request("POST", "/api/chat", { sessionId: chat.session.id, text: message });
+  await deps.openChat(chat.session.id);
 }
 
-/** Ask the head to interview the user about a backlog card. */
+/** Interview the user about a backlog card in the card's own chat. */
 export function lickCard(project: string, card: Pick<Card, "id" | "title">, deps: LickDeps): Promise<void> {
-  return tellHead(project, `lick ${card.id}: ${card.title}`, deps);
+  return openCardChat(project, card.id, `lick ${card.id}: ${card.title}`, false, deps);
 }
 
-/** Ask the head for the changes the edit form does not make: acceptance criteria, write scope, dependencies. */
+/** Ask the card's chat for the changes the edit form does not make: acceptance criteria, write scope, dependencies. */
 export function askHeadToEdit(project: string, cardId: string, deps: LickDeps): Promise<void> {
-  return tellHead(project, `edit ${cardId}`, deps);
+  return openCardChat(project, cardId, `edit ${cardId}`, true, deps);
 }

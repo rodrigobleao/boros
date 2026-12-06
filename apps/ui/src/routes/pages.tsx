@@ -13,6 +13,7 @@ import { boardColumns } from "../lib/backlog";
 import { approveMerge, biteCard } from "../lib/board-actions";
 import { useBoardView, useOptimisticBoard } from "../lib/board-react";
 import { isEditable } from "../lib/card-edit";
+import { historyChats } from "../lib/chats";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { useCurrentProject } from "../lib/project";
 import { STATUS_DOT, STATUS_TEXT } from "../lib/status";
@@ -129,10 +130,21 @@ export function FangPage() {
   return <Chat session={s} project={project} commands={false} />;
 }
 
+/** One of the project's head chats, open or archived (History). */
+export function HeadChatPage() {
+  const { project, session } = useParams({ from: "/shell/p/$project/chat/$session" });
+  const sessions = useSessions(project);
+  const s = sessions.data?.find((x) => x.id === session);
+  if (sessions.isLoading) return <p className="p-6 text-muted">Loading…</p>;
+  if (!s) return <p className="p-6 text-muted">This chat is not in this project.</p>;
+  return <Chat session={s} project={project} commands />;
+}
+
 export function TrailPage() {
   const { project } = useParams({ from: "/shell/p/$project/trail" });
   const sessions = useSessions(project);
   const ended = (sessions.data ?? []).filter((s) => s.state === "ended" && s.kind !== "head");
+  const history = historyChats(sessions.data ?? []);
   return (
     <div className="mx-auto max-w-3xl p-4">
       <h1 className="mb-1 text-xl font-semibold">Trail</h1>
@@ -140,7 +152,28 @@ export function TrailPage() {
         Agents whose card ended. Full transcripts are kept for the retention set in Settings; card reports
         stay on the GitHub issues.
       </p>
-      {ended.length === 0 && <p className="text-muted">Nothing here yet.</p>}
+      {ended.length === 0 && history.length === 0 && <p className="text-muted">Nothing here yet.</p>}
+      {history.length > 0 && (
+        <>
+          <h2 className="mb-2 font-semibold">History</h2>
+          <ul className="mb-4 divide-y divide-border rounded-xl bg-surface">
+            {history.map((s) => (
+              <li key={s.id}>
+                <Link
+                  to="/p/$project/chat/$session"
+                  params={{ project, session: s.id }}
+                  className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-highlight hover:text-hover transition-colors"
+                >
+                  <span className="truncate">{s.title}</span>
+                  <span className="shrink-0 text-sm text-muted">
+                    chat · {new Date(s.chat?.archivedAt ?? s.startedAt).toLocaleDateString()}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <ul className="divide-y divide-border rounded-xl bg-surface">
         {ended.map((s) => (
           <li key={s.id}>

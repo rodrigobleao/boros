@@ -1,62 +1,83 @@
 import { describe, expect, it, vi } from "vitest";
 import { askHeadToEdit, lickCard } from "./lick";
 
+const SESSION = {
+  project: "app",
+  kind: "head",
+  state: "waiting_user",
+  title: "UI-22 · Lick button",
+  cardId: null,
+  runtime: "claude",
+  tier: "reasoning",
+  role: "head",
+  costUsd: 0,
+  startedAt: "2026-01-01T00:00:00Z",
+  endedAt: null,
+};
 const card = { id: "UI-22", title: "Lick button" };
 
-function fakes() {
+function fakes(created = true) {
   return {
     request: vi.fn(
       async (_method: string, path: string, _body?: unknown): Promise<unknown> =>
-        path === "/api/head" ? { id: "head-1" } : { ok: true },
+        path.endsWith("/chat") ? { session: { ...SESSION, id: "chat-1" }, created } : { ok: true },
     ),
-    openChat: vi.fn(async () => {}),
+    openChat: vi.fn(async (_id: string) => {}),
   };
 }
 
 describe("licking a backlog card", () => {
-  it("sends 'lick <id>: <title>' to the project's head session", async () => {
+  it("opens the card's chat with the lick message, which the heart sends", async () => {
     const deps = fakes();
     await lickCard("app", card, deps);
     expect(deps.request.mock.calls).toEqual([
-      ["POST", "/api/head", { project: "app" }],
-      ["POST", "/api/chat", { sessionId: "head-1", text: "lick UI-22: Lick button" }],
+      ["POST", "/api/projects/app/cards/UI-22/chat", { message: "lick UI-22: Lick button" }],
     ]);
+    expect(deps.openChat).toHaveBeenCalledWith("chat-1");
   });
 
-  it("opens the chat only after the message was sent", async () => {
+  it("only opens the chat the card already has", async () => {
+    const deps = fakes(false);
+    await lickCard("app", card, deps);
+    expect(deps.request).toHaveBeenCalledTimes(1);
+    expect(deps.openChat).toHaveBeenCalledWith("chat-1");
+  });
+
+  it("opens the chat only after the heart answered", async () => {
     const deps = fakes();
     await lickCard("app", card, deps);
     expect(deps.openChat).toHaveBeenCalledAfter(deps.request);
-    expect(deps.request).toHaveBeenCalledTimes(2);
   });
 
-  it("stays on the board and passes on the error when the message cannot be sent", async () => {
+  it("stays on the board and passes on the error when the chat cannot be opened", async () => {
     const deps = fakes();
-    deps.request.mockImplementation(async (_method, path) => {
-      if (path === "/api/chat") throw new Error("heart unreachable");
-      return { id: "head-1" };
-    });
+    deps.request.mockRejectedValue(new Error("heart unreachable"));
     await expect(lickCard("app", card, deps)).rejects.toThrow("heart unreachable");
     expect(deps.openChat).not.toHaveBeenCalled();
   });
 
-  it("sends nothing when the head answers without a session id", async () => {
+  it("opens nothing when the heart answers without a session", async () => {
     const deps = fakes();
     deps.request.mockResolvedValue({});
     await expect(lickCard("app", card, deps)).rejects.toThrow();
-    expect(deps.request).toHaveBeenCalledTimes(1);
     expect(deps.openChat).not.toHaveBeenCalled();
   });
 });
 
 describe("asking the head to edit a card", () => {
-  it("sends 'edit <id>' to the project's head session, then opens the chat", async () => {
+  it("lets a new card chat start with the request", async () => {
     const deps = fakes();
-    await askHeadToEdit("app", "UI-23", deps);
-    expect(deps.request.mock.calls).toEqual([
-      ["POST", "/api/head", { project: "app" }],
-      ["POST", "/api/chat", { sessionId: "head-1", text: "edit UI-23" }],
-    ]);
-    expect(deps.openChat).toHaveBeenCalledAfter(deps.request);
+    await askHeadToEdit("app", "UI-22", deps);
+    expect(deps.request).toHaveBeenCalledTimes(1);
+    expect(deps.openChat).toHaveBeenCalledWith("chat-1");
+  });
+
+  it("tells the card's open chat, which does not start again", async () => {
+    const deps = fakes(false);
+    await askHeadToEdit("app", "UI-22", deps);
+    expect(deps.request).toHaveBeenLastCalledWith("POST", "/api/chat", {
+      sessionId: "chat-1",
+      text: "edit UI-22",
+    });
   });
 });

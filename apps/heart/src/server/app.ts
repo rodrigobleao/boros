@@ -4,7 +4,9 @@ import {
   AcknowledgeDigestRequest,
   ClientMessage,
   Command,
+  CreateChatRequest,
   EditCardRequest,
+  RenameChatRequest,
   RuntimeId,
   SetChatModeRequest,
   SwapDecisionRequest,
@@ -184,6 +186,61 @@ export function createApp(d: AppDeps) {
   app.post("/api/head", async (c) => {
     const body = z.object({ project: z.string().nullable() }).parse(await c.req.json());
     return c.json(h.head(body.project));
+  });
+  // Several head chats per project (ADR 0027).
+  const chatFailed = (c: Context, e: unknown) =>
+    c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+  app.get("/api/projects/:slug/chats", (c) => {
+    const slug = c.req.param("slug");
+    const open = new Set(h.sessions.chats.open(slug).map((x) => x.sessionId));
+    const all = h.sessions
+      .list(slug)
+      .filter((s) => s.kind === "head")
+      .filter((s) => (c.req.query("archived") === "1" ? !open.has(s.id) : open.has(s.id)));
+    return c.json(all);
+  });
+  app.post("/api/projects/:slug/chats", async (c) => {
+    const body = CreateChatRequest.safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json({ error: "title must be 1 to 120 characters" }, 400);
+    try {
+      return c.json(h.createChat(c.req.param("slug"), body.data.title));
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  app.post("/api/projects/:slug/chats/boros", (c) => {
+    try {
+      return c.json(h.newBorosHead(c.req.param("slug")));
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  app.post("/api/projects/:slug/cards/:id/chat", async (c) => {
+    const body = z
+      .object({ message: z.string().min(1).max(20_000).optional() })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json({ error: "message must not be empty" }, 400);
+    try {
+      return c.json(await h.openCardChat(c.req.param("slug"), c.req.param("id"), body.data.message));
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  app.post("/api/chats/:id/rename", async (c) => {
+    const body = RenameChatRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "title must be 1 to 120 characters" }, 400);
+    try {
+      return c.json(h.renameChat(c.req.param("id"), body.data.title));
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  app.post("/api/chats/:id/archive", (c) => {
+    try {
+      return c.json(h.archiveChat(c.req.param("id")) ?? null);
+    } catch (e) {
+      return chatFailed(c, e);
+    }
   });
   app.post("/api/chat", async (c) => {
     const body = z.object({ sessionId: z.string(), text: z.string().min(1) }).parse(await c.req.json());

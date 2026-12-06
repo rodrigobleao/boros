@@ -717,6 +717,9 @@ describe("write requests for protected paths", () => {
       },
     });
     expect(t.heart.notifier.list().some((n) => n.event === "card.needs_decision")).toBe(true);
+    const fang = t.heart.runner.fangOf("app", "APP-1");
+    expect(fang).not.toBeNull();
+    expect(pending?.sessionId).toBe(fang);
     expect(committed(t.code)).not.toContain(SKILL);
 
     // Without biometric confirmation the API refuses and nothing happens.
@@ -2150,6 +2153,8 @@ describe("a fang asking to widen its write scope", () => {
     );
     const pending = t.heart.listPendingActions().find((a) => a.summary.includes("Widen APP-1's write scope"));
     expect(pending).toMatchObject({ confirm: "tap" });
+    expect(pending?.sessionId).toBe(t.heart.runner.fangOf("app", "APP-1"));
+    expect(pending?.sessionId).toBeTruthy();
     expect(pending?.summary).toContain("package.json");
     await t.heart.approveAction(pending?.id ?? "");
     await t.heart.idle();
@@ -3753,6 +3758,223 @@ describe("the judge", () => {
       expect(env.heart.decisions.list("app", "interview").map((d) => d.choice)).toEqual(["SQLite"]);
       expect(env.heart.notifier.list().map((n) => n.event)).toContain("head.question");
     });
+  });
+});
+
+describe("several head chats per project (ADR 0027)", () => {
+  const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+  const create = (id: string) => block({ action: "create_cards", cards: [newCard(id)] });
+
+  /** A head that does what the message ends with: "make APP-n" creates that card, "release" asks for a release. */
+  function heads() {
+    const instructions: string[] = [];
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level !== "planner") return "ok";
+        instructions.push(opts.instructions);
+        const make = /make (APP-\d+)$/.exec(text);
+        if (make) return create(make[1] as string);
+        if (text.endsWith("release")) return block({ action: "release", version: "v1.0.0", notes: "n" });
+        return "ok";
+      },
+    });
+    const backlogCard = (id: string) =>
+      env.backend.cards.set(
+        `app/${id}`,
+        Card.parse({
+          ...newCard(id),
+          project: "app",
+          status: "backlog",
+          backlog: "near-term",
+          writeScope: [],
+          acceptance: [],
+          createdAt: "2026-01-01T00:00:00Z",
+        }),
+      );
+    return { ...env, instructions, backlogCard };
+  }
+
+  it("keeps several open chats, each with its own history, mode and model", async () => {
+    const t = heads();
+    const boros = t.heart.head("app");
+    const a = t.heart.createChat("app");
+    const b = t.heart.createChat("app");
+    await t.heart.chat(a.id, "about login");
+    t.heart.setChatMode(b.id, "autonomous");
+    t.heart.switchModel(a.id, "fake", "standard");
+
+    const open = t.heart.sessions.chats.open("app").map((c) => c.sessionId);
+    expect(open).toEqual([boros.id, a.id, b.id]);
+    expect(t.heart.sessions.messages(b.id).some((m) => m.text === "about login")).toBe(false);
+    expect(t.heart.sessions.get(a.id)?.tier).toBe("standard");
+    expect(t.heart.sessions.get(b.id)?.tier).toBe("reasoning");
+    expect(t.heart.sessions.get(b.id)?.chatMode).toBe("autonomous");
+    expect(t.heart.sessions.get(boros.id)?.chatMode).toBe("manual");
+    expect(t.heart.head(null).id).toBe(t.heart.head(null).id);
+  });
+
+  it("shows a refusal only in the chat that sent the action, also when two chats race", async () => {
+    const t = heads();
+    const a = t.heart.createChat("app");
+    const b = t.heart.createChat("app");
+    await Promise.all([t.heart.chat(a.id, "make APP-1"), t.heart.chat(b.id, "make APP-1")]);
+
+    const refused = [a, b].filter((c) => chatSays(t.heart, c.id, "card id(s) already used in app: APP-1"));
+    const created = [a, b].filter((c) => chatSays(t.heart, c.id, "Created 1 card(s): APP-1"));
+    expect(refused).toHaveLength(1);
+    expect(created).toHaveLength(1);
+    expect(refused[0]?.id).not.toBe(created[0]?.id);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    expect(chatSays(t.heart, t.heart.head("app").id, "APP-1")).toBe(false);
+  });
+
+  it("shows a pending confirmation and its outcome in the chat whose head sent it", async () => {
+    const t = heads();
+    const a = t.heart.createChat("app");
+    const b = t.heart.createChat("app");
+    const shown: Array<{ sessionId: string; text: string }> = [];
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "chat.message") shown.push({ sessionId: m.message.sessionId, text: m.message.text });
+    });
+    await t.heart.chat(a.id, "release");
+    const [pending] = t.heart.listPendingActions();
+    expect(pending?.sessionId).toBe(a.id);
+    const waiting = shown.filter((m) => m.text.includes("needs your confirmation"));
+    expect(waiting.map((m) => m.sessionId)).toEqual([a.id]);
+
+    t.heart.rejectAction(pending?.id ?? "");
+    expect(chatSays(t.heart, a.id, "The user rejected")).toBe(true);
+    expect(chatSays(t.heart, b.id, "The user rejected")).toBe(false);
+  });
+
+  it("sends project-wide events to the current Boros Head, which a new one replaces", async () => {
+    const t = heads();
+    t.backlogCard("APP-2");
+    const first = t.heart.head("app");
+    const free = t.heart.createChat("app");
+    await t.heart.editCard("app", "APP-2", { title: "Renamed" });
+    expect(chatSays(t.heart, first.id, "The user edited APP-2")).toBe(true);
+    expect(chatSays(t.heart, free.id, "The user edited APP-2")).toBe(false);
+
+    const second = t.heart.newBorosHead("app");
+    expect(second.id).not.toBe(first.id);
+    expect(t.heart.sessions.get(first.id)?.chat?.archivedAt).not.toBeNull();
+    expect(t.heart.sessions.chats.open("app").map((c) => c.sessionId)).not.toContain(first.id);
+    await t.heart.editCard("app", "APP-2", { title: "Again" });
+    expect(chatSays(t.heart, second.id, "The user edited APP-2")).toBe(true);
+    expect(t.heart.head("app").id).toBe(second.id);
+  });
+
+  it("reseeds a chat's head from its own messages after a restart", async () => {
+    const t = heads();
+    const a = t.heart.createChat("app");
+    const b = t.heart.createChat("app");
+    await t.heart.chat(a.id, "remember pineapple");
+    await t.heart.chat(b.id, "remember mango");
+    // A restart leaves the history and no running head.
+    t.heart.sessions.end(a.id);
+    t.heart.sessions.end(b.id);
+    t.instructions.length = 0;
+
+    await t.heart.chat(a.id, "what did I say?");
+    const seed = t.instructions.at(-1) ?? "";
+    expect(seed).toContain("remember pineapple");
+    expect(seed).not.toContain("mango");
+    expect(t.heart.sessions.isLive(a.id)).toBe(true);
+    expect(t.heart.sessions.isLive(b.id)).toBe(false);
+    expect(t.heart.sessions.get(a.id)?.state).not.toBe("ended");
+  });
+
+  it("opens a card's chat titled with the card, and the same chat again", async () => {
+    const t = heads();
+    t.backlogCard("APP-1");
+    const first = await t.heart.openCardChat("app", "APP-1", "lick APP-1: Card APP-1");
+    expect(first.created).toBe(true);
+    expect(first.session.title).toBe("APP-1 · Card APP-1");
+    expect(first.session.chat).toMatchObject({ kind: "card", cardId: "APP-1" });
+    await until(() => chatSays(t.heart, first.session.id, "lick APP-1"));
+
+    const before = t.heart.sessions.list("app").length;
+    const again = await t.heart.openCardChat("app", "APP-1", "lick APP-1: Card APP-1");
+    expect(again.created).toBe(false);
+    expect(again.session.id).toBe(first.session.id);
+    expect(t.heart.sessions.list("app")).toHaveLength(before);
+  });
+
+  it("takes a card's chat out of the sidebar when the card is done, and keeps it readable", async () => {
+    const t = heads();
+    t.backlogCard("APP-1");
+    const { session } = await t.heart.openCardChat("app", "APP-1", "lick APP-1");
+    await until(() => chatSays(t.heart, session.id, "lick APP-1"));
+    const card = t.backend.cards.get("app/APP-1") as Card;
+    t.backend.cards.set("app/APP-1", { ...card, status: "done" });
+    await t.heart.cards(t.heart.projects.get("app"));
+
+    expect(t.heart.sessions.chats.open("app").map((c) => c.sessionId)).not.toContain(session.id);
+    expect(t.heart.sessions.get(session.id)?.chat?.archivedAt).not.toBeNull();
+    expect(chatSays(t.heart, session.id, "lick APP-1")).toBe(true);
+    await expect(t.heart.chat(session.id, "more")).rejects.toThrow("archived");
+  });
+
+  it("titles a new chat from its first message and never renames it after the user did", async () => {
+    const t = heads();
+    const chat = t.heart.createChat("app");
+    expect(chat.title).toBe("New chat");
+    await t.heart.chat(chat.id, "Plan the billing   rewrite");
+    expect(t.heart.sessions.get(chat.id)?.title).toBe("Plan the billing rewrite");
+
+    const other = t.heart.createChat("app");
+    t.heart.renameChat(other.id, "Mine");
+    await t.heart.chat(other.id, "first words");
+    await t.heart.chat(other.id, "more words");
+    expect(t.heart.sessions.get(other.id)?.title).toBe("Mine");
+
+    const untouched = t.heart.createChat("app");
+    await t.heart.chat(untouched.id, "one");
+    await t.heart.chat(untouched.id, "two");
+    expect(t.heart.sessions.get(untouched.id)?.title).toBe("one");
+  });
+
+  it("refuses a model switch on an archived chat and keeps the current Boros Head", async () => {
+    const t = heads();
+    const first = t.heart.head("app");
+    const second = t.heart.newBorosHead("app");
+    expect(() => t.heart.switchModel(first.id, "fake", "standard")).toThrow("archived");
+    expect(t.heart.sessions.isLive(first.id)).toBe(false);
+    expect(t.heart.head("app").id).toBe(second.id);
+    const chat = t.heart.createChat("app");
+    t.heart.archiveChat(chat.id);
+    expect(() => t.heart.switchModel(chat.id, "fake", "standard")).toThrow("archived");
+  });
+
+  it("archives a chat only when asked, and it stays readable", async () => {
+    const t = heads();
+    const chat = t.heart.createChat("app");
+    await t.heart.chat(chat.id, "hello");
+    t.heart.archiveChat(chat.id);
+    expect(t.heart.sessions.chats.open("app").map((c) => c.sessionId)).not.toContain(chat.id);
+    expect(chatSays(t.heart, chat.id, "hello")).toBe(true);
+  });
+
+  it("lists each open chat with the card or subject it shapes in the project's status files", async () => {
+    const t = heads();
+    t.backlogCard("APP-1");
+    await t.heart.openCardChat("app", "APP-1");
+    const free = t.heart.createChat("app", "Pricing ideas");
+    await t.heart.status.write(t.heart.projects.get("app"));
+    const file = readFileSync(join(t.heart.status.dir("app"), "chats.md"), "utf8");
+    expect(file).toContain("APP-1 · Card APP-1");
+    expect(file).toContain("shaping card APP-1");
+    expect(file).toContain(`Pricing ideas (free chat ${free.id}) — shaping subject: Pricing ideas`);
+  });
+
+  it("links a card's chat and review in its details", async () => {
+    const t = heads();
+    t.backlogCard("APP-1");
+    const { session } = await t.heart.openCardChat("app", "APP-1");
+    const details = await t.heart.status.details("app", "APP-1");
+    expect(details?.chat).toBe(session.id);
+    expect(details?.review).toBeNull();
   });
 });
 

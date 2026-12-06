@@ -1,6 +1,6 @@
 import { BacklogLane, type Card, CardDetails } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
@@ -15,6 +15,7 @@ import {
   liveFields,
 } from "../lib/card-details";
 import { checkEdit, editFields, editForm, isEditable, LANE_LABEL } from "../lib/card-edit";
+import { cardChatLinks } from "../lib/chats";
 import { useLive } from "../lib/hooks";
 import { askHeadToEdit, lickCard } from "../lib/lick";
 
@@ -390,6 +391,21 @@ export function CardDetailsModal({
                   </p>
                 )}
                 {details.data && <Fields fields={liveFields(details.data)} />}
+                {details.data && (
+                  <nav aria-label="Card sessions" className="mt-2 flex flex-wrap gap-3">
+                    {cardChatLinks(details.data).map((l) => (
+                      <Link
+                        key={l.label}
+                        to={l.to}
+                        params={{ project, session: l.session }}
+                        onClick={onClose}
+                        className="text-link underline hover:text-hover"
+                      >
+                        {l.label}
+                      </Link>
+                    ))}
+                  </nav>
+                )}
               </section>
               {cardSections(card).map((s) => (
                 <section key={s.title} className="mb-4 last:mb-0">

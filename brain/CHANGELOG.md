@@ -21,6 +21,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Defaults: the `judge` role (`roles.judge`).
 
 ### Changed
+- Head rules: a project has several head chats (Boros Head, card chats, free chats); action results come back in the
+  chat that sent the action, project-wide events go to the current Boros Head, and a card id being created by
+  another chat is refused (ADR 0027).
 - Head rules: copy contracts verbatim from the status file's list of produced contracts, prefer `dependsOn` when
   only the order matters, and fix a card in place with `update_card` (now also `title`, `description`, `consumes`
   and `produces`), never by cancelling and recreating it (FIX-13).

@@ -9,10 +9,18 @@ import type { SessionManager } from "../sessions/manager";
 import { parseFangReport } from "../sessions/protocol";
 import { maskSecrets } from "../transcripts/mask";
 
+export interface StatusChat {
+  id: string;
+  kind: "boros" | "card" | "free";
+  cardId: string | null;
+  title: string;
+}
+
 /** Entries of a running card's transcript kept in its status file. */
 export const TRANSCRIPT_ENTRIES = 50;
 const MAX_ENTRY = 2_000;
 const CARDS_FILE = "cards.md";
+const CHATS_FILE = "chats.md";
 const FINISHED: CardStatus[] = ["done", "cancelled"];
 /** Cards with a live fang: they get a transcript file. */
 const ACTIVE: CardStatus[] = ["in_progress", "review", "needs_decision", "awaiting_approval"];
@@ -44,6 +52,8 @@ export class StatusBoard {
       runner: CardRunner;
       statusDir: string;
       worktreesDir: string;
+      /** The project's open head chats (ADR 0027). */
+      chats?: (project: string) => StatusChat[];
       /** What the machine currently stops (a low disk), shown at the top; null when nothing. */
       machine?: () => string | null;
       now: () => Date;
@@ -105,7 +115,8 @@ export class StatusBoard {
       [head, ...(sections.length ? sections : ["No unfinished cards."])].join("\n\n"),
     );
 
-    const keep = new Set([CARDS_FILE]);
+    this.save(join(dir, CHATS_FILE), this.chatsFile(project));
+    const keep = new Set([CARDS_FILE, CHATS_FILE]);
     for (const s of states) {
       if (!s.fang || !ACTIVE.includes(s.card.status)) continue;
       const file = transcriptFile(s.card.id);
@@ -115,6 +126,27 @@ export class StatusBoard {
     // Only the files the board writes are cleaned up: anything else here (a tool's folder, a note) is not ours.
     for (const f of readdirSync(dir, { withFileTypes: true }))
       if (f.isFile() && isBoardFile(f.name) && !keep.has(f.name)) rmSync(join(dir, f.name), { force: true });
+  }
+
+  /** The open chats, each with the card or subject it is shaping (ADR 0027). */
+  private chatsFile(project: Project): string {
+    const chats = this.d.chats?.(project.slug) ?? [];
+    const lines = chats.map((c) => {
+      const shaping =
+        c.kind === "boros"
+          ? "project-wide: the chat project events go to"
+          : c.kind === "card"
+            ? `card ${c.cardId ?? "?"}`
+            : `subject: ${c.title}`;
+      return `- ${oneLine(c.title, 200)} (${c.kind} chat ${c.id}) — shaping ${shaping}`;
+    });
+    return maskSecrets(
+      [
+        `# Open chats of ${project.name} (${project.slug})`,
+        "Each chat is a conversation with the user; another chat may be shaping the same card, so check before you change one.",
+        ...(lines.length ? lines : ["No open chats."]),
+      ].join("\n\n"),
+    );
   }
 
   /** One card and its live state, masked like the status file; null when the project's cache has no such card. */
@@ -135,6 +167,13 @@ export class StatusBoard {
       tokens: s.tokens,
       report: s.report,
       changedFiles: changed,
+      chat: this.d.sessions.chats.latestForCard(project, cardId)?.sessionId ?? null,
+      review:
+        this.d.db.get<{ id: string }>(
+          "SELECT id FROM sessions WHERE project = ? AND card_id = ? AND kind = 'chew' ORDER BY started_at DESC LIMIT 1",
+          project,
+          cardId,
+        )?.id ?? null,
     });
   }
 

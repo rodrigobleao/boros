@@ -11,6 +11,7 @@ import {
   ApprovalsPage,
   BoardPage,
   FangPage,
+  HeadChatPage,
   HomePage,
   LoginPage,
   NewProjectPage,
@@ -37,6 +38,11 @@ const fang = createRoute({
   path: "/p/$project/fang/$session",
   component: FangPage,
 });
+const headChat = createRoute({
+  getParentRoute: () => shell,
+  path: "/p/$project/chat/$session",
+  component: HeadChatPage,
+});
 const trail = createRoute({ getParentRoute: () => shell, path: "/p/$project/trail", component: TrailPage });
 const board = createRoute({ getParentRoute: () => shell, path: "/p/$project/board", component: BoardPage });
 const feast = createRoute({ getParentRoute: () => shell, path: "/feast", component: FeastPage });
@@ -55,6 +61,7 @@ const routeTree = rootRoute.addChildren([
     home,
     newProject,
     projectChat,
+    headChat,
     fang,
     trail,
     board,

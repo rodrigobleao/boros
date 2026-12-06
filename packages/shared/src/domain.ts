@@ -104,6 +104,10 @@ export const CardDetails = z.object({
   report: z.string().nullable(),
   /** Files changed in the card's worktree, committed or not; null when there is no worktree. */
   changedFiles: z.array(z.string()).nullable(),
+  /** The card's interview chat with the head (ADR 0027), if it has one. */
+  chat: z.string().nullish(),
+  /** The card's reviewer (chew) session. */
+  review: z.string().nullish(),
 });
 export type CardDetails = z.infer<typeof CardDetails>;
 

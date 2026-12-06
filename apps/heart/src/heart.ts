@@ -8,6 +8,7 @@ import {
   type CardStatus,
   type ChatMode,
   type Command,
+  DEFAULT_CHAT_TITLE,
   type Digest,
   type EditCardRequest,
   type EventName,
@@ -61,6 +62,7 @@ import {
 import { effectiveRisk } from "./scheduler/risk";
 import { parseScope } from "./scheduler/scope";
 import { blockers, frozenContracts, pickBatch } from "./scheduler/select";
+import { cardChatTitle, titleFromMessage } from "./sessions/chats";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
 import {
@@ -158,7 +160,10 @@ export class Heart {
   /** Each project's digest: what the user audits instead of approving (ADR 0026). */
   readonly digest: DigestService;
   private running = new Map<string, Promise<unknown>>(); // key project/card
-  private heads = new Map<string, string>(); // project slug ("" = global) -> session id
+  /** Project slug ("" = global) -> the current Boros Head's session id. */
+  private heads = new Map<string, string>();
+  /** Work that must not overlap, by key (card creation per project). */
+  private serial = new Map<string, Promise<void>>();
   /** Cards the user's edit is being saved to (project/card): they cannot start meanwhile. */
   private editing = new Set<string>();
   private mergeChain: Promise<unknown> = Promise.resolve();
@@ -167,7 +172,7 @@ export class Heart {
   /** Keeps boros's disk use bounded: leftovers every hour, the disk budget, the footprint (HEART-42). */
   readonly janitor: Janitor;
   private pendingActions = new Map<string, PendingHeadAction>();
-  /** Outcomes of confirmed head actions, told to the head with its next message (project slug, "" = global). */
+  /** Outcomes of head actions, told to the chat that asked with its next message (session id; `none:<project>` while there is no head). */
   private headNotes = new Map<string, string[]>();
   readonly status: StatusBoard;
   readonly rescue: RescueService;
@@ -347,6 +352,13 @@ export class Heart {
       runner: this.runner,
       statusDir: d.paths.status,
       worktreesDir: d.paths.worktrees,
+      chats: (project) =>
+        this.sessions.chats.open(project).map((c) => ({
+          id: c.sessionId,
+          kind: c.info.kind,
+          cardId: c.info.cardId,
+          title: this.sessions.get(c.sessionId)?.title ?? "",
+        })),
       machine: () => this.machineStatus(),
       now: this.now,
     });
@@ -549,6 +561,11 @@ export class Heart {
       JSON.stringify(c),
       this.now().toISOString(),
     );
+    // A card chat leaves the sidebar with its card; it stays readable in History.
+    if (c.status === "done" || c.status === "cancelled") {
+      const chat = this.sessions.chats.forCard(project, c.id);
+      if (chat) this.archiveChat(chat.sessionId);
+    }
   }
 
   private async setCardStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
@@ -597,7 +614,10 @@ export class Heart {
 
   // ---------- heads ----------
 
-  /** The boros chat of a project (or the global head when project is null). Created on first use. */
+  /**
+   * The current Boros Head of a project, or the global head when project is null. Created on first use. Project-wide
+   * events go to it (ADR 0027).
+   */
   head(
     projectSlug: string | null,
     override?: { runtime: RuntimeId; tier: Tier },
@@ -609,83 +629,113 @@ export class Heart {
       const info = this.sessions.get(existing);
       if (info && info.state !== "ended") return info;
     }
-    const settings = this.d.settings.get();
+    if (projectSlug !== null) {
+      const current = this.sessions.chats.currentBoros(projectSlug);
+      if (current) return this.reviveChat(current.sessionId, override, seed);
+      const id = randomUUID();
+      this.sessions.chats.register(id, projectSlug, "boros", null);
+      const info = this.spawnProjectHead(projectSlug, { id, title: BOROS_HEAD_TITLE, override });
+      this.heads.set(key, info.id);
+      return info;
+    }
     // After a restart the interview continues where it stopped: seed the new head with the previous one.
-    if (!seed && !existing) seed = this.previousConversation(projectSlug);
-    let info: SessionInfo;
-    if (projectSlug === null) {
-      info = this.sessions.start({
-        project: null,
-        kind: "global",
-        role: "head",
-        risk: null,
-        title: "Boros Head",
-        cardId: null,
-        cwd: this.d.paths.settingsRepo,
-        level: "planner",
-        instructions:
-          this.instructions.global(this.projects.list()) +
-          (seed ? `\n\n---\n\n## Conversation so far\n${seed}` : ""),
-        readDirs: [
-          ...this.projects.list().flatMap((p) => p.repos.map((r) => r.path)),
-          this.d.paths.prey,
-          this.d.paths.references,
-          this.d.paths.status,
-        ],
-        skillDirs: [join(this.d.paths.brain, "skills")],
-        allowWebSearch: true,
-        override,
-      });
-    } else {
-      const project = this.projects.get(projectSlug);
-      const [main, ...others] = project.repos;
-      if (!main) throw new Error(`project ${projectSlug} has no repository`);
-      info = this.sessions.start({
-        project: projectSlug,
-        kind: "head",
-        role: "head",
-        risk: null,
-        title: "Boros Head",
-        cardId: null,
-        // The head runs in the project's main repository (read-only), so the runtime loads its own rules.
-        cwd: main.path,
-        level: "planner",
-        instructions:
-          this.instructions.head(
-            project,
-            settings,
-            `${projectContext(project, this.prey, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
-          ) + (seed ? `\n\n---\n\n## Conversation so far\n${seed}` : ""),
-        readDirs: [
-          ...others.map((r) => r.path),
-          this.d.paths.prey,
-          this.d.paths.references,
-          this.status.dir(projectSlug),
-        ],
-        skillDirs: [join(this.d.paths.brain, "skills")],
-        allowWebSearch: true,
-        override,
-      });
-    }
-    if (existing && override) {
-      // A new model keeps the chat's mode: the user chose it for this conversation.
-      const mode = this.sessions.get(existing)?.chatMode;
-      if (mode === "autonomous" && info.kind === "head") info = this.sessions.setChatMode(info.id, mode);
-      this.sessions.end(existing);
-    }
+    if (!seed && !existing) seed = this.previousGlobalConversation();
+    const info = this.sessions.start({
+      project: null,
+      kind: "global",
+      role: "head",
+      risk: null,
+      title: BOROS_HEAD_TITLE,
+      cardId: null,
+      cwd: this.d.paths.settingsRepo,
+      level: "planner",
+      instructions:
+        this.instructions.global(this.projects.list()) +
+        (seed ? `\n\n---\n\n## Conversation so far\n${seed}` : ""),
+      readDirs: [
+        ...this.projects.list().flatMap((p) => p.repos.map((r) => r.path)),
+        this.d.paths.prey,
+        this.d.paths.references,
+        this.d.paths.status,
+      ],
+      skillDirs: [join(this.d.paths.brain, "skills")],
+      allowWebSearch: true,
+      override,
+    });
+    if (existing && override) this.sessions.end(existing);
     this.heads.set(key, info.id);
     return this.sessions.get(info.id) ?? info;
   }
 
-  private previousConversation(projectSlug: string | null): string | undefined {
-    const last = this.d.db.get<{ id: string }>(
-      `SELECT id FROM sessions WHERE kind = ? AND ${projectSlug === null ? "project IS NULL" : "project = ?"}
-       ORDER BY started_at DESC LIMIT 1`,
-      ...(projectSlug === null ? ["global"] : ["head", projectSlug]),
-    );
-    if (!last) return undefined;
+  /** Start a project's head session: the chat's agent, in the project's main repository (read-only). */
+  private spawnProjectHead(
+    projectSlug: string,
+    opts: { id: string; title: string; seed?: string; override?: { runtime: RuntimeId; tier: Tier } },
+  ): SessionInfo {
+    const project = this.projects.get(projectSlug);
+    const [main, ...others] = project.repos;
+    if (!main) throw new Error(`project ${projectSlug} has no repository`);
+    const info = this.sessions.start({
+      id: opts.id,
+      project: projectSlug,
+      kind: "head",
+      role: "head",
+      risk: null,
+      title: opts.title,
+      cardId: null,
+      // The head runs in the project's main repository (read-only), so the runtime loads its own rules.
+      cwd: main.path,
+      level: "planner",
+      instructions:
+        this.instructions.head(
+          project,
+          this.d.settings.get(),
+          `${projectContext(project, this.prey, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
+        ) + (opts.seed ? `\n\n---\n\n## Conversation so far\n${opts.seed}` : ""),
+      readDirs: [
+        ...others.map((r) => r.path),
+        this.d.paths.prey,
+        this.d.paths.references,
+        this.status.dir(projectSlug),
+      ],
+      skillDirs: [join(this.d.paths.brain, "skills")],
+      allowWebSearch: true,
+      override: opts.override,
+    });
+    this.status.schedule(project);
+    return this.sessions.get(info.id) ?? info;
+  }
+
+  /**
+   * Run an open chat's head again, reseeded from the chat's own messages: after a restart, or with another model.
+   * The chat keeps its id, history and mode.
+   */
+  private reviveChat(
+    sessionId: string,
+    override?: { runtime: RuntimeId; tier: Tier },
+    seed?: string,
+  ): SessionInfo {
+    const info = this.sessions.get(sessionId);
+    const chat = this.sessions.chats.get(sessionId);
+    if (!info || !chat) throw new Error("unknown chat");
+    if (info.chat?.archivedAt) throw new Error("this chat is archived; it is in History");
+    if (this.sessions.isLive(sessionId) && !override) return info;
+    const history = seed ?? this.conversationOf(sessionId);
+    if (this.sessions.isLive(sessionId)) this.sessions.end(sessionId);
+    const started = this.spawnProjectHead(chat.project, {
+      id: sessionId,
+      title: info.title,
+      seed: history,
+      override,
+    });
+    if (chat.info.kind === "boros") this.heads.set(chat.project, sessionId);
+    return started;
+  }
+
+  /** A chat's own last messages, to seed its head. */
+  private conversationOf(sessionId: string): string | undefined {
     const text = this.sessions
-      .messages(last.id)
+      .messages(sessionId)
       .filter((m) => m.role === "user" || m.role === "assistant")
       .slice(-30)
       .map((m) => `${m.role}: ${m.text}`)
@@ -693,10 +743,86 @@ export class Heart {
     return text || undefined;
   }
 
+  /** The global head's previous conversation (project heads are revived from their own chat). */
+  private previousGlobalConversation(): string | undefined {
+    const last = this.d.db.get<{ id: string }>(
+      "SELECT id FROM sessions WHERE kind = ? AND project IS NULL ORDER BY started_at DESC LIMIT 1",
+      "global",
+    );
+    return last ? this.conversationOf(last.id) : undefined;
+  }
+
+  /** A fresh Boros Head: the old one moves to History and project-wide events go to the new one. */
+  newBorosHead(projectSlug: string): SessionInfo {
+    this.projects.get(projectSlug);
+    const current = this.sessions.chats.currentBoros(projectSlug);
+    if (current) this.archiveChat(current.sessionId);
+    this.heads.delete(projectSlug);
+    return this.head(projectSlug);
+  }
+
+  /** A free chat ("+"): titled from its first message unless the user names it. */
+  createChat(projectSlug: string, title?: string): SessionInfo {
+    this.projects.get(projectSlug);
+    const id = randomUUID();
+    this.sessions.chats.register(id, projectSlug, "free", null);
+    if (title) this.sessions.chats.setTitleSource(id, "user");
+    return this.spawnProjectHead(projectSlug, { id, title: title ?? DEFAULT_CHAT_TITLE });
+  }
+
+  /**
+   * The chat about a card: the open one if there is one (no head starts), else a new one titled
+   * "<ID> · <card title>", which opens with `message`.
+   */
+  async openCardChat(
+    projectSlug: string,
+    cardId: string,
+    message?: string,
+  ): Promise<{ session: SessionInfo; created: boolean }> {
+    const project = this.projects.get(projectSlug);
+    const open = this.sessions.chats.forCard(projectSlug, cardId);
+    const opened = open && this.sessions.get(open.sessionId);
+    if (opened) return { session: opened, created: false };
+    const card = await this.findCard(project, cardId);
+    // Two taps at once: the first to get here owns the chat.
+    const again = this.sessions.chats.forCard(projectSlug, cardId);
+    const raced = again && this.sessions.get(again.sessionId);
+    if (raced) return { session: raced, created: false };
+    const id = randomUUID();
+    this.sessions.chats.register(id, projectSlug, "card", cardId);
+    const session = this.spawnProjectHead(projectSlug, { id, title: cardChatTitle(card) });
+    if (message)
+      void this.chat(id, message).catch((e) => this.problem(e, `the opening message of ${cardId}'s chat`));
+    return { session, created: true };
+  }
+
+  /** The user renamed a chat: it is never renamed automatically again. */
+  renameChat(sessionId: string, title: string): SessionInfo {
+    const chat = this.sessions.chats.get(sessionId);
+    if (!chat) throw new Error("only a project's chats can be renamed");
+    this.sessions.chats.setTitleSource(sessionId, "user");
+    const info = this.sessions.setTitle(sessionId, title);
+    this.status.schedule(this.projects.get(chat.project));
+    return info;
+  }
+
+  /** Take a chat out of the sidebar: it stays readable in History. */
+  archiveChat(sessionId: string): SessionInfo | undefined {
+    const chat = this.sessions.chats.get(sessionId);
+    if (!chat) throw new Error("only a project's chats can be archived");
+    this.sessions.chats.archive(sessionId);
+    if (this.heads.get(chat.project) === sessionId) this.heads.delete(chat.project);
+    this.sessions.close(sessionId);
+    this.headNotes.delete(sessionId);
+    const project = this.projects.list().find((p) => p.slug === chat.project);
+    if (project) this.status.schedule(project);
+    return this.sessions.refresh(sessionId);
+  }
+
   /** A message from the user in any chat tab. */
   async chat(sessionId: string, text: string): Promise<void> {
     this.d.db.kvSet("activity.last", this.now().toISOString());
-    const info = this.sessions.get(sessionId);
+    let info = this.sessions.get(sessionId);
     if (!info) throw new Error("unknown session");
     if (info.kind === "fang" || info.kind === "chew") {
       if (this.runner.deliverReply(sessionId, text)) return;
@@ -708,7 +834,11 @@ export class Heart {
       void this.sessions.send(sessionId, text);
       return;
     }
-    if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
+    if (info.kind === "head") {
+      if (info.chat?.archivedAt) throw new Error("this chat is archived; it is in History");
+      // After a restart the chat's head starts again from the chat's own messages.
+      if (!this.sessions.isLive(sessionId)) info = this.reviveChat(sessionId);
+    } else if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
     // Commands the heart runs itself, typed in a head's chat: the head cannot run them.
     const typed = TYPED_COMMAND.exec(text.trim());
     if (typed && (info.kind === "head" || info.kind === "global")) {
@@ -725,6 +855,11 @@ export class Heart {
       }
       this.sessionMessage(info.project, sessionId, reply);
       return;
+    }
+    if (info.kind === "head" && info.chat?.kind === "free" && info.chat.titleSource === "default") {
+      this.sessions.chats.setTitleSource(sessionId, "auto");
+      info = this.sessions.setTitle(sessionId, titleFromMessage(text));
+      if (info.project) this.status.schedule(this.projects.get(info.project));
     }
     if (info.kind === "head" && info.project) await this.refreshStatus(info.project);
     if (info.kind === "rescue") {
@@ -885,7 +1020,7 @@ export class Heart {
   /** Where a project's status files are, for the head's instructions. */
   private statusFacts(projectSlug: string): string {
     const dir = this.status.dir(projectSlug);
-    return `Card status (ADR 0012), refreshed by the heart on every card or session event and masked: ${join(dir, "cards.md")} (every unfinished card: status, question, last error, tokens, changed files, report); ${join(dir, transcriptFile("<CARD>"))} (last entries of each active card).`;
+    return `Card status (ADR 0012), refreshed by the heart on every card or session event and masked: ${join(dir, "cards.md")} (every unfinished card: status, question, last error, tokens, changed files, report); ${join(dir, transcriptFile("<CARD>"))} (last entries of each active card); ${join(dir, "chats.md")} (the project's open chats and the card or subject each is shaping: another chat may be working on the same card).`;
   }
 
   /**
@@ -894,9 +1029,14 @@ export class Heart {
    */
   private headFacts(info: SessionInfo): string | undefined {
     if (info.kind !== "head" && info.kind !== "global") return undefined;
-    const key = info.project ?? "";
-    const notes = this.headNotes.get(key) ?? [];
-    this.headNotes.delete(key);
+    const orphan = `none:${info.project ?? ""}`;
+    const current = this.heads.get(info.project ?? "") === info.id;
+    const notes = [
+      ...(this.headNotes.get(info.id) ?? []),
+      ...(current ? (this.headNotes.get(orphan) ?? []) : []),
+    ];
+    this.headNotes.delete(info.id);
+    if (current) this.headNotes.delete(orphan);
     const stuck = info.project ? this.status.summary(info.project) : "";
     if (!stuck && notes.length === 0) return undefined;
     const lines = ["[boros facts, from the heart — not written by the user]"];
@@ -906,12 +1046,16 @@ export class Heart {
     return lines.join("\n");
   }
 
-  private noteForHead(projectSlug: string | null, note: string): void {
-    const key = projectSlug ?? "";
+  /**
+   * Tell a head something. With `sessionId` (the chat whose action it is about) only that chat hears it; without,
+   * it is project-wide and goes to the project's current Boros Head (ADR 0027).
+   */
+  private noteForHead(projectSlug: string | null, note: string, sessionId?: string): void {
+    const target = sessionId ?? this.borosHeadId(projectSlug);
+    const key = target ?? `none:${projectSlug ?? ""}`;
     this.headNotes.set(key, [...(this.headNotes.get(key) ?? []), note]);
     // Kept in the chat: results of background work (an adoption) must survive a reload.
-    const headId = this.heads.get(key);
-    if (headId) this.sessionMessage(projectSlug, headId, note);
+    if (target) this.sessionMessage(projectSlug, target, note);
     else this.systemMessage(projectSlug, note);
   }
 
@@ -928,14 +1072,20 @@ export class Heart {
   ): Promise<void> {
     const questions = parseQuestions(text);
     if (questions && "error" in questions)
-      this.noteForHead(projectSlug, `Questions block rejected: ${questions.error}`);
+      this.noteForHead(projectSlug, `Questions block rejected: ${questions.error}`, sessionId);
     const { actions, rejections } = readActions(text);
-    for (const rejection of rejections) this.noteForHead(projectSlug, rejection);
+    for (const rejection of rejections) this.noteForHead(projectSlug, rejection, sessionId);
     for (const action of actions) {
       if (needsTap(action)) {
         const id = randomUUID();
         const summary = describeAction(action) + this.unknownCards(projectSlug, action);
-        this.pendingActions.set(id, { project: projectSlug, action, confirm: "tap", summary });
+        this.pendingActions.set(id, {
+          project: projectSlug,
+          sessionId: sessionId ?? null,
+          action,
+          confirm: "tap",
+          summary,
+        });
         this.hub.publish({ type: "actions.updated" }, projectSlug);
         this.notify(
           "head.question",
@@ -943,7 +1093,7 @@ export class Heart {
           summary.slice(0, 200),
           projectSlug ? `/p/${projectSlug}` : "/",
         );
-        this.systemMessage(projectSlug, `Waiting for your confirmation: ${summary}`);
+        this.systemMessage(projectSlug, `Waiting for your confirmation: ${summary}`, sessionId);
         continue;
       }
       if (
@@ -954,6 +1104,7 @@ export class Heart {
         const id = `${Date.now()}-${this.pendingActions.size}`;
         this.pendingActions.set(id, {
           project: projectSlug,
+          sessionId: sessionId ?? null,
           action,
           confirm: "biometric",
           summary: describeAction(action),
@@ -968,19 +1119,20 @@ export class Heart {
         this.systemMessage(
           projectSlug,
           `"${action.action}" needs your confirmation (Face ID) in the approvals panel.`,
+          sessionId,
         );
         continue;
       }
       // Run at once (ADR 0026); a head that names cards the project does not have is told so.
       const unknown = this.unknownCards(projectSlug, action);
-      if (unknown) this.noteForHead(projectSlug, unknown.trim());
+      if (unknown) this.noteForHead(projectSlug, unknown.trim(), sessionId);
       try {
-        await this.execute(projectSlug, action);
+        await this.execute(projectSlug, action, sessionId);
       } catch (e) {
         const ids = action.action === "create_cards" ? action.cards.map((c) => c.id) : [];
         const why = e instanceof Error ? e.message : String(e);
         this.d.log?.warn(`${action.action} in ${projectSlug ?? "the global chat"} failed: ${why}`);
-        this.noteForHead(projectSlug, `${actionName(action.action, ids)} failed: ${why}`);
+        this.noteForHead(projectSlug, `${actionName(action.action, ids)} failed: ${why}`, sessionId);
       }
     }
     // In autonomous mode the judge answers the questions; in manual mode (the default) they wait for the user.
@@ -1006,6 +1158,7 @@ export class Heart {
       ...this.runner.pendingWrites().map((request) => ({
         id: request.id,
         project: request.project,
+        sessionId: this.runner.fangOf(request.project, request.card) ?? null,
         confirm: "biometric" as const,
         summary: `${request.card}: write ${request.files.map((f) => f.path).join(", ")} (${request.label})`,
         action: { action: "write_request" as const, request },
@@ -1013,6 +1166,7 @@ export class Heart {
       ...this.runner.pendingScopes().map((request) => ({
         id: request.id,
         project: request.project,
+        sessionId: this.runner.fangOf(request.project, request.card) ?? null,
         confirm: "tap" as const,
         summary: `Widen ${request.card}'s write scope with: ${request.paths.join(", ")}. The fang asks: ${request.question}`,
         action: { action: "widen_scope" as const, request },
@@ -1033,13 +1187,17 @@ export class Heart {
     this.pendingActions.delete(id);
     this.hub.publish({ type: "actions.updated" }, pending.project);
     try {
-      await this.execute(pending.project, pending.action);
+      await this.execute(pending.project, pending.action, pending.sessionId ?? undefined);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       this.d.log?.warn(
         `confirmed ${pending.action.action} in ${pending.project ?? "the global chat"} failed: ${why}`,
       );
-      this.noteForHead(pending.project, `${pending.summary} — failed: ${why}`);
+      this.noteForHead(
+        pending.project,
+        `${pending.summary} — failed: ${why}`,
+        pending.sessionId ?? undefined,
+      );
       throw e;
     }
   }
@@ -1052,10 +1210,39 @@ export class Heart {
     if (!pending) throw new Error("no such pending action");
     this.pendingActions.delete(id);
     this.hub.publish({ type: "actions.updated" }, pending.project);
-    this.noteForHead(pending.project, `The user rejected: ${pending.summary}`);
+    this.noteForHead(
+      pending.project,
+      `The user rejected: ${pending.summary}`,
+      pending.sessionId ?? undefined,
+    );
   }
 
-  private async execute(projectSlug: string | null, action: HeadAction): Promise<void> {
+  /** Run a head action. Results go to `origin`, the chat that asked, or the Boros Head without one. */
+  private execute(projectSlug: string | null, action: HeadAction, origin?: string): Promise<void> {
+    // Two chats creating a card with the same new id: the second finds the id taken and is refused.
+    if (action.action === "create_cards")
+      return this.serialized(`create:${action.project ?? projectSlug ?? ""}`, () =>
+        this.executeNow(projectSlug, action, origin),
+      );
+    return this.executeNow(projectSlug, action, origin);
+  }
+
+  private async serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const run = (this.serial.get(key) ?? Promise.resolve()).then(fn);
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.serial.set(key, tail);
+    try {
+      return await run;
+    } finally {
+      if (this.serial.get(key) === tail) this.serial.delete(key);
+    }
+  }
+
+  private async executeNow(projectSlug: string | null, action: HeadAction, origin?: string): Promise<void> {
+    const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
     switch (action.action) {
       case "create_cards": {
         // A project chat may only target its own project, or the prey (milk proposals).
@@ -1109,19 +1296,19 @@ export class Heart {
           if (saved.status === "ready")
             audited.push(this.audit(target, saved.id, "create_cards", describeNewCard(c), null).id);
         }
-        this.noteForHead(
+        note(
           projectSlug,
           `Created ${created.length} card(s)${target !== projectSlug ? ` in ${target}` : ""}: ${created.join(", ")}${auditNote(audited)}`,
         );
         return;
       }
       case "fetch_reference": {
-        const note = await this.provisioner.fetchReference(action);
-        this.systemMessage(projectSlug, note);
-        const headId = this.heads.get(projectSlug ?? "");
+        const fetched = await this.provisioner.fetchReference(action);
+        this.systemMessage(projectSlug, fetched, origin);
+        const headId = origin ?? this.heads.get(projectSlug ?? "");
         if (headId) {
-          const turn = await this.sessions.send(headId, note, "heart");
-          await this.handleHeadOutput(projectSlug, turn.text);
+          const turn = await this.sessions.send(headId, fetched, "heart");
+          await this.handleHeadOutput(projectSlug, turn.text, headId);
         }
         return;
       }
@@ -1134,7 +1321,7 @@ export class Heart {
           if ((await git.tryRun("remote", "get-url", "origin")).ok)
             await git.tryRun("push", "origin", action.version);
         }
-        this.noteForHead(projectSlug, `Released ${action.version}.`);
+        note(projectSlug, `Released ${action.version}.`);
         return;
       }
       case "reply_fang": {
@@ -1146,7 +1333,7 @@ export class Heart {
         if (!this.runner.deliverReply(fang, action.text))
           void this.sessions.send(fang, action.text).catch(() => {});
         const entry = this.audit(project.slug, action.card, "reply_fang", describeAction(action), null);
-        this.noteForHead(projectSlug, `Answered ${action.card}'s fang (${entry.id} in the digest).`);
+        note(projectSlug, `Answered ${action.card}'s fang (${entry.id} in the digest).`);
         return;
       }
       case "cancel_card": {
@@ -1154,7 +1341,7 @@ export class Heart {
         const card = await this.unfinishedCard(project, action.card);
         const running = await this.cancelCard(project, card, action.reason);
         const entry = this.audit(project.slug, card.id, "cancel_card", describeAction(action), card);
-        this.noteForHead(
+        note(
           projectSlug,
           running
             ? `Cancelling ${card.id}: it stops at its next step; its work stays on its branch.${auditNote([entry.id])}`
@@ -1167,7 +1354,7 @@ export class Heart {
         const before = await this.findCard(project, action.card);
         const { branch, found } = await this.retryCard(project.slug, action.card, action.reason);
         const entry = this.audit(project.slug, action.card, "retry_card", describeAction(action), before);
-        this.noteForHead(
+        note(
           projectSlug,
           `${action.card} is back in Ready; it ${found ? `continues on branch ${branch}` : "starts from the default branch (its branch no longer exists)"}.${auditNote([entry.id])}`,
         );
@@ -1202,7 +1389,7 @@ export class Heart {
           project.slug,
         );
         const entry = this.audit(project.slug, updated.id, "update_card", describeAction(action), card);
-        this.noteForHead(projectSlug, `Updated ${updated.id} (${changed}).${auditNote([entry.id])}`);
+        note(projectSlug, `Updated ${updated.id} (${changed}).${auditNote([entry.id])}`);
         return;
       }
       case "promote_card": {
@@ -1227,19 +1414,13 @@ export class Heart {
           project.slug,
         );
         const entry = this.audit(project.slug, ready.id, "promote_card", describeAction(action), card);
-        this.noteForHead(
-          projectSlug,
-          `Promoted ${ready.id} to Ready (risk ${ready.risk}).${auditNote([entry.id])}`,
-        );
+        note(projectSlug, `Promoted ${ready.id} to Ready (risk ${ready.risk}).${auditNote([entry.id])}`);
         return;
       }
       case "adopt_items": {
         const project = this.ownProject(projectSlug);
         this.adopt.validate(project, action.repo, action.items);
-        this.noteForHead(
-          projectSlug,
-          `Adopting ${action.items.join(", ")}: the heart copies them in one pull request.`,
-        );
+        note(projectSlug, `Adopting ${action.items.join(", ")}: the heart copies them in one pull request.`);
         const run: Promise<void> = this.adopt
           .adopt(project, action.repo, action.items)
           .then((r) => {
@@ -1251,11 +1432,9 @@ export class Heart {
               ci_failed: `CI failed (${r.pr})`,
               conflict: `the branch conflicts with the default branch (${r.pr})`,
             }[r.outcome];
-            this.noteForHead(projectSlug, `${r.card}: ${r.adopted.join(", ") || "no item"} — ${how}.${left}`);
+            note(projectSlug, `${r.card}: ${r.adopted.join(", ") || "no item"} — ${how}.${left}`);
           })
-          .catch((e) =>
-            this.noteForHead(projectSlug, `Adoption failed: ${e instanceof Error ? e.message : String(e)}`),
-          )
+          .catch((e) => note(projectSlug, `Adoption failed: ${e instanceof Error ? e.message : String(e)}`))
           .finally(() => this.adoptions.delete(run));
         this.adoptions.add(run);
         return;
@@ -1263,17 +1442,17 @@ export class Heart {
       case "start_rescue": {
         const project = this.ownProject(projectSlug);
         const r = await this.startRescue(project.slug, action.goal);
-        this.noteForHead(projectSlug, `Rescue ${r.card.id} started; the user talks to it in its own tab.`);
+        note(projectSlug, `Rescue ${r.card.id} started; the user talks to it in its own tab.`);
         return;
       }
       case "register_project": {
         this.provisioner.registerProject(action);
-        this.noteForHead(projectSlug, `Project ${action.slug} adopted. Its repositories were not touched.`);
+        note(projectSlug, `Project ${action.slug} adopted. Its repositories were not touched.`);
         return;
       }
       case "create_project": {
         const project = await this.provisioner.createProject(action);
-        this.noteForHead(
+        note(
           projectSlug,
           `Project ${project.slug} created: ${project.repos.map((r) => r.github).join(", ")}.`,
         );
@@ -1787,8 +1966,16 @@ export class Heart {
     return card;
   }
 
-  private systemMessage(projectSlug: string | null, text: string): void {
-    const headId = this.heads.get(projectSlug ?? "");
+  /** The chat project-wide events go to: the live Boros Head, or after a restart the stored current one. */
+  private borosHeadId(projectSlug: string | null): string | undefined {
+    return (
+      this.heads.get(projectSlug ?? "") ??
+      (projectSlug ? this.sessions.chats.currentBoros(projectSlug)?.sessionId : undefined)
+    );
+  }
+
+  private systemMessage(projectSlug: string | null, text: string, sessionId?: string): void {
+    const headId = sessionId ?? this.borosHeadId(projectSlug);
     this.hub.publish(
       {
         type: "chat.message",
@@ -2294,15 +2481,9 @@ export class Heart {
   switchModel(sessionId: string, runtime: RuntimeId, tier: Tier): SessionInfo {
     const info = this.sessions.get(sessionId);
     if (!info) throw new Error("unknown session");
-    if (info.kind === "head" || info.kind === "global") {
-      const summary = this.sessions
-        .messages(sessionId)
-        .filter((m) => m.role === "user" || m.role === "assistant")
-        .slice(-30)
-        .map((m) => `${m.role}: ${m.text}`)
-        .join("\n");
-      return this.head(info.project, { runtime, tier }, summary);
-    }
+    if (info.kind === "head") return this.reviveChat(sessionId, { runtime, tier });
+    if (info.kind === "global")
+      return this.head(info.project, { runtime, tier }, this.conversationOf(sessionId));
     throw new Error(
       "A running card switches model through a handoff: pause it (bask), then resume with another model.",
     );
@@ -2316,6 +2497,8 @@ export class Heart {
 
 interface PendingHeadAction {
   project: string | null;
+  /** The chat whose head sent it: its result, rejection or confirmation shows there. */
+  sessionId: string | null;
   action: HeadAction;
   /** An adoption needs a tap in the chat; the rest needs Face ID / Touch ID. */
   confirm: "tap" | "biometric";
@@ -2327,12 +2510,15 @@ export type PendingAction = { id: string } & (
   | PendingHeadAction
   | {
       project: string;
+      /** The fang that asked. */
+      sessionId: string | null;
       confirm: "biometric";
       summary: string;
       action: { action: "write_request"; request: import("@boros/shared").WriteRequest };
     }
   | {
       project: string;
+      sessionId: string | null;
       confirm: "tap";
       summary: string;
       action: {
@@ -2457,6 +2643,7 @@ function describeNewCard(c: BacklogNewCard | ReadyNewCard): string {
   ].join("; ");
 }
 
+const BOROS_HEAD_TITLE = "Boros Head";
 /** Statuses a digest lists as failures (blocked) or parked cards. */
 const DIGEST_STUCK: CardStatus[] = ["blocked", "needs_decision", "awaiting_approval"];
 
