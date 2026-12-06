@@ -522,7 +522,7 @@ export class Heart {
       return info;
     }
     // After a restart the interview continues where it stopped: seed the new head with the previous one.
-    if (!seed && !existing) seed = this.previousConversation(projectSlug);
+    if (!seed && !existing) seed = this.previousGlobalConversation();
     const info = this.sessions.start({
       project: null,
       kind: "global",
@@ -625,11 +625,11 @@ export class Heart {
     return text || undefined;
   }
 
-  private previousConversation(projectSlug: string | null): string | undefined {
+  /** The global head's previous conversation (project heads are revived from their own chat). */
+  private previousGlobalConversation(): string | undefined {
     const last = this.d.db.get<{ id: string }>(
-      `SELECT id FROM sessions WHERE kind = ? AND ${projectSlug === null ? "project IS NULL" : "project = ?"}
-       ORDER BY started_at DESC LIMIT 1`,
-      ...(projectSlug === null ? ["global"] : ["head", projectSlug]),
+      "SELECT id FROM sessions WHERE kind = ? AND project IS NULL ORDER BY started_at DESC LIMIT 1",
+      "global",
     );
     return last ? this.conversationOf(last.id) : undefined;
   }
