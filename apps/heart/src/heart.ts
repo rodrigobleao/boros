@@ -49,7 +49,13 @@ import type { RuntimeAdapter } from "./runtimes/types";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
 import { memoryInUse } from "./scheduler/machine";
 import { decideParallelism, diskLimit, type LoadSignals } from "./scheduler/parallel";
-import { describePreflight, preflight } from "./scheduler/preflight";
+import {
+  describePreflight,
+  preflight,
+  unknownContracts,
+  unproducedContracts,
+  unproducedReason,
+} from "./scheduler/preflight";
 import { effectiveRisk } from "./scheduler/risk";
 import { parseScope } from "./scheduler/scope";
 import { blockers, frozenContracts, pickBatch } from "./scheduler/select";
@@ -990,6 +996,14 @@ export class Heart {
           batch,
           action.cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
         );
+        this.refuseUnknownContracts(
+          existing,
+          action.cards.map((c) => ({
+            id: c.id,
+            consumes: "consumes" in c ? c.consumes : [],
+            produces: "produces" in c ? c.produces : [],
+          })),
+        );
         const created: string[] = [];
         const audited: string[] = [];
         for (const c of action.cards) {
@@ -1081,8 +1095,9 @@ export class Heart {
         if (card.status === "backlog")
           throw new Error(`${card.id} is in the backlog: promote it with promote_card`);
         const updated = Card.parse({ ...card, ...action.changes });
-        if (action.changes.dependsOn)
-          this.refuseDeadDependencies(await this.cards(project), new Map(), [updated]);
+        const all = await this.cards(project);
+        if (action.changes.dependsOn) this.refuseDeadDependencies(all, new Map(), [updated]);
+        if (action.changes.consumes) this.refuseUnknownContracts(all, [updated]);
         await this.d.backend.updateCard(project, updated);
         this.cacheCard(project.slug, updated);
         if (this.runner.amend(project.slug, updated) && action.changes.writeScope)
@@ -1112,7 +1127,9 @@ export class Heart {
         if (card.status !== "backlog")
           throw new Error(`${card.id} is ${card.status}, not in the backlog: change it with update_card`);
         const promoted = Card.parse({ ...card, ...action.fields, status: "ready", backlog: undefined });
-        this.refuseDeadDependencies(await this.cards(project), new Map(), [promoted]);
+        const all = await this.cards(project);
+        this.refuseDeadDependencies(all, new Map(), [promoted]);
+        this.refuseUnknownContracts(all, [promoted]);
         const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug) };
         await this.d.backend.updateCard(project, ready);
         this.cacheCard(project.slug, ready);
@@ -1328,12 +1345,15 @@ export class Heart {
     }
     const byId = new Map(cards.map((c) => [c.id, c]));
     const frozen = frozenContracts(cards);
+    const unproduced = unproducedContracts(cards);
     const eat = this.economy.eatState(projectSlug);
     const idle = cards
       .filter(
         (c) => c.status === "ready" && !HEART_CARD.test(c.id) && !this.running.has(`${projectSlug}/${c.id}`),
       )
       .map((c) => {
+        const missing = unproduced.get(c.id);
+        if (missing) return `${c.id} is skipped: ${unproducedReason(missing)}`;
         const waits = blockers(c, byId, frozen);
         if (waits.length > 0) return `${c.id} waits for ${waits.join(", ")}`;
         if (eat.state !== "eating")
@@ -1653,6 +1673,15 @@ export class Heart {
       throw new Error(`${dead.join("; ")}. Depend only on cards that exist and are not cancelled.`);
   }
 
+  /** A card may only consume a contract that a card produces, like a dependency must exist (FIX-13). */
+  private refuseUnknownContracts(
+    existing: Card[],
+    cards: Array<{ id: string; consumes: string[]; produces: string[] }>,
+  ): void {
+    const reason = unknownContracts(existing, cards);
+    if (reason) throw new Error(reason);
+  }
+
   /**
    * A card by id, read from the backend. GitHub's issue list has once left out a card that existed: before saying a
    * card is missing, read the list once more.
@@ -1729,6 +1758,8 @@ export class Heart {
         if (!target)
           return "No card is ready: they are all blocked, waiting on decisions or the board is empty.";
         if (target.status !== "ready") return `${target.id} is ${target.status}, not ready.`;
+        const unproduced = unproducedContracts(cards).get(target.id);
+        if (unproduced) return `${target.id} cannot start: ${unproducedReason(unproduced)}.`;
         // A card named by id waits for the same things as one the scheduler picks.
         const waits = blockers(target, new Map(cards.map((c) => [c.id, c])), frozenContracts(cards));
         if (waits.length > 0) return `${target.id} cannot start yet: it waits for ${waits.join(", ")}.`;
@@ -1739,22 +1770,19 @@ export class Heart {
       }
       case "eat": {
         if (!project) throw new Error("eat needs a project");
-        // Check the queue first (pure, no tokens): problems keep every card from starting, warnings only inform.
+        // Check the queue first (pure, no tokens). A problem skips only the cards it names: every other card runs
+        // (principle 1), so eat never refuses the whole project.
         const check = describePreflight(preflight(await this.cards(project)));
-        if (check.problems.length > 0) {
-          // Pause like bask, so a project that was already eating stops taking new cards too.
-          this.economy.setEat(project.slug, "paused", "preflight");
-          return [
-            `Not eating ${project.slug}: paused, no new card starts (running cards finish). Fix these cards, then eat again.`,
-            ...check.problems.map((p) => `- ${p}`),
-          ].join("\n");
-        }
         this.economy.setEat(project.slug, "eating", arg ?? null);
         this.notify("eat.started", `Eating ${project.slug}`, "Executing ready cards", `/feast`);
         const reply = await this.eatReply(project, await this.tick());
-        return check.warnings.length > 0
-          ? [reply, "Warning:", ...check.warnings.map((w) => `- ${w}`)].join("\n")
-          : reply;
+        return [
+          reply,
+          ...(check.problems.length > 0
+            ? ["Skipped until fixed (every other card runs):", ...check.problems.map((p) => `- ${p}`)]
+            : []),
+          ...(check.warnings.length > 0 ? ["Warning:", ...check.warnings.map((w) => `- ${w}`)] : []),
+        ].join("\n");
       }
       case "bask":
         if (!project) throw new Error("bask needs a project");
@@ -1797,6 +1825,9 @@ export class Heart {
       ...by("needs_decision").map((c) => `- needs you: ${c.id} ${c.title}`),
       ...by("blocked").map((c) => `- blocked: ${c.id} ${c.title}`),
       ...by("awaiting_approval").map((c) => `- awaiting approval: ${c.id} ${c.title}`),
+      ...[...unproducedContracts(by("ready"))].map(
+        ([id, contracts]) => `- skipped: ${id}: ${unproducedReason(contracts)}`,
+      ),
     ];
     const machine = this.machineStatus();
     return (machine ? [...lines, `- ${machine}`] : lines).join("\n");
@@ -1817,10 +1848,15 @@ export class Heart {
     const leased = this.d.db
       .all<{ scopes: string }>("SELECT scopes FROM leases")
       .flatMap((r) => JSON.parse(r.scopes) as Array<{ repo: string; glob: string }>);
+    const unproduced = unproducedContracts(cards);
     return pickBatch(
       { cards, frozenContracts: frozenContracts(cards), leased },
       1,
-      (c) => !HEART_CARD.test(c.id) && !this.editing.has(`${c.project}/${c.id}`) && filter(c),
+      (c) =>
+        !HEART_CARD.test(c.id) &&
+        !unproduced.has(c.id) &&
+        !this.editing.has(`${c.project}/${c.id}`) &&
+        filter(c),
     )[0];
   }
 
@@ -1921,9 +1957,9 @@ export class Heart {
         const cards = cardsBy.get(x.project) ?? [];
         const input = { cards, frozenContracts: frozenContracts(cards), leased };
         const eligible = this.economy.eligible(x.project);
-        return (
-          sum + pickBatch(input, s.scheduler.maxAgents, (c) => !HEART_CARD.test(c.id) && eligible(c)).length
-        );
+        const unproduced = unproducedContracts(cards);
+        const runnable = (c: Card) => !HEART_CARD.test(c.id) && !unproduced.has(c.id) && eligible(c);
+        return sum + pickBatch(input, s.scheduler.maxAgents, runnable).length;
       }, 0);
     const signals = this.signals();
     const decision = decideParallelism(this.running.size, startable, signals, s.scheduler);
@@ -2207,8 +2243,12 @@ export function describeAction(action: HeadAction): string {
     case "update_card": {
       const c = action.changes;
       const parts = [
+        c.title !== undefined ? `title "${c.title}"` : "",
+        c.description !== undefined ? `description: ${c.description}` : "",
         c.tokenBudget !== undefined ? `budget ${c.tokenBudget.toLocaleString("en")} tokens` : "",
         c.dependsOn ? `depends on ${c.dependsOn.join(", ") || "nothing"}` : "",
+        c.consumes ? `consumes ${c.consumes.join(", ") || "nothing"}` : "",
+        c.produces ? `produces ${c.produces.join(", ") || "nothing"}` : "",
         c.writeScope ? `write scope ${c.writeScope.join(", ")}` : "",
         c.acceptance ? `acceptance criteria:\n${c.acceptance.map((a) => `  - ${a}`).join("\n")}` : "",
       ].filter(Boolean);

@@ -5,6 +5,7 @@ import {
   type ChatMessage,
   Confidence,
   DoorType,
+  EditCardRequest,
   InterviewQuestions,
   type QuestionGroup,
   Reference,
@@ -188,11 +189,19 @@ export type PromoteFields = z.infer<typeof PromoteFields>;
 /** Why a blocked card is retried (head action and endpoint). */
 export const RetryReason = z.string().min(1).max(2_000);
 
-/** What update_card may change: criteria, dependencies, scope and budget. Never the risk, repo or type. */
+/**
+ * What update_card may change: title, description, criteria, dependencies, contracts, scope and budget, so a wrong
+ * field is fixed on the same card and issue, never by cancelling and recreating it. Never the risk, repo or type.
+ */
 export const CardChanges = z
   .strictObject({
+    // The same rules as the user's own edits: one line, and no heading that would split the issue body.
+    title: EditCardRequest.shape.title,
+    description: EditCardRequest.shape.description,
     acceptance: Acceptance.optional(),
     dependsOn: Card.shape.dependsOn.optional(),
+    consumes: Card.shape.consumes.optional(),
+    produces: Card.shape.produces.optional(),
     writeScope: WriteScope.optional(),
     tokenBudget: Card.shape.tokenBudget.optional(),
   })
