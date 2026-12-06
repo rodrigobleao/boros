@@ -32,6 +32,7 @@ import { UndoLog } from "./digest/undo-log";
 import { Economy } from "./feast/economy";
 import { type QuotaWindow, UsageTracker } from "./feast/usage";
 import { Git } from "./git";
+import { InterviewQueue } from "./interviews/queue";
 import { footprintLine } from "./janitor/footprint";
 import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
@@ -159,6 +160,8 @@ export class Heart {
   readonly undoLog: UndoLog;
   /** Each project's digest: what the user audits instead of approving (ADR 0026). */
   readonly digest: DigestService;
+  /** `lick all`: backlog interviews, a few card chats at a time (ADR 0030). */
+  readonly interviews: InterviewQueue;
   private running = new Map<string, Promise<unknown>>(); // key project/card
   /** Project slug ("" = global) -> the current Boros Head's session id. */
   private heads = new Map<string, string>();
@@ -179,6 +182,8 @@ export class Heart {
   readonly adopt: AdoptService;
   /** Adoptions running in the background (ADR 0016). */
   private adoptions = new Set<Promise<unknown>>();
+  /** Interviews told to continue after a restart, running in the background (ADR 0030). */
+  private continuing = new Set<Promise<void>>();
   readonly updater: Updater;
   /** Why no new card starts because the disk is low (as of the last tick); null when it has room. */
   private diskLow: string | null = null;
@@ -267,6 +272,31 @@ export class Heart {
       projects: () => this.projects.list().map((p) => p.slug),
       sources: (project) => this.digestSources(project),
       send: (_project, title, body, url) => this.notify("digest.ready", title, body, url),
+      now: this.now,
+    });
+    this.interviews = new InterviewQueue({
+      db: d.db,
+      settings: () => d.settings.get(),
+      windowPct: () => this.economy.windowPct(),
+      cards: async (slug) => this.cards(this.projects.get(slug)),
+      hasOpenChat: (slug, cardId) => this.sessions.chats.forCard(slug, cardId) !== undefined,
+      open: async (slug, card, mode) => {
+        const { session, created } = await this.openCardChat(
+          slug,
+          card.id,
+          `lick ${card.id}: ${card.title}`,
+          mode,
+        );
+        return { sessionId: session.id, created };
+      },
+      archive: (sessionId) => {
+        this.archiveChat(sessionId);
+      },
+      setMode: (sessionId, mode) => {
+        this.sessions.setChatMode(sessionId, mode);
+      },
+      publish: (project) => this.hub.publish({ type: "interviews.updated", project }, project),
+      warn: (message) => this.d.log?.warn(message),
       now: this.now,
     });
     this.judge = new Judge({
@@ -412,6 +442,8 @@ export class Heart {
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
       // After a restart no session of the previous process runs: the first sweep removes their temp folders.
       .then(() => this.sweepDisk())
+      // Agent turns never hold up recovery: lick all resumes last, its interviews in the background.
+      .then(() => this.resumeInterviews())
       .catch((e) => this.problem(e));
     this.timer = setInterval(() => void this.tick().catch((e) => this.problem(e)), tickMs);
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
@@ -561,6 +593,8 @@ export class Heart {
       JSON.stringify(c),
       this.now().toISOString(),
     );
+    // An interview of lick all ends when its card leaves the backlog (promoted or cancelled).
+    this.interviews.cardChanged(project, c);
     // A card chat leaves the sidebar with its card; it stays readable in History.
     if (c.status === "done" || c.status === "cancelled") {
       const chat = this.sessions.chats.forCard(project, c.id);
@@ -752,6 +786,38 @@ export class Heart {
     return last ? this.conversationOf(last.id) : undefined;
   }
 
+  /**
+   * After a restart lick all continues (ADR 0030): interviews whose chat is gone end, autonomous ones are told to go
+   * on where they stopped (nobody else would write to them), and free slots open the next cards. The continue turns
+   * run in the background: this resolves without waiting for any agent.
+   */
+  async resumeInterviews(): Promise<void> {
+    const open = (sessionId: string) => {
+      const chat = this.sessions.chats.get(sessionId);
+      return chat !== undefined && !chat.info.archivedAt;
+    };
+    for (const { project, sessionId } of this.interviews.recover(open)) {
+      if (this.sessions.chatMode(sessionId) !== "autonomous") continue;
+      const run: Promise<void> = this.continueInterview(project, sessionId)
+        .catch((e: unknown) => this.problem(e, `resuming the interview in chat ${sessionId}`))
+        .finally(() => this.continuing.delete(run));
+      this.continuing.add(run);
+    }
+    await this.interviews.pumpAll();
+  }
+
+  /** Tell an interview's head that boros restarted, and handle its answer like any head turn. */
+  private async continueInterview(project: string, sessionId: string): Promise<void> {
+    const info = this.reviveChat(sessionId);
+    const turn = await this.sessions.send(
+      sessionId,
+      "boros restarted during this interview: continue it where it stopped.",
+      "heart",
+      this.headFacts(info),
+    );
+    await this.handleHeadOutput(project, turn.text, sessionId);
+  }
+
   /** A fresh Boros Head: the old one moves to History and project-wide events go to the new one. */
   newBorosHead(projectSlug: string): SessionInfo {
     this.projects.get(projectSlug);
@@ -778,6 +844,7 @@ export class Heart {
     projectSlug: string,
     cardId: string,
     message?: string,
+    mode?: ChatMode,
   ): Promise<{ session: SessionInfo; created: boolean }> {
     const project = this.projects.get(projectSlug);
     const open = this.sessions.chats.forCard(projectSlug, cardId);
@@ -790,7 +857,9 @@ export class Heart {
     if (raced) return { session: raced, created: false };
     const id = randomUUID();
     this.sessions.chats.register(id, projectSlug, "card", cardId);
-    const session = this.spawnProjectHead(projectSlug, { id, title: cardChatTitle(card) });
+    const spawned = this.spawnProjectHead(projectSlug, { id, title: cardChatTitle(card) });
+    // Set before the opening message, so the head's first questions already follow it.
+    const session = mode ? this.sessions.setChatMode(id, mode) : spawned;
     if (message)
       void this.chat(id, message).catch((e) => this.problem(e, `the opening message of ${cardId}'s chat`));
     return { session, created: true };
@@ -811,6 +880,8 @@ export class Heart {
     const chat = this.sessions.chats.get(sessionId);
     if (!chat) throw new Error("only a project's chats can be archived");
     this.sessions.chats.archive(sessionId);
+    // A lick all interview the user drops (or whose card ended) frees its slot for the next card.
+    this.interviews.chatArchived(sessionId);
     if (this.heads.get(chat.project) === sessionId) this.heads.delete(chat.project);
     this.sessions.close(sessionId);
     this.headNotes.delete(sessionId);
@@ -840,14 +911,14 @@ export class Heart {
       if (!this.sessions.isLive(sessionId)) info = this.reviveChat(sessionId);
     } else if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
     // Commands the heart runs itself, typed in a head's chat: the head cannot run them.
-    const typed = TYPED_COMMAND.exec(text.trim());
+    const typed = TYPED_COMMAND.exec(text.trim()) ?? LICK_COMMAND.exec(text.trim());
     if (typed && (info.kind === "head" || info.kind === "global")) {
       this.sessionMessage(info.project, sessionId, text, "user");
       let reply: string;
       try {
         reply = await this.command(
           info.project,
-          (typed[1] as string).toLowerCase() as Command,
+          (typed[1] as string).toLowerCase() as HeartCommand,
           typed[2]?.trim(),
         );
       } catch (e) {
@@ -908,6 +979,7 @@ export class Heart {
         headId,
         `The judge answered ${round} rounds of questions in a row, so this round waits for you.`,
       );
+      this.interviews.waiting(headId);
       return;
     }
     const project = this.projects.get(projectSlug);
@@ -972,6 +1044,8 @@ export class Heart {
         headId,
         `Waiting for your answer:\n${waiting.map((w) => `- ${w}`).join("\n")}`,
       );
+      // A lick all interview frees its slot: its chat stays open for the user (ADR 0030).
+      this.interviews.waiting(headId);
     }
     if (answers.length === 0) return;
     const reply =
@@ -2018,7 +2092,7 @@ export class Heart {
 
   // ---------- commands ----------
 
-  async command(projectSlug: string | null, command: Command, arg?: string): Promise<string> {
+  async command(projectSlug: string | null, command: HeartCommand, arg?: string): Promise<string> {
     this.d.db.kvSet("activity.last", this.now().toISOString());
     const project = projectSlug ? this.projects.get(projectSlug) : null;
     switch (command) {
@@ -2062,6 +2136,16 @@ export class Heart {
         return "Paused: running cards finish, no new card starts.";
       case "rattle":
         return project ? this.rattle(project) : this.rattleAll();
+      case "lick": {
+        if (!project) throw new Error("lick all needs a project");
+        const words = (arg ?? "all").trim().toLowerCase().split(/\s+/);
+        if (words[0] === "stop" && words.length === 1) return this.interviews.stop(project.slug);
+        if (words[0] === "all" && words.length <= 2) {
+          const lane = words[1] ?? "near-term";
+          if (lane === "near-term" || lane === "long-term") return this.interviews.start(project.slug, lane);
+        }
+        return "lick takes `all`, `all long-term` or `stop`. To interview one card, write `lick <ID>` in a chat.";
+      }
       case "shed":
       case "evolve":
       case "strike":
@@ -2330,6 +2414,8 @@ export class Heart {
     this.economy.endProbes();
 
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
+    // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
+    await this.interviews.pumpAll();
     await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
     const feast = this.economy.view(
       states,
@@ -2349,8 +2435,9 @@ export class Heart {
 
   /** Wait for every running card (tests). */
   async idle(): Promise<void> {
-    while (this.running.size > 0 || this.adoptions.size > 0)
-      await Promise.allSettled([...this.running.values(), ...this.adoptions]);
+    while (this.running.size > 0 || this.adoptions.size > 0 || this.continuing.size > 0)
+      await Promise.allSettled([...this.running.values(), ...this.adoptions, ...this.continuing]);
+    await this.interviews.idle();
   }
 
   // ---------- notifications ----------
@@ -2668,5 +2755,10 @@ const EDITABLE = {
 /** Rounds of questions the judge answers in a row for an autonomous chat before one waits for the user. */
 const AUTONOMOUS_ROUNDS = 8;
 
+/** The commands the heart runs: the shared ones, and `lick all` / `lick stop` (ADR 0030). */
+export type HeartCommand = Command | "lick";
+
 /** Commands the heart runs when typed alone in a head's chat. shed, evolve and the skills stay on their buttons. */
 const TYPED_COMMAND = /^(bite|eat|bask|rattle)(?:\s+(\S.*))?$/i;
+/** `lick all [long-term]` and `lick stop` run in the heart; `lick <ID>` goes to the head as an interview. */
+const LICK_COMMAND = /^(lick)\s+(all(?:\s+(?:near-term|long-term))?|stop)$/i;

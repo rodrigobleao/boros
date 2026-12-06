@@ -9,6 +9,7 @@ import {
   RenameChatRequest,
   RuntimeId,
   SetChatModeRequest,
+  StartInterviewsRequest,
   SwapDecisionRequest,
   Tier,
 } from "@boros/shared";
@@ -166,6 +167,8 @@ export function createApp(d: AppDeps) {
       unread: h.notifier.unread(),
       approvals: h.runner.pendingApprovals(),
       pendingActions: h.listPendingActions(),
+      // lick all interviews waiting for a question only the user can answer (ADR 0030): the header counts them.
+      interviewsWaiting: h.interviews.waitingCount(),
       leases: h.leases(),
       settings: { commands: d.settings.get().commands, runtimes: d.settings.get().runtimes },
     });
@@ -226,6 +229,46 @@ export function createApp(d: AppDeps) {
       return chatFailed(c, e);
     }
   });
+  // lick all: the project's interview queue (ADR 0030).
+  app.get("/api/projects/:slug/interviews", (c) => c.json(h.interviews.view(c.req.param("slug"))));
+  app.post("/api/projects/:slug/interviews", async (c) => {
+    const body = StartInterviewsRequest.safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json({ error: "lane must be near-term or long-term" }, 400);
+    try {
+      const slug = h.projects.get(c.req.param("slug")).slug;
+      return c.json({ reply: await h.command(slug, "lick", `all ${body.data.lane ?? "near-term"}`) });
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  app.post("/api/projects/:slug/interviews/stop", async (c) => {
+    try {
+      return c.json({ reply: await h.command(h.projects.get(c.req.param("slug")).slug, "lick", "stop") });
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  app.post("/api/projects/:slug/interviews/mode", async (c) => {
+    const body = SetChatModeRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "mode must be manual or autonomous" }, 400);
+    try {
+      h.interviews.setMode(c.req.param("slug"), body.data.mode);
+      return c.json(h.interviews.view(c.req.param("slug")));
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  app.post("/api/projects/:slug/interviews/:card/:verb", (c) => {
+    const verb = c.req.param("verb");
+    if (verb !== "skip" && verb !== "drop") return c.json({ error: "skip or drop" }, 404);
+    try {
+      if (verb === "skip") h.interviews.skip(c.req.param("slug"), c.req.param("card"));
+      else h.interviews.drop(c.req.param("slug"), c.req.param("card"));
+      return c.json(h.interviews.view(c.req.param("slug")));
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
   app.post("/api/chats/:id/rename", async (c) => {
     const body = RenameChatRequest.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "title must be 1 to 120 characters" }, 400);
@@ -278,14 +321,14 @@ export function createApp(d: AppDeps) {
   });
 
   // ---------- local CLI (ADR 0022): commands and messages, never a tap or Face ID ----------
-  const CliCommand = z.enum(["bite", "eat", "bask", "rattle"]);
+  const CliCommand = z.enum(["bite", "eat", "bask", "rattle", "lick"]);
   const cliFailed = (c: Context, e: unknown) =>
     c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
   app.post("/api/cli/command", async (c) => {
     const body = z
       .object({ project: z.string().min(1), command: CliCommand, arg: z.string().min(1).optional() })
       .safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "commands: bite, eat, bask, rattle" }, 400);
+    if (!body.success) return c.json({ error: "commands: bite, eat, bask, rattle, lick" }, 400);
     try {
       return c.json({ reply: await h.command(body.data.project, body.data.command, body.data.arg) });
     } catch (e) {

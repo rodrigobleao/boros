@@ -66,6 +66,10 @@ cards:
 
 interview:
   maxQuestionsPerRound: 5
+  # How many backlog interviews `lick all` keeps open at once: more when the judge answers (autonomous).
+  maxParallel:
+    autonomous: 5
+    manual: 3
 
 commands:
   confirm: [eat, shed, evolve]

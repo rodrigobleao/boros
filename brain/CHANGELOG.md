@@ -10,6 +10,11 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
+- Head rules: `lick all [long-term]` and `lick stop` are commands the heart handles: a queue of backlog interviews,
+  a few card chats at a time, autonomous by default; a card chat opened by it ends with `promote_card` or
+  `cancel_card` (ADR 0030, HEART-39).
+- Defaults: `interview.maxParallel` (`autonomous: 5`, `manual: 3`): how many interview chats `lick all` keeps open at
+  once (HEART-39).
 - Defaults: `feast.quotaRetryMinutes` (15): work paused for quota tries again this often in case the provider reset
   the window early; the `usage.reset` event (passive) when a reading shows a window reset (HEART-43).
 - Research protocol (`protocols/research.md`): a research session answers a fang's question with a provisional

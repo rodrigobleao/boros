@@ -9,6 +9,8 @@ export const CONTROL_USAGE = [
   "boros eat <project>                run ready cards",
   "boros bite <project> [card]        run the next ready card, or that one",
   "boros bask <project>               stop starting cards",
+  "boros lick-all <project> [--long-term]  interview the backlog, a few chats at a time",
+  "boros lick-stop <project>          open no new interview; lick all ends with the open ones",
   "boros resume <project>             end every quota pause now: paused cards and a paused eat resume",
   "boros say <project|global> <text>  write to the boros chat; prints its answer",
   "boros reply <project> <card> <text>  answer a card's fang",
@@ -66,6 +68,15 @@ export function controlRequest(argv: string[]): ControlRequest | null {
   if (!cmd || !project) return null;
   if (cmd === "decisions") return decisionsRequest([project, ...rest]);
   if (cmd === "digest") return digestRequest(project, rest);
+  if (cmd === "lick-all") {
+    if (rest.length > 1 || (rest[0] !== undefined && rest[0] !== "--long-term")) return null;
+    const arg = rest[0] === "--long-term" ? "all long-term" : "all";
+    return { path: "/api/cli/command", body: { project, command: "lick", arg } };
+  }
+  if (cmd === "lick-stop")
+    return rest.length === 0
+      ? { path: "/api/cli/command", body: { project, command: "lick", arg: "stop" } }
+      : null;
   if (cmd === "resume") return rest.length === 0 ? { path: "/api/cli/resume", body: { project } } : null;
   const command = COMMANDS[cmd];
   if (command) {

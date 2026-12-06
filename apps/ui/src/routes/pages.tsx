@@ -7,6 +7,7 @@ import { BoardNotices, CardActions, CardDetailsModal, Loader } from "../componen
 import { Chat } from "../components/Chat";
 import { DecisionList } from "../components/DecisionList";
 import { DigestPanel } from "../components/DigestPanel";
+import { InterviewQueue } from "../components/InterviewQueue";
 import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { boardColumns } from "../lib/backlog";
@@ -212,6 +213,7 @@ export function BoardPage() {
         <p className="mb-3 text-danger">Could not load the board: {(cards.error as Error).message}</p>
       )}
       <BoardNotices project={project} />
+      <InterviewQueue project={project} hasBacklog={view.cards.some((c) => c.status === "backlog")} />
       {view.removing.map((id) => (
         <p key={id} className="mb-3 flex items-center gap-2 text-muted">
           <Loader label={`Waiting for the heart on ${id}`} />

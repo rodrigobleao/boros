@@ -85,6 +85,9 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
   every message, masks secrets in transcripts, tracks cost and usage, stops loops (same tool call repeated), and
   lets the rest of the heart await each turn. A project has several head chats (Boros Head, card chats, free chats;
   `sessions/chats.ts`, ADR 0027); head action results and pending actions are routed to the session that sent them.
+- **Interviews** (`interviews/queue.ts`): `lick all`, a persistent queue of backlog interviews per project (ADR 0030).
+  It keeps `interview.maxParallel` card chats open, opens the next when one ends (card promoted or cancelled, chat
+  dropped) or waits for the user, holds while the session window is at `feast.stopAtUsage`, and survives restarts.
 - **Runner** (`pipeline/runner.ts`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
   check, project lessons into `.claude/rules/lessons.md`, push, PR, chew review rounds, approval for high risk,
   merge queue (rebase, wait for CI, squash merge), card report on the issue, general lessons to the prey.
