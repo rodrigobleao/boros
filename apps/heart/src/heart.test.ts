@@ -3935,6 +3935,18 @@ describe("several head chats per project (ADR 0027)", () => {
     expect(t.heart.sessions.get(untouched.id)?.title).toBe("one");
   });
 
+  it("refuses a model switch on an archived chat and keeps the current Boros Head", async () => {
+    const t = heads();
+    const first = t.heart.head("app");
+    const second = t.heart.newBorosHead("app");
+    expect(() => t.heart.switchModel(first.id, "fake", "standard")).toThrow("archived");
+    expect(t.heart.sessions.isLive(first.id)).toBe(false);
+    expect(t.heart.head("app").id).toBe(second.id);
+    const chat = t.heart.createChat("app");
+    t.heart.archiveChat(chat.id);
+    expect(() => t.heart.switchModel(chat.id, "fake", "standard")).toThrow("archived");
+  });
+
   it("archives a chat only when asked, and it stays readable", async () => {
     const t = heads();
     const chat = t.heart.createChat("app");

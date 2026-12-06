@@ -192,7 +192,9 @@ function ModelSelector({ session }: { session: SessionInfo }) {
       <span className="text-muted">Model</span>
       <select
         value={value}
-        disabled={session.kind === "fang" || session.kind === "chew"}
+        disabled={
+          session.kind === "fang" || session.kind === "chew" || (session.chat?.archivedAt ?? null) !== null
+        }
         title={
           session.kind === "fang"
             ? "A running card switches model through a handoff: bask it, then resume."

@@ -718,6 +718,7 @@ export class Heart {
     const info = this.sessions.get(sessionId);
     const chat = this.sessions.chats.get(sessionId);
     if (!info || !chat) throw new Error("unknown chat");
+    if (info.chat?.archivedAt) throw new Error("this chat is archived; it is in History");
     if (this.sessions.isLive(sessionId) && !override) return info;
     const history = seed ?? this.conversationOf(sessionId);
     if (this.sessions.isLive(sessionId)) this.sessions.end(sessionId);
