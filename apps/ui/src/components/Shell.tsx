@@ -86,12 +86,14 @@ function SessionLink({
   s,
   project,
   card,
+  reviewerRunning,
 }: {
   s: SessionInfo;
   project: string;
   card: CardStatus | undefined;
+  reviewerRunning: boolean;
 }) {
-  const state = agentState(s, card);
+  const state = agentState(s, card, reviewerRunning);
   return (
     <Link
       to="/p/$project/fang/$session"
@@ -129,6 +131,9 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
                   s={s}
                   project={project}
                   card={cards.data?.find((c) => c.id === s.cardId)?.status}
+                  reviewerRunning={active.some(
+                    (o) => o.kind === "chew" && o.cardId === s.cardId && o.state === "running",
+                  )}
                 />
               ))
             )}
