@@ -15,6 +15,7 @@ import {
   liveFields,
 } from "../lib/card-details";
 import { checkEdit, editFields, editForm, isEditable, LANE_LABEL } from "../lib/card-edit";
+import { cardChatLinks } from "../lib/chats";
 import { useLive } from "../lib/hooks";
 import { askHeadToEdit, lickCard } from "../lib/lick";
 
@@ -392,36 +393,17 @@ export function CardDetailsModal({
                 {details.data && <Fields fields={liveFields(details.data)} />}
                 {details.data && (
                   <nav aria-label="Card sessions" className="mt-2 flex flex-wrap gap-3">
-                    {details.data.chat && (
+                    {cardChatLinks(details.data).map((l) => (
                       <Link
-                        to="/p/$project/chat/$session"
-                        params={{ project, session: details.data.chat }}
+                        key={l.label}
+                        to={l.to}
+                        params={{ project, session: l.session }}
                         onClick={onClose}
                         className="text-link underline hover:text-hover"
                       >
-                        Interview chat
+                        {l.label}
                       </Link>
-                    )}
-                    {details.data.fang && (
-                      <Link
-                        to="/p/$project/fang/$session"
-                        params={{ project, session: details.data.fang }}
-                        onClick={onClose}
-                        className="text-link underline hover:text-hover"
-                      >
-                        Fang
-                      </Link>
-                    )}
-                    {details.data.review && (
-                      <Link
-                        to="/p/$project/fang/$session"
-                        params={{ project, session: details.data.review }}
-                        onClick={onClose}
-                        className="text-link underline hover:text-hover"
-                      >
-                        Review
-                      </Link>
-                    )}
+                    ))}
                   </nav>
                 )}
               </section>

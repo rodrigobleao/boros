@@ -125,8 +125,8 @@ describe("unread chats", () => {
 describe("card chat links", () => {
   it("links the interview chat, the fang and the review that exist", () => {
     expect(cardChatLinks({ chat: "c", fang: "f", review: null })).toEqual([
-      { label: "Interview chat", session: "c" },
-      { label: "Fang", session: "f" },
+      { label: "Interview chat", session: "c", to: "/p/$project/chat/$session" },
+      { label: "Fang", session: "f", to: "/p/$project/fang/$session" },
     ]);
     expect(cardChatLinks({ chat: null, fang: null, review: null })).toEqual([]);
   });

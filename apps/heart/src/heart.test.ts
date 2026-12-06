@@ -653,6 +653,9 @@ describe("write requests for protected paths", () => {
       },
     });
     expect(t.heart.notifier.list().some((n) => n.event === "card.needs_decision")).toBe(true);
+    const fang = t.heart.runner.fangOf("app", "APP-1");
+    expect(fang).not.toBeNull();
+    expect(pending?.sessionId).toBe(fang);
     expect(committed(t.code)).not.toContain(SKILL);
 
     // Without biometric confirmation the API refuses and nothing happens.
@@ -2012,6 +2015,8 @@ describe("a fang asking to widen its write scope", () => {
     );
     const pending = t.heart.listPendingActions().find((a) => a.summary.includes("Widen APP-1's write scope"));
     expect(pending).toMatchObject({ confirm: "tap" });
+    expect(pending?.sessionId).toBe(t.heart.runner.fangOf("app", "APP-1"));
+    expect(pending?.sessionId).toBeTruthy();
     expect(pending?.summary).toContain("package.json");
     await t.heart.approveAction(pending?.id ?? "");
     await t.heart.idle();

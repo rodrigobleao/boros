@@ -86,14 +86,18 @@ export class UnreadTracker {
 export interface CardChatLink {
   label: string;
   session: string;
+  /** The route that opens it: an interview chat, or a fang's or reviewer's session. */
+  to: "/p/$project/chat/$session" | "/p/$project/fang/$session";
 }
 
 /** The chats a card's details link to: its interview chat, its fang and its review. */
 export function cardChatLinks(d: Pick<CardDetails, "chat" | "fang" | "review">): CardChatLink[] {
   return [
-    ...(d.chat ? [{ label: "Interview chat", session: d.chat }] : []),
-    ...(d.fang ? [{ label: "Fang", session: d.fang }] : []),
-    ...(d.review ? [{ label: "Review", session: d.review }] : []),
+    ...(d.chat
+      ? [{ label: "Interview chat", session: d.chat, to: "/p/$project/chat/$session" as const }]
+      : []),
+    ...(d.fang ? [{ label: "Fang", session: d.fang, to: "/p/$project/fang/$session" as const }] : []),
+    ...(d.review ? [{ label: "Review", session: d.review, to: "/p/$project/fang/$session" as const }] : []),
   ];
 }
 

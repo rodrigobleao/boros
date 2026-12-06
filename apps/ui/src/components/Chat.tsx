@@ -273,7 +273,8 @@ export function Chat({
   const available: Command[] = project
     ? ["bite", "eat", "rattle", "bask", "shed", "evolve", "strike", "milk"]
     : ["rattle", "hatch", "coil"];
-  const ended = session?.state === "ended";
+  // A head chat survives a heart restart (its next message reseeds it): only archiving ends it.
+  const ended = session?.chat ? session.chat.archivedAt !== null : session?.state === "ended";
 
   return (
     <div className="flex h-full flex-col">

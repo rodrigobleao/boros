@@ -933,7 +933,7 @@ export class Heart {
    * it is project-wide and goes to the project's current Boros Head (ADR 0027).
    */
   private noteForHead(projectSlug: string | null, note: string, sessionId?: string): void {
-    const target = sessionId ?? this.heads.get(projectSlug ?? "");
+    const target = sessionId ?? this.borosHeadId(projectSlug);
     const key = target ?? `none:${projectSlug ?? ""}`;
     this.headNotes.set(key, [...(this.headNotes.get(key) ?? []), note]);
     // Kept in the chat: results of background work (an adoption) must survive a reload.
@@ -1823,8 +1823,16 @@ export class Heart {
     return card;
   }
 
+  /** The chat project-wide events go to: the live Boros Head, or after a restart the stored current one. */
+  private borosHeadId(projectSlug: string | null): string | undefined {
+    return (
+      this.heads.get(projectSlug ?? "") ??
+      (projectSlug ? this.sessions.chats.currentBoros(projectSlug)?.sessionId : undefined)
+    );
+  }
+
   private systemMessage(projectSlug: string | null, text: string, sessionId?: string): void {
-    const headId = sessionId ?? this.heads.get(projectSlug ?? "");
+    const headId = sessionId ?? this.borosHeadId(projectSlug);
     this.hub.publish(
       {
         type: "chat.message",
@@ -2371,8 +2379,8 @@ function describeNewCard(c: BacklogNewCard | ReadyNewCard): string {
   ].join("; ");
 }
 
-/** Statuses a digest lists as failures (blocked) or parked cards. */
 const BOROS_HEAD_TITLE = "Boros Head";
+/** Statuses a digest lists as failures (blocked) or parked cards. */
 const DIGEST_STUCK: CardStatus[] = ["blocked", "needs_decision", "awaiting_approval"];
 
 /** Where a head's audited actions can be undone, appended to what it is told. */
