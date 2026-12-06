@@ -37,3 +37,5 @@ longer true.
 - zod 4 z.record(z.enum(...), V) requires every key: adding an EventName needs a default level for it in brain/defaults.yaml (HEART-38)
 - Remove every `mktemp -d` directory you create when you are done: pnpm installs there hold a full store (~0.7 GB each) and filled the disk on 2026-12-06 (principle 9)
 - Create temporary folders in heart tests with tempDir() from apps/heart/test/temp.ts (or register folders the code under test creates with removeLater()); a run that leaves a folder with its prefix fails at global teardown (FIX-21)
+- settings.test.ts pins which notification events are time_sensitive by default: adding a time_sensitive event needs that test changed (outside most cards' scope) (HEART-40)
+- In the sandbox $TMPDIR is the shared agent temp root (/tmp/claude-<uid>), not the per-cwd folder: per-card cleanup does not catch `mktemp -d "$TMPDIR/..."` folders, only the session itself can (HEART-40)
