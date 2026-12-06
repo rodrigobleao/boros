@@ -19,6 +19,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Defaults: the `judge` role (`roles.judge`).
 
 ### Changed
+- Head rules: a project has several head chats (Boros Head, card chats, free chats); action results come back in the
+  chat that sent the action, project-wide events go to the current Boros Head, and a card id being created by
+  another chat is refused (ADR 0027).
 - Head rules, `interview` and `plan-cards` skills: card actions (`create_cards`, `promote_card`, `update_card`,
   `cancel_card`, `retry_card`, `reply_fang`) run at once and are audited in each project's digest, where the user may
   undo them; a tap no longer approves them. `adopt_items` still waits for a tap; `release`, `create_project` and

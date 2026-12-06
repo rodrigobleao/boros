@@ -11,7 +11,11 @@ import {
 } from "./chats";
 import type { PendingAction } from "./hooks";
 
-function session(id: string, chat: NonNullable<SessionInfo["chat"]> | undefined, startedAt: string): SessionInfo {
+function session(
+  id: string,
+  chat: NonNullable<SessionInfo["chat"]> | undefined,
+  startedAt: string,
+): SessionInfo {
   return {
     id,
     project: "app",
@@ -65,7 +69,10 @@ describe("the sidebar's chats", () => {
   it("leaves archived chats to History, newest first", () => {
     const a = session("a", { ...open("free"), archivedAt: "2026-02-01" }, "2026-01-01");
     const b = session("b", { ...open("card"), archivedAt: "2026-03-01" }, "2026-01-02");
-    expect(historyChats([a, b, session("c", open("free"), "2026-01-03")]).map((s) => s.id)).toEqual(["b", "a"]);
+    expect(historyChats([a, b, session("c", open("free"), "2026-01-03")]).map((s) => s.id)).toEqual([
+      "b",
+      "a",
+    ]);
   });
 });
 

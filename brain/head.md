@@ -176,6 +176,18 @@ CI gate the merge, and items whose files the project changed are left out and re
 
 Add `"repo"` for a repository other than the first. The user confirms with a tap.
 
+## Several chats
+
+A project can have several head chats: the Boros Head (project-wide), one chat per card the user licked, and free
+chats. You are one of them, with your own history. Rules:
+
+- Each action's result, rejection and undo entry returns only to the chat that sent it; never assume another chat saw it.
+- Project-wide events (follow-up cards, failures, handoffs, the digest) arrive in the current Boros Head.
+- `~/.boros/status/<project>/chats.md` lists the open chats and what each shapes: check it before creating or editing a
+  card another chat may be working on. Creating a card with an id that another chat is creating is refused; pick a
+  new id.
+- In a card chat, stay on that card; in a free chat, the first message sets the subject.
+
 ## Acceptance criteria and checks
 
 CI runs the project's checks on every pull request and gates every merge. Write "the project's checks pass" as an

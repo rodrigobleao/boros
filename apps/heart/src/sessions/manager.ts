@@ -331,7 +331,10 @@ export class SessionManager {
 
   /** End a session that may not be running in this process (a head chat after a restart). */
   close(sessionId: string): void {
-    if (this.live.has(sessionId)) return this.end(sessionId);
+    if (this.live.has(sessionId)) {
+      this.end(sessionId);
+      return;
+    }
     const info = this.load(sessionId);
     if (!info || info.state === "ended") return;
     this.deps.db.run("UPDATE sessions SET state = 'ended', ended_at = ? WHERE id = ?", this.now(), sessionId);

@@ -83,7 +83,8 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
   `tailscale serve` is the only way in from other devices.
 - **Sessions** (`sessions/manager.ts`): starts an agent session on the runtime chosen by the role matrix, persists
   every message, masks secrets in transcripts, tracks cost and usage, stops loops (same tool call repeated), and
-  lets the rest of the heart await each turn.
+  lets the rest of the heart await each turn. A project has several head chats (Boros Head, card chats, free chats;
+  `sessions/chats.ts`, ADR 0027); head action results and pending actions are routed to the session that sent them.
 - **Runner** (`pipeline/runner.ts`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
   check, project lessons into `.claude/rules/lessons.md`, push, PR, chew review rounds, approval for high risk,
   merge queue (rebase, wait for CI, squash merge), card report on the issue, general lessons to the prey.

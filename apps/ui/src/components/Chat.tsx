@@ -278,9 +278,7 @@ export function Chat({
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 border-b border-border px-4 py-2">
-        <h1 className="truncate text-lg font-semibold">
-          {session ? chatTitle(session) : "Boros Head"}
-        </h1>
+        <h1 className="truncate text-lg font-semibold">{session ? chatTitle(session) : "Boros Head"}</h1>
         {session && <span className="text-sm text-muted">${session.costUsd.toFixed(2)}</span>}
         <div className="ml-auto flex items-center gap-2">
           {session && session.state === "running" && (

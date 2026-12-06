@@ -181,7 +181,7 @@ export function Shell() {
       }),
     [router],
   );
-  const unread = heart.data?.unread ?? 0;
+  const unreadCount = heart.data?.unread ?? 0;
   // Every pending item across chats.
   const approvals = pendingTotal(heart.data?.approvals ?? [], heart.data?.pendingActions ?? []);
   // A message in a chat that is not on screen marks it unread.
@@ -222,11 +222,11 @@ export function Shell() {
           <Link
             to="/notifications"
             className="relative rounded-full px-2 py-1 text-sm hover:bg-highlight hover:text-hover transition-colors"
-            aria-label={`Notifications, ${unread} unread`}
+            aria-label={`Notifications, ${unreadCount} unread`}
           >
             Inbox
-            {unread > 0 && (
-              <span className="ml-1 rounded-full bg-accent px-1.5 text-xs text-on-accent">{unread}</span>
+            {unreadCount > 0 && (
+              <span className="ml-1 rounded-full bg-accent px-1.5 text-xs text-on-accent">{unreadCount}</span>
             )}
           </Link>
         </div>

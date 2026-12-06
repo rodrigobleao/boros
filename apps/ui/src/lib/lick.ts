@@ -18,9 +18,13 @@ async function openCardChat(
   deps: LickDeps,
 ): Promise<void> {
   const chat = OpenCardChatResponse.parse(
-    await deps.request("POST", `/api/projects/${encodeURIComponent(project)}/cards/${encodeURIComponent(cardId)}/chat`, {
-      message,
-    }),
+    await deps.request(
+      "POST",
+      `/api/projects/${encodeURIComponent(project)}/cards/${encodeURIComponent(cardId)}/chat`,
+      {
+        message,
+      },
+    ),
   );
   if (!chat.created && repeat)
     await deps.request("POST", "/api/chat", { sessionId: chat.session.id, text: message });

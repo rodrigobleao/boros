@@ -1,6 +1,6 @@
 import { BacklogLane, type Card, CardDetails } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
@@ -390,6 +390,40 @@ export function CardDetailsModal({
                   </p>
                 )}
                 {details.data && <Fields fields={liveFields(details.data)} />}
+                {details.data && (
+                  <nav aria-label="Card sessions" className="mt-2 flex flex-wrap gap-3">
+                    {details.data.chat && (
+                      <Link
+                        to="/p/$project/chat/$session"
+                        params={{ project, session: details.data.chat }}
+                        onClick={onClose}
+                        className="text-link underline hover:text-hover"
+                      >
+                        Interview chat
+                      </Link>
+                    )}
+                    {details.data.fang && (
+                      <Link
+                        to="/p/$project/fang/$session"
+                        params={{ project, session: details.data.fang }}
+                        onClick={onClose}
+                        className="text-link underline hover:text-hover"
+                      >
+                        Fang
+                      </Link>
+                    )}
+                    {details.data.review && (
+                      <Link
+                        to="/p/$project/fang/$session"
+                        params={{ project, session: details.data.review }}
+                        onClick={onClose}
+                        className="text-link underline hover:text-hover"
+                      >
+                        Review
+                      </Link>
+                    )}
+                  </nav>
+                )}
               </section>
               {cardSections(card).map((s) => (
                 <section key={s.title} className="mb-4 last:mb-0">
