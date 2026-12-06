@@ -8,6 +8,7 @@ import {
   type CardStatus,
   type ChatMode,
   type Command,
+  type Digest,
   type EditCardRequest,
   type EventName,
   type FeastState,
@@ -16,6 +17,7 @@ import {
   type RuntimeId,
   type SessionInfo,
   type Tier,
+  type UndoEntry,
 } from "@boros/shared";
 import { z } from "zod";
 import type { CardsBackend } from "./core/backend";
@@ -23,6 +25,9 @@ import { Hub } from "./core/hub";
 import type { Db } from "./db/database";
 import { DecisionLedger } from "./decisions/ledger";
 import { DecisionService } from "./decisions/service";
+import { DigestService, type DigestSources } from "./digest/digest";
+import { undoAction } from "./digest/undo";
+import { UndoLog } from "./digest/undo-log";
 import { Economy } from "./feast/economy";
 import { UsageTracker } from "./feast/usage";
 import { Git } from "./git";
@@ -55,6 +60,7 @@ import {
   type HeadAction,
   needsTap,
   parseActions,
+  parseFangReport,
   parseQuestions,
   type ReadyNewCard,
 } from "./sessions/protocol";
@@ -114,6 +120,10 @@ export class Heart {
   readonly decisions: DecisionService;
   /** Answers fangs' questions and autonomous interviews instead of the user (brain/protocols/judge.md). */
   readonly judge: Judge;
+  /** Card actions heads ran without waiting, with what each card was before (ADR 0026). */
+  readonly undoLog: UndoLog;
+  /** Each project's digest: what the user audits instead of approving (ADR 0026). */
+  readonly digest: DigestService;
   private running = new Map<string, Promise<unknown>>(); // key project/card
   private heads = new Map<string, string>(); // project slug ("" = global) -> session id
   /** Cards the user's edit is being saved to (project/card): they cannot start meanwhile. */
@@ -183,6 +193,15 @@ export class Heart {
       tokenCap: d.researchTokenCap,
       now: this.now,
     });
+    this.undoLog = new UndoLog(d.db, this.now);
+    this.digest = new DigestService({
+      db: d.db,
+      settings: () => d.settings.get().notifications,
+      projects: () => this.projects.list().map((p) => p.slug),
+      sources: (project) => this.digestSources(project),
+      send: (_project, title, body, url) => this.notify("digest.ready", title, body, url),
+      now: this.now,
+    });
     this.judge = new Judge({
       sessions: this.sessions,
       instructions: this.instructions,
@@ -204,7 +223,7 @@ export class Heart {
         await this.provisioner.proposeToPrey(p, c, l);
       },
       recordMerge: (p, c, repoPath, firstPass) => this.prey.recordMerge(p.slug, c.id, repoPath, firstPass),
-      notify: (e, t, b, u) => this.notify(e, t, b, u),
+      notify: (e, t, b, u) => this.notify(this.fangEvent(e, b, u), t, b, u),
       setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
       mergeLock: (fn) => this.mergeLock(fn),
       windowPct: () => this.economy.windowPct(),
@@ -288,12 +307,28 @@ export class Heart {
     return info && (info.kind === "fang" || info.kind === "chew") ? info.project : null;
   }
 
+  /**
+   * A fang that waits for the user on the irreversible final step of a one-way door is time sensitive (ADR 0026):
+   * the runner's escalation of such a question is sent as card.one_way_door instead of card.needs_decision.
+   */
+  private fangEvent(event: EventName, body: string, url?: string): EventName {
+    if (event !== "card.needs_decision" || !url || body.startsWith("Token budget exhausted")) return event;
+    const match = /^\/p\/([^/]+)\/fang\/([^/]+)$/.exec(url);
+    const fang = match ? this.runner.fangOf(match[1] ?? "", match[2] ?? "") : null;
+    if (!fang) return event;
+    const last = this.sessions
+      .messages(fang)
+      .filter((m) => m.role === "assistant")
+      .at(-1);
+    const report = last ? parseFangReport(last.text) : null;
+    return report?.status === "needs_decision" && report.irreversible ? "card.one_way_door" : event;
+  }
+
   private now = (): Date => (this.d.now ?? (() => new Date()))();
 
   // ---------- lifecycle ----------
 
   start(tickMs = 5_000): void {
-    this.notifier.markSleepStart();
     void this.recover()
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
       .catch((e) => this.problem(e));
@@ -422,6 +457,7 @@ export class Heart {
       card.id,
     );
     this.cacheCard(project.slug, { ...(row ? (JSON.parse(row.json) as Card) : card), status });
+    if (status === "done") this.digest.recordMerged(project.slug, card);
     this.hub.publish({ type: "card.updated", project: project.slug, cardId: card.id, status }, project.slug);
   }
 
@@ -763,7 +799,8 @@ export class Heart {
   }
 
   /**
-   * Execute or queue the privileged actions a head requested. Sensitive ones wait for biometric approval.
+   * Execute or queue the privileged actions a head requested. Card actions run at once and go in the undo log
+   * (ADR 0026); an adoption waits for a tap; release, create_project and start_rescue wait for Face ID.
    * Refused actions and an invalid questions block are reported back to the head.
    */
   private async handleHeadOutput(
@@ -817,14 +854,16 @@ export class Heart {
         );
         continue;
       }
+      // Run at once (ADR 0026); a head that names cards the project does not have is told so.
+      const unknown = this.unknownCards(projectSlug, action);
+      if (unknown) this.noteForHead(projectSlug, unknown.trim());
       try {
         await this.execute(projectSlug, action);
       } catch (e) {
         const ids = action.action === "create_cards" ? action.cards.map((c) => c.id) : [];
-        this.noteForHead(
-          projectSlug,
-          `${actionName(action.action, ids)} failed: ${e instanceof Error ? e.message : String(e)}`,
-        );
+        const why = e instanceof Error ? e.message : String(e);
+        this.d.log?.warn(`${action.action} in ${projectSlug ?? "the global chat"} failed: ${why}`);
+        this.noteForHead(projectSlug, `${actionName(action.action, ids)} failed: ${why}`);
       }
     }
     // In autonomous mode the judge answers the questions; in manual mode (the default) they wait for the user.
@@ -840,8 +879,9 @@ export class Heart {
   }
 
   /**
-   * Everything waiting for the user: head actions and fangs' write requests. `confirm` says how: a tap (card
-   * actions, ADR 0012, and creating Ready cards, ADR 0023) or Face ID / Touch ID (everything else).
+   * Everything waiting for the user: head actions and fangs' write requests. `confirm` says how: a tap (an adoption)
+   * or Face ID / Touch ID (release, create_project, start_rescue, protected writes). Other card actions never wait:
+   * they run at once and are audited in the digest (ADR 0026).
    */
   listPendingActions(): PendingAction[] {
     return [
@@ -924,6 +964,7 @@ export class Heart {
           action.cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
         );
         const created: string[] = [];
+        const audited: string[] = [];
         for (const c of action.cards) {
           const card = this.newCard(target, c);
           const withRisk = { ...card, risk: effectiveRisk(card, target) };
@@ -940,10 +981,12 @@ export class Heart {
             .filter(Boolean)
             .join(", ");
           created.push(tags ? `${saved.id} (${tags})` : saved.id);
+          if (saved.status === "ready")
+            audited.push(this.audit(target, saved.id, "create_cards", describeNewCard(c), null).id);
         }
         this.noteForHead(
           projectSlug,
-          `Created ${created.length} card(s)${target !== projectSlug ? ` in ${target}` : ""}: ${created.join(", ")}`,
+          `Created ${created.length} card(s)${target !== projectSlug ? ` in ${target}` : ""}: ${created.join(", ")}${auditNote(audited)}`,
         );
         return;
       }
@@ -973,34 +1016,35 @@ export class Heart {
         const project = this.ownProject(projectSlug);
         const fang = this.runner.fangOf(project.slug, action.card);
         if (!fang) throw new Error(`${action.card} is not running: there is no fang to answer`);
-        this.sessionMessage(project.slug, fang, "Answer from the boros chat, confirmed by the user:");
+        this.sessionMessage(project.slug, fang, "Answer from the boros chat:");
         // A waiting fang takes it as the user's answer; a working one as steering, as from its own tab.
         if (!this.runner.deliverReply(fang, action.text))
           void this.sessions.send(fang, action.text).catch(() => {});
-        this.noteForHead(projectSlug, `Answered ${action.card}'s fang.`);
+        const entry = this.audit(project.slug, action.card, "reply_fang", describeAction(action), null);
+        this.noteForHead(projectSlug, `Answered ${action.card}'s fang (${entry.id} in the digest).`);
         return;
       }
       case "cancel_card": {
         const project = this.ownProject(projectSlug);
         const card = await this.unfinishedCard(project, action.card);
-        if (this.runner.cancel(project.slug, card.id, action.reason)) {
-          this.noteForHead(
-            projectSlug,
-            `Cancelling ${card.id}: it stops at its next step; its work stays on its branch.`,
-          );
-          return;
-        }
-        await this.setCardStatus(project, card, "cancelled");
-        await this.d.backend.comment(project, card, `### boros cancelled this card\n\n${action.reason}`);
-        this.noteForHead(projectSlug, `Cancelled ${card.id}.`);
+        const running = await this.cancelCard(project, card, action.reason);
+        const entry = this.audit(project.slug, card.id, "cancel_card", describeAction(action), card);
+        this.noteForHead(
+          projectSlug,
+          running
+            ? `Cancelling ${card.id}: it stops at its next step; its work stays on its branch.${auditNote([entry.id])}`
+            : `Cancelled ${card.id}.${auditNote([entry.id])}`,
+        );
         return;
       }
       case "retry_card": {
         const project = this.ownProject(projectSlug);
+        const before = await this.findCard(project, action.card);
         const { branch, found } = await this.retryCard(project.slug, action.card, action.reason);
+        const entry = this.audit(project.slug, action.card, "retry_card", describeAction(action), before);
         this.noteForHead(
           projectSlug,
-          `${action.card} is back in Ready; it ${found ? `continues on branch ${branch}` : "starts from the default branch (its branch no longer exists)"}.`,
+          `${action.card} is back in Ready; it ${found ? `continues on branch ${branch}` : "starts from the default branch (its branch no longer exists)"}.${auditNote([entry.id])}`,
         );
         return;
       }
@@ -1031,7 +1075,8 @@ export class Heart {
           { type: "card.updated", project: project.slug, cardId: updated.id, status: updated.status },
           project.slug,
         );
-        this.noteForHead(projectSlug, `Updated ${updated.id} (${changed}).`);
+        const entry = this.audit(project.slug, updated.id, "update_card", describeAction(action), card);
+        this.noteForHead(projectSlug, `Updated ${updated.id} (${changed}).${auditNote([entry.id])}`);
         return;
       }
       case "promote_card": {
@@ -1053,7 +1098,11 @@ export class Heart {
           { type: "card.updated", project: project.slug, cardId: ready.id, status: ready.status },
           project.slug,
         );
-        this.noteForHead(projectSlug, `Promoted ${ready.id} to Ready (risk ${ready.risk}).`);
+        const entry = this.audit(project.slug, ready.id, "promote_card", describeAction(action), card);
+        this.noteForHead(
+          projectSlug,
+          `Promoted ${ready.id} to Ready (risk ${ready.risk}).${auditNote([entry.id])}`,
+        );
         return;
       }
       case "adopt_items": {
@@ -1103,6 +1152,172 @@ export class Heart {
         return;
       }
     }
+  }
+
+  /** A card action a head ran without waiting goes in the undo log and the project's digest (ADR 0026). */
+  private audit(
+    project: string,
+    card: string,
+    action: UndoEntry["action"],
+    summary: string,
+    before: Card | null,
+  ): UndoEntry {
+    const entry = this.undoLog.record({ project, card, action, summary, before });
+    this.hub.publish({ type: "digest.updated", project }, project);
+    return entry;
+  }
+
+  /** Cancel a card: a running one stops at its next step. Resolves true when it was running. */
+  private async cancelCard(project: Project, card: Card, reason: string): Promise<boolean> {
+    if (this.runner.cancel(project.slug, card.id, reason)) return true;
+    await this.setCardStatus(project, card, "cancelled");
+    await this.d.backend.comment(project, card, `### boros cancelled this card\n\n${reason}`);
+    return false;
+  }
+
+  // ---------- digest and undo (ADR 0026) ----------
+
+  /** Take back a head action of the undo log; the head is told. */
+  async undo(id: string): Promise<UndoEntry> {
+    const entry = await undoAction(
+      {
+        log: this.undoLog,
+        project: (slug) => this.projects.get(slug),
+        findCard: (project, cardId) => this.findCard(project, cardId),
+        running: (project, card) => this.running.has(`${project.slug}/${card.id}`),
+        cancel: async (project, card, reason) => {
+          await this.cancelCard(project, card, reason);
+        },
+        restore: async (project, card) => {
+          await this.d.backend.updateCard(project, card);
+          this.cacheCard(project.slug, card);
+          this.runner.amend(project.slug, card);
+          this.hub.publish(
+            { type: "card.updated", project: project.slug, cardId: card.id, status: card.status },
+            project.slug,
+          );
+        },
+        retry: async (project, card, before, reason) => {
+          if (before?.status === "backlog") {
+            await this.setCardStatus(project, card, "backlog");
+            return;
+          }
+          await this.runner.prepareRetry(project, card, reason);
+          await this.setCardStatus(project, card, "ready");
+        },
+        comment: (project, card, body) =>
+          this.d.backend
+            .comment(project, card, body)
+            .catch((e) => this.problem(e, `commenting on ${card.id}'s undo`)),
+      },
+      id,
+    );
+    this.noteForHead(
+      entry.project,
+      `The user undid ${entry.id} (${entry.summary.split("\n")[0]}): ${entry.undoNote ?? ""}`,
+    );
+    this.hub.publish({ type: "digest.updated", project: entry.project }, entry.project);
+    return entry;
+  }
+
+  /** A project's digest as it stands; `opened` counts it as opened by the user. */
+  async digestOf(projectSlug: string, opened = false): Promise<Digest> {
+    const project = this.projects.get(projectSlug);
+    if (opened) this.digest.open(project.slug);
+    return this.digest.view(project.slug);
+  }
+
+  /**
+   * Act on an item of a project's digest: accept or swap its decision, undo its action, or only acknowledge it.
+   * Every verb also acknowledges the item. Resolves with what changed, in one line.
+   */
+  async digestAct(
+    projectSlug: string,
+    itemId: number,
+    verb: "accept" | "swap" | "undo" | "acknowledge",
+    option?: string,
+  ): Promise<string> {
+    const project = this.projects.get(projectSlug);
+    await this.digest.sync(project.slug);
+    const item = this.digest.item(itemId);
+    if (!item || item.project !== project.slug || !item.open)
+      throw new Error(`#${itemId} is not an open item of ${project.slug}'s digest`);
+    let reply: string;
+    switch (verb) {
+      case "accept": {
+        if (item.kind !== "decision") throw new Error(`#${itemId} is not a decision`);
+        const d = this.decisions.accept(item.ref);
+        this.digest.recordAudit(project.slug, d.id, "accepted");
+        reply = `${d.id} accepted: ${d.choice}`;
+        break;
+      }
+      case "swap": {
+        if (item.kind !== "decision") throw new Error(`#${itemId} is not a decision`);
+        const r = await this.decisions.swap(item.ref, option);
+        this.digest.recordAudit(project.slug, r.old.id, "swapped");
+        reply = `${r.old.id} swapped for ${r.replacement.id}: ${r.replacement.choice}. Backlog card ${r.card.id} implements it.`;
+        break;
+      }
+      case "undo": {
+        if (item.kind !== "action") throw new Error(`#${itemId} is not an action`);
+        const entry = await this.undo(item.ref);
+        reply = `${entry.id} undone: ${entry.undoNote ?? ""}`;
+        break;
+      }
+      case "acknowledge":
+        reply = `#${itemId} acknowledged.`;
+        break;
+    }
+    if (this.digest.item(itemId)?.open) this.digest.acknowledge(project.slug, [itemId]);
+    this.hub.publish({ type: "digest.updated", project: project.slug }, project.slug);
+    return reply;
+  }
+
+  /** Acknowledge items of a project's digest, one by one, or every open one. */
+  acknowledgeDigest(projectSlug: string, items: number[] | "all"): number[] {
+    const project = this.projects.get(projectSlug);
+    const done = this.digest.acknowledge(project.slug, items);
+    this.hub.publish({ type: "digest.updated", project: project.slug }, project.slug);
+    return done;
+  }
+
+  /** What a project's digest is built from: the ledger, the undo log, the cards' cache, the scheduler and quota. */
+  private async digestSources(projectSlug: string): Promise<DigestSources> {
+    const decisions = this.decisions
+      .list(projectSlug)
+      .filter((x) => x.status === "provisional" && !x.supersededBy);
+    const actions = this.undoLog.list(projectSlug, true);
+    const cards = this.d.db
+      .all<{ json: string }>("SELECT json FROM cards WHERE project = ?", projectSlug)
+      .map((r) => JSON.parse(r.json) as Card);
+    const stuck: DigestSources["stuck"] = [];
+    for (const card of cards.filter((c) => DIGEST_STUCK.includes(c.status))) {
+      const details = await this.status.details(projectSlug, card.id).catch(() => null);
+      const why =
+        card.status === "awaiting_approval"
+          ? "waiting for your Face ID to merge"
+          : (details?.question ?? details?.error ?? "no reason recorded");
+      stuck.push({ card, why: why.replace(/\s+/g, " ").slice(0, 300) });
+    }
+    const byId = new Map(cards.map((c) => [c.id, c]));
+    const frozen = frozenContracts(cards);
+    const eat = this.economy.eatState(projectSlug);
+    const idle = cards
+      .filter(
+        (c) => c.status === "ready" && !HEART_CARD.test(c.id) && !this.running.has(`${projectSlug}/${c.id}`),
+      )
+      .map((c) => {
+        const waits = blockers(c, byId, frozen);
+        if (waits.length > 0) return `${c.id} waits for ${waits.join(", ")}`;
+        if (eat.state !== "eating")
+          return `${c.id}: ${projectSlug} is not eating${eat.reason ? ` (${eat.reason})` : ""}`;
+        return `${c.id}: no free agent, quota or its write scope overlaps a running card`;
+      });
+    const quota = this.usage.all().map((u) => {
+      const pct = (w: { usedPct: number | null }) => (w.usedPct === null ? "?" : `${Math.round(w.usedPct)}%`);
+      return `${u.runtime} session ${pct(u.session)}, weekly ${pct(u.weekly)}`;
+    });
+    return { decisions, actions, stuck, idle, quota };
   }
 
   /**
@@ -1692,7 +1907,7 @@ export class Heart {
     }
 
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
-    await this.notifier.maybeSendSummary();
+    await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
     const feast = this.economy.view(
       states,
       (p) => this.runningIn(p),
@@ -1766,7 +1981,7 @@ export class Heart {
 interface PendingHeadAction {
   project: string | null;
   action: HeadAction;
-  /** Card actions need a tap in the chat; the rest needs Face ID / Touch ID. */
+  /** An adoption needs a tap in the chat; the rest needs Face ID / Touch ID. */
   confirm: "tap" | "biometric";
   /** What the user is asked to confirm. */
   summary: string;
@@ -1900,6 +2115,14 @@ function describeNewCard(c: BacklogNewCard | ReadyNewCard): string {
     `depends on ${c.dependsOn.join(", ") || "nothing"}`,
     `acceptance criteria:\n${c.acceptance.map((a) => `  - ${a}`).join("\n")}`,
   ].join("; ");
+}
+
+/** Statuses a digest lists as failures (blocked) or parked cards. */
+const DIGEST_STUCK: CardStatus[] = ["blocked", "needs_decision", "awaiting_approval"];
+
+/** Where a head's audited actions can be undone, appended to what it is told. */
+function auditNote(ids: string[]): string {
+  return ids.length === 0 ? "" : ` The user audits it in the digest and may undo it (${ids.join(", ")}).`;
 }
 
 /** Rescue sessions are recorded as cards, but the scheduler never runs them (ADR 0014). */

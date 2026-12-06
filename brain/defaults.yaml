@@ -73,36 +73,37 @@ notifications:
     - { days: [mon, tue, wed, thu, fri], from: "08:00", to: "09:00", period: awake }
     - { days: [mon, tue, wed, thu, fri], from: "18:00", to: "23:00", period: awake }
     - { days: [sat, sun], from: "08:00", to: "23:00", period: awake }
-  push:
-    work: [high, medium, low]
-    awake: [high, medium]
-    sleep: [high]
+  # passive never pushes; active pushes in work and awake time; time_sensitive pushes in every period (ADR 0026).
   events:
-    head.question: medium
-    card.needs_decision: medium
-    card.research_request: medium
-    card.high_risk_approval: high
-    card.blocked: medium
-    card.started: low
-    card.pr_opened: low
-    card.review_changes: low
-    card.finished: medium
-    card.budget_alert: medium
-    card.handoff: medium
-    eat.started: low
-    eat.paused: medium
-    eat.resumed: low
-    eat.finished: medium
-    feasting.started: low
-    feasting.finished: medium
-    usage.50: low
-    usage.75: low
-    usage.90: medium
-    usage.weekly_reserve: high
-    version.ready_to_shed: medium
-    brain.update_available: low
-    heart.problem: high
-  summaryOnSleepEnd: true
+    head.question: active
+    card.needs_decision: active
+    card.research_request: passive
+    card.high_risk_approval: time_sensitive
+    card.one_way_door: time_sensitive
+    card.blocked: active
+    card.started: passive
+    card.pr_opened: passive
+    card.review_changes: passive
+    card.finished: passive
+    card.budget_alert: passive
+    card.handoff: passive
+    eat.started: passive
+    eat.paused: passive
+    eat.resumed: passive
+    eat.finished: passive
+    feasting.started: passive
+    feasting.finished: passive
+    usage.50: passive
+    usage.75: passive
+    usage.90: active
+    usage.weekly_reserve: active
+    version.ready_to_shed: passive
+    brain.update_available: passive
+    heart.problem: time_sensitive
+    main.red: time_sensitive
+    digest.ready: active
+  # Each project's daily digest (local HH:MM); null sends it when the sleep period ends.
+  digestAt: null
 
 transcripts:
   retentionDays: 30

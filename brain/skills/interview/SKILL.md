@@ -43,9 +43,9 @@ description: The "lick" process. Use for any request that is not a command — a
 
 1. Show the summary: architecture decisions first (decision, rejected alternatives, consequences, risks), including
    those you decided alone, then the feature spec or the bug report, then the prey items the user accepted.
-2. In the same message, continue with the `plan-cards` skill and send its actions: the user's tap on them is the
-   approval. Never ask for approval in plain text. If the user rejects an action or asks for changes, revise and send
-   the summary and the action again. Decisions, rules and accepted prey items become cards too:
+2. In the same message, continue with the `plan-cards` skill and send its actions. They run at once; the user audits
+   them in the project's digest and may undo them (ADR 0026). Never ask for approval in plain text. If the user undoes
+   an action or asks for changes, revise and send the summary and the action again. Decisions, rules and accepted prey items become cards too:
    - an architecture decision → a `docs` card writing `docs/adr/NNNN-title.md` (or the project's decision log);
    - a new rule the user wants every agent to follow → a `docs` card editing `AGENTS.md` or `.claude/rules/`;
    - accepted prey items that can be copied as they are → one `adopt_items` action for all of them (no card;

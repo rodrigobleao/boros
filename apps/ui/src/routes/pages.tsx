@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { BoardNotices, CardActions, CardDetailsModal, Loader } from "../components/CardDetails";
 import { Chat } from "../components/Chat";
 import { DecisionList } from "../components/DecisionList";
+import { DigestPanel } from "../components/DigestPanel";
 import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { boardColumns } from "../lib/backlog";
@@ -215,6 +216,7 @@ export function BoardPage() {
           </section>
         ))}
       </div>
+      <DigestPanel project={project} />
       <DecisionList project={project} />
       {open && (
         <CardDetailsModal
@@ -337,7 +339,7 @@ export function ProjectsPage() {
 interface NotificationRow {
   id: string;
   event: string;
-  priority: string;
+  level: string;
   title: string;
   body: string;
   url: string | null;
@@ -395,7 +397,8 @@ export function NotificationsPage() {
             )}
             <p className="text-sm">{n.body}</p>
             <p className="text-xs text-muted">
-              {new Date(n.at).toLocaleString()} · {n.priority} · {n.pushed ? "pushed" : "silent"}
+              {new Date(n.at).toLocaleString()} · {n.level.replace("_", " ")} ·{" "}
+              {n.pushed ? "pushed" : "silent"}
             </p>
           </li>
         ))}

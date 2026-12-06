@@ -195,3 +195,95 @@ export type Decision = z.infer<typeof Decision>;
 export function decisionState(d: Pick<Decision, "status" | "supersededBy">): DecisionStatus | "swapped" {
   return d.supersededBy ? "swapped" : d.status;
 }
+
+/**
+ * Card actions a head runs at once (ADR 0026): each one is recorded in the undo log, with the card as it was before,
+ * and listed in the project's digest for the user to audit.
+ */
+export const AUDITED_ACTIONS = [
+  "create_cards",
+  "promote_card",
+  "update_card",
+  "cancel_card",
+  "retry_card",
+  "reply_fang",
+] as const;
+export const AuditedAction = z.enum(AUDITED_ACTIONS);
+export type AuditedAction = z.infer<typeof AuditedAction>;
+
+/** One executed head action in the undo log. */
+export const UndoEntry = z.object({
+  id: z.string().regex(/^U-\d+$/),
+  project: z.string(),
+  card: z.string(),
+  action: AuditedAction,
+  /** What the head did, as the user reads it. */
+  summary: z.string(),
+  /** A reply to a fang cannot be taken back: it is listed without undo. */
+  undoable: z.boolean(),
+  at: z.string(),
+  undoneAt: z.string().nullable(),
+  /** What the undo did. */
+  undoNote: z.string().nullable(),
+});
+export type UndoEntry = z.infer<typeof UndoEntry>;
+
+/**
+ * What a digest lists, in its order: provisional decisions to audit, actions to undo, failures, parked cards, then
+ * merged cards (collapsed into one line).
+ */
+export const DIGEST_KINDS = ["decision", "action", "failure", "parked", "merged"] as const;
+export const DigestKind = z.enum(DIGEST_KINDS);
+export type DigestKind = z.infer<typeof DigestKind>;
+
+export const DigestVerb = z.enum(["accept", "swap", "undo"]);
+export type DigestVerb = z.infer<typeof DigestVerb>;
+
+/** An item of a project's digest inbox: open until the user acknowledges it. */
+export const DigestItem = z.object({
+  id: z.number().int().positive(),
+  project: z.string(),
+  kind: DigestKind,
+  /** The decision (D-n), undo entry (U-n) or card it is about. */
+  ref: z.string(),
+  card: z.string().nullable(),
+  title: z.string(),
+  detail: z.string(),
+  at: z.string(),
+  /** What the user may do besides acknowledging it. */
+  verbs: z.array(DigestVerb),
+  /** For a decision: the options it may be swapped to. */
+  swapOptions: z.array(z.string()),
+});
+export type DigestItem = z.infer<typeof DigestItem>;
+
+/** One day of digests: how many were opened, and how many audited decisions were swapped (vetoed). */
+export const DigestDay = z.object({
+  day: z.string(),
+  sent: z.number().int().nonnegative(),
+  opened: z.number().int().nonnegative(),
+  openRate: z.number().min(0).max(1).nullable(),
+  audited: z.number().int().nonnegative(),
+  swapped: z.number().int().nonnegative(),
+  vetoRate: z.number().min(0).max(1).nullable(),
+});
+export type DigestDay = z.infer<typeof DigestDay>;
+
+export const Digest = z.object({
+  project: z.string(),
+  /** Open items, in the digest's order. */
+  items: z.array(DigestItem),
+  /** Why Ready cards did not run. */
+  idle: z.array(z.string()),
+  /** Quota of each runtime, one line each. */
+  quota: z.array(z.string()),
+  /** The last days, newest first. */
+  stats: z.array(DigestDay),
+});
+export type Digest = z.infer<typeof Digest>;
+
+/** POST /api/projects/:slug/digest/ack: some items, or every open one. */
+export const AcknowledgeDigestRequest = z.object({
+  items: z.union([z.literal("all"), z.array(z.number().int().positive()).min(1)]),
+});
+export type AcknowledgeDigestRequest = z.infer<typeof AcknowledgeDigestRequest>;

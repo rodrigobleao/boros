@@ -4,9 +4,13 @@ export const RISK_LEVELS = ["low", "medium", "high"] as const;
 export const Risk = z.enum(RISK_LEVELS);
 export type Risk = z.infer<typeof Risk>;
 
-export const PRIORITIES = ["low", "medium", "high"] as const;
-export const Priority = z.enum(PRIORITIES);
-export type Priority = z.infer<typeof Priority>;
+/**
+ * How loud an event is (ADR 0026): `passive` never pushes (the notification center and the digest only), `active`
+ * pushes in the work and awake periods, `time_sensitive` pushes in every period.
+ */
+export const NOTIFICATION_LEVELS = ["passive", "active", "time_sensitive"] as const;
+export const NotificationLevel = z.enum(NOTIFICATION_LEVELS);
+export type NotificationLevel = z.infer<typeof NotificationLevel>;
 
 export const TIERS = ["reasoning", "standard", "fast"] as const;
 export const Tier = z.enum(TIERS);
@@ -43,6 +47,8 @@ export const EVENTS = [
   "card.needs_decision",
   "card.research_request",
   "card.high_risk_approval",
+  /** A fang waits for the user on the last, irreversible step of a one-way door. */
+  "card.one_way_door",
   "card.blocked",
   "card.started",
   "card.pr_opened",
@@ -63,6 +69,10 @@ export const EVENTS = [
   "version.ready_to_shed",
   "brain.update_available",
   "heart.problem",
+  /** A project's default branch is red and no revert can fix it. */
+  "main.red",
+  /** A project's daily digest (ADR 0026). */
+  "digest.ready",
 ] as const;
 export const EventName = z.enum(EVENTS);
 export type EventName = z.infer<typeof EventName>;
@@ -152,9 +162,9 @@ export const SettingsSchema = z.object({
   notifications: z.object({
     defaultPeriod: Period,
     schedule: z.array(ScheduleRule),
-    push: z.record(Period, z.array(Priority)),
-    events: z.record(EventName, Priority),
-    summaryOnSleepEnd: z.boolean(),
+    events: z.record(EventName, NotificationLevel),
+    /** When each project's daily digest is sent (local HH:MM); null: when the sleep period ends. */
+    digestAt: time.nullable(),
   }),
   transcripts: z.object({ retentionDays: z.number().int().min(1), maskSecrets: z.boolean() }),
   projects: z.object({ root: z.string().min(1) }),

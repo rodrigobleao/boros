@@ -1,7 +1,7 @@
 import {
   EVENTS,
+  NOTIFICATION_LEVELS,
   PERIODS,
-  PRIORITIES,
   RISK_LEVELS,
   ROLES,
   type RoleAssignment,
@@ -341,48 +341,25 @@ function RolesEditor({
   );
 }
 
+/** What each level does (ADR 0026). */
+const LEVEL_HELP = {
+  passive: "never pushes: the notification center and the digest only",
+  active: "pushes in work and awake time",
+  time_sensitive: "pushes in every period, sleep included",
+} as const;
+
 function Notifications({ n, onSave }: { n: Settings["notifications"]; onSave: (patch: unknown) => void }) {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h3 className="mb-2 font-semibold">Push by period</h3>
-        <table className="text-sm">
-          <thead>
-            <tr>
-              <th className="pr-6 text-left font-normal text-muted">Period</th>
-              {PRIORITIES.map((p) => (
-                <th key={p} className="px-3 font-normal capitalize text-muted">
-                  {p}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {PERIODS.map((period) => (
-              <tr key={period}>
-                <td className="py-1 pr-6 capitalize">{period} time</td>
-                {PRIORITIES.map((p) => (
-                  <td key={p} className="px-3 text-center">
-                    <input
-                      type="checkbox"
-                      className="h-5 w-5 accent-accent"
-                      checked={(n.push[period] ?? []).includes(p)}
-                      aria-label={`${period} ${p}`}
-                      onChange={(e) => {
-                        const cur = n.push[period] ?? [];
-                        onSave({
-                          notifications: {
-                            push: { [period]: e.target.checked ? [...cur, p] : cur.filter((x) => x !== p) },
-                          },
-                        });
-                      }}
-                    />
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <h3 className="mb-2 font-semibold">Levels</h3>
+        <ul className="text-sm text-muted">
+          {NOTIFICATION_LEVELS.map((l) => (
+            <li key={l}>
+              <span className="font-semibold">{l.replace("_", " ")}</span>: {LEVEL_HELP[l]}
+            </li>
+          ))}
+        </ul>
       </div>
       <div>
         <h3 className="mb-1 font-semibold">Hours</h3>
@@ -402,9 +379,9 @@ function Notifications({ n, onSave }: { n: Settings["notifications"]; onSave: (p
                 onChange={(ev) => onSave({ notifications: { events: { [e]: ev.target.value } } })}
                 className="rounded-lg border border-border bg-input px-2 py-1"
               >
-                {PRIORITIES.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
+                {NOTIFICATION_LEVELS.map((l) => (
+                  <option key={l} value={l}>
+                    {l.replace("_", " ")}
                   </option>
                 ))}
               </select>
@@ -416,11 +393,22 @@ function Notifications({ n, onSave }: { n: Settings["notifications"]; onSave: (p
         <input
           type="checkbox"
           className="h-5 w-5 accent-accent"
-          checked={n.summaryOnSleepEnd}
-          onChange={(e) => onSave({ notifications: { summaryOnSleepEnd: e.target.checked } })}
+          checked={n.digestAt === null}
+          onChange={(e) => onSave({ notifications: { digestAt: e.target.checked ? null : "08:00" } })}
         />
-        Send one summary when sleep time ends
+        Send each project's digest when sleep time ends
       </label>
+      {n.digestAt !== null && (
+        <label className="flex items-center gap-2 text-sm">
+          Digest at
+          <input
+            type="time"
+            value={n.digestAt}
+            onChange={(e) => e.target.value && onSave({ notifications: { digestAt: e.target.value } })}
+            className="rounded-lg border border-border bg-input px-2 py-1"
+          />
+        </label>
+      )}
     </div>
   );
 }
@@ -551,7 +539,7 @@ export function SettingsPage() {
 
       <CollapsibleSection
         title="Notifications"
-        help="Which priorities push in each period, and the priority of each event."
+        help="The level of each event, which decides when it pushes, and when the digest is sent."
         {...collapsible("notifications")}
       >
         <Notifications n={values.notifications} onSave={(p) => void save(p)} />

@@ -33,7 +33,7 @@ function setup() {
     changelogFile: join(dir, "changelog.jsonl"),
   });
   const db = new Db(":memory:");
-  // A weekday at 10:00: the work period, when medium events are pushed.
+  // A weekday at 10:00: the work period, when active events are pushed.
   const n = new Notifier(
     db,
     new Hub(),

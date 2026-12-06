@@ -1,6 +1,6 @@
 # 0023. Creating Ready cards waits for the user's tap
 
-- Status: accepted
+- Status: superseded by [0026](0026-audit-instead-of-approval.md)
 - Date: 2026-12-05
 
 ## Context

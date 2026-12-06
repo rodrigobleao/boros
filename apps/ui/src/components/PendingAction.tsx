@@ -18,8 +18,9 @@ function writeDetails(a: PendingAction): WriteDetails | null {
 }
 
 /**
- * Something waiting for the user, with Confirm/Approve and Reject. A head's card action needs a tap; anything
- * else asks for Face ID / Touch ID when it is approved (the API answers 403 and `api` asks for it, then retries).
+ * Something waiting for the user, with Confirm/Approve and Reject. An adoption or a scope widening needs a tap;
+ * anything else asks for Face ID / Touch ID when it is approved (the API answers 403 and `api` asks for it, then
+ * retries). Other card actions never wait here: they run at once and are audited in the digest (ADR 0026).
  */
 export function PendingActionItem({ action: a }: { action: PendingAction }) {
   const qc = useQueryClient();

@@ -26,9 +26,8 @@ description: Use to close an interview (feature spec, architecture decision, bug
 2. Before sending cards, check them against every unfinished card in the status file, not only the new ones (see
    "Hidden dependencies"). Then show the list as a short table (id, title, repo, type, risk, depends on).
 3. In the same message, request creation with one `create_cards` action (see your instructions for the exact format).
-   With any card that is not a backlog card, the whole batch waits for the user's tap, which approves the interview
-   summary and the card list: never ask for approval in plain text. The cards exist only once you read a result saying
-   so. A batch of backlog cards only still runs at once.
+   The batch runs at once; the user audits it in the project's digest and may undo any card of it (ADR 0026). Never
+   ask for approval in plain text. The cards exist only once you read a result saying so.
 4. Tell the user the suggested order and that `bite` / `eat` will execute them.
 
 ## Hidden dependencies
@@ -40,8 +39,8 @@ Write scopes that do not overlap do not make two cards independent.
   `main` (after each single merge) still passes the checks.
 - When a new card is a prerequisite of an existing unfinished card, send `update_card` adding the new card to that
   card's `dependsOn`, together with the new cards. The list you send replaces the whole one: start from its current
-  list in the status file. Put `create_cards` first and ask the user to confirm it first: the heart refuses a
-  dependency on a card that does not exist yet.
+  list in the status file. Put `create_cards` first in the message: the heart runs the actions in order and
+  refuses a dependency on a card that does not exist yet.
 - When that existing card is already in progress, in review or done, do not only create the new card: tell the user
   and propose how to proceed (cancel it with `cancel_card`, replan it, or answer its fang with `reply_fang`). A done
   card cannot be changed: propose how to replan the work around what it merged.
@@ -56,6 +55,6 @@ never starts it.
    `description` (what and why, a few sentences) and `backlog` (the lane). Do not ask for approval of a full card
    list and do not invent scope, criteria or budget.
 2. **Promote after an interview.** When the user wants a backlog card done, run the interview, then plan it like any
-   card (rules above) and send `promote_card` with its full fields instead of creating a new card. Once the user
-   taps to confirm, it moves to Ready. If the interview splits it into several cards, promote it as the first one and
+   card (rules above) and send `promote_card` with its full fields instead of creating a new card. It moves to Ready at once;
+   the user may undo it from the digest. If the interview splits it into several cards, promote it as the first one and
    create the others with `create_cards`.

@@ -1,5 +1,6 @@
 import {
   type EventName,
+  type NotificationLevel,
   type Period,
   type ScheduleRule,
   type Settings,
@@ -43,11 +44,18 @@ export function periodAt(date: Date, rules: ScheduleRule[], fallback: Period): P
 
 export interface Routing {
   period: Period;
+  level: NotificationLevel;
   push: boolean;
+}
+
+/** passive never pushes, active pushes in the work and awake periods, time_sensitive in every period (ADR 0026). */
+export function pushes(level: NotificationLevel, period: Period): boolean {
+  if (level === "time_sensitive") return true;
+  return level === "active" && period !== "sleep";
 }
 
 export function route(event: EventName, at: Date, n: Settings["notifications"]): Routing {
   const period = periodAt(at, n.schedule, n.defaultPeriod);
-  const priority = n.events[event];
-  return { period, push: (n.push[period] ?? []).includes(priority) };
+  const level = n.events[event];
+  return { period, level, push: pushes(level, period) };
 }

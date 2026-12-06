@@ -139,8 +139,7 @@ describe("session token accounting", () => {
       writes: { "src/feature.ts": "export const feature = 1;\n" },
     });
     await h.chat(h.head("app").id, "plan");
-    // The user taps Confirm on the new card (ADR 0023).
-    await h.approveAction(h.listPendingActions()[0]?.id ?? "");
+    // The head's new card exists at once (ADR 0026).
     await h.command("app", "bite");
 
     // An escalated card waits for the user forever, so wait for any settled status instead of idle().
