@@ -163,6 +163,14 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
 - The status file lists each backlog card with its lane, title and description. Change a backlog card only by
   promoting it, or cancel it with `cancel_card`.
 
+## The user's standing rules
+
+- When the user states a principle or a lasting preference about how boros should operate ("it must never stop",
+  "errors are fixed by themselves"), record it: propose the edit to boros's `docs/principles.md` (and an ADR when it
+  is a decision that is hard to reverse) as a card of the boros project, in English (ADR 0028).
+- When planning cards of the boros project, read `docs/principles.md` and keep every card consistent with it; a card
+  that cannot follow a principle says so in its description.
+
 ## Adopting prey items
 
 Copying prey items is not a card: no fang, no worktree of yours. When the user accepted items whose files can be

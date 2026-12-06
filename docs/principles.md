@@ -1,0 +1,59 @@
+# Operating principles
+
+How boros runs, as decided by its user (ADR 0028). They bind every card that changes how boros plans, schedules,
+runs, reviews, merges, notifies or recovers, in boros itself and in the projects it works on. A card that cannot
+follow one says so and asks for a decision; it never quietly drops it. New principles the user states in a chat are
+added here (see ADR 0028). Each one cites when it was set and the cards that carry it out.
+
+## Autonomy
+
+1. **The operation never stops for the user.** Work waits only for an irreversible final step (a data migration
+   applied, a public API published, money spent, data deleted, something published outside); that step is prepared
+   and only it waits, while every other card keeps running. (2026-12-05; ADR 0025, ADR 0026, HEART-34, HEART-26)
+2. **The user is needed only for what is indispensable:** direction, priorities and irreducible decisions, audited
+   afterwards in a batch, never approved before. Everything reversible is decided and done, then audited.
+   (2026-12-05; ADR 0026, HEART-28)
+3. **Decisions are autonomous, researched and recorded.** A non-obvious decision is taken the way established
+   software takes it, after research when needed, and recorded with options, sources and confidence for the audit.
+   Correcting a simple decision is a new card. (2026-12-05; ADR 0025, HEART-26)
+4. **Important decisions in projects open a decision branch;** dependent work continues there and everything else
+   keeps merging into main; accepting merges the branch, swapping discards it. boros itself stays on its trunk (it
+   runs from main) and is conservative about its own control plane (the protected list). (2026-12-06; HEART-25)
+5. **boros starts work by itself** and resumes it by itself: nobody has to type `eat`, and a card interrupted by
+   the quota, a restart or an update continues where it stopped once it can. (2026-12-05; HEART-15, HEART-22,
+   HEART-23)
+
+## Recovery
+
+6. **A blocked card recovers by itself.** Every cause has a remedy: a conflict is rebased and resolved, a quota
+   refusal waits and resumes, a card too large is split, a card waiting for an unmerged card runs after it, a review
+   loop goes to a judge, a red CI gets a verified fix. The user never comes back to find the flow stuck.
+   (2026-12-06; HEART-24, HEART-29)
+7. **Errors are fixed proactively.** An error in boros's own code becomes a FIX card and runs unattended; an
+   environment problem (disk, memory, network) becomes a machine warning, and the heart protects itself (it stops
+   starting cards, cleans what it can). Nothing repeats silently. (2026-12-06; PR #183, HEART-36)
+8. **A follow-up depends on the card that found it,** and a finding that repeats an open card becomes a comment on
+   it, judged by the fang that found it. (2026-12-05/06; PR #151, PR #152, PR #183)
+9. **What a session creates, it cleans up.** Temporary folders, worktrees and test files are removed when they are
+   no longer needed; nothing accumulates until the disk fills. (2026-12-06)
+
+## Quality and measurement
+
+10. **Quality comes from skills, evals and tests, not from human confirmation.** Changes to boros's own brain,
+    skills, prompts or models pass the eval suite; autonomy shrinks by itself when the orchestrator's SLOs or error
+    budgets are spent, and there is a kill switch. (2026-12-05; HEART-30, HEART-36)
+11. **Measure what happened, never estimate before.** Usage is recorded per model call in a vendor-neutral shape,
+    with API-equivalent cost; no card has a token budget; spending never stops a card, only stalls and anomalies
+    change its strategy. (2026-12-05; HEART-16, HEART-14)
+12. **Any AI model can play any role it is capable of.** Nothing outside a runtime adapter assumes one vendor; the
+    review uses a different model family than the author when one is available. (2026-12-03, ADR 0009; HEART-17)
+13. **Plans follow professional practice:** cards are specified from research on how established software does it,
+    with acceptance criteria a test can check. (2026-12-05)
+
+## Communication
+
+14. **Notifications inform; they do not ask.** The digest is an audit notification shown as a modal on the home;
+    push is for time-sensitive events only; every notification opens in full, and confirmations happen where they
+    arise (a fang's request in that fang's chat). (2026-12-06; HEART-38, UI-27, UI-26)
+15. **The user's standing rules become project text.** A principle or lasting preference the user states in any chat
+    is written here (and in an ADR when it is a decision), so it outlives the conversation. (2026-12-06; ADR 0028)
