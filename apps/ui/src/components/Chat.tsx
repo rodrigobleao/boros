@@ -6,7 +6,8 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { CHAT_MODE_HELP, chatModeOf, hasChatMode, otherMode, switchChatMode } from "../lib/chat-mode";
 import { awaitingReply } from "../lib/chat-view";
-import { useHeart, useMessages } from "../lib/hooks";
+import { chatTitle, pendingFor } from "../lib/chats";
+import { unread, useHeart, useMessages } from "../lib/hooks";
 import { startRescue } from "../lib/rescue";
 import { LocalMessage, StoredMessage, TypingBubble } from "./chat/Messages";
 import { useChatTimeline } from "./chat/useChatTimeline";
@@ -26,10 +27,10 @@ const COMMAND_HELP: Record<Command, string> = {
   coil: "Adopt an existing repository",
 };
 
-/** What waits for the user in this project: the head's card actions (a tap) and fangs' write requests. */
-function PendingActions({ project }: { project: string }) {
+/** What waits for the user in this chat: what its own head asked, or the fang's write or widening request. */
+function PendingActions({ session }: { session: SessionInfo }) {
   const heart = useHeart();
-  const pending = (heart.data?.pendingActions ?? []).filter((a) => a.project === project);
+  const pending = pendingFor(heart.data?.pendingActions ?? [], session);
   if (pending.length === 0) return null;
   return (
     <section
@@ -237,6 +238,13 @@ export function Chat({
   const chat = useChatTimeline(session?.id, messages.data);
   const typing = awaitingReply(session?.state, chat.items);
 
+  // The chat on screen is read as messages arrive.
+  const sessionId = session?.id;
+  useEffect(() => {
+    unread.open(sessionId ?? null);
+    return () => unread.open(null);
+  }, [sessionId]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the list grows
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -271,7 +279,7 @@ export function Chat({
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 border-b border-border px-4 py-2">
         <h1 className="truncate text-lg font-semibold">
-          {!session || session.kind === "head" || session.kind === "global" ? "Boros Head" : session.title}
+          {session ? chatTitle(session) : "Boros Head"}
         </h1>
         {session && <span className="text-sm text-muted">${session.costUsd.toFixed(2)}</span>}
         <div className="ml-auto flex items-center gap-2">
@@ -317,7 +325,7 @@ export function Chat({
         </div>
       </div>
 
-      {commands && project && <PendingActions project={project} />}
+      {session && project && <PendingActions session={session} />}
       {notice && (
         <button
           type="button"
@@ -359,7 +367,13 @@ export function Chat({
           rows={1}
           readOnly={dictating}
           disabled={!session || ended}
-          placeholder={ended ? "This chat has ended. It is in the Trail." : "Message Boros Head"}
+          placeholder={
+            ended
+              ? session?.chat
+                ? "This chat is archived. It is in History."
+                : "This chat has ended. It is in the Trail."
+              : "Message Boros Head"
+          }
           className="min-h-11 flex-1 resize-none rounded-xl border border-border bg-input px-3 py-2.5"
           aria-label="Message"
         />

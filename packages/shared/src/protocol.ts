@@ -113,6 +113,39 @@ export type ChatMode = z.infer<typeof ChatMode>;
 export const SetChatModeRequest = z.strictObject({ mode: ChatMode });
 export type SetChatModeRequest = z.infer<typeof SetChatModeRequest>;
 
+/**
+ * A project's head chats (ADR 0027): its Boros Head (the one project-wide events go to), chats about one card, and
+ * free chats opened with "+". Every one has its own history, mode and model.
+ */
+export const HEAD_CHAT_KINDS = ["boros", "card", "free"] as const;
+export const HeadChatKind = z.enum(HEAD_CHAT_KINDS);
+export type HeadChatKind = z.infer<typeof HeadChatKind>;
+
+/** Where a chat's title came from: only a "default" one is replaced by the first message; a user's never is. */
+export const CHAT_TITLE_SOURCES = ["default", "auto", "card", "user"] as const;
+export const ChatTitleSource = z.enum(CHAT_TITLE_SOURCES);
+export type ChatTitleSource = z.infer<typeof ChatTitleSource>;
+
+export const HeadChatInfo = z.object({
+  kind: HeadChatKind,
+  /** The card a card chat is about. */
+  cardId: z.string().nullable(),
+  titleSource: ChatTitleSource,
+  /** Set once the chat left the sidebar; it stays readable in History. */
+  archivedAt: z.string().nullable(),
+});
+export type HeadChatInfo = z.infer<typeof HeadChatInfo>;
+
+export const DEFAULT_CHAT_TITLE = "New chat";
+
+/** POST /api/projects/:slug/chats */
+export const CreateChatRequest = z.strictObject({ title: z.string().trim().min(1).max(120).optional() });
+export type CreateChatRequest = z.infer<typeof CreateChatRequest>;
+
+/** POST /api/chats/:id/rename */
+export const RenameChatRequest = z.strictObject({ title: z.string().trim().min(1).max(120) });
+export type RenameChatRequest = z.infer<typeof RenameChatRequest>;
+
 export const SessionInfo = z.object({
   id: z.string(),
   project: z.string().nullable(),
@@ -128,8 +161,14 @@ export const SessionInfo = z.object({
   endedAt: z.string().nullable(),
   /** A project's head chat only: who answers its questions. */
   chatMode: ChatMode.optional(),
+  /** A project's head chat only: what kind of chat it is and whether it is still open. */
+  chat: HeadChatInfo.optional(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
+
+/** POST /api/projects/:slug/cards/:id/chat: the card's open chat, or the new one the heart started. */
+export const OpenCardChatResponse = z.object({ session: SessionInfo, created: z.boolean() });
+export type OpenCardChatResponse = z.infer<typeof OpenCardChatResponse>;
 
 /**
  * One quota window of a runtime, in a vendor-neutral shape: Claude's 5-hour and weekly limits, Codex's primary

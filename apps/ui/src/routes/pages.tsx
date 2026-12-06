@@ -129,6 +129,16 @@ export function FangPage() {
   return <Chat session={s} project={project} commands={false} />;
 }
 
+/** One of the project's head chats, open or archived (History). */
+export function HeadChatPage() {
+  const { project, session } = useParams({ from: "/shell/p/$project/chat/$session" });
+  const sessions = useSessions(project);
+  const s = sessions.data?.find((x) => x.id === session);
+  if (sessions.isLoading) return <p className="p-6 text-muted">Loading…</p>;
+  if (!s) return <p className="p-6 text-muted">This chat is not in this project.</p>;
+  return <Chat session={s} project={project} commands />;
+}
+
 export function TrailPage() {
   const { project } = useParams({ from: "/shell/p/$project/trail" });
   const sessions = useSessions(project);

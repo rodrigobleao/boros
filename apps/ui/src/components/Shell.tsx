@@ -2,9 +2,11 @@ import type { CardStatus, SessionInfo } from "@boros/shared";
 import { Link, Outlet, useNavigate, useRouter } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
-import { hoursLabel, timeUntil, useCards, useHeart, useSessions } from "../lib/hooks";
+import { pendingTotal } from "../lib/chats";
+import { hoursLabel, timeUntil, unread, useCards, useHeart, useLive, useSessions } from "../lib/hooks";
 import { useCurrentProject } from "../lib/project";
 import { agentState } from "../lib/status";
+import { ChatList } from "./ChatList";
 
 function Ring({ active }: { active: boolean }) {
   return <img src="/logo.svg" alt="" aria-hidden className={clsx("h-8 w-8 shrink-0", active && "coiling")} />;
@@ -115,11 +117,7 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
     <nav className="flex h-full flex-col gap-6 p-4" aria-label="Main" onClick={onNavigate}>
       {project ? (
         <>
-          <div>
-            <Link to="/p/$project" params={{ project }} activeOptions={{ exact: true }} className={item}>
-              Boros Head
-            </Link>
-          </div>
+          <ChatList project={project} sessions={sessions.data ?? []} />
           <section>
             <h2 className="px-3 pb-1 text-sm text-muted">Fangs</h2>
             {active.length === 0 ? (
@@ -184,7 +182,17 @@ export function Shell() {
     [router],
   );
   const unread = heart.data?.unread ?? 0;
-  const approvals = (heart.data?.approvals.length ?? 0) + (heart.data?.pendingActions.length ?? 0);
+  // Every pending item across chats.
+  const approvals = pendingTotal(heart.data?.approvals ?? [], heart.data?.pendingActions ?? []);
+  // A message in a chat that is not on screen marks it unread.
+  const live = useLive();
+  useEffect(
+    () =>
+      live.on((msg) => {
+        if (msg.type === "chat.message") unread.onMessage(msg.message.sessionId, msg.message.role);
+      }),
+    [live],
+  );
 
   return (
     <div className="flex h-full flex-col">

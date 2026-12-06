@@ -8,11 +8,19 @@ import type {
   UsageSnapshot,
 } from "@boros/shared";
 import { useQuery } from "@tanstack/react-query";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { api } from "./api";
+import { UnreadTracker } from "./chats";
 import type { Live } from "./live";
 
 export const LiveContext = createContext<Live | null>(null);
+/** Which chats have a message the user has not seen. */
+export const unread = new UnreadTracker();
+export const useUnread = (): UnreadTracker => {
+  useSyncExternalStore(unread.subscribe, unread.snapshot);
+  return unread;
+};
+
 export const useLive = () => {
   const live = useContext(LiveContext);
   if (!live) throw new Error("Live not provided");
@@ -23,6 +31,8 @@ export const useLive = () => {
 export interface PendingAction {
   id: string;
   project: string | null;
+  /** The chat that raised it: a head's, or a fang's for a write or widening request. */
+  sessionId: string | null;
   confirm: "tap" | "biometric";
   summary: string;
   action: { action: string };
