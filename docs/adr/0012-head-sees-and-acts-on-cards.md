@@ -1,6 +1,8 @@
 # 0012. The head sees and acts on cards
 
 - Status: accepted
+- Superseded in part by: [0026](0026-audit-instead-of-approval.md) (the tap on card actions, replaced by an audit in
+  the digest; only `adopt_items` keeps the tap)
 - Date: 2026-12-04
 
 ## Context
