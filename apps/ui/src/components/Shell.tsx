@@ -1,5 +1,5 @@
 import type { CardStatus, SessionInfo } from "@boros/shared";
-import { Link, Outlet, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, Outlet, useRouter } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { pendingTotal } from "../lib/chats";
@@ -7,6 +7,7 @@ import { hoursLabel, timeUntil, unread, useCards, useHeart, useLive, useSessions
 import { useCurrentProject } from "../lib/project";
 import { agentState } from "../lib/status";
 import { ChatList } from "./ChatList";
+import { ProjectSwitcher } from "./ProjectTabs";
 
 function Ring({ active }: { active: boolean }) {
   return <img src="/logo.svg" alt="" aria-hidden className={clsx("h-8 w-8 shrink-0", active && "coiling")} />;
@@ -58,27 +59,6 @@ function UsageChip() {
         </div>
       )}
     </div>
-  );
-}
-
-function ProjectSelector({ current }: { current: string | undefined }) {
-  const heart = useHeart();
-  const navigate = useNavigate();
-  return (
-    <label className="flex min-w-0 items-center gap-2">
-      <span className="sr-only">Project</span>
-      <select
-        value={current ?? ""}
-        onChange={(e) => void navigate({ to: "/p/$project", params: { project: e.target.value } })}
-        className="min-w-0 max-w-[14rem] truncate rounded-lg border border-border bg-input px-3 py-1.5 text-base font-semibold"
-      >
-        {heart.data?.projects.map((p) => (
-          <option key={p.slug} value={p.slug}>
-            {p.name}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 
@@ -203,7 +183,7 @@ export function Shell() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-3 border-b border-border bg-surface px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-surface px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <button
           type="button"
           className="rounded-lg p-1 md:hidden hover:text-hover transition-colors"
@@ -215,7 +195,7 @@ export function Shell() {
         <span className="hidden md:block">
           <Ring active={running} />
         </span>
-        <ProjectSelector current={project} />
+        <ProjectSwitcher current={project} />
         <div className="ml-auto flex items-center gap-2">
           {approvals > 0 && (
             <Link

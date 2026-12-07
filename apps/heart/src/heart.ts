@@ -571,6 +571,13 @@ export class Heart {
     return cards;
   }
 
+  /** The statuses of a project's cards as last cached: for views polled too often to ask GitHub. */
+  cardStatuses(project: string): CardStatus[] {
+    return this.d.db
+      .all<{ status: CardStatus }>("SELECT status FROM cards WHERE project = ?", project)
+      .map((r) => r.status);
+  }
+
   /** A card and its live state, or null when there is no such project or card. */
   async cardDetails(projectSlug: string, cardId: string): Promise<CardDetails | null> {
     const project = this.projects.list().find((p) => p.slug === projectSlug);
