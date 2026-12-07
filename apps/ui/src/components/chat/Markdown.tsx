@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo } from "react";
 import { type Block, type Inline, parseMarkdown, parsePlain } from "../../lib/markdown";
+import { CopyButton } from "./CopyButton";
 
 /*
  * Turns the parsed tree into elements: message text only ever reaches React as text, never as HTML. The tree is
@@ -41,6 +42,9 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
         <summary className="cursor-pointer text-muted hover:text-hover transition-colors">
           {BOROS_LABELS[lang] ?? "Review verdict"}
         </summary>
+        <div aria-live="off" className="code-copy flex justify-end">
+          <CopyButton text={code} name="code" />
+        </div>
         <pre>{code}</pre>
       </details>
     );
@@ -50,6 +54,9 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
       <pre>
         <code>{code}</code>
       </pre>
+      <div aria-live="off" className="code-copy">
+        <CopyButton text={code} name="code" />
+      </div>
     </figure>
   );
 }

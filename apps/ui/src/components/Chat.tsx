@@ -2,8 +2,9 @@ import type { Command, RuntimeId, SessionInfo, Tier } from "@boros/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 import { api } from "../lib/api";
+import { groupTools } from "../lib/chat-groups";
 import { CHAT_MODE_HELP, chatModeOf, hasChatMode, otherMode, switchChatMode } from "../lib/chat-mode";
 import { awaitingReply } from "../lib/chat-view";
 import { chatTitle, pendingFor } from "../lib/chats";
@@ -23,8 +24,11 @@ import {
 import { unread, useHeart, useMessages } from "../lib/hooks";
 import { startRescue } from "../lib/rescue";
 import { CommandChip, optionId, SlashMenu } from "./chat/ComposerCommand";
+import { CopyStatus } from "./chat/CopyButton";
 import { LocalMessage, StoredMessage, TypingBubble } from "./chat/Messages";
+import { ToolGroup } from "./chat/ToolGroup";
 import { useChatTimeline } from "./chat/useChatTimeline";
+import { useStickyScroll } from "./chat/useStickyScroll";
 import { MicButton } from "./MicButton";
 import { PendingActionItem } from "./PendingAction";
 
@@ -249,11 +253,16 @@ export function Chat({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [dictating, setDictating] = useState(false);
-  const end = useRef<HTMLDivElement>(null);
   const confirm: string[] = heart.data?.settings.commands.confirm ?? [];
 
   const chat = useChatTimeline(session?.id, messages.data);
   const typing = awaitingReply(session?.state, chat.items);
+  const scroll = useStickyScroll({
+    chat: session?.id,
+    loaded: messages.data !== undefined,
+    items: chat.items,
+    typing,
+  });
 
   // The chat on screen is read as messages arrive.
   const sessionId = session?.id;
@@ -267,11 +276,6 @@ export function Chat({
   useEffect(() => {
     setComposer((c) => ({ ...c, armed: null, menu: null }));
   }, [sessionId]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the list grows
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
-  }, [chat.items.length, typing]);
 
   const confirmed = (command: Command) =>
     !confirm.includes(command) || window.confirm(`${command}: ${COMMAND_HELP[command]}?`);
@@ -344,29 +348,51 @@ export function Chat({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <div className="mx-auto flex max-w-3xl flex-col gap-3">
-          {chat.items.length === 0 && (
-            <p className="mt-12 text-center text-muted">
-              {project
-                ? "Tell boros what you want to build or change. It asks until nothing is open, then plans the cards."
-                : "Ask about your projects, or start one with hatch or coil."}
-            </p>
-          )}
-          {chat.items.map((item) =>
-            item.kind === "stored" ? (
-              <StoredMessage key={item.message.id} message={item.message} ended={ended} />
-            ) : (
-              <LocalMessage
-                key={item.entry.key}
-                entry={item.entry}
-                onResend={() => chat.resend(item.entry.key)}
-              />
-            ),
-          )}
-          {typing && <TypingBubble />}
-          <div ref={end} />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          key={session?.id}
+          ref={scroll.box}
+          onScroll={scroll.onScroll}
+          className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
+        >
+          <div
+            ref={scroll.content}
+            role="log"
+            aria-label="Messages"
+            className="mx-auto flex max-w-3xl flex-col gap-3"
+          >
+            {chat.items.length === 0 && (
+              <p className="mt-12 text-center text-muted">
+                {project
+                  ? "Tell boros what you want to build or change. It asks until nothing is open, then plans the cards."
+                  : "Ask about your projects, or start one with hatch or coil."}
+              </p>
+            )}
+            {groupTools(chat.items).map((row) => {
+              if (row.kind === "tools") return <ToolGroup key={row.key} calls={row.calls} />;
+              const { item } = row;
+              return item.kind === "stored" ? (
+                <StoredMessage key={row.key} message={item.message} ended={ended} />
+              ) : (
+                <LocalMessage key={row.key} entry={item.entry} onResend={() => chat.resend(item.entry.key)} />
+              );
+            })}
+            {typing && <TypingBubble />}
+          </div>
         </div>
+        {/* At the foot of the list, so it stays above the composer and, with it, the on-screen keyboard. */}
+        {scroll.jump && (
+          <button
+            type="button"
+            // Keeps the focus, and the phone's keyboard, where they are.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={scroll.jumpToEnd}
+            className="absolute bottom-2 left-1/2 min-h-8 -translate-x-1/2 whitespace-nowrap rounded-full bg-accent px-4 text-sm text-on-accent shadow-lg hover:bg-accent-hover transition-colors"
+          >
+            {scroll.jump}
+          </button>
+        )}
+        <CopyStatus />
       </div>
 
       {session && project && <PendingActions session={session} />}

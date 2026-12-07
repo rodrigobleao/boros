@@ -124,7 +124,13 @@ body {
   font-size: inherit;
 }
 .prose-chat .code-block {
+  position: relative;
   margin: 0.5em 0;
+}
+.prose-chat .code-block .code-copy {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
 }
 .prose-chat figcaption {
   background: var(--color-raised);
@@ -137,6 +143,10 @@ body {
 .prose-chat figcaption + pre {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
+}
+.prose-chat .code-block pre {
+  /* Room for the copy button, so it never covers the first line. */
+  padding-top: 2.25rem;
 }
 .prose-chat > :first-child {
   margin-top: 0;
@@ -154,6 +164,23 @@ body {
 }
 .tool-call[open] .tool-arrow {
   transform: rotate(90deg);
+}
+
+/* A message's copy buttons and time: shown on hover or focus. Hidden with opacity, so they stay reachable by
+   keyboard and nothing moves when they appear. Without hover (touch) the copy buttons are always there. */
+.message-meta > *,
+.code-copy .copy-button {
+  opacity: 0;
+}
+.message:is(:hover, :focus, :focus-within) .message-meta > *,
+.message:is(:hover, :focus, :focus-within) .code-copy .copy-button {
+  opacity: 1;
+}
+@media (hover: none) {
+  .message-meta .copy-button,
+  .code-copy .copy-button {
+    opacity: 1;
+  }
 }
 
 /* The reply being written. */
