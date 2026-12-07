@@ -61,9 +61,10 @@ plain files to copy).
   repository. Recipes and third-party skills point to a reference pinned by full commit SHA instead.
 - **Taxonomy:** `stacks.yaml` defines the stack tags and how each is detected (files, npm dependencies, text in a
   manifest). boros reads it, so a new stack never needs a change in boros.
-- **Adoption** is a card: the fang copies the payload into the project, merging with what exists. Every instruction
-  file of a payload carries `metadata.boros-prey: <name>@<version>`, which is how boros later knows what was
-  adopted. `evolve` compares adopted versions with the prey and offers updates.
+- **Adoption** is a card: the fang copies the payload into the project, merging with what exists. Adopted files
+  carry no boros metadata: boros knows what was adopted by content, because a project file counts only when it is
+  byte-identical to one the prey shipped, now or in its git history (`prey/history.ts`). A file the project edited
+  or merged matches no version. `evolve` compares adopted versions with the prey and offers updates.
 - **Validation**, in three layers:
   1. structure — the prey's own CI (`pnpm check`) validates every item and keeps the marketplace in sync;
   2. source — a recipe's commit must have green CI in its repository; the heart checks it on `fetch_reference`
