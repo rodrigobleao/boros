@@ -261,4 +261,9 @@ export const MIGRATIONS: Array<{ version: number; sql: string }> = [
       CREATE INDEX interview_entries_session ON interview_entries(session_id);
     `,
   },
+  {
+    // An interview whose turn the runtime refused for quota: what it waits on and what to send it again (JSON).
+    version: 7,
+    sql: `ALTER TABLE interview_entries ADD COLUMN quota_pause TEXT;`,
+  },
 ];

@@ -7,7 +7,9 @@ import type {
   InterviewState,
   Settings,
 } from "@boros/shared";
+import { z } from "zod";
 import type { Db } from "../db/database";
+import type { QuotaWindow } from "../feast/usage";
 import { interviewOrder } from "./order";
 
 export interface InterviewQueueDeps {
@@ -38,6 +40,24 @@ interface QueueRow {
   started_at: string;
 }
 
+/** An interview whose turn the runtime refused for quota. */
+const QuotaPause = z.object({
+  runtime: z.string(),
+  window: z.enum(["session", "weekly"]),
+  /** When the heart sends the message again. */
+  retryAt: z.string(),
+  /** When it was first refused. */
+  since: z.string(),
+  /** What the refused turn was answering. */
+  message: z.string(),
+});
+export type QuotaPause = z.infer<typeof QuotaPause>;
+
+export type PausedInterview = QuotaPause & { project: string; card: string; sessionId: string };
+
+/** Which pauses to end early: a project's (`boros resume`), or those on a window that has room again. */
+export type PauseMatch = { project: string } | { runtime: string; window: QuotaWindow };
+
 interface EntryRow {
   project: string;
   card_id: string;
@@ -46,6 +66,7 @@ interface EntryRow {
   state: InterviewState;
   skips: number;
   session_id: string | null;
+  quota_pause: string | null;
 }
 
 /**
@@ -214,7 +235,7 @@ export class InterviewQueue {
           project,
         )?.p ?? 0;
       this.d.db.run(
-        "UPDATE interview_entries SET position = ?, skips = skips + 1, state = 'queued', session_id = NULL WHERE project = ? AND card_id = ?",
+        "UPDATE interview_entries SET position = ?, skips = skips + 1, state = 'queued', session_id = NULL, quota_pause = NULL WHERE project = ? AND card_id = ?",
         last + 1,
         project,
         cardId,
@@ -231,6 +252,64 @@ export class InterviewQueue {
     this.d.db.run("DELETE FROM interview_entries WHERE project = ? AND card_id = ?", project, cardId);
     if (e.session_id) this.d.archive(e.session_id);
     this.changed(project);
+  }
+
+  // ---------- quota pauses (principle 5) ----------
+
+  /** The interview of this chat waits for the quota; false when the chat is not an interview of lick all. */
+  pause(sessionId: string, pause: QuotaPause): boolean {
+    if (!this.bySession(sessionId)) return false;
+    this.d.db.run(
+      "UPDATE interview_entries SET quota_pause = ? WHERE session_id = ?",
+      JSON.stringify(pause),
+      sessionId,
+    );
+    return true;
+  }
+
+  /** End the chat's pause, if it has one, and return it. */
+  unpause(sessionId: string): QuotaPause | null {
+    const pause = this.parsePause(this.bySession(sessionId));
+    this.d.db.run("UPDATE interview_entries SET quota_pause = NULL WHERE session_id = ?", sessionId);
+    return pause;
+  }
+
+  pausedByQuota(): PausedInterview[] {
+    return this.d.db
+      .all<EntryRow>(
+        "SELECT * FROM interview_entries WHERE quota_pause IS NOT NULL ORDER BY project, position, rowid",
+      )
+      .flatMap((e) => {
+        const pause = this.parsePause(e);
+        return pause && e.session_id
+          ? [{ ...pause, project: e.project, card: e.card_id, sessionId: e.session_id }]
+          : [];
+      });
+  }
+
+  /** Make the matching pauses due now; returns their cards. */
+  wake(match: PauseMatch): string[] {
+    const retryAt = this.d.now().toISOString();
+    return this.pausedByQuota()
+      .filter((p) =>
+        "project" in match
+          ? p.project === match.project
+          : p.runtime === match.runtime && p.window === match.window,
+      )
+      .map(({ project: _project, card, sessionId, ...pause }) => {
+        this.pause(sessionId, { ...pause, retryAt });
+        return card;
+      });
+  }
+
+  private parsePause(e: EntryRow | undefined): QuotaPause | null {
+    if (!e?.quota_pause) return null;
+    try {
+      return QuotaPause.parse(JSON.parse(e.quota_pause));
+    } catch (error) {
+      this.d.warn(`lick all: unreadable quota pause of ${e.card_id}: ${String(error)}`);
+      return null;
+    }
   }
 
   // ---------- events from the heart ----------
@@ -268,14 +347,17 @@ export class InterviewQueue {
     this.changed(e.project);
   }
 
-  /** After a restart: open interviews whose chat is gone end; the others are returned for the heart to resume. */
+  /**
+   * After a restart: open interviews whose chat is gone end; the others are returned for the heart to resume, except
+   * those paused for quota, which continue when their pause is due.
+   */
   recover(isOpenChat: (sessionId: string) => boolean): Array<{ project: string; sessionId: string }> {
     const resumed: Array<{ project: string; sessionId: string }> = [];
     for (const project of this.projects()) {
       for (const e of this.entries(project)) {
         if (e.state === "queued") continue;
         if (e.session_id && isOpenChat(e.session_id)) {
-          if (e.state === "open") resumed.push({ project, sessionId: e.session_id });
+          if (e.state === "open" && !e.quota_pause) resumed.push({ project, sessionId: e.session_id });
         } else
           this.d.db.run(
             "DELETE FROM interview_entries WHERE project = ? AND card_id = ?",

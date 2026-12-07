@@ -4482,3 +4482,236 @@ describe("lick all: an interview queue over the backlog (ADR 0030)", () => {
     expect(t.openChats()).toHaveLength(4);
   });
 });
+
+describe("lick all across a quota pause (principle 5)", () => {
+  const judged = `Judged.\n\`\`\`boros-judgement\n${JSON.stringify({
+    answers: [
+      {
+        id: "db",
+        verdict: "decide",
+        choice: "SQLite",
+        rationale: "built in",
+        confidence: "high",
+        reversalCost: "low",
+        door: "two-way",
+      },
+    ],
+  })}\n\`\`\``;
+  const isJudge = (o: { instructions: string }) => o.instructions.includes("You are the boros judge");
+  const HOUR = 3_600_000;
+
+  /**
+   * Heads ask one question on `lick`, the judge answers it, and the head then promotes the card. While `limit.on`
+   * names who is refused, that agent's turns end with the runtime's limit: the head's turn after the judge's answer,
+   * or the judge's.
+   */
+  function limitedSetup(cards: number) {
+    let clock = Date.now();
+    const limit: { on: "head" | "judge" | null } = { on: "head" };
+    const env = setup(
+      {
+        quota: (opts, text) => {
+          const hit =
+            limit.on === "head"
+              ? opts.level === "planner" && text.includes("Which database for")
+              : limit.on === "judge" && isJudge(opts);
+          return hit ? { resetsAt: new Date(clock + HOUR).toISOString() } : undefined;
+        },
+        respond: (opts, text) => {
+          if (isJudge(opts)) return judged;
+          if (opts.level !== "planner") return "ok";
+          const answered = /Which database for (APP-\d+)\?: SQLite/.exec(text);
+          if (answered)
+            return `Summary.\n\`\`\`boros-action\n${JSON.stringify({
+              action: "promote_card",
+              card: answered[1],
+              fields: { risk: "low", writeScope: ["src/**"], acceptance: ["it works"], tokenBudget: 300000 },
+            })}\n\`\`\``;
+          // The first lick, or the heart asking for the questions again after a refused judge.
+          const id =
+            /lick (APP-\d+)/.exec(text)?.[1] ?? (text.includes("ask them again") ? "APP-1" : undefined);
+          if (!id) return "ok";
+          return `Questions.\n\`\`\`boros-questions\n${JSON.stringify({
+            groups: [
+              {
+                title: "db",
+                questions: [
+                  {
+                    id: "db",
+                    text: `Which database for ${id}?`,
+                    options: [{ label: "SQLite" }, { label: "Postgres" }],
+                    recommended: 0,
+                    reason: "simplest",
+                  },
+                ],
+              },
+            ],
+          })}\n\`\`\``;
+        },
+      },
+      undefined,
+      { now: () => new Date(clock) },
+    );
+    for (let n = 1; n <= cards; n++)
+      env.backend.cards.set(
+        `app/APP-${n}`,
+        Card.parse({
+          ...newCard(`APP-${n}`),
+          project: "app",
+          status: "backlog",
+          backlog: "near-term",
+          writeScope: [],
+          acceptance: [],
+          createdAt: `2026-01-${String(n).padStart(2, "0")}T00:00:00Z`,
+        }),
+      );
+    const states = () => env.heart.interviews.view("app")?.entries.map((e) => `${e.card}:${e.state}`) ?? [];
+    const paused = () =>
+      env.heart.interviews
+        .pausedByQuota()
+        .map((p) => p.card)
+        .sort();
+    const status = (n: number) => env.backend.cards.get(`app/APP-${n}`)?.status;
+    const allReady = () => Array.from({ length: cards }, (_, i) => status(i + 1)).every((s) => s === "ready");
+    const chatOf = (card: string) => env.heart.sessions.chats.latestForCard("app", card)?.sessionId ?? "";
+    const pauses = (card: string) =>
+      env.heart.sessions.messages(chatOf(card)).filter((m) => m.text.startsWith("Paused:")).length;
+    const advance = (ms: number) => {
+      clock += ms;
+    };
+    return { ...env, limit, states, paused, status, allReady, chatOf, pauses, advance, now: () => clock };
+  }
+
+  const five = ["APP-1", "APP-2", "APP-3", "APP-4", "APP-5"];
+
+  it("marks an interview whose head hit the limit as paused by quota, not answered", async () => {
+    const t = limitedSetup(7);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 5);
+
+    expect(t.paused()).toEqual(five);
+    expect(t.states()).toEqual([...five.map((c) => `${c}:open`), "APP-6:queued", "APP-7:queued"]);
+    expect(t.pauses("APP-1")).toBe(1);
+    await t.heart.tick();
+    await t.heart.idle();
+    expect(t.paused()).toEqual(five);
+  });
+
+  it("continues every paused interview when the window resets and finishes the queue", async () => {
+    const t = limitedSetup(7);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 5);
+
+    t.limit.on = null;
+    t.advance(HOUR + 1);
+    await t.heart.tick();
+    await until(() => t.allReady() && t.heart.interviews.view("app") === null);
+
+    expect(t.allReady()).toBe(true);
+    expect(t.heart.interviews.view("app")).toBeNull();
+    expect(t.paused()).toEqual([]);
+  });
+
+  it("tries again before the reset and stays paused while refused, saying so once", async () => {
+    const t = limitedSetup(1);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 1);
+    const asked = () =>
+      t.heart.sessions.messages(t.chatOf("APP-1")).filter((m) => m.text.includes("quota stopped your last"))
+        .length;
+
+    t.advance(16 * 60_000);
+    await t.heart.tick();
+    await until(() => asked() === 1);
+    await t.heart.idle();
+    expect(t.paused()).toEqual(["APP-1"]);
+    expect(t.pauses("APP-1")).toBe(1);
+
+    t.limit.on = null;
+    t.advance(16 * 60_000);
+    await t.heart.tick();
+    await until(() => t.status(1) === "ready");
+    expect(t.status(1)).toBe("ready");
+  });
+
+  it("pauses, instead of waiting for the user, when the judge hits the limit", async () => {
+    const t = limitedSetup(1);
+    t.limit.on = "judge";
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 1);
+
+    expect(t.states()).toEqual(["APP-1:open"]);
+    expect(t.heart.decisions.list("app", "interview")).toEqual([]);
+    expect(t.heart.notifier.list().map((n) => n.event)).not.toContain("head.question");
+
+    t.limit.on = null;
+    t.advance(HOUR + 1);
+    await t.heart.tick();
+    await until(() => t.status(1) === "ready");
+    expect(t.status(1)).toBe("ready");
+  });
+
+  it("keeps an interview paused across a restart and continues it once, after the reset", async () => {
+    const t = limitedSetup(1);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 1);
+    await t.heart.idle();
+    t.heart.stop();
+
+    const restarted = new Heart({
+      paths: t.paths,
+      db: t.db,
+      settings: t.settings,
+      backend: t.backend,
+      adapters: { fake: t.fake },
+      signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0, freeDiskGb: 100 }),
+      update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
+      agentTempDirs: [],
+      quotaMarginMs: 0,
+      now: () => new Date(t.now()),
+    });
+    heart = restarted;
+    await restarted.recover();
+    await restarted.resumeInterviews();
+    await restarted.idle();
+    const chat = t.chatOf("APP-1");
+    expect(chatSays(restarted, chat, "boros restarted during this interview")).toBe(false);
+
+    t.limit.on = null;
+    t.advance(HOUR + 1);
+    await restarted.tick();
+    await until(() => t.status(1) === "ready");
+    expect(t.status(1)).toBe("ready");
+  });
+
+  it("continues paused interviews at once on boros resume", async () => {
+    const t = limitedSetup(1);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 1);
+
+    t.limit.on = null;
+    expect(await t.heart.resumeQuota("app")).toContain("APP-1");
+    await until(() => t.status(1) === "ready");
+    expect(t.status(1)).toBe("ready");
+  });
+
+  it("opens queued interviews once the window that held them has reset, with nothing running", async () => {
+    const t = limitedSetup(1);
+    t.limit.on = null;
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilizationPct: 95,
+      resetsAt: new Date(t.now() + HOUR).toISOString(),
+      rejected: false,
+    });
+    await t.heart.command("app", "lick", "all");
+    expect(t.states()).toEqual(["APP-1:queued"]);
+
+    t.advance(HOUR + 1);
+    await t.heart.tick();
+    await until(() => t.status(1) === "ready");
+    expect(t.status(1)).toBe("ready");
+  });
+});

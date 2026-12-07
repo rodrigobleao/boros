@@ -6,6 +6,13 @@ import type { AgentEvent } from "../runtimes/types";
 type RateLimitEvent = Extract<AgentEvent, { type: "rate_limit" }>;
 export type QuotaWindow = "session" | "weekly";
 
+/** A turn a runtime refused because one of its windows is used up. */
+export interface QuotaRefusal {
+  runtime: RuntimeId;
+  window: QuotaWindow;
+  resetsAt: string | null;
+}
+
 /**
  * How much later a window's new reset time must be than the stored one to count as a new window: runtimes that
  * report a relative reset time drift by seconds between readings.
@@ -20,6 +27,8 @@ const RESET_DRIFT_MS = 5 * 60_000;
 export class UsageTracker {
   private latest = new Map<RuntimeId, UsageSnapshot>();
   private lastRejectedAt: number | null = null;
+  private refusals = 0;
+  private lastRefusal: QuotaRefusal | null = null;
   private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow) => void> = [];
 
   constructor(
@@ -78,13 +87,36 @@ export class UsageTracker {
     return this.lastRejectedAt !== null && this.now().getTime() - this.lastRejectedAt < windowMs;
   }
 
+  /** A point in the refusals seen so far, to ask `refusalSince` about what came after it. */
+  refusalMark(): number {
+    return this.refusals;
+  }
+
+  /** The last refusal seen after `mark`: how a caller learns that a session it does not drive was refused. */
+  refusalSince(mark: number): QuotaRefusal | null {
+    return this.refusals > mark ? this.lastRefusal : null;
+  }
+
+  /**
+   * The session window's use in percent, null when unknown: also once its reset time has passed, as the reading is of
+   * the previous window and nothing may be running to bring a new one.
+   */
+  currentSessionPct(runtime: RuntimeId): number | null {
+    const { usedPct, resetsAt } = this.get(runtime).session;
+    return resetsAt && Date.parse(resetsAt) <= this.now().getTime() ? null : usedPct;
+  }
+
   /** Called when a reading shows that a window reset (on time or early): paused work may resume. */
   onReset(listener: (runtime: RuntimeId, window: QuotaWindow) => void): void {
     this.resetListeners.push(listener);
   }
 
   onRateLimit(runtime: RuntimeId, e: RateLimitEvent): void {
-    if (e.rejected) this.lastRejectedAt = this.now().getTime();
+    if (e.rejected) {
+      this.lastRejectedAt = this.now().getTime();
+      this.refusals++;
+      this.lastRefusal = { runtime, window: e.window, resetsAt: e.resetsAt };
+    }
     const prev = this.get(runtime);
     const reset = this.isReset(prev[e.window].resetsAt, e);
     const window = { usedPct: e.utilizationPct, resetsAt: e.resetsAt, minutes: e.windowMinutes };
