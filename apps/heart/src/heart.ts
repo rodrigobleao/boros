@@ -32,7 +32,7 @@ import { UndoLog } from "./digest/undo-log";
 import { Economy } from "./feast/economy";
 import { type QuotaWindow, UsageTracker } from "./feast/usage";
 import { Git } from "./git";
-import { InterviewQueue } from "./interviews/queue";
+import { InterviewQueue, type PauseMatch, type QuotaPause } from "./interviews/queue";
 import { footprintLine } from "./janitor/footprint";
 import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
@@ -184,6 +184,8 @@ export class Heart {
   private adoptions = new Set<Promise<unknown>>();
   /** Interviews told to continue after a restart, running in the background (ADR 0030). */
   private continuing = new Set<Promise<void>>();
+  /** Chats whose quota-paused turn is being sent again. */
+  private unpausing = new Set<string>();
   readonly updater: Updater;
   /** Why no new card starts because the disk is low (as of the last tick); null when it has room. */
   private diskLow: string | null = null;
@@ -277,7 +279,7 @@ export class Heart {
     this.interviews = new InterviewQueue({
       db: d.db,
       settings: () => d.settings.get(),
-      windowPct: () => this.economy.windowPct(),
+      windowPct: () => this.usage.currentSessionPct(this.economy.runtime()),
       cards: async (slug) => this.cards(this.projects.get(slug)),
       hasOpenChat: (slug, cardId) => this.sessions.chats.forCard(slug, cardId) !== undefined,
       open: async (slug, card, mode) => {
@@ -803,26 +805,124 @@ export class Heart {
       const chat = this.sessions.chats.get(sessionId);
       return chat !== undefined && !chat.info.archivedAt;
     };
-    for (const { project, sessionId } of this.interviews.recover(open)) {
-      if (this.sessions.chatMode(sessionId) !== "autonomous") continue;
-      const run: Promise<void> = this.continueInterview(project, sessionId)
-        .catch((e: unknown) => this.problem(e, `resuming the interview in chat ${sessionId}`))
-        .finally(() => this.continuing.delete(run));
-      this.continuing.add(run);
+    for (const { sessionId } of this.interviews.recover(open)) {
+      if (this.sessions.chatMode(sessionId) !== "autonomous" || this.unpausing.has(sessionId)) continue;
+      this.inBackground(this.continueInterview(sessionId), `resuming the interview in chat ${sessionId}`);
     }
     await this.interviews.pumpAll();
   }
 
   /** Tell an interview's head that boros restarted, and handle its answer like any head turn. */
-  private async continueInterview(project: string, sessionId: string): Promise<void> {
+  private async continueInterview(sessionId: string): Promise<void> {
     const info = this.reviveChat(sessionId);
-    const turn = await this.sessions.send(
-      sessionId,
+    await this.headTurn(
+      info,
       "boros restarted during this interview: continue it where it stopped.",
       "heart",
-      this.headFacts(info),
     );
-    await this.handleHeadOutput(project, turn.text, sessionId);
+  }
+
+  /** A head turn nobody awaits; `idle()` does. */
+  private inBackground(work: Promise<void>, where: string): void {
+    const run: Promise<void> = work
+      .catch((e: unknown) => this.problem(e, where))
+      .finally(() => this.continuing.delete(run));
+    this.continuing.add(run);
+  }
+
+  /**
+   * Send a head its message and act on what it answers. A lick all interview refused for quota is paused instead:
+   * the refusal answers nothing, and the heart sends the message again by itself (principle 5). `resuming` is the
+   * pause whose message this turn sends again.
+   */
+  private async headTurn(
+    info: SessionInfo,
+    text: string,
+    from: "user" | "heart",
+    opts: { round?: number; resuming?: QuotaPause } = {},
+  ): Promise<void> {
+    const paused = this.interviews.unpause(info.id) ?? opts.resuming;
+    const message = opts.resuming?.message ?? text;
+    const turn = await this.sessions.send(info.id, text, from, this.headFacts(info));
+    if (turn.quota) {
+      const refusal = { runtime: info.runtime, ...turn.quota };
+      if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
+    }
+    if (paused) {
+      // A try that failed for another reason answered nothing either: it stays paused until the next one.
+      if (turn.isError) {
+        const refusal = { runtime: info.runtime, window: paused.window, resetsAt: null };
+        if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
+      } else this.quotaRestored(info.runtime, paused.window, new Date(paused.since));
+    }
+    await this.handleHeadOutput(info.project, turn.text, info.id, opts.round);
+  }
+
+  /**
+   * Pause an interview until its window resets, or until the next try (`feast.quotaRetryMinutes`) in case the
+   * provider reset it early, whichever comes first. Only the first pause of a refusal is told in the chat. False when
+   * the chat is not an interview of lick all.
+   */
+  private pauseInterview(
+    project: string | null,
+    sessionId: string,
+    refusal: { runtime: string; window: QuotaWindow; resetsAt: string | null },
+    message: string,
+    previous?: QuotaPause | null,
+  ): boolean {
+    const now = this.now().getTime();
+    const minutes = this.d.settings.get().feast.quotaRetryMinutes;
+    const resets = refusal.resetsAt ? Date.parse(refusal.resetsAt) : Number.NaN;
+    const untilReset = Number.isFinite(resets)
+      ? Math.max(0, resets - now) + (this.d.quotaMarginMs ?? 60_000)
+      : minutes * 60_000;
+    const retryAt = new Date(now + Math.min(untilReset, minutes * 60_000)).toISOString();
+    const paused = this.interviews.pause(sessionId, {
+      runtime: refusal.runtime,
+      window: refusal.window,
+      retryAt,
+      since: previous?.since ?? new Date(now).toISOString(),
+      message,
+    });
+    if (paused && !previous) {
+      const at = new Date(now + untilReset).toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      this.sessionMessage(
+        project,
+        sessionId,
+        `Paused: the runtime's ${refusal.window} quota is used up. The interview continues by itself at ${at}; boros tries again every ${minutes} minutes in case it resets early.`,
+      );
+    }
+    return paused;
+  }
+
+  /** Send every interview whose quota pause is due its message again, in the background. */
+  private continuePausedInterviews(): void {
+    const now = this.now().getTime();
+    for (const { project: _project, card, sessionId, ...pause } of this.interviews.pausedByQuota()) {
+      if (Date.parse(pause.retryAt) > now || this.unpausing.has(sessionId)) continue;
+      this.unpausing.add(sessionId);
+      const send = async () => {
+        try {
+          await this.headTurn(
+            this.reviveChat(sessionId),
+            `The runtime's quota stopped your last turn: continue it where it stopped. The message you were answering:\n\n${pause.message}`,
+            "heart",
+            { resuming: pause },
+          );
+        } catch (e) {
+          // Tried again later, not on every tick.
+          const retry = this.d.settings.get().feast.quotaRetryMinutes * 60_000;
+          this.interviews.pause(sessionId, { ...pause, retryAt: new Date(now + retry).toISOString() });
+          throw e;
+        } finally {
+          this.unpausing.delete(sessionId);
+        }
+      };
+      this.inBackground(send(), `continuing ${card}'s interview after a quota pause`);
+    }
   }
 
   /** A fresh Boros Head: the old one moves to History and project-wide events go to the new one. */
@@ -945,8 +1045,7 @@ export class Heart {
       await this.sessions.send(sessionId, text);
       return;
     }
-    const turn = await this.sessions.send(sessionId, text, "user", this.headFacts(info));
-    await this.handleHeadOutput(info.project, turn.text, sessionId);
+    await this.headTurn(info, text, "user");
   }
 
   /** Who answers a project head's questions: the user (manual) or the judge (autonomous). */
@@ -997,7 +1096,21 @@ export class Heart {
       recommended: q.options[q.recommended]?.label,
     }));
     this.sessionMessage(projectSlug, headId, `The judge answers ${questions.length} question(s) for you.`);
+    const mark = this.usage.refusalMark();
     const verdicts = await this.judge.judge({ project, card: null, risk: null, questions });
+    // A judge refused for quota gives no verdict: researching or asking the user instead would answer nothing.
+    const refused = this.usage.refusalSince(mark);
+    if (
+      refused &&
+      verdicts.some((v) => v.verdict === "research") &&
+      this.pauseInterview(
+        projectSlug,
+        headId,
+        refused,
+        "The quota stopped the judge before your questions were answered: ask them again in a boros-questions block.",
+      )
+    )
+      return;
     const answers: string[] = [];
     const links: string[] = [];
     const waiting: string[] = [];
@@ -1061,8 +1174,7 @@ export class Heart {
         : answers.join("\n");
     const info = this.sessions.get(headId);
     if (!info || info.state === "ended") return;
-    const turn = await this.sessions.send(headId, reply, "heart", this.headFacts(info));
-    await this.handleHeadOutput(projectSlug, turn.text, headId, round + 1);
+    await this.headTurn(info, reply, "heart", { round: round + 1 });
   }
 
   /** A research session decides an interview question; the project's checkout is its read-only workspace. */
@@ -2269,6 +2381,7 @@ export class Heart {
   /** A provider reading showed that a window of `runtime` reset: its paused cards and paused eats resume. */
   private quotaReset(runtime: RuntimeId, window: QuotaWindow): void {
     this.runner.wakeQuota({ runtime, window });
+    this.wakeInterviews({ runtime, window });
     const why = `The ${window === "weekly" ? "weekly" : "session"} window of ${runtime} reset`;
     const projects = this.projects.list().map((p) => p.slug);
     if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
@@ -2282,24 +2395,35 @@ export class Heart {
   private quotaRestored(runtime: RuntimeId, window: QuotaWindow, since: Date): void {
     this.usage.forget(runtime, window, since);
     this.runner.wakeQuota({ runtime, window });
+    this.wakeInterviews({ runtime, window });
     const why = `${runtime} accepts work again`;
     const projects = this.projects.list().map((p) => p.slug);
     if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
       void this.tick().catch((e) => this.problem(e));
   }
 
+  /** End matching interview pauses now; returns their cards. */
+  private wakeInterviews(match: PauseMatch): string[] {
+    const cards = this.interviews.wake(match);
+    // After the current work: this is also called while a session's events are being read.
+    if (cards.length > 0) void Promise.resolve().then(() => this.continuePausedInterviews());
+    return cards;
+  }
+
   /**
    * `boros resume <project>`: the user says the quota is back. Every quota pause of the project ends at once: its
-   * paused cards resend their message in the same session and branch, and an eat paused for quota resumes. The last
+   * paused cards resend their message in the same session and branch, its paused interviews continue, and an eat paused for quota resumes. The last
    * readings' percentages stop counting, so the eat is not paused again by them; the next reading tells.
    */
   async resumeQuota(projectSlug: string): Promise<string> {
     const project = this.projects.get(projectSlug);
     this.d.db.kvSet("activity.last", this.now().toISOString());
     const cards = this.runner.wakeQuota({ project: project.slug });
+    const interviews = this.wakeInterviews({ project: project.slug });
     const eat = this.economy.eatState(project.slug);
     const quotaEat = eat.state === "paused" && eat.reason === "usage";
-    if (cards.length === 0 && !quotaEat) return `Nothing of ${project.slug} is paused for quota.`;
+    if (cards.length === 0 && interviews.length === 0 && !quotaEat)
+      return `Nothing of ${project.slug} is paused for quota.`;
     for (const runtime of new Set([this.economy.runtime(), ...this.usage.all().map((u) => u.runtime)])) {
       this.usage.forget(runtime, "session");
       this.usage.forget(runtime, "weekly");
@@ -2308,6 +2432,7 @@ export class Heart {
     await this.tick();
     return [
       cards.length > 0 ? `Resumed ${cards.join(", ")}: each continues in its own session.` : null,
+      interviews.length > 0 ? `Resumed the interview(s) of ${interviews.join(", ")}.` : null,
       quotaEat ? `The eat of ${project.slug} resumed.` : null,
       "If the quota is still used up, they pause again by themselves.",
     ]
@@ -2421,6 +2546,7 @@ export class Heart {
     this.economy.endProbes();
 
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
+    this.continuePausedInterviews();
     // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
     await this.interviews.pumpAll();
     await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
