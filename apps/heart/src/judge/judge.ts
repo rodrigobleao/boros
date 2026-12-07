@@ -2,9 +2,19 @@ import type { Card, Project, Risk } from "@boros/shared";
 import { preferencesBrief } from "../decisions/format";
 import type { DecisionLedger } from "../decisions/ledger";
 import type { Instructions } from "../sessions/instructions";
-import type { SessionManager } from "../sessions/manager";
+import type { SessionManager, TurnResult } from "../sessions/manager";
 import { type JudgeAnswer, parseJudgement } from "../sessions/protocol";
 import { irreducible } from "./irreducible";
+
+/** How often a judge refused for quota tries again, in case the provider reset the window early. */
+const QUOTA_RETRY_MS = 15 * 60_000;
+/** Extra wait after a window's reset time, as the runner gives its cards. */
+const QUOTA_MARGIN_MS = 60_000;
+
+function sleep(ms: number): Promise<void> {
+  // Unreferenced: a waiting judge never keeps a stopping heart alive.
+  return new Promise((resolve) => setTimeout(resolve, ms).unref());
+}
 
 /** One question for the judge: a fang's, or one of a head's boros-questions. */
 export interface JudgeQuestion {
@@ -32,6 +42,9 @@ export interface JudgeDeps {
   /** What the heart knows about the project (its repositories, prey items, references). */
   projectFacts: (project: Project) => string;
   warn: (message: string) => void;
+  /** How a judge refused for quota waits. Tests replace it. */
+  wait?: (ms: number) => Promise<void>;
+  now?: () => Date;
 }
 
 /** A card as the judge reads it: what it must do and may touch. */
@@ -124,13 +137,15 @@ export class Judge {
       ]
         .filter((line, i, all) => !(line === "" && all[i - 1] === ""))
         .join("\n");
-      let turn = await this.d.sessions.send(session.id, prompt, "heart");
+      // A head's interview is not waited on here: the heart pauses it, which outlives a restart.
+      const wait = card !== null;
+      let turn = await this.send(session.id, prompt, wait);
       let answers = turn.isError ? null : parseJudgement(turn.text);
       if (!answers && !turn.quota) {
-        turn = await this.d.sessions.send(
+        turn = await this.send(
           session.id,
           "Finish now with the boros-judgement block, one answer per question id.",
-          "heart",
+          wait,
         );
         answers = turn.isError ? null : parseJudgement(turn.text);
       }
@@ -142,6 +157,23 @@ export class Judge {
       return [];
     } finally {
       if (session) this.d.sessions.end(session.id);
+    }
+  }
+
+  /**
+   * A turn of a judge session. A refusal for quota answers nothing: when `wait` is set, wait for the window to reset
+   * (or the next retry), then send the same message again (principle 5).
+   */
+  private async send(sessionId: string, message: string, wait: boolean): Promise<TurnResult> {
+    for (;;) {
+      const turn = await this.d.sessions.send(sessionId, message, "heart");
+      if (!turn.quota || !wait) return turn;
+      const now = this.d.now?.() ?? new Date();
+      const resets = turn.quota.resetsAt ? Date.parse(turn.quota.resetsAt) : Number.NaN;
+      const untilReset = Number.isFinite(resets)
+        ? Math.max(0, resets - now.getTime()) + QUOTA_MARGIN_MS
+        : QUOTA_RETRY_MS;
+      await (this.d.wait ?? sleep)(Math.min(untilReset, QUOTA_RETRY_MS));
     }
   }
 }
