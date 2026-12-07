@@ -1,7 +1,7 @@
 import type { ChatMessage } from "@boros/shared";
 import clsx from "clsx";
 import { useId, useState } from "react";
-import { toolGroupLabel } from "../../lib/chat-groups";
+import { TOOL_GROUP_WORD, toolGroupLabel } from "../../lib/chat-groups";
 import { toolLine } from "../../lib/chat-view";
 
 function ToolCall({ text }: { text: string }) {
@@ -21,7 +21,7 @@ function ToolCall({ text }: { text: string }) {
   );
 }
 
-/** Consecutive tool calls, folded into one line until asked for. */
+/** Consecutive tool calls, folded into one word until asked for: a tap opens the list. */
 export function ToolGroup({ calls }: { calls: ChatMessage[] }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -31,13 +31,17 @@ export function ToolGroup({ calls }: { calls: ChatMessage[] }) {
         type="button"
         aria-expanded={open}
         aria-controls={id}
+        aria-label={toolGroupLabel(calls.length)}
         onClick={() => setOpen(!open)}
-        className="flex min-h-6 items-center gap-1.5 text-xs hover:text-hover transition-colors"
+        className={clsx(
+          "inline-flex min-h-6 items-center gap-1 text-xs underline decoration-dotted underline-offset-2 hover:text-hover transition-colors",
+          open && "text-hover",
+        )}
       >
-        <span className={clsx(open && "rotate-90")} aria-hidden="true">
-          ▸
+        {TOOL_GROUP_WORD}
+        <span aria-hidden="true" className="opacity-70">
+          {calls.length}
         </span>
-        {toolGroupLabel(calls.length)}
       </button>
       <ul id={id} hidden={!open} className="mt-1 space-y-1 pl-3">
         {calls.map((call) => (
