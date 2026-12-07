@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-03
+- Superseded in part by: [0033](0033-self-consumption.md) (decisions 29 and 30, Always Feasting)
 
 ## Context
 
