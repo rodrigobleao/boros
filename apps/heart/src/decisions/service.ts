@@ -2,7 +2,7 @@ import { type Card, type Decision, DecisionKind, type Project, type Risk } from 
 import type { CardsBackend } from "../core/backend";
 import type { JudgeQuestion } from "../judge/judge";
 import type { Instructions } from "../sessions/instructions";
-import type { SessionManager } from "../sessions/manager";
+import type { SessionManager, TurnResult } from "../sessions/manager";
 import { type FangReport, type JudgeAnswer, parseResearch, type ResearchAnswer } from "../sessions/protocol";
 import { decisionComment, preferencesBrief, resumeMessage } from "./format";
 import type { DecisionLedger, NewDecision } from "./ledger";
@@ -10,10 +10,20 @@ import type { DecisionLedger, NewDecision } from "./ledger";
 /** Tokens a research session may spend before it must settle on its best answer so far. */
 export const RESEARCH_TOKEN_CAP = 150_000;
 
+/** How often a research refused for quota tries again, in case the provider reset the window early. */
+export const RESEARCH_QUOTA_RETRY_MS = 15 * 60_000;
+/** Extra wait after a window's reset time, as the runner gives its cards. */
+const QUOTA_MARGIN_MS = 60_000;
+
+function sleep(ms: number): Promise<void> {
+  // Unreferenced: a waiting research never keeps a stopping heart alive.
+  return new Promise((resolve) => setTimeout(resolve, ms).unref());
+}
+
 export interface DecisionServiceDeps {
   ledger: DecisionLedger;
-  sessions: SessionManager;
-  instructions: Instructions;
+  sessions: Pick<SessionManager, "start" | "send" | "end">;
+  instructions: Pick<Instructions, "research">;
   backend: Pick<CardsBackend, "comment" | "createCard" | "listCards">;
   project: (slug: string) => Project;
   /** The project's decisions changed. */
@@ -22,6 +32,8 @@ export interface DecisionServiceDeps {
   warn: (message: string) => void;
   defaultTokenBudget: () => number;
   tokenCap?: number;
+  /** How a research refused for quota waits. Tests replace it. */
+  wait?: (ms: number) => Promise<void>;
   now?: () => Date;
 }
 
@@ -109,14 +121,13 @@ export class DecisionService {
         "",
         `Research it within ${cap} tokens and finish with the boros-decision block.`,
       ].join("\n");
-      let turn = await this.d.sessions.send(session.id, prompt, "heart");
+      let turn = await this.send(session.id, prompt);
       answer = turn.isError ? null : parseResearch(turn.text);
       capped = turn.tokens >= cap;
-      if (!answer && !capped && !turn.quota) {
-        turn = await this.d.sessions.send(
+      if (!answer && !capped) {
+        turn = await this.send(
           session.id,
           "Finish now with the boros-decision block, with your best answer so far.",
-          "heart",
         );
         answer = turn.isError ? null : parseResearch(turn.text);
         capped = turn.tokens >= cap;
@@ -132,6 +143,22 @@ export class DecisionService {
     const decision = this.d.ledger.record(decided);
     await this.post(project, card, decision);
     return { decision, message: resumeMessage(decision) };
+  }
+
+  /**
+   * A turn of a research session. A refusal for quota answers nothing, so it never becomes a decision: wait for the
+   * window to reset (or the next retry), then send the same message again (principle 5).
+   */
+  private async send(sessionId: string, message: string): Promise<TurnResult> {
+    for (;;) {
+      const turn = await this.d.sessions.send(sessionId, message, "heart");
+      if (!turn.quota) return turn;
+      const resets = turn.quota.resetsAt ? Date.parse(turn.quota.resetsAt) : Number.NaN;
+      const untilReset = Number.isFinite(resets)
+        ? Math.max(0, resets - this.now().getTime()) + QUOTA_MARGIN_MS
+        : RESEARCH_QUOTA_RETRY_MS;
+      await (this.d.wait ?? sleep)(Math.min(untilReset, RESEARCH_QUOTA_RETRY_MS));
+    }
   }
 
   private fromAnswer(
