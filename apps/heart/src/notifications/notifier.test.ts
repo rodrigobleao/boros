@@ -8,13 +8,15 @@ import { SettingsStore } from "../settings/store";
 const sent = vi.hoisted(() => ({
   reply: [] as Array<null | { statusCode: number; body: string }>,
   subject: "",
+  payloads: [] as string[],
 }));
 vi.mock("web-push", () => ({
   setVapidDetails: (subject: string) => {
     sent.subject = subject;
   },
   generateVAPIDKeys: () => ({ publicKey: "pub", privateKey: "priv" }),
-  sendNotification: async () => {
+  sendNotification: async (_subscription: unknown, payload: string) => {
+    sent.payloads.push(payload);
     const r = sent.reply.shift();
     if (r) throw r;
     return { statusCode: 201 };
@@ -71,6 +73,17 @@ describe("push notifications", () => {
     });
     await n.emit("card.needs_decision", "APP-1 needs you", "Which database?");
     expect(pushHealth(db)).toEqual({ devices: 1, problems: [] });
+  });
+
+  it("keeps a long body whole in the notification center and shortens only the push", async () => {
+    const { n } = setup();
+    sent.payloads = [];
+    const body = "Which database? ".repeat(400);
+    await n.emit("card.needs_decision", "APP-1 needs you", body);
+    expect(n.list()[0]?.body).toBe(body);
+    const pushed = JSON.parse(sent.payloads[0] ?? "{}") as { body: string };
+    expect(pushed.body.length).toBe(1000);
+    expect(pushed.body.endsWith("…")).toBe(true);
   });
 
   it("forgets a device whose subscription expired", async () => {
