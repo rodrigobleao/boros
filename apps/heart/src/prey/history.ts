@@ -1,38 +1,124 @@
-import { execa } from "execa";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import YAML from "yaml";
-import type { PreyItem } from "./prey";
+import { loadPrey } from "./prey";
 
-async function git(cwd: string, ...args: string[]): Promise<string | null> {
-  const r = await execa("git", args, { cwd, reject: false, stripFinalNewline: false });
-  return r.exitCode === 0 ? r.stdout : null;
-}
-
-function versionOf(itemYaml: string): unknown {
-  try {
-    return (YAML.parse(itemYaml) as { version?: unknown } | null)?.version;
-  } catch {
-    return undefined; // a commit with a broken item.yaml publishes no version
-  }
+/** One file of an item as the prey shipped it. */
+export interface Shipped {
+  name: string;
+  version: string;
+  /** Where the file lands in a repository. */
+  path: string;
 }
 
 /**
- * Whether `content` is what the prey shipped as `file` of `item` at `version`: the current payload when that is
- * the current version, otherwise any commit of the prey in which the item declared that version. A prey
- * without that history can confirm nothing, so the answer is no.
+ * Every file the prey ever shipped, found by its content: adopted files carry no metadata, so a project file is
+ * recognised only when it is byte-identical to one of these.
  */
-export async function shippedAt(
-  item: PreyItem,
-  version: string,
-  file: string,
-  content: string,
-  current: string,
-): Promise<boolean> {
-  if (version === item.version && content === current) return true;
-  const log = await git(item.dir, "log", "--format=%H", "--", ".");
-  for (const sha of log?.split("\n").filter(Boolean) ?? []) {
-    const meta = await git(item.dir, "show", `${sha}:./item.yaml`);
-    if (meta === null || versionOf(meta) !== version) continue;
-    if ((await git(item.dir, "show", `${sha}:./files/${file}`)) === content) return true;
+export interface PreyHistory {
+  /** What was shipped with exactly this content. Empty files identify nothing. */
+  of(content: Buffer): Shipped[];
+  /** Every path a payload file ever had. */
+  paths: ReadonlySet<string>;
+}
+
+type ObjectFormat = "sha1" | "sha256";
+
+/** The id git gives a file with this content. */
+function blobId(content: Buffer, format: ObjectFormat): string {
+  return createHash(format).update(`blob ${content.length}\0`).update(content).digest("hex");
+}
+
+const EMPTY = new Set([blobId(Buffer.alloc(0), "sha1"), blobId(Buffer.alloc(0), "sha256")]);
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+/** The prey's last commit, or null when it has no history. */
+function headOf(root: string): string | null {
+  try {
+    return git(root, "rev-parse", "--verify", "HEAD").trim();
+  } catch {
+    return null; // not a git repository, or one without commits: only the current files are known
   }
-  return false;
+}
+
+function versionOf(itemYaml: string): string | null {
+  try {
+    const version = (YAML.parse(itemYaml) as { version?: unknown } | null)?.version;
+    return typeof version === "string" ? version : null;
+  } catch {
+    return null; // a commit with a broken item.yaml publishes no version
+  }
+}
+
+type Entry = Shipped & { blob: string };
+
+const ITEM_PATH = /^(?:skills|guidelines|processes|recipes)\/([^/]+)\/(?:(item\.yaml)|files\/(.+))$/;
+
+/** What each commit of the prey shipped: for every item, its files with the version item.yaml declared then. */
+function committed(root: string): Entry[] {
+  const entries = new Map<string, Entry>();
+  const versions = new Map<string, string | null>();
+  for (const commit of git(root, "rev-list", "HEAD", "--", ".").split("\n").filter(Boolean)) {
+    const declared = new Map<string, string>();
+    const files: Array<{ name: string; path: string; blob: string }> = [];
+    // Run inside the prey, ls-tree lists only its files, relative to it, even in a larger repository.
+    for (const line of git(root, "ls-tree", "-r", "-z", commit).split("\0")) {
+      const [meta, file] = line.split("\t");
+      const match = ITEM_PATH.exec(file ?? "");
+      const blob = meta?.split(" ")[2];
+      if (!match || !blob) continue;
+      const [, name = "", itemYaml, path] = match;
+      if (itemYaml) {
+        if (!versions.has(blob)) versions.set(blob, versionOf(git(root, "cat-file", "blob", blob)));
+        const version = versions.get(blob);
+        if (version) declared.set(name, version);
+      } else if (path) files.push({ name, path, blob });
+    }
+    for (const f of files) {
+      const version = declared.get(f.name);
+      if (version) entries.set(`${f.name}\0${version}\0${f.path}\0${f.blob}`, { ...f, version });
+    }
+  }
+  return [...entries.values()];
+}
+
+/** Reading the history costs one git call per commit, so it is kept until the prey gets a new one. */
+const cache = new Map<string, { head: string; entries: Entry[] }>();
+
+/** The files of the prey now, plus those of every commit of it. Without history, only the current ones. */
+export function preyHistory(root: string): PreyHistory {
+  const head = headOf(root);
+  const format: ObjectFormat = head?.length === 64 ? "sha256" : "sha1";
+  let past: Entry[] = [];
+  if (head) {
+    const known = cache.get(root);
+    past = known?.head === head ? known.entries : committed(root);
+    cache.set(root, { head, entries: past });
+  }
+  const current = loadPrey(root).items.flatMap((item) =>
+    item.files.map((path) => ({
+      name: item.name,
+      version: item.version,
+      path,
+      blob: blobId(readFileSync(join(item.dir, "files", path)), format),
+    })),
+  );
+  const byBlob = new Map<string, Shipped[]>();
+  const paths = new Set<string>();
+  for (const { blob, ...shipped } of [...past, ...current]) {
+    paths.add(shipped.path);
+    if (EMPTY.has(blob)) continue;
+    byBlob.set(blob, [...(byBlob.get(blob) ?? []), shipped]);
+  }
+  return { paths, of: (content) => byBlob.get(blobId(content, format)) ?? [] };
 }

@@ -6,7 +6,7 @@ import type { Card, WriteRequest, WriteRequestFile } from "@boros/shared";
 import { execa } from "execa";
 import picomatch from "picomatch";
 import { Git } from "../git";
-import { shippedAt } from "../prey/history";
+import { preyHistory } from "../prey/history";
 import { loadPrey, type PreyItem } from "../prey/prey";
 import { parseScope } from "../scheduler/scope";
 import { WriteAsk } from "../sessions/protocol";
@@ -86,11 +86,6 @@ function inspect(worktree: string, path: string): Inspection {
 function text(bytes: Buffer): string | null {
   const s = bytes.toString("utf8");
   return Buffer.from(s, "utf8").equals(bytes) ? s : null;
-}
-
-function adoptedTag(content: string): { name: string; version: string } | null {
-  const m = /^---\n[\s\S]*?boros-prey:\s*["']?([a-z0-9-]+)@(\d+\.\d+\.\d+)[\s\S]*?\n---/.exec(content);
-  return m ? { name: m[1] as string, version: m[2] as string } : null;
 }
 
 async function unifiedDiff(files: WriteRequestFile[]): Promise<string> {
@@ -197,16 +192,14 @@ export async function prepareWrite(args: {
     return rejected("there is nothing to write: every file already has this content");
 
   if (item) {
-    // A file may be replaced only if the project did not change it since it adopted it.
-    const fallback = files.map((f) => adoptedTag(f.current ?? "")).find((t) => t?.name === item.name);
-    const modified: WriteRequestFile[] = [];
-    for (const f of files) {
-      if (f.current === null || f.current === f.proposed) continue;
-      const tag = adoptedTag(f.current) ?? fallback;
-      const untouched =
-        tag?.name === item.name && (await shippedAt(item, tag.version, f.path, f.current, f.proposed));
-      if (!untouched) modified.push(f);
-    }
+    // A file may be replaced only if it is still exactly what some version of the item shipped at that path.
+    const history = preyHistory(args.preyDir);
+    const modified = files.filter(
+      (f) =>
+        f.current !== null &&
+        f.current !== f.proposed &&
+        !history.of(Buffer.from(f.current, "utf8")).some((x) => x.name === item.name && x.path === f.path),
+    );
     if (modified.length > 0)
       return {
         outcome: "conflict",

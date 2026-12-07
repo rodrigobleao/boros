@@ -1,8 +1,3 @@
----
-metadata:
-  boros-prey: testing@1.0.0
----
-
 # Tests
 
 - Test behaviour through the public interface, not implementation details.

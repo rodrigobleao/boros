@@ -2,6 +2,7 @@ import type { Project } from "@boros/shared";
 import type { Db } from "../db/database";
 import type { GitHub } from "../github/github";
 import { detectStack, loadStackRules } from "../project/stack";
+import { preyHistory } from "./history";
 import { adoptedItems, loadPrey, type PreyItem, type PreyView, preyFor } from "./prey";
 
 export interface ItemEvidence {
@@ -45,7 +46,7 @@ export class PreyService {
   view(project: Project): Array<PreyView & { evidence: ItemEvidence }> {
     const paths = project.repos.map((r) => r.path);
     const evidence = this.evidence();
-    return preyFor(this.items().items, this.stackOf(paths), paths).map((v) => ({
+    return preyFor(this.items().items, this.stackOf(paths), paths, preyHistory(this.d.dir)).map((v) => ({
       ...v,
       evidence: evidence.get(v.item.name) ?? { projects: 0, cards: 0, firstPass: 0 },
     }));
@@ -53,7 +54,9 @@ export class PreyService {
 
   /** Record a merged card with the prey items its repository had adopted at that moment. */
   recordMerge(project: string, cardId: string, repoPath: string, firstPass: boolean): void {
-    const items = [...adoptedItems(repoPath).entries()].map(([name, version]) => `${name}@${version}`);
+    const items = [...adoptedItems(repoPath, preyHistory(this.d.dir)).entries()].map(
+      ([name, version]) => `${name}@${version}`,
+    );
     this.d.db.run(
       `INSERT OR REPLACE INTO prey_usage (project, card_id, items, first_pass, merged_at) VALUES (?, ?, ?, ?, ?)`,
       project,
@@ -105,9 +108,10 @@ export class PreyService {
   async overview(projects: Project[]) {
     const { items, errors } = this.items();
     const evidence = this.evidence();
+    const history = preyHistory(this.d.dir);
     const adoption = projects.map((p) => {
       const adopted = new Map<string, string>();
-      for (const r of p.repos) for (const [k, v] of adoptedItems(r.path)) adopted.set(k, v);
+      for (const r of p.repos) for (const [k, v] of adoptedItems(r.path, history)) adopted.set(k, v);
       return { project: p.slug, adopted };
     });
     const out = [];
