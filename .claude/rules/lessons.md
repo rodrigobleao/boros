@@ -49,3 +49,4 @@ longer true.
 - Heart code called from cacheCard runs inside the Db.tx of cards(): defer any async follow-up (e.g. `void Promise.resolve().then(...)`) so it never calls cards() from inside the transaction (HEART-39)
 - Heart tests run with TMPDIR set to a per-run boros-run-* folder (test/temp-setup.ts), so os.tmpdir() in tests and in the code under test is that folder, not the machine's temp folder (FIX-27)
 - In heart.test.ts, drive interview quota pauses with an injected clock (setup's `now`) plus FakeScript `quota`, then advance the clock and call heart.tick() (FIX-24)
+- After editing an icon in apps/ui/scripts/icons/, run `pnpm --filter @boros/ui icons` (icons.test.ts fails on stale PNGs); the sources may only use M/L/Z paths and circles with #rrggbb fills (UI-19)
