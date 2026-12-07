@@ -322,7 +322,11 @@ export class Heart {
         await this.provisioner.proposeToPrey(p, c, l);
       },
       recordMerge: (p, c, repoPath, firstPass) => this.prey.recordMerge(p.slug, c.id, repoPath, firstPass),
-      notify: (e, t, b, u) => this.notify(this.fangEvent(e, b, u), t, b, u),
+      notify: (e, t, b, u) => this.notify(this.fangEvent(e, u), t, b, u),
+      budgetExtended: (project, card, detail) => {
+        this.digest.recordExtension(project.slug, card, detail);
+        this.hub.publish({ type: "digest.updated", project: project.slug }, project.slug);
+      },
       setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
       mergeLock: (fn) => this.mergeLock(fn),
       windowPct: () => this.economy.windowPct(),
@@ -422,8 +426,8 @@ export class Heart {
    * A fang that waits for the user on the irreversible final step of a one-way door is time sensitive (ADR 0026):
    * the runner's escalation of such a question is sent as card.one_way_door instead of card.needs_decision.
    */
-  private fangEvent(event: EventName, body: string, url?: string): EventName {
-    if (event !== "card.needs_decision" || !url || body.startsWith("Token budget exhausted")) return event;
+  private fangEvent(event: EventName, url?: string): EventName {
+    if (event !== "card.needs_decision" || !url) return event;
     const match = /^\/p\/([^/]+)\/fang\/([^/]+)$/.exec(url);
     const fang = match ? this.runner.fangOf(match[1] ?? "", match[2] ?? "") : null;
     if (!fang) return event;

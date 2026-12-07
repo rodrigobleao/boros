@@ -2156,6 +2156,9 @@ describe("a fang asking to widen its write scope", () => {
     expect(pending?.sessionId).toBe(t.heart.runner.fangOf("app", "APP-1"));
     expect(pending?.sessionId).toBeTruthy();
     expect(pending?.summary).toContain("package.json");
+    const asked = t.heart.notifier.list().find((n) => n.event === "card.needs_decision");
+    expect(asked?.body).toContain("May I add it?");
+    expect(asked?.body).toContain("package.json");
     await t.heart.approveAction(pending?.id ?? "");
     await t.heart.idle();
     expect(t.heard[1]).toContain("now also includes: package.json");
@@ -2210,6 +2213,99 @@ describe("a card whose fang finishes past its token budget", () => {
     await t.heart.command("app", "bite");
     await t.heart.idle();
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+  });
+});
+
+describe("a card that passes its token budget while its fang still asks (the FIX-28 sequence)", () => {
+  // The fake agent reports 150 tokens per turn so far: a budget of 100 is passed on the first turn, the budget
+  // extended there (150 used + 100 more) on the second.
+  function overBudget(turns: Array<Record<string, unknown> & { status: string }>) {
+    const heard: string[] = [];
+    const t = setup({
+      respond: (o, text) => {
+        if (o.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1", { tokenBudget: 100 })] })}\n\`\`\``;
+        if (o.level === "investigator") return approve;
+        heard.push(text);
+        const { status, ...extra } = turns[heard.length - 1] ?? { status: "done" };
+        return report(status, { lessons: [], decisions: [], ...extra });
+      },
+      writes: { "src/a.ts": "a\n", "lib/retry.ts": "export const x = 1;\n" },
+    });
+    return { ...t, heard };
+  }
+  const widening = {
+    status: "needs_decision",
+    question: "The tested helper belongs in lib/retry.ts. May I add it?",
+    scope: ["lib/retry.ts"],
+  };
+  const needsYou = (h: Heart) =>
+    h.notifier
+      .list()
+      .filter((n) => ["card.needs_decision", "card.research_request", "card.one_way_door"].includes(n.event));
+  const bite = async (t: ReturnType<typeof overBudget>) => {
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+  };
+
+  it("grants the write-scope request at once and finishes without asking the user", async () => {
+    const t = overBudget([widening]);
+    await bite(t);
+    await t.heart.idle();
+    expect(t.heard[1]).toContain("now also includes: lib/retry.ts");
+    expect(needsYou(t.heart)).toEqual([]);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+  });
+
+  it("records the automatic extension in the digest until the user acknowledges it", async () => {
+    const t = overBudget([widening]);
+    await bite(t);
+    await t.heart.idle();
+    await t.heart.digestOf("app");
+    const item = (await t.heart.digestOf("app")).items.find((i) => i.ref === "budget:APP-1");
+    expect(item).toMatchObject({ kind: "action", card: "APP-1", verbs: [] });
+    expect(item?.detail).toContain("from 100 to 250 tokens");
+  });
+
+  it("blocks the card with the cause and the fang's question on the second overrun", async () => {
+    const t = overBudget([
+      widening,
+      { status: "needs_decision", question: "Which database?", options: ["sqlite", "postgres"] },
+    ]);
+    await bite(t);
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("blocked");
+    expect(needsYou(t.heart)).toEqual([]);
+    const why = t.backend.comments.find((c) => c.body.includes("boros stopped this card"))?.body;
+    expect(why).toContain("Token budget exhausted twice");
+    expect(why).toContain("Which database?");
+    expect(why).toContain("2. postgres");
+  });
+
+  it("still grants a free write-scope request that arrives with the second overrun, for the retry", async () => {
+    const t = overBudget([{ status: "needs_decision", question: "Go on?", irreversible: true }, widening]);
+    await bite(t);
+    await until(() => needsYou(t.heart).length > 0);
+    await t.heart.chat(t.heart.runner.fangOf("app", "APP-1") ?? "", "yes");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("blocked");
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**", "lib/retry.ts"]);
+  });
+
+  it("notifies the fang's own question and every option, however long", async () => {
+    const question = `Drop the old table now? ${"It holds the legacy rows. ".repeat(20)}`.trim();
+    const t = overBudget([
+      { status: "needs_decision", question, options: ["drop it", "keep it"], irreversible: true },
+    ]);
+    await bite(t);
+    await until(() => needsYou(t.heart).length > 0);
+    const [note] = needsYou(t.heart);
+    expect(note?.event).toBe("card.one_way_door");
+    expect(note?.body).toContain(question);
+    expect(note?.body).toContain("1. drop it\n2. keep it");
+    expect(note?.body).not.toContain("Token budget");
+    t.heart.runner.cancel("app", "APP-1", "test over");
+    await t.heart.idle();
   });
 });
 

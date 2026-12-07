@@ -186,6 +186,8 @@ export interface RunnerDeps {
    * resume. `since` is when the card's pause began.
    */
   quotaRestored?: (runtime: RuntimeId, window: QuotaWindow, since: Date) => void;
+  /** A card passed its token budget and was given more without asking: the user audits it afterwards. */
+  budgetExtended?: (project: Project, card: Card, detail: string) => void;
   /** Problems a fang found outside its card's scope become cards of their own. */
   followUps?: (project: Project, card: Card, findings: FollowUp[], sessionId: string) => Promise<void>;
   /** A card of this project was merged (boros updates itself after its own merges). */
@@ -251,7 +253,14 @@ export class CardRunner {
   /** Cards running now (project/card): their latest version, their fang and, once cancelled, why. */
   private active = new Map<
     string,
-    { card: Card; fang: string | null; cancelled: string | null; research: ResearchContext | null }
+    {
+      card: Card;
+      fang: string | null;
+      cancelled: string | null;
+      research: ResearchContext | null;
+      /** The token budget this run was extended to, once it passed the card's own. */
+      extendedTo: number | null;
+    }
   >();
   /** The question each waiting fang asked the user (session id -> question). */
   private questions = new Map<string, string>();
@@ -552,7 +561,7 @@ export class CardRunner {
 
   async run(project: Project, card: Card): Promise<Outcome> {
     const key = `${project.slug}/${card.id}`;
-    this.active.set(key, { card, fang: null, cancelled: null, research: null });
+    this.active.set(key, { card, fang: null, cancelled: null, research: null, extendedTo: null });
     let outcome: Outcome | null = null;
     try {
       outcome = await this.execute(project, card);
@@ -871,7 +880,6 @@ export class CardRunner {
     }
   }
 
-  /** One fang turn, handling escalations (needs decision / research) and the token budget until done or blocked. */
   /**
    * Fetch the default branch for the card's agents, whose sandbox cannot, and tell them where the cards their card
    * names stand: status from the backend, merged or not from the default branch (squash merges leave the branch's
@@ -900,6 +908,7 @@ export class CardRunner {
     return relatedCardsBrief(related, base);
   }
 
+  /** One fang turn, handling escalations (needs decision / research) and the token budget until done or blocked. */
   private async converse(
     project: Project,
     card: Card,
@@ -941,8 +950,15 @@ export class CardRunner {
         );
       }
       const report = parseFangReport(turn.text);
-      const overBudget = turn.tokens >= card.tokenBudget;
-      if (!report && !overBudget) {
+      // A finished or blocked card ends here even past its budget: the work is done, there is nothing to pay for.
+      if (report && (report.status === "done" || report.status === "blocked")) return report;
+      // An overrun never replaces what the fang says: the budget grows once by itself and the turn is handled as
+      // any other. Past the extended budget the card stops, except for a question only the user may answer, which
+      // costs nothing while it waits.
+      if (turn.tokens >= this.budgetOf(project, card) && !this.extendBudget(project, card, sessionId, turn)) {
+        if (!onlyTheUser(report)) return await this.overrun(project, card, sessionId, turn.tokens, report);
+      }
+      if (!report) {
         if (turn.isError && ++failures >= s.quality.cardFailureLimit) {
           return {
             status: "blocked",
@@ -955,11 +971,8 @@ export class CardRunner {
         message = "Finish with the boros-report block as described in your instructions.";
         continue;
       }
-      // A finished or blocked card ends here even past its budget: the work is done, there is nothing to pay for.
-      if (report && (report.status === "done" || report.status === "blocked")) return report;
-
       let asked: { question: string; context: string } | null = null;
-      if (report?.status === "write_request" && !overBudget) {
+      if (report.status === "write_request") {
         const step = await this.handleWrite(project, card, sessionId, worktree, report);
         if (step.next === "cancel") return null;
         if (step.next === "resume") {
@@ -980,7 +993,7 @@ export class CardRunner {
       }
 
       // A wider write scope: granted at once inside the repository, judged otherwise, never from a chat answer.
-      if (report?.status === "needs_decision" && !overBudget && (report.scope ?? []).length > 0) {
+      if (report.status === "needs_decision" && (report.scope ?? []).length > 0) {
         const next = await this.widen(project, card, sessionId, report);
         if (next === null) return null;
         if (next) {
@@ -992,8 +1005,6 @@ export class CardRunner {
 
       // A question that is not a scope request nor a one-way door's last step is researched, not asked (ADR 0025).
       if (
-        report &&
-        !overBudget &&
         !asked &&
         (report.status === "needs_decision" || report.status === "research_request") &&
         !report.irreversible &&
@@ -1009,38 +1020,71 @@ export class CardRunner {
 
       // Escalation: pause this card and wait for the user (decision 24).
       this.escalated.add(sessionId);
-      const question = overBudget
-        ? `Token budget exhausted (${turn.tokens} of ${card.tokenBudget}). Reply "continue" to allow another budget, or tell me what to do.`
-        : (asked?.question ??
-          `${report?.question ?? report?.summary}\n${(report?.options ?? []).map((o, i) => `${i + 1}. ${o}`).join("\n")}${report?.recommendation ? `\nRecommended: ${report.recommendation}` : ""}`);
+      const question = asked?.question ?? questionText(report);
       const event: EventName =
-        report?.status === "research_request" ? "card.research_request" : "card.needs_decision";
+        report.status === "research_request" ? "card.research_request" : "card.needs_decision";
       await this.d.setCardStatus(project, card, "needs_decision");
       this.d.sessions.setState(sessionId, "waiting_user");
-      this.d.notify(
-        event,
-        `${card.id} needs you`,
-        question.slice(0, 200),
-        `/p/${project.slug}/fang/${card.id}`,
-      );
+      this.d.notify(event, `${card.id} needs you`, question, `/p/${project.slug}/fang/${card.id}`);
       this.questions.set(sessionId, question);
       const reply = await new Promise<string>((resolve) => this.replyWaiters.set(sessionId, resolve));
       this.questions.delete(sessionId);
       if (/^cancel\b/i.test(reply.trim()) || this.cancelledWhy(project, card)) return null;
       await this.d.setCardStatus(project, card, "in_progress");
       card = this.current(project, card);
-      // Another budget, unless the card was given a larger one while it waited.
-      if (overBudget && card.tokenBudget <= turn.tokens) {
-        card = { ...card, tokenBudget: card.tokenBudget * 2 };
-        this.amend(project.slug, card);
-      }
       message = withFacts(
         `${asked ? `${asked.context} ` : ""}The user answered: ${reply}`,
         await this.relatedFacts(project, card, worktree),
       );
-      if (overBudget && report?.status === "write_request")
-        message += "\nYour write_request was not processed; send it again if you still need it.";
     }
+  }
+
+  /** The tokens this run may use: the card's budget, or what it was extended to if that is more. */
+  private budgetOf(project: Project, card: Card): number {
+    return Math.max(card.tokenBudget, this.active.get(`${project.slug}/${card.id}`)?.extendedTo ?? 0);
+  }
+
+  /**
+   * Give a run that passed its budget another one, counted from what it has used, without asking anyone. Returns
+   * false when the run already had its extension.
+   */
+  private extendBudget(project: Project, card: Card, sessionId: string, turn: { tokens: number }): boolean {
+    const entry = this.active.get(`${project.slug}/${card.id}`);
+    if (!entry || entry.extendedTo !== null) return false;
+    entry.extendedTo = turn.tokens + card.tokenBudget;
+    const detail = `${card.id} used ${turn.tokens} tokens, past its budget: extended once, from ${card.tokenBudget} to ${entry.extendedTo} tokens. Another overrun blocks the card.`;
+    this.d.tell(project.slug, sessionId, detail);
+    this.d.budgetExtended?.(project, card, detail);
+    return true;
+  }
+
+  /**
+   * The second overrun: the report that blocks the card, with the cause and whatever the fang was asking, so the
+   * retry knows both. A write scope the heart grants by itself is granted first: it costs nothing and the retry
+   * starts with it.
+   */
+  private async overrun(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    tokens: number,
+    report: FangReport | null,
+  ): Promise<FangReport> {
+    if (report?.status === "needs_decision" && (report.scope ?? []).length > 0)
+      await this.widen(project, card, sessionId, report, true);
+    const cause = `Token budget exhausted twice (${tokens} tokens used, ${this.budgetOf(project, card)} allowed after its one extension).`;
+    const last = !report
+      ? ""
+      : report.status === "write_request"
+        ? `\n\nThe fang's write_request was not processed: ${report.summary}`
+        : `\n\nThe fang was asking:\n${questionText(report)}`;
+    return {
+      status: "blocked",
+      summary: `${cause}${last}`,
+      decisions: [],
+      lessons: [],
+      findings: report?.findings ?? [],
+    };
   }
 
   /**
@@ -1376,13 +1420,14 @@ export class CardRunner {
    * running card's scope are granted at once, with the fang's justification on the card's issue; anything else is
    * decided by the judge, or by the user's tap once the judge denied the card's widenings SCOPE_DENIALS times.
    * Resolves with the card and the message that resumes the fang, null if the card was cancelled, or undefined when
-   * the request names no path at all.
+   * the request names no path at all, or `onlyFree` is set and the heart may not grant it by itself.
    */
   private async widen(
     project: Project,
     card: Card,
     sessionId: string,
     report: FangReport,
+    onlyFree = false,
   ): Promise<{ card: Card; message: string } | null | undefined> {
     if (!this.d.widenScope) return undefined;
     const paths = classifyWidening(report.scope, {
@@ -1416,6 +1461,7 @@ export class CardRunner {
         message: `Your write scope now also includes: ${list}. Continue the card and finish with the boros-report block.`,
       };
     }
+    if (onlyFree) return undefined;
     const denied = this.d.denials?.scopeDenials(project.slug, card.id) ?? 0;
     if (this.d.judge && denied < SCOPE_DENIALS) return this.judgeScope(project, card, sessionId, paths, why);
     if (this.d.judge)
@@ -1642,7 +1688,7 @@ export class CardRunner {
     this.d.notify(
       "card.needs_decision",
       `${card.id} asks for a wider write scope`,
-      paths.join(", ").slice(0, 200),
+      `${question}\nAdd to the write scope: ${paths.join(", ")}\nConfirm or reject.`,
       `/p/${project.slug}`,
     );
     const decision = await decided;
@@ -1871,6 +1917,24 @@ export class CardRunner {
     this.d.notify("card.blocked", `${card.id} blocked`, why.slice(0, 200), `/p/${project.slug}`);
     return "blocked";
   }
+}
+
+/** A fang's own question with its options and recommendation, as the user (or a retry) reads it. */
+function questionText(report: FangReport): string {
+  return [
+    report.question ?? report.summary,
+    ...(report.options ?? []).map((o, i) => `${i + 1}. ${o}`),
+    ...(report.recommendation ? [`Recommended: ${report.recommendation}`] : []),
+  ].join("\n");
+}
+
+/** The irreversible final step of a one-way door: no judge and no research answers it. */
+function onlyTheUser(report: FangReport | null): boolean {
+  return (
+    (report?.status === "needs_decision" || report?.status === "research_request") &&
+    report.irreversible === true &&
+    (report.scope ?? []).length === 0
+  );
 }
 
 function retryBrief(retry: Retry, resumed: boolean, branch: string, defaultBranch: string): string {
