@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestProject } from "vitest/node";
@@ -12,19 +12,32 @@ export function leftovers(dir: string, prefix: string): string[] {
 }
 
 /**
- * Gives the run a unique id for its temporary folders and, when the run ends, fails it if any folder with that
- * id is left behind (each one is removed first, so a leak never accumulates on disk).
+ * Makes a folder inside `shared` and points TMPDIR at it, so that everything the run creates in "the temp folder",
+ * under any name, lands there. The returned teardown removes it and throws when a `boros-*` folder was left in it:
+ * the check sees only this run's folders, never those of a run next to it.
  */
-export default function setup(project: TestProject): () => void {
-  const run = `t${randomBytes(4).toString("hex")}`;
-  project.provide("tempRun", run);
+export function isolateTemp(shared: string, env: { TMPDIR?: string }): () => void {
+  const own = mkdtempSync(join(shared, "boros-run-"));
+  const previous = env.TMPDIR;
+  env.TMPDIR = own;
   return () => {
-    const prefix = `boros-${run}-`;
-    const left = leftovers(tmpdir(), prefix);
-    for (const name of left) rmSync(join(tmpdir(), name), { recursive: true, force: true, maxRetries: 3 });
+    if (previous === undefined) delete env.TMPDIR;
+    else env.TMPDIR = previous;
+    const left = leftovers(own, "boros-");
+    rmSync(own, { recursive: true, force: true, maxRetries: 3 });
     if (left.length > 0)
       throw new Error(
         `heart tests left ${left.length} temporary folder(s) behind (${left.join(", ")}): create them with tempDir() or register them with removeLater() from test/temp.ts`,
       );
   };
+}
+
+/**
+ * Gives the run a unique id and its own temporary folder (principle 9: never fill the disk). Workers start after
+ * this and inherit TMPDIR. A run killed before its teardown leaves one `boros-run-*` folder, which the janitor
+ * removes after a day.
+ */
+export default function setup(project: TestProject): () => void {
+  project.provide("tempRun", `t${randomBytes(4).toString("hex")}`);
+  return isolateTemp(tmpdir(), process.env);
 }
