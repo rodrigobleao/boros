@@ -52,5 +52,5 @@ description: The "lick" process. Use for any request that is not a command — a
      see "Adopting prey items" in your head rules);
    - an accepted prey item that must be adapted (its install notes apply to this project, or the project
      already has files it would replace) → a `chore` card: "Adopt <item> from the boros prey", write scope = the
-     paths of its `files/` (plus any file its install notes mention), acceptance = the files are in place with the
-     `boros-prey` metadata and nothing the project had was lost.
+     paths of its `files/` (plus any file its install notes mention), acceptance = the files are in place, changed
+     only where the adaptation needs it, with no boros-specific metadata added, and nothing the project had was lost.
