@@ -47,3 +47,4 @@ longer true.
 - In the janitor, any check that a running card or live session uses a path must run after the last await and right before the delete; checks made before an await can be stale (HEART-42)
 - apps/ui/src/components/Chat.tsx keys a Record by every shared Command: adding a value to COMMANDS in packages/shared needs Chat.tsx in the card's write scope (HEART-39)
 - Heart code called from cacheCard runs inside the Db.tx of cards(): defer any async follow-up (e.g. `void Promise.resolve().then(...)`) so it never calls cards() from inside the transaction (HEART-39)
+- Heart tests run with TMPDIR set to a per-run boros-run-* folder (test/temp-setup.ts), so os.tmpdir() in tests and in the code under test is that folder, not the machine's temp folder (FIX-27)
