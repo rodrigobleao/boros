@@ -30,6 +30,10 @@
   --rp-input: #322e49;
   --user-accent: #8c83de; /* the user's own accent, in place of the theme's rose on buttons and badges */
 
+  /* The logo only (apps/ui/scripts/icons/ and public/*.svg repeat these values: SVG files cannot read CSS) */
+  --logo-deep: #544c9c; /* the spots, and the snake on a light browser tab */
+  --logo-gold-deep: #a8650c; /* the rattle on a light browser tab */
+
   /* ---- Roles: what each colour means in boros ---- */
   /* Layers, from the page up */
   --background: var(--rp-base); /* the page */
