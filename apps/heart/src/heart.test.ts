@@ -4483,6 +4483,133 @@ describe("lick all: an interview queue over the backlog (ADR 0030)", () => {
   });
 });
 
+describe("lick all when a head action fails (FIX-25)", () => {
+  const promote = (card: string) =>
+    `Summary.\n\`\`\`boros-action\n${JSON.stringify({
+      action: "promote_card",
+      card,
+      fields: { risk: "low", writeScope: ["src/**"], acceptance: ["it works"], tokenBudget: 300000 },
+    })}\n\`\`\``;
+
+  /**
+   * Heads promote the card on `lick` and again on every retry; promoting fails while `failing.left` is above zero
+   * (each failed attempt counts it down; -1 fails forever). `heard` keeps the retry messages heads received.
+   */
+  function failingSetup(failures: number) {
+    const failing = { left: failures };
+    const heard: string[] = [];
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level !== "planner") return "ok";
+        const lick = /lick (APP-\d+): [^\n]*$/.exec(text);
+        if (lick) return promote(lick[1] as string);
+        const retry = /Action promote_card failed: [\s\S]*\(retry \d+ of \d+\)\.$/.exec(text);
+        if (retry) {
+          heard.push(retry[0]);
+          const card = /refused (APP-\d+)/.exec(retry[0])?.[1];
+          return card ? promote(card) : "ok";
+        }
+        return "ok";
+      },
+    });
+    const update = env.backend.updateCard.bind(env.backend);
+    env.backend.updateCard = async (...args: Parameters<CardsBackend["updateCard"]>) => {
+      if (failing.left !== 0) {
+        if (failing.left > 0) failing.left--;
+        throw new Error(`GitHub refused ${args[1].id}`);
+      }
+      return update(...args);
+    };
+    for (let n = 1; n <= 2; n++)
+      env.backend.cards.set(
+        `app/APP-${n}`,
+        Card.parse({
+          ...newCard(`APP-${n}`),
+          project: "app",
+          status: "backlog",
+          backlog: "near-term",
+          writeScope: [],
+          acceptance: [],
+          createdAt: `2026-01-0${n}T00:00:00Z`,
+        }),
+      );
+    env.settings.update({ interview: { maxParallel: { autonomous: 1 } } });
+    const states = () => env.heart.interviews.view("app")?.entries.map((e) => `${e.card}:${e.state}`) ?? [];
+    const status = (n: number) => env.backend.cards.get(`app/APP-${n}`)?.status;
+    const chatOf = (card: string) => env.heart.sessions.chats.latestForCard("app", card)?.sessionId ?? "";
+    return { ...env, failing, heard, states, status, chatOf };
+  }
+
+  it("sends the head its failed action's error in a new turn, and the retry promotes the card", async () => {
+    const t = failingSetup(1);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.status(1) === "ready" && t.status(2) === "ready");
+    await t.heart.idle();
+
+    expect(t.heard).toHaveLength(1);
+    expect(t.heard[0]).toContain("GitHub refused APP-1");
+    expect(t.heard[0]).toContain("(retry 1 of 2)");
+    expect(t.heart.interviews.view("app")).toBeNull();
+  });
+
+  it("gives up after the retries: the card leaves its slot, the next one opens and the digest says why", async () => {
+    const t = failingSetup(3);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.status(2) === "ready");
+    await t.heart.idle();
+
+    // Two retries (the default), then no third one.
+    expect(t.heard.filter((h) => h.includes("APP-1"))).toHaveLength(2);
+    expect(t.heard[1]).toContain("(retry 2 of 2)");
+    expect(t.status(1)).toBe("backlog");
+    expect(t.states()).toEqual(["APP-1:waiting"]);
+    expect(chatSays(t.heart, t.chatOf("APP-1"), "lick all moved on")).toBe(true);
+    const digest = await t.heart.digestOf("app");
+    const item = digest.items.find((i) => i.ref === "APP-1");
+    expect(item?.kind).toBe("failure");
+    expect(item?.detail).toContain("lick all gave up its interview");
+    expect(item?.detail).toContain("GitHub refused APP-1");
+  });
+
+  it("follows the interview.actionRetries setting", async () => {
+    const t = failingSetup(-1);
+    t.settings.update({ interview: { actionRetries: 0 } });
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.states().join() === "APP-1:waiting,APP-2:waiting");
+    await t.heart.idle();
+    expect(t.heard).toEqual([]);
+  });
+
+  it("frees the slot of an interview whose action waits for the user's confirmation", async () => {
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level !== "planner") return "ok";
+        return /lick APP-\d+: [^\n]*$/.test(text)
+          ? `Needs a release.\n\`\`\`boros-action\n${JSON.stringify({ action: "release", version: "v1.0.0", notes: "n" })}\n\`\`\``
+          : "ok";
+      },
+    });
+    for (let n = 1; n <= 2; n++)
+      env.backend.cards.set(
+        `app/APP-${n}`,
+        Card.parse({
+          ...newCard(`APP-${n}`),
+          project: "app",
+          status: "backlog",
+          backlog: "near-term",
+          writeScope: [],
+          acceptance: [],
+          createdAt: `2026-01-0${n}T00:00:00Z`,
+        }),
+      );
+    env.settings.update({ interview: { maxParallel: { autonomous: 1 } } });
+    await env.heart.command("app", "lick", "all");
+    const states = () => env.heart.interviews.view("app")?.entries.map((e) => `${e.card}:${e.state}`) ?? [];
+    await until(() => states().join() === "APP-1:waiting,APP-2:waiting");
+    expect(env.heart.listPendingActions()).toHaveLength(2);
+  });
+});
+
 describe("lick all across a quota pause (principle 5)", () => {
   const judged = `Judged.\n\`\`\`boros-judgement\n${JSON.stringify({
     answers: [

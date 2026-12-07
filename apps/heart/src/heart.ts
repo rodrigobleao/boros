@@ -1268,6 +1268,10 @@ export class Heart {
       this.noteForHead(projectSlug, `Questions block rejected: ${questions.error}`, sessionId);
     const { actions, rejections } = readActions(text);
     for (const rejection of rejections) this.noteForHead(projectSlug, rejection, sessionId);
+    // An autonomous chat: nobody reads it, so what waits for the user frees a lick all interview's slot.
+    const autonomous =
+      sessionId !== undefined && this.sessions.chatMode(sessionId) === "autonomous" ? sessionId : null;
+    const failures: string[] = [];
     for (const action of actions) {
       if (needsTap(action)) {
         const id = randomUUID();
@@ -1287,6 +1291,7 @@ export class Heart {
           projectSlug ? `/p/${projectSlug}` : "/",
         );
         this.systemMessage(projectSlug, `Waiting for your confirmation: ${summary}`, sessionId);
+        if (autonomous) this.interviews.waiting(autonomous);
         continue;
       }
       if (
@@ -1314,6 +1319,7 @@ export class Heart {
           `"${action.action}" needs your confirmation (Face ID) in the approvals panel.`,
           sessionId,
         );
+        if (autonomous) this.interviews.waiting(autonomous);
         continue;
       }
       // Run at once (ADR 0026); a head that names cards the project does not have is told so.
@@ -1325,19 +1331,65 @@ export class Heart {
         const ids = action.action === "create_cards" ? action.cards.map((c) => c.id) : [];
         const why = e instanceof Error ? e.message : String(e);
         this.d.log?.warn(`${action.action} in ${projectSlug ?? "the global chat"} failed: ${why}`);
-        this.noteForHead(projectSlug, `${actionName(action.action, ids)} failed: ${why}`, sessionId);
+        const failure = `${actionName(action.action, ids)} failed: ${why}`;
+        failures.push(failure);
+        this.noteForHead(projectSlug, failure, sessionId);
       }
     }
+    if (autonomous && actions.length > 0 && failures.length === 0)
+      this.interviews.actionsSucceeded(autonomous);
     // In autonomous mode the judge answers the questions; in manual mode (the default) they wait for the user.
     const headId = sessionId ?? (projectSlug ? this.heads.get(projectSlug) : undefined);
-    if (
+    const judged =
       questions &&
       "groups" in questions &&
       projectSlug &&
       headId &&
       this.sessions.chatMode(headId) === "autonomous"
-    )
-      await this.answerForUser(projectSlug, headId, questions.groups, round);
+        ? questions.groups
+        : null;
+    // A lick all interview's head hears its failed actions and tries again; nobody else would tell it (FIX-25).
+    const retry = autonomous && failures.length > 0 ? this.interviews.actionFailed(autonomous) : null;
+    if (autonomous && retry?.kind === "give_up")
+      this.interviewGaveUp(projectSlug, autonomous, failures, retry.retries);
+    if (judged && projectSlug && headId) await this.answerForUser(projectSlug, headId, judged, round);
+    // A judged round already brings the failures to the head with its answers.
+    else if (autonomous && retry?.kind === "retry")
+      await this.retryActions(autonomous, failures, retry, round);
+  }
+
+  /** Send an interview's head its failed actions' errors in a new turn, so it can fix them and send them again. */
+  private async retryActions(
+    sessionId: string,
+    failures: string[],
+    retry: { retry: number; max: number },
+    round: number,
+  ): Promise<void> {
+    const info = this.sessions.get(sessionId);
+    if (!info || info.state === "ended" || info.chat?.archivedAt) return;
+    await this.headTurn(
+      info,
+      `Your last action(s) failed:\n${failures.map((f) => `- ${f}`).join("\n")}\n\nFix the cause and send them again (retry ${retry.retry} of ${retry.max}).`,
+      "heart",
+      { round },
+    );
+  }
+
+  /** An interview's actions kept failing: it leaves its slot, its chat says so and the digest says why. */
+  private interviewGaveUp(
+    projectSlug: string | null,
+    sessionId: string,
+    failures: string[],
+    retries: number,
+  ): void {
+    const why = `its head's actions still failed after ${retries} retr${retries === 1 ? "y" : "ies"}: ${failures.join("; ")}`;
+    this.interviews.giveUp(sessionId, why.replace(/\s+/g, " ").slice(0, 300));
+    this.sessionMessage(
+      projectSlug,
+      sessionId,
+      `lick all moved on: ${why}. This chat stays open for you; the digest lists it.`,
+    );
+    if (projectSlug) this.hub.publish({ type: "digest.updated", project: projectSlug }, projectSlug);
   }
 
   /**
@@ -1800,6 +1852,11 @@ export class Heart {
       stuck.push({ card, why: why.replace(/\s+/g, " ").slice(0, 300) });
     }
     const byId = new Map(cards.map((c) => [c.id, c]));
+    // lick all interviews that gave up after their retries (FIX-25).
+    for (const { card: id, why } of this.interviews.gaveUp(projectSlug)) {
+      const card = byId.get(id);
+      if (card) stuck.push({ card, why: `lick all gave up its interview: ${why}` });
+    }
     const frozen = frozenContracts(cards);
     const unproduced = unproducedContracts(cards);
     const eat = this.economy.eatState(projectSlug);

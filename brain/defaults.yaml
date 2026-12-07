@@ -70,6 +70,9 @@ interview:
   maxParallel:
     autonomous: 5
     manual: 3
+  # A failed action in an autonomous interview goes back to its head with the error this many times in a row; then
+  # the interview leaves its slot and the digest says why.
+  actionRetries: 2
 
 commands:
   confirm: [eat, shed, evolve]
