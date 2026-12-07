@@ -1,17 +1,48 @@
 import type { ChatMessage } from "@boros/shared";
+import clsx from "clsx";
 import type { ReactNode } from "react";
 import { type OutboxEntry, sendMark } from "../../lib/chat-outbox";
-import { toolLine } from "../../lib/chat-view";
 import { stripQuestionsBlocks } from "../../lib/questions";
 import { Questions } from "../QuestionsForm";
 import { Markdown } from "./Markdown";
+import { MessageMeta } from "./MessageMeta";
 
 const BUBBLE = "w-fit min-w-0 max-w-[min(44rem,90%)] rounded-2xl px-4 py-2";
 const REPLY = `${BUBBLE} mr-auto bg-surface`;
 
-function UserBubble({ text, mark, children }: { text: string; mark: "" | "✓" | "✓✓"; children?: ReactNode }) {
+/** A message with its time and copy button; focusable by pointer, so a tap shows the time on touch. */
+function Message({
+  at,
+  text,
+  end,
+  children,
+}: {
+  at: string;
+  text: string;
+  end?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="flex flex-col items-end gap-1">
+    <article tabIndex={-1} className={clsx("message flex flex-col gap-1", end ? "items-end" : "items-start")}>
+      {children}
+      <MessageMeta at={at} text={text} />
+    </article>
+  );
+}
+
+function UserBubble({
+  at,
+  text,
+  mark,
+  children,
+}: {
+  at: string;
+  text: string;
+  mark: "" | "✓" | "✓✓";
+  children?: ReactNode;
+}) {
+  return (
+    <Message at={at} text={text} end>
       <div className={`${BUBBLE} bg-accent text-on-accent`}>
         <Markdown text={text} plain />
         {mark && (
@@ -25,49 +56,41 @@ function UserBubble({ text, mark, children }: { text: string; mark: "" | "✓" |
         )}
       </div>
       {children}
-    </div>
+    </Message>
   );
 }
 
-function ToolLine({ text }: { text: string }) {
-  const { name, summary } = toolLine(text);
-  return (
-    <details className="tool-call px-1 text-xs text-muted">
-      <summary className="flex cursor-pointer items-center gap-1.5 hover:text-hover transition-colors">
-        <span className="tool-arrow" aria-hidden="true">
-          ▸
-        </span>
-        <span className="truncate font-mono">{name}</span>
-      </summary>
-      <pre className="mt-1 whitespace-pre-wrap break-all rounded-lg bg-raised p-2 font-mono">
-        {summary || "No summary stored."}
-      </pre>
-    </details>
-  );
-}
-
+/** A stored message; tool calls are rendered together, by ToolGroup. */
 export function StoredMessage({ message: m, ended }: { message: ChatMessage; ended: boolean }) {
   switch (m.role) {
     case "tool":
-      return <ToolLine text={m.text} />;
+      return null;
     case "system":
-      return <p className="whitespace-pre-wrap rounded-lg bg-accent-soft px-3 py-2 text-sm">{m.text}</p>;
-    case "user":
-      return <UserBubble text={m.text} mark="✓✓" />;
-    case "assistant":
       return (
-        <div className={REPLY}>
-          <Markdown text={m.questions ? stripQuestionsBlocks(m.text) : m.text} />
-          {m.questions && <Questions sessionId={m.sessionId} groups={m.questions} disabled={ended} />}
-        </div>
+        <Message at={m.at} text={m.text}>
+          <p className="w-full whitespace-pre-wrap rounded-lg bg-accent-soft px-3 py-2 text-sm">{m.text}</p>
+        </Message>
       );
+    case "user":
+      return <UserBubble at={m.at} text={m.text} mark="✓✓" />;
+    case "assistant": {
+      const text = m.questions ? stripQuestionsBlocks(m.text) : m.text;
+      return (
+        <Message at={m.at} text={text || m.text}>
+          <div className={REPLY}>
+            <Markdown text={text} />
+            {m.questions && <Questions sessionId={m.sessionId} groups={m.questions} disabled={ended} />}
+          </div>
+        </Message>
+      );
+    }
   }
 }
 
 /** A sent message the heart has not echoed yet, or could not receive. */
 export function LocalMessage({ entry, onResend }: { entry: OutboxEntry; onResend: () => void }) {
   return (
-    <UserBubble text={entry.text} mark={sendMark(entry.state)}>
+    <UserBubble at={new Date(entry.sentAt).toISOString()} text={entry.text} mark={sendMark(entry.state)}>
       {entry.state.status === "failed" && (
         <div className="flex max-w-[90%] items-center gap-2 text-sm">
           <span role="alert" className="text-danger">

@@ -1,0 +1,44 @@
+import type { ChatMessage } from "@boros/shared";
+import { describe, expect, it } from "vitest";
+import { groupTools, toolGroupLabel } from "./chat-groups";
+import type { TimelineItem } from "./chat-outbox";
+
+const stored = (id: string, role: ChatMessage["role"]): TimelineItem => ({
+  kind: "stored",
+  message: { id, sessionId: "s", role, text: "x", at: "2026-01-01T00:00:00.000Z" },
+});
+const shape = (items: TimelineItem[]) =>
+  groupTools(items).map((row) => (row.kind === "tools" ? row.calls.map((c) => c.id) : row.kind));
+
+describe("grouping tool calls", () => {
+  it("puts consecutive tool calls in one group", () => {
+    expect(shape([stored("a", "tool"), stored("b", "tool"), stored("c", "tool")])).toEqual([["a", "b", "c"]]);
+  });
+
+  it("groups a single tool call between messages", () => {
+    expect(shape([stored("u", "user"), stored("a", "tool"), stored("r", "assistant")])).toEqual([
+      "message",
+      ["a"],
+      "message",
+    ]);
+  });
+
+  it("starts a new group after a message", () => {
+    expect(shape([stored("a", "tool"), stored("r", "assistant"), stored("b", "tool")])).toEqual([
+      ["a"],
+      "message",
+      ["b"],
+    ]);
+  });
+
+  it("keeps a group's key while calls are added to it", () => {
+    const [one] = groupTools([stored("a", "tool")]);
+    const [two] = groupTools([stored("a", "tool"), stored("b", "tool")]);
+    expect(two?.key).toBe(one?.key);
+  });
+
+  it("says how many tools were used", () => {
+    expect(toolGroupLabel(1)).toBe("Used 1 tool");
+    expect(toolGroupLabel(3)).toBe("Used 3 tools");
+  });
+});
