@@ -26,6 +26,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Defaults: the `judge` role (`roles.judge`).
 
 ### Changed
+- Fang protocol: adopting a prey item no longer asks to keep a `boros-prey` metadata line; prey files are copied
+  unchanged and recognised by content (HEART-48, FIX-30).
 - Head rules: a project has several head chats (Boros Head, card chats, free chats); action results come back in the
   chat that sent the action, project-wide events go to the current Boros Head, and a card id being created by
   another chat is refused (ADR 0027).
