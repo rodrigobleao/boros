@@ -38,7 +38,7 @@ describe("grouping tool calls", () => {
   });
 
   it("says how many tools were used", () => {
-    expect(toolGroupLabel(1)).toBe("Used 1 tool");
-    expect(toolGroupLabel(3)).toBe("Used 3 tools");
+    expect(toolGroupLabel(1)).toBe("1 tool call");
+    expect(toolGroupLabel(3)).toBe("3 tool calls");
   });
 });

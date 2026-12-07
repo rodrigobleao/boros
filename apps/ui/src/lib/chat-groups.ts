@@ -23,4 +23,9 @@ export function groupTools(items: TimelineItem[]): ChatRow[] {
   return rows;
 }
 
-export const toolGroupLabel = (count: number): string => `Used ${count} ${count === 1 ? "tool" : "tools"}`;
+/** The one word a run of tool calls shows as in the chat; the count follows it, small. */
+export const TOOL_GROUP_WORD = "Tools";
+
+/** What a screen reader says for a run of tool calls. */
+export const toolGroupLabel = (count: number): string =>
+  `${count} ${count === 1 ? "tool call" : "tool calls"}`;
