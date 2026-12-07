@@ -2,7 +2,8 @@
 
 - Status: accepted
 - Date: 2026-12-03
-- Superseded in part by: [0033](0033-self-consumption.md) (decisions 29 and 30, Always Feasting)
+- Superseded in part by: [0033](0033-self-consumption.md) (decisions 29 and 30, Always Feasting),
+  [0034](0034-eval-suite.md) ("No evals" in decision 1)
 
 ## Context
 
