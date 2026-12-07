@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
@@ -8,7 +8,8 @@ import { appendLessons } from "../project/lessons";
 import { References } from "../project/references";
 import { detectStack, loadStackRules } from "../project/stack";
 import { rateLimits } from "../runtimes/codex";
-import { adoptedItems, loadPrey, preyFor } from "./prey";
+import { preyHistory } from "./history";
+import { loadPrey, preyFor } from "./prey";
 import { PreyService } from "./service";
 
 const preyDir = join(import.meta.dirname, "../../test/fixtures/prey");
@@ -21,32 +22,105 @@ describe("prey", () => {
     const { items, errors } = loadPrey(preyDir);
     expect(errors).toEqual([]);
     expect(items.map((i) => i.name)).toContain("conventional-commits");
-    // Every markdown payload declares where it came from, so adoption can be detected later.
-    for (const item of items) {
-      for (const f of item.files.filter((x) => x.endsWith(".md") && !x.includes("docs/adr/0000"))) {
-        expect(execFileSync("cat", [join(item.dir, "files", f)]).toString(), `${item.name}/${f}`).toContain(
-          `boros-prey: ${item.name}@${item.version}`,
-        );
-      }
-    }
   });
 
-  it("offers items that fit the stack and flags updates for adopted ones", () => {
+  it("offers the items that fit the stack", () => {
     const { items } = loadPrey(preyDir);
-    const repo = tmp();
-    mkdirSync(join(repo, ".claude/rules"), { recursive: true });
-    writeFileSync(
-      join(repo, ".claude/rules/testing.md"),
-      "---\nmetadata:\n  boros-prey: testing@0.9.0\n---\n\n# Tests\n",
-    );
-    const view = preyFor(items, ["python"], [repo]);
-    const names = view.map((v) => v.item.name);
+    const names = preyFor(items, ["python"], [tmp()], preyHistory(preyDir)).map((v) => v.item.name);
     expect(names).toContain("testing");
     expect(names).not.toContain("react-native");
-    const testing = view.find((v) => v.item.name === "testing");
-    expect(testing?.adopted).toBe("0.9.0");
-    expect(testing?.updateAvailable).toBe(true);
-    expect(adoptedItems(repo).get("testing")).toBe("0.9.0");
+  });
+});
+
+describe("adoption by content", () => {
+  const RULE = ".claude/rules/testing.md";
+  const TEMPLATE = "docs/testing-template.md";
+  const current = readFileSync(join(preyDir, "guidelines/testing/files", RULE), "utf8");
+  const legacy = `---\nmetadata:\n  boros-prey: testing@0.9.0\n---\n\n${current}`;
+
+  const put = (root: string, path: string, content: string) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  };
+  const commit = (dir: string, message: string) => {
+    git(dir, "add", "-A");
+    git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message);
+  };
+  const publish = (prey: string, version: string, files: Record<string, string>) => {
+    const item = join(prey, "guidelines/testing/item.yaml");
+    writeFileSync(item, readFileSync(item, "utf8").replace(/^version: .*$/m, `version: ${version}`));
+    for (const [path, content] of Object.entries(files))
+      put(prey, `guidelines/testing/files/${path}`, content);
+    commit(prey, version);
+  };
+
+  /**
+   * The fixture prey with a past: "testing" shipped its rule with the old metadata at 0.9.0, a different one at
+   * 0.9.5, and today's at 1.0.0. A second file stayed the same from 0.9.0 to 0.9.5 and changed at 1.0.0.
+   * `folder` places the prey inside the repository that holds its history.
+   */
+  function preyWithHistory(folder = "."): string {
+    const repo = tmp();
+    const dir = join(repo, folder);
+    cpSync(preyDir, dir, { recursive: true });
+    git(repo, "init", "-q", "-b", "main");
+    publish(dir, "0.9.0", { [RULE]: legacy, [TEMPLATE]: "# Template\n" });
+    publish(dir, "0.9.5", { [RULE]: "# Tests, second take\n" });
+    publish(dir, "1.0.0", { [RULE]: current, [TEMPLATE]: "# Template, revised\n" });
+    return dir;
+  }
+
+  const testingIn = (repoFiles: Record<string, string>, dir = preyWithHistory()) => {
+    const repo = tmp();
+    for (const [path, content] of Object.entries(repoFiles)) put(repo, path, content);
+    const view = preyFor(loadPrey(dir).items, ["python"], [repo], preyHistory(dir));
+    const found = view.find((v) => v.item.name === "testing");
+    return { adopted: found?.adopted ?? null, updateAvailable: found?.updateAvailable ?? false };
+  };
+
+  it("recognises a file identical to the current version, without frontmatter", () => {
+    expect(testingIn({ [RULE]: current })).toEqual({ adopted: "1.0.0", updateAvailable: false });
+  });
+
+  it("recognises a file identical to an older version", () => {
+    expect(testingIn({ [RULE]: "# Tests, second take\n" })).toEqual({
+      adopted: "0.9.5",
+      updateAvailable: true,
+    });
+  });
+
+  it("recognises a file still carrying the old metadata as that version", () => {
+    expect(testingIn({ [RULE]: legacy })).toEqual({ adopted: "0.9.0", updateAvailable: true });
+  });
+
+  it("recognises a rule the project moved", () => {
+    expect(testingIn({ ".claude/rules/quality/tests.md": current }).adopted).toBe("1.0.0");
+  });
+
+  it.each([
+    ["edited", `${current}- And our own rule.\n`],
+    ["edited but still carrying the old metadata", `${legacy}- And our own rule.\n`],
+  ])("does not report a file %s as adopted", (_name, content) => {
+    expect(testingIn({ [RULE]: content }).adopted).toBeNull();
+  });
+
+  it("reports the version most files match when one of them is the same in several versions", () => {
+    expect(testingIn({ [RULE]: legacy, [TEMPLATE]: "# Template\n" }).adopted).toBe("0.9.0");
+  });
+
+  it("reports the newest of the versions that shipped the same file", () => {
+    expect(testingIn({ [TEMPLATE]: "# Template\n" }).adopted).toBe("0.9.5");
+  });
+
+  it("recognises what the prey publishes after its history was first read", () => {
+    const dir = preyWithHistory();
+    expect(testingIn({ [RULE]: current }, dir).updateAvailable).toBe(false);
+    publish(dir, "1.1.0", { [RULE]: "# Tests, third take\n" });
+    expect(testingIn({ [RULE]: current }, dir)).toEqual({ adopted: "1.0.0", updateAvailable: true });
+  });
+
+  it("reads the history of a prey that is a folder of a larger repository", () => {
+    expect(testingIn({ [RULE]: legacy }, preyWithHistory("nested/prey")).adopted).toBe("0.9.0");
   });
 });
 
@@ -98,9 +172,9 @@ describe("prey evidence", () => {
   it("counts projects, merged cards and first-pass cards per adopted item", () => {
     const repo = tmp();
     mkdirSync(join(repo, ".claude/rules"), { recursive: true });
-    writeFileSync(
+    cpSync(
+      join(preyDir, "guidelines/testing/files/.claude/rules/testing.md"),
       join(repo, ".claude/rules/testing.md"),
-      "---\nmetadata:\n  boros-prey: testing@1.0.0\n---\n",
     );
     const svc = new PreyService({ dir: preyDir, db: new Db(":memory:") });
     svc.recordMerge("app", "APP-1", repo, true);

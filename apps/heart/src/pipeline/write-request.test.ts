@@ -27,8 +27,7 @@ function worktree(): string {
   return dir;
 }
 
-const skill = (version: string, body: string) =>
-  `---\nname: tidy\nmetadata:\n  boros-prey: tidy@${version}\n---\n\n${body}\n`;
+const skill = (body: string) => `---\nname: tidy\n---\n\n${body}\n`;
 
 /** A prey with history: "tidy" was published at 1.0.0 and is now at 1.1.0. */
 function prey(): string {
@@ -40,7 +39,7 @@ function prey(): string {
       `${item}/item.yaml`,
       `name: tidy\nkind: skill\nversion: ${version}\ndescription: Tidy up.\napplies: [all]\nquestion: Add it?\n`,
     );
-    put(dir, `${item}/files/.claude/skills/tidy/SKILL.md`, skill(version, body));
+    put(dir, `${item}/files/.claude/skills/tidy/SKILL.md`, skill(body));
     git(dir, "add", "-A");
     git(dir, "commit", "-qm", version);
   };
@@ -136,23 +135,31 @@ describe("prey copies", () => {
       label: "identical to systematic-debugging@1.0.0",
       files: [{ path: SKILL, current: null, proposed: shipped }],
     });
-    expect(shipped).toContain("boros-prey: systematic-debugging@1.0.0");
+  });
+
+  it("lands the files exactly as they are in the prey", async () => {
+    const wt = worktree();
+    const result = await prepare({ prey: "systematic-debugging@1.0.0" }, wt);
+    if (result.outcome !== "ready") throw new Error(result.outcome);
+    await applyWrite(wt, result, "chore: apply");
+    const shipped = readFileSync(join(fixtures, "skills/systematic-debugging/files", SKILL));
+    expect(readFileSync(join(wt, SKILL)).equals(shipped)).toBe(true);
   });
 
   it("updates a file that is still what the adopted version shipped", async () => {
     const wt = worktree();
-    put(wt, ".claude/skills/tidy/SKILL.md", skill("1.0.0", "Tidy."));
+    put(wt, ".claude/skills/tidy/SKILL.md", skill("Tidy."));
     const result = await prepare({ prey: "tidy@1.1.0" }, wt, card(), prey());
     expect(result).toMatchObject({
       outcome: "ready",
-      request: { files: [{ current: skill("1.0.0", "Tidy."), proposed: skill("1.1.0", "Tidy well.") }] },
+      request: { files: [{ current: skill("Tidy."), proposed: skill("Tidy well.") }] },
     });
   });
 
   it.each([
-    ["changed by the project", skill("1.0.0", "Tidy, but our way.")],
+    ["changed by the project", skill("Tidy, but our way.")],
     ["written by the project", "# Our own tidy skill\n"],
-    ["tagged with a version the prey never published", skill("0.5.0", "Tidy.")],
+    ["that no version of the prey shipped", skill("Tidy a bit.")],
   ])("reports a conflict with the diff for a file %s, writing nothing", async (_name, existing) => {
     const wt = worktree();
     put(wt, ".claude/skills/tidy/SKILL.md", existing);
@@ -164,11 +171,11 @@ describe("prey copies", () => {
     expect(readFileSync(join(wt, ".claude/skills/tidy/SKILL.md"), "utf8")).toBe(existing);
   });
 
-  it("cannot confirm the adopted version without the prey's history", async () => {
+  it("cannot recognise an older version without the prey's history", async () => {
     const wt = worktree();
     const dir = prey();
     rmSync(join(dir, ".git"), { recursive: true });
-    put(wt, ".claude/skills/tidy/SKILL.md", skill("1.0.0", "Tidy."));
+    put(wt, ".claude/skills/tidy/SKILL.md", skill("Tidy."));
     expect((await prepare({ prey: "tidy@1.1.0" }, wt, card(), dir)).outcome).toBe("conflict");
   });
 

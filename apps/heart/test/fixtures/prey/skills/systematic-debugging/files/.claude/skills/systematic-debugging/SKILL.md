@@ -1,8 +1,6 @@
 ---
 name: systematic-debugging
 description: Find the root cause of a bug or failing test before changing code. Use when something fails, behaves unexpectedly or a fix did not work.
-metadata:
-  boros-prey: systematic-debugging@1.0.0
 ---
 
 # Systematic debugging

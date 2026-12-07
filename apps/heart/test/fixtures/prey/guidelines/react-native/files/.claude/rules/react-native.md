@@ -1,8 +1,6 @@
 ---
 paths:
   - "**/*.tsx"
-metadata:
-  boros-prey: react-native@1.0.0
 ---
 
 # React Native

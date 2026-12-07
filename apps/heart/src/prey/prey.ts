@@ -3,12 +3,13 @@ import { join, relative } from "node:path";
 import { Reference } from "@boros/shared";
 import YAML from "yaml";
 import { z } from "zod";
+import type { PreyHistory } from "./history";
 
 /**
  * The boros prey: skills, guidelines, processes and recipes recommended for projects. Projects never depend on
  * boros: an adopted item is copied into the project's own standard files (`.claude/skills`, `.claude/rules`, …)
- * through a normal PR, and carries `metadata.boros-prey: <name>@<version>` in its frontmatter so boros can
- * later offer updates (evolve).
+ * through a normal PR, unchanged. boros recognises it by its content against the prey's history (history.ts), so it
+ * can later offer updates (evolve).
  *
  * Layout: `prey/<kind folder>/<name>/item.yaml` + `files/` (the payload, laid out as it lands in a repository).
  * Recipes and third-party skills have no payload: they point to a reference implementation pinned by commit.
@@ -84,31 +85,40 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** Items adopted in a repository: read from the frontmatter of its rules and skills. */
-export function adoptedItems(repoPath: string): Map<string, string> {
-  const found = new Map<string, string>();
-  const candidates = [
-    ...walk(join(repoPath, ".claude/rules")).map((f) => join(repoPath, ".claude/rules", f)),
-    ...walk(join(repoPath, ".claude/skills"))
-      .filter((f) => f.endsWith("SKILL.md"))
-      .map((f) => join(repoPath, ".claude/skills", f)),
-  ].filter((f) => f.endsWith(".md"));
-  for (const file of candidates) {
-    const fm = /^---\n([\s\S]*?)\n---/.exec(readFileSync(file, "utf8"))?.[1];
-    if (!fm) continue;
-    try {
-      const meta = (YAML.parse(fm) as { metadata?: Record<string, unknown> })?.metadata;
-      const tag = meta?.["boros-prey"];
-      if (typeof tag === "string" && tag.includes("@")) {
-        const [name, version] = tag.split("@") as [string, string];
-        const current = found.get(name);
-        if (!current || compareVersions(version, current) > 0) found.set(name, version);
-      }
-    } catch {
-      // not our frontmatter
+/** Where an item may be: at a path the prey ships, or moved elsewhere among the rules and skills. */
+function candidates(repoPath: string, history: PreyHistory): string[] {
+  const rules = walk(join(repoPath, ".claude/rules")).map((f) => join(".claude/rules", f));
+  const skills = walk(join(repoPath, ".claude/skills"))
+    .filter((f) => f.endsWith("SKILL.md"))
+    .map((f) => join(".claude/skills", f));
+  return [...new Set([...history.paths, ...rules, ...skills])]
+    .map((f) => join(repoPath, f))
+    .filter((f) => existsSync(f) && statSync(f).isFile());
+}
+
+/**
+ * Items adopted in a repository: those with a file identical to one the prey shipped. A file the project edited
+ * matches no version. The version of an item is the one most of its files match (a file may be the same in
+ * several versions), and the newest of those on a tie.
+ */
+export function adoptedItems(repoPath: string, history: PreyHistory): Map<string, string> {
+  const matched = new Map<string, Map<string, number>>();
+  for (const file of candidates(repoPath, history)) {
+    // Once per file, even if the same content was shipped at several paths.
+    const tags = new Set(history.of(readFileSync(file)).map((s) => `${s.name}@${s.version}`));
+    for (const tag of tags) {
+      const [name, version] = tag.split("@") as [string, string];
+      const versions = matched.get(name) ?? new Map<string, number>();
+      versions.set(version, (versions.get(version) ?? 0) + 1);
+      matched.set(name, versions);
     }
   }
-  return found;
+  return new Map(
+    [...matched].map(([name, versions]) => {
+      const [best] = [...versions].sort(([a, n], [b, m]) => m - n || compareVersions(b, a));
+      return [name, (best as [string, number])[0]];
+    }),
+  );
 }
 
 export interface PreyView {
@@ -118,9 +128,14 @@ export interface PreyView {
 }
 
 /** What the interview and evolve see for a set of repositories with a given stack. */
-export function preyFor(items: PreyItem[], stack: string[], repoPaths: string[]): PreyView[] {
+export function preyFor(
+  items: PreyItem[],
+  stack: string[],
+  repoPaths: string[],
+  history: PreyHistory,
+): PreyView[] {
   const adopted = new Map<string, string>();
-  for (const p of repoPaths) for (const [k, v] of adoptedItems(p)) adopted.set(k, v);
+  for (const p of repoPaths) for (const [k, v] of adoptedItems(p, history)) adopted.set(k, v);
   return items
     .filter((item) => matches(item, stack) || adopted.has(item.name))
     .map((item) => {

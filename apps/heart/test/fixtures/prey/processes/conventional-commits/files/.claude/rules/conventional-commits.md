@@ -1,8 +1,3 @@
----
-metadata:
-  boros-prey: conventional-commits@1.0.0
----
-
 # Commits
 
 - Format: `<type>(<scope>): <summary>`, summary in the imperative, lower case, no final period, at most 72 characters.
