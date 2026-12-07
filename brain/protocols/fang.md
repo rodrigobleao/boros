@@ -11,8 +11,7 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 3. If the card has reference implementations, study them first: port the behaviour and its tests, adapted to this
    repository's conventions, structure and existing libraries. Never copy blindly.
 4. If the card adopts or updates a boros prey item, copy its `files/` from the prey into the repository,
-   following the item's install notes: merge with what exists, never delete the project's own content, keep the
-   `boros-prey` metadata line.
+   following the item's install notes: merge with what exists, never delete the project's own content.
 5. Write tests from the acceptance criteria first, then implement.
 6. Run the project's quality gates that exist (format, lint, type-check, tests). Fix until green.
 7. Finish with the report block.
