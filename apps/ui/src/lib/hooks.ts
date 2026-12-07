@@ -3,7 +3,7 @@ import type {
   ChatMessage,
   FeastState,
   InterviewQueueView,
-  Project,
+  ProjectInfo,
   SessionInfo,
   Settings,
   UsageSnapshot,
@@ -13,6 +13,7 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 import { api } from "./api";
 import { UnreadTracker } from "./chats";
 import type { Live } from "./live";
+import { PinnedProjects } from "./projectTabs";
 
 export const LiveContext = createContext<Live | null>(null);
 /** Which chats have a message the user has not seen. */
@@ -20,6 +21,13 @@ export const unread = new UnreadTracker();
 export const useUnread = (): UnreadTracker => {
   useSyncExternalStore(unread.subscribe, unread.snapshot);
   return unread;
+};
+
+const pinnedProjects = new PinnedProjects(() => localStorage);
+/** The projects the user pinned in the header, kept on this device. */
+export const usePinnedProjects = (): { pinned: readonly string[]; toggle: (slug: string) => void } => {
+  const pinned = useSyncExternalStore(pinnedProjects.subscribe, pinnedProjects.snapshot);
+  return { pinned, toggle: pinnedProjects.toggle };
 };
 
 export const useLive = () => {
@@ -41,7 +49,7 @@ export interface PendingAction {
 
 export interface HeartState {
   brainVersion: string;
-  projects: Project[];
+  projects: ProjectInfo[];
   usage: UsageSnapshot[];
   /** The runtime whose session window Feast plans around (the one playing the fang role). */
   feastRuntime: string;

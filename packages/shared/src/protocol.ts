@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BacklogLane, Card, type CardStatus } from "./domain";
+import { BacklogLane, Card, type CardStatus, Project } from "./domain";
 import { type EventName, type NotificationLevel, Role, RuntimeId, Tier } from "./settings";
 
 export const COMMANDS = [
@@ -204,6 +204,18 @@ export const SessionInfo = z.object({
   chat: HeadChatInfo.optional(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
+
+/**
+ * What a project asks of the user, most urgent first: a card waits for the user's answer or approval, a card is
+ * blocked, a fang is running, or none of these.
+ */
+export const PROJECT_STATUSES = ["needs_you", "blocked", "running", "idle"] as const;
+export const ProjectStatus = z.enum(PROJECT_STATUSES);
+export type ProjectStatus = z.infer<typeof ProjectStatus>;
+
+/** A registered project as GET /api/state lists it. */
+export const ProjectInfo = Project.extend({ status: ProjectStatus });
+export type ProjectInfo = z.infer<typeof ProjectInfo>;
 
 /** POST /api/projects/:slug/cards/:id/chat: the card's open chat, or the new one the heart started. */
 export const OpenCardChatResponse = z.object({ session: SessionInfo, created: z.boolean() });

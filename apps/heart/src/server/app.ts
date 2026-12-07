@@ -26,6 +26,7 @@ import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
 import { bearerMatches } from "./cli-token";
+import { projectStatus } from "./projectStatus";
 
 const COOKIE = "boros_session";
 
@@ -161,7 +162,10 @@ export function createApp(d: AppDeps) {
   app.get("/api/state", async (c) => {
     return c.json({
       brainVersion: h.brainVersion(),
-      projects: h.projects.list(),
+      projects: h.projects.list().map((p) => ({
+        ...p,
+        status: projectStatus({ cards: h.cardStatuses(p.slug), sessions: h.sessions.list(p.slug) }),
+      })),
       usage: h.usage.all(),
       feastRuntime: h.economy.runtime(),
       unread: h.notifier.unread(),
