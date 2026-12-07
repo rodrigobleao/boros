@@ -2,13 +2,27 @@ import type { Command, RuntimeId, SessionInfo, Tier } from "@boros/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { CHAT_MODE_HELP, chatModeOf, hasChatMode, otherMode, switchChatMode } from "../lib/chat-mode";
 import { awaitingReply } from "../lib/chat-view";
 import { chatTitle, pendingFor } from "../lib/chats";
+import {
+  activeOption,
+  type Composer,
+  disarm,
+  EMPTY,
+  isArmable,
+  keyDown,
+  outgoing,
+  pick,
+  settle,
+  toggle,
+  type,
+} from "../lib/composer-command";
 import { unread, useHeart, useMessages } from "../lib/hooks";
 import { startRescue } from "../lib/rescue";
+import { CommandChip, optionId, SlashMenu } from "./chat/ComposerCommand";
 import { LocalMessage, StoredMessage, TypingBubble } from "./chat/Messages";
 import { useChatTimeline } from "./chat/useChatTimeline";
 import { MicButton } from "./MicButton";
@@ -230,7 +244,8 @@ export function Chat({
 }) {
   const messages = useMessages(session?.id);
   const heart = useHeart();
-  const [text, setText] = useState("");
+  const [composer, setComposer] = useState<Composer>(EMPTY);
+  const menuId = useId();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [dictating, setDictating] = useState(false);
@@ -247,36 +262,64 @@ export function Chat({
     return () => unread.open(null);
   }, [sessionId]);
 
+  // A command armed in one chat must not follow the user into another.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the chat changes
+  useEffect(() => {
+    setComposer((c) => ({ ...c, armed: null, menu: null }));
+  }, [sessionId]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the list grows
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [chat.items.length, typing]);
 
-  function send(e?: FormEvent) {
-    e?.preventDefault();
-    if (!session || dictating || !text.trim()) return;
-    chat.send(text.trim());
-    setText("");
+  const confirmed = (command: Command) =>
+    !confirm.includes(command) || window.confirm(`${command}: ${COMMAND_HELP[command]}?`);
+
+  /** Run a command in the heart and show its reply; false when it failed. */
+  async function request(command: Command, arg?: string) {
+    setBusy(true);
+    try {
+      const r = await api<{ reply: string }>("POST", "/api/command", { project, command, arg });
+      setNotice(r.reply);
+      return true;
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function run(command: Command) {
-    if (confirm.includes(command) && !window.confirm(`${command}: ${COMMAND_HELP[command]}?`)) return;
-    setBusy(true);
-    try {
-      const r = await api<{ reply: string }>("POST", "/api/command", { project, command });
-      setNotice(r.reply);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
+    if (confirmed(command)) await request(command);
+  }
+
+  // A head chat survives a heart restart (its next message reseeds it): only archiving ends it.
+  const ended = session?.chat ? session.chat.archivedAt !== null : session?.state === "ended";
+  const out = outgoing(composer);
+  // Bite goes to the heart, not into the chat, so an archived chat can still run it.
+  const sendable =
+    !dictating && out !== null && (out.kind === "bite" ? !busy : session !== undefined && !ended);
+  const option = activeOption(composer);
+
+  async function send(e?: FormEvent) {
+    e?.preventDefault();
+    if (!sendable) return;
+    if (composer.armed && !confirmed(composer.armed)) return;
+    const sent = composer;
+    if (out.kind === "message") {
+      chat.send(out.text);
+      setComposer((c) => settle(c, sent));
+    } else if (await request("bite", out.arg)) {
+      // A failed bite stays in the composer, to be sent again.
+      setComposer((c) => settle(c, sent));
     }
   }
 
   const available: Command[] = project
     ? ["bite", "eat", "rattle", "bask", "shed", "evolve", "strike", "milk"]
     : ["rattle", "hatch", "coil"];
-  // A head chat survives a heart restart (its next message reseeds it): only archiving ends it.
-  const ended = session?.chat ? session.chat.archivedAt !== null : session?.state === "ended";
 
   return (
     <div className="flex h-full flex-col">
@@ -344,8 +387,15 @@ export function Chat({
               type="button"
               disabled={busy}
               title={COMMAND_HELP[c]}
-              onClick={() => void run(c)}
-              className="shrink-0 rounded-full border border-border bg-surface px-4 py-1.5 text-sm disabled:opacity-50 hover:text-hover hover:border-hover transition-colors"
+              aria-pressed={isArmable(c) ? composer.armed === c : undefined}
+              onClick={() => {
+                if (isArmable(c)) setComposer((s) => toggle(s, c));
+                else void run(c);
+              }}
+              className={clsx(
+                "shrink-0 rounded-full border px-4 py-1.5 text-sm disabled:opacity-50 hover:text-hover hover:border-hover transition-colors",
+                composer.armed === c ? "border-accent bg-accent-soft" : "border-border bg-surface",
+              )}
             >
               {c}
             </button>
@@ -353,46 +403,65 @@ export function Chat({
         </div>
       )}
       <form
-        onSubmit={send}
-        className="flex gap-2 border-t border-border bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        onSubmit={(e) => void send(e)}
+        className="flex flex-col gap-2 border-t border-border bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+        {option && (
+          <SlashMenu
+            id={menuId}
+            active={option}
+            help={COMMAND_HELP}
+            onPick={(c) => setComposer((s) => pick(s, c))}
+          />
+        )}
+        {composer.armed && <CommandChip command={composer.armed} onRemove={() => setComposer(disarm)} />}
+        <div className="flex gap-2">
+          <textarea
+            value={composer.text}
+            onChange={(e) => {
+              const text = e.target.value;
+              // Only a project chat has commands to offer.
+              setComposer((c) => (commands && project ? type(c, text) : { ...c, text }));
+            }}
+            onKeyDown={(e) => {
+              const { key, shiftKey, repeat } = e;
+              const r = keyDown(composer, { key, shiftKey, repeat, isComposing: e.nativeEvent.isComposing });
+              if (!r.handled) return;
               e.preventDefault();
-              send();
+              if (r.send) void send();
+              else setComposer(r.state);
+            }}
+            rows={1}
+            readOnly={dictating}
+            disabled={!session || ended}
+            placeholder={
+              ended
+                ? session?.chat
+                  ? "This chat is archived. It is in History."
+                  : "This chat has ended. It is in the Trail."
+                : "Message Boros Head"
             }
-          }}
-          rows={1}
-          readOnly={dictating}
-          disabled={!session || ended}
-          placeholder={
-            ended
-              ? session?.chat
-                ? "This chat is archived. It is in History."
-                : "This chat has ended. It is in the Trail."
-              : "Message Boros Head"
-          }
-          className="min-h-11 flex-1 resize-none rounded-xl border border-border bg-input px-3 py-2.5"
-          aria-label="Message"
-        />
-        <MicButton
-          key={session?.id}
-          disabled={!session || ended}
-          value={text}
-          onChange={setText}
-          onNotice={setNotice}
-          onRecording={setDictating}
-        />
-        <button
-          type="submit"
-          disabled={!session || ended || dictating || !text.trim()}
-          className="rounded-xl bg-accent px-4 font-semibold text-on-accent disabled:opacity-40 hover:bg-accent-hover transition-colors"
-        >
-          Send
-        </button>
+            className="min-h-11 flex-1 resize-none rounded-xl border border-border bg-input px-3 py-2.5"
+            aria-label="Message"
+            aria-controls={option ? menuId : undefined}
+            aria-activedescendant={option ? optionId(menuId, option) : undefined}
+          />
+          <MicButton
+            key={session?.id}
+            disabled={!session || ended}
+            value={composer.text}
+            onChange={(text) => setComposer((c) => ({ ...c, text, menu: null }))}
+            onNotice={setNotice}
+            onRecording={setDictating}
+          />
+          <button
+            type="submit"
+            disabled={!sendable}
+            className="rounded-xl bg-accent px-4 font-semibold text-on-accent disabled:opacity-40 hover:bg-accent-hover transition-colors"
+          >
+            {composer.armed ? `Send ${composer.armed}` : "Send"}
+          </button>
+        </div>
       </form>
     </div>
   );
