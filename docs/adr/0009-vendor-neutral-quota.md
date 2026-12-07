@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-03
+- Extended by: [0031](0031-ai-list-and-routing.md)
 
 ## Context
 
