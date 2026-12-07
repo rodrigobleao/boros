@@ -7,7 +7,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { CardStatus } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
@@ -42,9 +42,9 @@ function setup(over: Partial<JanitorDeps> = {}, settings = { budgetGb: 10, logMa
     transcripts: join(home, "transcripts"),
     logs: join(home, "logs"),
     agentTemp: [agentTemp],
+    sharedTemp: [join(root, "shared-tmp")],
   };
-  for (const d of [...Object.values(dirs).filter((d) => typeof d === "string"), agentTemp])
-    mkdirSync(d, { recursive: true });
+  for (const d of Object.values(dirs).flat()) mkdirSync(d, { recursive: true });
   const notes: Array<{ title: string; body: string }> = [];
   const removedWorktrees: string[] = [];
   const janitor = new Janitor({
@@ -61,7 +61,8 @@ function setup(over: Partial<JanitorDeps> = {}, settings = { budgetGb: 10, logMa
     now: () => NOW,
     ...over,
   });
-  return { root, dirs, agentTemp, janitor, notes, removedWorktrees, settings };
+  const sharedTemp = join(root, "shared-tmp");
+  return { root, dirs, sharedTemp, agentTemp, janitor, notes, removedWorktrees, settings };
 }
 
 describe("Janitor hourly leftovers", () => {
@@ -99,6 +100,37 @@ describe("Janitor hourly leftovers", () => {
     running = new Set();
     await env.janitor.sweep();
     expect(existsSync(card("APP-1"))).toBe(false);
+  });
+
+  it("removes boros test folders older than a day from the temp folders", async () => {
+    const env = setup();
+    const folder = (root: string, name: string, ms: number) => {
+      const path = join(root, name);
+      write(join(path, "repo", "file"));
+      age(path, ms);
+      return path;
+    };
+    const old = [
+      folder(env.sharedTemp, "boros-e2e-AbC123", 2 * DAY),
+      folder(env.sharedTemp, "boros-run-Xy81kd", 2 * DAY),
+      folder(env.sharedTemp, "boros-t0a1b2c3d-agent-temp-Xy81kd", 2 * DAY),
+      folder(env.agentTemp, "boros-write-AbC123", 2 * DAY),
+    ];
+    const kept = [
+      folder(env.sharedTemp, "boros-e2e-Fresh1", 60_000),
+      folder(env.sharedTemp, "boros-settings", 2 * DAY),
+      folder(env.sharedTemp, "someone-else-AbC123", 2 * DAY),
+    ];
+    const file = write(join(env.sharedTemp, "boros-note-AbC123"));
+    age(file, 2 * DAY);
+    const outside = tempDir("janitor-linked");
+    age(outside, 2 * DAY);
+    const link = join(env.sharedTemp, "boros-link-AbC123");
+    symlinkSync(outside, link);
+    const report = await env.janitor.sweep();
+    expect(old.filter((p) => existsSync(p))).toEqual([]);
+    expect([...kept, file, link, outside].filter((p) => !existsSync(p))).toEqual([]);
+    expect(report.removed.map((r) => basename(r.path)).sort()).toEqual(old.map((p) => basename(p)).sort());
   });
 
   it("removes worktrees of done and cancelled cards that are not running", async () => {

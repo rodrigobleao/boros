@@ -12,8 +12,8 @@ declare module "vitest" {
 
 /**
  * Temporary folders for heart tests. Every folder is named after the test run (`boros-<run>-<name>-XXXXXX`) and
- * removed when the test file finishes, also when a test fails. The run's global teardown (test/temp-setup.ts)
- * then checks that no folder with the run's prefix remains (principle 9: never fill the disk).
+ * removed when the test file finishes, also when a test fails. They live in the run's own temporary folder
+ * (test/temp-setup.ts), whose teardown checks that no `boros-*` folder remains (principle 9: never fill the disk).
  */
 
 const made = new Set<string>();

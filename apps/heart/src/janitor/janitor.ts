@@ -7,6 +7,8 @@ import {
   rmSync,
   truncateSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import type { CardStatus } from "@boros/shared";
 import { cwdFolderName } from "../pipeline/runner";
@@ -24,6 +26,11 @@ export interface JanitorDirs {
   logs: string;
   /** Where agent runtimes keep their temporary folders (/tmp/claude-<uid>). */
   agentTemp: string[];
+  /**
+   * Temporary folders boros shares with everything else (default: this process's own): only old boros test folders
+   * are removed from them.
+   */
+  sharedTemp?: string[];
 }
 
 export interface JanitorDeps {
@@ -68,6 +75,12 @@ const MKTEMP = /^[\w-]*\.[A-Za-z0-9]{6,}$/;
 /** An agent's mktemp leftover older than this is abandoned; under the budget, older than an hour. */
 const MKTEMP_STALE_MS = 24 * 60 * 60 * 1000;
 const MKTEMP_IN_USE_MS = 60 * 60 * 1000;
+/**
+ * What boros's tests (and its own short-lived work) name their temporary folders: `boros-<name>-XXXXXX`. Older than a
+ * day, a killed run left it behind.
+ */
+const TEST_FOLDER = /^boros-[\w-]+-[A-Za-z0-9]{6}$/;
+const TEST_STALE_MS = 24 * 60 * 60 * 1000;
 const DONE: ReadonlySet<CardStatus> = new Set<CardStatus>(["done", "cancelled"]);
 
 interface Candidate {
@@ -106,7 +119,8 @@ function real(path: string): string {
  * ended sessions, agent temp folders of cards no longer running and abandoned mktemp leftovers, worktrees of done or
  * cancelled cards, transcripts past the retention; it rotates heart logs over the size cap. Then it measures boros's
  * footprint and, over the budget, deletes the oldest removable items first and notifies once. It never touches
- * anything outside the state folder and the agent temp roots.
+ * anything outside the state folder and the agent temp roots, except boros test folders older than a day in the
+ * shared temp folders.
  */
 export class Janitor {
   private last: Footprint | null = null;
@@ -131,6 +145,7 @@ export class Janitor {
     const removed: Removal[] = [];
     for (const c of this.leftovers())
       if (this.remove(c.path)) removed.push({ category: c.category, path: c.path, why: c.why });
+    removed.push(...(await this.oldTestFolders()));
     removed.push(...(await this.oldWorktrees()));
     removed.push(
       ...this.d
@@ -233,6 +248,30 @@ export class Janitor {
           });
         else if (MKTEMP.test(name) && now - mtime(path) > MKTEMP_STALE_MS)
           out.push({ category: "temp", path, mtimeMs: 0, why: "mktemp leftover untouched for a day" });
+      }
+    return out;
+  }
+
+  /**
+   * Removes test folders older than a day from the shared and agent temp folders. Only a real folder directly in one of
+   * them, never a file or a link. Removed without blocking: a first sweep may find thousands.
+   */
+  private async oldTestFolders(): Promise<Removal[]> {
+    const { sharedTemp = [tmpdir()], agentTemp } = this.d.dirs;
+    const now = this.d.now().getTime();
+    const out: Removal[] = [];
+    for (const root of new Set([...sharedTemp, ...agentTemp].map(real)))
+      for (const name of children(root)) {
+        if (!TEST_FOLDER.test(name)) continue;
+        const path = join(root, name);
+        const s = lstatSync(path, { throwIfNoEntry: false });
+        if (!s?.isDirectory() || now - s.mtimeMs <= TEST_STALE_MS) continue;
+        try {
+          await rm(path, { recursive: true, force: true, maxRetries: 3 });
+          out.push({ category: "temp", path, why: "boros test folder untouched for a day" });
+        } catch (e) {
+          this.d.warn?.(`janitor: could not remove ${path}: ${e instanceof Error ? e.message : String(e)}`);
+        }
       }
     return out;
   }
