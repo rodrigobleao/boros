@@ -58,6 +58,11 @@ export type PausedInterview = QuotaPause & { project: string; card: string; sess
 /** Which pauses to end early: a project's (`boros resume`), or those on a window that has room again. */
 export type PauseMatch = { project: string } | { runtime: string; window: QuotaWindow };
 
+/** What an interview does after its head actions failed. */
+export type ActionRetry =
+  | { kind: "retry"; retry: number; max: number }
+  | { kind: "give_up"; retries: number };
+
 interface EntryRow {
   project: string;
   card_id: string;
@@ -67,6 +72,8 @@ interface EntryRow {
   skips: number;
   session_id: string | null;
   quota_pause: string | null;
+  action_retries: number;
+  gave_up: string | null;
 }
 
 /**
@@ -235,7 +242,7 @@ export class InterviewQueue {
           project,
         )?.p ?? 0;
       this.d.db.run(
-        "UPDATE interview_entries SET position = ?, skips = skips + 1, state = 'queued', session_id = NULL, quota_pause = NULL WHERE project = ? AND card_id = ?",
+        "UPDATE interview_entries SET position = ?, skips = skips + 1, state = 'queued', session_id = NULL, quota_pause = NULL, action_retries = 0, gave_up = NULL WHERE project = ? AND card_id = ?",
         last + 1,
         project,
         cardId,
@@ -310,6 +317,49 @@ export class InterviewQueue {
       this.d.warn(`lick all: unreadable quota pause of ${e.card_id}: ${String(error)}`);
       return null;
     }
+  }
+
+  // ---------- failed head actions ----------
+
+  /**
+   * An open interview's head actions failed: count one more retry. `retry` when it may try again (at most
+   * `interview.actionRetries` in a row), `give_up` when its retries are spent, null when the chat is not an open
+   * interview of lick all (one waiting for the user hears the error with the user's next message).
+   */
+  actionFailed(sessionId: string): ActionRetry | null {
+    const e = this.bySession(sessionId);
+    if (e?.state !== "open") return null;
+    const max = this.d.settings().interview.actionRetries;
+    const retry = e.action_retries + 1;
+    if (retry > max) return { kind: "give_up", retries: e.action_retries };
+    this.d.db.run("UPDATE interview_entries SET action_retries = ? WHERE session_id = ?", retry, sessionId);
+    return { kind: "retry", retry, max };
+  }
+
+  /** An interview's head actions all ran: its next failure starts the retries again. */
+  actionsSucceeded(sessionId: string): void {
+    this.d.db.run(
+      "UPDATE interview_entries SET action_retries = 0 WHERE session_id = ? AND action_retries > 0",
+      sessionId,
+    );
+  }
+
+  /** An interview gave up after its retries: it leaves its slot (its chat stays open) and the digest says why. */
+  giveUp(sessionId: string, why: string): void {
+    const e = this.bySession(sessionId);
+    if (!e) return;
+    this.d.db.run(
+      "UPDATE interview_entries SET state = 'waiting', gave_up = ? WHERE project = ? AND card_id = ?",
+      why,
+      e.project,
+      e.card_id,
+    );
+    this.changed(e.project);
+  }
+
+  /** A project's interviews that gave up after their retries, and why. */
+  gaveUp(project: string): Array<{ card: string; why: string }> {
+    return this.entries(project).flatMap((e) => (e.gave_up ? [{ card: e.card_id, why: e.gave_up }] : []));
   }
 
   // ---------- events from the heart ----------
