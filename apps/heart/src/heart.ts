@@ -3077,7 +3077,8 @@ export class Heart {
         continue;
       }
       if (left <= 0) continue;
-      const picked = this.pick(cards, (c) => c.id === id);
+      const eligible = this.economy.eligible(slug);
+      const picked = this.pick(cards, (c) => c.id === id && eligible(c));
       if (!picked) continue;
       this.launch(project, picked);
       this.markStarted(cardsBy, slug, id);
@@ -3120,7 +3121,8 @@ export class Heart {
         const [p, c] = asked.split("/") as [string, string];
         if (this.running.has(asked) && this.runner.pauseRequested(p, c)) continue;
       }
-      if (!this.pick(cards, (c) => c.id === id)) continue;
+      const eligible = this.economy.eligible(slug);
+      if (!this.pick(cards, (c) => c.id === id && eligible(c))) continue;
       const candidates = this.runner
         .pausable()
         .filter((c) => c.project === slug && `${slug}/${c.id}` !== this.express);

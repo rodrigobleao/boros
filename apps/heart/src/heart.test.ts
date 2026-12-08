@@ -5761,6 +5761,69 @@ describe("bugs found mid-run (report_bug)", () => {
     await t.heart.idle();
     expect(t.status("APP-1")).toBe("done");
   });
+
+  it("wakes a parked finder when the fix it waits for ends blocked, and tells its fang", async () => {
+    const t = bugSetup((card, text) => {
+      if (card === "FIX-1") return report("blocked", { summary: "The lint config is owned elsewhere." });
+      if (card !== "APP-1") return report("done");
+      if (text.startsWith("Implement"))
+        return report("report_bug", {
+          blocks: "card",
+          findings: [bug("lib/x.ts", "Lint config rejects tabs")],
+        });
+      return report("done");
+    });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.status("APP-1") === "done");
+    expect(t.status("FIX-1")).toBe("blocked");
+    expect(t.heart.runner.parkedCards()).toEqual([]);
+    expect(t.heard.get("APP-1")?.at(-1)).toContain("FIX-1 ended blocked");
+    await t.heart.idle();
+  });
+
+  it("starts no urgent fix, and pauses nobody for it, that the economy does not allow now", async () => {
+    const t = bugSetup(
+      (card, text) => {
+        if (card === "APP-1" && text.includes("The user answered: go") && !text.includes("ended"))
+          return report("report_bug", {
+            blocks: "everything",
+            findings: [bug("lib/x.ts", "Lint config rejects tabs")],
+          });
+        if (card === "FIX-1") return report("done");
+        return text.startsWith("Implement") ? ask : report("done");
+      },
+      [
+        newCard("APP-1", { writeScope: ["src/a/**"] }),
+        newCard("APP-2", { writeScope: ["src/b/**"], version: "v2" }),
+      ],
+    );
+    t.settings.update({ scheduler: { maxAgents: 2 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.status("APP-1") === "needs_decision" && t.status("APP-2") === "needs_decision");
+    await t.backend.createCard(t.heart.projects.get("app"), storedFix("FIX-0", "lib/zero.ts"));
+    await t.heart.tick();
+    await until(() => t.status("FIX-0") === "needs_decision");
+    // As under Always Feasting with a risk it does not take: the fix may not start.
+    const eligible = t.heart.economy.eligible.bind(t.heart.economy);
+    t.heart.economy.eligible = (project) => (c) => c.id !== "FIX-1" && eligible(project)(c);
+
+    await t.heart.chat(t.fangOf("APP-1"), "go");
+    await until(() => t.heart.runner.parkedCards().some((p) => p.card === "APP-1"));
+    await t.heart.tick();
+    // Neither the slot APP-1 freed nor a pause of APP-2 goes to it.
+    expect(t.heart.runningCards()).not.toContain("app/FIX-1");
+    expect(t.heart.runner.pauseRequested("app", "APP-2")).toBe(false);
+
+    t.heart.economy.eligible = eligible;
+    await t.heart.tick();
+    await until(() => t.status("APP-1") === "done");
+    expect(t.status("FIX-1")).toBe("done");
+    await t.heart.chat(t.fangOf("APP-2"), "go");
+    await t.heart.chat(t.fangOf("FIX-0"), "go");
+    await t.heart.idle();
+  });
 });
 
 describe("self-update while eat keeps starting cards (FIX-46)", () => {

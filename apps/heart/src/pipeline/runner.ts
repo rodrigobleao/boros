@@ -240,11 +240,18 @@ interface Parked {
   project: string;
   card: string;
   waitFor: string[];
-  wake: () => void;
+  /** Resumes the card with the awaited cards that ended blocked (none when all were done or cancelled). */
+  wake: (blocked: string[]) => void;
 }
 
 /** Which quota pauses to wake: all of a project, or all waiting on one runtime's window. */
 export type QuotaPauseMatch = { project: string } | { runtime: RuntimeId; window: QuotaWindow };
+
+/** What to tell a resumed fang about awaited cards that ended blocked ("" when none did). */
+function blockedNote(blocked: string[]): string {
+  if (blocked.length === 0) return "";
+  return ` ${blocked.join(", ")} ended blocked: the fix may not be in your branch.`;
+}
 
 /** Outcomes after which a card's sessions are over: their temporary folders go. */
 const ENDED: ReadonlySet<Outcome> = new Set<Outcome>(["merged", "cancelled", "blocked"]);
@@ -362,28 +369,33 @@ export class CardRunner {
   }
 
   /**
-   * Wake the parked cards of a project whose awaited cards have all ended (done, cancelled or gone), given its
-   * current cards. Each continues where it stopped, in the same session and worktree. Returns the ids woken.
+   * Wake the parked cards of a project whose awaited cards have all ended (done, cancelled, blocked or gone), given
+   * its current cards. Each continues where it stopped, in the same session and worktree; one whose awaited fix
+   * ended blocked is told so, rather than waiting forever. Returns the ids woken.
    */
   resumeParked(project: string, cards: Card[]): string[] {
+    const status = (id: string) => cards.find((c) => c.id === id)?.status;
     const ended = (id: string) => {
-      const status = cards.find((c) => c.id === id)?.status;
-      return status === undefined || status === "done" || status === "cancelled";
+      const s = status(id);
+      return s === undefined || s === "done" || s === "cancelled" || s === "blocked";
     };
     const woken: string[] = [];
     for (const [key, p] of this.parked)
       if (p.project === project && p.waitFor.every(ended)) {
-        this.wakeParked(key);
+        this.wakeParked(
+          key,
+          p.waitFor.filter((id) => status(id) === "blocked"),
+        );
         woken.push(p.card);
       }
     return woken;
   }
 
-  private wakeParked(key: string): void {
+  private wakeParked(key: string, blocked: string[] = []): void {
     const p = this.parked.get(key);
     if (!p) return;
     this.parked.delete(key);
-    p.wake();
+    p.wake(blocked);
   }
 
   /** Running cards whose fang may yield its slot at its next turn boundary: in a conversation, not parked. */
@@ -1070,8 +1082,9 @@ export class CardRunner {
       const yieldTo = this.takePause(project, card);
       if (yieldTo) {
         const why = `it yielded its slot to ${yieldTo.join(", ")}, a fix for a bug that blocks every card`;
-        if (!(await this.park(project, card, sessionId, worktree, yieldTo, why))) return null;
-        message = `${await this.catchUp(worktree, yieldTo)} Then go on with this:\n\n${message}`;
+        const blocked = await this.park(project, card, sessionId, worktree, yieldTo, why);
+        if (!blocked) return null;
+        message = `${await this.catchUp(worktree, yieldTo)}${blockedNote(blocked)} Then go on with this:\n\n${message}`;
       }
       const turn = await this.d.sessions.send(sessionId, message, "heart");
       if (this.cancelledWhy(project, card)) return null;
@@ -2012,8 +2025,13 @@ export class CardRunner {
     if (blocks === "none")
       return `boros filed ${filed.join(", ")} for what you reported: it runs after this card merges. ${finish}`;
     const why = `its fang found a bug that blocks ${blocks === "everything" ? "every card" : "it"}, filed as ${filed.join(", ")}`;
-    if (!(await this.park(project, card, sessionId, worktree, filed, why))) return null;
-    return `${await this.catchUp(worktree, filed)} ${finish}`;
+    const blocked = await this.park(project, card, sessionId, worktree, filed, why);
+    if (!blocked) return null;
+    const stuck =
+      blocked.length > 0
+        ? `${blockedNote(blocked)} If the bug still stops you, report blocked and say so.`
+        : "";
+    return `${await this.catchUp(worktree, filed)}${stuck} ${finish}`;
   }
 
   /** Take the pause a critical fix asked of this card, if any. */
@@ -2026,8 +2044,8 @@ export class CardRunner {
 
   /**
    * Keep the card's work on its branch, free its agent slot and wait until every card in `waitFor` has ended. A
-   * restart meanwhile puts the card back in Ready, and its next run continues on that branch. Returns false if the
-   * card was cancelled meanwhile.
+   * restart meanwhile puts the card back in Ready, and its next run continues on that branch. Returns the awaited
+   * cards that ended blocked, or null if the card was cancelled meanwhile.
    */
   private async park(
     project: Project,
@@ -2036,7 +2054,7 @@ export class CardRunner {
     worktree: string,
     waitFor: string[],
     why: string,
-  ): Promise<boolean> {
+  ): Promise<string[] | null> {
     const key = `${project.slug}/${card.id}`;
     const list = waitFor.join(", ");
     await this.keepWork(worktree, `wip(${card.id}): kept while waiting for ${list}`).catch((e) =>
@@ -2074,14 +2092,20 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
       `/p/${project.slug}/board`,
     );
     this.d.sessions.setState(sessionId, "basked");
-    await new Promise<void>((resolve) => {
+    const blocked = await new Promise<string[]>((resolve) => {
       this.parked.set(key, { project: project.slug, card: card.id, waitFor, wake: resolve });
       this.d.slotFreed?.();
     });
     this.saveRetry(project.slug, card.id, earlier);
-    if (this.cancelledWhy(project, card)) return false;
-    this.d.tell(project.slug, sessionId, `Resumed: ${list} ended.`);
-    return true;
+    if (this.cancelledWhy(project, card)) return null;
+    this.d.tell(
+      project.slug,
+      sessionId,
+      blocked.length > 0
+        ? `Resumed: ${list} ended, but ${blocked.join(", ")} ended blocked.`
+        : `Resumed: ${list} ended.`,
+    );
+    return blocked;
   }
 
   /**
