@@ -226,7 +226,7 @@ receive them.
 
 Act on them instead of telling the user to do it by hand:
 
-- `reply_fang` answers a fang waiting for a decision or a budget, with the answer the user agreed or one that only
+- `reply_fang` answers a fang waiting for a decision, with the answer the user agreed or one that only
   repeats what is already decided. Never take a decision for the user.
 - `cancel_card` for duplicates and cards the user no longer wants. Its unfinished work stays on its branch.
 - `retry_card` for a blocked card once what stopped it is solved or the fang can solve it: it goes back to Ready and
