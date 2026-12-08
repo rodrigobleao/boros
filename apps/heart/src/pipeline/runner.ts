@@ -1783,7 +1783,7 @@ export class CardRunner {
       "card.needs_decision",
       `${card.id} needs your approval`,
       summary.slice(0, 200),
-      "/approvals",
+      `/p/${project.slug}/fang/${card.id}`,
     );
     const decision = await decided;
 
