@@ -6,6 +6,8 @@ export interface Field {
   /** One entry per line; never empty. */
   values: string[];
   href?: string;
+  /** Shown as a risk chip instead of its text. */
+  risk?: Card["risk"];
 }
 
 export interface Section {
@@ -36,7 +38,7 @@ export function cardSections(card: Card): Section[] {
         field("Title", [card.title]),
         field("Type", [card.type]),
         field("Repository", [card.repo]),
-        field("Risk", [card.risk]),
+        { ...field("Risk", [card.risk]), risk: card.risk },
         field("Version", [card.version]),
         field("Status", [COLUMN_LABEL[card.status]]),
         field("Lane", [lane]),

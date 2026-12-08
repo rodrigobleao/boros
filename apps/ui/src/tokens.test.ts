@@ -45,4 +45,18 @@ describe("colour tokens", () => {
       ).toEqual([]);
     }
   });
+
+  it("gives each card risk its own colour in every scheme, high being the warning colour", () => {
+    const tokens = readFileSync(join(src, "tokens.css"), "utf8");
+    for (const risk of ["high", "medium", "low"])
+      expect(tokens).toContain(`--color-risk-${risk}: var(--risk-${risk});`);
+    for (const theme of readdirSync(join(src, "themes")).filter((f) => f.endsWith(".css"))) {
+      const scheme = readFileSync(join(src, "themes", theme), "utf8");
+      const value = (name: string) => scheme.match(new RegExp(`^\\s*--${name}:\\s*([^;]+);`, "m"))?.[1];
+      const risks = ["risk-high", "risk-medium", "risk-low"].map(value);
+      expect(new Set(risks).size, theme).toBe(3);
+      // The same palette colour as the warning role.
+      expect(value("risk-high"), theme).toBe(value("warning"));
+    }
+  });
 });

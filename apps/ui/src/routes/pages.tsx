@@ -11,6 +11,7 @@ import { Inbox } from "../components/Inbox";
 import { InterviewQueue } from "../components/InterviewQueue";
 import { NotificationModal } from "../components/NotificationModal";
 import { PendingActionItem } from "../components/PendingAction";
+import { RiskChip } from "../components/RiskChip";
 import { RunSummaryModal } from "../components/RunSummary";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { approveMerge, biteCard } from "../lib/board-actions";
@@ -354,8 +355,11 @@ function CardItem({
         </span>
       )}
       <p className={clsx("text-muted", (isEditable(card) || pending) && "pr-7")}>
-        {card.id} · {card.type} · {card.repo}
-        {card.risk === "high" && <span className="ml-1 text-warning">· high risk</span>}
+        {card.id} · {card.type} · {card.repo}{" "}
+        {/* Above the covering button, so the tooltip shows; a tap still opens the details. */}
+        <button type="button" tabIndex={-1} onClick={onOpen} className="relative cursor-pointer">
+          <RiskChip risk={card.risk} />
+        </button>
       </p>
       <p className="mt-1 font-semibold">{card.title}</p>
       {card.dependsOn.length > 0 && <p className="mt-1 text-muted">After {card.dependsOn.join(", ")}</p>}
@@ -469,6 +473,33 @@ export function NotificationRoute() {
   );
 }
 
+/** A merge waiting for the user. The heart names only the card, so its risk comes from the project's cards. */
+function MergeApproval({
+  project,
+  card,
+  onApprove,
+}: {
+  project: string;
+  card: string;
+  onApprove: () => void;
+}) {
+  const risk = useCards(project).data?.find((c) => c.id === card)?.risk;
+  return (
+    <li className="flex items-center justify-between gap-3 rounded-xl bg-surface px-4 py-3">
+      <span>
+        Merge card {card} in {project} {risk && <RiskChip risk={risk} />}
+      </span>
+      <button
+        type="button"
+        className="rounded-lg bg-warning px-3 py-1 text-on-warning hover:bg-accent-hover transition-colors"
+        onClick={onApprove}
+      >
+        Approve merge
+      </button>
+    </li>
+  );
+}
+
 export function ApprovalsPage() {
   const heart = useHeart();
   const qc = useQueryClient();
@@ -484,27 +515,21 @@ export function ApprovalsPage() {
       {error && <p className="mb-3 text-danger">{error}</p>}
       <ul className="flex flex-col gap-2">
         {heart.data?.approvals.map((key) => {
-          const [project, card] = key.split("/");
+          const [project = "", card = ""] = key.split("/");
           return (
-            <li key={key} className="flex items-center justify-between rounded-xl bg-surface px-4 py-3">
-              <span>
-                Merge high-risk card {card} in {project}
-              </span>
-              <button
-                type="button"
-                className="rounded-lg bg-warning px-3 py-1 text-on-warning hover:bg-accent-hover transition-colors"
-                onClick={async () => {
-                  try {
-                    await api("POST", `/api/cards/${project}/${card}/approve`);
-                    await refresh();
-                  } catch (e) {
-                    setError(e instanceof Error ? e.message : String(e));
-                  }
-                }}
-              >
-                Approve merge
-              </button>
-            </li>
+            <MergeApproval
+              key={key}
+              project={project}
+              card={card}
+              onApprove={async () => {
+                try {
+                  await api("POST", `/api/cards/${project}/${card}/approve`);
+                  await refresh();
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : String(e));
+                }
+              }}
+            />
           );
         })}
         {heart.data?.pendingActions.map((a) => (

@@ -44,6 +44,10 @@
   --color-status-done: var(--status-done);
   --color-status-idle: var(--status-idle);
 
+  --color-risk-high: var(--risk-high);
+  --color-risk-medium: var(--risk-medium);
+  --color-risk-low: var(--risk-low);
+
   --color-hover: var(--hover);
   --color-focus: var(--focus);
   --color-selection: color-mix(in oklab, var(--accent) 35%, var(--background));
