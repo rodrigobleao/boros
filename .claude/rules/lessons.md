@@ -77,3 +77,4 @@ longer true.
 - In heart.test.ts, drive automatic retries (card_recovery due times) with setup's injected `now` clock, then heart.tick(): tick moves due cards to Ready but does not start them unless the project is eating, so call command('app','bite',id) next (HEART-24)
 - rebaseOnto (pipeline/recovery.ts) squashes the branch into one commit when a plain rebase conflicts: any check that finds the heart's commits by subject (e.g. lessonsCommit) must save what it needs before the rebase (HEART-24)
 - CardRunner's active map entry gains fields over time (conversing, pauseFor from HEART-65): every place that calls active.set must set all of them, not only run() (FIX-56)
+- The state folder, the repository and the heart logs all live on the borosEnv volume: anything that must run while it is unmounted (launchd scripts, their logs) belongs under ~/Library (FIX-62)
