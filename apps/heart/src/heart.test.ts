@@ -558,18 +558,14 @@ describe("results of immediate head actions", () => {
     return { ...env, head, say, chat, nextTurn };
   }
 
-  it("keeps a create_cards rejected for a used id in the chat and tells the head", async () => {
+  it("keeps a rejected create_cards in the chat and tells the head", async () => {
     const t = headSaying();
-    await t.say(block(createCard("APP-1")));
-    const first = t.backend.cards.get("app/APP-1") as Card;
-    await t.backend.setStatus(t.heart.projects.get("app"), first, "done");
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1"), newCard("APP-1")] }));
 
-    await t.say(block(createCard("APP-1")));
-
-    const reason = "failed: card id(s) already used in app: APP-1";
-    expect(t.chat().some((m) => m.startsWith("Action create_cards (APP-1)") && m.includes(reason))).toBe(
-      true,
-    );
+    const reason = "failed: card id(s) repeated in one action: APP-1";
+    expect(
+      t.chat().some((m) => m.startsWith("Action create_cards (APP-1, APP-1)") && m.includes(reason)),
+    ).toBe(true);
     expect(await t.nextTurn()).toContain(reason);
   });
 
@@ -1577,7 +1573,7 @@ describe("card ids", () => {
   it("are never reused, not even those of cancelled cards", async () => {
     const plan = (id: string) =>
       `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard(id)] })}\n\`\`\``;
-    let next = "APP-1";
+    const next = "APP-1";
     const t = setup({ respond: (opts) => (opts.level === "planner" ? plan(next) : "ok") });
     const said: string[] = [];
     t.heart.hub.subscribe("*", (m) => {
@@ -1589,12 +1585,78 @@ describe("card ids", () => {
     await t.backend.setStatus(t.heart.projects.get("app"), first, "cancelled");
 
     await t.heart.chat(head.id, "plan again");
-    expect(said.some((m) => m.includes("card id(s) already used in app: APP-1"))).toBe(true);
+    expect(said.some((m) => m.startsWith("Created 1 card(s): APP-2 (you sent APP-1, #2)"))).toBe(true);
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("cancelled");
-
-    next = "APP-2";
-    await t.heart.chat(head.id, "plan with a new id");
     expect(t.backend.cards.get("app/APP-2")?.status).toBe("ready");
+  });
+
+  const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+
+  /** A head that answers its first message with `answer`. */
+  async function headSays(answer: string, before?: (t: ReturnType<typeof setup>) => void) {
+    const heard: string[] = [];
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level !== "planner") return "ok";
+        heard.push(text);
+        return heard.length === 1 ? answer : "ok";
+      },
+    });
+    before?.(t);
+    const head = t.heart.head("app");
+    await t.heart.chat(head.id, "plan");
+    const nextTurn = async () => {
+      await t.heart.chat(head.id, "and then?");
+      return heard.at(-1) ?? "";
+    };
+    return { ...t, head, nextTurn };
+  }
+
+  const existing = (id: string) =>
+    Card.parse({ ...newCard(id), project: "app", status: "ready", createdAt: "2026-01-01T00:00:00Z" });
+
+  it("resolves placeholders between the cards of one action and tells the head the final ids", async () => {
+    const t = await headSays(
+      block({
+        action: "create_cards",
+        cards: [
+          newCard("APP-?1"),
+          newCard("APP-?2", { dependsOn: ["APP-?1"], acceptance: ["Works once APP-?1 is merged"] }),
+        ],
+      }),
+      (env) => env.backend.cards.set("app/APP-4", existing("APP-4")),
+    );
+    const second = t.backend.cards.get("app/APP-6");
+    expect(second?.dependsOn).toEqual(["APP-5"]);
+    expect(second?.acceptance).toEqual(["Works once APP-5 is merged"]);
+    expect(await t.nextTurn()).toMatch(
+      /Created 2 card\(s\): APP-5 \(you sent APP-\?1.*APP-6 \(you sent APP-\?2/,
+    );
+  });
+
+  it("resolves a placeholder in a later action of the same message", async () => {
+    const t = await headSays(
+      [
+        block({ action: "create_cards", cards: [newCard("APP-?1")] }),
+        block({
+          action: "update_card",
+          card: "APP-4",
+          reason: "needs it",
+          changes: { dependsOn: ["APP-?1"] },
+        }),
+      ].join("\n"),
+      (env) => env.backend.cards.set("app/APP-4", existing("APP-4")),
+    );
+    expect(t.backend.cards.get("app/APP-4")?.dependsOn).toEqual(["APP-5"]);
+    expect(chatSays(t.heart, t.head.id, "Not cards of this project")).toBe(false);
+  });
+
+  it("refuses a placeholder that no card of the message has, and keeps no id for the refused batch", async () => {
+    const t = await headSays(
+      block({ action: "create_cards", cards: [newCard("APP-?1", { dependsOn: ["APP-?9"] })] }),
+    );
+    expect(chatSays(t.heart, t.head.id, "APP-1 depends on APP-?9 (no such card)")).toBe(true);
+    expect(t.backend.cards.size).toBe(0);
   });
 });
 
@@ -4079,18 +4141,18 @@ describe("several head chats per project (ADR 0027)", () => {
     expect(t.heart.head(null).id).toBe(t.heart.head(null).id);
   });
 
-  it("shows a refusal only in the chat that sent the action, also when two chats race", async () => {
+  it("creates both cards when two chats race for one id, each hearing only its own result", async () => {
     const t = heads();
     const a = t.heart.createChat("app");
     const b = t.heart.createChat("app");
     await Promise.all([t.heart.chat(a.id, "make APP-1"), t.heart.chat(b.id, "make APP-1")]);
 
-    const refused = [a, b].filter((c) => chatSays(t.heart, c.id, "card id(s) already used in app: APP-1"));
-    const created = [a, b].filter((c) => chatSays(t.heart, c.id, "Created 1 card(s): APP-1"));
-    expect(refused).toHaveLength(1);
-    expect(created).toHaveLength(1);
-    expect(refused[0]?.id).not.toBe(created[0]?.id);
-    expect(t.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    const first = [a, b].filter((c) => chatSays(t.heart, c.id, "Created 1 card(s): APP-1 (#1)"));
+    const second = [a, b].filter((c) => chatSays(t.heart, c.id, "Created 1 card(s): APP-2 (you sent APP-1"));
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(first[0]?.id).not.toBe(second[0]?.id);
+    expect(t.backend.cards.get("app/APP-2")?.status).toBe("ready");
     expect(chatSays(t.heart, t.heart.head("app").id, "APP-1")).toBe(false);
   });
 

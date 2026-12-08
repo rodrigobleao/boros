@@ -127,6 +127,10 @@ export const ChewVerdict = z.object({
 });
 export type ChewVerdict = z.infer<typeof ChewVerdict>;
 
+/** A new card's id: a placeholder (`WEB-?1`) the heart replaces; a number is kept only while it is free. */
+const NewCardId = z.union([Card.shape.id, z.string().regex(/^[A-Z][A-Z0-9]*-\?[A-Za-z0-9]+$/)]);
+const PLACEHOLDERS = /\b[A-Z][A-Z0-9]*-\?[A-Za-z0-9]+/g;
+
 const ReadyNewCard = Card.omit({
   project: true,
   status: true,
@@ -134,6 +138,7 @@ const ReadyNewCard = Card.omit({
   issue: true,
   backlog: true,
 }).extend({
+  id: NewCardId,
   priorityCritical: z.boolean().default(false),
   writeScope: WriteScope,
   acceptance: Acceptance,
@@ -143,7 +148,7 @@ const Description = z.string().trim().min(1).max(8_000);
 
 /** A backlog card (ADR 0020): a reminder written without an interview. The rest comes when it is promoted. */
 const BacklogNewCard = z.object({
-  id: Card.shape.id,
+  id: NewCardId,
   title: Card.shape.title,
   repo: Card.shape.repo,
   type: Card.shape.type,
@@ -313,6 +318,37 @@ export const HeadAction = z.discriminatedUnion("action", [
   }),
 ]);
 export type HeadAction = z.infer<typeof HeadAction>;
+
+/** The card fields that name other cards, in a dependency list or in prose. */
+interface CardRefs {
+  title?: string;
+  description?: string;
+  acceptance?: string[];
+  dependsOn?: string[];
+}
+
+/**
+ * The same fields with the ids the heart assigned: `ids` maps what the head wrote to the final id. Dependencies
+ * follow every entry; prose only placeholders, since a number in a text may mean the card that already has it.
+ */
+export function resolveCardRefs<T extends CardRefs>(fields: T, ids: ReadonlyMap<string, string>): T {
+  const prose = (text: string): string => text.replace(PLACEHOLDERS, (p) => ids.get(p) ?? p);
+  const { title, description, acceptance, dependsOn } = fields;
+  return {
+    ...fields,
+    ...(title !== undefined && { title: prose(title) }),
+    ...(description !== undefined && { description: prose(description) }),
+    ...(acceptance && { acceptance: acceptance.map(prose) }),
+    ...(dependsOn && { dependsOn: dependsOn.map((d) => ids.get(d) ?? d) }),
+  };
+}
+
+/** A card action that follows a create_cards in the same message may name its cards by their placeholders. */
+export function resolveActionRefs(action: HeadAction, ids: ReadonlyMap<string, string>): HeadAction {
+  if (action.action === "update_card") return { ...action, changes: resolveCardRefs(action.changes, ids) };
+  if (action.action === "promote_card") return { ...action, fields: resolveCardRefs(action.fields, ids) };
+  return action;
+}
 
 export function parseFangReport(text: string): FangReport | null {
   const r = FangReport.safeParse(lastBlock(text, "boros-report"));

@@ -1,6 +1,6 @@
 import type { ChatMessage } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { needsTap, parseActions, parseQuestions, withQuestions } from "./protocol";
+import { needsTap, parseActions, parseQuestions, resolveCardRefs, withQuestions } from "./protocol";
 
 const question = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -112,5 +112,38 @@ describe("close_card", () => {
 
   it.each(["main", "--all", "abc"])("rejects %s as a commit", (commit) => {
     expect(parseActions(block(commit)).errors).toHaveLength(1);
+  });
+});
+
+describe("card id placeholders", () => {
+  const backlog = (id: string) => ({
+    id,
+    title: "Later",
+    repo: "web",
+    type: "feat",
+    backlog: "near-term",
+    description: "Some day",
+  });
+  const create = (id: string) =>
+    parseActions(
+      `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [backlog(id)] })}\n\`\`\``,
+    );
+
+  it("accepts a placeholder as the id of a new card", () => {
+    expect(create("WEB-?1").actions).toHaveLength(1);
+  });
+
+  it("rejects a placeholder without an area", () => {
+    expect(create("?1").actions).toHaveLength(0);
+  });
+
+  it("resolves dependencies and prose, leaving numbers in prose alone", () => {
+    const ids = new Map([
+      ["WEB-?1", "WEB-8"],
+      ["WEB-2", "WEB-9"],
+    ]);
+    expect(
+      resolveCardRefs({ dependsOn: ["WEB-?1", "WEB-2"], acceptance: ["After WEB-?1, unlike WEB-2"] }, ids),
+    ).toEqual({ dependsOn: ["WEB-8", "WEB-9"], acceptance: ["After WEB-8, unlike WEB-2"] });
   });
 });
