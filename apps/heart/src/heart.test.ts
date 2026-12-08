@@ -78,6 +78,8 @@ function setup(
       planning: [{ runtime: "fake", tier: "reasoning" }],
       judge: [{ runtime: "fake", tier: "reasoning" }],
     },
+    // These tests change the in-memory backend behind the heart's back: every read reconciles.
+    github: { reconcileSeconds: 0 },
   });
   const fake = new FakeAdapter(script);
   const backend = new MemoryBackend();
@@ -5966,6 +5968,222 @@ describe("blocked-card recovery (ADR 0040)", () => {
     expect(t.stops().at(-1)).toContain("**Cause:** `conflict`");
     expect(t.stops().at(-1)).toContain("attempt 2 of 3");
     expect(t.backend.prs[0]?.merged).toBe(false);
+  });
+});
+
+describe("card cache and reconcile with GitHub (HEART-54)", () => {
+  const idle = (opts: { level: string }) => (opts.level === "investigator" ? approve : report("done"));
+
+  /** A heart reconciling every 60 s on an injected clock, counting each listing of its backend by project. */
+  function cached(extra: { freeDiskGb?: number } = {}) {
+    let now = new Date("2026-12-08T10:00:00Z");
+    const env = setup({ respond: idle }, undefined, { now: () => now, ...extra });
+    env.settings.update({ github: { reconcileSeconds: 60 } });
+    const listed: string[] = [];
+    const list = env.backend.listCards.bind(env.backend);
+    env.backend.listCards = async (project) => {
+      listed.push(project.slug);
+      return list(project);
+    };
+    const seed = (slug: string, id: string, status: Card["status"]) =>
+      env.backend.createCard(
+        env.heart.projects.get(slug),
+        Card.parse({ ...newCard(id), project: slug, status, createdAt: "2026-12-08T00:00:00Z" }),
+      );
+    return {
+      ...env,
+      listed,
+      seed,
+      advance: (seconds: number) => {
+        now = new Date(now.getTime() + seconds * 1000);
+      },
+    };
+  }
+
+  it("lists each hungry project's cards once per interval, however many ticks run", async () => {
+    // A low disk starts nothing, so both eats stay hungry with a ready card each.
+    const t = cached({ freeDiskGb: 1 });
+    t.heart.projects.upsert({
+      slug: "other",
+      name: "Other",
+      repos: [{ name: "web", path: t.code, github: "me/other" }],
+    });
+    await t.seed("app", "APP-1", "ready");
+    await t.seed("other", "OTH-1", "ready");
+    await t.heart.command("app", "eat");
+    await t.heart.command("other", "eat");
+    expect(t.heart.economy.hungry("app") && t.heart.economy.hungry("other")).toBe(true);
+
+    t.advance(60);
+    t.listed.length = 0;
+    for (let i = 0; i < 11; i++) {
+      await t.heart.tick();
+      t.advance(5);
+    }
+    expect(t.listed.sort()).toEqual(["app", "other"]);
+    expect(t.heart.runningCards()).toEqual([]);
+  });
+
+  it("decides from the cache between two reconciles: a card added on GitHub meanwhile waits for the next", async () => {
+    const t = cached();
+    const project = t.heart.projects.get("app");
+    await t.seed("app", "APP-1", "ready");
+    expect((await t.heart.cards(project)).map((c) => c.id)).toEqual(["APP-1"]);
+    await t.seed("app", "APP-2", "ready");
+    t.advance(30);
+    expect((await t.heart.cards(project)).map((c) => c.id)).toEqual(["APP-1"]);
+    t.advance(30);
+    expect((await t.heart.cards(project)).map((c) => c.id)).toEqual(["APP-1", "APP-2"]);
+    expect(t.listed).toEqual(["app", "app"]);
+  });
+
+  it("removes a card gone from GitHub at the next reconcile", async () => {
+    const t = cached();
+    const project = t.heart.projects.get("app");
+    await t.seed("app", "APP-1", "ready");
+    await t.seed("app", "APP-2", "ready");
+    await t.heart.cards(project);
+    t.backend.cards.delete("app/APP-1");
+    t.advance(60);
+    expect((await t.heart.cards(project)).map((c) => c.id)).toEqual(["APP-2"]);
+    expect(t.heart.cardStatuses("app")).toEqual(["ready"]);
+  });
+
+  it("has a card boros moved in the cache at once, and reconciles that project right away", async () => {
+    const t = cached();
+    const project = t.heart.projects.get("app");
+    await t.seed("app", "APP-1", "in_progress");
+    await t.heart.cards(project);
+    // After a restart the orphaned card goes back to Ready through the backend.
+    await t.heart.recover();
+    expect(t.listed).toEqual(["app"]);
+    expect(t.heart.cardStatuses("app")).toEqual(["ready"]);
+    await t.heart.cards(project);
+    expect(t.listed).toEqual(["app", "app"]);
+  });
+
+  it("keeps the last cache when a reconcile fails, reports it and retries the next interval", async () => {
+    const t = cached();
+    const project = t.heart.projects.get("app");
+    await t.seed("app", "APP-1", "ready");
+    await t.heart.cards(project);
+    let failures = 0;
+    const list = t.backend.listCards;
+    t.backend.listCards = async () => {
+      failures += 1;
+      throw new Error("GitHub answered 502");
+    };
+    t.advance(60);
+    expect((await t.heart.cards(project)).map((c) => c.id)).toEqual(["APP-1"]);
+    await t.heart.tick();
+    expect(failures).toBe(1);
+    await until(() => t.heart.notifier.list().some((n) => n.event === "heart.problem"));
+    const problem = t.heart.notifier.list().find((n) => n.event === "heart.problem");
+    expect(problem?.title).toBe("Problem in card reconcile of app");
+    t.backend.listCards = list;
+    t.advance(60);
+    await t.heart.cards(project);
+    expect(t.listed).toEqual(["app", "app"]);
+  });
+
+  it("runs a tick at once when boros moves a card, without waiting for the loop's timer", async () => {
+    const t = cached();
+    let feasts = 0;
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "feast.updated") feasts += 1;
+    });
+    // At start, recovery puts the orphaned card back in Ready: that write wakes the loop.
+    await t.seed("app", "APP-1", "in_progress");
+    t.heart.start(60 * 60 * 1000);
+    await until(() => feasts > 0);
+    expect(t.heart.cardStatuses("app")).toEqual(["ready"]);
+    expect(feasts).toBeGreaterThan(0);
+  });
+
+  /** Count the heart's ticks in `timeline`, whoever starts them. */
+  function countTicks(h: Heart, timeline: string[]): void {
+    const tick = h.tick.bind(h);
+    h.tick = () => {
+      timeline.push("tick");
+      return tick();
+    };
+  }
+
+  /** Let ticks woken by earlier events end, so the next one is told apart. */
+  const settle = () => new Promise((r) => setTimeout(r, 300));
+
+  it("runs a tick at once when the user answers a fang's question", async () => {
+    let asked = false;
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-3")] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        if (asked) return report("done");
+        asked = true;
+        return report("needs_decision", {
+          question: "Which library?",
+          options: ["a", "b"],
+          recommendation: "a",
+          irreversible: true,
+        });
+      },
+      writes: { "src/lib.ts": "1\n" },
+    });
+    const timeline: string[] = [];
+    countTicks(env.heart, timeline);
+    env.heart.start(60 * 60 * 1000);
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    await until(() => env.backend.cards.get("app/APP-3")?.status === "needs_decision");
+    const fang = env.heart.sessions.list("app").find((s) => s.kind === "fang");
+    await settle();
+    const before = timeline.length;
+    await env.heart.chat(fang?.id ?? "", "use a");
+    expect(timeline.length).toBe(before + 1);
+    await env.heart.idle();
+  });
+
+  it("runs a tick at once when CI finished on a card's branch", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/ci.ts": "1\n" },
+    });
+    const timeline: string[] = [];
+    countTicks(env.heart, timeline);
+    const merge = env.backend.merge.bind(env.backend);
+    env.backend.merge = async (...args) => {
+      timeline.push("merge");
+      return merge(...args);
+    };
+    env.backend.checks = async () => {
+      await settle();
+      timeline.push("checks");
+      return "success";
+    };
+    await env.backend.createCard(
+      env.heart.projects.get("app"),
+      Card.parse({ ...newCard("APP-5"), project: "app", status: "ready", createdAt: "2026-12-08T00:00:00Z" }),
+    );
+    env.heart.start(60 * 60 * 1000);
+    await env.heart.command("app", "bite", "APP-5");
+    await until(() => timeline.includes("merge"));
+    await env.heart.idle();
+    const checked = timeline.lastIndexOf("checks");
+    expect(checked).toBeGreaterThanOrEqual(0);
+    expect(timeline[checked + 1]).toBe("tick");
+  });
+
+  it("never wakes the loop before it was started", async () => {
+    const t = cached();
+    let feasts = 0;
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "feast.updated") feasts += 1;
+    });
+    await t.seed("app", "APP-1", "in_progress");
+    await t.heart.recover();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(feasts).toBe(0);
   });
 });
 

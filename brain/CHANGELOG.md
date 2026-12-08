@@ -25,6 +25,12 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Conflict protocol (`protocols/conflict.md`): a fang resolves the conflicts left when boros squashes a blocked
   card's branch and rebases it on the default branch, keeping both sides' intent and running the checks; boros
   finishes the rebase and merges only after CI is green on the resolved commit (ADR 0040, HEART-24).
+- Defaults: `github.reconcileSeconds` (60): the tick decides from the local card cache and never calls GitHub; each
+  project's cards are reconciled with GitHub this often, and at once after boros changes one of its cards (HEART-54).
+  Each reconcile first asks whether anything changed: a conditional request on the issues (ETag; a longer
+  `x-poll-interval` wins) plus a fingerprint of the board's items and the issue counts, so a card moved on the board
+  or a deleted issue is seen within the interval. Only then are the cards listed; they are listed in full anyway
+  every 10 intervals.
 - Fang protocol: status `report_bug` files a bug found mid-run at once, deduplicated; with `"blocks": "card"` or
   `"everything"` it is a critical fix based on the default branch, and the fang keeps its work, yields its slot and is
   resumed after the fix ends. With every slot taken, one critical fix runs in an express slot; a fix for a bug that
