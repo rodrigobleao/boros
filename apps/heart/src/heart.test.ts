@@ -5130,6 +5130,50 @@ describe("bugs found mid-run (report_bug)", () => {
     await t.heart.idle();
   });
 
+  it("files a new critical fix for a blocker that repeats a backlog card, so the finder never waits on it", async () => {
+    const t = bugSetup((card, text) =>
+      card === "APP-1" && text.startsWith("Implement")
+        ? report("report_bug", { blocks: "card", findings: [bug("lib/x.ts", "Lint config rejects tabs")] })
+        : report("done"),
+    );
+    await createCards(t.heart, []);
+    // A reminder for the same problem, never picked by the scheduler, without scope or criteria yet.
+    await t.backend.createCard(
+      t.heart.projects.get("app"),
+      Card.parse({
+        id: "APP-9",
+        title: "Lint config rejects tabs everywhere",
+        project: "app",
+        repo: "web",
+        type: "fix",
+        risk: "low",
+        status: "backlog",
+        backlog: "near-term",
+        version: "v1",
+        createdAt: "2026-12-05T00:00:00Z",
+        skills: [],
+        dependsOn: [],
+        consumes: [],
+        produces: [],
+        writeScope: [],
+        acceptance: [],
+        references: [],
+        tokenBudget: 300000,
+      }),
+    );
+    await t.heart.command("app", "eat");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/FIX-1")).toMatchObject({ priorityCritical: true, dependsOn: [] });
+    expect(t.status("FIX-1")).toBe("done");
+    expect(t.status("APP-1")).toBe("done");
+    expect(t.status("APP-9")).toBe("backlog");
+    expect(
+      t.backend.comments.some(
+        (c) => c.card === "APP-9" && c.body.includes("the critical fix FIX-1 was filed"),
+      ),
+    ).toBe(true);
+  });
+
   it("parks the card a bug blocks, gives its slot to the fix and resumes it after the fix merges", async () => {
     const t = bugSetup((card, text) => {
       if (card === "FIX-0") return text.startsWith("Implement") ? ask : report("done");

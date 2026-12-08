@@ -1989,7 +1989,10 @@ export class Heart {
       // The fang's own judgement first (it read the code); without one, the titles are compared.
       const judged = f.duplicateOf ? open.find((c) => c.id === f.duplicateOf) : undefined;
       const same = judged ?? open.find((c) => sameProblem({ title: f.title, path }, c));
-      if (same) {
+      // A blocker parks the card that found it until the card tracking it ends: only a card that runs by itself may
+      // track it. One in the backlog (maybe without scope or criteria) or blocked would leave the finder parked.
+      const stalls = blocker && same !== undefined && !RUNS_BY_ITSELF.has(same.status);
+      if (same && !stalls) {
         // Not a new card: the open one hears of it, with where else it shows.
         await this.d.backend
           .comment(project, same, `### Also found by ${from.id}\n\n${f.title} (${path}): ${f.detail}`)
@@ -2025,6 +2028,14 @@ export class Heart {
         risk: effectiveRisk(draft, project.slug),
       });
       await this.d.backend.comment(project, card, `### Found by ${from.id}\n\n${f.detail}`).catch(() => {});
+      if (same && stalls)
+        await this.d.backend
+          .comment(
+            project,
+            same,
+            `### Also found by ${from.id}, as a blocker\n\n${f.title} (${path}): ${f.detail}\n\nThis card is ${same.status}, so the critical fix ${card.id} was filed for it.`,
+          )
+          .catch(() => {});
       open.push(card);
       created.push(`${card.id} ${card.title} (${path})`);
       track(card);
@@ -3268,6 +3279,15 @@ const RESCUE = /^RESCUE-\d+$/;
 const ADOPT = /^ADOPT-\d+$/;
 /** Cards the heart runs itself, never a fang. */
 const HEART_CARD = /^(RESCUE|ADOPT)-\d+$/;
+
+/** Statuses of a card that reaches its end without anyone acting: it may track a blocking bug. */
+const RUNS_BY_ITSELF: ReadonlySet<CardStatus> = new Set<CardStatus>([
+  "ready",
+  "in_progress",
+  "review",
+  "needs_decision",
+  "awaiting_approval",
+]);
 
 /** What the user may edit, by the card's status. */
 const EDITABLE = {
