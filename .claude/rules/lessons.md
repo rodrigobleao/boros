@@ -57,3 +57,4 @@ longer true.
 - The e2e suite is apps/heart/test/e2e/*.e2e.ts: run it with `pnpm --filter @boros/heart test:e2e`; wrap each part of a path in step() so a failure names it (HEART-51)
 - Card statuses are backlog, ready, in_progress, review, needs_decision, blocked, awaiting_approval, done, cancelled (packages/shared CARD_STATUSES): there is no 'running' status (HEART-46)
 - GitHubBackend keeps per-process state (board, index, scope check) keyed on the GitHub instance: tests must return the same fake GitHub from its factory on every call (HEART-46)
+- In heart.test.ts, drive automatic retries (card_recovery due times) with setup's injected `now` clock, then heart.tick(): tick moves due cards to Ready but does not start them unless the project is eating, so call command('app','bite',id) next (HEART-24)
