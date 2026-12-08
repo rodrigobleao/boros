@@ -108,7 +108,9 @@ export interface HeartDeps {
   /** Extra wait after a runtime's quota resets before a paused card continues (tests set 0). */
   quotaMarginMs?: number;
   /** How boros restarts, proves and installs a new version of itself (tests replace them). */
-  update?: Partial<Pick<UpdaterDeps, "restart" | "smoke" | "install" | "build" | "checkEveryMs">>;
+  update?: Partial<
+    Pick<UpdaterDeps, "restart" | "smoke" | "install" | "build" | "checkEveryMs" | "settleEveryMs">
+  >;
   /** How often to look at CI while waiting to merge (tests shorten it). */
   checksPollMs?: number;
   /** Tokens a research session may spend (ADR 0025); tests lower it. */
@@ -185,6 +187,8 @@ export class Heart {
   /** Cards the user's edit is being saved to (project/card): they cannot start meanwhile. */
   private editing = new Set<string>();
   private mergeChain: Promise<unknown> = Promise.resolve();
+  /** Merges holding or waiting for the merge lock: a restart never cuts one. */
+  private merging = 0;
   private timer: NodeJS.Timeout | null = null;
   private janitorTimer: NodeJS.Timeout | null = null;
   /** Keeps boros's disk use bounded: leftovers every hour, the disk budget, the footprint (HEART-42). */
@@ -299,6 +303,7 @@ export class Heart {
       db: d.db,
       settings: () => d.settings.get(),
       windowPct: () => this.usage.currentSessionPct(this.economy.runtime()),
+      held: () => (this.updater.holding() ? "boros is updating itself" : null),
       cards: async (slug) => this.cards(this.projects.get(slug)),
       hasOpenChat: (slug, cardId) => this.sessions.chats.forCard(slug, cardId) !== undefined,
       open: async (slug, card, mode) => {
@@ -398,6 +403,10 @@ export class Heart {
       repoDir: d.paths.repo,
       home: d.paths.home,
       busy: () => this.running.size > 0 || this.rescue.isActive() || this.adopt.isActive(),
+      unsafe: () => this.merging > 0 || this.rescue.isActive() || this.adopt.isActive(),
+      checkpoint: () => this.checkpointRunning(),
+      drainMs: () => d.settings.get().scheduler.updateDrainMinutes * 60_000,
+      now: () => this.now().getTime(),
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       kvGet: (k) => d.db.kvGet(k),
       kvSet: (k, v) => d.db.kvSet(k, v),
@@ -2430,6 +2439,8 @@ export class Heart {
         if (waits.length > 0) return `${target.id} cannot start yet: it waits for ${waits.join(", ")}.`;
         if (this.editing.has(`${project.slug}/${target.id}`))
           return `${target.id} is being edited: try again in a moment.`;
+        if (this.updater.holding())
+          return `${target.id} waits: ${this.updateStatus()} Bite it again after the restart.`;
         this.launch(project, target);
         return `Next: ${target.id} ${target.title} (${target.type}, ${target.version}).`;
       }
@@ -2484,11 +2495,13 @@ export class Heart {
     if (running.length > 0)
       return `Eating ${project.slug}: running ${running.join(", ")}. Each one has its tab under Fangs.`;
     const ready = (await this.cards(project)).filter((c) => c.status === "ready" && !HEART_CARD.test(c.id));
-    const why = feast.limitedBy
-      ? `the machine or the provider is limiting agents (${feast.limitedBy}). They start as soon as it eases.`
-      : ready.length === 0
-        ? "no card is ready."
-        : `${ready.length} card(s) are ready, but none can start now: they wait on dependencies or contracts, or overlap a running card's write scope.`;
+    const why = this.updater.holding()
+      ? this.updateStatus()
+      : feast.limitedBy
+        ? `the machine or the provider is limiting agents (${feast.limitedBy}). They start as soon as it eases.`
+        : ready.length === 0
+          ? "no card is ready."
+          : `${ready.length} card(s) are ready, but none can start now: they wait on dependencies or contracts, or overlap a running card's write scope.`;
     return `Eating ${project.slug}, but nothing started: ${why}`;
   }
 
@@ -2571,9 +2584,28 @@ export class Heart {
   }
 
   private async mergeLock<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.mergeChain.then(fn, fn);
+    this.merging++;
+    const next = this.mergeChain.then(fn, fn).finally(() => {
+      this.merging--;
+    });
     this.mergeChain = next.catch(() => {});
     return next;
+  }
+
+  /**
+   * A self-update past its drain deadline: keep every running card's work on its branch so it continues there after
+   * the restart. Holds the merge lock, so no merge starts while the restart is near.
+   */
+  private async checkpointRunning(): Promise<void> {
+    await this.mergeLock(async () => {
+      for (const { project: slug, card } of this.runner.activeCards()) {
+        const project = this.projects.list().find((p) => p.slug === slug);
+        if (!project) continue;
+        await this.runner
+          .checkpoint(project, card)
+          .catch((e: unknown) => this.problem(e, `checkpoint of ${slug}/${card.id}`));
+      }
+    });
   }
 
   // ---------- quota pauses (principle 5: resume by itself as soon as it can) ----------
@@ -2816,11 +2848,26 @@ export class Heart {
     );
   }
 
-  /** What the machine stops, for the status and the head's status file; null when nothing. */
+  /** What the machine or a pending self-update stops, for the status and the head's status file; null when nothing. */
   private machineStatus(): string | null {
-    return this.diskLow
-      ? `Machine: no new card starts while the ${this.diskLow}; running cards continue.`
-      : null;
+    const lines = [
+      ...(this.diskLow
+        ? [`Machine: no new card starts while the ${this.diskLow}; running cards continue.`]
+        : []),
+      ...(this.updateStatus() ? [this.updateStatus()] : []),
+    ];
+    return lines.length > 0 ? lines.join("\n") : null;
+  }
+
+  /** A pending self-update and its drain, or "" when none is due. */
+  private updateStatus(): string {
+    if (!this.updater.holding()) return "";
+    const running = this.running.size;
+    const drain = this.updater.drain();
+    if (running === 0 || !drain)
+      return "Update: boros is updating itself; new cards and interviews start after it.";
+    const left = Math.max(0, Math.ceil((drain.deadline - this.now().getTime()) / 60_000));
+    return `Update pending: no new card or interview starts; draining ${running} running card(s). In ${left} min any still running are checkpointed and continue after the restart.`;
   }
 
   private runningIn(project: string): string[] {
@@ -2866,7 +2913,9 @@ export class Heart {
     }
     this.diskLow = diskLow;
 
-    let slots = decision.allowed - this.running.size;
+    // A self-update is due: nothing new starts, so the running work drains and the heart restarts on the new code.
+    const holding = this.updater.holding();
+    let slots = holding ? 0 : decision.allowed - this.running.size;
     while (slots > 0) {
       const slug = this.economy.next(states);
       if (!slug) break;
@@ -2894,7 +2943,7 @@ export class Heart {
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
     this.continuePausedInterviews();
     // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
-    await this.interviews.pumpAll();
+    if (!holding) await this.interviews.pumpAll();
     await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
     const feast = this.economy.view(
       states,

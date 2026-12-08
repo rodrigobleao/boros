@@ -26,6 +26,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Defaults: `interview.actionRetries` (2): a failed action in an autonomous `lick all` interview goes back to its head
   with the error in a new turn this many times in a row; then the interview leaves its slot, its chat stays open and
   the digest lists the card with why (FIX-25).
+- Defaults: `scheduler.updateDrainMinutes` (30): with a self-update due, no new card or interview starts; running
+  cards get this long to end, then their work is checkpointed and they continue on their branch after the restart
+  (FIX-46).
 - Research protocol (`protocols/research.md`): a research session answers a fang's question with a provisional
   decision in a `boros-decision` block, read-only, with the runtime's web tools only and its own token cap (ADR 0025).
 - Judge protocol (`protocols/judge.md`): the judge answers fangs' questions and the questions of a head chat in
