@@ -1,0 +1,84 @@
+import { chmodSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
+import { CodexAdapter } from "./codex";
+import type { AgentEvent } from "./types";
+
+/** One turn of a `codex` that prints the given JSON events, run through the adapter. */
+async function turn(lines: object[]): Promise<AgentEvent[]> {
+  const bin = tempDir("codex-bin");
+  const script = join(bin, "codex");
+  const printed = lines.map((l) => JSON.stringify(l)).join("\n");
+  writeFileSync(script, `#!/bin/sh\ncat <<'EVENTS'\n${printed}\nEVENTS\n`);
+  chmodSync(script, 0o755);
+  const session = new CodexAdapter().start({
+    cwd: bin,
+    model: "default",
+    level: "planner",
+    instructions: "",
+    readDirs: [],
+    skillDirs: [],
+    sandbox: {
+      writable: [],
+      deniedReads: [],
+      allowedDomains: [],
+      readable: [],
+      allowedCommands: [],
+      allowCommands: false,
+      env: { PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` },
+    },
+    allowWebSearch: false,
+  });
+  session.send("hello");
+  session.close();
+  const events: AgentEvent[] = [];
+  for await (const e of session.events) events.push(e);
+  return events;
+}
+
+const calls = (events: AgentEvent[]) => events.flatMap((e) => (e.type === "llm_call" ? [e.call] : []));
+const usage = (events: AgentEvent[]) => events.flatMap((e) => (e.type === "result" ? [e.usage] : []));
+
+describe("codex usage", () => {
+  it("counts the tokens of a completed turn", async () => {
+    const events = await turn([
+      { type: "thread.started", thread_id: "t1" },
+      {
+        type: "turn.completed",
+        usage: {
+          input_tokens: 900,
+          cached_input_tokens: 600,
+          output_tokens: 70,
+          reasoning_output_tokens: 30,
+        },
+      },
+    ]);
+    expect(calls(events)).toMatchObject([
+      {
+        provider: "openai",
+        responseModel: null,
+        inputTokens: 900,
+        cacheReadInputTokens: 600,
+        outputTokens: 70,
+        reasoningOutputTokens: 30,
+      },
+    ]);
+    expect(usage(events)).toEqual([{ input: 300, output: 70, cacheRead: 600, cacheWrite: 0 }]);
+  });
+
+  it("reports each call a token count describes, once", async () => {
+    const count = (n: number) => ({
+      msg: {
+        type: "token_count",
+        info: {
+          total_token_usage: { input_tokens: 100 * n, output_tokens: 10 * n },
+          last_token_usage: { input_tokens: 100, cached_input_tokens: 40, output_tokens: 10 },
+        },
+      },
+    });
+    const events = await turn([count(1), count(1), count(2)]);
+    expect(calls(events)).toHaveLength(2);
+    expect(usage(events)).toEqual([{ input: 120, output: 20, cacheRead: 80, cacheWrite: 0 }]);
+  });
+});

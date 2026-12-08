@@ -15,11 +15,18 @@ import type {
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import { statusIn, storesIn } from "../paths";
-import type { AgentEvent, AgentSession, PermissionLevel, RuntimeAdapter } from "../runtimes/types";
+import type {
+  AgentEvent,
+  AgentSession,
+  ModelTurnUsage,
+  PermissionLevel,
+  RuntimeAdapter,
+} from "../runtimes/types";
 import { buildPolicy } from "../sandbox/policy";
 import { resolveRole } from "../settings/roles";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
+import { type CallContext, type CallOutcome, type Phase, UsageLedger } from "../usage/ledger";
 import { ChatStore } from "./chats";
 import { withQuestions } from "./protocol";
 
@@ -68,7 +75,25 @@ interface Live {
   swallowResult: boolean;
   /** The quota window that refused the current turn, if any (vendor-neutral, from the runtime's rate_limit). */
   quota: { window: "session" | "weekly"; resetsAt: string | null } | null;
+  requestModel: string;
+  /** What the session cost before this runtime session, which counts its own total from zero. */
+  priorCostUsd: number;
+  /** Set when the work changed since the session started (a fang fixing review findings). */
+  phase: Phase | null;
+  /** Ledger rows of the turn in progress. */
+  calls: number[];
 }
+
+/** What a session's work is, unless the heart says otherwise. A head's chat about a card is its interview. */
+const PHASE_OF: Record<SessionKind, Phase> = {
+  head: "plan",
+  global: "plan",
+  fang: "implement",
+  chew: "review",
+  rescue: "fix",
+  research: "research",
+  judge: "judge",
+};
 
 export interface UsageSink {
   onRateLimit(runtime: RuntimeId, e: Extract<AgentEvent, { type: "rate_limit" }>): void;
@@ -82,6 +107,8 @@ export class SessionManager {
   private live = new Map<string, Live>();
   /** The project's head chats (ADR 0027). */
   readonly chats: ChatStore;
+  /** Every model call of every session, with its cost. */
+  readonly ledger: UsageLedger;
 
   constructor(
     private readonly deps: {
@@ -97,10 +124,18 @@ export class SessionManager {
       tempRoot?: string;
       /** Problems that need no action (a temporary folder left to the janitor). */
       warn?: (message: string) => void;
+      /** Problems of the heart itself (a price table the provider disagrees with). */
+      problem?: (error: Error) => void;
       now?: () => Date;
     },
   ) {
     this.chats = new ChatStore(deps.db, () => this.now());
+    this.ledger = new UsageLedger({
+      db: deps.db,
+      problem: deps.problem,
+      warn: deps.warn,
+      now: deps.now,
+    });
   }
 
   /** The folder under which every session has its temporary folder, named after the session's id. */
@@ -177,12 +212,18 @@ export class SessionManager {
       repeats: 0,
       swallowResult: false,
       quota: null,
+      requestModel: model,
+      priorCostUsd: 0,
+      phase: null,
+      calls: [],
     };
     this.live.set(info.id, live);
     const previous = spec.id ? this.load(spec.id) : undefined;
     if (previous) {
       // The same session again: its history stays, its cost and start carry on.
       info.costUsd = previous.costUsd;
+      // A resumed runtime session carries its earlier total itself.
+      if (!spec.resume) live.priorCostUsd = previous.costUsd;
       info.startedAt = previous.startedAt;
       this.deps.db.run(
         "UPDATE sessions SET state = ?, title = ?, runtime = ?, tier = ?, role = ?, ended_at = NULL WHERE id = ?",
@@ -323,6 +364,12 @@ export class SessionManager {
     await this.live.get(sessionId)?.agent.interrupt();
   }
 
+  /** The session's next model calls count towards this phase. */
+  setPhase(sessionId: string, phase: Phase): void {
+    const live = this.live.get(sessionId);
+    if (live) live.phase = phase;
+  }
+
   setState(liveOrId: Live | string, state: SessionState): void {
     const live = typeof liveOrId === "string" ? this.live.get(liveOrId) : liveOrId;
     if (!live || live.info.state === state) return;
@@ -438,12 +485,18 @@ export class SessionManager {
           }
           break;
         }
+        case "llm_call":
+          this.account(live, () => {
+            live.calls.push(this.ledger.record(this.callContext(live), e.call));
+          });
+          break;
         case "rate_limit":
           this.deps.usage.onRateLimit(live.info.runtime, e);
           if (e.rejected) live.quota = { window: e.window, resetsAt: e.resetsAt };
           break;
         case "error":
           this.record(live.info.id, "system", `error: ${e.message}`);
+          this.settle(live, "error");
           this.resolve(live, {
             text: live.buffer,
             isError: true,
@@ -452,12 +505,13 @@ export class SessionManager {
           });
           break;
         case "result": {
-          const delta = Math.max(0, e.costUsd - live.info.costUsd);
-          live.info = { ...live.info, costUsd: e.costUsd };
+          const costUsd = live.priorCostUsd + e.costUsd;
+          const delta = Math.max(0, costUsd - live.info.costUsd);
+          live.info = { ...live.info, costUsd };
           // Budget tokens are new work only: cache reads repeat context already counted and would exhaust
           // a card's budget within a few turns. They are still recorded in the runs table.
           live.tokens = e.usage.input + e.usage.output + e.usage.cacheWrite;
-          this.deps.db.run("UPDATE sessions SET cost_usd = ? WHERE id = ?", e.costUsd, live.info.id);
+          this.deps.db.run("UPDATE sessions SET cost_usd = ? WHERE id = ?", costUsd, live.info.id);
           this.deps.db.run(
             `INSERT INTO runs (id, session_id, project, card_id, runtime, model, cost_usd, input_tokens, output_tokens,
                cache_read_tokens, cache_write_tokens, duration_ms, brain_version, started_at, ended_at)
@@ -478,6 +532,8 @@ export class SessionManager {
             this.now(),
             this.now(),
           );
+          const outcome = live.swallowResult ? "loop" : !e.isError ? "ok" : live.quota ? "quota" : "error";
+          this.settle(live, outcome, e.models);
           this.publishSession(live.info);
           const text = e.text || live.buffer;
           live.buffer = "";
@@ -485,17 +541,50 @@ export class SessionManager {
             live.swallowResult = false;
             break;
           }
-          this.resolve(live, { text, isError: e.isError, costUsd: e.costUsd, tokens: live.tokens });
+          this.resolve(live, { text, isError: e.isError, costUsd, tokens: live.tokens });
           break;
         }
       }
     }
+    // Calls of a turn that never ended: the session was closed or its runtime stopped.
+    if (live.calls.length > 0) this.settle(live, "error");
     // The runtime closed the stream. A chat started again under the same id must not be ended by its old stream.
     this.resolve(live, { text: live.buffer, isError: true, costUsd: live.info.costUsd, tokens: live.tokens });
     if (this.live.get(live.info.id) === live) {
       this.setState(live, "ended");
       this.live.delete(live.info.id);
       this.removeTemp(live.info.id);
+    }
+  }
+
+  private callContext(live: Live): CallContext {
+    const { id, runtime, project, kind, cardId } = live.info;
+    const chatCard = kind === "head" ? (this.chats.get(id)?.info.cardId ?? null) : null;
+    return {
+      sessionId: id,
+      runtime,
+      requestModel: live.requestModel,
+      project,
+      cardId: cardId ?? chatCard,
+      phase: live.phase ?? (chatCard ? "interview" : PHASE_OF[kind]),
+    };
+  }
+
+  private settle(live: Live, outcome: CallOutcome, models?: ModelTurnUsage[]): void {
+    const calls = live.calls.splice(0);
+    this.account(live, () => this.ledger.settle(this.callContext(live), calls, outcome, models));
+  }
+
+  /** The ledger only measures: a failure to write it is reported and never stops the session. */
+  private account(live: Live, write: () => void): void {
+    try {
+      write();
+    } catch (e) {
+      const error = new Error(`usage of session ${live.info.id} was not recorded: ${String(e)}`, {
+        cause: e,
+      });
+      if (this.deps.problem) this.deps.problem(error);
+      else this.deps.warn?.(error.message);
     }
   }
 

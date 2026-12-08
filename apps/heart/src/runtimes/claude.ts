@@ -1,8 +1,25 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { type Options, query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import {
+  type ModelUsage,
+  type Options,
+  query,
+  type SDKMessage,
+  type SDKPartialAssistantMessage,
+  type SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import { execa } from "execa";
-import { type AgentEvent, type AgentSession, Channel, type RuntimeAdapter, type StartOptions } from "./types";
+import {
+  type AgentEvent,
+  type AgentSession,
+  Channel,
+  type LlmCall,
+  type ModelTurnUsage,
+  type RuntimeAdapter,
+  type StartOptions,
+} from "./types";
+
+const PROVIDER = "anthropic";
 
 const TOOLS = {
   planner: ["Read", "Glob", "Grep", "Skill", "TodoWrite"],
@@ -198,6 +215,158 @@ function toEvents(m: SDKMessage): AgentEvent[] {
   }
 }
 
+interface OpenCall {
+  model: string;
+  startedAt: number;
+  ttftMs: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  cacheWrite1h: number;
+  reasoning: number | null;
+  webSearches: number;
+}
+
+interface ModelTotal {
+  costUsd: number;
+  costKnown: boolean;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  cacheWrite1h: number;
+  reasoning: number | null;
+  webSearches: number;
+}
+
+function totalOf(u: ModelUsage): ModelTotal {
+  return {
+    costUsd: u.costUSD,
+    // "unknown": the SDK found no price for the model and guessed with another one's.
+    costKnown: u.costBasis !== "unknown",
+    input: u.inputTokens + u.cacheReadInputTokens + u.cacheCreationInputTokens,
+    output: u.outputTokens,
+    cacheRead: u.cacheReadInputTokens,
+    cacheWrite: u.cacheCreationInputTokens,
+    cacheWrite1h: u.cacheCreationEphemeral1hInputTokens ?? 0,
+    reasoning: u.thinkingTokens ?? null,
+    webSearches: u.webSearchRequests,
+  };
+}
+
+/**
+ * Turns one Claude session's stream into vendor-neutral events. Each model call is read from its stream events; the
+ * result's per-model totals grow over the session, so each turn reports what they grew by.
+ */
+export class ClaudeStream {
+  /** Calls being streamed, by the tool use they run under ("" for the main loop). */
+  private open = new Map<string, OpenCall>();
+  private totals = new Map<string, ModelTotal>();
+  /** A resumed session's first totals include earlier turns, so they only set where counting starts. */
+  private baselineOnly: boolean;
+
+  constructor(
+    opts: { resumed?: boolean } = {},
+    private readonly now: () => number = Date.now,
+  ) {
+    this.baselineOnly = opts.resumed ?? false;
+  }
+
+  translate(m: SDKMessage): AgentEvent[] {
+    if (m.type === "stream_event") return this.stream(m);
+    if (m.type !== "result") return toEvents(m);
+    // A call cut mid-response never says it stopped.
+    const cut = [...this.open.keys()].flatMap((key) => this.finish(key));
+    const models = this.turnTotals(m.modelUsage ?? {});
+    return [...cut, ...toEvents(m).map((e) => (e.type === "result" ? { ...e, models } : e))];
+  }
+
+  private stream(m: SDKPartialAssistantMessage): AgentEvent[] {
+    const key = m.parent_tool_use_id ?? "";
+    const event = m.event;
+    if (event.type === "message_start") {
+      const u = event.message.usage;
+      this.open.set(key, {
+        model: event.message.model,
+        startedAt: this.now(),
+        ttftMs: m.ttft_ms ?? 0,
+        input: u.input_tokens,
+        output: u.output_tokens,
+        cacheRead: u.cache_read_input_tokens ?? 0,
+        cacheWrite: u.cache_creation_input_tokens ?? 0,
+        cacheWrite1h: u.cache_creation?.ephemeral_1h_input_tokens ?? 0,
+        reasoning: u.output_tokens_details?.thinking_tokens ?? null,
+        webSearches: u.server_tool_use?.web_search_requests ?? 0,
+      });
+    } else if (event.type === "message_delta") {
+      const call = this.open.get(key);
+      if (!call) return [];
+      const u = event.usage;
+      call.input = u.input_tokens ?? call.input;
+      call.output = u.output_tokens;
+      call.cacheRead = u.cache_read_input_tokens ?? call.cacheRead;
+      call.cacheWrite = u.cache_creation_input_tokens ?? call.cacheWrite;
+      call.reasoning = u.output_tokens_details?.thinking_tokens ?? call.reasoning;
+      call.webSearches = u.server_tool_use?.web_search_requests ?? call.webSearches;
+    } else if (event.type === "message_stop") return this.finish(key);
+    return [];
+  }
+
+  private finish(key: string): AgentEvent[] {
+    const c = this.open.get(key);
+    if (!c) return [];
+    this.open.delete(key);
+    const call: LlmCall = {
+      provider: PROVIDER,
+      responseModel: c.model,
+      latencyMs: Math.round(this.now() - c.startedAt + c.ttftMs),
+      inputTokens: c.input + c.cacheRead + c.cacheWrite,
+      outputTokens: c.output,
+      cacheReadInputTokens: c.cacheRead,
+      cacheCreationInputTokens: c.cacheWrite,
+      cacheCreation1hInputTokens: c.cacheWrite1h,
+      reasoningOutputTokens: c.reasoning,
+      webSearchRequests: c.webSearches,
+    };
+    return [{ type: "llm_call", call }];
+  }
+
+  private turnTotals(usage: Record<string, ModelUsage>): ModelTurnUsage[] {
+    const out: ModelTurnUsage[] = [];
+    for (const [model, reported] of Object.entries(usage)) {
+      const total = totalOf(reported);
+      // A crashed turn may report zeros: keep counting from the last real totals.
+      if (total.input === 0 && total.output === 0 && total.costUsd === 0) continue;
+      const known = this.totals.get(model);
+      // Totals that shrank were reset by the runtime: all of them are new.
+      const before = known && known.input <= total.input && known.output <= total.output ? known : null;
+      this.totals.set(model, total);
+      if (this.baselineOnly) continue;
+      const grew = (pick: (t: ModelTotal) => number) =>
+        Math.max(0, pick(total) - (before ? pick(before) : 0));
+      const turn: ModelTurnUsage = {
+        provider: PROVIDER,
+        model,
+        costUsd: total.costKnown ? grew((t) => t.costUsd) : null,
+        usage: {
+          inputTokens: grew((t) => t.input),
+          outputTokens: grew((t) => t.output),
+          cacheReadInputTokens: grew((t) => t.cacheRead),
+          cacheCreationInputTokens: grew((t) => t.cacheWrite),
+          cacheCreation1hInputTokens: grew((t) => t.cacheWrite1h),
+          reasoningOutputTokens: total.reasoning === null ? null : grew((t) => t.reasoning ?? 0),
+          webSearchRequests: grew((t) => t.webSearches),
+        },
+      };
+      if (turn.usage.inputTokens > 0 || turn.usage.outputTokens > 0 || (turn.costUsd ?? 0) > 0)
+        out.push(turn);
+    }
+    if (Object.keys(usage).length > 0) this.baselineOnly = false;
+    return out;
+  }
+}
+
 export class ClaudeAdapter implements RuntimeAdapter {
   readonly id = "claude" as const;
 
@@ -222,9 +391,10 @@ export class ClaudeAdapter implements RuntimeAdapter {
     const plugin = mountSkills(this.mountRoot, basename(opts.cwd) + Date.now(), opts.skillDirs);
     const q = query({ prompt: input, options: claudeOptions(opts, plugin) });
 
+    const stream = new ClaudeStream({ resumed: opts.resume !== undefined });
     (async () => {
       try {
-        for await (const m of q) for (const e of toEvents(m)) events.push(e);
+        for await (const m of q) for (const e of stream.translate(m)) events.push(e);
       } catch (err) {
         events.push({ type: "error", message: err instanceof Error ? err.message : String(err) });
       } finally {

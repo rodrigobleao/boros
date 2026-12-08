@@ -232,3 +232,132 @@ describe("session temporary folders", () => {
     expect(sessions.liveIds().has(info.id)).toBe(false);
   });
 });
+
+describe("session usage ledger", () => {
+  const call = {
+    provider: "anthropic",
+    responseModel: "claude-sonnet-5-5",
+    latencyMs: 700,
+    inputTokens: 1_000,
+    outputTokens: 200,
+    cacheReadInputTokens: 500,
+    cacheCreationInputTokens: 100,
+    cacheCreation1hInputTokens: 0,
+    reasoningOutputTokens: 40,
+    webSearchRequests: 0,
+  };
+  const rows = (db: Db, columns: string) => db.all(`SELECT ${columns} FROM llm_calls ORDER BY seq`);
+
+  it("writes one row per model call, with whose work it was and how the turn ended", async () => {
+    const { heart: h, db } = setup({ calls: () => [call, call, call] });
+    const head = h.head("app");
+    await h.sessions.send(head.id, "hello");
+    expect(
+      rows(
+        db,
+        `provider, request_model, response_model, input_tokens, output_tokens, cache_read_input_tokens,
+         cache_creation_input_tokens, reasoning_output_tokens, latency_ms, project, card_id, session_id, phase,
+         attempt, outcome`,
+      ),
+    ).toEqual(
+      Array(3).fill({
+        provider: "anthropic",
+        request_model: "fake",
+        response_model: "claude-sonnet-5-5",
+        input_tokens: 1_000,
+        output_tokens: 200,
+        cache_read_input_tokens: 500,
+        cache_creation_input_tokens: 100,
+        reasoning_output_tokens: 40,
+        latency_ms: 700,
+        project: "app",
+        card_id: null,
+        session_id: head.id,
+        phase: "plan",
+        attempt: 1,
+        outcome: "ok",
+      }),
+    );
+  });
+
+  it("counts a card's chat as its interview", async () => {
+    const { heart: h, db } = setup({ calls: () => [call] });
+    const head = h.head("app");
+    h.sessions.chats.register("card-chat", "app", "card", "APP-7");
+    const spec = h.sessions.spec(head.id);
+    if (!spec) throw new Error("the head is not running");
+    const chat = h.sessions.start({ ...spec, id: "card-chat" });
+    await h.sessions.send(chat.id, "hello");
+    expect(rows(db, "phase, card_id")).toEqual([{ phase: "interview", card_id: "APP-7" }]);
+  });
+
+  it("tells a card's implementation, review and fix apart", async () => {
+    const card = {
+      id: "APP-1",
+      title: "Card APP-1",
+      repo: "web",
+      type: "feat",
+      risk: "low",
+      version: "v1",
+      skills: ["implement-card"],
+      dependsOn: [],
+      consumes: [],
+      produces: [],
+      writeScope: ["src/**"],
+      tokenBudget: 300_000,
+      acceptance: ["it works"],
+    };
+    const report = { status: "done", summary: "did it", decisions: [], lessons: [] };
+    let reviews = 0;
+    const {
+      heart: h,
+      backend,
+      db,
+    } = setup({
+      calls: () => [call],
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [card] })}\n\`\`\``;
+        if (opts.level === "investigator")
+          return reviews++ === 0
+            ? '```boros-verdict\n{"verdict":"changes","findings":["rename it"]}\n```'
+            : '```boros-verdict\n{"verdict":"approve","findings":[]}\n```';
+        return `\`\`\`boros-report\n${JSON.stringify(report)}\n\`\`\``;
+      },
+      writes: { "src/feature.ts": "export const feature = 1;\n" },
+    });
+    await h.chat(h.head("app").id, "plan");
+    await h.command("app", "bite");
+    const status = () => backend.cards.get("app/APP-1")?.status;
+    const deadline = Date.now() + 10_000;
+    while (!["done", "needs_decision", "blocked"].includes(status() ?? "") && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 20));
+
+    expect(status()).toBe("done");
+    expect(
+      db.all("SELECT phase, card_type, attempt FROM llm_calls WHERE card_id = 'APP-1' ORDER BY seq"),
+    ).toEqual(
+      ["implement", "review", "fix", "review"].map((phase) => ({ phase, card_type: "feat", attempt: 1 })),
+    );
+    expect(h.sessions.ledger.cardCost("app", "APP-1").fix?.calls).toBe(1);
+  }, 20_000);
+});
+
+describe("session cost", () => {
+  it("adds a restarted chat's cost to what the chat had already cost", async () => {
+    const { heart: h, db } = setup();
+    const head = h.head("app");
+    await h.sessions.send(head.id, "hello");
+    const spec = h.sessions.spec(head.id);
+    if (!spec) throw new Error("the head is not running");
+    h.sessions.end(head.id);
+    h.sessions.start({ ...spec, id: head.id });
+    await h.sessions.send(head.id, "again");
+
+    expect(h.sessions.get(head.id)?.costUsd).toBeCloseTo(2 * costUsd);
+    expect(db.all("SELECT cost_usd FROM runs WHERE session_id = ?", head.id)).toEqual([
+      { cost_usd: costUsd },
+      { cost_usd: costUsd },
+    ]);
+  });
+});
