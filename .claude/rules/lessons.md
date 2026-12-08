@@ -78,3 +78,4 @@ longer true.
 - rebaseOnto (pipeline/recovery.ts) squashes the branch into one commit when a plain rebase conflicts: any check that finds the heart's commits by subject (e.g. lessonsCommit) must save what it needs before the rebase (HEART-24)
 - CardRunner's active map entry gains fields over time (conversing, pauseFor from HEART-65): every place that calls active.set must set all of them, not only run() (FIX-56)
 - The state folder, the repository and the heart logs all live on the borosEnv volume: anything that must run while it is unmounted (launchd scripts, their logs) belongs under ~/Library (FIX-62)
+- In heart.test.ts a finished card triggers a tick, so work the tick starts when due runs inside idle(): change settings before it becomes due (e.g. advance the injected clock afterwards) (FIX-64)
