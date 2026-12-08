@@ -62,3 +62,4 @@ longer true.
 - To test the self-update in heart.test.ts, override only paths.repo with a temporary clone (`{ ...borosPaths(env), repo }`): paths.brain derives from BOROS_REPO_DIR, so changing that env var loses the brain (FIX-46)
 - Decisions taken in lick all interviews are filed under card `interview` (decisions.list(project, "interview")), not the interviewed card's id (UI-35)
 - The fake runtime in heart tests records no llm_calls with a card_id: detect which cards ran from the sessions table (kind fang/chew) instead (UI-35)
+- A fang's sandbox cannot `git fetch` (no SSH credentials); trust the origin/* refs boros fetched and compare with `git rev-parse HEAD origin/<branch>` (UI-35)
