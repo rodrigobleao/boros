@@ -792,6 +792,16 @@ describe("write requests for protected paths", () => {
     expect(t.heart.listPendingActions()).toEqual([]);
   });
 
+  it("links the approval notification to the card in its project", async () => {
+    const t = await bite([authored], { type: "chore" });
+    await t.waiting();
+    expect(t.heart.notifier.list()).toContainEqual(
+      expect.objectContaining({ title: "APP-1 needs your approval", url: "/p/app/fang/APP-1" }),
+    );
+    await t.heart.approveAction(t.heart.listPendingActions()[0]?.id ?? "");
+    await t.heart.idle();
+  });
+
   it("writes nothing when the user rejects, and tells the fang", async () => {
     const t = await bite(
       [{ files: [{ path: ".claude/skills/mine/SKILL.md", content: "mine\n" }] }],
