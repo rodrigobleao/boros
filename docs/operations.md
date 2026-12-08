@@ -90,7 +90,7 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 
 | Killed while | After the restart |
 | --- | --- |
-| a fang or a reviewer works | the card goes back to Ready and runs again, on its branch and pull request when it had pushed one |
+| a fang or a reviewer works | the card goes back to Ready and runs again, on its branch with the work it had, and on its pull request when it had one |
 | a card waits for the runtime's quota | the same; if the quota is still used up, it pauses again |
 | a card awaits your approval | it still waits, with the same pull request; no agent runs |
 | an approved card merges | it merges without asking again |
@@ -101,14 +101,13 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
 sends it SIGKILL in one of these states and starts another on the same folders.
 
-Two cases **fail today**. Their tests assert the right behaviour and are marked `it.fails`, so the suite is green while
-the bug is there and turns red once it is fixed: the card that fixes one changes its `it.fails` to `it` and removes its
+One case **fails today**. Its test asserts the right behaviour and is marked `it.fails`, so the suite is green while
+the bug is there and turns red once it is fixed: the card that fixes it changes its `it.fails` to `it` and removes its
 row here.
 
 | Case | What is lost | Fixed by |
 | --- | --- | --- |
-| a first run killed before it pushed anything | the work in its worktree: the card starts again from the default branch | FIX-73 |
-| killed after a card is marked blocked, before its run lets go of it (while the reason is posted on GitHub) | the wait for the automatic retry, and unpushed work: the card runs again at once, also when it had no retry left | FIX-74 |
+| killed after a card is marked blocked, before its run lets go of it (while the reason is posted on GitHub) | the wait for the automatic retry: the card runs again at once, also when it had no retry left | FIX-74 |
 
 ## Settings
 
