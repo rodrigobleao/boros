@@ -101,8 +101,9 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
 sends it SIGKILL in one of these states and starts another on the same folders.
 
-Two cases **fail today**. Their tests assert the wrong behaviour, so that the suite is green and turns red when a fix
-changes it: the card that fixes one also changes the last assertions of its test to the right behaviour.
+Two cases **fail today**. Their tests assert the right behaviour and are marked `it.fails`, so the suite is green while
+the bug is there and turns red once it is fixed: the card that fixes one changes its `it.fails` to `it` and removes its
+row here.
 
 | Case | What is lost | Fixed by |
 | --- | --- | --- |

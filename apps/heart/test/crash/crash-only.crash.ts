@@ -128,11 +128,33 @@ async function finishesOnItsBranch(
   });
 }
 
+/**
+ * A restarted heart leaves the blocked card alone until its stored retry is due, then retries it on its branch: the
+ * work it had is merged with the rest.
+ */
+async function retriesWhenDue(world: World): Promise<void> {
+  const pending = recovery(world);
+  expect(pending).toMatchObject({ cause: "fang_blocked", attempts: { fang_blocked: 1 } });
+  const dueAt = Date.parse(pending?.dueAt ?? "");
+  const statuses = github(world).history.length;
+
+  const after = await start(world);
+  const next = await step("move the blocked card", () =>
+    eventually("a new status", async () => github(world).history.at(statuses)),
+  );
+  expect(next.status).toBe("ready");
+  expect(Date.now()).toBeGreaterThanOrEqual(dueAt);
+  // The eat ended when its only card blocked, restart or not.
+  await after.command(PROJECT, "eat");
+  await step("finish the retried card", () => reaches(world, "done"));
+  expect(fileOnMain(world, PARTIAL_FILE)).toBe(PARTIAL);
+  expect(fileOnMain(world, CHANGED_FILE)).toBe(CHANGE);
+}
+
 describe("kill -9 of the heart, in every card state", () => {
-  // FAILS ON MAIN TODAY, FIX-73 fixes it. A first run that never pushed is started over from the default branch:
-  // openWorktree commits the leftover work to the branch, then addWorktree deletes that branch. The last assertion
-  // states the bug; the fix turns it into `toBe(PARTIAL)`.
-  it("in_progress mid-session, nothing pushed yet: the card runs again (its unpushed work is lost until FIX-73)", async () => {
+  // FAILS ON MAIN TODAY (it.fails), FIX-73 fixes it: openWorktree commits the leftover work to the branch, then
+  // addWorktree deletes that branch and the card starts over from the default branch.
+  it.fails("in_progress mid-session, nothing pushed yet: continues with its work (FIX-73)", async () => {
     const { world, boros } = await eating({ agents: { holdFang: true, writes: partial } });
     await step("have a fang working", async () => {
       await reaches(world, "in_progress");
@@ -144,7 +166,7 @@ describe("kill -9 of the heart, in every card state", () => {
     await start(world);
     await step("run the card again by itself", () => reaches(world, "done"));
     expect(fileOnMain(world, CHANGED_FILE)).toBe(CHANGE);
-    expect(fileOnMain(world, PARTIAL_FILE)).toBeUndefined();
+    expect(fileOnMain(world, PARTIAL_FILE)).toBe(PARTIAL);
   });
 
   it("in_progress mid-session on a pushed branch: continues on its branch and pull request", async () => {
@@ -236,26 +258,14 @@ describe("kill -9 of the heart, in every card state", () => {
       );
     });
     await boros.kill();
-    const pending = recovery(world);
-    expect(pending).toMatchObject({ cause: "fang_blocked", attempts: { fang_blocked: 1 } });
-    const dueAt = Date.parse(pending?.dueAt ?? "");
 
-    const after = await start(world);
-    expect(cardStatus(world)).toBe("blocked");
-    await step("retry the card when it is due", () => reaches(world, "ready"));
-    expect(Date.now()).toBeGreaterThanOrEqual(dueAt);
-    // The eat ended when its only card blocked, restart or not.
-    await after.command(PROJECT, "eat");
-    await step("finish the retried card", () => reaches(world, "done"));
-    expect(fileOnMain(world, PARTIAL_FILE)).toBe(PARTIAL);
-    expect(fileOnMain(world, CHANGED_FILE)).toBe(CHANGE);
+    await retriesWhenDue(world);
   });
 
-  // FAILS ON MAIN TODAY, FIX-74 fixes it. The card is blocked before its lease is released, with a call to GitHub in
-  // between; recover() takes every leased card that is not done or cancelled for a running one. It goes back to Ready
-  // without waiting for its retry and, never pushed, starts over from the default branch. The last assertions state
-  // the bug; the fix keeps the card blocked until its retry is due, with its work.
-  it("blocked, killed while posting why: runs again at once from the default branch (until FIX-74)", async () => {
+  // FAILS ON MAIN TODAY (it.fails), FIX-74 fixes it: the card is blocked before its lease is released, with a call to
+  // GitHub in between, and recover() takes every leased card that is not done or cancelled for a running one. It goes
+  // back to Ready without waiting for its retry and, never pushed, starts over from the default branch.
+  it.fails("blocked, killed while posting why: retries when due, on its branch (FIX-74)", async () => {
     const { world, boros } = await eating({
       agents: { fangBlocks: true, writes: partial },
       hold: { comments: true },
@@ -265,17 +275,8 @@ describe("kill -9 of the heart, in every card state", () => {
     );
     expect(cardStatus(world)).toBe("blocked");
     await boros.kill();
-    expect(recovery(world)?.dueAt).toEqual(expect.any(String));
-    const statuses = github(world).history.length;
 
-    await start(world);
-    await step("run the card again", () => reaches(world, "done"));
-    expect(
-      github(world)
-        .history.slice(statuses)
-        .map((h) => h.status)[0],
-    ).toBe("ready");
-    expect(fileOnMain(world, PARTIAL_FILE)).toBeUndefined();
+    await retriesWhenDue(world);
   });
 
   it("quota-paused: continues on its branch and pull request", async () => {
