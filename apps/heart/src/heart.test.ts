@@ -5166,6 +5166,80 @@ describe("card cache and reconcile with GitHub (HEART-54)", () => {
     expect(feasts).toBeGreaterThan(0);
   });
 
+  /** Count the heart's ticks in `timeline`, whoever starts them. */
+  function countTicks(h: Heart, timeline: string[]): void {
+    const tick = h.tick.bind(h);
+    h.tick = () => {
+      timeline.push("tick");
+      return tick();
+    };
+  }
+
+  /** Let ticks woken by earlier events end, so the next one is told apart. */
+  const settle = () => new Promise((r) => setTimeout(r, 300));
+
+  it("runs a tick at once when the user answers a fang's question", async () => {
+    let asked = false;
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-3")] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        if (asked) return report("done");
+        asked = true;
+        return report("needs_decision", {
+          question: "Which library?",
+          options: ["a", "b"],
+          recommendation: "a",
+          irreversible: true,
+        });
+      },
+      writes: { "src/lib.ts": "1\n" },
+    });
+    const timeline: string[] = [];
+    countTicks(env.heart, timeline);
+    env.heart.start(60 * 60 * 1000);
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    await until(() => env.backend.cards.get("app/APP-3")?.status === "needs_decision");
+    const fang = env.heart.sessions.list("app").find((s) => s.kind === "fang");
+    await settle();
+    const before = timeline.length;
+    await env.heart.chat(fang?.id ?? "", "use a");
+    expect(timeline.length).toBe(before + 1);
+    await env.heart.idle();
+  });
+
+  it("runs a tick at once when CI finished on a card's branch", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/ci.ts": "1\n" },
+    });
+    const timeline: string[] = [];
+    countTicks(env.heart, timeline);
+    const merge = env.backend.merge.bind(env.backend);
+    env.backend.merge = async (...args) => {
+      timeline.push("merge");
+      return merge(...args);
+    };
+    env.backend.checks = async () => {
+      await settle();
+      timeline.push("checks");
+      return "success";
+    };
+    await env.backend.createCard(
+      env.heart.projects.get("app"),
+      Card.parse({ ...newCard("APP-5"), project: "app", status: "ready", createdAt: "2026-12-08T00:00:00Z" }),
+    );
+    env.heart.start(60 * 60 * 1000);
+    await env.heart.command("app", "bite", "APP-5");
+    await until(() => timeline.includes("merge"));
+    await env.heart.idle();
+    const checked = timeline.lastIndexOf("checks");
+    expect(checked).toBeGreaterThanOrEqual(0);
+    expect(timeline[checked + 1]).toBe("tick");
+  });
+
   it("never wakes the loop before it was started", async () => {
     const t = cached();
     let feasts = 0;

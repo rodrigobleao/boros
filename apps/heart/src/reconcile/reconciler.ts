@@ -12,7 +12,10 @@ export interface ReconcilerDeps {
   now: () => Date;
 }
 
-/** A conditional request can miss changes GitHub does not report on issues (board values): list anyway this often. */
+/**
+ * The backend's change check covers issues (ETag), board moves and deleted issues (fingerprint); in case GitHub
+ * reports some change through neither, the cards are listed in full anyway once every this many intervals.
+ */
 const FULL_LISTING_EVERY = 10;
 
 interface ProjectState {

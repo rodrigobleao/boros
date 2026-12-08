@@ -178,8 +178,9 @@ sandbox:
 web:
   port: 7414
 
-# The tick decides from boros's local card cache; each project's cards are reconciled with GitHub this often, with
-# conditional requests (a longer x-poll-interval from GitHub wins).
+# The tick decides from boros's local card cache; each project's cards are reconciled with GitHub this often (a longer
+# x-poll-interval from GitHub wins). A reconcile lists the cards only when the issues' ETag or the board's
+# fingerprint changed (board moves and deleted issues included), and in full every 10 intervals in any case.
 github:
   reconcileSeconds: 60
 

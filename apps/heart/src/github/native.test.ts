@@ -373,6 +373,27 @@ describe("GitHub conditional requests on cards", () => {
     expect((await store.changes(project, first.etags)).changed).toBe(true);
   });
 
+  it("reports a change when a card moved on the board, which leaves the issues' ETag as it was", async () => {
+    const { gh, store } = setup();
+    const created = await store.createCard(project, card({}));
+    const first = await store.changes(project, {});
+    const versions = gh.versionCalls.length;
+    await store.setStatus(project, created, "in_progress");
+    const after = await store.changes(project, first.etags);
+    expect(after.changed).toBe(true);
+    expect(after.etags["acme/web"]).toBe(first.etags["acme/web"]);
+    expect(gh.versionCalls.length).toBe(versions + 2);
+  });
+
+  it("reports a change when an issue was deleted", async () => {
+    const { gh, store } = setup();
+    await store.createCard(project, card({}));
+    await store.createCard(project, card({ id: "WEB-2" }));
+    const first = await store.changes(project, {});
+    gh.issues = gh.issues.filter((i) => i.number !== 1);
+    expect((await store.changes(project, first.etags)).changed).toBe(true);
+  });
+
   it("passes on GitHub's x-poll-interval", async () => {
     const { gh, store } = setup();
     gh.pollInterval = 90;

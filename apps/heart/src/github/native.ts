@@ -55,6 +55,9 @@ const SCOPE_RECHECK_MS = 10 * 60 * 1000;
 
 const FENCE = "```boros-card\n";
 
+/** Where `changes` keeps the board and issue-count fingerprint among the ETags (no repository is named so). */
+const FINGERPRINT = "#cards";
+
 export function boardTitle(project: Pick<Project, "slug">): string {
   return `boros: ${project.slug}`;
 }
@@ -115,6 +118,14 @@ export class GitHubCards {
       if (v.etag) next[r.github] = v.etag;
       if (v.pollSeconds !== null) pollSeconds = Math.max(pollSeconds ?? 0, v.pollSeconds);
     }
+    // The ETag misses board moves (status is a board field) and deleted issues: their fingerprint tells.
+    const board = (await this.hasScope()) ? await this.board(project) : null;
+    const fingerprint = await this.gh.cardsFingerprint(
+      project.repos.map((r) => r.github),
+      board?.id ?? null,
+    );
+    if (etags[FINGERPRINT] !== fingerprint) changed = true;
+    next[FINGERPRINT] = fingerprint;
     return { changed, etags: next, pollSeconds };
   }
 

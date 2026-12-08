@@ -135,6 +135,17 @@ export class FakeIssues implements GitHubIssues {
     return { changed: current !== etag, etag: current, pollSeconds: this.pollInterval };
   }
 
+  async cardsFingerprint(repos: string[], boardId: string | null): Promise<string> {
+    const counts = repos.map((r) => this.issues.filter((i) => i.repo === r).length);
+    const board = this.boards.find((b) => b.id === boardId);
+    const items = [...(board?.items.entries() ?? [])].map(([id, v]) => [
+      id,
+      v.issue,
+      [...v.values.entries()],
+    ]);
+    return createHash("sha1").update(JSON.stringify({ counts, items })).digest("hex");
+  }
+
   async createIssue(
     repo: string,
     input: { title: string; body: string; labels: string[]; milestone: number | null; type: string | null },

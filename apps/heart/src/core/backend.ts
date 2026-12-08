@@ -10,8 +10,8 @@ export type CheckState = "success" | "pending" | "failure" | "cancelled" | "none
 export interface CardsBackend {
   listCards(project: Project): Promise<Card[]>;
   /**
-   * Whether a project's cards may have changed since `etags`, with conditional requests (a 304 keeps the cache
-   * without listing). Absent: every reconcile lists.
+   * Whether a project's cards may have changed since `etags`: conditional requests on the issues (a 304 costs no
+   * rate limit) plus a fingerprint of board moves and deleted issues. Absent: every reconcile lists.
    */
   changes?(project: Project, etags: Record<string, string>): Promise<CardChanges>;
   createCard(project: Project, card: Card): Promise<Card>;

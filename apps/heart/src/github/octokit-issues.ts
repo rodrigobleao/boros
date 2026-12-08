@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Octokit } from "octokit";
 import { z } from "zod";
 import type { Board, BoardField, GitHubIssues, IssuesVersion, IssueWrite, RawIssue } from "./port";
@@ -116,6 +117,21 @@ function toBoard(node: z.infer<typeof BoardNode>): Board {
   return { id: node.id, title: node.title, fields: node.fields.nodes.flatMap(toField) };
 }
 
+const BoardItemsPage = z.object({
+  node: z
+    .object({
+      updatedAt: z.string().optional(),
+      items: z
+        .object({
+          totalCount: z.number(),
+          pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+          nodes: z.array(z.object({ id: z.string(), updatedAt: z.string() }).nullable()),
+        })
+        .optional(),
+    })
+    .nullable(),
+});
+
 type Headers = Record<string, string | number | undefined>;
 
 /** The ETag and poll interval of a response; `etag` when the response repeats none (a 304 may omit it). */
@@ -231,6 +247,33 @@ export class OctokitIssues implements GitHubIssues {
       if (!notModified) throw e;
       return { changed: false, ...versionHeaders(notModified, etag) };
     }
+  }
+
+  async cardsFingerprint(repos: string[], boardId: string | null): Promise<string> {
+    const parts: unknown[] = [];
+    for (const fullName of repos) {
+      const { owner, repo } = this.split(fullName);
+      const data = await this.graphql(
+        z.object({ repository: z.object({ issues: z.object({ totalCount: z.number() }) }) }),
+        "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issues { totalCount } } }",
+        { owner, name: repo },
+      );
+      parts.push(data.repository.issues.totalCount);
+    }
+    let after: string | null = null;
+    if (boardId !== null)
+      do {
+        const page: z.infer<typeof BoardItemsPage> = await this.graphql(
+          BoardItemsPage,
+          `query($board: ID!, $after: String) { node(id: $board) { ... on ProjectV2 { updatedAt
+             items(first: 100, after: $after) { totalCount pageInfo { hasNextPage endCursor } nodes { id updatedAt } } } } }`,
+          { board: boardId, after },
+        );
+        const items = page.node?.items;
+        parts.push(page.node?.updatedAt ?? null, items?.totalCount ?? 0, ...(items?.nodes ?? []));
+        after = items?.pageInfo.hasNextPage ? items.pageInfo.endCursor : null;
+      } while (after);
+    return createHash("sha1").update(JSON.stringify(parts)).digest("hex");
   }
 
   async createIssue(

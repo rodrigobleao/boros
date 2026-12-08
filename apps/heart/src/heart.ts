@@ -630,11 +630,18 @@ export class Heart {
   }
 
   /**
-   * An event the loop acts on at once (a card moved, finished or merged, an answer, a CI result): one tick now, or
-   * one more right after the running one. Only while the loop runs (start); ticks never overlap.
+   * An event the loop acts on at once (a card moved or merged, an answer, a CI result): a tick now, while the loop
+   * runs (start). Before that, only the heart's own commands tick.
    */
   private wake(): void {
-    if (!this.timer) return;
+    if (this.timer) this.tickSoon();
+  }
+
+  /**
+   * One tick now, or one more right after the running one: the loop's timer and every event tick through here, so
+   * they never overlap one another. A command (eat, resume) still awaits its own tick at once.
+   */
+  private tickSoon(): void {
     if (this.ticking) {
       this.tickAgain = true;
       return;
@@ -646,7 +653,7 @@ export class Heart {
         this.ticking = false;
         if (!this.tickAgain) return;
         this.tickAgain = false;
-        this.wake();
+        this.tickSoon();
       });
   }
 
@@ -2493,7 +2500,8 @@ export class Heart {
       .catch((e) => this.problem(e, `${card.id}`))
       .finally(() => {
         this.running.delete(key);
-        void this.tick().catch(() => {});
+        // A card finished: its slot is free for the next one.
+        this.tickSoon();
       });
     this.running.set(key, p);
   }
@@ -2666,8 +2674,7 @@ export class Heart {
     this.wakeInterviews({ runtime, window });
     const why = `The ${window === "weekly" ? "weekly" : "session"} window of ${runtime} reset`;
     const projects = this.projects.list().map((p) => p.slug);
-    if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
-      void this.tick().catch((e) => this.problem(e));
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
   }
 
   /**
@@ -2681,8 +2688,7 @@ export class Heart {
     this.wakeInterviews({ runtime, window });
     const why = `${runtime} accepts work again`;
     const projects = this.projects.list().map((p) => p.slug);
-    if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
-      void this.tick().catch((e) => this.problem(e));
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
   }
 
   /** End matching interview pauses now; returns their cards. */

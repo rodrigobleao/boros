@@ -70,6 +70,11 @@ export interface GitHubIssues {
    * Board field values are not issue changes: GitHub does not report them here.
    */
   issuesVersion(repo: string, etag: string | null): Promise<IssuesVersion>;
+  /**
+   * What the issues' ETag misses, as an opaque fingerprint: each repository's issue count (a deleted issue) and,
+   * with a board, when its items last changed (a card moved on the board). Equal fingerprints: nothing of that changed.
+   */
+  cardsFingerprint(repos: string[], boardId: string | null): Promise<string>;
   createIssue(
     repo: string,
     input: { title: string; body: string; labels: string[]; milestone: number | null; type: string | null },
