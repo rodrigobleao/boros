@@ -152,6 +152,11 @@ disk:
   budgetGb: 10
   logMaxMb: 50
 
+state:
+  replicaDir: ~/Library/Application Support/boros/replica
+  replicaSeconds: 5
+  snapshotDays: 7
+
 projects:
   root: ~/Dev
 
