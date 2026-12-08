@@ -44,3 +44,8 @@ export function boardColumns(cards: Card[]): BoardColumn[] {
   const open = CARD_STATUSES.filter((s) => s !== "backlog" && s !== "done" && s !== "cancelled");
   return [lane("near-term"), ...open.map(column), lane("long-term"), column("done")];
 }
+
+/** The columns the board renders: those that hold a card, in the board's order. */
+export function visibleColumns(cards: Card[]): BoardColumn[] {
+  return boardColumns(cards).filter((column) => column.cards.length > 0);
+}
