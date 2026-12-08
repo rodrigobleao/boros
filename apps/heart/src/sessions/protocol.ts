@@ -80,8 +80,15 @@ export const Finding = z.object({
 });
 export type Finding = z.infer<typeof Finding>;
 
+/**
+ * What a bug reported mid-run (status report_bug) stops: nothing ("none", a plain follow-up), the reporting card
+ * ("card") or every card ("everything"). A bug that stops anything is a critical fix, based on the default branch.
+ */
+export const BugBlocks = z.enum(["none", "card", "everything"]);
+export type BugBlocks = z.infer<typeof BugBlocks>;
+
 export const FangReport = z.object({
-  status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request"]),
+  status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request", "report_bug"]),
   summary: z.string(),
   decisions: z.array(z.string()).default([]),
   lessons: z.array(Lesson).default([]),
@@ -102,6 +109,8 @@ export const FangReport = z.object({
   irreversible: z.boolean().optional(),
   /** With needs_decision or research_request: a short kebab-case label of what the decision is about. */
   kind: z.string().optional(),
+  /** With report_bug: what the bugs in `findings` stop. Absent: nothing. */
+  blocks: BugBlocks.optional(),
 });
 export type FangReport = z.infer<typeof FangReport>;
 
