@@ -678,7 +678,10 @@ export class Heart {
       });
       for (const c of cards)
         if (
-          (c.status === "in_progress" || c.status === "review" || c.status === "awaiting_approval") &&
+          (c.status === "in_progress" ||
+            c.status === "review" ||
+            c.status === "awaiting_approval" ||
+            c.status === "merging") &&
           !leases.some((l) => l.project === project.slug && l.card_id === c.id)
         )
           orphans.push({ project: project.slug, card_id: c.id });
@@ -689,7 +692,8 @@ export class Heart {
       const card = (await this.cards(project)).find((c) => c.id === l.card_id);
       if (!card || card.status === "done" || card.status === "cancelled") continue;
       if (
-        card.status === "awaiting_approval" &&
+        // Approved and merging when it stopped: the approval was recorded, so it merges without asking again.
+        (card.status === "awaiting_approval" || card.status === "merging") &&
         !ADOPT.test(card.id) &&
         !LESSONS.test(card.id) &&
         !RESCUE.test(card.id) &&
@@ -3019,7 +3023,7 @@ export class Heart {
     const by = (s: CardStatus) => cards.filter((c) => c.status === s);
     const unproduced = unproducedContracts(cards);
     const lines = [
-      `${project.name}: ${by("ready").length} ready · ${by("in_progress").length + by("review").length} running · ${by("needs_decision").length} need you · ${by("blocked").length} blocked · ${by("done").length} done`,
+      `${project.name}: ${by("ready").length} ready · ${by("in_progress").length + by("review").length + by("merging").length} running · ${by("needs_decision").length} need you · ${by("blocked").length} blocked · ${by("done").length} done`,
       ...by("needs_decision").map((c) => `- needs you: ${c.id} ${c.title}`),
       ...by("blocked").map((c) => `- blocked: ${c.id} ${c.title}`),
       ...by("awaiting_approval").map((c) => `- awaiting approval: ${c.id} ${c.title}`),
@@ -4129,6 +4133,7 @@ const RUNS_BY_ITSELF: ReadonlySet<CardStatus> = new Set<CardStatus>([
   "review",
   "needs_decision",
   "awaiting_approval",
+  "merging",
 ]);
 
 /** What the user may edit, by the card's status. */

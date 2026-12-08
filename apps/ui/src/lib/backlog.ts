@@ -18,6 +18,7 @@ export const COLUMN_LABEL: Record<CardStatus, string> = {
   review: "In review",
   needs_decision: "Needs you",
   awaiting_approval: "Awaiting approval",
+  merging: "Merging",
   blocked: "Blocked",
   done: "Done",
   cancelled: "Cancelled",

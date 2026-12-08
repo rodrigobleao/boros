@@ -8,6 +8,7 @@ import {
   type Reply,
   viewBoard,
 } from "./board-optimistic";
+import { cardActions } from "./card-details";
 
 function card(id: string, status: CardStatus, extra: Partial<Card> = {}): Card {
   return {
@@ -69,7 +70,7 @@ describe("the board's optimistic changes", () => {
     ["bite", "ready", "in_progress"],
     ["retry", "blocked", "ready"],
     ["promote", "backlog", "ready"],
-    ["approve", "awaiting_approval", "awaiting_approval"],
+    ["approve", "awaiting_approval", "merging"],
   ] as const)("shows a %s of a %s card as %s with a loader at once", (kind, from, to) => {
     const t = setup(card("A-1", from));
     void t.board.run("demo", "A-1", { kind }, never);
@@ -175,6 +176,32 @@ describe("the board's optimistic changes", () => {
     t.heart.cards = [card("A-1", "done")];
     await vi.advanceTimersByTimeAsync(POLL_MS);
     expect(t.board.changes("demo")).toEqual([]);
+  });
+
+  it("shows an approved card merging at once, without its Approve button", () => {
+    const t = setup(card("A-1", "awaiting_approval"));
+    void t.board.run("demo", "A-1", { kind: "approve" }, never);
+    const shown = t.shown("A-1");
+    expect(shown?.status).toBe("merging");
+    expect(shown && cardActions(shown)).not.toContain("approve");
+  });
+
+  it("ends an approval once the heart reports the card merging", async () => {
+    const t = setup(card("A-1", "awaiting_approval"));
+    await t.board.run("demo", "A-1", { kind: "approve" }, async () => ({ kind: "accepted" }));
+    t.heart.cards = [card("A-1", "merging")];
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(t.board.changes("demo")).toEqual([]);
+    expect(t.shown("A-1")?.status).toBe("merging");
+  });
+
+  it("shows a failed merge as the heart reports it, out of merging", async () => {
+    const t = setup(card("A-1", "awaiting_approval"));
+    await t.board.run("demo", "A-1", { kind: "approve" }, async () => ({ kind: "accepted" }));
+    t.heart.cards = [card("A-1", "blocked")];
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(t.shown("A-1")?.status).toBe("blocked");
+    expect(t.view().pending.has("A-1")).toBe(false);
   });
 
   it("rolls back a refused change and gives the reason with the card id", async () => {

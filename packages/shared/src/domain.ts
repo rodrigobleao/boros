@@ -39,6 +39,8 @@ export const CARD_STATUSES = [
   "needs_decision",
   "blocked",
   "awaiting_approval",
+  /** Approved by the user: the merge runs (rebase, CI, merge). */
+  "merging",
   "done",
   "cancelled",
 ] as const;

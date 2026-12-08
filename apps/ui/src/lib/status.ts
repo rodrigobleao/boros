@@ -8,6 +8,7 @@ export const STATUS_TEXT: Record<CardStatus, string> = {
   review: "text-status-review",
   needs_decision: "text-status-attention",
   awaiting_approval: "text-status-attention",
+  merging: "text-status-review",
   blocked: "text-status-blocked",
   done: "text-status-done",
   cancelled: "text-status-idle",
@@ -21,6 +22,7 @@ export const STATUS_DOT: Record<CardStatus, string> = {
   review: "bg-status-review",
   needs_decision: "bg-status-attention",
   awaiting_approval: "bg-status-attention",
+  merging: "bg-status-review",
   blocked: "bg-status-blocked",
   done: "bg-status-done",
   cancelled: "bg-status-idle",
@@ -45,6 +47,7 @@ export function agentState(
       : { label: "rescue", className: "text-status-blocked" };
   if (card === "needs_decision") return { label: "needs you", className: "text-status-attention" };
   if (card === "awaiting_approval") return { label: "needs approval", className: "text-status-attention" };
+  if (card === "merging") return { label: "merging", className: "text-status-review" };
   if (card === "review") {
     if (session.state === "running") return { label: "fixing review", className: "text-status-running" };
     return reviewerRunning
