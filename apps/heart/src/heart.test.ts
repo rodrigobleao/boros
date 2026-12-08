@@ -1790,6 +1790,102 @@ describe("card branches", () => {
   });
 });
 
+describe("a runtime quota exhausted while a card's question is researched", () => {
+  const later = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  const answer = `\`\`\`boros-decision\n${JSON.stringify({
+    question: "Which database?",
+    options: ["sqlite", "postgres"],
+    choice: "postgres",
+    rationale: "it scales",
+    sources: [],
+    confidence: "medium",
+    reversalCost: "low",
+    door: "two-way",
+  })}\n\`\`\``;
+
+  /** One card whose fang asks for research, which the runtime refuses `refusals` times. */
+  function researchSetup(refusals: number) {
+    let left = refusals;
+    let asked = false;
+    const head = {
+      says: `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``,
+    };
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "planner") return head.says;
+        if (opts.allowWebSearch) return answer;
+        if (opts.level === "investigator") return approve;
+        if (asked) return report("done", { lessons: [] });
+        asked = true;
+        return report("research_request", { lessons: [], question: "Which database?" });
+      },
+      quota: (opts) =>
+        opts.allowWebSearch && opts.level !== "planner" && left-- > 0 ? { resetsAt: later(3.5) } : undefined,
+      writes: { "src/a.ts": "a\n" },
+    });
+    const start = async () => {
+      await createCards(t.heart, []);
+      await t.heart.command("app", "bite");
+    };
+    const pauses = () => t.heart.notifier.list().filter((n) => n.title.includes("APP-1 paused"));
+    const researched = () => t.heart.decisions.list("app", "APP-1").filter((d) => d.origin === "research");
+    return { ...t, head, start, pauses, researched, paused: () => until(() => pauses().length > 0) };
+  }
+
+  function expectResearched(t: ReturnType<typeof researchSetup>) {
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.researched()).toEqual([expect.objectContaining({ choice: "postgres" })]);
+  }
+
+  it("tries again every quotaRetryMinutes and tells the user of the pause once", async () => {
+    const t = researchSetup(2);
+    t.settings.update({ feast: { quotaRetryMinutes: 0.001 } });
+    await t.start();
+    await t.heart.idle();
+    expectResearched(t);
+    expect(t.pauses()).toHaveLength(1);
+    const fang = t.heart.sessions.list("app").find((s) => s.kind === "fang")?.id ?? "";
+    expect(chatSays(t.heart, fang, "Paused: the runtime's session quota is used up.")).toBe(true);
+    expect(chatSays(t.heart, fang, "Resumed: the runtime accepts work again.")).toBe(true);
+  });
+
+  it("continues on boros resume", async () => {
+    const t = researchSetup(1);
+    await t.start();
+    await t.paused();
+    expect(await t.heart.resumeQuota("app")).toContain("Resumed APP-1");
+    await t.heart.idle();
+    expectResearched(t);
+  });
+
+  it("continues when a reading shows the window reset early", async () => {
+    const t = researchSetup(1);
+    await t.start();
+    await t.paused();
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilizationPct: null,
+      resetsAt: later(5),
+      rejected: false,
+    });
+    await t.heart.idle();
+    expectResearched(t);
+  });
+
+  it("stops waiting when its card is cancelled, and records no decision", async () => {
+    const t = researchSetup(1);
+    await t.start();
+    await t.paused();
+    t.head.says = `\`\`\`boros-action\n${JSON.stringify({ action: "cancel_card", card: "APP-1", reason: "not now" })}\n\`\`\``;
+    await t.heart.chat(t.heart.head("app").id, "cancel it");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("cancelled");
+    expect(t.researched()).toEqual([]);
+  });
+});
+
 describe("a runtime quota exhausted while a card runs", () => {
   function quotaSetup(refusals: number, resetsAt: () => string | null) {
     let left = refusals;

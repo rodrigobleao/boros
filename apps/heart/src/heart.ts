@@ -136,10 +136,6 @@ function defaultAgentTempDirs(): string[] {
   return [join(tmp, `claude-${process.getuid?.() ?? 0}`)];
 }
 
-/**
- * The heart: composition root and control loop. Owns the heads, the scheduler tick, the Feast, Always Feasting,
- * commands and the privileged actions heads may request.
- */
 /** A research session under way, and its wait while the runtime refuses it for quota. */
 interface ResearchRun {
   project: string;
@@ -152,6 +148,10 @@ interface ResearchRun {
   pause: { runtime: RuntimeId | null; window: QuotaWindow; wake: () => void } | null;
 }
 
+/**
+ * The heart: composition root and control loop. Owns the heads, the scheduler tick, the Feast, Always Feasting,
+ * commands and the privileged actions heads may request.
+ */
 export class Heart {
   readonly hub = new Hub();
   readonly projects: Projects;
