@@ -62,3 +62,4 @@ longer true.
 - To test the self-update in heart.test.ts, override only paths.repo with a temporary clone (`{ ...borosPaths(env), repo }`): paths.brain derives from BOROS_REPO_DIR, so changing that env var loses the brain (FIX-46)
 - In heart.test.ts, waitingCard's fake head repeats the action set by `say` on heart-initiated turns too: expect the repeat to be handled (or refused) when an action triggers a follow-up turn (FIX-50)
 - The full `pnpm check` can exceed the 10-minute command limit: run lint and typecheck, `pnpm --filter @boros/heart test --exclude src/heart.test.ts`, `pnpm --filter @boros/heart test src/heart.test.ts` and `pnpm test:e2e` as separate commands, plus the shared and ui tests (FIX-49)
+- A card awaiting approval keeps its run promise in heart.running (CardRunner waits in process): use runner.awaitingApproval to tell it apart from cards doing work (FIX-56)
