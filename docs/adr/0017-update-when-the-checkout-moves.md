@@ -1,6 +1,8 @@
 # 0017. boros restarts onto its checkout whenever it moves
 
 - Status: accepted
+- Superseded in part by: [0038](0038-self-update-drains-and-checkpoints.md) (waiting until nothing runs: an update
+  due now drains new work and, past a deadline, checkpoints running cards)
 - Date: 2026-12-04
 
 ## Context

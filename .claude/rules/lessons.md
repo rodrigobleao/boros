@@ -59,3 +59,7 @@ longer true.
 - GitHubBackend keeps per-process state (board, index, scope check) keyed on the GitHub instance: tests must return the same fake GitHub from its factory on every call (HEART-46)
 - In heart.test.ts, hold a card in its slot deterministically with an irreversible needs_decision answer and release it with h.chat(fang, …); timing delays race under the full suite's load (HEART-65)
 - A card's status only becomes in_progress some awaits after launch: in heart.test.ts assert a just-started card with heart.runningCards(), not its backend status (HEART-65)
+- A new audited head action needs AUDITED_ACTIONS in packages/shared/src/domain.ts (not protocol.ts) in the card's write scope (FIX-47)
+- NOTIFICATION_KIND_OF in packages/shared/src/domain.ts is keyed by every EventName: adding an event needs its kind there (UI-27)
+- To test the self-update in heart.test.ts, override only paths.repo with a temporary clone (`{ ...borosPaths(env), repo }`): paths.brain derives from BOROS_REPO_DIR, so changing that env var loses the brain (FIX-46)
+- In heart.test.ts, waitingCard's fake head repeats the action set by `say` on heart-initiated turns too: expect the repeat to be handled (or refused) when an action triggers a follow-up turn (FIX-50)

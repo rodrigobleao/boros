@@ -11,6 +11,7 @@ import {
   Reference,
   ReversalCost,
   Risk,
+  RunCommandAction,
   type SessionKind,
   WriteScope,
 } from "@boros/shared";
@@ -136,6 +137,10 @@ export const ChewVerdict = z.object({
 });
 export type ChewVerdict = z.infer<typeof ChewVerdict>;
 
+/** A new card's id: a placeholder (`WEB-?1`) the heart replaces; a number is kept only while it is free. */
+const NewCardId = z.union([Card.shape.id, z.string().regex(/^[A-Z][A-Z0-9]*-\?[A-Za-z0-9]+$/)]);
+const PLACEHOLDERS = /\b[A-Z][A-Z0-9]*-\?[A-Za-z0-9]+/g;
+
 const ReadyNewCard = Card.omit({
   project: true,
   status: true,
@@ -143,6 +148,7 @@ const ReadyNewCard = Card.omit({
   issue: true,
   backlog: true,
 }).extend({
+  id: NewCardId,
   priorityCritical: z.boolean().default(false),
   writeScope: WriteScope,
   acceptance: Acceptance,
@@ -152,7 +158,7 @@ const Description = z.string().trim().min(1).max(8_000);
 
 /** A backlog card (ADR 0020): a reminder written without an interview. The rest comes when it is promoted. */
 const BacklogNewCard = z.object({
-  id: Card.shape.id,
+  id: NewCardId,
   title: Card.shape.title,
   repo: Card.shape.repo,
   type: Card.shape.type,
@@ -218,17 +224,43 @@ export const CardChanges = z
 export type CardChanges = z.infer<typeof CardChanges>;
 
 /**
- * Head actions that still wait for the user's tap: an adoption opens a pull request in the project. Every other card
+ * Head actions that always wait for the user's tap: an adoption opens a pull request in the project. Every card
  * action runs at once and is audited in the digest, where the user can undo it (ADR 0026).
  */
 export const TAP_ACTIONS = ["adopt_items"] as const;
 
-/** Whether a head action waits for the user's tap (ADR 0026). */
+/** Whether a head action waits for the user's tap (ADR 0026): a command the head only offers does too. */
 export function needsTap(action: HeadAction): boolean {
+  if (action.action === "run_command") return action.offer;
   return (TAP_ACTIONS as readonly string[]).includes(action.action);
 }
 
+/** The commands the heart runs, each with the only options it takes; anything else is a message for the head. */
+const TYPED_COMMANDS = [
+  /^(eat|bask|rattle|resume)$/i,
+  /^(bite)(?:[ \t]+(#?[a-z][a-z0-9]*-\d+))?$/i,
+  /^(lick)[ \t]+(all(?:[ \t]+(?:near-term|long-term))?|stop)$/i,
+];
+
+/**
+ * The command a chat message is, when it is nothing but the command (`lick <ID>` is an interview, for the head). A
+ * sentence that starts with a command word, such as a question about it, is not one.
+ */
+export function typedCommand(
+  text: string,
+): { command: "eat" | "bite" | "bask" | "rattle" | "resume" | "lick"; arg: string | undefined } | null {
+  for (const pattern of TYPED_COMMANDS) {
+    const m = pattern.exec(text.trim());
+    if (!m) continue;
+    const command = m[1]?.toLowerCase() as "eat" | "bite" | "bask" | "rattle" | "resume" | "lick";
+    return { command, arg: m[2] };
+  }
+  return null;
+}
+
 export const HeadAction = z.discriminatedUnion("action", [
+  /** Run a command the user asked for in words, or offer it with a run button. */
+  RunCommandAction,
   z.object({
     action: z.literal("create_cards"),
     /** Only "boros": proposals for the boros prey (milk, general lessons) from any project's chat. */
@@ -273,6 +305,13 @@ export const HeadAction = z.discriminatedUnion("action", [
     card: CardId,
     reason: z.string().min(1).max(2_000),
   }),
+  /** Close an unfinished card as done: its fix is already on the default branch, in `commit`. */
+  z.object({
+    action: z.literal("close_card"),
+    card: CardId,
+    commit: z.string().regex(/^[0-9a-f]{7,40}$/, "a commit SHA (7 to 40 hex characters)"),
+    reason: z.string().min(1).max(2_000),
+  }),
   /** Run a blocked card again from its existing branch and pull request. Needs a tap. */
   z.object({
     action: z.literal("retry_card"),
@@ -315,6 +354,37 @@ export const HeadAction = z.discriminatedUnion("action", [
   }),
 ]);
 export type HeadAction = z.infer<typeof HeadAction>;
+
+/** The card fields that name other cards, in a dependency list or in prose. */
+interface CardRefs {
+  title?: string;
+  description?: string;
+  acceptance?: string[];
+  dependsOn?: string[];
+}
+
+/**
+ * The same fields with the ids the heart assigned: `ids` maps what the head wrote to the final id. Dependencies
+ * follow every entry; prose only placeholders, since a number in a text may mean the card that already has it.
+ */
+export function resolveCardRefs<T extends CardRefs>(fields: T, ids: ReadonlyMap<string, string>): T {
+  const prose = (text: string): string => text.replace(PLACEHOLDERS, (p) => ids.get(p) ?? p);
+  const { title, description, acceptance, dependsOn } = fields;
+  return {
+    ...fields,
+    ...(title !== undefined && { title: prose(title) }),
+    ...(description !== undefined && { description: prose(description) }),
+    ...(acceptance && { acceptance: acceptance.map(prose) }),
+    ...(dependsOn && { dependsOn: dependsOn.map((d) => ids.get(d) ?? d) }),
+  };
+}
+
+/** A card action that follows a create_cards in the same message may name its cards by their placeholders. */
+export function resolveActionRefs(action: HeadAction, ids: ReadonlyMap<string, string>): HeadAction {
+  if (action.action === "update_card") return { ...action, changes: resolveCardRefs(action.changes, ids) };
+  if (action.action === "promote_card") return { ...action, fields: resolveCardRefs(action.fields, ids) };
+  return action;
+}
 
 export function parseFangReport(text: string): FangReport | null {
   const r = FangReport.safeParse(lastBlock(text, "boros-report"));

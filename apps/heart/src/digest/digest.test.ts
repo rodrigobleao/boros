@@ -50,13 +50,13 @@ function setup(db = new Db(":memory:"), digestAt: string | null = null) {
   // 2026-12-03 is a Thursday: 07:00 is sleep, 08:30 is awake (brain/defaults.yaml).
   let now = new Date(2026, 11, 3, 7, 0);
   const sources: DigestSources = { decisions: [], actions: [], stuck: [], idle: [], quota: [] };
-  const sent: Array<{ project: string; body: string }> = [];
+  const sent: Array<{ project: string; body: string; url: string }> = [];
   const digest = new DigestService({
     db,
     settings: () => ({ ...defaults.notifications, digestAt }),
     projects: () => ["app"],
     sources: async () => sources,
-    send: (project, _title, body) => sent.push({ project, body }),
+    send: (project, _title, body, url) => sent.push({ project, body, url }),
     now: () => now,
   });
   const at = (day: number, h: number, m = 0) => {
@@ -168,6 +168,19 @@ describe("the digest", () => {
     after.at(3, 8, 30);
     expect(await after.digest.maybeSend()).toEqual(["app"]);
     expect((await after.digest.view("app")).items.map((i) => i.ref)).toEqual(["D-1"]);
+  });
+
+  it("says the latest sent digest is unopened until the user opens it, and links to it", async () => {
+    const t = setup();
+    t.sources.decisions.push(decision("D-1"));
+    expect((await t.digest.view("app")).unopened).toBe(false);
+    await t.digest.maybeSend(); // asleep
+    t.at(3, 8, 30);
+    await t.digest.maybeSend();
+    expect(t.sent[0]?.url).toBe("/p/app/digest");
+    expect((await t.digest.view("app")).unopened).toBe(true);
+    t.digest.open("app");
+    expect((await t.digest.view("app")).unopened).toBe(false);
   });
 
   it("records opens and swaps per day as open rate and veto rate", async () => {

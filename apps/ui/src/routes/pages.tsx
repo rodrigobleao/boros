@@ -1,13 +1,15 @@
 import type { Card, SessionInfo } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { BoardNotices, CardActions, CardDetailsModal, Loader } from "../components/CardDetails";
 import { Chat } from "../components/Chat";
 import { DecisionList } from "../components/DecisionList";
-import { DigestPanel } from "../components/DigestPanel";
+import { DigestBody, HomeDigest } from "../components/DigestViews";
+import { Inbox } from "../components/Inbox";
 import { InterviewQueue } from "../components/InterviewQueue";
+import { NotificationModal } from "../components/NotificationModal";
 import { PendingActionItem } from "../components/PendingAction";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { boardColumns } from "../lib/backlog";
@@ -114,7 +116,17 @@ export function ProjectChatPage() {
   const { project } = useParams({ from: "/shell/p/$project" });
   const head = useHead(project);
   const live = useLiveSession(head.data?.id, project);
-  return <Chat session={live ?? head.data} project={project} commands />;
+  return (
+    <>
+      <Chat session={live ?? head.data} project={project} commands />
+      <HomeDigest key={project} project={project} />
+    </>
+  );
+}
+
+export function DigestPage() {
+  const { project } = useParams({ from: "/shell/p/$project/digest" });
+  return <DigestBody key={project} project={project} />;
 }
 
 export function FangPage() {
@@ -205,8 +217,16 @@ export function BoardPage() {
   const approve = (id: string) => void approveMerge(optimistic, project, id);
   const columns = boardColumns(view.cards);
   const [selected, setSelected] = useState<{ project: string; id: string; edit: boolean } | null>(null);
+  // A link may name the card to open (a notification's).
+  const { card: linked } = useSearch({ from: "/shell/p/$project/board" });
+  const navigate = useNavigate();
+  const wanted = selected?.project === project ? selected.id : linked;
   // Looked up on every render, so the modal follows the board's updates.
-  const open = selected?.project === project ? view.cards.find((c) => c.id === selected.id) : undefined;
+  const open = view.cards.find((c) => c.id === wanted);
+  const close = () => {
+    setSelected(null);
+    if (linked) void navigate({ to: "/p/$project/board", params: { project }, search: {}, replace: true });
+  };
   return (
     <div className="h-full overflow-x-auto p-4">
       {cards.error && (
@@ -251,7 +271,6 @@ export function BoardPage() {
           </section>
         ))}
       </div>
-      <DigestPanel project={project} />
       <DecisionList project={project} />
       {open && (
         <CardDetailsModal
@@ -259,7 +278,7 @@ export function BoardPage() {
           project={project}
           card={open}
           startEditing={selected?.edit}
-          onClose={() => setSelected(null)}
+          onClose={close}
           onBite={() => bite(open.id)}
           onApprove={() => approve(open.id)}
         />
@@ -371,74 +390,28 @@ export function ProjectsPage() {
   );
 }
 
-interface NotificationRow {
-  id: string;
-  event: string;
-  level: string;
-  title: string;
-  body: string;
-  url: string | null;
-  pushed: number;
-  read: number;
-  at: string;
+/** The Inbox; a notification opened over it is the nested route, so the list stays as it was. */
+export function InboxPage() {
+  const search = useSearch({ from: "/shell/inbox" });
+  const navigate = useNavigate();
+  return (
+    <>
+      <Inbox search={search} onSearch={(next) => void navigate({ to: "/inbox", search: next })} />
+      <Outlet />
+    </>
+  );
 }
 
-export function NotificationsPage() {
-  const qc = useQueryClient();
-  const list = useQuery({
-    queryKey: ["notifications"],
-    queryFn: () => api<NotificationRow[]>("GET", "/api/notifications"),
-  });
-  const [push, setPush] = useState<string | null>(null);
+export function NotificationRoute() {
+  const { notification } = useParams({ from: "/shell/inbox/$notification" });
+  const search = useSearch({ from: "/shell/inbox" });
+  const navigate = useNavigate();
   return (
-    <div className="mx-auto max-w-3xl p-4">
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold">Inbox</h1>
-        <button
-          type="button"
-          className="ml-auto rounded-lg border border-border px-3 py-1 text-sm hover:text-hover hover:border-hover transition-colors"
-          onClick={async () => {
-            await api("POST", "/api/notifications/read");
-            await qc.invalidateQueries({ queryKey: ["state"] });
-            await qc.invalidateQueries({ queryKey: ["notifications"] });
-          }}
-        >
-          Mark all read
-        </button>
-        <button
-          type="button"
-          className="rounded-lg bg-accent px-3 py-1 text-sm text-on-accent hover:bg-accent-hover transition-colors"
-          onClick={async () =>
-            setPush(
-              (await enablePush())
-                ? "Push enabled on this device."
-                : "Push is not available here. On iPhone, add boros to the Home Screen first.",
-            )
-          }
-        >
-          Enable push on this device
-        </button>
-      </div>
-      {push && <p className="mb-3 rounded-lg bg-accent-soft px-3 py-2 text-sm">{push}</p>}
-      <ul className="divide-y divide-border rounded-xl bg-surface">
-        {(list.data ?? []).map((n) => (
-          <li key={n.id} className={clsx("px-4 py-3", !n.read && "border-l-4 border-accent")}>
-            {n.url ? (
-              <Link to={n.url} className="font-semibold hover:underline hover:text-hover transition-colors">
-                {n.title}
-              </Link>
-            ) : (
-              <p className="font-semibold">{n.title}</p>
-            )}
-            <p className="text-sm">{n.body}</p>
-            <p className="text-xs text-muted">
-              {new Date(n.at).toLocaleString()} · {n.level.replace("_", " ")} ·{" "}
-              {n.pushed ? "pushed" : "silent"}
-            </p>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <NotificationModal
+      key={notification}
+      id={notification}
+      onClose={() => void navigate({ to: "/inbox", search, replace: true })}
+    />
   );
 }
 

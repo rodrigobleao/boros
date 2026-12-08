@@ -86,10 +86,75 @@ describe("push notifications", () => {
     expect(pushed.body.endsWith("…")).toBe(true);
   });
 
+  it("sends a push that opens the notification itself", async () => {
+    const { n } = setup();
+    sent.payloads = [];
+    await n.emit("card.needs_decision", "APP-1 needs you", "Which database?", "/p/app/fang/APP-1");
+    const id = n.list()[0]?.id;
+    expect(JSON.parse(sent.payloads[0] ?? "{}")).toMatchObject({ url: `/inbox/${id}` });
+  });
+
   it("forgets a device whose subscription expired", async () => {
     const { n, db } = setup();
     sent.reply = [{ statusCode: 410, body: "gone" }];
     await n.emit("card.needs_decision", "APP-1 needs you", "Which database?");
     expect(pushHealth(db)).toEqual({ devices: 0, problems: [] });
+  });
+});
+
+describe("the inbox", () => {
+  async function seeded() {
+    const t = setup();
+    await t.n.emit("card.blocked", "APP-1 blocked", "CI failed", "/p/app");
+    await t.n.emit("card.finished", "APP-2 merged", "Card APP-2", "/p/app");
+    await t.n.emit("card.blocked", "WEB-1 blocked", "no scope", "/p/web/board");
+    await t.n.emit("heart.problem", "Problem in heart", "boom");
+    return t;
+  }
+  const titles = (items: Array<{ title: string }>) => items.map((i) => i.title).sort();
+
+  it("lists only the picked kind, state and project", async () => {
+    const { n } = await seeded();
+    expect(titles(n.inbox({ kind: "failures" }).items)).toEqual([
+      "APP-1 blocked",
+      "Problem in heart",
+      "WEB-1 blocked",
+    ]);
+    expect(titles(n.inbox({ kind: "failures", project: "app" }).items)).toEqual(["APP-1 blocked"]);
+    expect(n.inbox({ state: "read" }).items).toEqual([]);
+  });
+
+  it("does not mix a project with another that starts with the same name", async () => {
+    const { n } = setup();
+    await n.emit("card.finished", "A-1 merged", "x", "/p/app-two");
+    expect(n.inbox({ project: "app" }).items).toEqual([]);
+  });
+
+  it("counts each filter's options under the other filters", async () => {
+    const { n } = await seeded();
+    const { counts } = n.inbox({ kind: "failures", project: "app" });
+    expect(counts.kind).toMatchObject({ all: 2, failures: 1, progress: 1, digest: 0 });
+    expect(counts.state).toEqual({ all: 1, unread: 1, read: 0 });
+    expect(counts.project).toEqual({ all: 3, app: 1, web: 1 });
+  });
+
+  it("pages from the newest without repeating or skipping, even at the same instant", async () => {
+    const { n } = await seeded();
+    const first = n.inbox({ limit: 3 });
+    const second = n.inbox({ limit: 3, before: first.next ?? undefined });
+    expect(first.items).toHaveLength(3);
+    expect(second.items).toHaveLength(1);
+    expect(second.next).toBeNull();
+    expect(new Set([...first.items, ...second.items].map((i) => i.id)).size).toBe(4);
+  });
+
+  it("marks one notification read and leaves the others unread", async () => {
+    const { n } = await seeded();
+    const [first] = n.inbox({}).items;
+    expect(n.markOneRead(first?.id ?? "")).toBe(true);
+    expect(n.get(first?.id ?? "")).toMatchObject({ read: true });
+    expect(n.unread()).toBe(3);
+    expect(n.markOneRead("nope")).toBe(false);
+    expect(n.get("nope")).toBeNull();
   });
 });

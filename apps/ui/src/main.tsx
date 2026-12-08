@@ -1,21 +1,32 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  redirect,
+} from "@tanstack/react-router";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Shell } from "./components/Shell";
 import { api } from "./lib/api";
 import { LiveContext } from "./lib/hooks";
+import { parseInboxSearch } from "./lib/inbox";
 import { Live } from "./lib/live";
+import { parseBoardSearch } from "./lib/notification";
 import { FeastPage } from "./routes/feast";
 import {
   ApprovalsPage,
   BoardPage,
+  DigestPage,
   FangPage,
   HeadChatPage,
   HomePage,
+  InboxPage,
   LoginPage,
   NewProjectPage,
-  NotificationsPage,
+  NotificationRoute,
   ProjectChatPage,
   ProjectsPage,
   TrailPage,
@@ -44,13 +55,37 @@ const headChat = createRoute({
   component: HeadChatPage,
 });
 const trail = createRoute({ getParentRoute: () => shell, path: "/p/$project/trail", component: TrailPage });
-const board = createRoute({ getParentRoute: () => shell, path: "/p/$project/board", component: BoardPage });
+const digest = createRoute({
+  getParentRoute: () => shell,
+  path: "/p/$project/digest",
+  component: DigestPage,
+});
+const board = createRoute({
+  getParentRoute: () => shell,
+  path: "/p/$project/board",
+  validateSearch: parseBoardSearch,
+  component: BoardPage,
+});
 const feast = createRoute({ getParentRoute: () => shell, path: "/feast", component: FeastPage });
 const settings = createRoute({ getParentRoute: () => shell, path: "/settings", component: SettingsPage });
+const inbox = createRoute({
+  getParentRoute: () => shell,
+  path: "/inbox",
+  validateSearch: parseInboxSearch,
+  component: InboxPage,
+});
+const notification = createRoute({
+  getParentRoute: () => inbox,
+  path: "$notification",
+  component: NotificationRoute,
+});
+// The Inbox's earlier address, kept for bookmarks and pushes already on a device.
 const notifications = createRoute({
   getParentRoute: () => shell,
   path: "/notifications",
-  component: NotificationsPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/inbox", search: {}, replace: true });
+  },
 });
 const approvals = createRoute({ getParentRoute: () => shell, path: "/approvals", component: ApprovalsPage });
 const prey = createRoute({ getParentRoute: () => shell, path: "/prey", component: PreyPage });
@@ -64,9 +99,11 @@ const routeTree = rootRoute.addChildren([
     headChat,
     fang,
     trail,
+    digest,
     board,
     feast,
     settings,
+    inbox.addChildren([notification]),
     notifications,
     approvals,
     projects,
