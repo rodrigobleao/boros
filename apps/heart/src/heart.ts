@@ -51,6 +51,7 @@ import { PREY_SLUG, Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
 import type { RuntimeAdapter } from "./runtimes/types";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
+import { isCriticalFix, pickPreemptable } from "./scheduler/express";
 import { memoryInUse } from "./scheduler/machine";
 import { decideParallelism, diskLimit, type LoadSignals } from "./scheduler/parallel";
 import {
@@ -68,6 +69,7 @@ import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
 import {
   type BacklogNewCard,
+  type BugBlocks,
   type FollowUp,
   type HeadAction,
   needsTap,
@@ -175,6 +177,15 @@ export class Heart {
   /** `lick all`: backlog interviews, a few card chats at a time (ADR 0030). */
   readonly interviews: InterviewQueue;
   private running = new Map<string, Promise<unknown>>(); // key project/card
+  /** The card in the express slot (project/card): one critical fix that runs beside the full agent slots. */
+  private express: string | null = null;
+  /**
+   * Fixes for a bug that blocks every card (project/card -> the card that found it): they start at once, pausing a
+   * running card if needed once the finder has parked and its own slot did not suffice.
+   */
+  private urgent = new Map<string, string>();
+  /** Urgent fixes waiting for the running card asked to yield its slot to them (fix key -> paused card key). */
+  private preempting = new Map<string, string>();
   /** Project slug ("" = global) -> the current Boros Head's session id. */
   private heads = new Map<string, string>();
   /** Work that must not overlap, by key (card creation per project). */
@@ -350,8 +361,9 @@ export class Heart {
       quotaMarginMs: d.quotaMarginMs,
       quotaRestored: (runtime, window, since) => this.quotaRestored(runtime, window, since),
       widenScope: (project, card, paths, comment) => this.widenScope(project, card, paths, comment),
-      followUps: (project, card, findings, sessionId) =>
-        this.createFollowUps(project, card, findings, sessionId),
+      followUps: (project, card, findings, sessionId, blocks) =>
+        this.createFollowUps(project, card, findings, sessionId, blocks),
+      slotFreed: () => void this.tick().catch((e) => this.problem(e, "tick")),
       decisions: this.decisions,
       judge: this.judge,
       denials: new DenialTracker(d.db),
@@ -1945,13 +1957,24 @@ export class Heart {
   /**
    * Problems a fang found outside its card's scope become FIX-N cards, ready to run: one file each, never a
    * duplicate of an unfinished card (same problem, in this file or another), never something the card itself may fix.
+   * A plain finding waits for the card that found it. A bug that blocks something (`blocks`) is a critical fix based
+   * on the default branch, so it runs at once; one that blocks every card may also take a running card's slot.
+   * Resolves with the ids of the cards that track the findings.
    */
   private async createFollowUps(
     project: Project,
     from: Card,
     findings: FollowUp[],
     sessionId: string,
-  ): Promise<void> {
+    blocks: BugBlocks = "none",
+  ): Promise<string[]> {
+    const blocker = blocks !== "none";
+    const tracking: string[] = [];
+    const track = (card: Card) => {
+      if (!tracking.includes(card.id)) tracking.push(card.id);
+      if (blocks === "everything")
+        this.urgent.set(`${project.slug}/${card.id}`, `${project.slug}/${from.id}`);
+    };
     const ownScope = scopeMatcher(from);
     const all = await this.d.backend.listCards(project);
     const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
@@ -1971,6 +1994,8 @@ export class Heart {
         await this.d.backend
           .comment(project, same, `### Also found by ${from.id}\n\n${f.title} (${path}): ${f.detail}`)
           .catch(() => {});
+        if (same.id === from.id) continue;
+        track(blocker ? await this.makeCritical(project, same, from) : same);
         continue;
       }
       const draft: Card = {
@@ -1982,10 +2007,11 @@ export class Heart {
         risk: "low",
         status: "ready",
         version: from.version,
-        priorityCritical: false,
+        priorityCritical: blocker,
         skills: [],
-        // The finding is about the code as the finding card left it: run after that card is merged.
-        dependsOn: [from.id],
+        // A plain finding is about the code as the finding card left it: run after that card is merged. A blocker
+        // is fixed on the default branch, while the card that found it waits.
+        dependsOn: blocker ? [] : [from.id],
         consumes: [],
         produces: [],
         writeScope: [path],
@@ -2001,8 +2027,9 @@ export class Heart {
       await this.d.backend.comment(project, card, `### Found by ${from.id}\n\n${f.detail}`).catch(() => {});
       open.push(card);
       created.push(`${card.id} ${card.title} (${path})`);
+      track(card);
     }
-    if (created.length === 0) return;
+    if (created.length === 0) return tracking;
     const list = created.map((c) => `- ${c}`).join("\n");
     await this.d.backend.comment(project, from, `### Follow-up cards\n\n${list}`).catch(() => {});
     this.sessionMessage(
@@ -2020,6 +2047,28 @@ export class Heart {
       created.join("; ").slice(0, 200),
       `/p/${project.slug}/board`,
     );
+    // A blocker starts when the card that found it parks and frees its slot (slotFreed), not before.
+    return tracking;
+  }
+
+  /**
+   * An open card that repeats a blocking bug becomes a critical fix, and stops waiting for the card that found it
+   * (which now waits for it).
+   */
+  private async makeCritical(project: Project, card: Card, from: Card): Promise<Card> {
+    if (card.priorityCritical && !card.dependsOn.includes(from.id)) return card;
+    const updated: Card = {
+      ...card,
+      priorityCritical: true,
+      dependsOn: card.dependsOn.filter((id) => id !== from.id),
+    };
+    try {
+      await this.d.backend.updateCard(project, updated);
+      return updated;
+    } catch (e) {
+      this.problem(e, `making ${card.id} critical`);
+      return card;
+    }
   }
 
   // ---------- retry ----------
@@ -2415,9 +2464,12 @@ export class Heart {
     )[0];
   }
 
-  private launch(project: Project, picked: Card): void {
+  private launch(project: Project, picked: Card, express = false): void {
     const key = `${project.slug}/${picked.id}`;
     if (this.running.has(key) || this.editing.has(key)) return;
+    if (express) this.express = key;
+    this.urgent.delete(key);
+    this.preempting.delete(key);
     const card = this.withLatestEdits(project.slug, picked);
     // Lease the write scope synchronously so the same tick cannot pick an overlapping card.
     this.d.db.run(
@@ -2432,6 +2484,7 @@ export class Heart {
       .catch((e) => this.problem(e, `${card.id}`))
       .finally(() => {
         this.running.delete(key);
+        if (this.express === key) this.express = null;
         void this.tick().catch(() => {});
       });
     this.running.set(key, p);
@@ -2702,6 +2755,116 @@ export class Heart {
       : null;
   }
 
+  /** Running cards that hold an agent slot: neither parked (their slot is free) nor in the express slot. */
+  private activeCount(): number {
+    const parked = new Set(this.runner.parkedCards().map((p) => `${p.project}/${p.card}`));
+    return [...this.running.keys()].filter((k) => !parked.has(k) && k !== this.express).length;
+  }
+
+  /** Whether a critical fix runs in the express slot now (a parked one leaves it free). */
+  private expressBusy(): boolean {
+    const key = this.express;
+    if (!key || !this.running.has(key)) return false;
+    return !this.runner.parkedCards().some((p) => `${p.project}/${p.card}` === key);
+  }
+
+  /** Wake parked cards whose awaited cards have ended: each takes its slot back. */
+  private async resumeParked(projects: Project[], cardsBy: Map<string, Card[]>): Promise<void> {
+    const slugs = new Set(this.runner.parkedCards().map((p) => p.project));
+    for (const slug of slugs) {
+      const project = projects.find((p) => p.slug === slug);
+      if (!project) continue;
+      const cards = cardsBy.get(slug) ?? (await this.cards(project).catch(() => null));
+      if (cards) this.runner.resumeParked(slug, cards);
+    }
+  }
+
+  /**
+   * Fixes for a bug that blocks every card start before anything else, in the free slots; returns the slots left.
+   * Those that are no longer ready leave the list.
+   */
+  private startUrgent(projects: Project[], cardsBy: Map<string, Card[]>, slots: number): number {
+    let left = slots;
+    for (const key of [...this.urgent.keys()]) {
+      const [slug, id] = key.split("/") as [string, string];
+      const project = projects.find((p) => p.slug === slug);
+      const cards = cardsBy.get(slug);
+      if (!project) {
+        this.urgent.delete(key);
+        continue;
+      }
+      // A project that is not eating keeps its urgent fixes until it eats again.
+      if (!cards) continue;
+      if (cards.find((c) => c.id === id)?.status !== "ready" || this.running.has(key)) {
+        this.urgent.delete(key);
+        this.preempting.delete(key);
+        continue;
+      }
+      if (left <= 0) continue;
+      const picked = this.pick(cards, (c) => c.id === id);
+      if (!picked) continue;
+      this.launch(project, picked);
+      this.markStarted(cardsBy, slug, id);
+      left--;
+    }
+    return left;
+  }
+
+  /** With every slot taken, one critical fix starts at once in the express slot. */
+  private startExpress(projects: Project[], cardsBy: Map<string, Card[]>): void {
+    if (this.diskLow || this.expressBusy()) return;
+    for (const project of projects) {
+      const cards = cardsBy.get(project.slug);
+      if (!cards) continue;
+      const eligible = this.economy.eligible(project.slug);
+      const card = this.pick(cards, (c) => isCriticalFix(c) && eligible(c));
+      if (!card) continue;
+      this.launch(project, card, true);
+      this.markStarted(cardsBy, project.slug, card.id);
+      return;
+    }
+  }
+
+  /**
+   * An urgent fix that still cannot start (no free slot, the express slot taken) asks the lowest-priority running
+   * card of its project to keep its work and yield its slot at its next turn boundary; that card resumes once the
+   * fix has ended. A fix that waits for something else (a lease, a dependency) pauses nobody.
+   */
+  private preemptForUrgent(cardsBy: Map<string, Card[]>): void {
+    if (this.diskLow || !this.expressBusy()) return;
+    const parked = new Set(this.runner.parkedCards().map((p) => `${p.project}/${p.card}`));
+    for (const [key, finder] of this.urgent) {
+      const [slug, id] = key.split("/") as [string, string];
+      const cards = cardsBy.get(slug);
+      if (!cards || this.running.has(key)) continue;
+      // The card that found the bug parks and frees its own slot first: until then, nobody else is paused.
+      if (this.running.has(finder) && !parked.has(finder)) continue;
+      const asked = this.preempting.get(key);
+      if (asked) {
+        const [p, c] = asked.split("/") as [string, string];
+        if (this.running.has(asked) && this.runner.pauseRequested(p, c)) continue;
+      }
+      if (!this.pick(cards, (c) => c.id === id)) continue;
+      const candidates = this.runner
+        .pausable()
+        .filter((c) => c.project === slug && `${slug}/${c.id}` !== this.express);
+      const victim = pickPreemptable(candidates, cards);
+      if (!victim || !this.runner.requestPause(slug, victim.id, [id])) continue;
+      this.preempting.set(key, `${slug}/${victim.id}`);
+      this.noteForHead(
+        slug,
+        `${victim.id} yields its slot to ${id}, a fix for a bug that blocks every card.`,
+      );
+    }
+  }
+
+  private markStarted(cardsBy: Map<string, Card[]>, slug: string, id: string): void {
+    cardsBy.set(
+      slug,
+      (cardsBy.get(slug) ?? []).map((c) => (c.id === id ? { ...c, status: "in_progress" } : c)),
+    );
+  }
+
   private runningIn(project: string): string[] {
     return [...this.running.keys()]
       .filter((k) => k.startsWith(`${project}/`))
@@ -2735,8 +2898,11 @@ export class Heart {
         const runnable = (c: Card) => !HEART_CARD.test(c.id) && !unproduced.has(c.id) && eligible(c);
         return sum + pickBatch(input, s.scheduler.maxAgents, runnable).length;
       }, 0);
+    // Parked cards wait with their slots free; those whose awaited cards ended take theirs back first.
+    await this.resumeParked(projects, cardsBy);
+    const active = this.activeCount();
     const signals = this.signals();
-    const decision = decideParallelism(this.running.size, startable, signals, s.scheduler);
+    const decision = decideParallelism(active, startable, signals, s.scheduler);
     const diskLow = diskLimit(signals.freeDiskGb, s.scheduler.minFreeDiskGb);
     if (diskLow && !this.diskLow) {
       this.machineProblem("ENOSPC", "scheduler", `No new card starts: ${diskLow}.`, "disk.low");
@@ -2745,7 +2911,7 @@ export class Heart {
     }
     this.diskLow = diskLow;
 
-    let slots = decision.allowed - this.running.size;
+    let slots = this.startUrgent(projects, cardsBy, decision.allowed - active);
     while (slots > 0) {
       const slug = this.economy.next(states);
       if (!slug) break;
@@ -2757,10 +2923,7 @@ export class Heart {
         continue;
       }
       this.launch(projects.find((p) => p.slug === slug) as Project, card);
-      cardsBy.set(
-        slug,
-        (cardsBy.get(slug) ?? []).map((c) => (c.id === card.id ? { ...c, status: "in_progress" } : c)),
-      );
+      this.markStarted(cardsBy, slug, card.id);
       // An eat paused for quota tries one card per interval.
       this.economy.probed(slug);
       st.eating = this.economy.hungry(slug);
@@ -2769,6 +2932,8 @@ export class Heart {
       slots--;
     }
     this.economy.endProbes();
+    this.startExpress(projects, cardsBy);
+    this.preemptForUrgent(cardsBy);
 
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
     this.continuePausedInterviews();

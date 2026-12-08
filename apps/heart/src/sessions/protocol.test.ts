@@ -1,6 +1,6 @@
 import type { ChatMessage } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { parseQuestions, withQuestions } from "./protocol";
+import { parseFangReport, parseQuestions, withQuestions } from "./protocol";
 
 const question = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -97,5 +97,19 @@ describe("chat messages with questions", () => {
     ["of a fang", message(block(group())), "fang"],
   ] as const)("leaves a message %s as it is", (_name, sent, kind) => {
     expect(withQuestions(sent, kind)).toStrictEqual(sent);
+  });
+});
+
+describe("parseFangReport with report_bug", () => {
+  const reportBlock = (body: Record<string, unknown>) =>
+    `Found it.\n\`\`\`boros-report\n${JSON.stringify({ summary: "x", ...body })}\n\`\`\``;
+
+  it("reads what a bug reported mid-run blocks", () => {
+    const report = parseFangReport(reportBlock({ status: "report_bug", blocks: "everything", findings: [] }));
+    expect(report).toMatchObject({ status: "report_bug", blocks: "everything" });
+  });
+
+  it("rejects an unknown blocks value", () => {
+    expect(parseFangReport(reportBlock({ status: "report_bug", blocks: "all" }))).toBeNull();
   });
 });

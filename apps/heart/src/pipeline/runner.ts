@@ -28,6 +28,7 @@ import { parseScope, type Scope } from "../scheduler/scope";
 import type { Instructions } from "../sessions/instructions";
 import type { SessionManager } from "../sessions/manager";
 import {
+  type BugBlocks,
   type FangReport,
   Finding,
   type FollowUp,
@@ -188,8 +189,20 @@ export interface RunnerDeps {
   quotaRestored?: (runtime: RuntimeId, window: QuotaWindow, since: Date) => void;
   /** A card passed its token budget and was given more without asking: the user audits it afterwards. */
   budgetExtended?: (project: Project, card: Card, detail: string) => void;
-  /** Problems a fang found outside its card's scope become cards of their own. */
-  followUps?: (project: Project, card: Card, findings: FollowUp[], sessionId: string) => Promise<void>;
+  /**
+   * Problems a fang found outside its card's scope become cards of their own; `blocks` says what a bug reported
+   * mid-run stops. Resolves with the ids of the cards that track the findings (new ones and the open cards they
+   * repeat).
+   */
+  followUps?: (
+    project: Project,
+    card: Card,
+    findings: FollowUp[],
+    sessionId: string,
+    blocks: BugBlocks,
+  ) => Promise<string[]>;
+  /** A card parked and freed its agent slot: another card may start at once. */
+  slotFreed?: () => void;
   /** A card of this project was merged (boros updates itself after its own merges). */
   merged?: (project: Project) => void;
   /**
@@ -219,6 +232,14 @@ interface QuotaPause {
   project: string;
   runtime: RuntimeId | null;
   window: QuotaWindow;
+  wake: () => void;
+}
+
+/** A card parked until other cards end: its work is kept on its branch and its agent slot is free meanwhile. */
+interface Parked {
+  project: string;
+  card: string;
+  waitFor: string[];
   wake: () => void;
 }
 
@@ -260,6 +281,10 @@ export class CardRunner {
       research: ResearchContext | null;
       /** The token budget this run was extended to, once it passed the card's own. */
       extendedTo: number | null;
+      /** Whether its fang is in a conversation, where a turn boundary may park it. */
+      conversing: boolean;
+      /** Cards a critical fix asked this one to yield its slot to, at its next turn boundary. */
+      pauseFor: string[] | null;
     }
   >();
   /** The question each waiting fang asked the user (session id -> question). */
@@ -268,6 +293,8 @@ export class CardRunner {
   private scopes = new Map<string, PendingScope>();
   /** Cards paused until their runtime's quota resets (project/card -> what they wait on, wake them early). */
   private pauses = new Map<string, QuotaPause>();
+  /** Cards parked until other cards end (project/card -> what they wait for). Their agent slots are free. */
+  private parked = new Map<string, Parked>();
 
   constructor(private readonly d: RunnerDeps) {}
 
@@ -295,7 +322,9 @@ export class CardRunner {
     const entry = this.active.get(key);
     if (!entry) return false;
     entry.cancelled = reason;
+    entry.pauseFor = null;
     this.pauses.get(key)?.wake();
+    this.wakeParked(key);
     if (entry.fang) {
       const write = [...this.writes.values()].find((p) => p.sessionId === entry.fang);
       if (write) this.decideWrite(write.request.id, { kind: "reply", text: "cancel" });
@@ -325,6 +354,61 @@ export class CardRunner {
       woken.push(key.slice(pause.project.length + 1));
     }
     return woken;
+  }
+
+  /** Cards parked until other cards end, with what they wait for: their agent slots are free. */
+  parkedCards(): Array<{ project: string; card: string; waitFor: string[] }> {
+    return [...this.parked.values()].map(({ project, card, waitFor }) => ({ project, card, waitFor }));
+  }
+
+  /**
+   * Wake the parked cards of a project whose awaited cards have all ended (done, cancelled or gone), given its
+   * current cards. Each continues where it stopped, in the same session and worktree. Returns the ids woken.
+   */
+  resumeParked(project: string, cards: Card[]): string[] {
+    const ended = (id: string) => {
+      const status = cards.find((c) => c.id === id)?.status;
+      return status === undefined || status === "done" || status === "cancelled";
+    };
+    const woken: string[] = [];
+    for (const [key, p] of this.parked)
+      if (p.project === project && p.waitFor.every(ended)) {
+        this.wakeParked(key);
+        woken.push(p.card);
+      }
+    return woken;
+  }
+
+  private wakeParked(key: string): void {
+    const p = this.parked.get(key);
+    if (!p) return;
+    this.parked.delete(key);
+    p.wake();
+  }
+
+  /** Running cards whose fang may yield its slot at its next turn boundary: in a conversation, not parked. */
+  pausable(): Card[] {
+    return [...this.active.entries()]
+      .filter(([key, e]) => e.conversing && e.fang && !e.cancelled && !e.pauseFor && !this.parked.has(key))
+      .map(([, e]) => e.card);
+  }
+
+  /**
+   * Ask a running card to keep its work and yield its slot at its next turn boundary, until `waitFor` have ended.
+   * Returns false if it cannot be paused.
+   */
+  requestPause(project: string, cardId: string, waitFor: string[]): boolean {
+    const key = `${project}/${cardId}`;
+    const entry = this.active.get(key);
+    if (!entry?.conversing || entry.pauseFor || this.parked.has(key)) return false;
+    entry.pauseFor = waitFor;
+    return true;
+  }
+
+  /** Whether a running card was asked to yield its slot and has not resumed since (parked, or about to park). */
+  pauseRequested(project: string, cardId: string): boolean {
+    const key = `${project}/${cardId}`;
+    return this.parked.has(key) || (this.active.get(key)?.pauseFor ?? null) !== null;
   }
 
   /** Apply an edited card (budget, criteria, dependencies, scope) to a running card. Returns false if not running. */
@@ -561,7 +645,15 @@ export class CardRunner {
 
   async run(project: Project, card: Card): Promise<Outcome> {
     const key = `${project.slug}/${card.id}`;
-    this.active.set(key, { card, fang: null, cancelled: null, research: null, extendedTo: null });
+    this.active.set(key, {
+      card,
+      fang: null,
+      cancelled: null,
+      research: null,
+      extendedTo: null,
+      conversing: false,
+      pauseFor: null,
+    });
     let outcome: Outcome | null = null;
     try {
       outcome = await this.execute(project, card);
@@ -574,6 +666,7 @@ export class CardRunner {
       const fang = this.active.get(key)?.fang;
       if (fang) this.questions.delete(fang);
       this.active.delete(key);
+      this.parked.delete(key);
       if (outcome && ENDED.has(outcome)) this.removeAgentTemp(project, card);
     }
   }
@@ -917,6 +1010,25 @@ export class CardRunner {
     worktree: string,
     prompt: string,
   ): Promise<FangReport | null> {
+    const entry = this.active.get(`${project.slug}/${card.id}`);
+    if (entry) entry.conversing = true;
+    try {
+      return await this.conversation(project, card, sessionId, worktree, prompt);
+    } finally {
+      if (entry) {
+        entry.conversing = false;
+        entry.pauseFor = null;
+      }
+    }
+  }
+
+  private async conversation(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    prompt: string,
+  ): Promise<FangReport | null> {
     const s = this.d.settings.get();
     let message = prompt;
     let alerted = false;
@@ -925,6 +1037,13 @@ export class CardRunner {
     /** Set while the card is paused for quota: the window it waits on, and since when. */
     let paused: { window: QuotaWindow; since: Date } | null = null;
     for (;;) {
+      // A turn boundary: a critical fix that blocks every card may have asked this one to yield its slot.
+      const yieldTo = this.takePause(project, card);
+      if (yieldTo) {
+        const why = `it yielded its slot to ${yieldTo.join(", ")}, a fix for a bug that blocks every card`;
+        if (!(await this.park(project, card, sessionId, worktree, yieldTo, why))) return null;
+        message = `${await this.catchUp(worktree, yieldTo)} Then go on with this:\n\n${message}`;
+      }
       const turn = await this.d.sessions.send(sessionId, message, "heart");
       if (this.cancelledWhy(project, card)) return null;
       // A refusal for quota is not a failure of the agent: wait for the window to reset (or the next retry), then
@@ -970,6 +1089,13 @@ export class CardRunner {
           };
         }
         message = "Finish with the boros-report block as described in your instructions.";
+        continue;
+      }
+      // A bug found mid-run is filed at once; one that blocks this card parks it until the fix ends.
+      if (report.status === "report_bug") {
+        const next = await this.reportBug(project, card, sessionId, worktree, report);
+        if (next === null) return null;
+        message = next;
         continue;
       }
       let asked: { question: string; context: string } | null = null;
@@ -1786,6 +1912,7 @@ export class CardRunner {
     return !this.cancelledWhy(project, card);
   }
 
+  /** File the report's findings as cards; resolves with the ids of the cards that track them. */
   private async followUp(
     project: Project,
     card: Card,
@@ -1793,12 +1920,13 @@ export class CardRunner {
     sessionId: string,
     worktree: string,
     base: string,
-  ): Promise<void> {
+    blocks: BugBlocks = "none",
+  ): Promise<string[]> {
     const parsed = report.findings.flatMap((f) => {
       const r = Finding.safeParse(f);
       return r.success ? [r.data] : [];
     });
-    if (parsed.length === 0 || !this.d.followUps) return;
+    if (parsed.length === 0 || !this.d.followUps) return [];
     // A file that changed on main since this card's branch started may be fixed already (a retried card's branch is
     // older than main): never open a card for it.
     const wt = new Git(worktree);
@@ -1816,10 +1944,129 @@ export class CardRunner {
         sessionId,
         `No follow-up card for ${stale.map((p) => `${p} changed on main since this card started`).join("; ")}: it may be fixed already.`,
       );
-    if (findings.length === 0) return;
+    if (findings.length === 0) return [];
     // A failure here must never stop the card that found the problem.
     const judged = await this.judgeDuplicates(project, card, findings, sessionId).catch(() => findings);
-    await this.d.followUps(project, card, judged, sessionId).catch(() => {});
+    return this.d.followUps(project, card, judged, sessionId, blocks).catch((e) => {
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `Could not file the findings as cards: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return [];
+    });
+  }
+
+  /**
+   * A bug the fang reported mid-run: filed at once (deduplicated against the open cards). One that blocks this card
+   * or every card parks it, keeping its work, until the cards tracking the bug end. Resolves with the message that
+   * resumes the fang, or null when the card was cancelled meanwhile.
+   */
+  private async reportBug(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    report: FangReport,
+  ): Promise<string | null> {
+    const blocks = report.blocks ?? "none";
+    const base = await baseOf(worktree);
+    const filed = await this.followUp(project, card, report, sessionId, worktree, base, blocks);
+    const finish = "Continue the card and finish with the boros-report block.";
+    if (filed.length === 0) {
+      if (blocks === "none")
+        return `boros filed no card for what you reported (the chat says why). ${finish}`;
+      // Nothing to wait for (the file changed on the default branch, or no finding was valid): bring the branch up to
+      // date, in case the fix is there already.
+      return `boros filed no card for what you reported (the chat says why). ${await this.catchUp(worktree, [])} If the bug still stops you, report blocked. ${finish}`;
+    }
+    if (blocks === "none")
+      return `boros filed ${filed.join(", ")} for what you reported: it runs after this card merges. ${finish}`;
+    const why = `its fang found a bug that blocks ${blocks === "everything" ? "every card" : "it"}, filed as ${filed.join(", ")}`;
+    if (!(await this.park(project, card, sessionId, worktree, filed, why))) return null;
+    return `${await this.catchUp(worktree, filed)} ${finish}`;
+  }
+
+  /** Take the pause a critical fix asked of this card, if any. */
+  private takePause(project: Project, card: Card): string[] | null {
+    const entry = this.active.get(`${project.slug}/${card.id}`);
+    const waitFor = entry?.pauseFor ?? null;
+    if (entry) entry.pauseFor = null;
+    return waitFor;
+  }
+
+  /**
+   * Keep the card's work on its branch, free its agent slot and wait until every card in `waitFor` has ended. A
+   * restart meanwhile puts the card back in Ready, and its next run continues on that branch. Returns false if the
+   * card was cancelled meanwhile.
+   */
+  private async park(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    waitFor: string[],
+    why: string,
+  ): Promise<boolean> {
+    const key = `${project.slug}/${card.id}`;
+    const list = waitFor.join(", ");
+    await this.keepWork(worktree, `wip(${card.id}): kept while waiting for ${list}`).catch((e) =>
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `Uncommitted work could not be kept: ${e instanceof Error ? e.message : String(e)}`,
+      ),
+    );
+    const earlier = this.retryOf(project.slug, card.id);
+    this.saveRetry(project.slug, card.id, {
+      reason: `It was paused: ${why}.`,
+      blocked: `paused until ${list} ended`,
+      found: true,
+      branch: this.branchOf(project.slug, card),
+    });
+    this.d.tell(
+      project.slug,
+      sessionId,
+      `Paused until ${list} ended: ${why}. Its work is kept on its branch and its agent slot is free; it continues by itself.`,
+    );
+    await this.d.backend
+      .comment(
+        project,
+        card,
+        `### boros paused this card
+
+It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot is free meanwhile; it continues by itself when ${list} ended.`,
+      )
+      .catch(() => {});
+    this.d.notify(
+      "card.handoff",
+      `${card.id} paused for ${list}`,
+      why.slice(0, 200),
+      `/p/${project.slug}/board`,
+    );
+    this.d.sessions.setState(sessionId, "basked");
+    await new Promise<void>((resolve) => {
+      this.parked.set(key, { project: project.slug, card: card.id, waitFor, wake: resolve });
+      this.d.slotFreed?.();
+    });
+    this.saveRetry(project.slug, card.id, earlier);
+    if (this.cancelledWhy(project, card)) return false;
+    this.d.tell(project.slug, sessionId, `Resumed: ${list} ended.`);
+    return true;
+  }
+
+  /**
+   * Merge the default branch into the card's branch after the cards it waited for ended, so the fang has their
+   * fixes. A merge rather than a rebase: a branch with a pull request is pushed without force. Returns what to tell it.
+   */
+  private async catchUp(worktree: string, ended: string[]): Promise<string> {
+    const wt = new Git(worktree);
+    const base = await baseOf(worktree);
+    const done = ended.length > 0 ? `${ended.join(", ")} ended. ` : "";
+    const merged = await wt.tryRun("merge", "--no-edit", base);
+    if (merged.ok) return `${done}Your branch now has the latest ${base} merged in.`;
+    await wt.tryRun("merge", "--abort");
+    return `${done}Your branch could not take the latest ${base} (it conflicts): the fix is not in your worktree yet.`;
   }
 
   /**
@@ -1918,6 +2165,15 @@ export class CardRunner {
     this.d.notify("card.blocked", `${card.id} blocked`, why.slice(0, 200), `/p/${project.slug}`);
     return "blocked";
   }
+}
+
+/** The ref a card's worktree is based on: the remote's default branch, fetched, or the local one without a remote. */
+async function baseOf(worktree: string): Promise<string> {
+  const git = new Git(worktree);
+  const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
+  if (hasRemote) await git.tryRun("fetch", "origin");
+  const defaultBranch = await git.defaultBranch();
+  return hasRemote ? `origin/${defaultBranch}` : defaultBranch;
 }
 
 /** A fang's own question with its options and recommendation, as the user (or a retry) reads it. */

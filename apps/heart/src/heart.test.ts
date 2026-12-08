@@ -5034,3 +5034,213 @@ describe("lick all across a quota pause (principle 5)", () => {
     expect(t.status(1)).toBe("ready");
   });
 });
+
+describe("bugs found mid-run (report_bug)", () => {
+  const bug = (path: string, title: string) => ({ title, path, detail: `${title} in ${path}` });
+  /** The card a fake executor works on, from its worktree. */
+  const cardOf = (cwd: string) => cwd.split("/").at(-1) ?? "";
+  const FILES: Record<string, Record<string, string>> = {
+    "APP-1": { "src/a/a.ts": "a\n" },
+    "APP-2": { "src/b/b.ts": "b\n" },
+    "FIX-0": { "lib/zero.ts": "0\n" },
+    "FIX-1": { "lib/x.ts": "x\n" },
+    "FIX-2": { "lib/y.ts": "y\n" },
+  };
+  const ask = report("needs_decision", {
+    question: "Publish it?",
+    options: ["yes", "no"],
+    recommendation: "yes",
+    irreversible: true,
+  });
+  const plan = (cards: unknown[]) =>
+    `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards })}\n\`\`\``;
+  const storedFix = (id: string, path: string) =>
+    Card.parse({
+      ...newCard(id, { type: "fix", writeScope: [path] }),
+      priorityCritical: true,
+      project: "app",
+      status: "ready",
+      createdAt: "2026-12-05T00:00:00Z",
+    });
+
+  function bugSetup(
+    fang: (card: string, text: string) => string,
+    cards: unknown[] = [newCard("APP-1", { writeScope: ["src/a/**"] })],
+  ) {
+    const heard = new Map<string, string[]>();
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner") return plan(cards);
+        if (opts.level === "investigator") return approve;
+        const card = cardOf(opts.cwd);
+        heard.set(card, [...(heard.get(card) ?? []), text]);
+        if (text.includes("boros-duplicates")) return "Not sure.";
+        return fang(card, text);
+      },
+      writes: (opts) => FILES[cardOf(opts.cwd)] ?? {},
+    });
+    const fangOf = (card: string) =>
+      t.heart.sessions.list("app").find((s) => s.kind === "fang" && s.cardId === card)?.id ?? "";
+    const status = (card: string) => t.backend.cards.get(`app/${card}`)?.status;
+    return { ...t, heard, fangOf, status };
+  }
+
+  it("files a deduplicated card at once, while the card that found it keeps running", async () => {
+    const t = bugSetup(
+      (card, text) => {
+        if (card !== "APP-1") return report("done");
+        if (text.startsWith("Implement"))
+          return report("report_bug", {
+            findings: [
+              bug("lib/x.ts", "Lint config rejects tabs"),
+              bug("lib/x.ts", "Lint config rejects tabs"),
+            ],
+          });
+        return report("done");
+      },
+      [newCard("APP-1", { writeScope: ["src/a/**"] })],
+    );
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => (t.heard.get("APP-1") ?? []).some((m) => m.includes("boros filed")));
+    // Filed before the card finished, once.
+    expect(t.status("APP-1")).toBe("in_progress");
+    expect([...t.backend.cards.keys()].filter((k) => k.includes("FIX"))).toEqual(["app/FIX-1"]);
+    expect(t.heard.get("APP-1")?.at(-1)).toContain("boros filed FIX-1");
+    // A plain finding is not critical and waits for the card that found it.
+    expect(t.backend.cards.get("app/FIX-1")).toMatchObject({ priorityCritical: false, dependsOn: ["APP-1"] });
+    await t.heart.idle();
+    expect(t.status("APP-1")).toBe("done");
+  });
+
+  it("makes a bug that blocks the card a critical fix based on the default branch", async () => {
+    const t = bugSetup((card, text) =>
+      card === "APP-1" && text.startsWith("Implement")
+        ? report("report_bug", { blocks: "card", findings: [bug("lib/x.ts", "Lint config rejects tabs")] })
+        : report("done"),
+    );
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.backend.cards.has("app/FIX-1"));
+    expect(t.backend.cards.get("app/FIX-1")).toMatchObject({
+      type: "fix",
+      priorityCritical: true,
+      dependsOn: [],
+    });
+    await t.heart.idle();
+  });
+
+  it("parks the card a bug blocks, gives its slot to the fix and resumes it after the fix merges", async () => {
+    const t = bugSetup((card, text) => {
+      if (card === "FIX-0") return text.startsWith("Implement") ? ask : report("done");
+      if (card !== "APP-1") return report("done");
+      if (text.startsWith("Implement")) return ask;
+      if (text.includes("The user answered: go") && !text.includes("FIX-1 ended"))
+        return report("report_bug", {
+          blocks: "card",
+          findings: [bug("lib/x.ts", "Lint config rejects tabs")],
+        });
+      return report("done");
+    });
+    t.settings.update({ scheduler: { maxAgents: 1 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.status("APP-1") === "needs_decision");
+    // Every slot taken: a critical fix still starts, in the express slot, and holds it.
+    await t.backend.createCard(t.heart.projects.get("app"), storedFix("FIX-0", "lib/zero.ts"));
+    await t.heart.tick();
+    await until(() => t.status("FIX-0") === "needs_decision");
+
+    await t.heart.chat(t.fangOf("APP-1"), "go");
+    await until(() => t.status("FIX-1") === "done");
+    // The fix ran in the slot APP-1 yielded: the only one, while FIX-0 held the express slot.
+    expect(t.status("FIX-0")).toBe("needs_decision");
+    expect(
+      t.backend.comments.some((c) => c.card === "APP-1" && c.body.includes("boros paused this card")),
+    ).toBe(true);
+    await until(() => t.status("APP-1") === "done");
+    expect(t.backend.prs.map((p) => p.card)).toEqual(["FIX-1", "APP-1"]);
+    expect(t.heard.get("APP-1")?.some((m) => m.includes("FIX-1 ended"))).toBe(true);
+    // Its work was kept on its branch while it waited.
+    const log = git(t.code, "log", "--format=%s", "feat/APP-1-card-app-1");
+    expect(log).toContain("wip(APP-1): kept while waiting for FIX-1");
+    await t.heart.chat(t.fangOf("FIX-0"), "go");
+    await t.heart.idle();
+  });
+
+  it("starts a critical fix in the express slot when every slot is taken, and only one", async () => {
+    const t = bugSetup((_card, text) => (text.startsWith("Implement") ? ask : report("done")));
+    t.settings.update({ scheduler: { maxAgents: 1 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.status("APP-1") === "needs_decision");
+    const project = t.heart.projects.get("app");
+    await t.backend.createCard(project, storedFix("FIX-0", "lib/zero.ts"));
+    await t.backend.createCard(project, storedFix("FIX-1", "lib/x.ts"));
+    await t.heart.tick();
+    expect(t.heart.runningCards().sort()).toEqual(["app/APP-1", "app/FIX-0"]);
+    expect(t.status("FIX-1")).toBe("ready");
+    for (const card of ["APP-1", "FIX-0"]) {
+      await until(() => t.fangOf(card) !== "" && t.status(card) === "needs_decision");
+      await t.heart.chat(t.fangOf(card), "go");
+    }
+    await until(() => t.status("FIX-1") === "needs_decision");
+    await t.heart.chat(t.fangOf("FIX-1"), "go");
+    await t.heart.idle();
+  });
+
+  it("pauses a low-priority fang at a turn boundary for a bug that blocks everything, and resumes it", async () => {
+    const t = bugSetup(
+      (card, text) => {
+        if (card === "APP-1" && text.includes("The user answered: go") && !text.includes("ended"))
+          return report("report_bug", {
+            blocks: "everything",
+            findings: [
+              bug("lib/x.ts", "Lint config rejects tabs"),
+              bug("lib/y.ts", "Database migration drops column"),
+            ],
+          });
+        // FIX-1 holds its slot until answered, so FIX-2 can only run in a slot another card yields.
+        if (card === "FIX-2") return report("done");
+        return text.startsWith("Implement") ? ask : report("done");
+      },
+      [
+        newCard("APP-1", { writeScope: ["src/a/**"] }),
+        // Later version: the scheduler would pick it last, so it is the one to pause.
+        newCard("APP-2", { writeScope: ["src/b/**"], version: "v2" }),
+      ],
+    );
+    t.settings.update({ scheduler: { maxAgents: 2 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.status("APP-1") === "needs_decision" && t.status("APP-2") === "needs_decision");
+    await t.backend.createCard(t.heart.projects.get("app"), storedFix("FIX-0", "lib/zero.ts"));
+    await t.heart.tick();
+    await until(() => t.status("FIX-0") === "needs_decision");
+
+    await t.heart.chat(t.fangOf("APP-1"), "go");
+    await until(() => t.heart.runner.pauseRequested("app", "APP-2"));
+    // FIX-1 took the slot APP-1 yielded; FIX-2 has none, and the express slot is FIX-0's.
+    expect(t.heart.runningCards()).toContain("app/FIX-1");
+    expect(t.heart.runningCards()).not.toContain("app/FIX-2");
+    // The pause takes effect at APP-2's next turn boundary: after the user's answer, before it is sent.
+    await t.heart.chat(t.fangOf("APP-2"), "go");
+    await until(() => t.status("FIX-2") === "done");
+    expect(t.heart.runner.parkedCards().map((p) => p.card)).toContain("APP-2");
+    await until(() => t.status("APP-2") === "done");
+    const resumed = t.heard.get("APP-2")?.at(-1) ?? "";
+    expect(resumed).toContain("FIX-2 ended");
+    expect(resumed).toContain("The user answered: go");
+    expect(git(t.code, "log", "--format=%s", "feat/APP-2-card-app-2")).toContain(
+      "wip(APP-2): kept while waiting for FIX-2",
+    );
+    // APP-1 waits for both fixes.
+    expect(t.status("APP-1")).toBe("in_progress");
+    await until(() => t.status("FIX-1") === "needs_decision");
+    await t.heart.chat(t.fangOf("FIX-1"), "go");
+    await until(() => t.status("APP-1") === "done");
+    await t.heart.chat(t.fangOf("FIX-0"), "go");
+    await t.heart.idle();
+    expect(t.status("APP-1")).toBe("done");
+  });
+});
