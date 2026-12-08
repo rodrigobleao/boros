@@ -1,9 +1,8 @@
-import type { Decision, Digest, DigestItem } from "@boros/shared";
+import type { Digest, DigestItem } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { decisionsPath } from "../lib/decisions";
 import {
   acknowledgeAll,
   actOnItem,
@@ -18,6 +17,7 @@ import {
   showDigestOnHome,
 } from "../lib/digest";
 import { CardLinks, CardText } from "./CardLink";
+import { DecisionList } from "./DecisionList";
 import { Modal } from "./Modal";
 
 const VERB_LABEL = { accept: "Accept", swap: "Swap", undo: "Undo" } as const;
@@ -72,6 +72,8 @@ function useDigestActions(project: string) {
     act: (item: DigestItem, verb: "accept" | "swap" | "undo" | "acknowledge") =>
       void run(() => actOnItem(project, item, verb, deps)),
     acknowledgeAll: () => void run(() => acknowledgeAll(project, deps)),
+    /** An action on a decision's record, for one with no digest item to act on. */
+    run: (action: (d: typeof deps) => Promise<unknown>) => void run(() => action(deps)),
   };
 }
 
@@ -186,13 +188,9 @@ export function HomeDigest({ project }: { project: string }) {
   );
 }
 
-/** The digest as its own page: what matters first, the routine collapsed. */
+/** The digest as its own page: the decisions, then failures and parked cards, the routine collapsed. */
 export function DigestBody({ project }: { project: string }) {
   const digest = useDigest(project);
-  const decisions = useQuery({
-    queryKey: ["decisions", project],
-    queryFn: () => api<Decision[]>("GET", decisionsPath(project)),
-  });
   const markOpened = useMarkOpened(project);
   const actions = useDigestActions(project);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -200,7 +198,7 @@ export function DigestBody({ project }: { project: string }) {
     markOpened().catch((e: unknown) => setOpenError(e instanceof Error ? e.message : String(e)));
   }, [markOpened]);
   const d = digest.data;
-  const page = d ? digestPageSections(d, decisions.data ?? []) : null;
+  const page = d ? digestPageSections(d) : null;
   const merged = d ? mergedLine(d) : null;
   const rates = d ? ratesLine(d.stats) : null;
   const error = actions.error ?? openError;
@@ -227,12 +225,13 @@ export function DigestBody({ project }: { project: string }) {
         )}
         {digest.isPending && <p className="text-muted">Loading…</p>}
         {d && d.items.length === 0 && <p className="mb-3 text-muted">Nothing waits for you.</p>}
-        {page && page.pinned.length > 0 && (
-          <section className="mb-3">
-            <h2 className="mb-1 px-1 text-sm font-semibold">Important decisions</h2>
-            <Items items={page.pinned} actions={actions} />
-          </section>
-        )}
+        <DecisionList
+          project={project}
+          items={d?.items ?? []}
+          busy={actions.busy}
+          onItem={actions.act}
+          onRecord={actions.run}
+        />
         {page && <Sections sections={page.exceptions} actions={actions} />}
         {d && page && (
           <details className="rounded-xl border border-border p-3 text-sm">

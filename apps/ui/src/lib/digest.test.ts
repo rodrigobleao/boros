@@ -143,37 +143,20 @@ describe("the digest modal on the home", () => {
 });
 
 describe("the digest page", () => {
-  const record = (id: string, door: "one-way" | "two-way", confidence: "low" | "high") => ({
-    id,
-    door,
-    confidence,
-  });
-
-  it("pins important decisions, then failures and parked cards, and collapses the routine", () => {
-    const d = digest([
-      item(1),
-      item(2),
-      item(3),
-      item(4, { kind: "action" }),
-      item(5, { kind: "failure" }),
-      item(6, { kind: "parked" }),
-      item(7, { kind: "merged" }),
-    ]);
-    const page = digestPageSections(d, [
-      record("D-1", "one-way", "high"),
-      record("D-2", "two-way", "low"),
-      record("D-3", "two-way", "high"),
-    ]);
-    expect(page.pinned.map((i) => i.id)).toEqual([1, 2]);
+  it("shows failures and parked cards, collapses the routine, and leaves decisions to their section", () => {
+    const page = digestPageSections(
+      digest([
+        item(1),
+        item(4, { kind: "action" }),
+        item(5, { kind: "failure" }),
+        item(6, { kind: "parked" }),
+        item(7, { kind: "merged" }),
+      ]),
+    );
     expect(page.exceptions.map((s) => s.heading)).toEqual(["Failures", "Parked"]);
     expect(page.routine.map((s) => [s.heading, s.items.map((i) => i.id)])).toEqual([
-      ["Decisions to audit", [3]],
       ["Actions to undo", [4]],
     ]);
-    expect(page.routineCount).toBe(3);
-  });
-
-  it("pins a decision whose record is not loaded", () => {
-    expect(digestPageSections(digest([item(1)]), []).pinned).toHaveLength(1);
+    expect(page.routineCount).toBe(2);
   });
 });

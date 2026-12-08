@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { decisionsPath } from "../lib/decisions";
 import { actOnItem } from "../lib/digest";
 import { useLive } from "../lib/hooks";
 import {
@@ -180,7 +181,7 @@ export function RunSummaryModal({
               </>
             )}
             <p className="mt-3 px-1">
-              <Link to="/p/$project/digest" params={{ project }} className={ACTION}>
+              <Link {...decisionsPath(project)} className={ACTION}>
                 Open the digest
               </Link>
             </p>

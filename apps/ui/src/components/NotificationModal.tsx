@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { retryBlocked } from "../lib/board-actions";
 import { useBoardView, useOptimisticBoard } from "../lib/board-react";
+import { decisionsPath } from "../lib/decisions";
 import { useCards } from "../lib/hooks";
 import { type InboxPages, type InboxSearch, markReadInPages } from "../lib/inbox";
 import {
@@ -26,7 +27,7 @@ function Target({ link, className }: { link: NotificationLink; className: string
   switch (link.to) {
     case "digest":
       return (
-        <Link to="/p/$project/digest" params={{ project: link.project }} className={className}>
+        <Link {...decisionsPath(link.project)} className={className}>
           {link.label}
         </Link>
       );
