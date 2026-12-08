@@ -220,11 +220,18 @@ async function upgrade(paths: BorosPaths) {
   if (platform() === "darwin") {
     const domain = `gui/${process.getuid?.()}`;
     // An older install kept the locations in the heart's plist: move them to the config file and reload the agent.
-    if (migrateInstall({ userHome: homedir(), configFile: configFile() })) {
+    const migration = migrateInstall({ userHome: homedir(), configFile: configFile() });
+    if (migration.status === "migrated") {
       await execa("launchctl", ["bootout", `${domain}/${LABEL}`], { reject: false });
       await execa("launchctl", ["bootstrap", domain, plistPath(homedir())], { reject: false });
       ok(`the heart's locations are now in ${configFile()}; its logs go to ~/Library/Logs/boros`);
-    } else await execa("launchctl", ["kickstart", "-k", `${domain}/${LABEL}`], { reject: false });
+    } else {
+      if (migration.status === "refused") {
+        for (const p of migration.problems) warn(p);
+        warn("the heart's plist was left as it is, so it keeps those folders");
+      }
+      await execa("launchctl", ["kickstart", "-k", `${domain}/${LABEL}`], { reject: false });
+    }
   }
   ok("upgraded; the heart migrates its database on start");
 }

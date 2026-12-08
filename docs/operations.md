@@ -35,7 +35,10 @@ devRoot: /Volumes/Env/Dev          # the projects folder (projects, boros-settin
   file and the problem; nothing falls back to the defaults.
 - **Not in the plist.** The heart's launchd plist holds no `BOROS_HOME`, `BOROS_DEV_ROOT`, `BOROS_SETTINGS_DIR` or
   `BOROS_PREY_DIR`: the heart reads the config file like the CLI, so they always agree. `boros upgrade` (or a
-  reinstall) moves the locations an older plist held to the config file and removes them from the plist.
+  reinstall) moves the locations an older plist held to the config file and removes them from the plist. The config
+  file holds no settings or prey folder: when an older plist sets `BOROS_SETTINGS_DIR` or `BOROS_PREY_DIR` to a folder
+  other than `<devRoot>/boros-settings` or `<devRoot>/boros-prey`, `boros upgrade` leaves the plist as it is with a
+  warning, and `boros install` stops. Move the folder there (or link it), then run the command again.
 - **Logs** of the heart go to `~/Library/Logs/boros` (`heart.log`, `heart.err.log`), outside the data folder and its
   volume, so a refused boot is still logged.
 - **Sandboxes** get the real path of every folder (a data or projects folder reached through a symbolic link is

@@ -112,9 +112,11 @@ image-type      : sparse bundle disk image
 function terminal(answers: string[], isTTY = true) {
   const input = Object.assign(new PassThrough(), { isTTY });
   const asked: string[] = [];
+  const written: string[] = [];
   const output = new Writable({
     write(chunk, _enc, done) {
       const text = String(chunk);
+      written.push(text);
       if (text.endsWith("]: ")) {
         asked.push(text);
         input.write(`${answers.shift() ?? ""}\n`);
@@ -122,7 +124,7 @@ function terminal(answers: string[], isTTY = true) {
       done();
     },
   });
-  return { input, output, asked };
+  return { input, output, asked, text: () => written.join("") };
 }
 
 function folders() {
@@ -292,6 +294,29 @@ describe("install", () => {
     expect(r.ok && r.paths.devRoot).toBe(dev);
     expect(readConfig(t.configFile)).toEqual({ dataDir: data, devRoot: dev });
   });
+
+  it("fails on a reinstall over a plist whose prey folder is outside the projects folder, keeping that plist", async () => {
+    const t = run();
+    const dev = join(t.root, "dev");
+    mkdirSync(join(t.userHome, "Library/LaunchAgents"), { recursive: true });
+    const xml = heartPlist({
+      program: ["/t"],
+      repo: "/r",
+      stateDir: "/s",
+      homeId: "x",
+      logs: "/l",
+      env: {},
+    }).replace(
+      "<key>BOROS_HOME_ID</key>",
+      "<key>BOROS_PREY_DIR</key><string>/elsewhere/prey</string><key>BOROS_HOME_ID</key>",
+    );
+    writeFileSync(plistPath(t.userHome), xml);
+    const out = terminal([], false);
+    const r = await t.install(["--data-dir", join(t.root, "data"), "--dev-root", dev], out);
+    expect(r.ok).toBe(false);
+    expect(out.text()).toContain("BOROS_PREY_DIR=/elsewhere/prey");
+    expect(readFileSync(plistPath(t.userHome), "utf8")).toBe(xml);
+  });
 });
 
 describe("migrateInstall", () => {
@@ -305,7 +330,7 @@ describe("migrateInstall", () => {
     const { configFile, userHome } = folders();
     mkdirSync(join(userHome, "Library/LaunchAgents"), { recursive: true });
     writeFileSync(plistPath(userHome), oldPlist("/Volumes/Env/boros-home/logs"));
-    expect(migrateInstall({ userHome, configFile })).toBe(true);
+    expect(migrateInstall({ userHome, configFile })).toEqual({ status: "migrated" });
     expect(readConfig(configFile)).toEqual({
       dataDir: "/Volumes/Env/boros-home",
       devRoot: "/Volumes/Env/Dev",
@@ -316,6 +341,33 @@ describe("migrateInstall", () => {
     expect(plistEnv(xml, "PATH")).toBe("/usr/bin");
     expect(xml).toContain(`<string>${join(userHome, "Library/Logs/boros/heart.log")}</string>`);
     expect(xml).toContain(`<string>${join(userHome, "Library/Logs/boros/heart.err.log")}</string>`);
+  });
+
+  it("refuses to drop a prey folder outside the projects folder, changing nothing", () => {
+    const { configFile, userHome } = folders();
+    mkdirSync(join(userHome, "Library/LaunchAgents"), { recursive: true });
+    const xml = oldPlist("/x").replace("/Volumes/Env/Dev/boros-prey", "/elsewhere/prey");
+    writeFileSync(plistPath(userHome), xml);
+    const r = migrateInstall({ userHome, configFile });
+    expect(r.status).toBe("refused");
+    expect(r.status === "refused" && r.problems.join("\n")).toContain("BOROS_PREY_DIR=/elsewhere/prey");
+    expect(readFileSync(plistPath(userHome), "utf8")).toBe(xml);
+    expect(existsSync(configFile)).toBe(false);
+  });
+
+  it("refuses to drop a settings folder outside the projects folder", () => {
+    const { configFile, userHome } = folders();
+    mkdirSync(join(userHome, "Library/LaunchAgents"), { recursive: true });
+    const xml = oldPlist("/x").replace(
+      "<key>BOROS_HOME_ID</key>",
+      "<key>BOROS_SETTINGS_DIR</key><string>/elsewhere/settings</string><key>BOROS_HOME_ID</key>",
+    );
+    writeFileSync(plistPath(userHome), xml);
+    const r = migrateInstall({ userHome, configFile });
+    expect(r.status === "refused" && r.problems.join("\n")).toContain(
+      "BOROS_SETTINGS_DIR=/elsewhere/settings",
+    );
+    expect(readFileSync(plistPath(userHome), "utf8")).toBe(xml);
   });
 
   it("keeps locations already in the config file", () => {
@@ -339,7 +391,7 @@ describe("migrateInstall", () => {
       env: {},
     });
     writeFileSync(plistPath(userHome), xml);
-    expect(migrateInstall({ userHome, configFile })).toBe(false);
+    expect(migrateInstall({ userHome, configFile })).toEqual({ status: "unchanged" });
     expect(readFileSync(plistPath(userHome), "utf8")).toBe(xml);
     expect(existsSync(configFile)).toBe(false);
   });

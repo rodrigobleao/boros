@@ -306,7 +306,14 @@ export async function install(argv: string[], deps: InstallDeps): Promise<Instal
   say("Installing boros");
   const args = parseInstallArgs(argv);
   const heartPlistFile = plistPath(deps.userHome);
+  // A reinstall writes a plist without the older one's folder variables: refuse rather than move the heart silently.
+  const oldPlist = existsSync(heartPlistFile) ? readFileSync(heartPlistFile, "utf8") : null;
   const chosen = await chooseLocations(args, { ...deps, plistFile: heartPlistFile });
+  const kept = oldPlist ? customFolders(oldPlist, heartPlistFile, chosen.devRoot) : [];
+  if (kept.length > 0) {
+    for (const problem of kept) fail(problem);
+    return { ok: false };
+  }
   ok(`config ${deps.configFile}: data in ${chosen.dataDir}, projects in ${chosen.devRoot}`);
   const paths = borosPaths({
     ...deps.env,
@@ -463,18 +470,51 @@ export async function install(argv: string[], deps: InstallDeps): Promise<Instal
   return { ok: true, paths };
 }
 
+/** What `migrateInstall` did with an older install's heart agent. */
+export type MigrateResult =
+  | { status: "migrated" }
+  | { status: "unchanged" }
+  /** The plist sets a folder the config file cannot hold: it is left as it is, never dropped silently. */
+  | { status: "refused"; problems: string[] };
+
+/** Folders an older plist could move away from `devRoot`; the config file only holds devRoot itself. */
+const DERIVED_FOLDERS = [
+  { key: "BOROS_SETTINGS_DIR", name: "boros-settings" },
+  { key: "BOROS_PREY_DIR", name: "boros-prey" },
+] as const;
+
+/**
+ * The settings or prey folders an older heart plist sets away from `<devRoot>/boros-settings` and
+ * `<devRoot>/boros-prey`: the config file cannot hold them, so dropping the plist's variable would silently move the
+ * heart to another folder. One message per folder, naming the plist, the variable and the folder expected.
+ */
+export function customFolders(plistXml: string, plistFile: string, devRoot: string): string[] {
+  const root = expandHome(devRoot);
+  return DERIVED_FOLDERS.flatMap(({ key, name }) => {
+    const value = plistEnv(plistXml, key);
+    const expected = join(root, name);
+    return value !== null && resolveHome(expandHome(value)) !== resolveHome(expected)
+      ? [
+          `${plistFile} sets ${key}=${value}, not ${expected}: move that folder there (or link it), then try again`,
+        ]
+      : [];
+  });
+}
+
 /**
  * Brings an older install's heart agent up to date during `boros upgrade`: the locations its plist held move to the
- * config file (unless it already sets them) and the plist keeps none of them. Returns whether the plist changed, so
- * the caller reloads the agent instead of only restarting it.
+ * config file (unless it already sets them) and the plist keeps none of them. A settings or prey folder other than the
+ * one under devRoot cannot move to the config file, so then nothing changes and the result names the problem.
  */
-export function migrateInstall(deps: { userHome: string; configFile: string }): boolean {
+export function migrateInstall(deps: { userHome: string; configFile: string }): MigrateResult {
   const file = plistPath(deps.userHome);
-  if (!existsSync(file)) return false;
+  if (!existsSync(file)) return { status: "unchanged" };
   const before = readFileSync(file, "utf8");
   const config = readConfig(deps.configFile);
   const dataDir = config.dataDir ?? plistEnv(before, "BOROS_HOME") ?? undefined;
   const devRoot = config.devRoot ?? plistEnv(before, "BOROS_DEV_ROOT") ?? undefined;
+  const problems = customFolders(before, file, devRoot ?? DEFAULT_DEV_ROOT);
+  if (problems.length > 0) return { status: "refused", problems };
   if (dataDir !== config.dataDir || devRoot !== config.devRoot)
     writeConfig(deps.configFile, {
       ...config,
@@ -483,8 +523,8 @@ export function migrateInstall(deps: { userHome: string; configFile: string }): 
     });
   const logs = heartLogsIn(deps.userHome);
   const after = upgradeHeartPlist(before, logs);
-  if (after === before) return false;
+  if (after === before) return { status: "unchanged" };
   mkdirSync(logs, { recursive: true });
   writeFileSync(file, after);
-  return true;
+  return { status: "migrated" };
 }
