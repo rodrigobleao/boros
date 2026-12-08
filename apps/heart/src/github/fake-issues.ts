@@ -195,11 +195,24 @@ export class FakeIssues implements GitHubIssues {
     return number;
   }
 
+  /**
+   * Links GitHub holds but leaves out of the "blocked by" list (seen on 2026-12-08): adding one again answers 422
+   * "Target issue has already been taken". Keyed `<repo>#<number>:<blocker id>`.
+   */
+  readonly unlistedBlockers = new Set<string>();
+
   async blockedBy(repo: string, number: number): Promise<number[]> {
     return [...this.issue(repo, number).blockedBy];
   }
 
   async addBlockedBy(repo: string, number: number, blockerId: number): Promise<void> {
+    if (this.unlistedBlockers.has(`${repo}#${number}:${blockerId}`))
+      throw Object.assign(
+        new Error(
+          "An error occurred while adding the blocking issue to the issue. Validation failed: Target issue has already been taken",
+        ),
+        { status: 422 },
+      );
     this.writes.push(`addBlockedBy ${repo}#${number} ${blockerId}`);
     this.issue(repo, number).blockedBy.push(blockerId);
   }
