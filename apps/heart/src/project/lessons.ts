@@ -263,8 +263,11 @@ export class LessonsService {
     return [...this.publishing.values()].map((p) => p.run);
   }
 
-  /** Start the lessons pull requests that are due, one per repository at a time, in the background. */
-  publishDue(): void {
+  /**
+   * Start the lessons pull requests that are due, one per repository at a time, in the background. `mayStart` is the
+   * economy's word on a card: lessons of a project that may not start it now keep waiting.
+   */
+  publishDue(mayStart: (card: Card) => boolean): void {
     for (const due of this.d.store.due()) {
       const key = `${due.project}/${due.repo}`;
       if (this.publishing.has(key)) continue;
@@ -272,6 +275,7 @@ export class LessonsService {
       const repo = project?.repos.find((r) => r.name === due.repo);
       // Kept: the project or repository may be registered again.
       if (!project || !repo) continue;
+      if (!mayStart(this.draft(project, repo, "LESSONS-0"))) continue;
       const entry = { run: Promise.resolve(), card: null as string | null };
       this.publishing.set(key, entry);
       entry.run = this.publish(project, repo, (card) => {
@@ -394,10 +398,9 @@ export class LessonsService {
     }
   }
 
-  private async createCard(project: Project, repo: Repo): Promise<Card> {
-    const existing = (await this.d.cards(project)).map((c) => c.id);
-    const [id = ""] = this.d.cardIds.assign(project.slug, existing, ["LESSONS-?"]);
-    const draft: Card = {
+  /** The card a lessons pull request is recorded as, with the risk boros enforces for it. */
+  private draft(project: Project, repo: Repo, id: string): Card {
+    const card: Card = {
       id,
       title: "Add the lessons learned to the project's rules",
       project: project.slug,
@@ -417,8 +420,14 @@ export class LessonsService {
       references: [],
       createdAt: this.d.now().toISOString(),
     };
+    return { ...card, risk: effectiveRisk(card, project.slug) };
+  }
+
+  private async createCard(project: Project, repo: Repo): Promise<Card> {
+    const existing = (await this.d.cards(project)).map((c) => c.id);
+    const [id = ""] = this.d.cardIds.assign(project.slug, existing, ["LESSONS-?"]);
     try {
-      return await this.d.backend.createCard(project, { ...draft, risk: effectiveRisk(draft, project.slug) });
+      return await this.d.backend.createCard(project, this.draft(project, repo, id));
     } catch (e) {
       this.d.cardIds.release(project.slug, [id]);
       throw e;

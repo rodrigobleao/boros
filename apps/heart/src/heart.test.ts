@@ -1685,8 +1685,9 @@ describe("the lessons pull request", () => {
     await env.backend.createCard(env.heart.projects.get("app"), card);
     await env.heart.command("app", "bite", "APP-1");
     await env.heart.idle();
-    const tick = async () => {
-      await env.heart.tick();
+    // A lessons card starts only where the economy allows a card: `eat` makes the project eat and ticks.
+    const eat = async () => {
+      await env.heart.command("app", "eat");
       await env.heart.idle();
     };
     const later = (hours: number) => {
@@ -1694,12 +1695,27 @@ describe("the lessons pull request", () => {
     };
     const status = () => env.backend.cards.get("app/LESSONS-1")?.status;
     const lessonCards = () => [...env.backend.cards.values()].filter((c) => c.id.startsWith("LESSONS-"));
-    return { ...env, tick, later, status, lessonCards };
+    return { ...env, eat, later, status, lessonCards };
   }
+
+  it("is not made while the project is not eating", async () => {
+    const t = await learned(many(10));
+    await t.heart.tick();
+    await t.heart.idle();
+    expect(t.lessonCards()).toHaveLength(0);
+  });
+
+  it("is not made while the user has paused the project", async () => {
+    const t = await learned(many(10));
+    await t.heart.command("app", "bask");
+    await t.heart.tick();
+    await t.heart.idle();
+    expect(t.lessonCards()).toHaveLength(0);
+  });
 
   it("is made as soon as 10 lessons wait, reviewed and merged", async () => {
     const t = await learned(many(10));
-    await t.tick();
+    await t.eat();
     expect(t.status()).toBe("done");
     expect(t.backend.prs.at(-1)).toMatchObject({ card: "LESSONS-1", branch: BRANCH, merged: true });
     expect(git(t.code, "diff", "--name-only", `main...${BRANCH}`).trim()).toBe(LESSONS);
@@ -1709,17 +1725,17 @@ describe("the lessons pull request", () => {
     expect(t.fake.sessions.some((o) => o.instructions.includes("# LESSONS-1"))).toBe(true);
     // Merged lessons are not proposed again.
     t.later(48);
-    await t.tick();
+    await t.eat();
     expect(t.lessonCards()).toHaveLength(1);
   });
 
   it("waits a day when fewer than 10 lessons wait", async () => {
     const t = await learned(["remember Y"]);
     t.later(23);
-    await t.tick();
+    await t.eat();
     expect(t.lessonCards()).toHaveLength(0);
     t.later(1);
-    await t.tick();
+    await t.eat();
     expect(t.status()).toBe("done");
     expect(git(t.code, "show", `${BRANCH}:${LESSONS}`)).toContain("- remember Y (APP-1)");
   });
@@ -1731,29 +1747,29 @@ describe("the lessons pull request", () => {
     git(t.code, "add", "-A");
     git(t.code, "commit", "-qm", "lessons");
     t.later(24);
-    await t.tick();
+    await t.eat();
     expect(t.lessonCards()).toHaveLength(0);
   });
 
   it("is closed when the review refuses it, and tried again a day later", async () => {
     const t = await learned(many(10), { verdict: changes });
-    await t.tick();
+    await t.eat();
     expect(t.status()).toBe("cancelled");
     expect(t.backend.prs.at(-1)).toMatchObject({ card: "LESSONS-1", closed: true, merged: false });
     expect(t.backend.comments.some((c) => c.body.includes("a line holds a secret"))).toBe(true);
-    await t.tick();
+    await t.eat();
     expect(t.lessonCards()).toHaveLength(1);
     t.later(24);
-    await t.tick();
+    await t.eat();
     expect(t.lessonCards()).toHaveLength(2);
   });
 
   it("merges only after the user's approval where its risk needs one", async () => {
-    // Not due yet when the setting changes, so APP-1 merged without it.
+    // The setting changes after APP-1 merged without it.
     const t = await learned(["remember Y"]);
     t.settings.update({ quality: { approvalRisks: ["low", "high"] } });
     t.later(24);
-    await t.heart.tick();
+    await t.heart.command("app", "eat");
     await until(() => t.heart.runner.pendingApprovals().includes("app/LESSONS-1"));
     expect(t.status()).toBe("awaiting_approval");
     expect(t.backend.prs.at(-1)?.merged).toBe(false);
@@ -1764,11 +1780,11 @@ describe("the lessons pull request", () => {
   });
 
   it("is cancelled by a restart that found it unfinished, keeping its lessons", async () => {
-    // Not due yet when the setting changes, so APP-1 merged without it.
+    // The setting changes after APP-1 merged without it.
     const t = await learned(["remember Y"]);
     t.settings.update({ quality: { approvalRisks: ["low", "high"] } });
     t.later(24);
-    await t.heart.tick();
+    await t.heart.command("app", "eat");
     await until(() => t.heart.runner.pendingApprovals().includes("app/LESSONS-1"));
     await t.heart.recover();
     await t.heart.idle();

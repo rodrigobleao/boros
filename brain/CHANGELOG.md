@@ -8,8 +8,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 
 ### Changed
 - Fang protocol: project lessons no longer travel in the card's branch. The heart keeps them, deduplicated, and
-  proposes them in one lessons pull request (`LESSONS-N`) once 10 wait or a day after the first; it is reviewed and
-  merged like any card (FIX-64).
+  proposes them in one lessons pull request (`LESSONS-N`) once 10 wait or a day after the first, only while the
+  project may start such a card (eating, or Always Feasting for its risk); it is reviewed and merged like any card
+  (FIX-64).
 - Head rules: a card whose branch is on the remote always continues on it, after a restart, a recovery or a retry; its
   open pull request is never overwritten and pushes only use `--force-with-lease`. `retry_card` with
   `"from": "scratch"` is the only way to start a card over: it closes the open pull request with a comment and the

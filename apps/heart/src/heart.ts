@@ -3484,7 +3484,9 @@ export class Heart {
     if (!holding) {
       this.startExpress(projects, cardsBy);
       this.preemptForUrgent(cardsBy);
-      if (!diskLow) this.lessons.publishDue();
+      // A lessons pull request is a card start like any other: only where the economy allows one.
+      if (!diskLow)
+        this.lessons.publishDue((c) => this.economy.hungry(c.project) && this.economy.eligible(c.project)(c));
     }
 
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
