@@ -70,6 +70,9 @@ quality:
 cards:
   defaultTokenBudget: 300000
   budgetAlert: 0.8
+  # A fang's turn with no progress for this long is nudged once; after as long again its work is checkpointed and its
+  # slot freed, and it is retried on its branch (0: never). Quota pauses, questions, CI and merges never count.
+  stallMinutes: 20
 
 interview:
   maxQuestionsPerRound: 5

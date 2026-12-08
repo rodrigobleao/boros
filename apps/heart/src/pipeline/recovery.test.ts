@@ -72,6 +72,7 @@ describe("what follows a stop", () => {
     ["review_exhausted", 0],
     ["quota_loop", 0],
     ["budget_exhausted", 0],
+    ["stalled", 3],
   ] as const)("gives cause %s %i automatic retries", (cause, retries) => {
     const { recovery } = store();
     const kinds = Array.from({ length: retries + 1 }, () => block(recovery, cause).kind);

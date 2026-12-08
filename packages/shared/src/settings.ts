@@ -191,6 +191,11 @@ export const SettingsSchema = z.object({
   cards: z.object({
     defaultTokenBudget: z.number().int().positive(),
     budgetAlert: ratio,
+    /**
+     * A fang whose turn shows no progress (no event from its agent) for this long is nudged once; after as long again
+     * its work is checkpointed and its slot freed (0: never). Quota pauses, questions, CI and merges never count.
+     */
+    stallMinutes: z.number().min(0),
   }),
   interview: z.object({
     maxQuestionsPerRound: z.number().int().min(1).max(10),

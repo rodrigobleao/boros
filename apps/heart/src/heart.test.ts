@@ -7373,3 +7373,169 @@ describe("a card storage migration under way (FIX-48)", () => {
     expect(t.issues.labels.get("me/app")?.size).toBe(0);
   });
 });
+
+describe("a fang that makes no progress (HEART-66)", () => {
+  /** A heart with a clock the test moves for retries, APP-1 ready, and a stall time of 120 ms. */
+  async function stalling(script: FakeScript) {
+    let clock = new Date("2026-12-08T10:00:00.000Z");
+    const env = setup(script, undefined, { now: () => clock });
+    env.settings.update({ cards: { stallMinutes: 0.002 } });
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(
+      project,
+      Card.parse({ ...newCard("APP-1"), project: "app", createdAt: "2026-12-08T00:00:00Z", status: "ready" }),
+    );
+    const bite = async () => {
+      await env.heart.command("app", "bite", "APP-1");
+      await env.heart.idle();
+    };
+    const later = async (ms: number) => {
+      clock = new Date(clock.getTime() + ms);
+      await env.heart.tick();
+    };
+    const status = () => env.backend.cards.get("app/APP-1")?.status;
+    const fangs = () => env.fake.sessions.filter((o) => o.level === "executor");
+    const interrupts = () =>
+      env.fake.sessions.flatMap((o, i) => (o.level === "executor" ? [env.fake.interrupts[i] ?? 0] : []));
+    return { ...env, project, bite, later, status, fangs, interrupts };
+  }
+
+  it("nudges a stalled fang once, and the card goes on to finish", async () => {
+    const heard: string[] = [];
+    const t = await stalling({
+      respond: (opts, text) => {
+        if (opts.level === "investigator") return approve;
+        heard.push(text);
+        return report("done");
+      },
+      hang: (opts, _text, turn) => opts.level === "executor" && turn === 0,
+      writes: { "src/a.ts": "a\n" },
+    });
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(t.interrupts()).toEqual([1]);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toContain("boros saw no progress from you");
+  });
+
+  it("checkpoints a fang that stays stalled after the nudge, frees its slot and resumes it on its branch", async () => {
+    const kept: boolean[] = [];
+    const t = await stalling({
+      respond: (opts) => {
+        if (opts.level === "investigator") return approve;
+        if (t.fake.sessions.indexOf(opts) === firstFang) return "still working";
+        kept.push(existsSync(join(opts.cwd, "src/first.ts")));
+        return report("done");
+      },
+      // The first fang answers its first turn without a report, then hangs and ignores every interrupt.
+      hang: (opts, _text, turn) =>
+        opts.level === "executor" && t.fake.sessions.indexOf(opts) === firstFang && turn >= 1
+          ? "ignoreInterrupt"
+          : false,
+      writes: (opts): Record<string, string> =>
+        t.fake.sessions.indexOf(opts) === firstFang ? { "src/first.ts": "first\n" } : {},
+    });
+    // The fake's first session of this heart that is a fang: none has started yet.
+    const firstFang = t.fake.sessions.length;
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.heart.runner.activeCards()).toEqual([]);
+    expect(t.heart.recovery.get("app", "APP-1")?.cause).toBe("stalled");
+    const stop = t.backend.comments.filter((c) => c.card === "APP-1").at(-1)?.body ?? "";
+    expect(stop).toContain("**Cause:** `stalled`");
+    expect(stop).toContain("no progress");
+
+    await t.later(10_000);
+    expect(t.status()).toBe("ready");
+    kept.length = 0;
+    await t.bite();
+    expect(t.status()).toBe("done");
+    const brief = t.fangs().at(-1)?.instructions ?? "";
+    expect(brief).toContain("Your worktree is on the card's existing branch");
+    expect(brief).toContain("**Cause:** `stalled`");
+    expect(kept[0]).toBe(true);
+  });
+
+  it("never counts a quota pause as a stall", async () => {
+    let refusals = 1;
+    const t = await stalling({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      quota: (opts) =>
+        opts.level === "executor" && refusals-- > 0
+          ? { resetsAt: new Date(Date.now() + 3_600_000).toISOString() }
+          : undefined,
+      writes: { "src/a.ts": "a\n" },
+    });
+    // The pause lasts 600 ms, five times the stall time.
+    t.settings.update({ feast: { quotaRetryMinutes: 0.01 } });
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(t.interrupts()).toEqual([0]);
+  });
+
+  it("never counts a turn waiting on a used-up quota window as a stall", async () => {
+    const t = await stalling({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      // The runtime waits 600 ms, five times the stall time, on a window at 100% before it answers.
+      quotaWait: (opts, _text, turn) => (opts.level === "executor" && turn === 0 ? 600 : undefined),
+      writes: { "src/a.ts": "a\n" },
+    });
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(t.interrupts()).toEqual([0]);
+  });
+
+  it("never counts CI checks or a merge that take longer than the stall time as a stall", async () => {
+    const t = await stalling({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/a.ts": "a\n" },
+    });
+    // Each wait lasts 600 ms, five times the stall time.
+    const waits: string[] = [];
+    const checks = t.backend.checks.bind(t.backend);
+    t.backend.checks = async () => {
+      await new Promise((r) => setTimeout(r, 600));
+      waits.push("checks");
+      return checks();
+    };
+    const merge = t.backend.merge.bind(t.backend);
+    t.backend.merge = async (...args: Parameters<MemoryBackend["merge"]>) => {
+      await new Promise((r) => setTimeout(r, 600));
+      waits.push("merge");
+      return merge(...args);
+    };
+    await t.bite();
+    expect(waits).toContain("checks");
+    expect(waits).toContain("merge");
+    expect(t.status()).toBe("done");
+    expect(t.backend.prs[0]?.merged).toBe(true);
+    expect(t.interrupts()).toEqual([0]);
+    expect(t.heart.recovery.get("app", "APP-1")?.cause).not.toBe("stalled");
+  });
+
+  it("never counts a question waiting for the user as a stall", async () => {
+    let asked = false;
+    const t = await stalling({
+      respond: (opts) => {
+        if (opts.level === "investigator") return approve;
+        if (asked) return report("done");
+        asked = true;
+        return report("needs_decision", {
+          question: "Drop the table?",
+          options: ["yes", "no"],
+          irreversible: true,
+        });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    void t.heart.command("app", "bite", "APP-1");
+    await until(() => t.status() === "needs_decision");
+    await new Promise((r) => setTimeout(r, 500));
+    expect(t.status()).toBe("needs_decision");
+    const fang = t.heart.sessions.list("app").find((s) => s.kind === "fang");
+    await t.heart.chat(fang?.id ?? "", "no");
+    await t.heart.idle();
+    expect(t.status()).toBe("done");
+    expect(t.interrupts()).toEqual([0]);
+  });
+});
