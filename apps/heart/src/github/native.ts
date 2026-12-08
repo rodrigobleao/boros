@@ -22,6 +22,16 @@ export interface CardStoreHooks {
   migrated?: (project: string, summary: string) => void;
 }
 
+/** What a conditional request on a project's cards told. */
+export interface CardChanges {
+  /** False when no repository's issues changed since the ETags sent. */
+  changed: boolean;
+  /** Repository (`owner/name`) → ETag to send next time. */
+  etags: Record<string, string>;
+  /** The longest `x-poll-interval` GitHub asked for, in seconds; null when it asked none. */
+  pollSeconds: number | null;
+}
+
 /** The token cannot read a migrated project's board. */
 export class ProjectScopeMissingError extends Error {
   constructor(project: string) {
@@ -89,6 +99,23 @@ export class GitHubCards {
     const board = await this.board(project);
     await this.migrate(project, board);
     return this.readNative(project, board);
+  }
+
+  /**
+   * Whether the project's issues changed since `etags` (repository → ETag), with one conditional request per
+   * repository. Unchanged repositories cost no rate limit.
+   */
+  async changes(project: Project, etags: Record<string, string>): Promise<CardChanges> {
+    let changed = false;
+    let pollSeconds: number | null = null;
+    const next: Record<string, string> = {};
+    for (const r of project.repos) {
+      const v = await this.gh.issuesVersion(r.github, etags[r.github] ?? null);
+      if (v.changed) changed = true;
+      if (v.etag) next[r.github] = v.etag;
+      if (v.pollSeconds !== null) pollSeconds = Math.max(pollSeconds ?? 0, v.pollSeconds);
+    }
+    return { changed, etags: next, pollSeconds };
   }
 
   async createCard(project: Project, card: Card): Promise<Card> {

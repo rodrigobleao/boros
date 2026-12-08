@@ -350,3 +350,32 @@ describe("without the project scope", () => {
     expect(problems).toEqual([]);
   });
 });
+
+describe("GitHub conditional requests on cards", () => {
+  it("sends each repository's ETag and reports no change while GitHub answers 304", async () => {
+    const { gh, store } = setup();
+    await store.createCard(project, card({}));
+    const first = await store.changes(project, {});
+    expect(first.changed).toBe(true);
+    const again = await store.changes(project, first.etags);
+    expect(again.changed).toBe(false);
+    expect(gh.versionCalls.slice(-2)).toEqual([
+      `acme/web ${first.etags["acme/web"]}`,
+      `acme/api ${first.etags["acme/api"]}`,
+    ]);
+  });
+
+  it("reports a change when an issue of any repository changed", async () => {
+    const { store } = setup();
+    await store.createCard(project, card({}));
+    const first = await store.changes(project, {});
+    await store.createCard(project, card({ id: "API-1", repo: "api" }));
+    expect((await store.changes(project, first.etags)).changed).toBe(true);
+  });
+
+  it("passes on GitHub's x-poll-interval", async () => {
+    const { gh, store } = setup();
+    gh.pollInterval = 90;
+    expect((await store.changes(project, {})).pollSeconds).toBe(90);
+  });
+});

@@ -50,11 +50,26 @@ export interface IssueWrite {
   stateReason?: "completed" | "not_planned" | null;
 }
 
+/** The answer to a conditional request on a repository's issues. */
+export interface IssuesVersion {
+  /** False when GitHub answered 304 Not Modified to the ETag sent. */
+  changed: boolean;
+  /** The ETag to send next time; null when GitHub sent none. */
+  etag: string | null;
+  /** GitHub's `x-poll-interval` in seconds, when it sent one. */
+  pollSeconds: number | null;
+}
+
 export interface GitHubIssues {
   /** OAuth scopes of the token; null when GitHub does not say (fine-grained tokens). */
   scopes(): Promise<string[] | null>;
   /** Every issue of a repository (no pull requests); `boardId` also reads its item on that board. */
   listIssues(repo: string, boardId: string | null): Promise<RawIssue[]>;
+  /**
+   * Whether any issue of a repository changed since `etag` (a conditional request: a 304 costs no rate limit).
+   * Board field values are not issue changes: GitHub does not report them here.
+   */
+  issuesVersion(repo: string, etag: string | null): Promise<IssuesVersion>;
   createIssue(
     repo: string,
     input: { title: string; body: string; labels: string[]; milestone: number | null; type: string | null },

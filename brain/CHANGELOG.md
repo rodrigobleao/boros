@@ -10,6 +10,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
+- Defaults: `github.reconcileSeconds` (60): the tick decides from the local card cache and never calls GitHub; each
+  project's cards are reconciled with GitHub this often, with conditional requests (ETag, `x-poll-interval`), and at
+  once after boros changes one of its cards (HEART-54).
 - Head rules: `lick all [long-term]` and `lick stop` are commands the heart handles: a queue of backlog interviews,
   a few card chats at a time, autonomous by default; a card chat opened by it ends with `promote_card` or
   `cancel_card` (ADR 0030, HEART-39).

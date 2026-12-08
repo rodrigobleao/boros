@@ -178,6 +178,11 @@ sandbox:
 web:
   port: 7414
 
+# The tick decides from boros's local card cache; each project's cards are reconciled with GitHub this often, with
+# conditional requests (a longer x-poll-interval from GitHub wins).
+github:
+  reconcileSeconds: 60
+
 # Widening a card's write scope. A fang's request for paths inside the repository that match no protected pattern
 # and no running card's write scope is granted at once; anything else goes to the judge.
 scope:

@@ -1,6 +1,6 @@
 import type { Octokit } from "octokit";
 import { z } from "zod";
-import type { Board, BoardField, GitHubIssues, IssueWrite, RawIssue } from "./port";
+import type { Board, BoardField, GitHubIssues, IssuesVersion, IssueWrite, RawIssue } from "./port";
 
 const LABEL_COLORS: Record<string, string> = {
   status: "2DD4BF",
@@ -116,6 +116,35 @@ function toBoard(node: z.infer<typeof BoardNode>): Board {
   return { id: node.id, title: node.title, fields: node.fields.nodes.flatMap(toField) };
 }
 
+type Headers = Record<string, string | number | undefined>;
+
+/** The ETag and poll interval of a response; `etag` when the response repeats none (a 304 may omit it). */
+function versionHeaders(
+  headers: Headers,
+  etag: string | null,
+): { etag: string | null; pollSeconds: number | null } {
+  const tag = headers.etag;
+  const poll = Number(headers["x-poll-interval"]);
+  return {
+    etag: typeof tag === "string" && tag.length > 0 ? tag : etag,
+    pollSeconds: Number.isFinite(poll) && poll > 0 ? poll : null,
+  };
+}
+
+const NotModified = z.object({
+  status: z.literal(304),
+  response: z
+    .object({ headers: z.record(z.string(), z.union([z.string(), z.number(), z.undefined()])) })
+    .optional(),
+});
+
+/** Octokit rejects a 304: its headers when `e` is one, else null. */
+function notModifiedHeaders(e: unknown): Headers | null {
+  const parsed = NotModified.safeParse(e);
+  if (!parsed.success) return null;
+  return parsed.data.response?.headers ?? {};
+}
+
 /** The GitHub boundary of card storage, through Octokit (REST and GraphQL). Every response is validated. */
 export class OctokitIssues implements GitHubIssues {
   constructor(private readonly octokit: Octokit) {}
@@ -181,6 +210,27 @@ export class OctokitIssues implements GitHubIssues {
       after = info.hasNextPage ? info.endCursor : null;
     } while (after);
     return out;
+  }
+
+  async issuesVersion(fullName: string, etag: string | null): Promise<IssuesVersion> {
+    const { owner, repo } = this.split(fullName);
+    try {
+      // The most recently updated issue: its ETag changes whenever any issue (or pull request) of the repo does.
+      const res = await this.octokit.request("GET /repos/{owner}/{repo}/issues", {
+        owner,
+        repo,
+        state: "all",
+        sort: "updated",
+        direction: "desc",
+        per_page: 1,
+        headers: etag ? { "if-none-match": etag } : {},
+      });
+      return { changed: true, ...versionHeaders(res.headers, null) };
+    } catch (e) {
+      const notModified = notModifiedHeaders(e);
+      if (!notModified) throw e;
+      return { changed: false, ...versionHeaders(notModified, etag) };
+    }
   }
 
   async createIssue(
