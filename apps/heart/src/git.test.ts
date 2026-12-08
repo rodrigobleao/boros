@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../test/temp";
@@ -54,6 +54,75 @@ describe("pushing", () => {
     git(r.code, "commit", "-q", "--amend", "--allow-empty", "-m", "rewritten");
     await expect(new Git(r.code).push("main", { rewritten: true })).rejects.toThrow();
     expect(git(r.remote, "rev-parse", "main")).toBe(theirs);
+  });
+});
+
+describe("bringing a branch up to date", () => {
+  /** A `card` branch and `main` that both changed a.ts after they parted; `main` is checked out. */
+  function diverged() {
+    const code = tempDir("git-rebase");
+    git(code, "init", "-q", "-b", "main");
+    git(code, "config", "user.name", "t");
+    git(code, "config", "user.email", "t@t");
+    const commit = (file: string, text: string) => {
+      writeFileSync(join(code, file), text);
+      git(code, "add", "-A");
+      git(code, "commit", "-qm", `change ${file}`);
+    };
+    commit("a.ts", "base\n");
+    git(code, "checkout", "-q", "-b", "card");
+    commit("a.ts", "card\n");
+    git(code, "checkout", "-q", "main");
+    commit("a.ts", "main\n");
+    return { code, commit };
+  }
+
+  /** As `diverged`, with the conflict resolved by merging `main` into `card`. */
+  function resolvedByMerge() {
+    const r = diverged();
+    git(r.code, "checkout", "-q", "card");
+    expect(() => git(r.code, "merge", "-q", "main")).toThrow();
+    r.commit("a.ts", "main and card\n");
+    git(r.code, "checkout", "-q", "main");
+    return r;
+  }
+
+  it("keeps a conflict resolved by a merge when the base moves again", async () => {
+    const r = resolvedByMerge();
+    r.commit("b.ts", "b\n");
+    git(r.code, "checkout", "-q", "card");
+    const before = git(r.code, "rev-parse", "HEAD").trim();
+
+    expect(await new Git(r.code).rebase("main")).toBe(true);
+
+    expect(readFileSync(join(r.code, "a.ts"), "utf8")).toBe("main and card\n");
+    expect(readFileSync(join(r.code, "b.ts"), "utf8")).toBe("b\n");
+    expect(() => git(r.code, "merge-base", "--is-ancestor", "main", "HEAD")).not.toThrow();
+    expect(() => git(r.code, "merge-base", "--is-ancestor", before, "HEAD")).not.toThrow();
+  });
+
+  it("leaves a merged branch untouched when the base conflicts with it again", async () => {
+    const r = resolvedByMerge();
+    r.commit("a.ts", "main again\n");
+    git(r.code, "checkout", "-q", "card");
+    const before = git(r.code, "rev-parse", "HEAD");
+
+    expect(await new Git(r.code).rebase("main")).toBe(false);
+
+    expect(git(r.code, "rev-parse", "HEAD")).toBe(before);
+    expect(git(r.code, "status", "--porcelain")).toBe("");
+    expect(() => git(r.code, "rev-parse", "--verify", "-q", "MERGE_HEAD")).toThrow();
+  });
+
+  it("rebases a branch without merges, keeping its history linear", async () => {
+    const r = diverged();
+    git(r.code, "checkout", "-q", "-b", "other", "main~1");
+    r.commit("c.ts", "c\n");
+
+    expect(await new Git(r.code).rebase("main")).toBe(true);
+
+    expect(git(r.code, "rev-list", "--merges", "main..HEAD")).toBe("");
+    expect(git(r.code, "rev-parse", "HEAD~1")).toBe(git(r.code, "rev-parse", "main"));
   });
 });
 
