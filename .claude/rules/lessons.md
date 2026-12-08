@@ -73,3 +73,4 @@ longer true.
 - In heart.ts, cards are written through this.backend (the CachedBackend), never this.d.backend: code merged from main that uses d.backend skips the card cache (HEART-54)
 - Every run of a card continues on its branch when it exists on the remote (pipeline/recovery.ts cardStart); only a retry with from: "scratch" starts over, so tests that expect a fresh branch after a restart must delete the remote branch (FIX-63)
 - MemoryBackend.closePullRequests drops its comment: to assert it in heart.test.ts, wrap it with Object.assign and Parameters<CardsBackend["closePullRequests"]> (FIX-63)
+- CardRunner's active map entry gains fields over time (conversing, pauseFor from HEART-65): every place that calls active.set must set all of them, not only run() (FIX-56)
