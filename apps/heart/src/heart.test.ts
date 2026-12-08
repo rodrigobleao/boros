@@ -6487,4 +6487,103 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     const fang = t.fake.sessions.filter((s) => s.level === "executor").at(-1);
     expect(fang?.instructions).toContain(`Your worktree is on the card's existing branch \`${branch}\``);
   });
+
+  /** A high-risk boros card run until it awaits the user's approval, with its pushed branch's commit. */
+  async function awaitingApproval() {
+    const t = borosHeart({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "notes/a.md": "a\n" },
+    });
+    await t.backend.createCard(
+      t.project,
+      Card.parse({
+        ...newCard("BOR-1", { repo: "boros", writeScope: ["notes/**"], risk: "high" }),
+        project: "boros",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "ready",
+      }),
+    );
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => t.status("BOR-1") === "awaiting_approval");
+    const branch = t.db.kvGet("branch:boros/BOR-1") ?? "";
+    const pushed = () => git(t.c.repo, "ls-remote", "origin", `refs/heads/${branch}`).trim();
+    return { ...t, pushed };
+  }
+
+  it("keeps a card awaiting approval across a restart, its pull request untouched; approving it merges it", async () => {
+    const t = await awaitingApproval();
+    expect(t.status("BOR-1")).toBe("awaiting_approval");
+    const before = t.pushed();
+
+    const h = t.restart();
+    expect(await h.recover()).toEqual([]);
+    expect(t.status("BOR-1")).toBe("awaiting_approval");
+    expect(t.backend.prs).toEqual([expect.objectContaining({ card: "BOR-1", merged: false })]);
+    expect(t.backend.prs[0]?.closed).toBeUndefined();
+    expect(t.pushed()).toBe(before);
+    expect(h.runner.pendingApprovals()).toEqual(["boros/BOR-1"]);
+
+    expect(h.runner.approve("boros", "BOR-1")).toBe(true);
+    await until(() => t.status("BOR-1") === "done");
+    expect(t.status("BOR-1")).toBe("done");
+    expect(t.backend.prs[0]?.merged).toBe(true);
+    expect(h.leases()).toEqual([]);
+  });
+
+  it("leaves no running card behind when a card awaiting approval names a repository the project lost", async () => {
+    const t = await awaitingApproval();
+    const h = t.restart();
+    h.projects.upsert({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "other", path: t.c.repo, github: "me/boros" }],
+    });
+    await h.recover();
+    await h.idle();
+    // Nobody could ever approve it: it is blocked with its reason.
+    expect(t.status("BOR-1")).toBe("blocked");
+    expect(t.backend.comments.at(-1)?.body).toContain('unknown repo "boros"');
+    expect(h.runner.activeCards()).toEqual([]);
+    expect(h.leases()).toEqual([]);
+    expect(h.runningCards()).toEqual([]);
+  });
+
+  it("blocks a card whose merge crashes after its approval; retried with the same files, it merges without asking again", async () => {
+    const t = await awaitingApproval();
+    const h = t.restart();
+    await h.recover();
+    const checks = t.backend.checks.bind(t.backend);
+    let crash = true;
+    t.backend.checks = async (...args: Parameters<typeof checks>) => {
+      if (crash) throw new Error("ENOSPC: no space left on device");
+      return checks(...args);
+    };
+    expect(h.runner.approve("boros", "BOR-1")).toBe(true);
+    await until(() => t.status("BOR-1") === "blocked");
+    expect(t.backend.prs[0]?.merged).toBe(false);
+
+    crash = false;
+    await h.retryCard("boros", "BOR-1", "Retried by the user.");
+    await h.command("boros", "bite", "BOR-1");
+    await until(() => t.status("BOR-1") === "done");
+    expect(t.backend.prs.at(-1)?.merged).toBe(true);
+    expect(h.runner.pendingApprovals()).toEqual([]);
+  });
+
+  it("updates itself when the only running cards await approval", async () => {
+    const t = await awaitingApproval();
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+    // Nothing was checkpointed: the card did not become a retry.
+    expect(t.db.kvGet("retry:boros/BOR-1") ?? "").toBe("");
+
+    const h = t.restart();
+    await h.recover();
+    expect(t.status("BOR-1")).toBe("awaiting_approval");
+    expect(h.runner.approve("boros", "BOR-1")).toBe(true);
+    await until(() => t.status("BOR-1") === "done");
+    expect(t.backend.prs[0]?.merged).toBe(true);
+  });
 });
