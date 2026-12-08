@@ -52,7 +52,7 @@ when it starts with a command word.
 | Procedures | `.claude/skills/<name>/SKILL.md` |
 | Architecture decisions | `docs/adr/NNNN-title.md` (or the project's existing decision log) |
 | Contracts | In the code that owns them (OpenAPI, schemas, shared types) |
-| Lessons learned | `.claude/rules/lessons.md`, added by the heart in each card's pull request |
+| Lessons learned | `.claude/rules/lessons.md`, added by the heart in a periodic lessons pull request (`LESSONS-N`) |
 | Card reports and handoffs | Comments on the card's GitHub issue |
 | Related repositories | A "Related repositories" section in each repository's `AGENTS.md` |
 
