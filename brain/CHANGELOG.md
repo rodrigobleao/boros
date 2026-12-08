@@ -7,6 +7,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ## [Unreleased]
 
 ### Changed
+- Head rules and `plan-cards` skill: `update_card` edits a backlog card in place (`title`, `description`, `acceptance`, `dependsOn`, `lane`,
+  `priorityCritical`) and takes `priorityCritical` on any unfinished card. A failed action holds back the actions of
+  the same message that depend on it, and cancellations run last (ADR 0038, FIX-49).
 - Head rules, `plan-cards` and `milk` skills: the heart assigns card ids. New cards carry placeholders (`WEB-?1`),
   which the heart resolves in dependencies and text, and the action result lists the final ids (FIX-26).
 

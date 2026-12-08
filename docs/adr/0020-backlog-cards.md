@@ -1,6 +1,6 @@
 # 0020. Backlog cards in two lanes
 
-- Status: accepted
+- Status: accepted; how a backlog card changes is superseded by [0038](0038-head-edits-backlog-cards.md)
 - Date: 2026-12-04
 
 ## Context

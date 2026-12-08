@@ -71,6 +71,13 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
       if (!before) throw new Error(`${id} kept no previous fields`);
       if (card.status === "done" || card.status === "cancelled")
         throw new Error(`${card.id} is already ${card.status}: ${id} cannot be undone`);
+      // The previous fields of a backlog card would leave a planned one without scope or criteria, and back.
+      if ((before.status === "backlog") !== (card.status === "backlog"))
+        throw new Error(
+          before.status === "backlog"
+            ? `${card.id} left the backlog since ${id}: undo its promotion first`
+            : `${card.id} is back in the backlog since ${id}: ${id} cannot be undone`,
+        );
       await d.restore(project, { ...before, status: card.status, issue: card.issue ?? before.issue });
       await d.comment(project, card, `### boros restored this card's previous fields\n\n${reason}`);
       note = `${card.id}'s previous fields are restored.`;
