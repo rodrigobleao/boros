@@ -63,3 +63,5 @@ longer true.
 - In heart.test.ts, waitingCard's fake head repeats the action set by `say` on heart-initiated turns too: expect the repeat to be handled (or refused) when an action triggers a follow-up turn (FIX-50)
 - The full `pnpm check` can exceed the 10-minute command limit: run lint and typecheck, `pnpm --filter @boros/heart test --exclude src/heart.test.ts`, `pnpm --filter @boros/heart test src/heart.test.ts` and `pnpm test:e2e` as separate commands, plus the shared and ui tests (FIX-49)
 - When the heart blocks a retried card for .claude/rules/lessons.md, merge origin/main into the branch after restoring the file: main's own later lessons commits keep the file in the branch's three-dot diff otherwise (HEART-65)
+- On a retry the fang may merge or rebase on origin/main: any runner check comparing the branch with its own start commit (startSha) sees other cards' changes; compare against the merge base (`base...HEAD`) instead (FIX-55)
+- In heart.test.ts, blockedCard({ origin: true, later }) runs `later(worktree)` in every fang after the first; simulate another card merging by cloning t.remote, committing and pushing main (FIX-55)
