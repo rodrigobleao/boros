@@ -5464,6 +5464,91 @@ describe("blocked-card recovery (ADR 0039)", () => {
     expect(t.heart.recovery.get("app", "APP-1")?.attempts).toEqual({ ci_failed: 1 });
   });
 
+  it("keeps a ci_failed retry's rebase and fixes when that retry stops before pushing", async () => {
+    let code = "";
+    let runs = 0;
+    const seen = { fix: false, other: false };
+    const t = await recovering(
+      {
+        respond: (opts, text) => {
+          if (opts.level === "investigator") return approve;
+          if (!text.startsWith("Implement this card now")) return report("done");
+          runs++;
+          if (runs === 3) {
+            seen.fix = existsSync(join(opts.cwd, "src/fix.ts"));
+            seen.other = existsSync(join(opts.cwd, "src/other.ts"));
+          }
+          if (runs === 2) {
+            writeFileSync(join(opts.cwd, "src/fix.ts"), "fix\n");
+            return report("blocked", { summary: "the fix needs a decision" });
+          }
+          return report("done");
+        },
+        writes: { "src/a.ts": "a\n" },
+      },
+      {},
+      { origin: true },
+    );
+    code = t.code;
+    const checks = t.backend.checks.bind(t.backend);
+    // CI fails, and another card merges into main meanwhile, without conflicting.
+    t.backend.checks = async () => {
+      writeFileSync(join(code, "src/other.ts"), "other\n");
+      git(code, "add", "-A");
+      git(code, "commit", "-qm", "feat(APP-9): other");
+      git(code, "push", "-q", "origin", "main");
+      t.backend.checks = async () => "failure";
+      return "failure";
+    };
+    await t.bite();
+    expect(t.stops().at(-1)).toContain("**Cause:** `ci_failed`");
+
+    t.backend.checks = checks;
+    await t.later(10_000);
+    await t.bite();
+    expect(t.stops().at(-1)).toContain("**Cause:** `fang_blocked`");
+
+    await t.later(10_000);
+    await t.bite();
+    expect(seen).toEqual({ fix: true, other: true });
+    expect(t.status()).toBe("done");
+    const branch = t.backend.prs[0]?.branch ?? "";
+    expect(git(t.remote, "show", `${branch}:src/fix.ts`)).toBe("fix\n");
+  });
+
+  it("retries a cancelled CI on the unchanged work with a new commit, without implementing the card again", async () => {
+    const prompts: string[] = [];
+    const t = await recovering(
+      {
+        respond: (opts, text) => {
+          if (opts.level === "investigator") return approve;
+          prompts.push(text);
+          return report("done");
+        },
+        writes: { "src/a.ts": "a\n" },
+      },
+      {},
+      { origin: true },
+    );
+    const checks = t.backend.checks.bind(t.backend);
+    t.backend.checks = async () => "cancelled";
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("**Cause:** `ci_cancelled`");
+    expect(t.stops().at(-1)).toContain("attempt 1 of 3");
+    const branch = t.backend.prs[0]?.branch ?? "";
+    const before = git(t.remote, "rev-parse", branch);
+
+    t.backend.checks = checks;
+    await t.later(10_000);
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(prompts.filter((p) => p.startsWith("Implement this card now"))).toHaveLength(1);
+    expect(git(t.remote, "log", "-1", "--format=%s", branch).trim()).toBe("chore(APP-1): retry");
+    expect(git(t.remote, "rev-parse", `${branch}^`)).toBe(before);
+    expect(t.backend.prs[0]?.merged).toBe(true);
+  });
+
   it("does not retry a card whose review kept requesting changes", async () => {
     const t = await recovering({
       respond: (opts) =>

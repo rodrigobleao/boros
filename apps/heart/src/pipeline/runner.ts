@@ -741,6 +741,10 @@ export class CardRunner {
           return await this.stop(project, card, fang.id, worktree, step.why, "conflict");
         rebased = step.moved;
         resolution = step.report;
+        // Publish the rebase at once: a run that stops later keeps its work on top of it, so the next retry finds
+        // the local branch ahead of the remote one instead of resetting it to the pre-rebase remote branch.
+        if (hasRemote && rebased)
+          await new Git(worktree).run("push", "--force-with-lease", "-u", "origin", branch);
       }
       // A conflict or a cancelled CI says nothing against the change: it is not implemented again.
       let report =
