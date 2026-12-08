@@ -195,8 +195,9 @@ export function createApp(d: AppDeps) {
 
   app.get("/api/setup", async (c) => c.json(d.setup ? await d.setup() : []));
 
+  // Answered from the cache, never waiting on GitHub once the project was listed (FIX-59).
   app.get("/api/projects/:slug/cards", async (c) =>
-    c.json(await h.cards(h.projects.get(c.req.param("slug")))),
+    c.json(await h.boardCards(h.projects.get(c.req.param("slug")))),
   );
   app.get("/api/prey", async (c) => c.json(await h.prey.overview(h.projects.list())));
 
@@ -811,6 +812,13 @@ export function createApp(d: AppDeps) {
 
   // The PWA.
   if (existsSync(d.uiDist)) {
+    // The build's assets are named by their content, so a reload takes them from the browser (FIX-59). Never the
+    // page answered for a missing one.
+    app.use("/assets/*", async (c, next) => {
+      await next();
+      if (c.res.status === 200 && !c.res.headers.get("content-type")?.startsWith("text/html"))
+        c.res.headers.set("cache-control", "public, max-age=31536000, immutable");
+    });
     app.use("/*", serveStatic({ root: d.uiDist }));
     app.get("*", (c) => c.html(readFileSync(join(d.uiDist, "index.html"), "utf8")));
   } else {

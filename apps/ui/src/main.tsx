@@ -17,6 +17,7 @@ import { LiveContext } from "./lib/hooks";
 import { parseInboxSearch } from "./lib/inbox";
 import { Live } from "./lib/live";
 import { parseBoardSearch } from "./lib/notification";
+import { type CardStorage, forgetCards, persistCards } from "./lib/query-persist";
 import { FeastPage } from "./routes/feast";
 import {
   ApprovalsPage,
@@ -141,6 +142,18 @@ const qc = new QueryClient({
 });
 const live = new Live(qc);
 
+/** The last loaded cards are on screen before the heart answers (FIX-59). null: the browser refuses storage. */
+function keepCards(): CardStorage | null {
+  try {
+    persistCards(qc, window.localStorage);
+    return window.localStorage;
+  } catch (e) {
+    console.warn("boros: the board is not kept between reloads", e);
+    return null;
+  }
+}
+const cardStorage = keepCards();
+
 function App() {
   const status = useQuery({
     queryKey: ["auth"],
@@ -160,6 +173,11 @@ function App() {
       setConnected(true);
     }
   }, [status.data?.authenticated, connected]);
+
+  const signedOut = status.data?.authenticated === false;
+  useEffect(() => {
+    if (signedOut && cardStorage) forgetCards(qc, cardStorage);
+  }, [signedOut]);
 
   if (!status.data) return null;
   if (!status.data.authenticated)

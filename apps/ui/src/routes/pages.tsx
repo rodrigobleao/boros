@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useCallback, useEffect, useState } from "react";
-import { BoardColumns } from "../components/BoardColumns";
+import { BoardBody } from "../components/BoardBody";
 import { BoardNotices, CardActions, CardDetailsModal, Loader } from "../components/CardDetails";
 import { Chat } from "../components/Chat";
 import { DigestBody, HomeDigest } from "../components/DigestViews";
@@ -239,7 +239,8 @@ export function BoardPage() {
   const wanted = selected?.project === project ? selected.id : linked;
   // Looked up on every render, so the modal follows the board's updates.
   const open = view.cards.find((c) => c.id === wanted);
-  // Not while loading, nor while the last card's cancellation still waits for the heart.
+  // Not while loading, nor while the last card's cancellation still waits for the heart. Cards kept from the last
+  // visit are not loading: they show while the heart is asked (FIX-59).
   const loading = cards.data === undefined;
   const empty = !loading && view.cards.every((c) => c.status === "cancelled") && view.removing.length === 0;
   const close = () => {
@@ -261,24 +262,24 @@ export function BoardPage() {
           Cancelling {id}
         </p>
       ))}
-      {!loading && (empty || view.cards.some((c) => c.status !== "cancelled")) && (
-        <BoardColumns
-          cards={view.cards}
-          onCreate={() => void navigate(createCardTarget(project))}
-          renderCard={(c) => (
-            <CardItem
-              key={c.id}
-              project={project}
-              card={c}
-              pending={view.pending.has(c.id)}
-              onOpen={() => setSelected({ project, id: c.id, edit: false })}
-              onEdit={() => setSelected({ project, id: c.id, edit: true })}
-              onBite={() => bite(c.id)}
-              onApprove={() => approve(c.id)}
-            />
-          )}
-        />
-      )}
+      <BoardBody
+        cards={loading ? undefined : view.cards}
+        failed={cards.isError}
+        waiting={view.removing.length > 0}
+        onCreate={() => void navigate(createCardTarget(project))}
+        renderCard={(c) => (
+          <CardItem
+            key={c.id}
+            project={project}
+            card={c}
+            pending={view.pending.has(c.id)}
+            onOpen={() => setSelected({ project, id: c.id, edit: false })}
+            onEdit={() => setSelected({ project, id: c.id, edit: true })}
+            onBite={() => bite(c.id)}
+            onApprove={() => approve(c.id)}
+          />
+        )}
+      />
       {open && (
         <CardDetailsModal
           key={`${project}/${open.id}`}

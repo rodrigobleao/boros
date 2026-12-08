@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, realpathSync, rmSync } from "node:fs";
 import { cpus, loadavg, tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   Card,
   type CardDetails,
@@ -722,17 +723,56 @@ export class Heart {
    */
   async cards(project: Project): Promise<Card[]> {
     await this.reconciler.refresh(project);
+    return this.cachedCards(project.slug);
+  }
+
+  /**
+   * The board's cards (FIX-59): the cache as it is, at once, with any due reconcile running behind the answer; what
+   * it changes reaches the open board as `card.updated`. Only a project never listed yet waits for GitHub, and
+   * fails when that listing did, so an unknown board is never answered as an empty one.
+   */
+  async boardCards(project: Project): Promise<Card[]> {
+    const listed = () => this.d.db.kvGet(listedKey(project.slug)) !== null;
+    const known = listed() || this.cachedCards(project.slug).length > 0;
+    const refresh = this.reconciler.refresh(project);
+    if (known) {
+      void refresh.catch((e) => this.problem(e, `card reconcile of ${project.slug}`));
+      return this.cachedCards(project.slug);
+    }
+    await refresh;
+    const cards = this.cachedCards(project.slug);
+    if (cards.length === 0 && !listed())
+      throw new Error(`${project.slug}'s cards could not be listed on GitHub yet; boros will try again`);
+    return cards;
+  }
+
+  private cachedCards(project: string): Card[] {
     return this.d.db
-      .all<{ json: string }>("SELECT json FROM cards WHERE project = ? ORDER BY rowid", project.slug)
+      .all<{ json: string }>("SELECT json FROM cards WHERE project = ? ORDER BY rowid", project)
       .map((r) => JSON.parse(r.json) as Card);
   }
 
   /** GitHub is the source of truth: the cache becomes its list, in its order, and a card gone from it leaves. */
   private replaceCards(project: Project, cards: Card[]): void {
+    const gone = new Map(this.cachedCards(project.slug).map((c) => [c.id, c]));
+    const changed = cards.filter((c) => {
+      const before = gone.get(c.id);
+      gone.delete(c.id);
+      // Compared as stored: JSON drops the fields a listing leaves undefined.
+      return !isDeepStrictEqual(before, JSON.parse(JSON.stringify(c)));
+    });
     this.d.db.tx(() => {
       this.d.db.run("DELETE FROM cards WHERE project = ?", project.slug);
       for (const c of cards) this.cacheCard(project.slug, c);
+      this.d.db.kvSet(listedKey(project.slug), this.now().toISOString());
     });
+    // Open boards hear what changed on GitHub; a card gone from it reads as cancelled.
+    const removed = [...gone.values()].map((c) => ({ ...c, status: "cancelled" as const }));
+    for (const c of [...changed, ...removed])
+      this.hub.publish(
+        { type: "card.updated", project: project.slug, cardId: c.id, status: c.status },
+        project.slug,
+      );
   }
 
   /**
@@ -3969,6 +4009,9 @@ const ADOPT = /^ADOPT-\d+$/;
 const LESSONS = /^LESSONS-\d+$/;
 /** Cards the heart runs itself, never a fang. */
 const HEART_CARD = /^(RESCUE|ADOPT|LESSONS)-\d+$/;
+
+/** Set once a project's cards were listed in full, so an empty cache of it means it has none. */
+const listedKey = (project: string): string => `cards-listed:${project}`;
 
 /** Statuses of a card that reaches its end without anyone acting: it may track a blocking bug. */
 const RUNS_BY_ITSELF: ReadonlySet<CardStatus> = new Set<CardStatus>([
