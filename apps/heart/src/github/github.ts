@@ -3,6 +3,10 @@ import { Octokit } from "octokit";
 import { OctokitIssues } from "./octokit-issues";
 import type { GitHubIssues } from "./port";
 
+/** How long a merge GitHub is already doing may take to land: checks of the pull request, and the gap between them. */
+const MERGE_CHECKS = 30;
+const MERGE_CHECK_MS = 2_000;
+
 /**
  * Every GitHub operation goes through the heart, never through an agent: agents hold no GitHub credentials
  * (decision 35). The token is the one the GitHub CLI already has (`gh auth token`).
@@ -121,15 +125,52 @@ export class GitHub {
     }
   }
 
+  /**
+   * Squash-merge a pull request. A refusal is not the last word: GitHub answers "Merge already in progress" for a
+   * merge that then lands, and refuses to merge twice. So a pull request that is merged counts as success.
+   */
   async squashMerge(fullName: string, number: number, title: string): Promise<void> {
     const { owner, repo } = this.split(fullName);
-    await this.octokit.rest.pulls.merge({
-      owner,
-      repo,
-      pull_number: number,
-      merge_method: "squash",
-      commit_title: title,
-    });
+    try {
+      await this.octokit.rest.pulls.merge({
+        owner,
+        repo,
+        pull_number: number,
+        merge_method: "squash",
+        commit_title: title,
+      });
+    } catch (refusal) {
+      const inProgress = refusal instanceof Error && /merge already in progress/i.test(refusal.message);
+      await this.confirmMerged(fullName, number, refusal, inProgress ? MERGE_CHECKS : 1);
+    }
+  }
+
+  /** Return once the pull request is merged; throw `refusal` when it is still not after `checks` looks. */
+  private async confirmMerged(
+    fullName: string,
+    number: number,
+    refusal: unknown,
+    checks: number,
+  ): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    let failedCheck: unknown;
+    for (let check = 1; check <= checks; check++) {
+      if (check > 1) await new Promise((resolve) => setTimeout(resolve, MERGE_CHECK_MS));
+      try {
+        const { data } = await this.octokit.rest.pulls.get({ owner, repo, pull_number: number });
+        if (data.merged) return;
+        failedCheck = undefined;
+      } catch (error) {
+        failedCheck = error;
+      }
+    }
+    if (failedCheck === undefined) throw refusal;
+    throw new Error(
+      `${String(refusal)}; could not check whether #${number} is merged: ${String(failedCheck)}`,
+      {
+        cause: refusal,
+      },
+    );
   }
 
   async createRelease(fullName: string, tag: string, notes: string): Promise<void> {
