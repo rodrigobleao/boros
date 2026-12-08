@@ -55,4 +55,11 @@ describe("onlyHeartLessons", () => {
       ),
     ).toBe(false);
   });
+
+  it("accepts a lesson the heart added again in a later run, present once", () => {
+    const twice = [diff("+- remember Y (APP-1)"), diff("+- remember Y (APP-1)")];
+    expect(
+      onlyHeartLessons(diff("+- remember Y (APP-1)"), twice, file("# Lessons", "- remember Y (APP-1)")),
+    ).toBe(true);
+  });
 });
