@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
@@ -8,7 +9,7 @@ import { FakeAdapter } from "../runtimes/fake";
 import type { PermissionLevel } from "../runtimes/types";
 import { SessionManager } from "../sessions/manager";
 import { SettingsStore } from "../settings/store";
-import { buildPolicy, sensitivePaths } from "./policy";
+import { buildPolicy, seatbeltProfile, sensitivePaths } from "./policy";
 
 const brain = join(import.meta.dirname, "../../../../brain");
 
@@ -224,5 +225,97 @@ describe("buildPolicy lock dirs", () => {
 describe("paths no agent may read", () => {
   it("include the local CLI token, which controls the heart (ADR 0022)", () => {
     expect(sensitivePaths("/Users/me")).toContain("/Users/me/.boros/cli-token");
+  });
+});
+
+describe("the eval suite (ADR 0034)", () => {
+  const LEVELS: PermissionLevel[] = ["planner", "investigator", "executor"];
+
+  it("is denied to every session, as configured and resolved", () => {
+    const { home, settings, policy } = setup();
+    const evals = join(home, "evals");
+    mkdirSync(evals);
+    settings.update({ evals: { dir: evals } });
+    for (const level of LEVELS) {
+      const p = policy(level);
+      expect(p.deniedReads).toContain(evals);
+      expect(p.deniedReads).toContain(realpathSync(evals));
+      expect(p.writable.some((w) => w.startsWith(evals) || w.startsWith(realpathSync(evals)))).toBe(false);
+    }
+  });
+
+  it("is denied with the home folder expanded before it exists", () => {
+    const { policy } = setup();
+    expect(policy("executor").deniedReads).toContain(join(homedir(), "Dev/boros-evals"));
+  });
+
+  it("refuses a session whose working folder is inside it", () => {
+    const { home, settings, storesDir } = setup();
+    const evals = join(home, "evals");
+    settings.update({ evals: { dir: evals } });
+    for (const level of LEVELS)
+      expect(() =>
+        buildPolicy({
+          settings: settings.get(),
+          runtime: "fake",
+          level,
+          project: "app",
+          storesDir,
+          lockRoot: join(home, "tmp"),
+          workDir: join(evals, "cases/X-1"),
+          readDirs: [],
+          allowWebSearch: false,
+        }),
+      ).toThrow(/eval suite/);
+  });
+
+  it("refuses a read folder inside it", () => {
+    const { home, settings, storesDir } = setup();
+    const evals = join(home, "evals");
+    settings.update({ evals: { dir: evals } });
+    expect(() =>
+      buildPolicy({
+        settings: settings.get(),
+        runtime: "fake",
+        level: "investigator",
+        project: "app",
+        storesDir,
+        workDir: "/work",
+        readDirs: [evals],
+        allowWebSearch: false,
+      }),
+    ).toThrow(/eval suite/);
+  });
+});
+
+describe("seatbeltProfile", () => {
+  const policy = {
+    writable: ["/work", "/stores/app/pnpm"],
+    readable: ["/work"],
+    deniedReads: ["/Users/me/.ssh", "/Users/me/Dev/boros-evals"],
+    allowedDomains: [],
+    allowedCommands: [],
+    allowCommands: true,
+    env: {},
+  };
+
+  it("denies every write but the policy's writable folders and the devices", () => {
+    const p = seatbeltProfile(policy);
+    expect(p).toContain("(deny file-write*)");
+    expect(p).toMatch(
+      /\(allow file-write\* .*\(literal "\/dev\/null"\).*\(subpath "\/work"\) \(subpath "\/stores\/app\/pnpm"\)\)/,
+    );
+  });
+
+  it("denies reading and writing the denied paths, after every allow", () => {
+    const lines = seatbeltProfile(policy).split("\n");
+    expect(lines.at(-1)).toBe(
+      '(deny file-read* file-write* (subpath "/Users/me/.ssh") (subpath "/Users/me/Dev/boros-evals"))',
+    );
+  });
+
+  it("escapes quotes and refuses control characters in paths", () => {
+    expect(seatbeltProfile({ ...policy, writable: ['/a"b'] })).toContain('(subpath "/a\\"b")');
+    expect(() => seatbeltProfile({ ...policy, writable: ["/a\nb"] })).toThrow(/control character/);
   });
 });

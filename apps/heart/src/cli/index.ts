@@ -4,7 +4,13 @@ import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { execa } from "execa";
 import { Passkeys } from "../auth/passkeys";
+import { Hub } from "../core/hub";
 import { Db } from "../db/database";
+import { EVAL_USAGE, formatSuite, parseEvalArgs } from "../evals/cli";
+import { ensureEvalsDir } from "../evals/repo";
+import { runEval } from "../evals/run";
+import { EvalStore } from "../evals/store";
+import { evalTempRoot } from "../evals/temp";
 import { Git } from "../git";
 import { pushHealth } from "../notifications/notifier";
 import { borosPaths } from "../paths";
@@ -12,6 +18,9 @@ import { loadPrey } from "../prey/prey";
 import { BOROS_SLUG, PREY_SLUG, Projects } from "../projects";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
+import { FakeAdapter } from "../runtimes/fake";
+import { Instructions } from "../sessions/instructions";
+import { SessionManager } from "../sessions/manager";
 import { SettingsStore, settingsPaths } from "../settings/store";
 import { ensureIdentity, isMountPoint, resolveHome, volumeOf } from "../volume/home";
 import { CONTROL_USAGE, controlRequest, sendControl } from "./control";
@@ -87,6 +96,12 @@ async function install() {
     } else warn("gh is not logged in: boros-settings stays local until you run `gh auth login` and push it");
   }
   ok(`settings repo ${paths.settingsRepo}`);
+
+  // The eval suite (ADR 0034): a private repository no agent session can read or write.
+  const evalsDir = await ensureEvalsDir(
+    new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain)).get().evals.dir,
+  );
+  ok(`eval suite ${evalsDir}`);
 
   // The heart clones private repositories (new projects, reference implementations) over HTTPS with gh's token.
   if (await has("gh", ["auth", "status"])) {
@@ -296,6 +311,65 @@ async function doctor(withIsolation: boolean) {
   return problems;
 }
 
+/**
+ * `boros eval run …` (ADR 0034): runs the selection on this Mac with the current brain, with no GitHub backend, and
+ * stores the results in the heart's database.
+ */
+async function evals(args: string[]): Promise<number> {
+  const parsed = parseEvalArgs(args);
+  if (!parsed) {
+    say(`usage: ${EVAL_USAGE}`);
+    return 1;
+  }
+  const { isolationResults } = await import("../main");
+  const isolation = isolationResults(paths.home);
+  const db = new Db(paths.db);
+  // Never the heart's ~/.boros/tmp: its janitor deletes there every folder of a session it does not run.
+  const temp = evalTempRoot(paths.home);
+  try {
+    const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
+    const instructions = new Instructions(paths.brain);
+    const sessions = new SessionManager({
+      db,
+      hub: new Hub(),
+      settings,
+      adapters: {
+        claude: new ClaudeAdapter(paths.mounts),
+        codex: new CodexAdapter(),
+        fake: new FakeAdapter(),
+      },
+      transcriptsDir: paths.transcripts,
+      usage: { onRateLimit: () => {} },
+      // The same rule as the heart: executing roles need a runtime whose sandbox is proven.
+      isolated: (r) => r === "claude" || r === "fake" || isolation[r] === true,
+      brainVersion: instructions.version(),
+      tempRoot: temp.path,
+      warn: (m) => warn(m),
+    });
+    const result = await runEval(
+      {
+        sessions,
+        settings,
+        instructions,
+        store: new EvalStore(db),
+        storesDir: paths.stores,
+        // Card worktrees hold later versions of boros's code than a case's base.
+        hiddenDirs: [paths.worktrees],
+        log: (line) => say(`  ${line}`),
+      },
+      parsed,
+    );
+    say(formatSuite(result));
+    return 0;
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+    return 1;
+  } finally {
+    temp.remove();
+    db.close();
+  }
+}
+
 async function upgrade() {
   say("Upgrading boros");
   const git = new Git(paths.repo);
@@ -327,10 +401,14 @@ async function main() {
       return;
     case "upgrade":
       return upgrade();
+    case "eval":
+      process.exitCode = await evals(rest);
+      return;
     default: {
       const request = controlRequest([cmd ?? "", ...rest]);
       if (!request) {
         say("usage: boros <install | start [--demo] | stop | pair | doctor [--isolation] | upgrade>");
+        say(`       ${EVAL_USAGE}`);
         say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);
         return;
       }

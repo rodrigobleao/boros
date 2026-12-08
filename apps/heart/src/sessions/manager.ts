@@ -46,6 +46,8 @@ export interface StartSession {
   extraDomains?: string[];
   extraCommands?: string[];
   allowWebSearch: boolean;
+  /** Folders this session must not read on top of the usual ones (an eval case's source repository, ADR 0034). */
+  hiddenDirs?: string[];
   override?: { runtime: RuntimeId; tier: Tier };
   resume?: string;
   /** Start again an existing session (a head chat after a restart or a model switch): same id, same history. */
@@ -205,7 +207,10 @@ export class SessionManager {
       project: spec.project,
       // Transcripts, caches and status files are siblings in the state folder.
       storesDir: storesIn(dirname(this.deps.transcriptsDir)),
-      hiddenDirs: hiddenStatus(statusIn(dirname(this.deps.transcriptsDir)), spec),
+      hiddenDirs: [
+        ...hiddenStatus(statusIn(dirname(this.deps.transcriptsDir)), spec),
+        ...(spec.hiddenDirs ?? []),
+      ],
       workDir: spec.cwd,
       readDirs: spec.readDirs,
       extraDomains: spec.extraDomains,

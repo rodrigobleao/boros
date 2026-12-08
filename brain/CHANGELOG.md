@@ -62,6 +62,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   blocks everything pauses one low-priority fang at a turn boundary when the express slot is taken (HEART-65).
 - Head rules: `close_card` closes an unfinished card as done when its fix is already on the default branch, naming
   the commit; the digest lists it and the user may undo it (FIX-47).
+- Defaults: `evals.dir` (`~/Dev/boros-evals`), `evals.k` (3) and `evals.checks`: the eval suite of golden cases,
+  replayed at their base commit and graded by outcome; no agent session can read or write `evals.dir`
+  (ADR 0034, HEART-30).
 - Head rules: `lick all [long-term]` and `lick stop` are commands the heart handles: a queue of backlog interviews,
   a few card chats at a time, autonomous by default; a card chat opened by it ends with `promote_card` or
   `cancel_card` (ADR 0030, HEART-39).

@@ -1,7 +1,8 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { Project, type Settings } from "@boros/shared";
+import { expandHome } from "../paths";
 import type { PermissionLevel } from "../runtimes/types";
 
 /**
@@ -50,6 +51,26 @@ export function sensitivePaths(home = homedir()): string[] {
     join(home, "Downloads"),
     join(home, "Pictures"),
   ];
+}
+
+/**
+ * The eval suite's repository (ADR 0034): no session may read its hidden tests or change its cases. Reads are
+ * allowed by default, so it is denied explicitly, as configured and resolved (sandboxes match resolved paths).
+ */
+export function evalsPaths(settings: Settings): string[] {
+  const dir = expandHome(settings.evals.dir);
+  let real = dir;
+  try {
+    real = realpathSync(dir);
+  } catch {
+    // Not created yet: the configured path is the one to deny.
+  }
+  return real === dir ? [dir] : [dir, real];
+}
+
+function isWithin(path: string, dir: string): boolean {
+  const rel = relative(dir, resolve(path));
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
 /** A folder an executor can write could have been swapped for a link to widen the next session's sandbox. */
@@ -146,11 +167,16 @@ export function buildPolicy(args: {
   // Read-only sessions get the variables but no writable path: the runtime itself lets an agent write its own temp
   // folder (Claude Code allows CLAUDE_CODE_TMPDIR), and the policy's writable list stays the repositories' only.
   const tempDirs = temp && level === "executor" ? [temp] : [];
+  const evals = evalsPaths(settings);
+  for (const dir of [args.workDir, ...args.readDirs, ...tempDirs]) {
+    if (evals.some((e) => isWithin(dir, e)))
+      throw new Error(`no session may read or write the eval suite (${dir} is inside ${evals[0]})`);
+  }
   return {
     // Planners (heads) and investigators (reviewers) never write: changes reach a repository only through cards.
     writable: level === "executor" ? [args.workDir, ...caches.dirs, ...tempDirs] : [],
     readable: [args.workDir, ...args.readDirs, ...caches.dirs, ...tempDirs],
-    deniedReads: [...sensitivePaths(), ...(args.hiddenDirs ?? [])],
+    deniedReads: [...sensitivePaths(), ...evalsPaths(settings), ...(args.hiddenDirs ?? [])],
     allowedDomains: [...domains],
     allowedCommands:
       level === "planner" ? [] : [...settings.sandbox.allowedCommands, ...(args.extraCommands ?? [])],
@@ -178,4 +204,42 @@ function sessionTemp(dir: string): string {
       `session temp dir ${dir} is not a real directory (link or file): delete it and try again`,
     );
   return realpathSync(dir);
+}
+
+/** A path as a Seatbelt string literal; a path with a control character is refused rather than escaped. */
+function seatbeltPath(path: string): string {
+  if (/\p{Cc}/u.test(path))
+    throw new Error(`path with a control character cannot be sandboxed: ${JSON.stringify(path)}`);
+  return `"${path.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/** Device files any command writes (its output, /dev/null, terminals). */
+const SEATBELT_DEVICES = [
+  "/dev/null",
+  "/dev/zero",
+  "/dev/stdout",
+  "/dev/stderr",
+  "/dev/tty",
+  "/dev/dtracehelper",
+];
+
+/**
+ * A macOS Seatbelt profile (`sandbox-exec -p`) for a command the heart runs on an agent's work, such as an eval
+ * attempt's checks (ADR 0034): writes only to the policy's writable folders, no read of its denied paths. Network
+ * stays open: Seatbelt cannot filter by domain, and package installs need their registries.
+ */
+export function seatbeltProfile(policy: SandboxPolicy): string {
+  const list = (paths: string[], kind: "subpath" | "literal") =>
+    paths.map((p) => `(${kind} ${seatbeltPath(p)})`).join(" ");
+  return [
+    "(version 1)",
+    "(allow default)",
+    "(deny file-write*)",
+    `(allow file-write* ${list(SEATBELT_DEVICES, "literal")} (subpath "/dev/fd")${
+      policy.writable.length > 0 ? ` ${list(policy.writable, "subpath")}` : ""
+    })`,
+    ...(policy.deniedReads.length > 0
+      ? [`(deny file-read* file-write* ${list(policy.deniedReads, "subpath")})`]
+      : []),
+  ].join("\n");
 }

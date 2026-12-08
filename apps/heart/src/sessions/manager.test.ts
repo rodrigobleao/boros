@@ -193,6 +193,29 @@ describe("session temporary folders", () => {
     return { home, sessions, fake, start };
   }
 
+  it("hides the folders a session asks for on top of the usual ones", () => {
+    const { home, fake, sessions } = manager();
+    const info = sessions.start({
+      project: "app",
+      kind: "fang",
+      role: "fang",
+      risk: null,
+      title: "t",
+      cardId: null,
+      cwd: home,
+      level: "executor",
+      instructions: "",
+      readDirs: [],
+      skillDirs: [],
+      allowWebSearch: false,
+      hiddenDirs: ["/src/repo", "/src/repo/.git"],
+      override: { runtime: "fake", tier: "standard" },
+    });
+    const denied = fake.sessions[0]?.sandbox.deniedReads ?? [];
+    expect(denied).toEqual(expect.arrayContaining(["/src/repo", "/src/repo/.git", join(home, "status")]));
+    sessions.end(info.id);
+  });
+
   it("gives each session its own TMPDIR under the state folder's tmp", () => {
     const { home, fake, start, sessions } = manager();
     const a = start();
