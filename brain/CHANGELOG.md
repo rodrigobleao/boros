@@ -29,6 +29,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Defaults: the `judge` role (`roles.judge`).
 
 ### Changed
+- Head rules: `reply_fang` answers a fang waiting for a decision only; a fang never waits for a budget, since it is
+  extended once and then the card is blocked (FIX-35, FIX-41).
 - Fang protocol: adopting a prey item no longer asks to keep a `boros-prey` metadata line; prey files are copied
   unchanged and recognised by content (HEART-48, FIX-30).
 - Evolve skill: finds an adopted copy at the item's paths, with the adopted version from the project facts, no longer
