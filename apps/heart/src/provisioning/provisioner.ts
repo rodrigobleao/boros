@@ -54,12 +54,14 @@ export class Provisioner {
       const name = action.repos.length === 1 ? action.slug : `${action.slug}-${r.name}`;
       const full = await gh.createPrivateRepo(name, r.description);
       const path = join(root, name);
-      await new Git(root).run("clone", `https://github.com/${full}.git`, path);
+      await new Git(root).run("clone", gh.cloneUrl(full), path);
       const git = new Git(path);
       writeFileSync(join(path, "AGENTS.md"), r.agents ?? `# ${action.name}\n\n${r.description}\n`);
       writeFileSync(join(path, "CLAUDE.md"), "@AGENTS.md\n");
       await git.commitAll("docs: add agent instructions");
-      await git.tryRun("push", "origin", "HEAD");
+      const pushed = await git.tryRun("push", "origin", "HEAD");
+      if (!pushed.ok)
+        this.d.notify("heart.problem", `Agent files of ${full} were not pushed`, pushed.out.slice(-300));
       repos.push({ name: r.name, path, github: full });
     }
     const project: Project = { slug: action.slug, name: action.name, repos };

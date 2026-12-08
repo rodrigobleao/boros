@@ -174,6 +174,8 @@ export const SettingsSchema = z.object({
       autonomous: z.number().int().min(1).max(20),
       manual: z.number().int().min(1).max(20),
     }),
+    /** How many times in a row an autonomous interview's head hears its failed actions' error and tries again. */
+    actionRetries: z.number().int().min(0).max(10),
   }),
   commands: z.object({
     confirm: z.array(z.enum(["bite", "eat", "shed", "evolve", "coil", "hatch"])),

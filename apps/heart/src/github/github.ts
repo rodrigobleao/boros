@@ -49,6 +49,11 @@ export class GitHub {
     return data.full_name;
   }
 
+  /** Where git clones a repository from. A method so that a test double can serve local repositories. */
+  cloneUrl(fullName: string): string {
+    return `https://github.com/${fullName}.git`;
+  }
+
   async ensureLabel(fullName: string, name: string): Promise<void> {
     const { owner, repo } = this.split(fullName);
     try {

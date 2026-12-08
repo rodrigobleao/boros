@@ -58,6 +58,11 @@ interface Current {
 
 /** Statuses whose cards wait for the user. */
 const PARKED = new Set<Card["status"]>(["needs_decision", "awaiting_approval"]);
+/**
+ * Refs of automatic budget extensions: actions recorded when they happen, not read from the undo log, so a sync
+ * never resolves them and there is nothing to undo.
+ */
+const EXTENSION_REF = "budget:";
 /** Days of rates a digest shows. */
 const STAT_DAYS = 7;
 
@@ -89,6 +94,20 @@ export class DigestService {
       card.id,
       card.id,
       card.title,
+      this.d.now().toISOString(),
+    );
+  }
+
+  /** A token budget extended without asking: it stays in the inbox until the user acknowledges it. */
+  recordExtension(project: string, card: Pick<Card, "id">, detail: string): void {
+    this.d.db.run(
+      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'action', ?, ?, ?, ?, ?)
+       ON CONFLICT(project, kind, ref) DO UPDATE SET detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, resolved = 0`,
+      project,
+      `${EXTENSION_REF}${card.id}`,
+      card.id,
+      `${card.id}: token budget extended automatically`,
+      detail,
       this.d.now().toISOString(),
     );
   }
@@ -167,7 +186,7 @@ export class DigestService {
             );
         }
         for (const r of rows)
-          if (!now.has(r.ref) && r.resolved === 0)
+          if (!now.has(r.ref) && r.resolved === 0 && !r.ref.startsWith(EXTENSION_REF))
             this.d.db.run(
               "UPDATE digest_items SET resolved = 1, acknowledged_at = COALESCE(acknowledged_at, ?) WHERE project = ? AND kind = ? AND ref = ?",
               at,
@@ -340,7 +359,7 @@ export class DigestService {
     const verbs: DigestVerb[] =
       r.kind === "decision"
         ? ["accept", "swap"]
-        : r.kind === "action" && actions.get(r.ref)?.undoable !== false
+        : r.kind === "action" && !r.ref.startsWith(EXTENSION_REF) && actions.get(r.ref)?.undoable !== false
           ? ["undo"]
           : [];
     const decision = decisions.get(r.ref);

@@ -17,6 +17,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   once (HEART-39).
 - Defaults: `feast.quotaRetryMinutes` (15): work paused for quota tries again this often in case the provider reset
   the window early; the `usage.reset` event (passive) when a reading shows a window reset (HEART-43).
+- Defaults: `interview.actionRetries` (2): a failed action in an autonomous `lick all` interview goes back to its head
+  with the error in a new turn this many times in a row; then the interview leaves its slot, its chat stays open and
+  the digest lists the card with why (FIX-25).
 - Research protocol (`protocols/research.md`): a research session answers a fang's question with a provisional
   decision in a `boros-decision` block, read-only, with the runtime's web tools only and its own token cap (ADR 0025).
 - Judge protocol (`protocols/judge.md`): the judge answers fangs' questions and the questions of a head chat in
@@ -26,10 +29,14 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Defaults: the `judge` role (`roles.judge`).
 
 ### Changed
+- Head rules: `reply_fang` answers a fang waiting for a decision only; a fang never waits for a budget, since it is
+  extended once and then the card is blocked (FIX-35, FIX-41).
 - Fang protocol: adopting a prey item no longer asks to keep a `boros-prey` metadata line; prey files are copied
   unchanged and recognised by content (HEART-48, FIX-30).
 - Interview skill: the card that adopts an adapted prey item no longer asks for `boros-prey` metadata in the files
   (HEART-48, FIX-32).
+- Evolve skill: finds an adopted copy at the item's paths, with the adopted version from the project facts, no longer
+  by `boros-prey` metadata (HEART-48, FIX-31).
 - Head rules: a project has several head chats (Boros Head, card chats, free chats); action results come back in the
   chat that sent the action, project-wide events go to the current Boros Head, and a card id being created by
   another chat is refused (ADR 0027).

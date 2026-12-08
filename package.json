@@ -13,9 +13,10 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "test:e2e": "pnpm --filter @boros/heart test:e2e",
     "lint": "biome check --error-on-warnings .",
     "format": "biome format --write .",
-    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e",
     "boros": "pnpm --filter @boros/heart exec tsx src/cli/index.ts"
   },
   "devDependencies": {

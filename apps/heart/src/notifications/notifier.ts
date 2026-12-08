@@ -27,6 +27,9 @@ export interface NotificationRecord {
  */
 export const VAPID_SUBJECT = "mailto:boros@example.com";
 
+/** Push services refuse payloads over 4 KB; the notification center keeps the whole body. */
+const PUSH_BODY_MAX = 1000;
+
 /** The last failed push to a device's push service, kept until a push to it succeeds. */
 export interface PushProblem {
   service: string;
@@ -99,7 +102,8 @@ export class Notifier {
       at.toISOString(),
     );
     this.hub.publish({ type: "notification", event, level, title, body, url });
-    if (push) await this.push({ title, body, url: url ?? "/" });
+    const short = body.length > PUSH_BODY_MAX ? `${body.slice(0, PUSH_BODY_MAX - 1)}…` : body;
+    if (push) await this.push({ title, body: short, url: url ?? "/" });
   }
 
   list(limit = 100): NotificationRecord[] {

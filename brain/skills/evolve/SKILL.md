@@ -9,7 +9,8 @@ Your project facts list the prey items that fit this project, which ones are ado
 which have an update available.
 
 1. For each item with an update: read its current `files/` in the prey and the adopted copy in the project
-   (find it by its `boros-prey` metadata). Summarise what changes, in one or two lines each.
+   (at the same paths; the adopted version is the one your project facts list). Summarise what changes, in one or
+   two lines each.
 2. List the items that fit the stack and are not adopted, with their question.
 3. Ask the user, item by item: update / adopt / skip.
 4. Once the user answered, show the summary of what will be updated and adopted, and send the actions in the same

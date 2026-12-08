@@ -51,3 +51,7 @@ longer true.
 - In heart.test.ts, drive interview quota pauses with an injected clock (setup's `now`) plus FakeScript `quota`, then advance the clock and call heart.tick() (FIX-24)
 - After editing an icon in apps/ui/scripts/icons/, run `pnpm --filter @boros/ui icons` (icons.test.ts fails on stale PNGs); the sources may only use M/L/Z paths and circles with #rrggbb fills (UI-19)
 - Prey adoption is recognised by content (prey/history.ts): to test an older version, build a temporary prey with its own git commits, never rely on the history of test/fixtures/prey (HEART-48)
+- To make a head action fail in heart.test.ts, override env.backend.updateCard (promote_card calls it) with a function that throws while a counter is above zero (FIX-25)
+- vitest in apps/heart rejects a second --testTimeout passed through `pnpm test`; for a short timeout run `npx -y pnpm@10.28.0 exec vitest run src/heart.test.ts --testTimeout=10000` from apps/heart (FIX-25)
+- Heart tests must not listen on a port (EPERM in the agent sandbox): call the server with createApp(...).app.request (HEART-51)
+- The e2e suite is apps/heart/test/e2e/*.e2e.ts: run it with `pnpm --filter @boros/heart test:e2e`; wrap each part of a path in step() so a failure names it (HEART-51)
