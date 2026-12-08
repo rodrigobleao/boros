@@ -38,14 +38,6 @@ import {
 } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import {
-  classifyWidening,
-  isFree,
-  protectedPatterns,
-  type RunningScope,
-  type WideningPath,
-  wideningReason,
-} from "./scope-widening";
-import {
   abortRebase,
   BlockCause,
   finishRebase,
@@ -55,6 +47,14 @@ import {
   rebaseOnto,
   stopComment,
 } from "./recovery";
+import {
+  classifyWidening,
+  isFree,
+  protectedPatterns,
+  type RunningScope,
+  type WideningPath,
+  wideningReason,
+} from "./scope-widening";
 import { applyWrite, type PreparedWrite, prepareWrite, scopeMatcher } from "./write-request";
 
 export type Outcome = "merged" | "awaiting_approval" | "blocked" | "needs_decision" | "cancelled";
@@ -866,7 +866,7 @@ export class CardRunner {
       if (merged === "cancelled") return await cancelled();
       if (merged !== "merged") {
         // A conflict resolution that fails CI counts as an attempt of the conflict, which resolves it again.
-        const failedResolution = merged === "ci_failed" && resolution !== null;
+        const failedResolution = merged === "ci_failed" && cause === "conflict";
         const why =
           merged === "conflict"
             ? `The branch conflicts with ${defaultBranch}; it needs a new run of this card.`
@@ -1941,12 +1941,137 @@ export class CardRunner {
     return "cancelled";
   }
 
+  /**
+   * What follows a stop for `cause` (ADR 0038): an automatic retry with backoff while the cause has attempts left,
+   * otherwise the digest. Stored at once, so a pending retry survives a restart; null without a recovery store.
+   */
+  private planRecovery(project: Project, card: Card, cause: BlockCause, why: string): RecoveryPlan | null {
+    const store = this.d.recovery;
+    if (!store) return null;
+    const plan = store.plan(project.slug, card.id, cause);
+    store.record(project.slug, card.id, cause, why, plan);
+    return plan;
+  }
+
+  /**
+   * A card stopped for files outside its write scope is retried only when every path could have been granted to a
+   * fang's widening request without asking (HEART-27): inside the repository, no protected path, no running card's
+   * scope. The scope is widened on the issue first; otherwise the card goes to the digest.
+   */
+  private async planScopeRecovery(
+    project: Project,
+    card: Card,
+    outside: string[],
+    why: string,
+  ): Promise<RecoveryPlan | null> {
+    const store = this.d.recovery;
+    if (!store) return null;
+    const plan = store.plan(project.slug, card.id, "out_of_scope");
+    if (plan.kind === "digest" || !this.d.widenScope) {
+      const final: RecoveryPlan =
+        plan.kind === "digest" ? plan : { kind: "digest", why: "this heart cannot widen a write scope" };
+      store.record(project.slug, card.id, "out_of_scope", why, final);
+      return final;
+    }
+    const paths = classifyWidening(outside, {
+      repo: card.repo,
+      protectedPatterns: protectedPatterns(this.d.settings.get(), project.slug),
+      running: this.runningScopes(project, card),
+    });
+    const kept = paths.filter((p) => !isFree(p));
+    if (paths.length === 0 || kept.length > 0) {
+      const final: RecoveryPlan = {
+        kind: "digest",
+        why: `the scope cannot be widened without asking: ${kept.map(wideningReason).join("; ") || "no path to add"}`,
+      };
+      store.record(project.slug, card.id, "out_of_scope", why, final);
+      return final;
+    }
+    const list = paths.map((p) => p.path).join(", ");
+    await this.grantScope(
+      project,
+      card,
+      paths.map((p) => p.path),
+      [
+        "### Write scope widened (inside the repository, granted by the heart)",
+        "",
+        `Added: ${list}`,
+        "",
+        "**Why:** the card's run changed these files outside the write scope; every one is inside the repository, matches no protected path and no running card's scope, so the card is retried with them (ADR 0038).",
+      ],
+    );
+    store.record(project.slug, card.id, "out_of_scope", why, plan);
+    return plan;
+  }
+
+  /**
+   * Bring a retried card's branch onto the current default branch. Conflicts the rebase leaves are resolved by the
+   * fang following the conflict protocol; the heart then finishes the rebase. `report` is the fang's resolution, null
+   * when there was nothing to resolve.
+   */
+  private async rebaseRetry(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    base: string,
+    defaultBranch: string,
+  ): Promise<
+    | { kind: "rebased"; moved: boolean; report: FangReport | null }
+    | { kind: "stopped"; why: string }
+    | { kind: "cancelled" }
+  > {
+    const wt = new Git(worktree);
+    let step: { moved: boolean; conflicts: string[] };
+    try {
+      step = await rebaseOnto(wt, base, `${card.type}(${card.id}): ${card.title}`);
+    } catch (e) {
+      return { kind: "stopped", why: `Rebasing onto ${defaultBranch} failed: ${errorText(e)}` };
+    }
+    if (step.conflicts.length === 0) return { kind: "rebased", moved: step.moved, report: null };
+    const conflicts = step.conflicts;
+    const report = await this.converse(
+      project,
+      card,
+      sessionId,
+      worktree,
+      [
+        `boros squashed this card's branch into one commit and is rebasing it onto \`${defaultBranch}\`. The rebase stopped with conflicts in:`,
+        ...conflicts.map((f) => `- ${f}`),
+        "",
+        "Resolve every conflict following the conflict protocol in your instructions: keep both sides' intent, remove every conflict marker, and run the project's checks. Do not run git rebase, commit or push: boros finishes the rebase. Finish with the boros-report block (status done, or blocked with why).",
+      ].join("\n"),
+    );
+    if (!report || this.cancelledWhy(project, card)) {
+      await abortRebase(wt);
+      return { kind: "cancelled" };
+    }
+    if (report.status !== "done") {
+      await abortRebase(wt);
+      return {
+        kind: "stopped",
+        why: `The conflicts with ${defaultBranch} were not resolved: ${report.summary}`,
+      };
+    }
+    const left = await finishRebase(wt, worktree, conflicts);
+    if (left.length > 0) {
+      await abortRebase(wt);
+      return {
+        kind: "stopped",
+        why: `Conflicts with ${defaultBranch} remain after the fang's resolution in: ${left.join(", ")}`,
+      };
+    }
+    return { kind: "rebased", moved: true, report };
+  }
+
   private async stop(
     project: Project,
     card: Card,
     sessionId: string,
     worktree: string,
     why: string,
+    cause: BlockCause,
+    outside: string[] = [],
   ): Promise<Outcome> {
     // Keep the fang's work on its branch for a retry: the worktree is removed next.
     await this.keepWork(worktree, `wip(${card.id}): blocked`).catch((e) =>
@@ -1958,9 +2083,13 @@ export class CardRunner {
     );
     // Before the status changes: from then on a new retry may be recorded.
     this.saveRetry(project.slug, card.id, null);
+    const plan =
+      cause === "out_of_scope"
+        ? await this.planScopeRecovery(project, card, outside, why)
+        : this.planRecovery(project, card, cause, why);
     await this.d.setCardStatus(project, card, "blocked");
     // The handoff lives on the issue, where the next run (or a person) will look.
-    await this.d.backend.comment(project, card, `### boros stopped this card\n\n${why}`);
+    await this.d.backend.comment(project, card, stopComment(cause, why, plan));
     // Kept in the chat too, so the head's status file shows why the card stopped.
     this.d.tell(project.slug, sessionId, `${STOPPED}${why}`);
     this.d.sessions.end(sessionId);
@@ -1995,8 +2124,30 @@ function retryBrief(retry: Retry, resumed: boolean, branch: string, defaultBranc
     "### Retry of a blocked card",
     where,
     `\n**Why it was blocked:** ${retry.blocked}`,
+    ...(retry.cause ? [`\n**Cause:** \`${retry.cause}\`. ${REMEDY[retry.cause]}`] : []),
     `\n**Why it is retried:** ${retry.reason}`,
   ].join("\n");
+}
+
+/**
+ * The report of a retry that implements nothing again: a conflict rebased without anything to resolve, or CI that
+ * was cancelled. The work on the branch stands as it is.
+ */
+function unchangedReport(cause: BlockCause, defaultBranch: string): FangReport {
+  return {
+    status: "done",
+    summary:
+      cause === "conflict"
+        ? `Rebased on ${defaultBranch} without conflicts left to resolve.`
+        : "CI runs again on the unchanged work.",
+    decisions: [],
+    lessons: [],
+    findings: [],
+  };
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 /** Whether every earlier change of the lessons file on this branch is the heart's, and the fang added none now. */

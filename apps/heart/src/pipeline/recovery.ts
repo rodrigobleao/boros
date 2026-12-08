@@ -47,7 +47,8 @@ export const REMEDY: Record<BlockCause, string> = {
   ci_cancelled: "CI was cancelled before it ran. The change itself did not fail: CI runs again on it.",
   out_of_scope:
     "The branch changed files outside the write scope. boros widened the write scope with them (inside the repository, no protected path), so the work stands. Check it and finish the card.",
-  no_changes: "The run produced no changes. Read the reason below and implement the card, or report blocked with why.",
+  no_changes:
+    "The run produced no changes. Read the reason below and implement the card, or report blocked with why.",
   fang_blocked:
     "The fang reported blocked. Read the reason below: do what is possible now, or report blocked again with what is missing.",
   review_exhausted: "The review kept requesting changes.",
@@ -246,14 +247,17 @@ export async function rebaseOnto(
   base: string,
   message: string,
 ): Promise<{ moved: boolean; conflicts: string[] }> {
-  if ((await git.tryRun("merge-base", "--is-ancestor", base, "HEAD")).ok) return { moved: false, conflicts: [] };
+  if ((await git.tryRun("merge-base", "--is-ancestor", base, "HEAD")).ok)
+    return { moved: false, conflicts: [] };
   if (await git.rebase(base)) return { moved: true, conflicts: [] };
   const fork = await git.run("merge-base", "HEAD", base);
   await git.run("reset", "--soft", fork);
   await git.run("commit", "--allow-empty", "-m", message);
   const r = await git.tryRun("rebase", base);
   if (r.ok) return { moved: true, conflicts: [] };
-  const conflicts = (await git.run("diff", "--name-only", "--diff-filter=U")).split("\n").filter((f) => f !== "");
+  const conflicts = (await git.run("diff", "--name-only", "--diff-filter=U"))
+    .split("\n")
+    .filter((f) => f !== "");
   if (conflicts.length === 0) {
     await git.tryRun("rebase", "--abort");
     throw new Error(`rebasing onto ${base} failed: ${r.out.slice(0, 500)}`);
@@ -280,7 +284,9 @@ export async function finishRebase(git: Git, worktree: string, conflicts: string
   await git.run("add", "-A");
   const r = await git.tryRun("-c", "core.editor=true", "rebase", "--continue");
   if (r.ok) return [];
-  const left = (await git.tryRun("diff", "--name-only", "--diff-filter=U")).out.split("\n").filter((f) => f !== "");
+  const left = (await git.tryRun("diff", "--name-only", "--diff-filter=U")).out
+    .split("\n")
+    .filter((f) => f !== "");
   return left.length > 0 ? left : conflicts;
 }
 

@@ -10,6 +10,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
+- Conflict protocol (`protocols/conflict.md`): a fang resolves the conflicts left when boros squashes a blocked
+  card's branch and rebases it on the default branch, keeping both sides' intent and running the checks; boros
+  finishes the rebase and merges only after CI is green on the resolved commit (ADR 0038, HEART-24).
 - Head rules: `lick all [long-term]` and `lick stop` are commands the heart handles: a queue of backlog interviews,
   a few card chats at a time, autonomous by default; a card chat opened by it ends with `promote_card` or
   `cancel_card` (ADR 0030, HEART-39).
