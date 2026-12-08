@@ -179,6 +179,9 @@ export function createApp(d: AppDeps) {
     });
   });
 
+  // Card storage migrations under way, with their failures (FIX-48).
+  app.get("/api/migrations", (c) => c.json(h.cardMigrations()));
+
   app.get("/api/setup", async (c) => c.json(d.setup ? await d.setup() : []));
 
   app.get("/api/projects/:slug/cards", async (c) =>

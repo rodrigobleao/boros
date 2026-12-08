@@ -50,6 +50,28 @@ export interface IssueWrite {
   stateReason?: "completed" | "not_planned" | null;
 }
 
+/** One write of a batch: each is a GraphQL mutation. */
+export type CardWrite =
+  /** A board item's single-select field; `optionId: null` clears it. */
+  | { kind: "field"; boardId: string; itemId: string; fieldId: string; optionId: string | null }
+  | { kind: "issue"; issueId: string; body?: string; milestoneId?: string }
+  /** Change why a closed issue was closed. */
+  | { kind: "closedAs"; issueId: string; reason: "completed" | "not_planned" }
+  | {
+      kind: "blockedBy";
+      repo: string;
+      number: number;
+      issueId: string;
+      blockerId: string;
+      blockerDatabaseId: number;
+    };
+
+export interface Milestone {
+  number: number;
+  nodeId: string;
+  title: string;
+}
+
 /** The answer to a conditional request on a repository's issues. */
 export interface IssuesVersion {
   /** False when GitHub answered 304 Not Modified to the ETag sent. */
@@ -83,8 +105,8 @@ export interface GitHubIssues {
   listLabels(repo: string): Promise<string[]>;
   ensureLabel(repo: string, name: string): Promise<void>;
   deleteLabel(repo: string, name: string): Promise<void>;
-  milestones(repo: string): Promise<Array<{ number: number; title: string }>>;
-  createMilestone(repo: string, title: string): Promise<number>;
+  milestones(repo: string): Promise<Milestone[]>;
+  createMilestone(repo: string, title: string): Promise<Milestone>;
   /** REST ids of the issues blocking this one. */
   blockedBy(repo: string, number: number): Promise<number[]>;
   addBlockedBy(repo: string, number: number, blockerId: number): Promise<void>;
@@ -101,4 +123,14 @@ export interface GitHubIssues {
   addToBoard(boardId: string, issueNodeId: string): Promise<string>;
   setFieldValue(boardId: string, itemId: string, fieldId: string, optionId: string): Promise<void>;
   clearFieldValue(boardId: string, itemId: string, fieldId: string): Promise<void>;
+  /** Add many issues to a board in one request: per issue, its item id or why it was not added. */
+  addManyToBoard(
+    boardId: string,
+    issueNodeIds: string[],
+  ): Promise<Array<{ itemId: string } | { error: string }>>;
+  /**
+   * Many writes in one request, run in order; a write that fails does not stop the others. Per write: null, or why it
+   * failed. Rejects when the request itself fails.
+   */
+  writeBatch(writes: CardWrite[]): Promise<Array<string | null>>;
 }

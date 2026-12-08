@@ -5,6 +5,7 @@ import { join, relative, resolve, sep } from "node:path";
 import {
   Card,
   type CardDetails,
+  type CardMigration,
   type CardStatus,
   type ChatMode,
   type Command,
@@ -35,6 +36,7 @@ import { UndoLog } from "./digest/undo-log";
 import { Economy } from "./feast/economy";
 import { type QuotaWindow, UsageTracker } from "./feast/usage";
 import { Git } from "./git";
+import { MigrationStore } from "./github/migration-store";
 import { InterviewQueue, type PauseMatch, type QuotaPause } from "./interviews/queue";
 import { footprintLine } from "./janitor/footprint";
 import { Janitor } from "./janitor/janitor";
@@ -247,12 +249,16 @@ export class Heart {
   private readonly reconciler: Reconciler;
   /** The backend everything in the heart writes through: each write is in the card cache at once. */
   private readonly backend: CachedBackend;
+  /** Progress of card storage migrations, which the backend runs in the background (FIX-48). */
+  private readonly migrationStore: MigrationStore;
   /** A tick is under way, and an event asked for one more after it. */
   private ticking = false;
   private tickAgain = false;
 
   constructor(private readonly d: HeartDeps) {
     this.agentTempDirs = d.agentTempDirs ?? defaultAgentTempDirs();
+    this.migrationStore = new MigrationStore(d.db);
+    d.backend.keepMigrations?.(this.migrationStore, () => this.now());
     this.reconciler = new Reconciler({
       backend: d.backend,
       intervalSeconds: () => d.settings.get().github.reconcileSeconds,
@@ -755,6 +761,36 @@ export class Heart {
         this.tickAgain = false;
         this.tickSoon();
       });
+  }
+
+  /** Card storage migrations not finished: `boros status` and the UI show them. */
+  cardMigrations(): CardMigration[] {
+    const known = new Set(this.projects.list().map((p) => p.slug));
+    return this.migrationStore.unfinished().filter((m) => known.has(m.project));
+  }
+
+  /** Unfinished migrations that are due run again, without the tick waiting for them. */
+  private resumeMigrations(projects: Project[]): void {
+    const now = this.now().getTime();
+    for (const m of this.cardMigrations()) {
+      const project = projects.find((p) => p.slug === m.project);
+      if (!project || (m.retryAt && Date.parse(m.retryAt) > now)) continue;
+      void this.d.backend
+        .resumeMigration?.(project)
+        .catch((e) => this.problem(e, `card migration of ${project.slug}`));
+    }
+  }
+
+  private migrationLines(project: string): string[] {
+    const migration = this.cardMigrations().find((m) => m.project === project);
+    if (!migration) return [];
+    const { done, total, failures, retryAt } = migration;
+    const minutes = retryAt ? Math.ceil((Date.parse(retryAt) - this.now().getTime()) / 60_000) : 0;
+    return [
+      `- moving cards to GitHub fields: ${done}/${total} moved, ${failures.length} failed${minutes > 0 ? `, retrying in ${minutes} min` : ""}`,
+      ...failures.slice(0, 5).map((f) => `  - ${f.card}: ${f.error}`),
+      ...(failures.length > 5 ? [`  - and ${failures.length - 5} more`] : []),
+    ];
   }
 
   /** The statuses of a project's cards as last cached: for views polled too often to ask GitHub. */
@@ -2919,6 +2955,7 @@ export class Heart {
         const missing = unproduced.get(c.id);
         return missing ? [`- skipped: ${c.id}: ${unproducedReason(missing)}`] : [];
       }),
+      ...this.migrationLines(project.slug),
     ];
     const machine = this.machineStatus();
     return [...lines, ...(machine ? [`- ${machine}`] : []), `- ${this.diskStatus()}`].join("\n");
@@ -2926,7 +2963,11 @@ export class Heart {
 
   private async rattleAll(): Promise<string> {
     const lines = await Promise.all(
-      this.projects.list().map((p) => this.rattle(p).then((r) => r.split("\n")[0])),
+      this.projects.list().map(async (p) => {
+        const [summary] = (await this.rattle(p)).split("\n");
+        const [migration] = this.migrationLines(p.slug);
+        return migration ? `${summary}\n${migration}` : summary;
+      }),
     );
     const machine = this.machineStatus();
     if (lines.length === 0) return "No projects yet. Say what you want to build, or use hatch / coil.";
@@ -3423,6 +3464,7 @@ export class Heart {
     const projects = this.projects.list();
     const slugs = projects.map((p) => p.slug);
     await this.startDueRetries(projects);
+    this.resumeMigrations(projects);
     const plan = this.economy.assess(slugs, this.running.size, (p) => this.runningIn(p).length > 0);
 
     const cardsBy = new Map<string, Card[]>();

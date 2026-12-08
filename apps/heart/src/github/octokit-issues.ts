@@ -1,7 +1,16 @@
 import { createHash } from "node:crypto";
 import type { Octokit } from "octokit";
 import { z } from "zod";
-import type { Board, BoardField, GitHubIssues, IssuesVersion, IssueWrite, RawIssue } from "./port";
+import type {
+  Board,
+  BoardField,
+  CardWrite,
+  GitHubIssues,
+  IssuesVersion,
+  IssueWrite,
+  Milestone,
+  RawIssue,
+} from "./port";
 
 const LABEL_COLORS: Record<string, string> = {
   status: "2DD4BF",
@@ -131,6 +140,70 @@ const BoardItemsPage = z.object({
     })
     .nullable(),
 });
+
+/** What Octokit rejects with when a GraphQL answer carries errors; `data` holds what did succeed. */
+const GraphqlFailure = z.object({
+  errors: z.array(
+    z.object({ message: z.string(), path: z.array(z.union([z.string(), z.number()])).optional() }),
+  ),
+  data: z.record(z.string(), z.unknown()).nullable().optional(),
+});
+
+interface Mutation {
+  /** The write it belongs to. */
+  index: number;
+  name: string;
+  inputType: string;
+  input: Record<string, unknown>;
+  selection: string;
+}
+
+function mutationsOf(write: CardWrite, index: number): Mutation[] {
+  const one = (name: string, inputType: string, input: Record<string, unknown>): Mutation => ({
+    index,
+    name,
+    inputType,
+    input,
+    selection: "clientMutationId",
+  });
+  switch (write.kind) {
+    case "field": {
+      const at = { projectId: write.boardId, itemId: write.itemId, fieldId: write.fieldId };
+      return write.optionId === null
+        ? [one("clearProjectV2ItemFieldValue", "ClearProjectV2ItemFieldValueInput", at)]
+        : [
+            one("updateProjectV2ItemFieldValue", "UpdateProjectV2ItemFieldValueInput", {
+              ...at,
+              value: { singleSelectOptionId: write.optionId },
+            }),
+          ];
+    }
+    case "issue":
+      return [
+        one("updateIssue", "UpdateIssueInput", {
+          id: write.issueId,
+          ...(write.body !== undefined ? { body: write.body } : {}),
+          ...(write.milestoneId !== undefined ? { milestoneId: write.milestoneId } : {}),
+        }),
+      ];
+    case "closedAs":
+      // Only closing sets the reason: reopen first.
+      return [
+        one("reopenIssue", "ReopenIssueInput", { issueId: write.issueId }),
+        one("closeIssue", "CloseIssueInput", {
+          issueId: write.issueId,
+          stateReason: write.reason === "completed" ? "COMPLETED" : "NOT_PLANNED",
+        }),
+      ];
+    case "blockedBy":
+      return [
+        one("addBlockedBy", "AddBlockedByInput", {
+          issueId: write.issueId,
+          blockingIssueId: write.blockerId,
+        }),
+      ];
+  }
+}
 
 type Headers = Record<string, string | number | undefined>;
 
@@ -337,7 +410,7 @@ export class OctokitIssues implements GitHubIssues {
     await this.octokit.rest.issues.deleteLabel({ owner, repo, name });
   }
 
-  async milestones(fullName: string): Promise<Array<{ number: number; title: string }>> {
+  async milestones(fullName: string): Promise<Milestone[]> {
     const { owner, repo } = this.split(fullName);
     const list = await this.octokit.paginate(this.octokit.rest.issues.listMilestones, {
       owner,
@@ -345,13 +418,13 @@ export class OctokitIssues implements GitHubIssues {
       state: "all",
       per_page: 100,
     });
-    return list.map((m) => ({ number: m.number, title: m.title }));
+    return list.map((m) => ({ number: m.number, nodeId: m.node_id, title: m.title }));
   }
 
-  async createMilestone(fullName: string, title: string): Promise<number> {
+  async createMilestone(fullName: string, title: string): Promise<Milestone> {
     const { owner, repo } = this.split(fullName);
     const { data } = await this.octokit.rest.issues.createMilestone({ owner, repo, title });
-    return data.number;
+    return { number: data.number, nodeId: data.node_id, title: data.title };
   }
 
   async blockedBy(fullName: string, number: number): Promise<number[]> {
@@ -506,6 +579,84 @@ export class OctokitIssues implements GitHubIssues {
       { projectId: boardId, itemId, fieldId },
     );
   }
+
+  async addManyToBoard(
+    boardId: string,
+    issueNodeIds: string[],
+  ): Promise<Array<{ itemId: string } | { error: string }>> {
+    const { data, errors } = await this.mutate(
+      issueNodeIds.map((contentId, index) => ({
+        index,
+        name: "addProjectV2ItemById",
+        inputType: "AddProjectV2ItemByIdInput",
+        input: { projectId: boardId, contentId },
+        selection: "item { id }",
+      })),
+    );
+    const Added = z.object({ item: z.object({ id: z.string() }) });
+    return issueNodeIds.map((_, i) => {
+      const added = Added.safeParse(data[`m${i}`]);
+      return added.success
+        ? { itemId: added.data.item.id }
+        : { error: errors.get(i) ?? "GitHub did not add the issue to the board" };
+    });
+  }
+
+  async writeBatch(writes: CardWrite[]): Promise<Array<string | null>> {
+    try {
+      const { errors } = await this.mutate(writes.flatMap(mutationsOf));
+      return writes.map((_, i) => errors.get(i) ?? null);
+    } catch (e) {
+      // A GitHub whose GraphQL schema has no dependency mutation: link through REST, batch the rest.
+      if (!/AddBlockedByInput|'addBlockedBy' doesn't exist/.test(messageOf(e))) throw e;
+      const others = writes.filter((w) => w.kind !== "blockedBy");
+      const done = others.length > 0 ? await this.writeBatch(others) : [];
+      const results: Array<string | null> = [];
+      for (const w of writes)
+        results.push(
+          w.kind === "blockedBy"
+            ? await this.addBlockedBy(w.repo, w.number, w.blockerDatabaseId).then(() => null, messageOf)
+            : (done.shift() ?? null),
+        );
+      return results;
+    }
+  }
+
+  /**
+   * One GraphQL document with an alias per mutation. Errors that name a mutation are reported by write; any other
+   * error (a rate limit, an invalid document) rejects.
+   */
+  private async mutate(
+    mutations: Mutation[],
+  ): Promise<{ data: Record<string, unknown>; errors: Map<number, string> }> {
+    const errors = new Map<number, string>();
+    if (mutations.length === 0) return { data: {}, errors };
+    const params = mutations.map((m, i) => `$i${i}: ${m.inputType}!`).join(", ");
+    const body = mutations.map((m, i) => `m${i}: ${m.name}(input: $i${i}) { ${m.selection} }`).join("\n");
+    const vars = Object.fromEntries(mutations.map((m, i) => [`i${i}`, m.input]));
+    try {
+      const data = await this.graphql(
+        z.record(z.string(), z.unknown()),
+        `mutation(${params}) {\n${body}\n}`,
+        vars,
+      );
+      return { data, errors };
+    } catch (e) {
+      const failure = GraphqlFailure.safeParse(e);
+      if (!failure.success) throw e;
+      for (const error of failure.data.errors) {
+        const alias = /^m(\d+)$/.exec(String(error.path?.[0] ?? ""))?.[1];
+        const mutation = alias === undefined ? undefined : mutations[Number(alias)];
+        if (!mutation) throw e;
+        errors.set(mutation.index, error.message);
+      }
+      return { data: failure.data.data ?? {}, errors };
+    }
+  }
+}
+
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 function statusOf(e: unknown): number | undefined {

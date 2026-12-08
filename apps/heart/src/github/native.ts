@@ -1,4 +1,5 @@
 import type { Card, CardStatus, Project } from "@boros/shared";
+import { Db } from "../db/database";
 import {
   BOARD_FIELDS,
   type BoardFieldKey,
@@ -12,7 +13,9 @@ import {
   issueTypeFor,
   labelsFor,
 } from "./cards";
-import type { Board, GitHubIssues, RawIssue } from "./port";
+import { alreadyLinked, type ListedCard, migrateCards, retryAt } from "./migration";
+import { MigrationStore } from "./migration-store";
+import type { Board, GitHubIssues, Milestone, RawIssue } from "./port";
 
 /** What the store tells the heart. */
 export interface CardStoreHooks {
@@ -77,31 +80,62 @@ function repoOf(project: Project, card: Card): string {
 /**
  * Cards as GitHub issues (ADR 0037). With the project scope, status, priority and backlog lane are single-select
  * fields on one private board per project, the version is the milestone, dependencies are native issue
- * dependencies and done/cancelled are closing reasons; a project still on boros labels is migrated the first time
- * its cards are listed. Without the scope, projects not migrated yet keep working on labels.
+ * dependencies and done/cancelled are closing reasons; listing the cards of a project still on boros labels starts
+ * its migration in the background (FIX-48). Without the scope, projects not migrated yet keep working on labels.
  */
 export class GitHubCards {
   private scope: { ok: boolean; at: number } | null = null;
   private warned = false;
   /** Projects whose labels are known to be gone. */
   private readonly migrated = new Set<string>();
+  /** Projects whose cards are (at least partly) on a board: labels must not be written again. */
+  private readonly onBoard = new Set<string>();
+  /** The one migration run of each project, and the one check for whether it needs one. */
+  private readonly runs = new Map<string, Promise<void>>();
+  private readonly checks = new Map<string, Promise<void>>();
+  /** Per `project/card`: the end of the last write queued for it. */
+  private readonly locks = new Map<string, Promise<void>>();
+  private readonly writtenCards = new Map<string, Set<string>>();
   private readonly boards = new Map<string, Board>();
   /** Per project: card id → its issue. */
   private readonly index = new Map<string, Map<string, Located>>();
-  private readonly milestoneNumbers = new Map<string, Map<string, number>>();
+  private readonly milestoneCache = new Map<string, Map<string, Milestone>>();
   private readonly types = new Map<string, string[]>();
 
   constructor(
     private readonly gh: GitHubIssues,
     private readonly hooks: CardStoreHooks = {},
     private readonly now: () => number = () => Date.now(),
+    /** Where migration progress is kept; the default forgets it with the process. */
+    private readonly store: MigrationStore = new MigrationStore(new Db(":memory:")),
   ) {}
 
   async listCards(project: Project): Promise<Card[]> {
-    if (!(await this.hasScope())) return this.readLabels(project);
+    if (!(await this.hasScope())) {
+      // Halfway through a migration the labels are still there, and stale: only the board is right.
+      if (this.halfMoved(project)) throw new ProjectScopeMissingError(project.slug);
+      return this.readLabels(project);
+    }
     const board = await this.board(project);
-    await this.migrate(project, board);
+    await this.startMigration(project, board);
     return this.readNative(project, board);
+  }
+
+  /** Start the project's migration again if it is unfinished, due and not running (after a restart or a failure). */
+  async resumeMigration(project: Project): Promise<void> {
+    if (!(await this.hasScope())) return;
+    try {
+      await this.startMigration(project, await this.board(project));
+    } catch (e) {
+      // GitHub did not answer: back off instead of asking again on every tick.
+      this.retryLater(project.slug);
+      throw e;
+    }
+  }
+
+  /** Resolves once no migration is running. */
+  async migrationsSettled(): Promise<void> {
+    await Promise.all([...this.runs.values()]);
   }
 
   /**
@@ -147,7 +181,7 @@ export class GitHubCards {
       title: issue.title,
       body: issue.body,
       labels: [],
-      milestone: await this.milestone(repo, card.version),
+      milestone: (await this.milestone(repo, card.version)).number,
       type: types.includes(type) ? type : null,
     });
     const located: Located = {
@@ -165,6 +199,14 @@ export class GitHubCards {
   }
 
   async updateCard(project: Project, card: Card): Promise<void> {
+    await this.writing(project, card.id, () => this.writeCard(project, card));
+  }
+
+  async setStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
+    await this.writing(project, card.id, () => this.writeStatus(project, card, status));
+  }
+
+  private async writeCard(project: Project, card: Card): Promise<void> {
     if (!card.issue) throw new Error(`card ${card.id} has no issue`);
     const repo = repoOf(project, card);
     if (!(await this.hasScope())) {
@@ -181,14 +223,14 @@ export class GitHubCards {
     await this.gh.updateIssue(repo, card.issue.number, {
       title: issue.title,
       body: issue.body,
-      milestone: await this.milestone(repo, card.version),
+      milestone: (await this.milestone(repo, card.version)).number,
       ...issueStateFor(card.status),
     });
     await this.setBoard(board, located.nodeId, boardValuesFor(card));
     await this.setDeps(project, located, resolved);
   }
 
-  async setStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
+  private async writeStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
     if (!card.issue) return;
     const repo = repoOf(project, card);
     if (!(await this.hasScope())) {
@@ -225,7 +267,8 @@ export class GitHubCards {
 
   /** Without the scope, a migrated project cannot be written: labels would come back. */
   private refuseMigrated(project: Project): void {
-    if (this.migrated.has(project.slug)) throw new ProjectScopeMissingError(project.slug);
+    if (this.migrated.has(project.slug) || this.onBoard.has(project.slug) || this.halfMoved(project))
+      throw new ProjectScopeMissingError(project.slug);
   }
 
   // ---------- reading ----------
@@ -253,7 +296,10 @@ export class GitHubCards {
   }
 
   private async readNative(project: Project, board: Board): Promise<Card[]> {
-    const all = await this.listAll(project, board);
+    return this.toCards(project, await this.listAll(project, board));
+  }
+
+  private toCards(project: Project, all: Array<{ repo: string; issue: RawIssue }>): Card[] {
     const byIssue = new Map<string, string>();
     for (const { repo, issue } of all) {
       const id = cardIdOfTitle(issue.title);
@@ -347,20 +393,21 @@ export class GitHubCards {
       if (!current.includes(id))
         await this.gh.addBlockedBy(issue.repo, issue.number, id).catch((e: unknown) => {
           // GitHub can hold a link its "blocked by" list leaves out; adding it again is refused, and it is there.
-          if (!alreadyLinked(e)) throw e;
+          const status = typeof e === "object" && e !== null && "status" in e ? e.status : undefined;
+          if (status !== 422 || !(e instanceof Error) || !alreadyLinked(e.message)) throw e;
         });
     for (const id of current)
       if (!want.has(id) && cardIds.has(id)) await this.gh.removeBlockedBy(issue.repo, issue.number, id);
   }
 
-  private async milestone(repo: string, title: string): Promise<number> {
-    let known = this.milestoneNumbers.get(repo);
+  private async milestone(repo: string, title: string): Promise<Milestone> {
+    let known = this.milestoneCache.get(repo);
     if (!known?.has(title)) {
-      known = new Map((await this.gh.milestones(repo)).map((m) => [m.title, m.number]));
-      this.milestoneNumbers.set(repo, known);
+      known = new Map((await this.gh.milestones(repo)).map((m) => [m.title, m]));
+      this.milestoneCache.set(repo, known);
     }
     const existing = known.get(title);
-    if (existing !== undefined) return existing;
+    if (existing) return existing;
     const created = await this.gh.createMilestone(repo, title);
     known.set(title, created);
     return created;
@@ -417,63 +464,161 @@ export class GitHubCards {
 
   // ---------- migration ----------
 
+  private halfMoved(project: Project): boolean {
+    return this.store.get(project.slug)?.finishedAt === null && this.store.cards(project.slug).length > 0;
+  }
+
+  private retryLater(slug: string): void {
+    const rounds = this.store.get(slug)?.rounds ?? 0;
+    this.store.pause(slug, retryAt(this.now(), rounds), new Date(this.now()).toISOString());
+  }
+
   /**
-   * Move a project off boros labels, once: every card's status, priority and lane to the board, its version to a
-   * milestone, its dependencies to native ones and done/cancelled to closing reasons; then delete the labels. A run
-   * that fails halfway is completed by the next one, since the labels are deleted last.
+   * Start moving a project off boros labels, in the background, if it still has some. Resolves once that is decided,
+   * never once the cards are moved: listings during a migration read board values first and labels where a card has
+   * none yet.
    */
-  private async migrate(project: Project, board: Board): Promise<void> {
-    if (this.migrated.has(project.slug)) return;
+  private async startMigration(project: Project, board: Board): Promise<void> {
+    const slug = project.slug;
+    if (this.migrated.has(slug) || this.runs.has(slug)) return;
+    const record = this.store.get(slug);
+    if (record && !record.finishedAt) {
+      this.onBoard.add(slug);
+      if (record.retryAt && Date.parse(record.retryAt) > this.now()) return;
+    }
+    let check = this.checks.get(slug);
+    if (!check) {
+      check = this.checkLabels(project, board).finally(() => this.checks.delete(slug));
+      this.checks.set(slug, check);
+    }
+    await check;
+  }
+
+  private async borosLabels(project: Project): Promise<Map<string, string[]>> {
     const labels = new Map<string, string[]>();
     for (const r of project.repos) {
       const own = (await this.gh.listLabels(r.github)).filter(isBorosLabel);
       if (own.length > 0) labels.set(r.github, own);
     }
-    if (labels.size === 0) {
-      this.migrated.add(project.slug);
+    return labels;
+  }
+
+  private async checkLabels(project: Project, board: Board): Promise<void> {
+    const slug = project.slug;
+    if ((await this.borosLabels(project)).size === 0) {
+      // A run stopped after deleting the last label: only the report is left.
+      if (this.store.get(slug)?.finishedAt === null) this.finishMigration(project, board);
+      this.migrated.add(slug);
       return;
     }
-    const all = await this.listAll(project, board);
-    let moved = 0;
-    for (const { repo, issue } of all) {
-      const card = issueToCard({ ...rest(issue), state_reason: issue.stateReason, labels: issue.labels });
-      if (!card || card.project !== project.slug) continue;
-      const located: Located = {
-        repo,
-        number: issue.number,
-        databaseId: issue.databaseId,
-        nodeId: issue.nodeId,
-      };
-      const { resolved, unresolved } = await this.resolveDeps(project, board, card.dependsOn);
-      const state = issueStateFor(card.status);
-      await this.gh.updateIssue(repo, issue.number, {
-        body: cardToIssue(card, { kind: "native", unresolvedDeps: unresolved }).body,
-        milestone: await this.milestone(repo, card.version),
-        labels: issue.labels.filter((l) => !isBorosLabel(l)),
-        ...(state.state === "closed" ? state : {}),
-      });
-      await this.setBoard(board, issue.nodeId, boardValuesFor(card));
-      await this.setDeps(project, located, resolved);
-      moved++;
-    }
-    let deleted = 0;
-    for (const [repo, names] of labels)
-      for (const name of names) {
-        await this.gh.deleteLabel(repo, name);
-        deleted++;
+    this.onBoard.add(slug);
+    const run = this.runMigration(project, board)
+      .catch((e: unknown) => {
+        // Recording the failure failed too (the heart is closing): the next start runs the migration again.
+        console.error(`card migration of ${slug} stopped: ${e instanceof Error ? e.message : String(e)}`);
+      })
+      .finally(() => this.runs.delete(slug));
+    this.runs.set(slug, run);
+  }
+
+  private async runMigration(project: Project, board: Board): Promise<void> {
+    const slug = project.slug;
+    const rounds = this.store.get(slug)?.rounds ?? 0;
+    try {
+      const { failed } = await migrateCards(
+        {
+          gh: this.gh,
+          store: this.store,
+          now: this.now,
+          list: (p, b) => this.listCardsById(p, b),
+          milestone: (repo, title) => this.milestone(repo, title),
+          locked: (p, ids, fn) => this.locked(p, ids, fn),
+          written: (p) => this.written(p),
+        },
+        project,
+        board,
+      );
+      const [first] = failed;
+      if (first) {
+        this.retryLater(slug);
+        if (rounds === 0)
+          this.hooks.problem?.(
+            `Card migration of ${slug}: ${failed.length} card${failed.length === 1 ? "" : "s"} failed`,
+            `${first.card}: ${first.error}. The other cards moved; boros retries the rest by itself (see boros status ${slug}).`,
+          );
+        return;
       }
-    this.migrated.add(project.slug);
+      for (const [repo, names] of await this.borosLabels(project))
+        for (const name of names) await this.gh.deleteLabel(repo, name);
+      this.finishMigration(project, board);
+      this.migrated.add(slug);
+    } catch (e) {
+      this.retryLater(slug);
+      if (rounds === 0)
+        this.hooks.problem?.(
+          `Card migration of ${slug} stopped`,
+          `${e instanceof Error ? e.message : String(e)}. boros retries it by itself.`,
+        );
+    }
+  }
+
+  private finishMigration(project: Project, board: Board): void {
+    const moved = this.store.cards(project.slug).filter((c) => c.state === "done").length;
+    this.store.finish(project.slug, new Date(this.now()).toISOString());
     this.hooks.migrated?.(
       project.slug,
-      `Moved ${moved} card${moved === 1 ? "" : "s"} to the GitHub board "${board.title}", milestones and issue dependencies; deleted ${deleted} boros label${deleted === 1 ? "" : "s"}.`,
+      `Moved ${moved} card${moved === 1 ? "" : "s"} to the GitHub board "${board.title}", milestones and issue dependencies; deleted the boros labels.`,
     );
   }
-}
 
-/** GitHub's answer to adding a "blocked by" link that already exists. */
-function alreadyLinked(e: unknown): boolean {
-  const status = typeof e === "object" && e !== null && "status" in e ? e.status : undefined;
-  return status === 422 && e instanceof Error && /already been taken/i.test(e.message);
+  private async listCardsById(project: Project, board: Board): Promise<Map<string, ListedCard>> {
+    const all = await this.listAll(project, board);
+    const issues = new Map(all.map((a) => [a.issue.url, a]));
+    const out = new Map<string, ListedCard>();
+    for (const card of this.toCards(project, all)) {
+      const at = card.issue ? issues.get(card.issue.url) : undefined;
+      if (at) out.set(card.id, { ...at, card });
+    }
+    return out;
+  }
+
+  private written(project: Project): Set<string> {
+    let set = this.writtenCards.get(project.slug);
+    if (!set) {
+      set = new Set();
+      this.writtenCards.set(project.slug, set);
+    }
+    return set;
+  }
+
+  /** Run `fn` after every earlier write of these cards, and before any later one. */
+  private async locked<T>(project: Project, ids: string[], fn: () => Promise<T>): Promise<T> {
+    const keys = ids.map((id) => `${project.slug}/${id}`);
+    const before = keys.map((k) => this.locks.get(k));
+    let release = () => {};
+    const mine = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    for (const k of keys) this.locks.set(k, mine);
+    await Promise.all(before);
+    try {
+      return await fn();
+    } finally {
+      release();
+      for (const k of keys) if (this.locks.get(k) === mine) this.locks.delete(k);
+    }
+  }
+
+  /** A write of one card: never at the same time as a migration batch that holds it. */
+  private writing(project: Project, id: string, write: () => Promise<void>): Promise<void> {
+    return this.locked(project, [id], async () => {
+      try {
+        await write();
+      } finally {
+        this.written(project).add(id);
+      }
+    });
+  }
 }
 
 function rest(i: RawIssue): { number: number; html_url: string; title: string; body: string; state: string } {
