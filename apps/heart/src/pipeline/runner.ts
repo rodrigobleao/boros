@@ -769,6 +769,7 @@ export class CardRunner {
           verdict.findings.slice(0, 3).join("; "),
           `/p/${project.slug}`,
         );
+        this.d.sessions.setPhase(fang.id, "fix");
         report = await this.converse(
           project,
           card,

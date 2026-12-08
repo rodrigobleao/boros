@@ -1,6 +1,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type AgentEvent, type AgentSession, Channel, type RuntimeAdapter, type StartOptions } from "./types";
+import {
+  type AgentEvent,
+  type AgentSession,
+  Channel,
+  type LlmCall,
+  type ModelTurnUsage,
+  type RuntimeAdapter,
+  type StartOptions,
+} from "./types";
 
 export interface FakeScript {
   /** Reply text for each user message, by order. Falls back to an echo. */
@@ -13,6 +21,9 @@ export interface FakeScript {
   tools?: (turn: number) => Array<{ name: string; summary: string }>;
   /** A turn the runtime refuses because its quota is exhausted (when this returns a reset time or null). */
   quota?: (opts: StartOptions, text: string, turn: number) => { resetsAt: string | null } | undefined;
+  /** Model calls the agent reports on each turn, and the provider's totals per model for it. */
+  calls?: (turn: number) => LlmCall[];
+  models?: (turn: number) => ModelTurnUsage[];
   costPerTurn?: number;
   utilizationPerTurn?: number;
 }
@@ -77,7 +88,9 @@ export class FakeAdapter implements RuntimeAdapter {
             this.script.respond?.(opts, text, turn) ??
             this.script.replies?.[turn] ??
             `ack: ${text.slice(0, 80)}`;
+          for (const call of this.script.calls?.(turn) ?? []) events.push({ type: "llm_call", call });
           for (const t of this.script.tools?.(turn) ?? []) events.push({ type: "tool", ...t });
+          const models = this.script.models?.(turn);
           turn++;
           cost += this.script.costPerTurn ?? 0.01;
           this.utilization = Math.min(100, this.utilization + (this.script.utilizationPerTurn ?? 1));
@@ -97,6 +110,7 @@ export class FakeAdapter implements RuntimeAdapter {
             costUsd: cost,
             durationMs: 5,
             usage: { input: 100 * turn, output: 50 * turn, cacheRead: 0, cacheWrite: 0 },
+            ...(models ? { models } : {}),
           });
         });
       },

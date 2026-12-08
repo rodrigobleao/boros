@@ -1,5 +1,13 @@
 import { execa } from "execa";
-import { type AgentEvent, type AgentSession, Channel, type RuntimeAdapter, type StartOptions } from "./types";
+import { z } from "zod";
+import {
+  type AgentEvent,
+  type AgentSession,
+  Channel,
+  type LlmCall,
+  type RuntimeAdapter,
+  type StartOptions,
+} from "./types";
 
 /** Arguments of one `codex exec` turn, with the boros policy translated into Codex's own options. */
 export function codexArgs(opts: StartOptions, session: string | null, prompt: string): string[] {
@@ -46,6 +54,16 @@ export class CodexAdapter implements RuntimeAdapter {
     let first = true;
     let running: ReturnType<typeof execa> | null = null;
     let totalMs = 0;
+    let model: string | null = null;
+    /** Session totals, as the result event carries them: input here leaves cache reads out. */
+    const used = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const tokens = new CodexTokens();
+    const report = (call: Omit<LlmCall, "responseModel">) => {
+      used.input += call.inputTokens - call.cacheReadInputTokens;
+      used.output += call.outputTokens;
+      used.cacheRead += call.cacheReadInputTokens;
+      events.push({ type: "llm_call", call: { ...call, responseModel: model } });
+    };
 
     const runTurn = async (text: string) => {
       const prompt = first ? `${opts.instructions}\n\n---\n\n${text}` : text;
@@ -64,6 +82,9 @@ export class CodexAdapter implements RuntimeAdapter {
             events.push({ type: "session", runtimeSessionId: id });
           }
           for (const e of rateLimits(evt)) events.push(e);
+          model = findString(evt, ["model"]) ?? model;
+          const call = tokens.read(evt);
+          if (call) report(call);
           const msg = findString(evt, ["text", "message", "last_agent_message"]);
           if (msg && /agent_message|message/.test(JSON.stringify(evt.type ?? evt.msg ?? ""))) {
             last = msg;
@@ -71,6 +92,8 @@ export class CodexAdapter implements RuntimeAdapter {
           }
         }
         const result = await running;
+        const rest = tokens.endTurn();
+        if (rest) report(rest);
         totalMs += Date.now() - started;
         events.push({
           type: "result",
@@ -78,9 +101,10 @@ export class CodexAdapter implements RuntimeAdapter {
           text: last || (result.exitCode === 0 ? "" : `codex exited with ${result.exitCode}`),
           costUsd: 0,
           durationMs: totalMs,
-          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          usage: { ...used },
         });
       } catch (err) {
+        tokens.endTurn();
         events.push({ type: "error", message: err instanceof Error ? err.message : String(err) });
       } finally {
         running = null;
@@ -101,6 +125,65 @@ export class CodexAdapter implements RuntimeAdapter {
       },
     };
   }
+}
+
+const CodexUsage = z.object({
+  input_tokens: z.number(),
+  cached_input_tokens: z.number().default(0),
+  output_tokens: z.number(),
+  reasoning_output_tokens: z.number().nullish(),
+});
+
+/**
+ * Codex's token counts. `token_count` events report each call (`last_token_usage`); `turn.completed` reports only the
+ * turn's total, which is used when no call was reported. Both count cached tokens inside the input and reasoning
+ * inside the output.
+ */
+export class CodexTokens {
+  private calls = 0;
+  private total: Omit<LlmCall, "responseModel"> | null = null;
+  /** The session total of the last call counted: Codex may send the same count twice. */
+  private counted = "";
+
+  /** The call an event completes, if it reports one. */
+  read(evt: unknown): Omit<LlmCall, "responseModel"> | null {
+    const last = usageOf(findObject(evt, "last_token_usage"));
+    if (last) {
+      const key = JSON.stringify(findObject(evt, "total_token_usage") ?? null);
+      if (key !== "null" && key === this.counted) return null;
+      this.counted = key;
+      this.calls++;
+      return last;
+    }
+    if ((evt as { type?: unknown } | null)?.type === "turn.completed")
+      this.total = usageOf(findObject(evt, "usage"));
+    return null;
+  }
+
+  /** The turn's total as one call, when its calls were not reported one by one. */
+  endTurn(): Omit<LlmCall, "responseModel"> | null {
+    const rest = this.calls === 0 ? this.total : null;
+    this.calls = 0;
+    this.total = null;
+    return rest;
+  }
+}
+
+function usageOf(raw: unknown): Omit<LlmCall, "responseModel"> | null {
+  const parsed = CodexUsage.safeParse(raw);
+  if (!parsed.success) return null;
+  const u = parsed.data;
+  return {
+    provider: "openai",
+    latencyMs: null,
+    inputTokens: u.input_tokens,
+    outputTokens: u.output_tokens,
+    cacheReadInputTokens: u.cached_input_tokens,
+    cacheCreationInputTokens: 0,
+    cacheCreation1hInputTokens: 0,
+    reasoningOutputTokens: u.reasoning_output_tokens ?? null,
+    webSearchRequests: 0,
+  };
 }
 
 function safeJson(line: string): Record<string, unknown> | null {

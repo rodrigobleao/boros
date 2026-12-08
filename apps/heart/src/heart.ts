@@ -233,6 +233,7 @@ export class Heart {
       brainVersion: this.instructions.version(),
       tempRoot: tempIn(d.paths.home),
       warn: (m) => this.d.log?.warn(m),
+      problem: (e) => this.problem(e, "usage ledger"),
       now: this.now,
     });
     this.janitor = new Janitor({

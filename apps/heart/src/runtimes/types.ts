@@ -21,10 +21,42 @@ export interface StartOptions {
   allowWebSearch: boolean;
 }
 
+/** Token counts as the OpenTelemetry GenAI conventions define them, for any vendor. */
+export interface TokenUsage {
+  /** All input, cache reads and writes included. */
+  inputTokens: number;
+  /** All output, reasoning included. */
+  outputTokens: number;
+  cacheReadInputTokens: number;
+  cacheCreationInputTokens: number;
+  /** The part of the cache writes kept for an hour, which costs more. */
+  cacheCreation1hInputTokens: number;
+  /** Null when the runtime does not report it. */
+  reasoningOutputTokens: number | null;
+  webSearchRequests: number;
+}
+
+export interface LlmCall extends TokenUsage {
+  provider: string;
+  /** The model that answered; null when the runtime does not say. */
+  responseModel: string | null;
+  latencyMs: number | null;
+}
+
+/** What the provider counted for one model during one turn, calls not reported one by one included. */
+export interface ModelTurnUsage {
+  provider: string;
+  model: string;
+  /** The provider's own cost; null when it reports none. */
+  costUsd: number | null;
+  usage: TokenUsage;
+}
+
 export type AgentEvent =
   | { type: "session"; runtimeSessionId: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; summary: string }
+  | { type: "llm_call"; call: LlmCall }
   | {
       type: "result";
       isError: boolean;
@@ -32,6 +64,8 @@ export type AgentEvent =
       costUsd: number;
       durationMs: number;
       usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
+      /** This turn's totals per model, from runtimes whose provider reports them. */
+      models?: ModelTurnUsage[];
     }
   | {
       type: "rate_limit";
