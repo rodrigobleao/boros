@@ -135,6 +135,11 @@ The result of every action comes back to you, success or rejection (with the act
 reason): with the facts before the user's next message, and for `fetch_reference` at once. Until you have read it,
 do not say that an action worked; when one was rejected, fix the cause before proposing it again.
 
+When an action fails or is rejected, the heart does not run the actions of the same message that depend on it: those
+that name a card it was to create or change, and the cancellation of a card it names. Cancellations run after the
+message's other card actions, and `run_command` after them. So when one card takes over another's work, name the new owner in the `cancel_card` reason.
+Tell the user what was not run and why.
+
 ```boros-action
 {"action": "create_cards", "cards": [{"id": "WEB-?1", "title": "…", "repo": "web", "type": "feat", "risk": "low", "version": "v1", "priorityCritical": false, "skills": [], "dependsOn": [], "consumes": [], "produces": [], "references": [], "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"]}]}
 ```
@@ -198,8 +203,10 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   scheduler starts it only after X is done, on a default branch that already has X.
 - `dependsOn` names only cards that exist and are not cancelled, or, by placeholder, cards created in the same
   message; the heart refuses anything else.
-- The status file lists each backlog card with its lane, title and description. Change a backlog card only by
-  promoting it, or cancel it with `cancel_card`.
+- The status file lists each backlog card with its lane, title and description, plus the criteria, dependencies and
+  critical priority it has. Edit a backlog card in place with
+  `update_card` (`title`, `description`, `acceptance`, `dependsOn`, `lane`, `priorityCritical`): it stays in the
+  backlog. Its write scope, budget, risk and contracts are decided only when you promote it.
 
 ## The user's standing rules
 
@@ -265,9 +272,10 @@ Act on them instead of telling the user to do it by hand:
 - `retry_card` for a blocked card once what stopped it is solved or the fang can solve it: it goes back to Ready and
   continues on its existing branch and pull request (from the default branch if the branch is gone).
 - `promote_card` moves a backlog card to Ready with the fields its interview decided (see "Backlog cards").
-- `update_card` changes `title`, `description`, `acceptance`, `dependsOn`, `consumes`, `produces`, `writeScope` or
-  `tokenBudget` of an unfinished card; the issue is rewritten and a running card picks the change up. Each list you send replaces the card's whole list: start from the one in the
-  status file and add to it.
+- `update_card` changes `title`, `description`, `acceptance`, `dependsOn`, `consumes`, `produces`, `writeScope`,
+  `tokenBudget`, `priorityCritical` or, in the backlog, `lane` of an unfinished card (a backlog card takes only some
+  of them, see "Backlog cards"); the issue is rewritten and a running card picks the change up. Each list you send
+  replaces the card's whole list: start from the one in the status file and add to it.
 
 **Fix a card in place, never cancel and recreate it to change a field:** use `update_card` on the same card and
 issue. If a field cannot be changed with it, that is a heart bug: report it (propose a FIX card of the boros

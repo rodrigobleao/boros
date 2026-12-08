@@ -3020,7 +3020,77 @@ describe("backlog cards (ADR 0020)", () => {
     expect(t.chat().some((m) => m.includes("APP-1 is ready, not in the backlog"))).toBe(true);
   });
 
-  it("changes a backlog card only by promoting it", async () => {
+  it("edits a backlog card in place with update_card, keeping it in the backlog", async () => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1"), idea("APP-2", "near-term"));
+    const issue = t.card("APP-2")?.issue;
+    await t.say(
+      block({
+        action: "update_card",
+        card: "APP-2",
+        reason: "it grew",
+        changes: {
+          title: "Bigger idea",
+          description: "More of it.",
+          acceptance: ["it is bigger"],
+          dependsOn: ["APP-1"],
+          lane: "long-term",
+          priorityCritical: true,
+        },
+      }),
+    );
+    expect(t.card("APP-2")).toMatchObject({
+      issue,
+      status: "backlog",
+      backlog: "long-term",
+      title: "Bigger idea",
+      description: "More of it.",
+      acceptance: ["it is bigger"],
+      dependsOn: ["APP-1"],
+      priorityCritical: true,
+      writeScope: [],
+    });
+    expect(t.backend.comments.at(-1)?.body).toMatch(/Changed: .*priorityCritical, lane/);
+  });
+
+  it("shows the head what it may replace on a backlog card: criteria, dependencies and priority", async () => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1"), idea("APP-2", "near-term"));
+    await t.say(
+      block({
+        action: "update_card",
+        card: "APP-2",
+        reason: "x",
+        changes: { acceptance: ["first", "second"], dependsOn: ["APP-1"], priorityCritical: true },
+      }),
+    );
+    const project = t.heart.projects.get("app");
+    await t.heart.cards(project);
+    await t.heart.status.write(project);
+    const cards = readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8");
+    expect(cards).toContain("- status: backlog · lane: near-term · priority: critical");
+    expect(cards).toContain("- depends on: APP-1");
+    expect(cards).toContain("- acceptance:\n  - first\n  - second");
+  });
+
+  it("refuses a lane on a card that is not in the backlog", async () => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1"));
+    await t.say(block({ action: "update_card", card: "APP-1", reason: "x", changes: { lane: "long-term" } }));
+    expect(t.chat().some((m) => m.includes("APP-1 is ready: only a backlog card has a lane"))).toBe(true);
+    expect(t.card("APP-1")?.backlog).toBeUndefined();
+  });
+
+  it("undoes an edit of a backlog card, restoring its lane", async () => {
+    const t = backlogHead();
+    await t.create(idea("APP-1", "near-term"));
+    await t.say(block({ action: "update_card", card: "APP-1", reason: "x", changes: { lane: "long-term" } }));
+    const entry = t.heart.undoLog.list("app").find((e) => e.action === "update_card");
+    await t.heart.undo(entry?.id ?? "");
+    expect(t.card("APP-1")).toMatchObject({ status: "backlog", backlog: "near-term" });
+  });
+
+  it("decides a backlog card's write scope only by promoting it", async () => {
     const t = backlogHead();
     await t.say(block({ action: "create_cards", cards: [idea("APP-1", "near-term")] }));
     await t.say(
@@ -3038,6 +3108,171 @@ describe("backlog cards (ADR 0020)", () => {
     expect(
       t.chat().some((m) => m.startsWith("Action promote_card (APP-1) rejected: fields.acceptance")),
     ).toBe(true);
+  });
+});
+
+describe("a failed action stops the ones that depend on it (FIX-49)", () => {
+  const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+  const idea = (id: string, description: string) => ({
+    id,
+    title: `Idea ${id}`,
+    repo: "web",
+    type: "feat",
+    description,
+    backlog: "near-term",
+  });
+  /** HEART-77 takes over what HEART-31 was about, then HEART-31 is cancelled: both in one message. */
+  const absorb = block({
+    action: "update_card",
+    card: "APP-77",
+    reason: "it takes over APP-31",
+    changes: { description: "Operator actions, and diagnosing failures." },
+  });
+  const retire = block({ action: "cancel_card", card: "APP-31", reason: "folded into APP-77" });
+
+  async function twoIdeas() {
+    let next = "ok";
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level !== "planner") return "ok";
+        const answer = next;
+        next = "ok";
+        return answer;
+      },
+    });
+    const head = env.heart.head("app");
+    const say = async (...blocks: string[]) => {
+      next = blocks.join("\n");
+      await env.heart.chat(head.id, "do it");
+    };
+    const chat = () =>
+      env.heart.sessions
+        .messages(head.id)
+        .filter((m) => m.role === "system")
+        .map((m) => m.text);
+    const card = (id: string) => env.backend.cards.get(`app/${id}`);
+    await say(
+      block({
+        action: "create_cards",
+        cards: [idea("APP-31", "Diagnose failures."), idea("APP-77", "Operator actions.")],
+      }),
+    );
+    const failUpdates = () => {
+      const update = env.backend.updateCard.bind(env.backend);
+      env.backend.updateCard = async (...args: Parameters<CardsBackend["updateCard"]>) => {
+        if (args[1].id === "APP-77") throw new Error("GitHub refused APP-77");
+        return update(...args);
+      };
+    };
+    return { ...env, say, chat, card, failUpdates };
+  }
+
+  it("updates the backlog card that takes over, then cancels the other (HEART-31/HEART-77)", async () => {
+    const t = await twoIdeas();
+    await t.say(absorb, retire);
+    expect(t.card("APP-77")).toMatchObject({
+      status: "backlog",
+      description: "Operator actions, and diagnosing failures.",
+    });
+    expect(t.card("APP-31")?.status).toBe("cancelled");
+  });
+
+  it("never cancels a card whose replacement was not updated, and says why", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(absorb, retire);
+    expect(t.card("APP-31")?.status).toBe("backlog");
+    expect(t.chat()).toContain(
+      "Action cancel_card (APP-31) not run: it depends on Action update_card (APP-77), which failed: GitHub refused APP-77. Fix that and send both again.",
+    );
+  });
+
+  it("holds the cancellation back even when it is written first", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(retire, absorb);
+    expect(t.card("APP-31")?.status).toBe("backlog");
+  });
+
+  it("does not run a command on a card whose update failed", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(absorb, block({ action: "run_command", command: "bite", card: "APP-77" }));
+    expect(t.chat()).toContain(
+      "Action run_command not run: it depends on Action update_card (APP-77), which failed: GitHub refused APP-77. Fix that and send both again.",
+    );
+  });
+
+  it("runs a command after the message's cancellations", async () => {
+    const t = await twoIdeas();
+    const seen: Array<string | undefined> = [];
+    t.heart.command = async () => {
+      seen.push(t.card("APP-31")?.status);
+      return "ok";
+    };
+    await t.say(block({ action: "run_command", command: "eat" }), retire);
+    expect(seen).toEqual(["cancelled"]);
+  });
+
+  it("treats a refused block as a failed action", async () => {
+    const t = await twoIdeas();
+    await t.say(
+      block({ action: "update_card", card: "APP-77", reason: "x", changes: { type: "fix" } }),
+      retire,
+    );
+    expect(t.card("APP-31")?.status).toBe("backlog");
+    expect(
+      t
+        .chat()
+        .some((m) =>
+          m.startsWith("Action cancel_card (APP-31) not run: it depends on Action update_card (APP-77)"),
+        ),
+    ).toBe(true);
+  });
+
+  it("keeps a card that a failed action takes content from", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(
+      block({ action: "update_card", card: "APP-77", reason: "x", changes: { description: "With APP-31." } }),
+      block({ action: "cancel_card", card: "APP-31", reason: "no longer needed" }),
+    );
+    expect(t.card("APP-31")?.status).toBe("backlog");
+  });
+
+  it("skips what depends on a skipped action", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(
+      absorb,
+      block({
+        action: "update_card",
+        card: "APP-31",
+        reason: "moved to APP-77",
+        changes: { title: "Moved" },
+      }),
+      block({ action: "update_card", card: "APP-31", reason: "again", changes: { title: "Moved twice" } }),
+    );
+    expect(t.card("APP-31")?.title).toBe("Idea APP-31");
+  });
+
+  it("skips what names a card that could not be created", async () => {
+    const t = await twoIdeas();
+    await t.say(
+      block({ action: "create_cards", cards: [newCard("APP-?1", { dependsOn: ["APP-999"] })] }),
+      block({ action: "cancel_card", card: "APP-31", reason: "replaced by APP-?1" }),
+    );
+    expect(t.card("APP-31")?.status).toBe("backlog");
+  });
+
+  it("still runs the actions that do not depend on the failed one", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(
+      block({ action: "update_card", card: "APP-77", reason: "x", changes: { title: "Renamed" } }),
+      block({ action: "cancel_card", card: "APP-31", reason: "not wanted" }),
+    );
+    expect(t.card("APP-31")?.status).toBe("cancelled");
   });
 });
 
