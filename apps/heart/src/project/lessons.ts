@@ -42,7 +42,11 @@ const counts = (lines: string[]): Map<string, number> => {
 export function onlyHeartLessons(branchDiff: string, heartDiffs: string[], content: string): boolean {
   const branch = diffLines(branchDiff);
   if (branch.removed.length > 0) return false;
-  const heart = counts(heartDiffs.flatMap((d) => diffLines(d).added));
+  // A retried card can get the same lesson from several of the heart's commits (a fang may have dropped it between
+  // runs): a line counts as many times as one commit added it, not the sum over commits.
+  const heart = new Map<string, number>();
+  for (const d of heartDiffs)
+    for (const [line, n] of counts(diffLines(d).added)) heart.set(line, Math.max(heart.get(line) ?? 0, n));
   const added = counts(branch.added);
   for (const [line, n] of added) if (n > (heart.get(line) ?? 0)) return false;
   const present = counts(content.split("\n"));
