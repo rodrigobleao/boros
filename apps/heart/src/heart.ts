@@ -16,6 +16,7 @@ import {
   type EditCardRequest,
   type EventName,
   type FeastState,
+  type HealthReport,
   type Project,
   type QuestionGroup,
   type RunCommandAction,
@@ -93,6 +94,7 @@ import {
   type SchedulingInput,
 } from "./scheduler/select";
 import { ScopeWaits } from "./scheduler/waits";
+import { type Build, healthReport, readBuild } from "./server/health";
 import { cardChatTitle, titleFromMessage } from "./sessions/chats";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
@@ -280,8 +282,13 @@ export class Heart {
   /** A tick is under way, and an event asked for one more after it. */
   private ticking = false;
   private tickAgain = false;
+  /** When a tick last completed its scheduling (GET /api/health). */
+  private lastTickAt: Date | null = null;
+  /** The version and commit this process booted on: read at once, as the checkout may move later. */
+  private readonly build: Promise<Build>;
 
   constructor(private readonly d: HeartDeps) {
+    this.build = readBuild(d.paths.repo);
     this.agentTempDirs = d.agentTempDirs ?? defaultAgentTempDirs();
     this.migrationStore = new MigrationStore(d.db);
     d.backend.keepMigrations?.(this.migrationStore, () => this.now());
@@ -748,6 +755,19 @@ export class Heart {
 
   brainVersion(): string {
     return this.instructions.version();
+  }
+
+  /** The health contract the out-of-band watchdog polls (ADR 0041). */
+  async health(): Promise<HealthReport> {
+    const build = await this.build;
+    return healthReport({
+      db: this.d.db,
+      build,
+      lastTickAt: this.lastTickAt,
+      updating: this.updater.holding(),
+      drainDeadline: this.updater.drain()?.deadline ?? null,
+      runningCards: this.busyCards().length,
+    });
   }
 
   // ---------- projects ----------
@@ -3696,6 +3716,8 @@ export class Heart {
       plan,
     );
     this.hub.publish({ type: "feast.updated", feast });
+    // Before the self-update, which may take minutes: the report says "updating" meanwhile.
+    this.lastTickAt = this.now();
     await this.updater.maybeUpdate().catch((e) => this.problem(e, "self-update"));
     return feast;
   }
