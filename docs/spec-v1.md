@@ -1,6 +1,6 @@
 # boros v1 — Specification
 
-Status: **approved** · 2026-12-03 · Owner: Rodrigo · Revision 1: poison replaced by the project's standard files and the prey (§5) · Revision 2: decoupling (§6)
+Status: **approved** · 2026-12-03 · Owner: Rodrigo · Revision 1: poison replaced by the project's standard files and the prey (§5) · Revision 2: decoupling (§6) · Revision 3: project lessons in their own pull request (§7)
 
 boros is a personal, local-first system that plans, builds and evolves software projects with AI agents. Projects stay standard: their knowledge lives in their own repositories, in the files every AI coding tool already reads (`AGENTS.md`, `CLAUDE.md`, `.claude/`, ADRs). boros brings a **prey** of recommended skills, guidelines, processes and recipes that each project may adopt, and the machinery to plan, run, review and merge the work.
 
@@ -56,7 +56,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | 17 | Third-party skills are prey items pinned by commit SHA; review before adopting and on every update. |
 | 17b | **Recipes** are reference implementations pinned by `repo@sha` with a `RECIPE.md` (purpose, invariants, adaptation points, dependencies, tests). `strike` ports a recipe or any repository you name: study the reference, interview only on divergences, plan cards whose fangs read the reference and adapt it to the project. `milk` extracts a recipe from a project into the prey. |
 | 18 | Single `interview` skill (= lick) with architecture / feature / bug checklists loaded by depth. The interview lives in the head conversation, which survives restarts (the new head is seeded with the previous one). |
-| 18b | **Lessons in two levels**: project lessons go into `.claude/rules/lessons.md` in the card's own PR; general lessons become a high-risk card in `boros` that adds or updates a prey guideline, so they reach other projects through adoption. |
+| 18b | **Lessons in two levels**: project lessons are kept by the heart and added to `.claude/rules/lessons.md` by a periodic lessons PR (`LESSONS-N`, Revision 3); general lessons become a high-risk card in `boros-prey` that adds or updates a prey guideline, so they reach other projects through adoption. |
 
 ### Execution
 
@@ -201,3 +201,9 @@ boros's purpose is orchestration plus validated solutions. Four couplings worked
 | R2.3 | The heart mixed orchestration, economy and provisioning | Economy (`feast/economy.ts`) is pure policy; provisioning (`provisioning/`) creates and fetches; the heart loop only orchestrates |
 | R2.4 | Stack tags were hardcoded in the heart | `stacks.yaml` in the prey defines tags and detection rules |
 | R2.5 | Feast assumed Claude's 5-hour window | Runtimes report quota in a vendor-neutral shape (`session` and `weekly` windows with their length); Feast plans on the runtime playing the fang role; Codex limits are read from its events |
+
+## 7. Revision 3 — lessons leave the card branch (2026-12-08)
+
+| # | Before | After |
+| --- | --- | --- |
+| R3.1 | Project lessons went into `.claude/rules/lessons.md` in the card's own PR | Card branches carry no lessons: the heart keeps them and proposes them together in a `LESSONS-N` pull request that merges like any card (decision 18b; [architecture](architecture.md)) |
