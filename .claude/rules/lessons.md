@@ -69,3 +69,5 @@ longer true.
 - On a retry the fang may merge or rebase on origin/main: any runner check comparing the branch with its own start commit (startSha) sees other cards' changes; compare against the merge base (`base...HEAD`) instead (FIX-55)
 - In heart.test.ts, blockedCard({ origin: true, later }) runs `later(worktree)` in every fang after the first; simulate another card merging by cloning t.remote, committing and pushing main (FIX-55)
 - In heart.ts, cards are written through this.backend (the CachedBackend), never this.d.backend: code merged from main that uses d.backend skips the card cache (HEART-54)
+- Every run of a card continues on its branch when it exists on the remote (pipeline/recovery.ts cardStart); only a retry with from: "scratch" starts over, so tests that expect a fresh branch after a restart must delete the remote branch (FIX-63)
+- MemoryBackend.closePullRequests drops its comment: to assert it in heart.test.ts, wrap it with Object.assign and Parameters<CardsBackend["closePullRequests"]> (FIX-63)

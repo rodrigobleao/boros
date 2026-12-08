@@ -45,7 +45,7 @@ import type { BorosPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { sameProblem } from "./pipeline/duplicates";
 import { RescueService } from "./pipeline/rescue";
-import { CardRunner } from "./pipeline/runner";
+import { CardRunner, type RetryFrom } from "./pipeline/runner";
 import { scopeMatcher } from "./pipeline/write-request";
 import { PreyService } from "./prey/service";
 import { projectContext } from "./project/context";
@@ -586,8 +586,8 @@ export class Heart {
 
   /**
    * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions,
-   * release its leases and put its cards back in Ready so they run again from the default branch (a retried card,
-   * from its own branch).
+   * release its leases and put its cards back in Ready so they run again: on their branch when it is on the remote
+   * (its pull request is never overwritten) or they were retried, otherwise from the default branch.
    */
   async recover(): Promise<string[]> {
     const ended = this.now().toISOString();
@@ -634,9 +634,10 @@ export class Heart {
           .catch(() => {});
         continue;
       }
+      // Its next run continues on its branch whenever that branch is on the remote (FIX-63).
       const from = this.runner.isRetry(project.slug, card.id)
         ? "continues on its branch"
-        : "starts again from the default branch";
+        : "continues on its branch if it pushed one, otherwise starts from the default branch";
       await this.setCardStatus(project, card, "ready");
       restarted.push(`${project.slug}/${card.id}`);
       this.notify(
@@ -765,6 +766,7 @@ export class Heart {
           this.problem(e, `closing ${card.id}'s pull request`);
           return [] as number[];
         });
+      if (closed.length > 0) this.runner.forgetPullRequest(project.slug, card.id);
       if (closed.length > 0)
         await this.backend
           .comment(project, card, `Closed its pull request(s): ${closed.map((n) => `#${n}`).join(", ")}.`)
@@ -1864,12 +1866,21 @@ export class Heart {
       case "retry_card": {
         const project = this.ownProject(projectSlug);
         const before = await this.findCard(project, action.card);
-        const { branch, found } = await this.retryCard(project.slug, action.card, action.reason);
-        const entry = this.audit(project.slug, action.card, "retry_card", describeAction(action), before);
-        note(
-          projectSlug,
-          `${action.card} is back in Ready; it ${found ? `continues on branch ${branch}` : "starts from the default branch (its branch no longer exists)"}.${auditNote([entry.id])}`,
+        const from = action.from ?? "branch";
+        const { branch, found, closed } = await this.retryCard(
+          project.slug,
+          action.card,
+          action.reason,
+          from,
         );
+        const entry = this.audit(project.slug, action.card, "retry_card", describeAction(action), before);
+        const where =
+          from === "scratch"
+            ? `restarts from scratch on a new branch ${branch}${closed.length > 0 ? ` (closed ${closed.map((n) => `#${n}`).join(", ")})` : ""}`
+            : found
+              ? `continues on branch ${branch}`
+              : "starts from the default branch (its branch no longer exists)";
+        note(projectSlug, `${action.card} is back in Ready; it ${where}.${auditNote([entry.id])}`);
         return;
       }
       case "update_card": {
@@ -2469,15 +2480,18 @@ export class Heart {
 
   // ---------- retry ----------
 
-  /** Put a blocked card back in Ready; its next run continues on its existing branch and pull request. */
-  async retryCard(projectSlug: string, cardId: string, reason: string) {
+  /**
+   * Put a blocked card back in Ready; its next run continues on its existing branch and pull request, or, with
+   * `from: "scratch"`, closes that pull request with a comment and starts a new branch.
+   */
+  async retryCard(projectSlug: string, cardId: string, reason: string, from: RetryFrom = "branch") {
     const project = this.projects.get(projectSlug);
     const card = await this.findCard(project, cardId);
     if (card.status !== "blocked")
       throw new Error(`${cardId} is ${card.status}, not blocked: only blocked cards can be retried`);
     if (HEART_CARD.test(card.id))
       throw new Error(`${cardId} is run by the heart, not by a fang: it cannot be retried`);
-    const retry = await this.runner.prepareRetry(project, card, reason);
+    const retry = await this.runner.prepareRetry(project, card, reason, from);
     await this.setCardStatus(project, card, "ready");
     return retry;
   }
@@ -3683,7 +3697,9 @@ export function describeAction(action: HeadAction): string {
     case "close_card":
       return `Close ${action.card} as done (already in ${action.commit}): ${action.reason}`;
     case "retry_card":
-      return `Retry ${action.card} from its existing branch: ${action.reason}`;
+      return action.from === "scratch"
+        ? `Restart ${action.card} from scratch, closing its pull request: ${action.reason}`
+        : `Retry ${action.card} from its existing branch: ${action.reason}`;
     case "update_card": {
       const c = action.changes;
       const parts = [

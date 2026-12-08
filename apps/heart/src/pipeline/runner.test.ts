@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { Git } from "../git";
-import { findCardBranch, findPullRequest } from "./runner";
+import { findCardBranch } from "./recovery";
+import { findPullRequest } from "./runner";
 
 const BRANCH = "feat/APP-1-card";
 

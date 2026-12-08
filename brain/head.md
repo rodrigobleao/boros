@@ -169,6 +169,10 @@ Tell the user what was not run and why.
 ```
 
 ```boros-action
+{"action": "retry_card", "card": "WEB-5", "reason": "the user wants a different approach", "from": "scratch"}
+```
+
+```boros-action
 {"action": "update_card", "card": "WEB-1", "reason": "the budget was too small", "changes": {"tokenBudget": 600000}}
 ```
 
@@ -270,7 +274,11 @@ Act on them instead of telling the user to do it by hand:
   branch), open pull requests of the card are closed, and cards that depend on it may start. Undo restores its previous
   status (Ready when a fang was running it). Never use `cancel_card` for work that is done.
 - `retry_card` for a blocked card once what stopped it is solved or the fang can solve it: it goes back to Ready and
-  continues on its existing branch and pull request (from the default branch if the branch is gone).
+  continues on its existing branch and pull request (from the default branch if the branch is gone). A card whose
+  branch is on the remote always continues on it, whatever put it back in Ready (a restart, a recovery, a retry): its
+  pull request is never overwritten. Only `"from": "scratch"` starts it over: its open pull request is closed with a
+  comment, its branch is kept, and the next run starts a new branch from the default branch. Use it only when the
+  user asks to throw the earlier work away.
 - `promote_card` moves a backlog card to Ready with the fields its interview decided (see "Backlog cards").
 - `update_card` changes `title`, `description`, `acceptance`, `dependsOn`, `consumes`, `produces`, `writeScope`,
   `tokenBudget`, `priorityCritical` or, in the backlog, `lane` of an unfinished card (a backlog card takes only some

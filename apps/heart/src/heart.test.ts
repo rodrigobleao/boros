@@ -1457,6 +1457,101 @@ describe("retrying a blocked card", () => {
     expect(t.files()).toContain("src/first.ts");
   });
 
+  describe("whose branch is on the remote with an open pull request (FIX-63)", () => {
+    /** The card has pushed its branch and opened its pull request; the local branch is gone, so only the remote holds the work. */
+    const pushedCard = async () => {
+      const t = await blockedCard({ origin: true });
+      expect(t.backend.prs).toEqual([expect.objectContaining({ branch: BRANCH, merged: false })]);
+      git(t.code, "branch", "-D", BRANCH);
+      const pushed = git(t.remote, "rev-parse", BRANCH).trim();
+      return { ...t, pushed };
+    };
+    /** The remote branch kept the earlier work, gained the new run's, and the one pull request was merged. */
+    const continuedOnRemote = (t: Awaited<ReturnType<typeof pushedCard>>) => {
+      expect(t.status()).toBe("done");
+      expect(git(t.remote, "merge-base", "--is-ancestor", t.pushed, BRANCH)).toBe("");
+      const files = git(t.remote, "ls-tree", "-r", "--name-only", BRANCH);
+      expect(files).toContain("src/first.ts");
+      expect(files).toContain("src/second.ts");
+      expect(t.backend.prs).toEqual([expect.objectContaining({ branch: BRANCH, merged: true })]);
+    };
+    const backTo = async (t: Awaited<ReturnType<typeof pushedCard>>, status: "in_progress" | "review") => {
+      const card = t.backend.cards.get("app/APP-1");
+      if (!card) throw new Error("APP-1 is missing");
+      await t.backend.setStatus(t.heart.projects.get("app"), card, status);
+    };
+
+    it("continues on the remote branch after boros restarts while the card runs", async () => {
+      const t = await pushedCard();
+      await backTo(t, "in_progress");
+      t.db.run(
+        "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-1', '[]', '2026-01-01')",
+      );
+      expect(await t.heart.recover()).toEqual(["app/APP-1"]);
+      await t.rerun();
+      expect(t.brief()).toContain(`existing branch \`${BRANCH}\``);
+      continuedOnRemote(t);
+    });
+
+    it("continues on the remote branch when recovery finds the card orphaned in review", async () => {
+      const t = await pushedCard();
+      await backTo(t, "review");
+      expect(await t.heart.recover()).toEqual(["app/APP-1"]);
+      await t.rerun();
+      continuedOnRemote(t);
+    });
+
+    it("continues on the remote branch when retried", async () => {
+      const t = await pushedCard();
+      await t.retry({ reason: "CI is fixed" });
+      expect(t.backend.comments.at(-1)?.body).toContain(`continues on branch \`${BRANCH}\``);
+      await t.rerun();
+      continuedOnRemote(t);
+    });
+
+    it("continues on the remote branch, not the title's, when the card was renamed and restarted", async () => {
+      const t = await pushedCard();
+      rename(t);
+      await backTo(t, "review");
+      await t.heart.recover();
+      await t.rerun();
+      continuedOnRemote(t);
+    });
+
+    it("starts over only when restarted from scratch, closing the old pull request with a comment", async () => {
+      const t = await pushedCard();
+      const closing: string[] = [];
+      const close = t.backend.closePullRequests.bind(t.backend);
+      // MemoryBackend.closePullRequests drops the comment: record it on the way.
+      Object.assign(t.backend, {
+        closePullRequests: async (...args: Parameters<CardsBackend["closePullRequests"]>) => {
+          closing.push(args[2]);
+          return close(args[0], args[1]);
+        },
+      });
+      await t.say({ action: "retry_card", card: "APP-1", reason: "the approach was wrong", from: "scratch" });
+      expect(t.status()).toBe("ready");
+      expect(closing).toEqual([expect.stringContaining("restarts from scratch on branch")]);
+      expect(t.backend.prs[0]).toMatchObject({ branch: BRANCH, closed: true });
+      expect(t.backend.comments.at(-1)?.body).toContain("Closed its pull request(s) #1");
+      const entry = t.heart.undoLog.list("app").find((e) => e.action === "retry_card");
+      expect(entry?.summary).toBe(
+        "Restart APP-1 from scratch, closing its pull request: the approach was wrong",
+      );
+
+      await t.rerun();
+      expect(t.status()).toBe("done");
+      expect(t.brief()).toContain("restarted from scratch");
+      const fresh = `${BRANCH}-2`;
+      expect(t.backend.prs[1]).toMatchObject({ branch: fresh, merged: true });
+      const files = git(t.remote, "ls-tree", "-r", "--name-only", fresh);
+      expect(files).not.toContain("src/first.ts");
+      expect(files).toContain("src/second.ts");
+      // The old branch is kept, untouched.
+      expect(git(t.remote, "rev-parse", BRANCH).trim()).toBe(t.pushed);
+    });
+  });
+
   const LESSONS = ".claude/rules/lessons.md";
   /** Another card merges on the remote's main, adding its own lesson, while APP-1 is blocked. */
   const otherCardMerges = (t: Awaited<ReturnType<typeof blockedCard>>) => {
