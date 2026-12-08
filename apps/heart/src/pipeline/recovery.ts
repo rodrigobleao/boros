@@ -1,5 +1,6 @@
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import type { Db } from "../db/database";
 import type { Git } from "../git";
@@ -305,6 +306,85 @@ export async function finishRebase(git: Git, worktree: string, conflicts: string
     .split("\n")
     .filter((f) => f !== "");
   return left.length > 0 ? left : conflicts;
+}
+
+/** How each lockfile is regenerated from its manifest, keeping the default branch's resolutions (FIX-87). */
+export const LOCKFILE_COMMANDS: Readonly<Record<string, readonly string[]>> = {
+  "pnpm-lock.yaml": ["pnpm", "install", "--lockfile-only", "--ignore-scripts"],
+  "package-lock.json": [
+    "npm",
+    "install",
+    "--package-lock-only",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+  ],
+  "yarn.lock": ["yarn", "install", "--mode", "update-lockfile"],
+};
+
+/** Runs a package manager command in a folder. */
+export type LockfileExec = (
+  cmd: string,
+  args: string[],
+  cwd: string,
+) => Promise<{ ok: boolean; out: string }>;
+
+const LOCKFILE_TIMEOUT_MS = 10 * 60_000;
+
+/** The real package managers, with a time limit. */
+export const runPackageManager: LockfileExec = (cmd, args, cwd) =>
+  new Promise((resolve) => {
+    execFile(
+      cmd,
+      args,
+      { cwd, timeout: LOCKFILE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout, stderr) =>
+        resolve({ ok: !err, out: `${stdout}${stderr}${err ? `\n${err.message}` : ""}`.trim() }),
+    );
+  });
+
+/**
+ * During a stopped rebase, resolve each conflicted lockfile by regenerating it: the default branch's lockfile, then
+ * the package manager adds what this card's manifests need. A lockfile whose manifest also conflicts, or whose
+ * regeneration fails, stays conflicted for the fang. Returns the regenerated files and the conflicts left.
+ */
+export async function regenerateLockfiles(
+  git: Git,
+  worktree: string,
+  conflicts: string[],
+  exec: LockfileExec = runPackageManager,
+): Promise<{ regenerated: string[]; left: string[]; failures: string[] }> {
+  const regenerated: string[] = [];
+  const failures: string[] = [];
+  const left: string[] = [];
+  const manifestConflicts = new Set(
+    conflicts.filter((f) => basename(f) === "package.json").map((f) => dirname(f)),
+  );
+  for (const file of conflicts) {
+    const command = LOCKFILE_COMMANDS[basename(file)];
+    // A manifest in conflict must be resolved first: the fang does both.
+    const blocked = [...manifestConflicts].some(
+      (d) => d === dirname(file) || d.startsWith(`${dirname(file)}/`),
+    );
+    const head = command?.[0];
+    if (!command || !head || blocked) {
+      left.push(file);
+      continue;
+    }
+    // In a rebase, "ours" is the branch being rebased onto: the default branch.
+    await git.run("checkout", "--ours", "--", file);
+    const r = await exec(head, command.slice(1), join(worktree, dirname(file)));
+    if (!r.ok) {
+      // Back to the conflict, for the fang.
+      await git.tryRun("checkout", "-m", "--", file);
+      failures.push(`${file}: ${r.out.slice(-500)}`);
+      left.push(file);
+      continue;
+    }
+    await git.run("add", "--", file);
+    regenerated.push(file);
+  }
+  return { regenerated, left, failures };
 }
 
 /** Leave a stopped rebase, so the branch is as it was before it (squashed). */

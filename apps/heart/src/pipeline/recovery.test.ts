@@ -15,6 +15,7 @@ import {
   finishRebase,
   RecoveryStore,
   rebaseOnto,
+  regenerateLockfiles,
   stopComment,
   unusedBranch,
 } from "./recovery";
@@ -220,6 +221,94 @@ describe("rebasing a card's branch", () => {
     expect(readFileSync(join(r.dir, "a.ts"), "utf8")).toBe("main changed it\ncard one\n");
     expect(r.git("log", "--format=%s", "main..HEAD")).toBe("feat(APP-1): card");
     expect(r.git("ls-files")).toContain("b.ts");
+  });
+});
+
+describe("a lockfile conflict in the conflict remedy (FIX-87)", () => {
+  /** main and the card both add a dependency: package.json merges, pnpm-lock.yaml conflicts. */
+  function lockRepo() {
+    const dir = tempDir("lockfile");
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString().trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "t");
+    git("config", "user.email", "t@t");
+    const commit = (files: Record<string, string>, message: string) => {
+      for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
+      git("add", "-A");
+      git("commit", "-qm", message);
+    };
+    const pkg = (deps: string[]) =>
+      `{\n  "name": "x",\n  "dependencies": {\n${deps.map((d) => `    "${d}": "1"`).join(",\n")}\n  },\n\n\n  "private": true\n}\n`;
+    commit({ "package.json": pkg(["base"]), "pnpm-lock.yaml": "deps:\n  base: 1\n" }, "init");
+    git("checkout", "-q", "-b", "card");
+    commit(
+      {
+        "package.json": pkg(["base"]).replace('"private"', '"description": "card",\n  "private"'),
+        "pnpm-lock.yaml": "deps:\n  base: 1\n  card: 1\n",
+      },
+      "card adds a dependency",
+    );
+    git("checkout", "-q", "main");
+    commit({ "pnpm-lock.yaml": "deps:\n  base: 1\n  main: 1\n" }, "another card adds one");
+    git("checkout", "-q", "card");
+    return { dir, git };
+  }
+
+  it("regenerates the lockfile from the default branch's with the package manager, and the rebase finishes", async () => {
+    const r = lockRepo();
+    const git = new Git(r.dir);
+    const step = await rebaseOnto(git, "main", "feat(APP-1): card");
+    expect(step.conflicts).toEqual(["pnpm-lock.yaml"]);
+    const calls: Array<{ cmd: string; args: string[]; cwd: string }> = [];
+    const result = await regenerateLockfiles(git, r.dir, step.conflicts, async (cmd, args, cwd) => {
+      calls.push({ cmd, args, cwd });
+      // The package manager starts from main's lockfile and adds what the card's manifest needs.
+      const lock = readFileSync(join(cwd, "pnpm-lock.yaml"), "utf8");
+      writeFileSync(join(cwd, "pnpm-lock.yaml"), `${lock}  card: 1\n`);
+      return { ok: true, out: "" };
+    });
+    expect(result).toEqual({ regenerated: ["pnpm-lock.yaml"], left: [], failures: [] });
+    expect(calls).toEqual([
+      { cmd: "pnpm", args: ["install", "--lockfile-only", "--ignore-scripts"], cwd: join(r.dir, ".") },
+    ]);
+    expect(await finishRebase(git, r.dir, result.regenerated)).toEqual([]);
+    expect(readFileSync(join(r.dir, "pnpm-lock.yaml"), "utf8")).toBe(
+      "deps:\n  base: 1\n  main: 1\n  card: 1\n",
+    );
+    expect(r.git("log", "--format=%s", "main..HEAD")).toBe("feat(APP-1): card");
+  });
+
+  it("leaves the lockfile to the fang when the package manager fails", async () => {
+    const r = lockRepo();
+    const git = new Git(r.dir);
+    const step = await rebaseOnto(git, "main", "feat(APP-1): card");
+    const result = await regenerateLockfiles(git, r.dir, step.conflicts, async () => ({
+      ok: false,
+      out: "ERR_PNPM_OFFLINE",
+    }));
+    expect(result.regenerated).toEqual([]);
+    expect(result.left).toEqual(["pnpm-lock.yaml"]);
+    expect(result.failures[0]).toContain("ERR_PNPM_OFFLINE");
+    expect(readFileSync(join(r.dir, "pnpm-lock.yaml"), "utf8")).toContain("<<<<<<<");
+  });
+
+  it("leaves other files and a lockfile whose manifest conflicts to the fang", async () => {
+    const r = lockRepo();
+    const git = new Git(r.dir);
+    const result = await regenerateLockfiles(
+      git,
+      r.dir,
+      ["package.json", "pnpm-lock.yaml", "a.ts"],
+      async () => {
+        throw new Error("must not run");
+      },
+    );
+    expect(result).toEqual({
+      regenerated: [],
+      left: ["package.json", "pnpm-lock.yaml", "a.ts"],
+      failures: [],
+    });
   });
 });
 

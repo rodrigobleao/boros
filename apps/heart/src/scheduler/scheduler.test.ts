@@ -4,7 +4,7 @@ import { decideParallelism } from "./parallel";
 import { producedContracts, unknownContracts, unproducedContracts } from "./preflight";
 import { effectiveRisk } from "./risk";
 import { parseScope, scopesOverlap } from "./scope";
-import { blockers, frozenContracts, pickBatch, readyQueue } from "./select";
+import { blockers, frozenContracts, holder, pickBatch, readyQueue } from "./select";
 
 let n = 0;
 function card(p: Partial<Card> & { id: string }): Card {
@@ -97,7 +97,9 @@ describe("pickBatch", () => {
 
   it("respects scopes already leased by running cards", () => {
     const cards = [card({ id: "D-1", writeScope: ["src/auth/**"] })];
-    expect(pickBatch({ ...base, cards, leased: [parseScope("src/**", "web")] }, 3)).toHaveLength(0);
+    expect(
+      pickBatch({ ...base, cards, leased: [holder("X-1", [parseScope("src/**", "web")])] }, 3),
+    ).toHaveLength(0);
   });
 });
 

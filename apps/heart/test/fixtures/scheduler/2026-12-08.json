@@ -1,0 +1,576 @@
+{
+  "date": "2026-12-08",
+  "note": "Reconstructed: the scopes are representative of boros's board on 2026-12-08, not copied from it. FIX-59 and HEART-30 run, 51 cards are ready, and every Ready card overlaps a running one (the changelog, the lockfile, heart.ts, protocol.ts or docs/architecture.md): before FIX-87 none could start.",
+  "maxAgents": 6,
+  "cards": [
+    {
+      "id": "FIX-59",
+      "type": "fix",
+      "title": "The board shows its last known cards instantly after a reload, and never waits on GitHub to render",
+      "status": "in_progress",
+      "writeScope": [
+        "apps/ui/src/lib/board*.ts",
+        "apps/ui/src/components/Board.tsx",
+        "apps/heart/src/server/app.ts",
+        "packages/shared/src/protocol.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-04T00:00:00Z"
+    },
+    {
+      "id": "HEART-30",
+      "type": "feat",
+      "title": "Eval suite core: golden cases replayed at their base commit, outcome graders, pass@1 and pass^k",
+      "status": "review",
+      "writeScope": [
+        "apps/heart/src/eval/**",
+        "apps/heart/test/fixtures/eval/**",
+        "apps/heart/src/heart.ts",
+        "apps/heart/package.json",
+        "pnpm-lock.yaml",
+        "docs/architecture.md",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-04T01:00:00Z"
+    },
+    {
+      "id": "FIX-57",
+      "type": "fix",
+      "title": "Merge queue for every card",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/pipeline/runner.ts",
+        "apps/heart/src/pipeline/runner.test.ts",
+        "apps/heart/src/pipeline/merge-queue/**",
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "packages/shared/src/settings.ts",
+        "brain/defaults.yaml",
+        "brain/CHANGELOG.md",
+        "docs/operations.md"
+      ],
+      "createdAt": "2026-12-05T02:00:00Z",
+      "description": "Every merge goes through a queue: `mergeLock` becomes the queue's head."
+    },
+    {
+      "id": "HEART-106",
+      "type": "refactor",
+      "title": "Split heart.ts, heart.test.ts and runner.ts into modules by subject",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "apps/heart/src/pipeline/runner.ts",
+        "apps/heart/src/pipeline/runner.test.ts",
+        "apps/heart/src/heart/**",
+        "apps/heart/src/pipeline/runner/**"
+      ],
+      "createdAt": "2026-12-05T03:00:00Z"
+    },
+    {
+      "id": "FIX-69",
+      "type": "fix",
+      "title": "A bite the heart defers shows why and when it will start",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "apps/ui/src/components/Feast.tsx",
+        "packages/shared/src/protocol.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-05T04:00:00Z"
+    },
+    {
+      "id": "FIX-75",
+      "type": "fix",
+      "title": "Self-updates are batched",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/update/**",
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "brain/defaults.yaml",
+        "packages/shared/src/settings.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-05T05:00:00Z"
+    },
+    {
+      "id": "HEART-112",
+      "type": "feat",
+      "title": "Migration for run metrics",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/db/migrations.ts", "apps/heart/src/metrics/**", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-05T06:00:00Z"
+    },
+    {
+      "id": "HEART-113",
+      "type": "feat",
+      "title": "Store eval baselines",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/db/migrations.ts",
+        "apps/heart/src/eval/baseline.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-05T07:00:00Z"
+    },
+    {
+      "id": "UI-41",
+      "type": "feat",
+      "title": "UI card 41",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/components/Chat*.tsx", "apps/ui/src/lib/chat*.ts", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-06T08:00:00Z"
+    },
+    {
+      "id": "UI-42",
+      "type": "feat",
+      "title": "UI card 42",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/components/Digest*.tsx", "apps/ui/src/lib/digest*.ts", "pnpm-lock.yaml"],
+      "createdAt": "2026-12-07T09:00:00Z"
+    },
+    {
+      "id": "UI-43",
+      "type": "fix",
+      "title": "UI card 43",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/components/Settings*.tsx", "packages/shared/src/protocol.ts"],
+      "createdAt": "2026-12-08T10:00:00Z"
+    },
+    {
+      "id": "UI-44",
+      "type": "feat",
+      "title": "UI card 44",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/themes/**", "apps/ui/src/tokens.css", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-06T11:00:00Z"
+    },
+    {
+      "id": "UI-45",
+      "type": "fix",
+      "title": "UI card 45",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/components/Fangs*.tsx", "apps/ui/src/lib/fangs*.ts", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-07T12:00:00Z"
+    },
+    {
+      "id": "UI-46",
+      "type": "feat",
+      "title": "UI card 46",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/components/Runs*.tsx", "packages/shared/src/protocol.ts", "pnpm-lock.yaml"],
+      "createdAt": "2026-12-08T13:00:00Z"
+    },
+    {
+      "id": "UI-47",
+      "type": "fix",
+      "title": "UI card 47",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/components/Shell.tsx", "apps/ui/src/lib/nav*.ts", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-06T14:00:00Z"
+    },
+    {
+      "id": "HEART-114",
+      "type": "feat",
+      "title": "HEART card 114",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/prey/**",
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-07T15:00:00Z"
+    },
+    {
+      "id": "HEART-115",
+      "type": "feat",
+      "title": "HEART card 115",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/provisioning/**",
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "docs/operations.md",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-08T16:00:00Z"
+    },
+    {
+      "id": "HEART-116",
+      "type": "fix",
+      "title": "HEART card 116",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/sessions/**", "apps/heart/src/heart.ts", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-06T17:00:00Z"
+    },
+    {
+      "id": "HEART-117",
+      "type": "feat",
+      "title": "HEART card 117",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/notifications/**",
+        "apps/heart/src/heart.test.ts",
+        "packages/shared/src/protocol.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-07T18:00:00Z"
+    },
+    {
+      "id": "HEART-118",
+      "type": "fix",
+      "title": "HEART card 118",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/github/**", "apps/heart/src/heart.test.ts", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-08T19:00:00Z"
+    },
+    {
+      "id": "HEART-119",
+      "type": "feat",
+      "title": "HEART card 119",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/judge/**",
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "brain/protocols/judge.md",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-06T20:00:00Z"
+    },
+    {
+      "id": "HEART-120",
+      "type": "fix",
+      "title": "HEART card 120",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/pipeline/runner.ts",
+        "apps/heart/src/pipeline/runner.test.ts",
+        "brain/protocols/fang.md",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-07T21:00:00Z"
+    },
+    {
+      "id": "HEART-121",
+      "type": "feat",
+      "title": "HEART card 121",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/feast/**",
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "packages/shared/src/settings.ts",
+        "brain/defaults.yaml",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-08T22:00:00Z"
+    },
+    {
+      "id": "HEART-122",
+      "type": "fix",
+      "title": "HEART card 122",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/server/**", "packages/shared/src/protocol.ts", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-06T23:00:00Z"
+    },
+    {
+      "id": "HEART-123",
+      "type": "feat",
+      "title": "HEART card 123",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/cli/**", "docs/operations.md", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-07T00:00:00Z"
+    },
+    {
+      "id": "HEART-124",
+      "type": "fix",
+      "title": "HEART card 124",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/janitor/**",
+        "apps/heart/src/heart.ts",
+        "brain/defaults.yaml",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-08T01:00:00Z"
+    },
+    {
+      "id": "HEART-125",
+      "type": "feat",
+      "title": "HEART card 125",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/interviews/**",
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-06T02:00:00Z"
+    },
+    {
+      "id": "HEART-126",
+      "type": "fix",
+      "title": "HEART card 126",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/digest/**", "apps/heart/src/heart.ts", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-07T03:00:00Z"
+    },
+    {
+      "id": "HEART-127",
+      "type": "feat",
+      "title": "HEART card 127",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/status/**",
+        "apps/heart/src/heart.ts",
+        "packages/shared/src/protocol.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-08T04:00:00Z"
+    },
+    {
+      "id": "HEART-128",
+      "type": "fix",
+      "title": "HEART card 128",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/specs/**", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-06T05:00:00Z"
+    },
+    {
+      "id": "HEART-129",
+      "type": "feat",
+      "title": "HEART card 129",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/runtimes/**",
+        "apps/heart/package.json",
+        "pnpm-lock.yaml",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-07T06:00:00Z"
+    },
+    {
+      "id": "HEART-130",
+      "type": "fix",
+      "title": "HEART card 130",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/pipeline/runner.ts",
+        "apps/heart/src/pipeline/runner.test.ts",
+        "apps/heart/src/heart.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-08T07:00:00Z",
+      "description": "CI waits outside `mergeLock`."
+    },
+    {
+      "id": "HEART-131",
+      "type": "feat",
+      "title": "HEART card 131",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/pipeline/rescue.ts",
+        "apps/heart/src/pipeline/runner.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-06T08:00:00Z"
+    },
+    {
+      "id": "HEART-132",
+      "type": "fix",
+      "title": "HEART card 132",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/project/**",
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-07T09:00:00Z"
+    },
+    {
+      "id": "BRAIN-2",
+      "type": "feat",
+      "title": "BRAIN card 2",
+      "status": "ready",
+      "writeScope": ["brain/skills/plan-cards/**", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-08T10:00:00Z"
+    },
+    {
+      "id": "BRAIN-3",
+      "type": "feat",
+      "title": "BRAIN card 3",
+      "status": "ready",
+      "writeScope": ["brain/head.md", "brain/global.md", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-06T11:00:00Z"
+    },
+    {
+      "id": "BRAIN-4",
+      "type": "fix",
+      "title": "BRAIN card 4",
+      "status": "ready",
+      "writeScope": ["brain/protocols/chew.md", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-07T12:00:00Z"
+    },
+    {
+      "id": "DOCS-3",
+      "type": "docs",
+      "title": "DOCS card 3",
+      "status": "ready",
+      "writeScope": ["docs/glossary.md", "docs/spec-v1.md", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-08T13:00:00Z"
+    },
+    {
+      "id": "DOCS-4",
+      "type": "docs",
+      "title": "DOCS card 4",
+      "status": "ready",
+      "writeScope": ["docs/adr/**", "docs/architecture.md"],
+      "createdAt": "2026-12-06T14:00:00Z"
+    },
+    {
+      "id": "FIX-88",
+      "type": "fix",
+      "title": "FIX card 88",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/pipeline/scope-widening.ts",
+        "apps/heart/src/pipeline/scope-widening.test.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-07T15:00:00Z"
+    },
+    {
+      "id": "FIX-89",
+      "type": "fix",
+      "title": "FIX card 89",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/pipeline/write-request.ts",
+        "apps/heart/src/pipeline/runner.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-08T16:00:00Z"
+    },
+    {
+      "id": "FIX-90",
+      "type": "fix",
+      "title": "FIX card 90",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/lib/board*.ts", "packages/shared/src/protocol.ts"],
+      "createdAt": "2026-12-06T17:00:00Z"
+    },
+    {
+      "id": "FIX-91",
+      "type": "fix",
+      "title": "FIX card 91",
+      "status": "ready",
+      "writeScope": [
+        "packages/shared/src/domain.ts",
+        "packages/shared/src/protocol.ts",
+        "apps/heart/src/heart.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-07T18:00:00Z"
+    },
+    {
+      "id": "FIX-92",
+      "type": "fix",
+      "title": "FIX card 92",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/git.ts", "apps/heart/src/pipeline/runner.ts", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-08T19:00:00Z"
+    },
+    {
+      "id": "FIX-93",
+      "type": "fix",
+      "title": "FIX card 93",
+      "status": "ready",
+      "writeScope": ["apps/heart/test/e2e/**", "apps/heart/src/heart.test.ts", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-06T20:00:00Z"
+    },
+    {
+      "id": "FIX-94",
+      "type": "fix",
+      "title": "FIX card 94",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/settings/**",
+        "packages/shared/src/settings.ts",
+        "brain/defaults.yaml",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-07T21:00:00Z"
+    },
+    {
+      "id": "CAT-6",
+      "type": "chore",
+      "title": "CAT card 6",
+      "status": "ready",
+      "writeScope": ["packages/shared/package.json", "apps/ui/package.json", "pnpm-lock.yaml"],
+      "createdAt": "2026-12-08T22:00:00Z"
+    },
+    {
+      "id": "CAT-7",
+      "type": "chore",
+      "title": "CAT card 7",
+      "status": "ready",
+      "writeScope": ["biome.json", "package.json", "pnpm-lock.yaml"],
+      "createdAt": "2026-12-06T23:00:00Z"
+    },
+    {
+      "id": "HEART-133",
+      "type": "feat",
+      "title": "HEART card 133",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/metrics/**",
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-07T00:00:00Z"
+    },
+    {
+      "id": "HEART-134",
+      "type": "feat",
+      "title": "HEART card 134",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/sandbox/**", "brain/defaults.yaml", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-08T01:00:00Z"
+    },
+    {
+      "id": "UI-48",
+      "type": "feat",
+      "title": "UI card 48",
+      "status": "ready",
+      "writeScope": [
+        "apps/ui/src/components/Card*.tsx",
+        "packages/shared/src/protocol.ts",
+        "brain/CHANGELOG.md"
+      ],
+      "createdAt": "2026-12-06T02:00:00Z"
+    },
+    {
+      "id": "UI-49",
+      "type": "fix",
+      "title": "UI card 49",
+      "status": "ready",
+      "writeScope": ["apps/ui/scripts/icons/**", "apps/ui/public/**", "brain/CHANGELOG.md"],
+      "createdAt": "2026-12-07T03:00:00Z"
+    },
+    {
+      "id": "HEART-135",
+      "type": "fix",
+      "title": "HEART card 135",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/heart.ts", "apps/heart/src/heart.test.ts"],
+      "createdAt": "2026-12-08T04:00:00Z"
+    }
+  ]
+}
