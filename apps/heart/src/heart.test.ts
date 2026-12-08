@@ -1079,6 +1079,18 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     expect(t.heart.undoLog.list("app").map((e) => e.action)).toEqual(["create_cards", "cancel_card"]);
   });
 
+  it("closes a running card as done, stopping its fang and keeping its work on the branch", async () => {
+    const t = await waitingCard();
+    const commit = git(t.code, "rev-parse", "main").trim();
+    await t.say({ action: "close_card", card: "APP-1", commit, reason: "fixed by hand" });
+    await t.heart.idle();
+    expect(t.status()).toBe("done");
+    expect(t.heard).toHaveLength(1);
+    expect(git(t.code, "ls-tree", "-r", "--name-only", "feat/APP-1-card-app-1")).toContain("src/a.ts");
+    expect(t.backend.prs).toHaveLength(0);
+    expect(t.heart.undoLog.list("app").map((e) => e.action)).toEqual(["create_cards", "close_card"]);
+  });
+
   it("updates a running card's budget and criteria, and the issue, at once", async () => {
     const t = await waitingCard();
     await t.say({
@@ -3181,6 +3193,68 @@ describe("audit instead of approval (ADR 0026)", () => {
     const [entry] = t.heart.undoLog.list("app");
     await t.heart.undo(entry?.id ?? "");
     expect(t.card("APP-1")?.status).toBe("cancelled");
+  });
+
+  it("closes an unfinished card as done when its commit is on the default branch", async () => {
+    const t = planningHead();
+    await t.create(newCard("APP-1"));
+    const commit = git(t.code, "rev-parse", "main").trim();
+    await t.say({
+      action: "close_card",
+      card: "APP-1",
+      commit: commit.slice(0, 10),
+      reason: "landed in #12",
+    });
+    expect(t.heart.listPendingActions()).toEqual([]);
+    expect(t.card("APP-1")?.status).toBe("done");
+    expect(t.backend.comments.at(-1)?.body).toContain(commit);
+    expect(t.backend.comments.at(-1)?.body).toContain("landed in #12");
+    const digest = await t.heart.digestOf("app");
+    const entry = t.heart.undoLog.list("app").find((e) => e.action === "close_card");
+    expect(digest.items.find((i) => i.ref === entry?.id)?.verbs).toContain("undo");
+    expect(digest.items.filter((i) => i.kind === "merged")).toEqual([]);
+
+    await t.heart.undo(entry?.id ?? "");
+    expect(t.card("APP-1")?.status).toBe("ready");
+  });
+
+  it("reads the default branch from origin, fetching it first", async () => {
+    const t = planningHead();
+    await t.create(newCard("APP-1"));
+    const remote = join(t.root, "origin.git");
+    git(t.root, "init", "-q", "--bare", "-b", "main", remote);
+    git(t.code, "remote", "add", "origin", remote);
+    git(t.code, "push", "-q", "origin", "main");
+    const other = join(t.root, "other");
+    git(t.root, "clone", "-q", remote, other);
+    git(other, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "fix", "--allow-empty");
+    git(other, "push", "-q", "origin", "main");
+    const commit = git(other, "rev-parse", "HEAD").trim();
+    await t.say({ action: "close_card", card: "APP-1", commit, reason: "merged by hand" });
+    expect(t.card("APP-1")?.status).toBe("done");
+  });
+
+  it("rejects closing a card with a commit that is not on the default branch", async () => {
+    const t = planningHead();
+    await t.create(newCard("APP-1"));
+    git(t.code, "checkout", "-q", "-b", "side");
+    git(t.code, "commit", "-qm", "side work", "--allow-empty");
+    const commit = git(t.code, "rev-parse", "HEAD").trim();
+    git(t.code, "checkout", "-q", "main");
+    await t.say({ action: "close_card", card: "APP-1", commit, reason: "x" });
+    expect(
+      chatSays(t.heart, t.head.id, `Action close_card failed: commit ${commit} is not on the default branch`),
+    ).toBe(true);
+    expect(t.card("APP-1")?.status).toBe("ready");
+    expect(t.heart.undoLog.list("app").map((e) => e.action)).toEqual(["create_cards"]);
+  });
+
+  it("rejects closing a card with a commit its repository does not have", async () => {
+    const t = planningHead();
+    await t.create(newCard("APP-1"));
+    await t.say({ action: "close_card", card: "APP-1", commit: "0123456789", reason: "x" });
+    expect(chatSays(t.heart, t.head.id, "commit 0123456789 is not on the default branch")).toBe(true);
+    expect(t.card("APP-1")?.status).toBe("ready");
   });
 
   it("restores an updated card's previous fields on GitHub", async () => {

@@ -17,8 +17,13 @@ export interface UndoDeps {
    * branch when it has one. `before` is the card as it was when it was cancelled.
    */
   retry: (project: Project, card: Card, before: Card | null, reason: string) => Promise<void>;
+  /** Move the card to a status no fang is needed for; a closed issue is reopened. */
+  setStatus: (project: Project, card: Card, status: Card["status"]) => Promise<void>;
   comment: (project: Project, card: Card, body: string) => Promise<void>;
 }
+
+/** Statuses a card can hold with no fang running it. */
+const IDLE = new Set<Card["status"]>(["backlog", "ready", "blocked"]);
 
 /** Statuses of a card no fang has started. */
 const NOT_STARTED = new Set<Card["status"]>(["backlog", "ready"]);
@@ -83,6 +88,20 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
         before?.status === "backlog"
           ? `${card.id} is back in the ${before.backlog ?? "near-term"} backlog.`
           : `${card.id} is back in Ready.`;
+      break;
+    }
+    case "close_card": {
+      if (card.status !== "done") throw new Error(`${card.id} is ${card.status}, not done`);
+      if (!before) throw new Error(`${id} kept no previous status`);
+      // A status that needs a fang would strand the card: its fang stopped when it was closed.
+      if (IDLE.has(before.status)) {
+        await d.setStatus(project, card, before.status);
+        note = `${card.id} is ${before.status} again.`;
+      } else {
+        await d.retry(project, card, before, reason);
+        note = `${card.id} is back in Ready.`;
+      }
+      await d.comment(project, card, `### boros reopened this card\n\n${reason}\n\n${note}`);
       break;
     }
     case "reply_fang":

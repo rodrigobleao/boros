@@ -630,7 +630,13 @@ export class Heart {
     }
   }
 
-  private async setCardStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
+  /** `merged: false`: the card is done without a merge of its own, so the digest does not list it as merged. */
+  private async setCardStatus(
+    project: Project,
+    card: Card,
+    status: CardStatus,
+    { merged = true }: { merged?: boolean } = {},
+  ): Promise<void> {
     await this.d.backend.setStatus(project, card, status);
     // A cancelled card leaves no pull request open, whoever cancelled it; its branch keeps the work.
     if (status === "cancelled") {
@@ -653,7 +659,7 @@ export class Heart {
       card.id,
     );
     this.cacheCard(project.slug, { ...(row ? (JSON.parse(row.json) as Card) : card), status });
-    if (status === "done") this.digest.recordMerged(project.slug, card);
+    if (status === "done" && merged) this.digest.recordMerged(project.slug, card);
     this.hub.publish({ type: "card.updated", project: project.slug, cardId: card.id, status }, project.slug);
   }
 
@@ -1613,6 +1619,16 @@ export class Heart {
         );
         return;
       }
+      case "close_card": {
+        const project = this.ownProject(projectSlug);
+        const { before, commit, branch } = await this.closeCard(project, action);
+        const entry = this.audit(project.slug, before.id, "close_card", describeAction(action), before);
+        note(
+          projectSlug,
+          `Closed ${before.id} as done: ${commit.slice(0, 10)} is on ${branch}.${auditNote([entry.id])}`,
+        );
+        return;
+      }
       case "retry_card": {
         const project = this.ownProject(projectSlug);
         const before = await this.findCard(project, action.card);
@@ -1749,6 +1765,66 @@ export class Heart {
     return false;
   }
 
+  /**
+   * Close an unfinished card whose fix is already on the default branch. A running one stops first and its work
+   * stays on its branch. Resolves with the card as it was and the commit's full SHA.
+   */
+  private async closeCard(
+    project: Project,
+    action: Extract<HeadAction, { action: "close_card" }>,
+  ): Promise<{ before: Card; commit: string; branch: string }> {
+    const before = await this.unfinishedCard(project, action.card);
+    const { commit, branch } = await this.commitOnDefaultBranch(project, before, action.commit);
+    const key = `${project.slug}/${before.id}`;
+    if (this.editing.has(key)) throw new Error(`another change of ${before.id} is being saved: try again`);
+    // No new run starts while the card is being closed.
+    this.editing.add(key);
+    try {
+      const why = `Closing it as done: its fix is already on \`${branch}\` (commit ${commit}). ${action.reason}`;
+      const run = this.running.get(key);
+      if (run) {
+        await this.cancelCard(project, before, why);
+        await run;
+        if ((await this.findCard(project, before.id)).status === "done")
+          throw new Error(`${before.id} was merged by its own run before it could be closed`);
+      }
+      // The janitor deletes a done card's worktree: keep unmerged work on the branch first.
+      await this.dropWorktree(project, before);
+      await this.setCardStatus(project, before, "done", { merged: false });
+      await this.d.backend.comment(
+        project,
+        before,
+        `### boros closed this card as done\n\nIts fix is already on \`${branch}\`: commit ${commit}.\n\n${action.reason}`,
+      );
+      await this.d.backend
+        .closePullRequests(project, before, `Closed: the fix of ${before.id} is already in ${commit}.`)
+        .catch((e) => this.problem(e, `closing ${before.id}'s pull request`));
+      return { before, commit, branch };
+    } finally {
+      this.editing.delete(key);
+    }
+  }
+
+  /** The full SHA of `sha` when the card's repository has it on its default branch (origin's, when it has one). */
+  private async commitOnDefaultBranch(
+    project: Project,
+    card: Card,
+    sha: string,
+  ): Promise<{ commit: string; branch: string }> {
+    const repo = project.repos.find((r) => r.name === card.repo);
+    if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
+    const git = new Git(repo.path);
+    const remote = (await git.tryRun("remote", "get-url", "origin")).ok;
+    const fetched = remote ? await git.tryRun("fetch", "origin") : null;
+    const name = await git.defaultBranch();
+    const branch = remote ? `origin/${name}` : name;
+    const found = await git.tryRun("rev-parse", "--verify", "--quiet", `${sha}^{commit}`);
+    if (found.ok && (await git.tryRun("merge-base", "--is-ancestor", found.out, branch)).ok)
+      return { commit: found.out, branch: name };
+    const stale = fetched && !fetched.ok ? ` (fetching origin failed: ${fetched.out})` : "";
+    throw new Error(`commit ${sha} is not on the default branch ${name} of ${repo.name}${stale}`);
+  }
+
   // ---------- digest and undo (ADR 0026) ----------
 
   /** Take back a head action of the undo log; the head is told. */
@@ -1779,6 +1855,7 @@ export class Heart {
           await this.runner.prepareRetry(project, card, reason);
           await this.setCardStatus(project, card, "ready");
         },
+        setStatus: (project, card, status) => this.setCardStatus(project, card, status),
         comment: (project, card, body) =>
           this.d.backend
             .comment(project, card, body)
@@ -3027,6 +3104,8 @@ export function describeAction(action: HeadAction): string {
       return `Answer ${action.card}'s fang: "${action.text}"`;
     case "cancel_card":
       return `Cancel ${action.card}: ${action.reason}`;
+    case "close_card":
+      return `Close ${action.card} as done (already in ${action.commit}): ${action.reason}`;
     case "retry_card":
       return `Retry ${action.card} from its existing branch: ${action.reason}`;
     case "update_card": {
