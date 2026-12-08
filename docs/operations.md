@@ -6,19 +6,48 @@ Setup is in the [README](../README.md). This page covers running, updating and f
 
 | Command | What it does |
 | --- | --- |
-| `boros install` | First install: state folder and its identity, `boros-settings`, boros project, launchd services, pairing code, doctor |
+| `boros install [--data-dir <dir>] [--dev-root <dir>] [--yes]` | First install (and reinstall): asks where data and projects live, writes the config file, state folder and its identity, `boros-settings`, boros project, launchd services, pairing code, doctor |
 | `boros start` / `boros stop` | Start or stop the background service |
 | `boros pair` | New pairing code for another device (valid 10 minutes) |
 | `boros doctor` | Checks the state volume (mounted, writable, identity file, free space), git, GitHub CLI and its scopes, Tailscale, settings, Claude Code, Codex |
 | `boros doctor --isolation` | Also proves each runtime's sandbox (spends a few tokens) |
-| `boros upgrade` | Pull, install, build, restart; the database migrates on start |
+| `boros upgrade` | Pull, install, build, restart; the database migrates on start. Moves the locations an older install kept in the heart's plist to the config file |
 
 The service is `dev.boros.heart` (launchd). It listens on `127.0.0.1:7414`; `tailscale serve --bg 7414` publishes it
 to your tailnet over HTTPS.
 
+## Config file
+
+`~/.config/boros/config.yaml` says where boros keeps its data and where your projects are:
+
+```yaml
+dataDir: /Volumes/Env/boros-home   # the data folder (state.db, worktrees, transcripts); default ~/.boros
+devRoot: /Volumes/Env/Dev          # the projects folder (projects, boros-settings, boros-prey); default ~/Dev
+```
+
+- **Written by `boros install`.** In a terminal it asks for both folders, offering the ones in effect now (the
+  environment, then the config file, then the defaults); Enter keeps them. `--data-dir` and `--dev-root` answer
+  without asking; `--yes`, or a stdin that is not a terminal, asks nothing and keeps what is in effect.
+- **Read by the heart and every `boros` command** when they start. A `BOROS_HOME` or `BOROS_DEV_ROOT` variable
+  overrides its key (`BOROS_SETTINGS_DIR` and `BOROS_PREY_DIR` still override the folders derived from `devRoot`;
+  `BOROS_CONFIG` points at another config file). Paths are absolute or start with `~/`.
+- **Invalid means stop.** Bad YAML, an unknown key or a relative path stops the heart and the CLI at start with the
+  file and the problem; nothing falls back to the defaults.
+- **Not in the plist.** The heart's launchd plist holds no `BOROS_HOME`, `BOROS_DEV_ROOT`, `BOROS_SETTINGS_DIR` or
+  `BOROS_PREY_DIR`: the heart reads the config file like the CLI, so they always agree. `boros upgrade` (or a
+  reinstall) moves the locations an older plist held to the config file and removes them from the plist.
+- **Logs** of the heart go to `~/Library/Logs/boros` (`heart.log`, `heart.err.log`), outside the data folder and its
+  volume, so a refused boot is still logged.
+- **Sandboxes** get the real path of every folder (a data or projects folder reached through a symbolic link is
+  resolved), and no agent may read `state.db` (with `-wal` and `-shm`), `vapid.json`, `cli-token`, `transcripts`
+  and the logs at their configured locations.
+
+To move the data or projects folder: stop the heart, move the folder, run `boros install` again and give the new
+location.
+
 ## State volume
 
-The state folder (`BOROS_HOME`, `~/.boros` by default) may live on its own volume, such as an APFS disk image on an
+The state folder (the data folder of the [config file](#config-file), `~/.boros` by default) may live on its own volume, such as an APFS disk image on an
 external disk (`/Volumes/<name>/…`). The heart then never starts without it:
 
 - **Identity file.** `boros install` writes `<BOROS_HOME>/.boros-home.json` with a random id and pins the heart to
@@ -37,7 +66,7 @@ external disk (`/Volumes/<name>/…`). The heart then never starts without it:
   is `~/Library/Logs/boros-volume.log`. The script lives outside the volume because the repository may be on it.
 
 `boros doctor` reports a missing, unmounted, read-only or foreign state volume, the identity file and the free
-space left on the volume. After changing the volume or `BOROS_HOME`, run `boros install` again.
+space left on the volume. After changing the volume or the data folder, run `boros install` again.
 
 ## GitHub token scope (one time)
 
@@ -168,10 +197,11 @@ boros keeps everything it creates in its own folders and cleans them determinist
 | `~/.boros/tmp/<session-id>` | each session's own temporary folder: `TMPDIR`, `TMP`, `TEMP` and `CLAUDE_CODE_TMPDIR` point there | when the session ends, and at the next sweep after a crash or restart |
 | `/tmp/claude-<uid>` (agent temp root) | the agent runtime's per-working-directory folders and agents' `mktemp` leftovers | a card's folder when the card ends; `mktemp` leftovers untouched for a day |
 | `~/.boros/transcripts` | session transcripts (and their stored messages) | after `transcripts.retentionDays`, by the janitor |
-| `~/.boros/logs` | heart logs | rotated over `disk.logMaxMb` into `<name>.1` (one previous copy) |
+| `~/.boros/logs` | logs boros writes itself (isolation tests) | rotated over `disk.logMaxMb` into `<name>.1` (one previous copy) |
+| `~/Library/Logs/boros` | the heart's own `heart.log` and `heart.err.log` (launchd's output, outside the data folder and its volume) | rotated over `disk.logMaxMb` into `<name>.1` (one previous copy) |
 
 **The janitor** sweeps these folders when the heart starts and every hour. It never touches anything outside
-`~/.boros` and the agent temp root, and never what a running session or card uses. It then measures boros's
+`~/.boros`, the heart's logs folder and the agent temp root, and never what a running session or card uses. It then measures boros's
 footprint; over **`disk.budgetGb`** (default 10 GB) it deletes the oldest removable items first (`mktemp`
 leftovers older than an hour, transcripts of ended sessions, rotated logs, package stores of projects with no running
 card) until boros is under the budget, and sends one `disk.cleaned` notification listing what it removed.
@@ -194,7 +224,8 @@ Other machine problems (the network, memory) stay `machine.problem`, which is `a
 | Cloning a private repository fails (new project, strike) | `gh auth setup-git` (done by `boros install`) |
 | The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays` |
 | The heart does not start, a notification says boros heart is stopped | The state volume is missing or not the right one: `boros doctor`, then mount it or run `boros install` |
-| Anything else | `~/.boros/logs/heart.err.log` and `heart.log` |
+| Anything else | `~/Library/Logs/boros/heart.err.log` and `heart.log` |
+| The heart or `boros` stops with `invalid boros config …` | Fix the file it names (`~/.config/boros/config.yaml`) or delete it and run `boros install` |
 
 ## Development
 

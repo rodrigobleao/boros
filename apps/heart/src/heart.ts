@@ -44,7 +44,7 @@ import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
 import { Judge, type JudgeQuestion } from "./judge/judge";
 import { Notifier } from "./notifications/notifier";
-import type { BorosPaths } from "./paths";
+import { type BorosPaths, processPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { sameProblem } from "./pipeline/duplicates";
 import {
@@ -358,6 +358,9 @@ export class Heart {
         sessionTemp: tempIn(d.paths.home),
         transcripts: d.paths.transcripts,
         logs: d.paths.logs,
+        // launchd's heart.log and heart.err.log belong to the heart of this machine's data folder: a heart built on
+        // another one (tests) leaves them alone.
+        ...(resolve(d.paths.home) === resolve(processPaths().home) ? { heartLogs: d.paths.heartLogs } : {}),
         agentTemp: this.agentTempDirs,
       },
       liveSessions: () => this.sessions.liveIds(),

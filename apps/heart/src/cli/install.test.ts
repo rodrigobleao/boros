@@ -1,5 +1,22 @@
-import { describe, expect, it } from "vitest";
-import { heartPlist, imageForMount, plistEnv, volumePlist } from "./install";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { PassThrough, Writable } from "node:stream";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { tempDir } from "../../test/temp";
+import { readConfig, writeConfig } from "../config/config";
+import {
+  type CommandResult,
+  chooseLocations,
+  heartPlist,
+  imageForMount,
+  install,
+  LOCATION_ENV,
+  migrateInstall,
+  parseInstallArgs,
+  plistEnv,
+  plistPath,
+  volumePlist,
+} from "./install";
 
 const flat = (s: string) => s.replace(/\s+/g, "");
 
@@ -20,11 +37,22 @@ describe("heartPlist", () => {
     expect(flat(xml)).not.toContain("<key>KeepAlive</key><true/>");
   });
 
-  it("passes the state folder and its identity to the heart", () => {
-    expect(plistEnv(xml, "BOROS_HOME")).toBe("/Volumes/borosEnv/boros-home");
+  it("passes the state folder's identity to the heart, and escapes values", () => {
     expect(plistEnv(xml, "BOROS_HOME_ID")).toBe("abc-123");
-    expect(plistEnv(xml, "BOROS_DEV_ROOT")).toBe("/Volumes/borosEnv/Dev & more");
-    expect(xml).toContain("Dev &amp; more");
+    expect(plistEnv(xml, "PATH")).toBe("/usr/bin:/bin");
+    const escaped = heartPlist({
+      program: ["/t"],
+      repo: "/r & co",
+      stateDir: "/s",
+      homeId: "x",
+      logs: "/l",
+      env: {},
+    });
+    expect(escaped).toContain("/r &amp; co");
+  });
+
+  it("leaves every location out of the plist: the config file holds them", () => {
+    for (const key of LOCATION_ENV) expect(plistEnv(xml, key)).toBeNull();
   });
 });
 
@@ -77,5 +105,242 @@ image-type      : sparse bundle disk image
 
   it("returns null for a volume that is not a disk image", () => {
     expect(imageForMount(info, "/Volumes/borosEnvTwo")).toBeNull();
+  });
+});
+
+/** A terminal that answers each prompt with the next of `answers`, and records what was asked. */
+function terminal(answers: string[], isTTY = true) {
+  const input = Object.assign(new PassThrough(), { isTTY });
+  const asked: string[] = [];
+  const output = new Writable({
+    write(chunk, _enc, done) {
+      const text = String(chunk);
+      if (text.endsWith("]: ")) {
+        asked.push(text);
+        input.write(`${answers.shift() ?? ""}\n`);
+      }
+      done();
+    },
+  });
+  return { input, output, asked };
+}
+
+function folders() {
+  const root = tempDir("install");
+  return { root, configFile: join(root, "config", "boros", "config.yaml"), userHome: join(root, "user") };
+}
+
+describe("parseInstallArgs", () => {
+  it("reads the folders and --yes", () => {
+    expect(parseInstallArgs(["--data-dir", "/d", "--dev-root=/p", "--yes"])).toEqual({
+      dataDir: "/d",
+      devRoot: "/p",
+      yes: true,
+    });
+  });
+
+  it("rejects an unknown argument or a flag without its folder", () => {
+    expect(() => parseInstallArgs(["--home", "/d"])).toThrow(/unknown argument: --home/);
+    expect(() => parseInstallArgs(["--data-dir"])).toThrow(/--data-dir needs a folder/);
+  });
+});
+
+describe("chooseLocations", () => {
+  it("asks for both folders in a terminal, offering the defaults, and writes the answers", async () => {
+    const { root, configFile } = folders();
+    const t = terminal([join(root, "data"), "projects"]);
+    const chosen = await chooseLocations(
+      { yes: false },
+      { env: { HOME: root }, configFile, input: t.input, output: t.output, cwd: root },
+    );
+    expect(t.asked).toHaveLength(2);
+    expect(t.asked[0]).toMatch(/^Data folder .*\[.*\.boros\]: $/);
+    expect(t.asked[1]).toMatch(/^Projects folder .*\[.*Dev\]: $/);
+    expect(chosen).toEqual({ dataDir: join(root, "data"), devRoot: join(root, "projects") });
+    expect(readConfig(configFile)).toEqual(chosen);
+  });
+
+  it("keeps the location in effect when Enter is pressed: environment first, then the config file", async () => {
+    const { configFile } = folders();
+    writeConfig(configFile, { dataDir: "/configured/data", devRoot: "/configured/dev" });
+    const t = terminal(["", ""]);
+    const chosen = await chooseLocations(
+      { yes: false },
+      { env: { BOROS_DEV_ROOT: "/env/dev" }, configFile, input: t.input, output: t.output },
+    );
+    expect(t.asked[0]).toContain("[/configured/data]");
+    expect(t.asked[1]).toContain("[/env/dev]");
+    expect(chosen).toEqual({ dataDir: "/configured/data", devRoot: "/env/dev" });
+    expect(readConfig(configFile)).toEqual(chosen);
+  });
+
+  it("asks nothing with both flags", async () => {
+    const { configFile } = folders();
+    const t = terminal([]);
+    const chosen = await chooseLocations(
+      { yes: false, dataDir: "/d", devRoot: "/p" },
+      { env: {}, configFile, input: t.input, output: t.output },
+    );
+    expect(t.asked).toEqual([]);
+    expect(readConfig(configFile)).toEqual({ dataDir: "/d", devRoot: "/p" });
+    expect(chosen).toEqual({ dataDir: "/d", devRoot: "/p" });
+  });
+
+  it("asks nothing with --yes, keeping the locations in effect", async () => {
+    const { configFile } = folders();
+    writeConfig(configFile, { dataDir: "/configured/data", devRoot: "/configured/dev" });
+    const t = terminal([]);
+    const chosen = await chooseLocations(
+      { yes: true },
+      { env: {}, configFile, input: t.input, output: t.output },
+    );
+    expect(t.asked).toEqual([]);
+    expect(chosen).toEqual({ dataDir: "/configured/data", devRoot: "/configured/dev" });
+  });
+
+  it("asks nothing when stdin is not a terminal, using the flags given", async () => {
+    const { configFile } = folders();
+    writeConfig(configFile, { dataDir: "/configured/data" });
+    const t = terminal([], false);
+    const chosen = await chooseLocations(
+      { yes: false, devRoot: "/flag/dev" },
+      { env: {}, configFile, input: t.input, output: t.output },
+    );
+    expect(t.asked).toEqual([]);
+    expect(chosen).toEqual({ dataDir: "/configured/data", devRoot: "/flag/dev" });
+  });
+
+  it("takes the locations an older install put in the heart's plist when the config file has none", async () => {
+    const { root, configFile } = folders();
+    const plistFile = join(root, "heart.plist");
+    writeFileSync(
+      plistFile,
+      "<dict><key>BOROS_HOME</key><string>/Volumes/Env/boros-home</string><key>BOROS_DEV_ROOT</key><string>/Volumes/Env/Dev</string></dict>",
+    );
+    const t = terminal([], false);
+    const chosen = await chooseLocations(
+      { yes: false },
+      { env: {}, configFile, plistFile, input: t.input, output: t.output },
+    );
+    expect(chosen).toEqual({ dataDir: "/Volumes/Env/boros-home", devRoot: "/Volumes/Env/Dev" });
+  });
+
+  it("refuses an invalid config file, naming it", async () => {
+    const { configFile } = folders();
+    mkdirSync(join(configFile, ".."), { recursive: true });
+    writeFileSync(configFile, "dataDir: relative\n");
+    const t = terminal([], false);
+    await expect(
+      chooseLocations({ yes: true }, { env: {}, configFile, input: t.input, output: t.output }),
+    ).rejects.toThrow(configFile);
+  });
+});
+
+describe("install", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  function run() {
+    const { root, configFile, userHome } = folders();
+    const gitconfig = join(root, "gitconfig");
+    writeFileSync(gitconfig, "[user]\n\tname = test\n\temail = test@localhost\n");
+    vi.stubEnv("GIT_CONFIG_GLOBAL", gitconfig);
+    vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+    const commands: string[][] = [];
+    const deps = (argv: string[], input = terminal([], false)) =>
+      install(argv, {
+        env: { PATH: "/usr/bin:/bin" },
+        input: input.input,
+        output: input.output,
+        userHome,
+        configFile,
+        platform: "darwin",
+        nodePath: "/opt/node/bin/node",
+        uid: 501,
+        volumes: join(root, "Volumes"),
+        run: async (cmd, args): Promise<CommandResult> => {
+          commands.push([cmd, ...args]);
+          return { exitCode: 1, stdout: "", stderr: "not in tests" };
+        },
+      });
+    return { root, configFile, userHome, commands, install: deps };
+  }
+
+  it("writes the chosen folders to the config file and installs a heart agent without locations", async () => {
+    const t = run();
+    const data = join(t.root, "data");
+    const dev = join(t.root, "dev");
+    const r = await t.install(["--data-dir", data, "--dev-root", dev]);
+    expect(r.ok).toBe(true);
+    expect(readConfig(t.configFile)).toEqual({ dataDir: data, devRoot: dev });
+    expect(existsSync(join(data, "state.db"))).toBe(false);
+    expect(existsSync(join(data, "transcripts"))).toBe(true);
+    expect(existsSync(join(dev, "boros-settings", ".git"))).toBe(true);
+    const xml = readFileSync(plistPath(t.userHome), "utf8");
+    for (const key of LOCATION_ENV) expect(plistEnv(xml, key)).toBeNull();
+    expect(xml).toContain(join(t.userHome, "Library/Logs/boros/heart.log"));
+    expect(xml).toContain(join(t.userHome, "Library/Logs/boros/heart.err.log"));
+    expect(t.commands).toContainEqual(["launchctl", "bootstrap", "gui/501", plistPath(t.userHome)]);
+  });
+
+  it("keeps the chosen locations on a reinstall", async () => {
+    const t = run();
+    const data = join(t.root, "data");
+    const dev = join(t.root, "dev");
+    await t.install(["--data-dir", data, "--dev-root", dev]);
+    const r = await t.install([]);
+    expect(r.ok && r.paths.home).toBe(data);
+    expect(r.ok && r.paths.devRoot).toBe(dev);
+    expect(readConfig(t.configFile)).toEqual({ dataDir: data, devRoot: dev });
+  });
+});
+
+describe("migrateInstall", () => {
+  const oldPlist = (logs: string) => `<plist version="1.0"><dict>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/usr/bin</string><key>BOROS_DEV_ROOT</key><string>/Volumes/Env/Dev</string><key>BOROS_PREY_DIR</key><string>/Volumes/Env/Dev/boros-prey</string><key>BOROS_HOME</key><string>/Volumes/Env/boros-home</string><key>BOROS_HOME_ID</key><string>abc</string></dict>
+  <key>StandardOutPath</key><string>${logs}/heart.log</string>
+  <key>StandardErrorPath</key><string>${logs}/heart.err.log</string>
+</dict></plist>`;
+
+  it("moves an older plist's locations to the config file and its logs to ~/Library/Logs/boros", () => {
+    const { configFile, userHome } = folders();
+    mkdirSync(join(userHome, "Library/LaunchAgents"), { recursive: true });
+    writeFileSync(plistPath(userHome), oldPlist("/Volumes/Env/boros-home/logs"));
+    expect(migrateInstall({ userHome, configFile })).toBe(true);
+    expect(readConfig(configFile)).toEqual({
+      dataDir: "/Volumes/Env/boros-home",
+      devRoot: "/Volumes/Env/Dev",
+    });
+    const xml = readFileSync(plistPath(userHome), "utf8");
+    for (const key of LOCATION_ENV) expect(plistEnv(xml, key)).toBeNull();
+    expect(plistEnv(xml, "BOROS_HOME_ID")).toBe("abc");
+    expect(plistEnv(xml, "PATH")).toBe("/usr/bin");
+    expect(xml).toContain(`<string>${join(userHome, "Library/Logs/boros/heart.log")}</string>`);
+    expect(xml).toContain(`<string>${join(userHome, "Library/Logs/boros/heart.err.log")}</string>`);
+  });
+
+  it("keeps locations already in the config file", () => {
+    const { configFile, userHome } = folders();
+    writeConfig(configFile, { dataDir: "/chosen/data" });
+    mkdirSync(join(userHome, "Library/LaunchAgents"), { recursive: true });
+    writeFileSync(plistPath(userHome), oldPlist("/x"));
+    migrateInstall({ userHome, configFile });
+    expect(readConfig(configFile)).toEqual({ dataDir: "/chosen/data", devRoot: "/Volumes/Env/Dev" });
+  });
+
+  it("changes nothing in an up-to-date install", () => {
+    const { configFile, userHome } = folders();
+    mkdirSync(join(userHome, "Library/LaunchAgents"), { recursive: true });
+    const xml = heartPlist({
+      program: ["/t"],
+      repo: "/r",
+      stateDir: "/s",
+      homeId: "x",
+      logs: join(userHome, "Library/Logs/boros"),
+      env: {},
+    });
+    writeFileSync(plistPath(userHome), xml);
+    expect(migrateInstall({ userHome, configFile })).toBe(false);
+    expect(readFileSync(plistPath(userHome), "utf8")).toBe(xml);
+    expect(existsSync(configFile)).toBe(false);
   });
 });

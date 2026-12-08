@@ -2,8 +2,9 @@ import { lstatSync, mkdirSync, readdirSync, realpathSync, unlinkSync } from "nod
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { Project, type Settings } from "@boros/shared";
-import { expandHome } from "../paths";
+import { type BorosPaths, expandHome, processPaths } from "../paths";
 import type { PermissionLevel } from "../runtimes/types";
+import { resolveHome } from "../volume/home";
 
 /**
  * One isolation policy for every agent, whatever the vendor (decision 35). Each runtime adapter translates it
@@ -27,9 +28,25 @@ export const RUNTIME_DOMAINS: Record<string, string[]> = {
   fake: [],
 };
 
+/** boros's own files no agent may read, wherever the config puts them. */
+export type StatePaths = Pick<BorosPaths, "db" | "vapid" | "cliToken" | "transcripts" | "logs" | "heartLogs">;
+
+/**
+ * The real location of `path` (sandboxes match resolved paths), and the path as given when it differs: a data or
+ * projects folder reached through a symbolic link must be covered under both names.
+ */
+export function realPaths(path: string): string[] {
+  const real = resolveHome(path);
+  return real === path ? [real] : [real, path];
+}
+
+function unique(paths: string[]): string[] {
+  return [...new Set(paths.flatMap(realPaths))];
+}
+
 /** Paths no agent may ever read. */
-export function sensitivePaths(home = homedir()): string[] {
-  return [
+export function sensitivePaths(state: StatePaths = processPaths(), home = homedir()): string[] {
+  return unique([
     join(home, ".ssh"),
     join(home, ".gnupg"),
     join(home, ".aws"),
@@ -37,20 +54,21 @@ export function sensitivePaths(home = homedir()): string[] {
     join(home, ".netrc"),
     join(home, ".npmrc"),
     join(home, "Library/Keychains"),
-    // boros's own state; worktrees, references and skill mounts under ~/.boros stay readable.
-    join(home, ".boros/state.db"),
-    join(home, ".boros/state.db-wal"),
-    join(home, ".boros/state.db-shm"),
-    join(home, ".boros/vapid.json"),
+    // boros's own state; worktrees, references and skill mounts in the data folder stay readable.
+    state.db,
+    `${state.db}-wal`,
+    `${state.db}-shm`,
+    state.vapid,
     // Controls the heart (ADR 0022): an agent holding it could start cards and write to the heads.
-    join(home, ".boros/cli-token"),
-    join(home, ".boros/transcripts"),
-    join(home, ".boros/logs"),
+    state.cliToken,
+    state.transcripts,
+    state.logs,
+    state.heartLogs,
     join(home, "Documents"),
     join(home, "Desktop"),
     join(home, "Downloads"),
     join(home, "Pictures"),
-  ];
+  ]);
 }
 
 /**
@@ -140,6 +158,8 @@ export function buildPolicy(args: {
   project: string | null;
   /** Root of the per-project package caches (~/.boros/stores). */
   storesDir: string;
+  /** boros's own files to hide; this process's (processPaths, resolved once at boot) otherwise. */
+  state?: StatePaths;
   /** Where the tools' /tmp lock folders go (tests); the real /tmp otherwise. */
   lockRoot?: string;
   /** Folders this session must not read on top of the sensitive paths (other projects' status files). */
@@ -174,9 +194,9 @@ export function buildPolicy(args: {
   }
   return {
     // Planners (heads) and investigators (reviewers) never write: changes reach a repository only through cards.
-    writable: level === "executor" ? [args.workDir, ...caches.dirs, ...tempDirs] : [],
-    readable: [args.workDir, ...args.readDirs, ...caches.dirs, ...tempDirs],
-    deniedReads: [...sensitivePaths(), ...evalsPaths(settings), ...(args.hiddenDirs ?? [])],
+    writable: level === "executor" ? unique([args.workDir, ...caches.dirs, ...tempDirs]) : [],
+    readable: unique([args.workDir, ...args.readDirs, ...caches.dirs, ...tempDirs]),
+    deniedReads: unique([...sensitivePaths(args.state), ...evalsPaths(settings), ...(args.hiddenDirs ?? [])]),
     allowedDomains: [...domains],
     allowedCommands:
       level === "planner" ? [] : [...settings.sandbox.allowedCommands, ...(args.extraCommands ?? [])],

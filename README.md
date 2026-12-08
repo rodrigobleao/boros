@@ -108,7 +108,7 @@ subscription) and Tailscale.
    pnpm build
    ```
 
-   The prey is expected at `~/Dev/boros-prey` (`BOROS_PREY_DIR` changes it).
+   The prey is expected at `boros-prey` in your projects folder (`~/Dev` unless you choose another one at install).
 
 4. **Make the `boros` command available**
 
@@ -122,8 +122,16 @@ subscription) and Tailscale.
    boros install
    ```
 
-   This creates `~/.boros` (machine state), creates your private `boros-settings` repository in `~/Dev`, registers
-   boros and its prey as projects (cloning `boros-prey` if it is missing), installs the background service (launchd, starts at login and restarts if it stops),
+   It asks once where to keep boros's data (default `~/.boros`) and your projects (default `~/Dev`); Enter keeps
+   the default. The answers go to `~/.config/boros/config.yaml`, which the heart and every `boros` command read, so
+   a reinstall or an upgrade keeps them. To ask nothing, pass the folders or `--yes`:
+
+   ```sh
+   boros install --data-dir /Volumes/Env/boros-home --dev-root /Volumes/Env/Dev
+   ```
+
+   Install then creates the data folder, creates your private `boros-settings` repository in the projects folder,
+   registers boros and its prey as projects (cloning `boros-prey` if it is missing), installs the background service (launchd, starts at login and restarts if it stops),
    prints a pairing code and runs `boros doctor`.
 
 6. **Prove the sandbox** (spends a few tokens once)
@@ -177,8 +185,9 @@ phone disconnects.
 | Check health | `boros doctor` (add `--isolation` after changing runtimes or sandbox settings) |
 | Pair another device | `boros pair` |
 | Stop / start the heart | `boros stop` / `boros start` |
-| Logs | `~/.boros/logs/heart.log` and `heart.err.log` |
-| Back up | Nothing extra: code, project knowledge, settings and the project registry all live in GitHub repositories. `~/.boros` holds only machine state (database, transcripts for 30 days, worktrees). |
+| Logs | `~/Library/Logs/boros/heart.log` and `heart.err.log`, wherever the data folder is |
+| Where things are | `~/.config/boros/config.yaml` (`dataDir`, `devRoot`); a `BOROS_HOME` or `BOROS_DEV_ROOT` variable overrides its key |
+| Back up | Nothing extra: code, project knowledge, settings and the project registry all live in GitHub repositories. The data folder (`~/.boros` by default) holds only machine state (database, transcripts for 30 days, worktrees). |
 
 More in [docs/operations.md](docs/operations.md).
 
