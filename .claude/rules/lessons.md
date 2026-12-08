@@ -58,3 +58,4 @@ longer true.
 - Card statuses are backlog, ready, in_progress, review, needs_decision, blocked, awaiting_approval, done, cancelled (packages/shared CARD_STATUSES): there is no 'running' status (HEART-46)
 - GitHubBackend keeps per-process state (board, index, scope check) keyed on the GitHub instance: tests must return the same fake GitHub from its factory on every call (HEART-46)
 - A new audited head action needs AUDITED_ACTIONS in packages/shared/src/domain.ts (not protocol.ts) in the card's write scope (FIX-47)
+- NOTIFICATION_KIND_OF in packages/shared/src/domain.ts is keyed by every EventName: adding an event needs its kind there (UI-27)
