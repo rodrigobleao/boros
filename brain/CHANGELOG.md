@@ -7,6 +7,10 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ## [Unreleased]
 
 ### Changed
+- Head rules and `plan-cards` skill: `update_card` edits a backlog card in place (`title`, `description`, `acceptance`, `dependsOn`, `lane`,
+  `priorityCritical`) and takes `priorityCritical` on any unfinished card. A failed action holds back the actions of
+  the same message that depend on it; cancellations run after the other card actions, and commands after them
+  (ADR 0039, FIX-49).
 - Head rules: only a bare command, with its own options, is run by the heart as typed; a sentence that starts with a
   command word reaches the head. Asked in words, the head runs `eat`, `bite`, `bask`, `resume` or `lick all` with
   `run_command` and reports the result, offers a run button when unsure, and never says a command will run when
