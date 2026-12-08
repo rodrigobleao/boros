@@ -61,5 +61,4 @@ longer true.
 - NOTIFICATION_KIND_OF in packages/shared/src/domain.ts is keyed by every EventName: adding an event needs its kind there (UI-27)
 - To test the self-update in heart.test.ts, override only paths.repo with a temporary clone (`{ ...borosPaths(env), repo }`): paths.brain derives from BOROS_REPO_DIR, so changing that env var loses the brain (FIX-46)
 - In heart.test.ts, waitingCard's fake head repeats the action set by `say` on heart-initiated turns too: expect the repeat to be handled (or refused) when an action triggers a follow-up turn (FIX-50)
-- In heart.test.ts, hold a card in its slot deterministically with an irreversible needs_decision answer and release it with h.chat(fang, …); timing delays race under the full suite's load (HEART-65)
-- A card's status only becomes in_progress some awaits after launch: in heart.test.ts assert a just-started card with heart.runningCards(), not its backend status (HEART-65)
+- The full `pnpm check` can exceed the 10-minute command limit: run lint and typecheck, `pnpm --filter @boros/heart test --exclude src/heart.test.ts`, `pnpm --filter @boros/heart test src/heart.test.ts` and `pnpm test:e2e` as separate commands, plus the shared and ui tests (FIX-49)
