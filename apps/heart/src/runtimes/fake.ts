@@ -15,8 +15,8 @@ export interface FakeScript {
   replies?: string[];
   /** Full control: compute the reply from the session options, the message and the turn number. */
   respond?: (opts: StartOptions, text: string, turn: number) => string;
-  /** Files an executor "writes" in its worktree on the first message. */
-  writes?: Record<string, string>;
+  /** Files an executor "writes" in its worktree on the first message; a function gives each session its own. */
+  writes?: Record<string, string> | ((opts: StartOptions) => Record<string, string>);
   /** Tool calls the agent "makes" on each turn before answering. */
   tools?: (turn: number) => Array<{ name: string; summary: string }>;
   /** A turn the runtime refuses because its quota is exhausted (when this returns a reset time or null). */
@@ -78,7 +78,11 @@ export class FakeAdapter implements RuntimeAdapter {
           // The first answered turn does the work, as a refused turn changes nothing.
           if (!wrote && opts.level === "executor") {
             wrote = true;
-            for (const [file, content] of Object.entries(this.script.writes ?? {})) {
+            const writes =
+              typeof this.script.writes === "function"
+                ? this.script.writes(opts)
+                : (this.script.writes ?? {});
+            for (const [file, content] of Object.entries(writes)) {
               const path = join(opts.cwd, file);
               mkdirSync(dirname(path), { recursive: true });
               writeFileSync(path, content);
