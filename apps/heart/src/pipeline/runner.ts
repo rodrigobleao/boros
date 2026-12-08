@@ -287,6 +287,8 @@ export class CardRunner {
   private writes = new Map<string, PendingWrite>();
   /** Fang sessions that had to ask the user (not a first-pass card). */
   private escalated = new Set<string>();
+  /** Blocked reports the heart wrote itself (not the fang), with the cause each one stops the card for. */
+  private heartStops = new WeakMap<FangReport, BlockCause>();
   /** Cards running now (project/card): their latest version, their fang and, once cancelled, why. */
   private active = new Map<
     string,
@@ -914,7 +916,7 @@ export class CardRunner {
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
       await this.followUp(project, card, report, fang.id, worktree, base);
       if (report.status === "blocked")
-        return await this.stop(project, card, fang.id, worktree, report.summary, "fang_blocked");
+        return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
 
       // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
       card = this.current(project, card);
@@ -1017,7 +1019,7 @@ export class CardRunner {
         if (!report || this.cancelledWhy(project, card)) return await cancelled();
         await this.followUp(project, card, report, fang.id, worktree, base);
         if (report.status !== "done")
-          return await this.stop(project, card, fang.id, worktree, report.summary, "fang_blocked");
+          return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
         await this.recordDecisions(project, card, report, fang.id);
         await wt.commitAll(`fix(${card.id}): address review findings`);
         if (hasRemote) await wt.push(branch, { rewritten: true });
@@ -1440,13 +1442,13 @@ export class CardRunner {
       }
       if (!report) {
         if (turn.isError && ++failures >= s.quality.cardFailureLimit) {
-          return {
+          return this.heartStop("crash", {
             status: "blocked",
             summary: `The agent failed ${failures} times: ${turn.text.slice(-500)}`,
             decisions: [],
             lessons: [],
             findings: [],
-          };
+          });
         }
         message = "Finish with the boros-report block as described in your instructions.";
         continue;
@@ -1565,13 +1567,27 @@ export class CardRunner {
       : report.status === "write_request"
         ? `\n\nThe fang's write_request was not processed: ${report.summary}`
         : `\n\nThe fang was asking:\n${questionText(report)}`;
-    return {
+    return this.heartStop("budget_exhausted", {
       status: "blocked",
       summary: `${cause}${last}`,
       decisions: [],
       lessons: [],
       findings: report?.findings ?? [],
-    };
+    });
+  }
+
+  /** Mark a blocked report the heart wrote itself with its own cause: it is not the fang reporting blocked. */
+  private heartStop(cause: BlockCause, report: FangReport): FangReport {
+    this.heartStops.set(report, cause);
+    return report;
+  }
+
+  /**
+   * Why a run that ended without done stops (ADR 0040): the cause of a stop the heart made itself (repeated agent
+   * failures are a crash, a second budget overrun is budget_exhausted), otherwise the fang's own blocked report.
+   */
+  private blockCause(report: FangReport): BlockCause {
+    return this.heartStops.get(report) ?? "fang_blocked";
   }
 
   /**

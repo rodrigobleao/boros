@@ -22,7 +22,12 @@ stop comment. Each cause has its own remedy and retry cap:
 | `ci_cancelled` | CI runs again on the unchanged work | 3 |
 | `out_of_scope` | widen the scope when HEART-27's rule grants every path without asking, else none | 3 |
 | `no_changes`, `fang_blocked` | continue with the reason in the retry brief | 1 |
-| `review_exhausted`, `quota_loop` | none | 0 |
+| `review_exhausted`, `quota_loop`, `budget_exhausted` | none | 0 |
+
+- `fang_blocked` is only the fang reporting blocked. Stops the heart makes itself carry their own cause: an agent that
+  fails `quality.cardFailureLimit` turns in a row is a `crash`; a run past its budget and its one extension is
+  `budget_exhausted`, which is never retried automatically, since a retry would start a fresh budget and spend it
+  again without the user.
 
 - A retry is due `min(10 s × 2^(n−1), 300 s)` after the stop (n = attempts of that cause). The due time is an
   absolute timestamp in the database; the heart's tick starts due retries, so they survive a restart and no timer
@@ -38,7 +43,8 @@ stop comment. Each cause has its own remedy and retry cap:
 ## Rejected
 
 - **A generic retry of every blocked card.** The same run again does not fix a conflict, a scope violation or a
-  failing check, and retrying a review that keeps requesting changes or a quota loop only burns tokens. Without a
+  failing check, and retrying a review that keeps requesting changes, a quota loop or an exhausted budget only burns
+  tokens. Without a
   cause per stop, nothing bounds the attempts or says in the digest what is wrong.
 - **Merging a resolution without CI.** A textually clean resolution can still break the build or another card's
   tests: the default branch must stay green, so the resolution is checked like any other change.

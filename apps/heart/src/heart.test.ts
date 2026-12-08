@@ -2764,6 +2764,16 @@ describe("a card that passes its token budget while its fang still asks (the FIX
     expect(why).toContain("2. postgres");
   });
 
+  it("stores the second overrun as budget_exhausted and never retries it automatically", async () => {
+    const t = overBudget([widening, { status: "needs_decision", question: "Which database?" }]);
+    await bite(t);
+    await t.heart.idle();
+    const why = t.backend.comments.find((c) => c.body.includes("boros stopped this card"))?.body;
+    expect(why).toContain("**Cause:** `budget_exhausted`");
+    expect(why).toContain("No automatic retry");
+    expect(t.heart.recovery.get("app", "APP-1")).toMatchObject({ cause: "budget_exhausted", dueAt: null });
+  });
+
   it("still grants a free write-scope request that arrives with the second overrun, for the retry", async () => {
     const t = overBudget([{ status: "needs_decision", question: "Go on?", irreversible: true }, widening]);
     await bite(t);
@@ -5828,6 +5838,19 @@ describe("blocked-card recovery (ADR 0040)", () => {
     expect(brief).toContain("Your worktree is on the card's existing branch");
     expect(brief).toContain("**Cause:** `fang_blocked`");
     expect(brief).toContain("**Why it was blocked:** the build tool is missing");
+  });
+
+  it("stores repeated agent failures as a crash, not as the fang reporting blocked", async () => {
+    // Every turn repeats one tool call past quality.loopDetection (3), so the session stops it as a failed turn.
+    const t = await recovering({
+      respond: () => "still working",
+      tools: () => Array.from({ length: 3 }, () => ({ name: "Bash", summary: "npm test" })),
+    });
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("The agent failed 2 times");
+    expect(t.stops().at(-1)).toContain("**Cause:** `crash`");
+    expect(t.heart.recovery.get("app", "APP-1")?.cause).toBe("crash");
   });
 
   it("sends a card that used its retries to the digest with the cause, the attempts and the last stop reason", async () => {

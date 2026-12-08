@@ -15,6 +15,7 @@ export const BLOCK_CAUSES = [
   "fang_blocked",
   "review_exhausted",
   "quota_loop",
+  "budget_exhausted",
 ] as const;
 export const BlockCause = z.enum(BLOCK_CAUSES);
 export type BlockCause = z.infer<typeof BlockCause>;
@@ -35,6 +36,7 @@ export const RETRIES: Record<BlockCause, number> = {
   fang_blocked: 1,
   review_exhausted: 0,
   quota_loop: 0,
+  budget_exhausted: 0,
 };
 
 /** What the retried run does about each cause, for the fang's retry brief. */
@@ -53,6 +55,7 @@ export const REMEDY: Record<BlockCause, string> = {
     "The fang reported blocked. Read the reason below: do what is possible now, or report blocked again with what is missing.",
   review_exhausted: "The review kept requesting changes.",
   quota_loop: "The run kept being refused for quota.",
+  budget_exhausted: "The run used its token budget and its one extension.",
 };
 
 /** The wait before the n-th automatic retry of a cause (n from 1): 10 s doubled each time, at most 5 minutes. */
