@@ -1,6 +1,17 @@
 import type { Digest, DigestItem } from "@boros/shared";
 import { describe, expect, it, vi } from "vitest";
-import { acknowledgeAll, actOnItem, digestPath, digestSections, mergedLine, ratesLine } from "./digest";
+import {
+  acknowledgeAll,
+  actOnItem,
+  auditCount,
+  digestPageSections,
+  digestPath,
+  digestSections,
+  markDigestOpened,
+  mergedLine,
+  ratesLine,
+  showDigestOnHome,
+} from "./digest";
 
 const item = (id: number, extra: Partial<DigestItem> = {}): DigestItem => ({
   id,
@@ -16,7 +27,14 @@ const item = (id: number, extra: Partial<DigestItem> = {}): DigestItem => ({
   ...extra,
 });
 
-const digest = (items: DigestItem[]): Digest => ({ project: "app", items, idle: [], quota: [], stats: [] });
+const digest = (items: DigestItem[], unopened = false): Digest => ({
+  project: "app",
+  items,
+  idle: [],
+  quota: [],
+  stats: [],
+  unopened,
+});
 
 function fakes({ confirmed = true, answer = null as string | null } = {}) {
   return {
@@ -91,5 +109,71 @@ describe("acting on digest items", () => {
     const f = fakes();
     await acknowledgeAll("app", f);
     expect(f.request).toHaveBeenCalledWith("POST", "/api/projects/app/digest/ack", { items: "all" });
+  });
+});
+
+describe("the digest modal on the home", () => {
+  it("opens for the current project's unopened digest", () => {
+    expect(showDigestOnHome("app", digest([item(1)], true))).toBe(true);
+  });
+
+  it("stays closed once opened, when empty, or for another project", () => {
+    expect(showDigestOnHome("app", digest([item(1)]))).toBe(false);
+    expect(showDigestOnHome("app", digest([], true))).toBe(false);
+    expect(showDigestOnHome("web", digest([item(1)], true))).toBe(false);
+  });
+
+  it("does not reopen after it was shown, even before the heart answers, and keeps its items", async () => {
+    let cached: Digest | undefined = digest([item(1)], true);
+    let answer: (d: Digest) => void = () => {};
+    const request = vi.fn((_m: string, _p: string) => new Promise<Digest>((r) => (answer = r)));
+    const done = markDigestOpened("app", {
+      request,
+      update: (change) => {
+        cached = change(cached);
+      },
+    });
+    expect(cached && showDigestOnHome("app", cached)).toBe(false);
+    expect(cached?.items).toHaveLength(1);
+    expect(request).toHaveBeenCalledWith("GET", "/api/projects/app/digest?open=1");
+    answer(digest([item(1), item(2)]));
+    await done;
+    expect(auditCount(cached)).toBe(2);
+  });
+});
+
+describe("the digest page", () => {
+  const record = (id: string, door: "one-way" | "two-way", confidence: "low" | "high") => ({
+    id,
+    door,
+    confidence,
+  });
+
+  it("pins important decisions, then failures and parked cards, and collapses the routine", () => {
+    const d = digest([
+      item(1),
+      item(2),
+      item(3),
+      item(4, { kind: "action" }),
+      item(5, { kind: "failure" }),
+      item(6, { kind: "parked" }),
+      item(7, { kind: "merged" }),
+    ]);
+    const page = digestPageSections(d, [
+      record("D-1", "one-way", "high"),
+      record("D-2", "two-way", "low"),
+      record("D-3", "two-way", "high"),
+    ]);
+    expect(page.pinned.map((i) => i.id)).toEqual([1, 2]);
+    expect(page.exceptions.map((s) => s.heading)).toEqual(["Failures", "Parked"]);
+    expect(page.routine.map((s) => [s.heading, s.items.map((i) => i.id)])).toEqual([
+      ["Decisions to audit", [3]],
+      ["Actions to undo", [4]],
+    ]);
+    expect(page.routineCount).toBe(3);
+  });
+
+  it("pins a decision whose record is not loaded", () => {
+    expect(digestPageSections(digest([item(1)]), []).pinned).toHaveLength(1);
   });
 });

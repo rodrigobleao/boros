@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Risk } from "./settings";
+import { type EventName, NotificationLevel, Risk } from "./settings";
 
 export const RepoRef = z.object({
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -285,6 +285,8 @@ export const Digest = z.object({
   quota: z.array(z.string()),
   /** The last days, newest first. */
   stats: z.array(DigestDay),
+  /** The latest digest sent for the project has not been opened yet. */
+  unopened: z.boolean(),
 });
 export type Digest = z.infer<typeof Digest>;
 
@@ -293,3 +295,90 @@ export const AcknowledgeDigestRequest = z.object({
   items: z.union([z.literal("all"), z.array(z.number().int().positive()).min(1)]),
 });
 export type AcknowledgeDigestRequest = z.infer<typeof AcknowledgeDigestRequest>;
+
+/** What the Inbox filters notifications by. */
+export const NOTIFICATION_KINDS = ["needs_you", "failures", "digest", "progress", "system"] as const;
+export const NotificationKind = z.enum(NOTIFICATION_KINDS);
+export type NotificationKind = z.infer<typeof NotificationKind>;
+
+/** The kind of every event; a new event must be given one. */
+export const NOTIFICATION_KIND_OF: Record<EventName, NotificationKind> = {
+  "head.question": "needs_you",
+  "card.needs_decision": "needs_you",
+  "card.research_request": "needs_you",
+  "card.high_risk_approval": "needs_you",
+  "card.one_way_door": "needs_you",
+  "version.ready_to_shed": "needs_you",
+  "brain.update_available": "needs_you",
+  "card.blocked": "failures",
+  "heart.problem": "failures",
+  "machine.problem": "failures",
+  "disk.low": "failures",
+  "main.red": "failures",
+  "digest.ready": "digest",
+  "card.started": "progress",
+  "card.pr_opened": "progress",
+  "card.review_changes": "progress",
+  "card.finished": "progress",
+  "card.handoff": "progress",
+  "eat.started": "progress",
+  "eat.paused": "progress",
+  "eat.resumed": "progress",
+  "eat.finished": "progress",
+  "feasting.started": "progress",
+  "feasting.finished": "progress",
+  "card.budget_alert": "system",
+  "usage.50": "system",
+  "usage.75": "system",
+  "usage.90": "system",
+  "usage.weekly_reserve": "system",
+  "usage.reset": "system",
+  "disk.cleaned": "system",
+};
+
+export const NOTIFICATION_STATES = ["unread", "read"] as const;
+export const NotificationState = z.enum(NOTIFICATION_STATES);
+export type NotificationState = z.infer<typeof NotificationState>;
+
+/** A notification of the Inbox. */
+export const InboxNotification = z.object({
+  id: z.string(),
+  event: z.string(),
+  kind: NotificationKind,
+  level: NotificationLevel,
+  title: z.string(),
+  body: z.string(),
+  url: z.string().nullable(),
+  /** The project its link points into, when it points into one. */
+  project: z.string().nullable(),
+  read: z.boolean(),
+  pushed: z.boolean(),
+  at: z.string(),
+});
+export type InboxNotification = z.infer<typeof InboxNotification>;
+
+/** GET /api/inbox: the filters, and the cursor of the page to continue from. */
+export const InboxQuery = z.object({
+  kind: NotificationKind.optional(),
+  state: NotificationState.optional(),
+  project: z.string().min(1).max(100).optional(),
+  before: z.string().min(1).max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+export type InboxQuery = z.infer<typeof InboxQuery>;
+
+/**
+ * One page, newest first. Each filter's counts apply the other two filters, so an option's count is what picking it
+ * would list; `all` is the count without that filter.
+ */
+export const InboxPage = z.object({
+  items: z.array(InboxNotification),
+  /** Pass as `before` for the next page; null on the last one. */
+  next: z.string().nullable(),
+  counts: z.object({
+    kind: z.record(z.string(), z.number().int().nonnegative()),
+    state: z.record(z.string(), z.number().int().nonnegative()),
+    project: z.record(z.string(), z.number().int().nonnegative()),
+  }),
+});
+export type InboxPage = z.infer<typeof InboxPage>;
