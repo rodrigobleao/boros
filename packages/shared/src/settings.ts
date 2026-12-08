@@ -181,6 +181,20 @@ export const SettingsSchema = z.object({
      * checkpointed and resumed after the restart.
      */
     updateDrainMinutes: z.number().min(0),
+    /**
+     * Optimistic concurrency (FIX-87): how many cards may write the same file at once. Overlaps are resolved when the
+     * later card merges; 1 makes any overlap wait, as before.
+     */
+    sharedFileConcurrency: z.number().int().min(1).max(32),
+    /**
+     * When more than this share of the last 20 merges needed conflict rework, the shared-file limit drops by one; it
+     * goes back once the share falls under half of it.
+     */
+    maxConflictShare: ratio,
+    /** Globs whose overlaps never block, besides lockfiles and changelogs (always mergeable). */
+    mergeablePaths: z.array(z.string().min(1)),
+    /** Globs two cards never write at once, besides migrations (always exclusive). */
+    exclusivePaths: z.array(z.string().min(1)),
   }),
   quality: z.object({
     maxReviewRounds: z.number().int().min(1),

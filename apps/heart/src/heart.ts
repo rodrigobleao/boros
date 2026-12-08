@@ -62,8 +62,10 @@ import { Reconciler } from "./reconcile/reconciler";
 import { RunLog } from "./runs/runs";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "./runs/summary";
 import type { RuntimeAdapter } from "./runtimes/types";
+import { concurrencyRules } from "./scheduler/concurrency";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
 import { isCriticalFix, pickPreemptable } from "./scheduler/express";
+import { ConflictFeedback } from "./scheduler/feedback";
 import { memoryInUse } from "./scheduler/machine";
 import { decideParallelism, diskLimit, type LoadSignals } from "./scheduler/parallel";
 import {
@@ -74,8 +76,16 @@ import {
   unproducedReason,
 } from "./scheduler/preflight";
 import { effectiveRisk } from "./scheduler/risk";
-import { parseScope } from "./scheduler/scope";
-import { blockers, frozenContracts, pickBatch } from "./scheduler/select";
+import { parseScope, type Scope } from "./scheduler/scope";
+import {
+  blockers,
+  frozenContracts,
+  holder,
+  pickBatch,
+  planBatch,
+  type SchedulingInput,
+} from "./scheduler/select";
+import { ScopeWaits } from "./scheduler/waits";
 import { cardChatTitle, titleFromMessage } from "./sessions/chats";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
@@ -200,6 +210,10 @@ export class Heart {
   readonly interviews: InterviewQueue;
   /** Blocked cards' causes and their automatic retries, which the tick starts when due (ADR 0040). */
   readonly recovery: RecoveryStore;
+  /** How long Ready cards have waited for a write scope, and why (FIX-87). */
+  readonly scopeWaits = new ScopeWaits();
+  /** The conflict-share feedback on each project's shared-file limit (FIX-87). */
+  readonly conflictFeedback: ConflictFeedback;
   /** Each eat and lick all, and the summary the user sees when it ends (UI-35). */
   readonly runs: RunLog;
   private running = new Map<string, Promise<unknown>>(); // key project/card
@@ -411,6 +425,7 @@ export class Heart {
       warn: (message) => this.d.log?.warn(message),
     });
     this.recovery = new RecoveryStore(d.db, this.now);
+    this.conflictFeedback = new ConflictFeedback(d.db, this.now);
     const lessons = new LessonStore(d.db, this.now);
     this.runner = new CardRunner({
       db: d.db,
@@ -426,7 +441,10 @@ export class Heart {
       proposeToPrey: async (p, c, l) => {
         await this.provisioner.proposeToPrey(p, c, l);
       },
-      recordMerge: (p, c, repoPath, firstPass) => this.prey.recordMerge(p.slug, c.id, repoPath, firstPass),
+      recordMerge: (p, c, repoPath, firstPass) => {
+        this.prey.recordMerge(p.slug, c.id, repoPath, firstPass);
+        this.mergeOutcome(p.slug, c.id);
+      },
       notify: (e, t, b, u) => this.notify(this.fangEvent(e, u), t, b, u),
       budgetExtended: (project, card, detail) => {
         this.digest.recordExtension(project.slug, card, detail);
@@ -2355,7 +2373,9 @@ export class Heart {
         if (eat.state !== "eating")
           return `${c.id}: ${projectSlug} is not eating${eat.reason ? ` (${eat.reason})` : ""}`;
         if (this.diskLow) return `${c.id}: no new card starts while the ${this.diskLow}`;
-        return `${c.id}: no free agent, quota or its write scope overlaps a running card`;
+        const scope = this.scopeWaits.reason(projectSlug, c.id);
+        if (scope) return `${c.id} waits for a write scope: ${scope}`;
+        return `${c.id}: no free agent or quota`;
       });
     const quota = this.usage.all().map((u) => {
       const pct = (w: { usedPct: number | null }) => (w.usedPct === null ? "?" : `${Math.round(w.usedPct)}%`);
@@ -2977,7 +2997,7 @@ export class Heart {
         ? `the machine or the provider is limiting agents (${feast.limitedBy}). They start as soon as it eases.`
         : ready.length === 0
           ? "no card is ready."
-          : `${ready.length} card(s) are ready, but none can start now: they wait on dependencies or contracts, or overlap a running card's write scope.`;
+          : `${ready.length} card(s) are ready, but none can start now: they wait on dependencies or contracts, or for files running cards write (rattle says why for each).`;
     return `Eating ${project.slug}, but nothing started: ${why}`;
   }
 
@@ -2993,7 +3013,9 @@ export class Heart {
       // Every card produces, whatever its status: only the Ready cards that are skipped are listed.
       ...by("ready").flatMap((c) => {
         const missing = unproduced.get(c.id);
-        return missing ? [`- skipped: ${c.id}: ${unproducedReason(missing)}`] : [];
+        if (missing) return [`- skipped: ${c.id}: ${unproducedReason(missing)}`];
+        const scope = this.scopeWaits.reason(project.slug, c.id);
+        return scope ? [`- waits: ${c.id}: ${scope}`] : [];
       }),
       ...this.migrationLines(project.slug),
     ];
@@ -3014,13 +3036,62 @@ export class Heart {
     return [...lines, ...(machine ? [machine] : []), this.diskStatus()].join("\n");
   }
 
-  private pick(cards: Card[], filter: (c: Card) => boolean): Card | undefined {
+  /**
+   * What the scheduler plans a project's cards from: the running cards' leases (every project's: repositories may be
+   * shared), the overlap rules with the project's shared-file limit, and how long each card waited (FIX-87).
+   */
+  private schedulingInput(cards: Card[]): SchedulingInput {
+    const slug = cards[0]?.project ?? "";
+    const byKey = new Map(cards.map((c) => [`${c.project}/${c.id}`, c]));
     const leased = this.d.db
-      .all<{ scopes: string }>("SELECT scopes FROM leases")
-      .flatMap((r) => JSON.parse(r.scopes) as Array<{ repo: string; glob: string }>);
+      .all<{ project: string; card_id: string; scopes: string }>(
+        "SELECT project, card_id, scopes FROM leases",
+      )
+      .map((r) => {
+        let scopes: Scope[];
+        try {
+          scopes = JSON.parse(r.scopes) as Scope[];
+        } catch {
+          // An unreadable lease is taken to cover its whole repository: a false overlap only costs parallelism.
+          scopes = [{ repo: byKey.get(`${r.project}/${r.card_id}`)?.repo ?? "", glob: "**" }];
+        }
+        return holder(r.card_id, scopes, byKey.get(`${r.project}/${r.card_id}`));
+      });
+    const s = this.d.settings.get().scheduler;
+    const rules = concurrencyRules(s, this.conflictFeedback.limit(slug, s.sharedFileConcurrency));
+    return {
+      cards,
+      frozenContracts: frozenContracts(cards),
+      leased,
+      rules,
+      waited: this.scopeWaits.waited(slug),
+    };
+  }
+
+  /** A card merged: record whether it needed conflict rework, and move the shared-file limit when due (FIX-87). */
+  private mergeOutcome(project: string, card: string): void {
+    const conflict = (this.recovery.get(project, card)?.attempts.conflict ?? 0) > 0;
+    const s = this.d.settings.get().scheduler;
+    const change = this.conflictFeedback.recordMerge(
+      project,
+      card,
+      conflict,
+      s.sharedFileConcurrency,
+      s.maxConflictShare,
+    );
+    if (!change) return;
+    this.digest.recordNote(project, {
+      ref: `shared-file-limit:${card}`,
+      title: `Shared-file limit ${change.to < change.from ? "lowered" : "raised"} to ${change.to}`,
+      detail: change.detail,
+    });
+    this.hub.publish({ type: "digest.updated", project }, project);
+  }
+
+  private pick(cards: Card[], filter: (c: Card) => boolean): Card | undefined {
     const unproduced = unproducedContracts(cards);
     return pickBatch(
-      { cards, frozenContracts: frozenContracts(cards), leased },
+      this.schedulingInput(cards),
       1,
       (c) =>
         !HEART_CARD.test(c.id) &&
@@ -3061,6 +3132,7 @@ export class Heart {
     if (express) this.express = key;
     this.urgent.delete(key);
     this.preempting.delete(key);
+    this.scopeWaits.forget(project.slug, picked.id);
     const card = this.withLatestEdits(project.slug, picked);
     // Lease the write scope synchronously so the same tick cannot pick an overlapping card.
     this.d.db.run(
@@ -3514,18 +3586,19 @@ export class Heart {
       this.pick(cardsBy.get(slug) ?? [], this.economy.eligible(slug)) !== undefined;
     const states = this.economy.states(slugs, startableIn);
 
-    const leased = this.d.db
-      .all<{ scopes: string }>("SELECT scopes FROM leases")
-      .flatMap((r) => JSON.parse(r.scopes) as Array<{ repo: string; glob: string }>);
+    const runnableIn = (slug: string, cards: Card[]) => {
+      const eligible = this.economy.eligible(slug);
+      const unproduced = unproducedContracts(cards);
+      return (c: Card) => !HEART_CARD.test(c.id) && !unproduced.has(c.id) && eligible(c);
+    };
     const startable = states
       .filter((x) => x.eating)
       .reduce((sum, x) => {
         const cards = cardsBy.get(x.project) ?? [];
-        const input = { cards, frozenContracts: frozenContracts(cards), leased };
-        const eligible = this.economy.eligible(x.project);
-        const unproduced = unproducedContracts(cards);
-        const runnable = (c: Card) => !HEART_CARD.test(c.id) && !unproduced.has(c.id) && eligible(c);
-        return sum + pickBatch(input, s.scheduler.maxAgents, runnable).length;
+        return (
+          sum +
+          pickBatch(this.schedulingInput(cards), s.scheduler.maxAgents, runnableIn(x.project, cards)).length
+        );
       }, 0);
     // Parked cards wait with their slots free; those whose awaited cards ended take theirs back first.
     await this.resumeParked(projects, cardsBy);
@@ -3563,6 +3636,17 @@ export class Heart {
       slots--;
     }
     this.economy.endProbes();
+    // One scheduling round: the cards still waiting for a write scope count it, and age (FIX-87).
+    if (!holding)
+      for (const st of states.filter((x) => x.eating)) {
+        const cards = cardsBy.get(st.project) ?? [];
+        const plan = planBatch(
+          this.schedulingInput(cards),
+          s.scheduler.maxAgents,
+          runnableIn(st.project, cards),
+        );
+        this.scopeWaits.round(st.project, plan.waiting);
+      }
     if (!holding) {
       this.startExpress(projects, cardsBy);
       this.preemptForUrgent(cardsBy);

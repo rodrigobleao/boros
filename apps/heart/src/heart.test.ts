@@ -367,8 +367,8 @@ describe("run summaries (UI-35)", () => {
 });
 
 describe("scheduling safety", () => {
-  it("never runs two cards with overlapping scopes at once", async () => {
-    const { heart: h } = setup({
+  it("never runs two cards with overlapping scopes at once when files are not shared", async () => {
+    const { heart: h, settings } = setup({
       respond: (opts) =>
         opts.level === "planner"
           ? `\`\`\`boros-action\n${JSON.stringify({
@@ -383,9 +383,37 @@ describe("scheduling safety", () => {
             : report("done"),
       writes: { "src/auth/reset/r.ts": "r\n" },
     });
+    settings.update({ scheduler: { sharedFileConcurrency: 1 } });
     await createCards(h, []);
     await h.command("app", "eat");
     expect(h.runningCards()).toHaveLength(1);
+    await h.idle();
+  });
+
+  it("runs two cards that share a file at once, and still holds back a second migration with the reason in rattle", async () => {
+    const { heart: h } = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({
+            action: "create_cards",
+            cards: [
+              newCard("APP-7", { writeScope: ["src/auth/**"] }),
+              newCard("APP-8", { writeScope: ["src/auth/reset/**"] }),
+              newCard("APP-9", { writeScope: ["db/migrations/**"] }),
+              newCard("APP-10", { writeScope: ["db/migrations/0002.sql"] }),
+            ],
+          })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        return report("done");
+      },
+      writes: { "src/auth/reset/r.ts": "r\n" },
+    });
+    await createCards(h, []);
+    await h.command("app", "eat");
+    expect(h.runningCards().sort()).toEqual(["app/APP-7", "app/APP-8", "app/APP-9"]);
+    expect(await h.command("app", "rattle")).toContain(
+      "- waits: APP-10: it must not share db/migrations/0002.sql with APP-9: exclusive path (waited 1 round)",
+    );
     await h.idle();
   });
 
@@ -6319,6 +6347,45 @@ describe("blocked-card recovery (ADR 0040)", () => {
     const branch = t.backend.prs[0]?.branch ?? "";
     expect(git(t.remote, "show", `${branch}:src/a.ts`)).toBe("main\ncard\n");
     expect(t.backend.prs[0]?.merged).toBe(true);
+  });
+
+  it("records a merge that needed conflict rework, and notes in the digest when it lowers the shared-file limit", async () => {
+    let reviews = 0;
+    let code = "";
+    const t = await recovering(
+      {
+        respond: (opts, text) => {
+          if (opts.level === "investigator") {
+            if (++reviews === 1) {
+              writeFileSync(join(code, "src/a.ts"), "main\n");
+              git(code, "add", "-A");
+              git(code, "commit", "-qm", "feat(APP-9): other");
+              git(code, "push", "-q", "origin", "main");
+            }
+            return approve;
+          }
+          if (text.includes("The rebase stopped with conflicts in"))
+            writeFileSync(join(opts.cwd, "src/a.ts"), "main\ncard\n");
+          return report("done");
+        },
+        writes: { "src/a.ts": "card\n" },
+      },
+      {},
+      { origin: true },
+    );
+    code = t.code;
+    // Four earlier merges, one with conflict rework: the fifth, conflicted, takes the share to 40% (over 30%).
+    for (const [i, conflict] of [false, true, false, false].entries())
+      t.heart.conflictFeedback.recordMerge("app", `APP-${20 + i}`, conflict, 2, 0.3);
+    await t.bite();
+    await t.later(10_000);
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(t.heart.conflictFeedback.share("app")).toEqual({ conflicted: 2, merges: 5 });
+    expect(t.heart.conflictFeedback.limit("app", 2)).toBe(1);
+    const note = (await t.heart.digest.view("app")).items.find((i) => i.kind === "note");
+    expect(note?.title).toBe("Shared-file limit lowered to 1");
+    expect(note?.detail).toContain("conflict rework in 2 of the last 5 merges (40%)");
   });
 
   it("counts a resolution that fails CI as an attempt of the conflict", async () => {
