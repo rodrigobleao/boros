@@ -113,6 +113,22 @@ export class DigestService {
   }
 
   /**
+   * Something boros did once that the user should know about (ADR 0037: a project's labels moved to GitHub fields).
+   * One item per `ref`: recording the same ref again changes nothing.
+   */
+  recordNote(project: string, note: { ref: string; title: string; detail: string }): void {
+    this.d.db.run(
+      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'note', ?, NULL, ?, ?, ?)
+       ON CONFLICT(project, kind, ref) DO NOTHING`,
+      project,
+      note.ref,
+      note.title,
+      note.detail,
+      this.d.now().toISOString(),
+    );
+  }
+
+  /**
    * Bring the inbox up to date with its sources: new decisions, actions, failures and parked cards become items; an
    * item whose cause went away (accepted elsewhere, undone, the card moved on) leaves the inbox by itself, and comes
    * back as new if its cause returns.
@@ -384,16 +400,17 @@ const HEADINGS: Record<DigestKind, string> = {
   action: "Actions to undo",
   failure: "Failures",
   parked: "Parked",
+  note: "Notes",
   merged: "Merged",
 };
 
 /**
- * A digest as text, in its order: decisions to audit, actions to undo, failures and parked cards, why Ready cards did
+ * A digest as text, in its order: decisions to audit, actions to undo, failures and parked cards, notes, why Ready cards did
  * not run, merged cards in one line, then quota.
  */
 export function digestText(digest: Digest): string {
   const lines: string[] = [];
-  for (const kind of ["decision", "action", "failure", "parked"] as const) {
+  for (const kind of ["decision", "action", "failure", "parked", "note"] as const) {
     const items = digest.items.filter((i) => i.kind === kind);
     if (items.length === 0) continue;
     lines.push(`${HEADINGS[kind]}:`);

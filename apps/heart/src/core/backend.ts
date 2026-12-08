@@ -1,5 +1,6 @@
 import type { Card, CardStatus, Project } from "@boros/shared";
 import type { GitHub } from "../github/github";
+import { type CardStoreHooks, GitHubCards } from "../github/native";
 
 export type CheckState = "success" | "pending" | "failure" | "cancelled" | "none";
 
@@ -8,7 +9,7 @@ export interface CardsBackend {
   listCards(project: Project): Promise<Card[]>;
   createCard(project: Project, card: Card): Promise<Card>;
   setStatus(project: Project, card: Card, status: CardStatus): Promise<void>;
-  /** Rewrite a card's issue (title, body, labels) from the card. */
+  /** Rewrite a card's issue (title, body, board fields, milestone, dependencies) from the card. */
   updateCard(project: Project, card: Card): Promise<void>;
   comment(project: Project, card: Card, body: string): Promise<void>;
   openPullRequest(
@@ -40,25 +41,34 @@ function repoOf(project: Project, card: Card): string {
 }
 
 export class GitHubBackend implements CardsBackend {
-  constructor(private readonly gh: () => Promise<GitHub>) {}
+  private store: { gh: GitHub; cards: GitHubCards } | null = null;
+
+  /** `hooks` tell the heart about a missing token scope and a finished label migration (ADR 0037). */
+  constructor(
+    private readonly gh: () => Promise<GitHub>,
+    private readonly hooks: CardStoreHooks = {},
+  ) {}
+
+  private async cards(): Promise<GitHubCards> {
+    const gh = await this.gh();
+    if (this.store?.gh !== gh) this.store = { gh, cards: new GitHubCards(gh.issues, this.hooks) };
+    return this.store.cards;
+  }
 
   async listCards(project: Project): Promise<Card[]> {
-    const gh = await this.gh();
-    const all = await Promise.all(project.repos.map((r) => gh.listCards(r.github)));
-    return all.flat().filter((c) => c.project === project.slug);
+    return (await this.cards()).listCards(project);
   }
 
   async createCard(project: Project, card: Card): Promise<Card> {
-    const issue = await (await this.gh()).createCard(repoOf(project, card), card);
-    return { ...card, issue };
+    return (await this.cards()).createCard(project, card);
   }
 
   async setStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
-    await (await this.gh()).setStatus(repoOf(project, card), card, status);
+    await (await this.cards()).setStatus(project, card, status);
   }
 
   async updateCard(project: Project, card: Card): Promise<void> {
-    await (await this.gh()).updateCard(repoOf(project, card), card);
+    await (await this.cards()).updateCard(project, card);
   }
 
   async comment(project: Project, card: Card, body: string): Promise<void> {

@@ -1,23 +1,19 @@
-import type { Card, CardStatus } from "@boros/shared";
 import { execa } from "execa";
 import { Octokit } from "octokit";
-import { cardToIssue, issueToCard, labelsFor } from "./cards";
-
-const LABEL_COLORS: Record<string, string> = {
-  status: "2DD4BF",
-  type: "1D76DB",
-  risk: "D93F0B",
-  version: "BFD4F2",
-  priority: "B60205",
-  backlog: "C5DEF5",
-};
+import { OctokitIssues } from "./octokit-issues";
+import type { GitHubIssues } from "./port";
 
 /**
  * Every GitHub operation goes through the heart, never through an agent: agents hold no GitHub credentials
  * (decision 35). The token is the one the GitHub CLI already has (`gh auth token`).
  */
 export class GitHub {
-  private constructor(readonly octokit: Octokit) {}
+  /** Card storage: issues, labels, milestones, dependencies and the project boards (ADR 0037). */
+  readonly issues: GitHubIssues;
+
+  private constructor(readonly octokit: Octokit) {
+    this.issues = new OctokitIssues(octokit);
+  }
 
   static async fromGhCli(): Promise<GitHub> {
     const { stdout } = await execa("gh", ["auth", "token"]);
@@ -52,60 +48,6 @@ export class GitHub {
   /** Where git clones a repository from. A method so that a test double can serve local repositories. */
   cloneUrl(fullName: string): string {
     return `https://github.com/${fullName}.git`;
-  }
-
-  async ensureLabel(fullName: string, name: string): Promise<void> {
-    const { owner, repo } = this.split(fullName);
-    try {
-      await this.octokit.rest.issues.getLabel({ owner, repo, name });
-    } catch {
-      const color = LABEL_COLORS[name.split(":")[0] ?? ""] ?? "EDEDED";
-      await this.octokit.rest.issues.createLabel({ owner, repo, name, color });
-    }
-  }
-
-  async createCard(fullName: string, card: Card): Promise<{ number: number; url: string }> {
-    const { owner, repo } = this.split(fullName);
-    const issue = cardToIssue(card);
-    for (const l of issue.labels) await this.ensureLabel(fullName, l);
-    const { data } = await this.octokit.rest.issues.create({ owner, repo, ...issue });
-    return { number: data.number, url: data.html_url };
-  }
-
-  async listCards(fullName: string): Promise<Card[]> {
-    const { owner, repo } = this.split(fullName);
-    const issues = await this.octokit.paginate(this.octokit.rest.issues.listForRepo, {
-      owner,
-      repo,
-      state: "all",
-      per_page: 100,
-    });
-    return issues
-      .filter((i) => !i.pull_request)
-      .map((i) => issueToCard(i))
-      .filter((c): c is Card => c !== null);
-  }
-
-  async setStatus(fullName: string, card: Card, status: CardStatus): Promise<void> {
-    if (!card.issue) return;
-    const { owner, repo } = this.split(fullName);
-    const labels = labelsFor({ ...card, status });
-    for (const l of labels) await this.ensureLabel(fullName, l);
-    await this.octokit.rest.issues.update({
-      owner,
-      repo,
-      issue_number: card.issue.number,
-      labels,
-      state: status === "done" || status === "cancelled" ? "closed" : "open",
-    });
-  }
-
-  async updateCard(fullName: string, card: Card): Promise<void> {
-    if (!card.issue) throw new Error(`card ${card.id} has no issue`);
-    const { owner, repo } = this.split(fullName);
-    const issue = cardToIssue(card);
-    for (const l of issue.labels) await this.ensureLabel(fullName, l);
-    await this.octokit.rest.issues.update({ owner, repo, issue_number: card.issue.number, ...issue });
   }
 
   async comment(fullName: string, issueNumber: number, body: string): Promise<void> {

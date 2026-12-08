@@ -37,6 +37,8 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   });
   const isolation = isolationResults(paths.home);
   let gh: GitHub | null = null;
+  // The backend is built before the heart it reports to (ADR 0037).
+  let heartRef: Heart | null = null;
   const github = async () => {
     if (!gh) gh = await GitHub.fromGhCli();
     return gh;
@@ -47,7 +49,17 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     paths,
     db,
     settings,
-    backend: opts.demo ? new MemoryBackend() : new GitHubBackend(github),
+    backend: opts.demo
+      ? new MemoryBackend()
+      : new GitHubBackend(github, {
+          problem: (title, body) => heartRef?.notify("heart.problem", title, body),
+          migrated: (project, summary) =>
+            heartRef?.digest.recordNote(project, {
+              ref: "github-native-fields",
+              title: "Cards moved to GitHub native fields",
+              detail: summary,
+            }),
+        }),
     github: opts.demo ? undefined : github,
     adapters: {
       claude: new ClaudeAdapter(paths.mounts),
@@ -57,6 +69,7 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     // Executing roles need a passed isolation test; Claude's SDK sandbox fails closed (failIfUnavailable).
     isolated: (r) => r === "claude" || r === "fake" || isolation[r] === true,
   });
+  heartRef = heart;
   heart.start();
   if (!opts.demo)
     heart.afterBoot(async () => {

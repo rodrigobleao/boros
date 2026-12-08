@@ -236,7 +236,8 @@ export type UndoEntry = z.infer<typeof UndoEntry>;
  * What a digest lists, in its order: provisional decisions to audit, actions to undo, failures, parked cards, then
  * merged cards (collapsed into one line).
  */
-export const DIGEST_KINDS = ["decision", "action", "failure", "parked", "merged"] as const;
+/** `note`: something boros did once that the user should know about (a label migration, ADR 0037). */
+export const DIGEST_KINDS = ["decision", "action", "failure", "parked", "note", "merged"] as const;
 export const DigestKind = z.enum(DIGEST_KINDS);
 export type DigestKind = z.infer<typeof DigestKind>;
 

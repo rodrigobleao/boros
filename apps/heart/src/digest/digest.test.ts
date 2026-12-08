@@ -88,6 +88,28 @@ describe("the digest", () => {
     expect(text).toContain("Merged (2): APP-4, APP-5");
   });
 
+  it("keeps a note once per ref, after failures and before merged cards", async () => {
+    const t = setup();
+    t.sources.stuck.push({ card: blocked, why: "CI failed" });
+    const note = {
+      ref: "github-native-fields",
+      title: "Cards moved to GitHub native fields",
+      detail: "Moved 4 cards",
+    };
+    t.digest.recordNote("app", note);
+    t.digest.recordNote("app", { ...note, detail: "again" });
+    t.digest.recordMerged("app", { id: "APP-4", title: "Card APP-4" });
+    const view = await t.digest.view("app");
+    expect(view.items.map((i) => [i.kind, i.ref, i.card, i.detail])).toEqual([
+      ["failure", "APP-3", "APP-3", "CI failed"],
+      ["note", "github-native-fields", null, "Moved 4 cards"],
+      ["merged", "APP-4", "APP-4", ""],
+    ]);
+    const text = digestText(view);
+    expect(text.indexOf("Failures")).toBeLessThan(text.indexOf("Notes:"));
+    expect(text).toContain("Cards moved to GitHub native fields");
+  });
+
   it("drops an item whose cause went away, and brings it back if the cause returns", async () => {
     const t = setup();
     t.sources.stuck.push({ card: blocked, why: "CI failed" });
