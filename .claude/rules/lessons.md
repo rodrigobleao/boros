@@ -65,6 +65,8 @@ longer true.
 - A fang's sandbox cannot `git fetch` (no SSH credentials); trust the origin/* refs boros fetched and compare with `git rev-parse HEAD origin/<branch>` (UI-35)
 - In heart.test.ts, waitingCard's fake head repeats the action set by `say` on heart-initiated turns too: expect the repeat to be handled (or refused) when an action triggers a follow-up turn (FIX-50)
 - The full `pnpm check` can exceed the 10-minute command limit: run lint and typecheck, `pnpm --filter @boros/heart test --exclude src/heart.test.ts`, `pnpm --filter @boros/heart test src/heart.test.ts` and `pnpm test:e2e` as separate commands, plus the shared and ui tests (FIX-49)
+- A card awaiting approval keeps its run promise in heart.running (CardRunner waits in process): use runner.awaitingApproval to tell it apart from cards doing work (FIX-56)
+- A retried card's fang always adds a commit (`chore(<card>): retry`) to its branch, even when it changes nothing: compare `<ref>^{tree}` rather than the commit sha to tell whether the branch's content changed (FIX-56)
 - When the heart blocks a retried card for .claude/rules/lessons.md, merge origin/main into the branch after restoring the file: main's own later lessons commits keep the file in the branch's three-dot diff otherwise (HEART-65)
 - On a retry the fang may merge or rebase on origin/main: any runner check comparing the branch with its own start commit (startSha) sees other cards' changes; compare against the merge base (`base...HEAD`) instead (FIX-55)
 - In heart.test.ts, blockedCard({ origin: true, later }) runs `later(worktree)` in every fang after the first; simulate another card merging by cloning t.remote, committing and pushing main (FIX-55)
@@ -74,3 +76,4 @@ longer true.
 - Heart.runFacts (run summaries) takes blocked cards' reasons from digestSources.stuck: a blocked card the digest skips needs its reason filled in runFacts, or the summary says 'no reason recorded' (HEART-24)
 - In heart.test.ts, drive automatic retries (card_recovery due times) with setup's injected `now` clock, then heart.tick(): tick moves due cards to Ready but does not start them unless the project is eating, so call command('app','bite',id) next (HEART-24)
 - rebaseOnto (pipeline/recovery.ts) squashes the branch into one commit when a plain rebase conflicts: any check that finds the heart's commits by subject (e.g. lessonsCommit) must save what it needs before the rebase (HEART-24)
+- CardRunner's active map entry gains fields over time (conversing, pauseFor from HEART-65): every place that calls active.set must set all of them, not only run() (FIX-56)
