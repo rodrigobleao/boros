@@ -77,12 +77,38 @@ a release that runs but misbehaves, merge a `FIX` card or ship a rescue: it is r
 ## Updating
 
 - **boros itself:** releases reach the heart without you. By hand: `boros upgrade`. Best done when no card is running (`bask` first): cards that were running go
-  back to Ready after the restart and start again from the default branch. The same happens after a crash or a
+  back to Ready after the restart (see [crash and restart](#crash-and-restart)). The same happens after a crash or a
   reboot.
 - **The prey:** `git pull` in `~/Dev/boros-prey` (or let boros change it through `boros-prey` cards, which
   always need your approval). `boros doctor` validates it.
 - **A project's prey items:** `evolve` in the project chat. boros shows what changed in each adopted item and
   plans a card per update you accept.
+
+## Crash and restart
+
+The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, power cut):
+
+| Killed while | After the restart |
+| --- | --- |
+| a fang or a reviewer works | the card goes back to Ready and runs again, on its branch and pull request when it had pushed one |
+| a card waits for the runtime's quota | the same; if the quota is still used up, it pauses again |
+| a card awaits your approval | it still waits, with the same pull request; no agent runs |
+| an approved card merges | it merges without asking again |
+| a blocked card waits for its automatic retry | it stays blocked and retries at the stored time |
+| a `lick all` interview runs | the same chat and queue; an autonomous interview is told to continue |
+
+**The crash-only suite** (`pnpm test:crash`, part of `pnpm check` and a CI job on every pull request) proves this:
+each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
+sends it SIGKILL in one of these states and starts another on the same folders.
+
+Two cases **fail today**. Their tests assert the right behaviour and are marked `it.fails`, so the suite is green while
+the bug is there and turns red once it is fixed: the card that fixes one changes its `it.fails` to `it` and removes its
+row here.
+
+| Case | What is lost | Fixed by |
+| --- | --- | --- |
+| a first run killed before it pushed anything | the work in its worktree: the card starts again from the default branch | FIX-73 |
+| killed after a card is marked blocked, before its run lets go of it (while the reason is posted on GitHub) | the wait for the automatic retry, and unpushed work: the card runs again at once, also when it had no retry left | FIX-74 |
 
 ## Settings
 
@@ -134,6 +160,7 @@ Other machine problems (the network, memory) stay `machine.problem`, which is `a
 ```sh
 pnpm install
 pnpm check                      # lint, typecheck, tests
+pnpm test:crash                 # only the crash-only suite (see crash and restart)
 pnpm dev                        # heart (reload) + UI dev server on http://localhost:5173
 ```
 
