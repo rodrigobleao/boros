@@ -78,6 +78,8 @@ function setup(
       planning: [{ runtime: "fake", tier: "reasoning" }],
       judge: [{ runtime: "fake", tier: "reasoning" }],
     },
+    // These tests change the in-memory backend behind the heart's back: every read reconciles.
+    github: { reconcileSeconds: 0 },
   });
   const fake = new FakeAdapter(script);
   const backend = new MemoryBackend();
@@ -930,6 +932,16 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     return { ...env, heard, headHeard, status, head, app, act, fang, say };
   }
 
+  function addReadyCard(t: Awaited<ReturnType<typeof waitingCard>>): void {
+    t.backend.cards.set("app/APP-2", {
+      ...(t.backend.cards.get("app/APP-1") as Card),
+      id: "APP-2",
+      title: "Card APP-2",
+      status: "ready",
+      writeScope: ["lib/**"],
+    });
+  }
+
   it("writes masked status files that only heads can read, and tells the head what is stuck", async () => {
     const t = await waitingCard();
     const project = t.heart.projects.get("app");
@@ -1090,6 +1102,68 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     await t.heart.idle();
   });
 
+  // The second stands for the message of 2026-12-08: a command written inside a sentence.
+  it.each(["eat funciona como?", "eat nos cards que estão prontos, pode ser?"])(
+    "runs nothing for %j: the head answers it",
+    async (text) => {
+      const t = await waitingCard();
+      addReadyCard(t);
+      await t.heart.chat(t.head.id, text);
+      expect(t.headHeard.at(-1)?.endsWith(text)).toBe(true);
+      expect(t.heart.runningCards()).not.toContain("app/APP-2");
+      expect(chatSays(t.heart, t.head.id, "Eating app")).toBe(false);
+      await t.heart.chat(t.fang(), "sqlite");
+      await t.heart.idle();
+    },
+  );
+
+  it.each([
+    [{ command: "eat" }, "eat: Eating app: running APP-1, APP-2."],
+    [{ command: "bite", card: "APP-2" }, "bite APP-2: Next: APP-2 Card APP-2"],
+    [{ command: "bite", card: "APP-9" }, "bite APP-9: APP-9 is not a card of app."],
+    [{ command: "bask" }, "bask: Paused: running cards finish, no new card starts."],
+    [{ command: "resume" }, "resume: Nothing of app is paused for quota."],
+    [{ command: "lick_all", lane: "long-term" }, "lick all long-term: No long-term backlog card"],
+  ])("runs %o asked in words and gives the head its result at once", async (fields, result) => {
+    const t = await waitingCard();
+    addReadyCard(t);
+    const heardBefore = t.headHeard.length;
+    await t.say({ action: "run_command", ...fields });
+    // The fake head repeats the action in its report: it must not run twice.
+    expect(t.headHeard).toHaveLength(heardBefore + 2);
+    expect(t.headHeard.at(-1)).toContain(result);
+    expect(chatSays(t.heart, t.head.id, result)).toBe(true);
+    expect(chatSays(t.heart, t.head.id, "run_command rejected")).toBe(true);
+    expect(t.heart.listPendingActions()).toEqual([]);
+    await t.heart.command("app", "bask");
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
+  it("tells the head why a command it ran failed", async () => {
+    const t = await waitingCard();
+    t.backend.cards.set("app/APP-2", { ...(t.backend.cards.get("app/APP-1") as Card), id: "APP-2" });
+    t.heart.command = async () => {
+      throw new Error("GitHub is unreachable");
+    };
+    await t.say({ action: "run_command", command: "eat" });
+    expect(t.headHeard.at(-1)).toContain("eat failed: GitHub is unreachable");
+  });
+
+  it("offers a run button when the intent is unclear, and runs only on the tap", async () => {
+    const t = await waitingCard();
+    addReadyCard(t);
+    const pending = await t.act({ action: "run_command", command: "eat", offer: true });
+    expect(pending).toMatchObject({ confirm: "tap", summary: "Run `eat`", sessionId: t.head.id });
+    expect(t.heart.runningCards()).not.toContain("app/APP-2");
+    await t.heart.approveAction(pending.id);
+    expect(t.heart.runningCards()).toContain("app/APP-2");
+    expect(chatSays(t.heart, t.head.id, "eat: Eating app: running APP-1, APP-2.")).toBe(true);
+    await t.heart.command("app", "bask");
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
   it("answers a waiting fang at once, listing the reply in the digest without undo", async () => {
     const t = await waitingCard();
     await t.say({ action: "reply_fang", card: "APP-1", text: "sqlite" });
@@ -1183,7 +1257,13 @@ describe("retrying a blocked card", () => {
    * One card whose first fang writes a file and reports blocked; later fangs add another file and finish. `origin`
    * adds a bare remote, so the card has a branch and a pull request there, and the first run is blocked by CI.
    */
-  async function blockedCard({ origin = false } = {}) {
+  async function blockedCard({
+    origin = false,
+    later,
+  }: {
+    origin?: boolean;
+    later?: (worktree: string) => void;
+  } = {}) {
     let fangs = 0;
     let headAction: unknown = null;
     const env = setup({
@@ -1195,7 +1275,10 @@ describe("retrying a blocked card", () => {
         const first = fangs === 1;
         mkdirSync(join(opts.cwd, "src"), { recursive: true });
         if (first) writeFileSync(join(opts.cwd, "src/first.ts"), "first\n");
-        else writeFileSync(join(opts.cwd, "src/second.ts"), "second\n");
+        else {
+          later?.(opts.cwd);
+          writeFileSync(join(opts.cwd, "src/second.ts"), "second\n");
+        }
         return first && !origin
           ? report("blocked", { summary: "the build tool is missing" })
           : report("done");
@@ -1372,6 +1455,88 @@ describe("retrying a blocked card", () => {
     await t.rerun();
     expect(t.status()).toBe("done");
     expect(t.files()).toContain("src/first.ts");
+  });
+
+  const LESSONS = ".claude/rules/lessons.md";
+  /** Another card merges on the remote's main, adding its own lesson, while APP-1 is blocked. */
+  const otherCardMerges = (t: Awaited<ReturnType<typeof blockedCard>>) => {
+    const other = join(t.root, "other");
+    git(t.root, "clone", "-q", t.remote, other);
+    mkdirSync(join(other, ".claude/rules"), { recursive: true });
+    writeFileSync(join(other, LESSONS), "# Lessons learned\n\n- remember Z (APP-2)\n");
+    writeFileSync(join(other, "other.ts"), "other\n");
+    git(other, "add", "-A");
+    git(other, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "feat(APP-2): other card");
+    git(other, "push", "-q", "origin", "main");
+  };
+
+  it("is not blocked by the heart's lessons commit when the fang merges main into the branch", async () => {
+    const t = await blockedCard({
+      origin: true,
+      later: (wt) => {
+        git(wt, "fetch", "-q", "origin");
+        git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "origin/main");
+      },
+    });
+    expect(git(t.remote, "show", `${BRANCH}:${LESSONS}`)).toContain("- remember Y (APP-1)");
+    otherCardMerges(t);
+    await t.retry();
+    await t.rerun();
+    expect(t.backend.comments.map((c) => c.body).join("\n")).not.toContain("outside the write scope");
+    expect(t.status()).toBe("done");
+  });
+
+  it("is not blocked by the heart's lessons commit when the fang rebases the branch on main", async () => {
+    const t = await blockedCard({
+      origin: true,
+      later: (wt) => {
+        git(wt, "fetch", "-q", "origin");
+        git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "rebase", "-q", "origin/main");
+      },
+    });
+    otherCardMerges(t);
+    await t.retry();
+    await t.rerun();
+    expect(t.backend.comments.map((c) => c.body).join("\n")).not.toContain("outside the write scope");
+    expect(t.status()).toBe("done");
+  });
+
+  it("still blocks a retried fang that changes the lessons file itself", async () => {
+    const t = await blockedCard({
+      origin: true,
+      later: (wt) => writeFileSync(join(wt, LESSONS), "# Lessons learned\n\n- rewritten by the fang\n"),
+    });
+    await t.retry();
+    await t.rerun();
+    expect(t.status()).toBe("blocked");
+    expect(t.backend.comments.at(-1)?.body).toContain(`Changed files outside the write scope: ${LESSONS}`);
+  });
+
+  it("still blocks a retried fang that removes a lesson the heart added", async () => {
+    const t = await blockedCard({
+      origin: true,
+      later: (wt) =>
+        writeFileSync(
+          join(wt, LESSONS),
+          readFileSync(join(wt, LESSONS), "utf8").replace("- remember Y (APP-1)\n", ""),
+        ),
+    });
+    await t.retry();
+    await t.rerun();
+    expect(t.status()).toBe("blocked");
+    expect(t.backend.comments.at(-1)?.body).toContain(`Changed files outside the write scope: ${LESSONS}`);
+  });
+
+  it("still blocks a retried fang that adds its own line to the lessons file", async () => {
+    const t = await blockedCard({
+      origin: true,
+      later: (wt) =>
+        writeFileSync(join(wt, LESSONS), `${readFileSync(join(wt, LESSONS), "utf8")}- mine (APP-1)\n`),
+    });
+    await t.retry();
+    await t.rerun();
+    expect(t.status()).toBe("blocked");
+    expect(t.backend.comments.at(-1)?.body).toContain(`Changed files outside the write scope: ${LESSONS}`);
   });
 });
 
@@ -2989,7 +3154,77 @@ describe("backlog cards (ADR 0020)", () => {
     expect(t.chat().some((m) => m.includes("APP-1 is ready, not in the backlog"))).toBe(true);
   });
 
-  it("changes a backlog card only by promoting it", async () => {
+  it("edits a backlog card in place with update_card, keeping it in the backlog", async () => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1"), idea("APP-2", "near-term"));
+    const issue = t.card("APP-2")?.issue;
+    await t.say(
+      block({
+        action: "update_card",
+        card: "APP-2",
+        reason: "it grew",
+        changes: {
+          title: "Bigger idea",
+          description: "More of it.",
+          acceptance: ["it is bigger"],
+          dependsOn: ["APP-1"],
+          lane: "long-term",
+          priorityCritical: true,
+        },
+      }),
+    );
+    expect(t.card("APP-2")).toMatchObject({
+      issue,
+      status: "backlog",
+      backlog: "long-term",
+      title: "Bigger idea",
+      description: "More of it.",
+      acceptance: ["it is bigger"],
+      dependsOn: ["APP-1"],
+      priorityCritical: true,
+      writeScope: [],
+    });
+    expect(t.backend.comments.at(-1)?.body).toMatch(/Changed: .*priorityCritical, lane/);
+  });
+
+  it("shows the head what it may replace on a backlog card: criteria, dependencies and priority", async () => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1"), idea("APP-2", "near-term"));
+    await t.say(
+      block({
+        action: "update_card",
+        card: "APP-2",
+        reason: "x",
+        changes: { acceptance: ["first", "second"], dependsOn: ["APP-1"], priorityCritical: true },
+      }),
+    );
+    const project = t.heart.projects.get("app");
+    await t.heart.cards(project);
+    await t.heart.status.write(project);
+    const cards = readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8");
+    expect(cards).toContain("- status: backlog · lane: near-term · priority: critical");
+    expect(cards).toContain("- depends on: APP-1");
+    expect(cards).toContain("- acceptance:\n  - first\n  - second");
+  });
+
+  it("refuses a lane on a card that is not in the backlog", async () => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1"));
+    await t.say(block({ action: "update_card", card: "APP-1", reason: "x", changes: { lane: "long-term" } }));
+    expect(t.chat().some((m) => m.includes("APP-1 is ready: only a backlog card has a lane"))).toBe(true);
+    expect(t.card("APP-1")?.backlog).toBeUndefined();
+  });
+
+  it("undoes an edit of a backlog card, restoring its lane", async () => {
+    const t = backlogHead();
+    await t.create(idea("APP-1", "near-term"));
+    await t.say(block({ action: "update_card", card: "APP-1", reason: "x", changes: { lane: "long-term" } }));
+    const entry = t.heart.undoLog.list("app").find((e) => e.action === "update_card");
+    await t.heart.undo(entry?.id ?? "");
+    expect(t.card("APP-1")).toMatchObject({ status: "backlog", backlog: "near-term" });
+  });
+
+  it("decides a backlog card's write scope only by promoting it", async () => {
     const t = backlogHead();
     await t.say(block({ action: "create_cards", cards: [idea("APP-1", "near-term")] }));
     await t.say(
@@ -3007,6 +3242,171 @@ describe("backlog cards (ADR 0020)", () => {
     expect(
       t.chat().some((m) => m.startsWith("Action promote_card (APP-1) rejected: fields.acceptance")),
     ).toBe(true);
+  });
+});
+
+describe("a failed action stops the ones that depend on it (FIX-49)", () => {
+  const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+  const idea = (id: string, description: string) => ({
+    id,
+    title: `Idea ${id}`,
+    repo: "web",
+    type: "feat",
+    description,
+    backlog: "near-term",
+  });
+  /** HEART-77 takes over what HEART-31 was about, then HEART-31 is cancelled: both in one message. */
+  const absorb = block({
+    action: "update_card",
+    card: "APP-77",
+    reason: "it takes over APP-31",
+    changes: { description: "Operator actions, and diagnosing failures." },
+  });
+  const retire = block({ action: "cancel_card", card: "APP-31", reason: "folded into APP-77" });
+
+  async function twoIdeas() {
+    let next = "ok";
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level !== "planner") return "ok";
+        const answer = next;
+        next = "ok";
+        return answer;
+      },
+    });
+    const head = env.heart.head("app");
+    const say = async (...blocks: string[]) => {
+      next = blocks.join("\n");
+      await env.heart.chat(head.id, "do it");
+    };
+    const chat = () =>
+      env.heart.sessions
+        .messages(head.id)
+        .filter((m) => m.role === "system")
+        .map((m) => m.text);
+    const card = (id: string) => env.backend.cards.get(`app/${id}`);
+    await say(
+      block({
+        action: "create_cards",
+        cards: [idea("APP-31", "Diagnose failures."), idea("APP-77", "Operator actions.")],
+      }),
+    );
+    const failUpdates = () => {
+      const update = env.backend.updateCard.bind(env.backend);
+      env.backend.updateCard = async (...args: Parameters<CardsBackend["updateCard"]>) => {
+        if (args[1].id === "APP-77") throw new Error("GitHub refused APP-77");
+        return update(...args);
+      };
+    };
+    return { ...env, say, chat, card, failUpdates };
+  }
+
+  it("updates the backlog card that takes over, then cancels the other (HEART-31/HEART-77)", async () => {
+    const t = await twoIdeas();
+    await t.say(absorb, retire);
+    expect(t.card("APP-77")).toMatchObject({
+      status: "backlog",
+      description: "Operator actions, and diagnosing failures.",
+    });
+    expect(t.card("APP-31")?.status).toBe("cancelled");
+  });
+
+  it("never cancels a card whose replacement was not updated, and says why", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(absorb, retire);
+    expect(t.card("APP-31")?.status).toBe("backlog");
+    expect(t.chat()).toContain(
+      "Action cancel_card (APP-31) not run: it depends on Action update_card (APP-77), which failed: GitHub refused APP-77. Fix that and send both again.",
+    );
+  });
+
+  it("holds the cancellation back even when it is written first", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(retire, absorb);
+    expect(t.card("APP-31")?.status).toBe("backlog");
+  });
+
+  it("does not run a command on a card whose update failed", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(absorb, block({ action: "run_command", command: "bite", card: "APP-77" }));
+    expect(t.chat()).toContain(
+      "Action run_command not run: it depends on Action update_card (APP-77), which failed: GitHub refused APP-77. Fix that and send both again.",
+    );
+  });
+
+  it("runs a command after the message's cancellations", async () => {
+    const t = await twoIdeas();
+    const seen: Array<string | undefined> = [];
+    t.heart.command = async () => {
+      seen.push(t.card("APP-31")?.status);
+      return "ok";
+    };
+    await t.say(block({ action: "run_command", command: "eat" }), retire);
+    expect(seen).toEqual(["cancelled"]);
+  });
+
+  it("treats a refused block as a failed action", async () => {
+    const t = await twoIdeas();
+    await t.say(
+      block({ action: "update_card", card: "APP-77", reason: "x", changes: { type: "fix" } }),
+      retire,
+    );
+    expect(t.card("APP-31")?.status).toBe("backlog");
+    expect(
+      t
+        .chat()
+        .some((m) =>
+          m.startsWith("Action cancel_card (APP-31) not run: it depends on Action update_card (APP-77)"),
+        ),
+    ).toBe(true);
+  });
+
+  it("keeps a card that a failed action takes content from", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(
+      block({ action: "update_card", card: "APP-77", reason: "x", changes: { description: "With APP-31." } }),
+      block({ action: "cancel_card", card: "APP-31", reason: "no longer needed" }),
+    );
+    expect(t.card("APP-31")?.status).toBe("backlog");
+  });
+
+  it("skips what depends on a skipped action", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(
+      absorb,
+      block({
+        action: "update_card",
+        card: "APP-31",
+        reason: "moved to APP-77",
+        changes: { title: "Moved" },
+      }),
+      block({ action: "update_card", card: "APP-31", reason: "again", changes: { title: "Moved twice" } }),
+    );
+    expect(t.card("APP-31")?.title).toBe("Idea APP-31");
+  });
+
+  it("skips what names a card that could not be created", async () => {
+    const t = await twoIdeas();
+    await t.say(
+      block({ action: "create_cards", cards: [newCard("APP-?1", { dependsOn: ["APP-999"] })] }),
+      block({ action: "cancel_card", card: "APP-31", reason: "replaced by APP-?1" }),
+    );
+    expect(t.card("APP-31")?.status).toBe("backlog");
+  });
+
+  it("still runs the actions that do not depend on the failed one", async () => {
+    const t = await twoIdeas();
+    t.failUpdates();
+    await t.say(
+      block({ action: "update_card", card: "APP-77", reason: "x", changes: { title: "Renamed" } }),
+      block({ action: "cancel_card", card: "APP-31", reason: "not wanted" }),
+    );
+    expect(t.card("APP-31")?.status).toBe("cancelled");
   });
 });
 
@@ -5262,6 +5662,539 @@ describe("lick all across a quota pause (principle 5)", () => {
     await t.heart.tick();
     await until(() => t.status(1) === "ready");
     expect(t.status(1)).toBe("ready");
+  });
+});
+
+describe("card cache and reconcile with GitHub (HEART-54)", () => {
+  const idle = (opts: { level: string }) => (opts.level === "investigator" ? approve : report("done"));
+
+  /** A heart reconciling every 60 s on an injected clock, counting each listing of its backend by project. */
+  function cached(extra: { freeDiskGb?: number } = {}) {
+    let now = new Date("2026-12-08T10:00:00Z");
+    const env = setup({ respond: idle }, undefined, { now: () => now, ...extra });
+    env.settings.update({ github: { reconcileSeconds: 60 } });
+    const listed: string[] = [];
+    const list = env.backend.listCards.bind(env.backend);
+    env.backend.listCards = async (project) => {
+      listed.push(project.slug);
+      return list(project);
+    };
+    const seed = (slug: string, id: string, status: Card["status"]) =>
+      env.backend.createCard(
+        env.heart.projects.get(slug),
+        Card.parse({ ...newCard(id), project: slug, status, createdAt: "2026-12-08T00:00:00Z" }),
+      );
+    return {
+      ...env,
+      listed,
+      seed,
+      advance: (seconds: number) => {
+        now = new Date(now.getTime() + seconds * 1000);
+      },
+    };
+  }
+
+  it("lists each hungry project's cards once per interval, however many ticks run", async () => {
+    // A low disk starts nothing, so both eats stay hungry with a ready card each.
+    const t = cached({ freeDiskGb: 1 });
+    t.heart.projects.upsert({
+      slug: "other",
+      name: "Other",
+      repos: [{ name: "web", path: t.code, github: "me/other" }],
+    });
+    await t.seed("app", "APP-1", "ready");
+    await t.seed("other", "OTH-1", "ready");
+    await t.heart.command("app", "eat");
+    await t.heart.command("other", "eat");
+    expect(t.heart.economy.hungry("app") && t.heart.economy.hungry("other")).toBe(true);
+
+    t.advance(60);
+    t.listed.length = 0;
+    for (let i = 0; i < 11; i++) {
+      await t.heart.tick();
+      t.advance(5);
+    }
+    expect(t.listed.sort()).toEqual(["app", "other"]);
+    expect(t.heart.runningCards()).toEqual([]);
+  });
+
+  it("decides from the cache between two reconciles: a card added on GitHub meanwhile waits for the next", async () => {
+    const t = cached();
+    const project = t.heart.projects.get("app");
+    await t.seed("app", "APP-1", "ready");
+    expect((await t.heart.cards(project)).map((c) => c.id)).toEqual(["APP-1"]);
+    await t.seed("app", "APP-2", "ready");
+    t.advance(30);
+    expect((await t.heart.cards(project)).map((c) => c.id)).toEqual(["APP-1"]);
+    t.advance(30);
+    expect((await t.heart.cards(project)).map((c) => c.id)).toEqual(["APP-1", "APP-2"]);
+    expect(t.listed).toEqual(["app", "app"]);
+  });
+
+  it("removes a card gone from GitHub at the next reconcile", async () => {
+    const t = cached();
+    const project = t.heart.projects.get("app");
+    await t.seed("app", "APP-1", "ready");
+    await t.seed("app", "APP-2", "ready");
+    await t.heart.cards(project);
+    t.backend.cards.delete("app/APP-1");
+    t.advance(60);
+    expect((await t.heart.cards(project)).map((c) => c.id)).toEqual(["APP-2"]);
+    expect(t.heart.cardStatuses("app")).toEqual(["ready"]);
+  });
+
+  it("has a card boros moved in the cache at once, and reconciles that project right away", async () => {
+    const t = cached();
+    const project = t.heart.projects.get("app");
+    await t.seed("app", "APP-1", "in_progress");
+    await t.heart.cards(project);
+    // After a restart the orphaned card goes back to Ready through the backend.
+    await t.heart.recover();
+    expect(t.listed).toEqual(["app"]);
+    expect(t.heart.cardStatuses("app")).toEqual(["ready"]);
+    await t.heart.cards(project);
+    expect(t.listed).toEqual(["app", "app"]);
+  });
+
+  it("keeps the last cache when a reconcile fails, reports it and retries the next interval", async () => {
+    const t = cached();
+    const project = t.heart.projects.get("app");
+    await t.seed("app", "APP-1", "ready");
+    await t.heart.cards(project);
+    let failures = 0;
+    const list = t.backend.listCards;
+    t.backend.listCards = async () => {
+      failures += 1;
+      throw new Error("GitHub answered 502");
+    };
+    t.advance(60);
+    expect((await t.heart.cards(project)).map((c) => c.id)).toEqual(["APP-1"]);
+    await t.heart.tick();
+    expect(failures).toBe(1);
+    await until(() => t.heart.notifier.list().some((n) => n.event === "heart.problem"));
+    const problem = t.heart.notifier.list().find((n) => n.event === "heart.problem");
+    expect(problem?.title).toBe("Problem in card reconcile of app");
+    t.backend.listCards = list;
+    t.advance(60);
+    await t.heart.cards(project);
+    expect(t.listed).toEqual(["app", "app"]);
+  });
+
+  it("runs a tick at once when boros moves a card, without waiting for the loop's timer", async () => {
+    const t = cached();
+    let feasts = 0;
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "feast.updated") feasts += 1;
+    });
+    // At start, recovery puts the orphaned card back in Ready: that write wakes the loop.
+    await t.seed("app", "APP-1", "in_progress");
+    t.heart.start(60 * 60 * 1000);
+    await until(() => feasts > 0);
+    expect(t.heart.cardStatuses("app")).toEqual(["ready"]);
+    expect(feasts).toBeGreaterThan(0);
+  });
+
+  /** Count the heart's ticks in `timeline`, whoever starts them. */
+  function countTicks(h: Heart, timeline: string[]): void {
+    const tick = h.tick.bind(h);
+    h.tick = () => {
+      timeline.push("tick");
+      return tick();
+    };
+  }
+
+  /** Let ticks woken by earlier events end, so the next one is told apart. */
+  const settle = () => new Promise((r) => setTimeout(r, 300));
+
+  it("runs a tick at once when the user answers a fang's question", async () => {
+    let asked = false;
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-3")] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        if (asked) return report("done");
+        asked = true;
+        return report("needs_decision", {
+          question: "Which library?",
+          options: ["a", "b"],
+          recommendation: "a",
+          irreversible: true,
+        });
+      },
+      writes: { "src/lib.ts": "1\n" },
+    });
+    const timeline: string[] = [];
+    countTicks(env.heart, timeline);
+    env.heart.start(60 * 60 * 1000);
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    await until(() => env.backend.cards.get("app/APP-3")?.status === "needs_decision");
+    const fang = env.heart.sessions.list("app").find((s) => s.kind === "fang");
+    await settle();
+    const before = timeline.length;
+    await env.heart.chat(fang?.id ?? "", "use a");
+    expect(timeline.length).toBe(before + 1);
+    await env.heart.idle();
+  });
+
+  it("runs a tick at once when CI finished on a card's branch", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/ci.ts": "1\n" },
+    });
+    const timeline: string[] = [];
+    countTicks(env.heart, timeline);
+    const merge = env.backend.merge.bind(env.backend);
+    env.backend.merge = async (...args) => {
+      timeline.push("merge");
+      return merge(...args);
+    };
+    env.backend.checks = async () => {
+      await settle();
+      timeline.push("checks");
+      return "success";
+    };
+    await env.backend.createCard(
+      env.heart.projects.get("app"),
+      Card.parse({ ...newCard("APP-5"), project: "app", status: "ready", createdAt: "2026-12-08T00:00:00Z" }),
+    );
+    env.heart.start(60 * 60 * 1000);
+    await env.heart.command("app", "bite", "APP-5");
+    await until(() => timeline.includes("merge"));
+    await env.heart.idle();
+    const checked = timeline.lastIndexOf("checks");
+    expect(checked).toBeGreaterThanOrEqual(0);
+    expect(timeline[checked + 1]).toBe("tick");
+  });
+
+  it("never wakes the loop before it was started", async () => {
+    const t = cached();
+    let feasts = 0;
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "feast.updated") feasts += 1;
+    });
+    await t.seed("app", "APP-1", "in_progress");
+    await t.heart.recover();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(feasts).toBe(0);
+  });
+});
+
+describe("bugs found mid-run (report_bug)", () => {
+  const bug = (path: string, title: string) => ({ title, path, detail: `${title} in ${path}` });
+  /** The card a fake executor works on, from its worktree. */
+  const cardOf = (cwd: string) => cwd.split("/").at(-1) ?? "";
+  const FILES: Record<string, Record<string, string>> = {
+    "APP-1": { "src/a/a.ts": "a\n" },
+    "APP-2": { "src/b/b.ts": "b\n" },
+    "FIX-0": { "lib/zero.ts": "0\n" },
+    "FIX-1": { "lib/x.ts": "x\n" },
+    "FIX-2": { "lib/y.ts": "y\n" },
+  };
+  const ask = report("needs_decision", {
+    question: "Publish it?",
+    options: ["yes", "no"],
+    recommendation: "yes",
+    irreversible: true,
+  });
+  const plan = (cards: unknown[]) =>
+    `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards })}\n\`\`\``;
+  const storedFix = (id: string, path: string) =>
+    Card.parse({
+      ...newCard(id, { type: "fix", writeScope: [path] }),
+      priorityCritical: true,
+      project: "app",
+      status: "ready",
+      createdAt: "2026-12-05T00:00:00Z",
+    });
+
+  function bugSetup(
+    fang: (card: string, text: string) => string,
+    cards: unknown[] = [newCard("APP-1", { writeScope: ["src/a/**"] })],
+  ) {
+    const heard = new Map<string, string[]>();
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner") return plan(cards);
+        if (opts.level === "investigator") return approve;
+        const card = cardOf(opts.cwd);
+        heard.set(card, [...(heard.get(card) ?? []), text]);
+        if (text.includes("boros-duplicates")) return "Not sure.";
+        return fang(card, text);
+      },
+      writes: (opts) => FILES[cardOf(opts.cwd)] ?? {},
+    });
+    const fangOf = (card: string) =>
+      t.heart.sessions.list("app").find((s) => s.kind === "fang" && s.cardId === card)?.id ?? "";
+    const status = (card: string) => t.backend.cards.get(`app/${card}`)?.status;
+    return { ...t, heard, fangOf, status };
+  }
+
+  it("files a deduplicated card at once, while the card that found it keeps running", async () => {
+    const t = bugSetup(
+      (card, text) => {
+        if (card !== "APP-1") return report("done");
+        if (text.startsWith("Implement"))
+          return report("report_bug", {
+            findings: [
+              bug("lib/x.ts", "Lint config rejects tabs"),
+              bug("lib/x.ts", "Lint config rejects tabs"),
+            ],
+          });
+        return report("done");
+      },
+      [newCard("APP-1", { writeScope: ["src/a/**"] })],
+    );
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => (t.heard.get("APP-1") ?? []).some((m) => m.includes("boros filed")));
+    // Filed before the card finished, once.
+    expect(t.status("APP-1")).toBe("in_progress");
+    expect([...t.backend.cards.keys()].filter((k) => k.includes("FIX"))).toEqual(["app/FIX-1"]);
+    expect(t.heard.get("APP-1")?.at(-1)).toContain("boros filed FIX-1");
+    // A plain finding is not critical and waits for the card that found it.
+    expect(t.backend.cards.get("app/FIX-1")).toMatchObject({ priorityCritical: false, dependsOn: ["APP-1"] });
+    await t.heart.idle();
+    expect(t.status("APP-1")).toBe("done");
+  });
+
+  it("makes a bug that blocks the card a critical fix based on the default branch", async () => {
+    const t = bugSetup((card, text) =>
+      card === "APP-1" && text.startsWith("Implement")
+        ? report("report_bug", { blocks: "card", findings: [bug("lib/x.ts", "Lint config rejects tabs")] })
+        : report("done"),
+    );
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.backend.cards.has("app/FIX-1"));
+    expect(t.backend.cards.get("app/FIX-1")).toMatchObject({
+      type: "fix",
+      priorityCritical: true,
+      dependsOn: [],
+    });
+    await t.heart.idle();
+  });
+
+  it("files a new critical fix for a blocker that repeats a backlog card, so the finder never waits on it", async () => {
+    const t = bugSetup((card, text) =>
+      card === "APP-1" && text.startsWith("Implement")
+        ? report("report_bug", { blocks: "card", findings: [bug("lib/x.ts", "Lint config rejects tabs")] })
+        : report("done"),
+    );
+    await createCards(t.heart, []);
+    // A reminder for the same problem, never picked by the scheduler, without scope or criteria yet.
+    await t.backend.createCard(
+      t.heart.projects.get("app"),
+      Card.parse({
+        id: "APP-9",
+        title: "Lint config rejects tabs everywhere",
+        project: "app",
+        repo: "web",
+        type: "fix",
+        risk: "low",
+        status: "backlog",
+        backlog: "near-term",
+        version: "v1",
+        createdAt: "2026-12-05T00:00:00Z",
+        skills: [],
+        dependsOn: [],
+        consumes: [],
+        produces: [],
+        writeScope: [],
+        acceptance: [],
+        references: [],
+        tokenBudget: 300000,
+      }),
+    );
+    await t.heart.command("app", "eat");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/FIX-1")).toMatchObject({ priorityCritical: true, dependsOn: [] });
+    expect(t.status("FIX-1")).toBe("done");
+    expect(t.status("APP-1")).toBe("done");
+    expect(t.status("APP-9")).toBe("backlog");
+    expect(
+      t.backend.comments.some(
+        (c) => c.card === "APP-9" && c.body.includes("the critical fix FIX-1 was filed"),
+      ),
+    ).toBe(true);
+  });
+
+  it("parks the card a bug blocks, gives its slot to the fix and resumes it after the fix merges", async () => {
+    const t = bugSetup((card, text) => {
+      if (card === "FIX-0") return text.startsWith("Implement") ? ask : report("done");
+      if (card !== "APP-1") return report("done");
+      if (text.startsWith("Implement")) return ask;
+      if (text.includes("The user answered: go") && !text.includes("FIX-1 ended"))
+        return report("report_bug", {
+          blocks: "card",
+          findings: [bug("lib/x.ts", "Lint config rejects tabs")],
+        });
+      return report("done");
+    });
+    t.settings.update({ scheduler: { maxAgents: 1 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.status("APP-1") === "needs_decision");
+    // Every slot taken: a critical fix still starts, in the express slot, and holds it.
+    await t.backend.createCard(t.heart.projects.get("app"), storedFix("FIX-0", "lib/zero.ts"));
+    await t.heart.tick();
+    await until(() => t.status("FIX-0") === "needs_decision");
+
+    await t.heart.chat(t.fangOf("APP-1"), "go");
+    await until(() => t.status("FIX-1") === "done");
+    // The fix ran in the slot APP-1 yielded: the only one, while FIX-0 held the express slot.
+    expect(t.status("FIX-0")).toBe("needs_decision");
+    expect(
+      t.backend.comments.some((c) => c.card === "APP-1" && c.body.includes("boros paused this card")),
+    ).toBe(true);
+    await until(() => t.status("APP-1") === "done");
+    expect(t.backend.prs.map((p) => p.card)).toEqual(["FIX-1", "APP-1"]);
+    expect(t.heard.get("APP-1")?.some((m) => m.includes("FIX-1 ended"))).toBe(true);
+    // Its work was kept on its branch while it waited.
+    const log = git(t.code, "log", "--format=%s", "feat/APP-1-card-app-1");
+    expect(log).toContain("wip(APP-1): kept while waiting for FIX-1");
+    await t.heart.chat(t.fangOf("FIX-0"), "go");
+    await t.heart.idle();
+  });
+
+  it("starts a critical fix in the express slot when every slot is taken, and only one", async () => {
+    const t = bugSetup((_card, text) => (text.startsWith("Implement") ? ask : report("done")));
+    t.settings.update({ scheduler: { maxAgents: 1 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.status("APP-1") === "needs_decision");
+    const project = t.heart.projects.get("app");
+    await t.backend.createCard(project, storedFix("FIX-0", "lib/zero.ts"));
+    await t.backend.createCard(project, storedFix("FIX-1", "lib/x.ts"));
+    await t.heart.tick();
+    expect(t.heart.runningCards().sort()).toEqual(["app/APP-1", "app/FIX-0"]);
+    expect(t.status("FIX-1")).toBe("ready");
+    for (const card of ["APP-1", "FIX-0"]) {
+      await until(() => t.fangOf(card) !== "" && t.status(card) === "needs_decision");
+      await t.heart.chat(t.fangOf(card), "go");
+    }
+    await until(() => t.status("FIX-1") === "needs_decision");
+    await t.heart.chat(t.fangOf("FIX-1"), "go");
+    await t.heart.idle();
+  });
+
+  it("pauses a low-priority fang at a turn boundary for a bug that blocks everything, and resumes it", async () => {
+    const t = bugSetup(
+      (card, text) => {
+        if (card === "APP-1" && text.includes("The user answered: go") && !text.includes("ended"))
+          return report("report_bug", {
+            blocks: "everything",
+            findings: [
+              bug("lib/x.ts", "Lint config rejects tabs"),
+              bug("lib/y.ts", "Database migration drops column"),
+            ],
+          });
+        // FIX-1 holds its slot until answered, so FIX-2 can only run in a slot another card yields.
+        if (card === "FIX-2") return report("done");
+        return text.startsWith("Implement") ? ask : report("done");
+      },
+      [
+        newCard("APP-1", { writeScope: ["src/a/**"] }),
+        // Later version: the scheduler would pick it last, so it is the one to pause.
+        newCard("APP-2", { writeScope: ["src/b/**"], version: "v2" }),
+      ],
+    );
+    t.settings.update({ scheduler: { maxAgents: 2 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.status("APP-1") === "needs_decision" && t.status("APP-2") === "needs_decision");
+    await t.backend.createCard(t.heart.projects.get("app"), storedFix("FIX-0", "lib/zero.ts"));
+    await t.heart.tick();
+    await until(() => t.status("FIX-0") === "needs_decision");
+
+    await t.heart.chat(t.fangOf("APP-1"), "go");
+    await until(() => t.heart.runner.pauseRequested("app", "APP-2"));
+    // FIX-1 took the slot APP-1 yielded; FIX-2 has none, and the express slot is FIX-0's.
+    expect(t.heart.runningCards()).toContain("app/FIX-1");
+    expect(t.heart.runningCards()).not.toContain("app/FIX-2");
+    // The pause takes effect at APP-2's next turn boundary: after the user's answer, before it is sent.
+    await t.heart.chat(t.fangOf("APP-2"), "go");
+    await until(() => t.status("FIX-2") === "done");
+    expect(t.heart.runner.parkedCards().map((p) => p.card)).toContain("APP-2");
+    await until(() => t.status("APP-2") === "done");
+    const resumed = t.heard.get("APP-2")?.at(-1) ?? "";
+    expect(resumed).toContain("FIX-2 ended");
+    expect(resumed).toContain("The user answered: go");
+    expect(git(t.code, "log", "--format=%s", "feat/APP-2-card-app-2")).toContain(
+      "wip(APP-2): kept while waiting for FIX-2",
+    );
+    // APP-1 waits for both fixes.
+    expect(t.status("APP-1")).toBe("in_progress");
+    await until(() => t.status("FIX-1") === "needs_decision");
+    await t.heart.chat(t.fangOf("FIX-1"), "go");
+    await until(() => t.status("APP-1") === "done");
+    await t.heart.chat(t.fangOf("FIX-0"), "go");
+    await t.heart.idle();
+    expect(t.status("APP-1")).toBe("done");
+  });
+
+  it("wakes a parked finder when the fix it waits for ends blocked, and tells its fang", async () => {
+    const t = bugSetup((card, text) => {
+      if (card === "FIX-1") return report("blocked", { summary: "The lint config is owned elsewhere." });
+      if (card !== "APP-1") return report("done");
+      if (text.startsWith("Implement"))
+        return report("report_bug", {
+          blocks: "card",
+          findings: [bug("lib/x.ts", "Lint config rejects tabs")],
+        });
+      return report("done");
+    });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.status("APP-1") === "done");
+    expect(t.status("FIX-1")).toBe("blocked");
+    expect(t.heart.runner.parkedCards()).toEqual([]);
+    expect(t.heard.get("APP-1")?.at(-1)).toContain("FIX-1 ended blocked");
+    await t.heart.idle();
+  });
+
+  it("starts no urgent fix, and pauses nobody for it, that the economy does not allow now", async () => {
+    const t = bugSetup(
+      (card, text) => {
+        if (card === "APP-1" && text.includes("The user answered: go") && !text.includes("ended"))
+          return report("report_bug", {
+            blocks: "everything",
+            findings: [bug("lib/x.ts", "Lint config rejects tabs")],
+          });
+        if (card === "FIX-1") return report("done");
+        return text.startsWith("Implement") ? ask : report("done");
+      },
+      [
+        newCard("APP-1", { writeScope: ["src/a/**"] }),
+        newCard("APP-2", { writeScope: ["src/b/**"], version: "v2" }),
+      ],
+    );
+    t.settings.update({ scheduler: { maxAgents: 2 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => t.status("APP-1") === "needs_decision" && t.status("APP-2") === "needs_decision");
+    await t.backend.createCard(t.heart.projects.get("app"), storedFix("FIX-0", "lib/zero.ts"));
+    await t.heart.tick();
+    await until(() => t.status("FIX-0") === "needs_decision");
+    // As under Always Feasting with a risk it does not take: the fix may not start.
+    const eligible = t.heart.economy.eligible.bind(t.heart.economy);
+    t.heart.economy.eligible = (project) => (c) => c.id !== "FIX-1" && eligible(project)(c);
+
+    await t.heart.chat(t.fangOf("APP-1"), "go");
+    await until(() => t.heart.runner.parkedCards().some((p) => p.card === "APP-1"));
+    await t.heart.tick();
+    // Neither the slot APP-1 freed nor a pause of APP-2 goes to it.
+    expect(t.heart.runningCards()).not.toContain("app/FIX-1");
+    expect(t.heart.runner.pauseRequested("app", "APP-2")).toBe(false);
+
+    t.heart.economy.eligible = eligible;
+    await t.heart.tick();
+    await until(() => t.status("APP-1") === "done");
+    expect(t.status("FIX-1")).toBe("done");
+    await t.heart.chat(t.fangOf("APP-2"), "go");
+    await t.heart.chat(t.fangOf("FIX-0"), "go");
+    await t.heart.idle();
   });
 });
 

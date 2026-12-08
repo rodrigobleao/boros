@@ -1,4 +1,5 @@
-import type { Board, BoardField, GitHubIssues, IssueWrite, RawIssue } from "./port";
+import { createHash } from "node:crypto";
+import type { Board, BoardField, GitHubIssues, IssuesVersion, IssueWrite, RawIssue } from "./port";
 
 interface FakeIssue {
   repo: string;
@@ -33,6 +34,10 @@ export class FakeIssues implements GitHubIssues {
   boards: FakeBoard[] = [];
   /** Every call that changes something, in order: `method repo-or-board …`. */
   writes: string[] = [];
+  /** The `x-poll-interval` the issues endpoint sends, in seconds; null sends none. */
+  pollInterval: number | null = null;
+  /** Conditional requests on issues, in order: `repo etag-sent`. */
+  versionCalls: string[] = [];
   private seq = 0;
 
   private next(): number {
@@ -119,6 +124,26 @@ export class FakeIssues implements GitHubIssues {
           boardItem: item && board ? { id: item[0], values: this.boardValues(board.id, i.nodeId) } : null,
         };
       });
+  }
+
+  async issuesVersion(repo: string, etag: string | null): Promise<IssuesVersion> {
+    this.versionCalls.push(`${repo} ${etag ?? "-"}`);
+    // Like GitHub: the issues themselves, not their board values.
+    const current = `"${createHash("sha1")
+      .update(JSON.stringify(this.issues.filter((i) => i.repo === repo)))
+      .digest("hex")}"`;
+    return { changed: current !== etag, etag: current, pollSeconds: this.pollInterval };
+  }
+
+  async cardsFingerprint(repos: string[], boardId: string | null): Promise<string> {
+    const counts = repos.map((r) => this.issues.filter((i) => i.repo === r).length);
+    const board = this.boards.find((b) => b.id === boardId);
+    const items = [...(board?.items.entries() ?? [])].map(([id, v]) => [
+      id,
+      v.issue,
+      [...v.values.entries()],
+    ]);
+    return createHash("sha1").update(JSON.stringify({ counts, items })).digest("hex");
   }
 
   async createIssue(

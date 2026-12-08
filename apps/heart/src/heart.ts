@@ -8,6 +8,7 @@ import {
   type CardStatus,
   type ChatMode,
   type Command,
+  commandLine,
   DEFAULT_CHAT_TITLE,
   type Digest,
   type EditCardRequest,
@@ -15,6 +16,7 @@ import {
   type FeastState,
   type Project,
   type QuestionGroup,
+  type RunCommandAction,
   type RuntimeId,
   type SessionInfo,
   type Tier,
@@ -50,10 +52,13 @@ import { projectContext } from "./project/context";
 import { References } from "./project/references";
 import { PREY_SLUG, Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
+import { CachedBackend } from "./reconcile/cached-backend";
+import { Reconciler } from "./reconcile/reconciler";
 import { RunLog } from "./runs/runs";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "./runs/summary";
 import type { RuntimeAdapter } from "./runtimes/types";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
+import { isCriticalFix, pickPreemptable } from "./scheduler/express";
 import { memoryInUse } from "./scheduler/machine";
 import { decideParallelism, diskLimit, type LoadSignals } from "./scheduler/parallel";
 import {
@@ -70,9 +75,15 @@ import { cardChatTitle, titleFromMessage } from "./sessions/chats";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
 import {
+  type ActionCards,
+  actionCards,
   type BacklogNewCard,
+  type BugBlocks,
+  type CardChanges,
+  dependsOnFailed,
   type FollowUp,
   type HeadAction,
+  namedCards,
   needsTap,
   parseActions,
   parseFangReport,
@@ -80,6 +91,7 @@ import {
   type ReadyNewCard,
   resolveActionRefs,
   resolveCardRefs,
+  typedCommand,
 } from "./sessions/protocol";
 import type { SettingsStore } from "./settings/store";
 import { StatusBoard, transcriptFile } from "./status/board";
@@ -184,6 +196,15 @@ export class Heart {
   /** Each eat and lick all, and the summary the user sees when it ends (UI-35). */
   readonly runs: RunLog;
   private running = new Map<string, Promise<unknown>>(); // key project/card
+  /** The card in the express slot (project/card): one critical fix that runs beside the full agent slots. */
+  private express: string | null = null;
+  /**
+   * Fixes for a bug that blocks every card (project/card -> the card that found it): they start at once, pausing a
+   * running card if needed once the finder has parked and its own slot did not suffice.
+   */
+  private urgent = new Map<string, string>();
+  /** Urgent fixes waiting for the running card asked to yield its slot to them (fix key -> paused card key). */
+  private preempting = new Map<string, string>();
   /** Project slug ("" = global) -> the current Boros Head's session id. */
   private heads = new Map<string, string>();
   /** Work that must not overlap, by key (card creation per project). */
@@ -216,9 +237,37 @@ export class Heart {
   /** Why no new card starts because the disk is low (as of the last tick); null when it has room. */
   private diskLow: string | null = null;
   private readonly agentTempDirs: string[];
+  /** Keeps the card cache in step with GitHub; the tick only reads the cache (HEART-54). */
+  private readonly reconciler: Reconciler;
+  /** The backend everything in the heart writes through: each write is in the card cache at once. */
+  private readonly backend: CachedBackend;
+  /** A tick is under way, and an event asked for one more after it. */
+  private ticking = false;
+  private tickAgain = false;
 
   constructor(private readonly d: HeartDeps) {
     this.agentTempDirs = d.agentTempDirs ?? defaultAgentTempDirs();
+    this.reconciler = new Reconciler({
+      backend: d.backend,
+      intervalSeconds: () => d.settings.get().github.reconcileSeconds,
+      replace: (project, cards) => this.replaceCards(project, cards),
+      problem: (e, where) => this.problem(e, where),
+      now: this.now,
+    });
+    this.backend = new CachedBackend(d.backend, {
+      card: (project, card) => {
+        // A rewrite carries no issue of its own: the cached one stays.
+        const issue = card.issue ?? this.cachedCard(project.slug, card.id)?.issue;
+        this.cacheCard(project.slug, issue ? { ...card, issue } : card);
+      },
+      status: (project, card, status) =>
+        this.cacheCard(project.slug, { ...(this.cachedCard(project.slug, card.id) ?? card), status }),
+      changed: (project) => {
+        this.reconciler.touched(project.slug);
+        this.wake();
+      },
+      checked: () => this.wake(),
+    });
     this.projects = new Projects(d.paths.projectsFile);
     this.instructions = new Instructions(d.paths.brain);
     this.references = new References(d.paths.references, d.referenceUrl);
@@ -242,7 +291,7 @@ export class Heart {
     this.provisioner = new Provisioner({
       projects: this.projects,
       settings: d.settings,
-      backend: d.backend,
+      backend: this.backend,
       references: this.references,
       prey: this.prey,
       github: d.github,
@@ -287,7 +336,7 @@ export class Heart {
       ledger: new DecisionLedger(d.db, this.now),
       sessions: this.researchSessions(),
       instructions: this.instructions,
-      backend: d.backend,
+      backend: this.backend,
       project: (slug) => this.projects.get(slug),
       publish: (project) => this.hub.publish({ type: "decisions.updated", project }, project),
       warn: (message) => this.d.log?.warn(message),
@@ -350,7 +399,7 @@ export class Heart {
     });
     this.runner = new CardRunner({
       db: d.db,
-      backend: d.backend,
+      backend: this.backend,
       sessions: this.sessions,
       settings: d.settings,
       instructions: this.instructions,
@@ -375,8 +424,9 @@ export class Heart {
       quotaMarginMs: d.quotaMarginMs,
       quotaRestored: (runtime, window, since) => this.quotaRestored(runtime, window, since),
       widenScope: (project, card, paths, comment) => this.widenScope(project, card, paths, comment),
-      followUps: (project, card, findings, sessionId) =>
-        this.createFollowUps(project, card, findings, sessionId),
+      followUps: (project, card, findings, sessionId, blocks) =>
+        this.createFollowUps(project, card, findings, sessionId, blocks),
+      slotFreed: () => this.tickSoon(),
       decisions: this.decisions,
       judge: this.judge,
       denials: new DenialTracker(d.db),
@@ -386,7 +436,7 @@ export class Heart {
     this.rescue = new RescueService({
       cardIds: this.cardIds,
       db: d.db,
-      backend: d.backend,
+      backend: this.backend,
       sessions: this.sessions,
       runner: this.runner,
       instructions: this.instructions,
@@ -403,7 +453,7 @@ export class Heart {
     this.adopt = new AdoptService({
       cardIds: this.cardIds,
       db: d.db,
-      backend: d.backend,
+      backend: this.backend,
       runner: this.runner,
       worktreesDir: d.paths.worktrees,
       preyDir: d.paths.prey,
@@ -498,7 +548,7 @@ export class Heart {
       // Agent turns never hold up recovery: lick all resumes last, its interviews in the background.
       .then(() => this.resumeInterviews())
       .catch((e) => this.problem(e));
-    this.timer = setInterval(() => void this.tick().catch((e) => this.problem(e)), tickMs);
+    this.timer = setInterval(() => this.wake(), tickMs);
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
   }
 
@@ -575,7 +625,7 @@ export class Heart {
           .commitAll(`wip(${card.id}): kept at restart`)
           .catch(() => false);
         await this.setCardStatus(project, card, "cancelled");
-        await this.d.backend
+        await this.backend
           .comment(
             project,
             card,
@@ -601,6 +651,7 @@ export class Heart {
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
+    this.timer = null;
     if (this.janitorTimer) clearInterval(this.janitorTimer);
     this.status.stop();
   }
@@ -611,17 +662,51 @@ export class Heart {
 
   // ---------- projects ----------
 
+  /**
+   * A project's cards from the local cache, reconciled with GitHub first when its interval has passed or boros
+   * changed one of them (HEART-54). A failed reconcile keeps the last cache and is reported.
+   */
   async cards(project: Project): Promise<Card[]> {
-    const cards = await this.d.backend.listCards(project);
+    await this.reconciler.refresh(project);
+    return this.d.db
+      .all<{ json: string }>("SELECT json FROM cards WHERE project = ? ORDER BY rowid", project.slug)
+      .map((r) => JSON.parse(r.json) as Card);
+  }
+
+  /** GitHub is the source of truth: the cache becomes its list, in its order, and a card gone from it leaves. */
+  private replaceCards(project: Project, cards: Card[]): void {
     this.d.db.tx(() => {
-      // GitHub is the source of truth: a card whose issue is gone must not linger in the heads' status files.
-      const ids = new Set(cards.map((c) => c.id));
-      for (const row of this.d.db.all<{ id: string }>("SELECT id FROM cards WHERE project = ?", project.slug))
-        if (!ids.has(row.id))
-          this.d.db.run("DELETE FROM cards WHERE project = ? AND id = ?", project.slug, row.id);
+      this.d.db.run("DELETE FROM cards WHERE project = ?", project.slug);
       for (const c of cards) this.cacheCard(project.slug, c);
     });
-    return cards;
+  }
+
+  /**
+   * An event the loop acts on at once (a card moved or merged, an answer, a CI result): a tick now, while the loop
+   * runs (start). Before that, only the heart's own commands tick.
+   */
+  private wake(): void {
+    if (this.timer) this.tickSoon();
+  }
+
+  /**
+   * One tick now, or one more right after the running one: the loop's timer and every event tick through here, so
+   * they never overlap one another. A command (eat, resume) still awaits its own tick at once.
+   */
+  private tickSoon(): void {
+    if (this.ticking) {
+      this.tickAgain = true;
+      return;
+    }
+    this.ticking = true;
+    void this.tick()
+      .catch((e) => this.problem(e))
+      .finally(() => {
+        this.ticking = false;
+        if (!this.tickAgain) return;
+        this.tickAgain = false;
+        this.tickSoon();
+      });
   }
 
   /** The statuses of a project's cards as last cached: for views polled too often to ask GitHub. */
@@ -669,19 +754,19 @@ export class Heart {
     status: CardStatus,
     { merged = true }: { merged?: boolean } = {},
   ): Promise<void> {
-    await this.d.backend.setStatus(project, card, status);
+    await this.backend.setStatus(project, card, status);
     // A cancelled card leaves no pull request open, whoever cancelled it; its branch keeps the work.
     if (status === "cancelled") {
       // A running card's own run keeps its work and removes its worktree when it stops.
       if (!this.running.has(`${project.slug}/${card.id}`)) await this.dropWorktree(project, card);
-      const closed = await this.d.backend
+      const closed = await this.backend
         .closePullRequests(project, card, `Closed: card ${card.id} was cancelled. Its branch is kept.`)
         .catch((e) => {
           this.problem(e, `closing ${card.id}'s pull request`);
           return [] as number[];
         });
       if (closed.length > 0)
-        await this.d.backend
+        await this.backend
           .comment(project, card, `Closed its pull request(s): ${closed.map((n) => `#${n}`).join(", ")}.`)
           .catch(() => {});
     }
@@ -896,7 +981,7 @@ export class Heart {
     info: SessionInfo,
     text: string,
     from: "user" | "heart",
-    opts: { round?: number; resuming?: QuotaPause } = {},
+    opts: { round?: number; resuming?: QuotaPause; reporting?: boolean } = {},
   ): Promise<void> {
     const paused = this.interviews.unpause(info.id) ?? opts.resuming;
     const message = opts.resuming?.message ?? text;
@@ -912,7 +997,7 @@ export class Heart {
         if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
       } else this.quotaRestored(info.runtime, paused.window, new Date(paused.since));
     }
-    await this.handleHeadOutput(info.project, turn.text, info.id, opts.round);
+    await this.handleHeadOutput(info.project, turn.text, info.id, opts.round, opts.reporting);
   }
 
   /**
@@ -1060,7 +1145,10 @@ export class Heart {
     let info = this.sessions.get(sessionId);
     if (!info) throw new Error("unknown session");
     if (info.kind === "fang" || info.kind === "chew") {
-      if (this.runner.deliverReply(sessionId, text)) return;
+      if (this.runner.deliverReply(sessionId, text)) {
+        this.wake();
+        return;
+      }
       if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
       // A reviewer's output is a verdict, never a head's request: it takes no messages.
       if (info.kind === "chew")
@@ -1074,19 +1162,15 @@ export class Heart {
       // After a restart the chat's head starts again from the chat's own messages.
       if (!this.sessions.isLive(sessionId)) info = this.reviveChat(sessionId);
     } else if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
-    // Commands the heart runs itself, typed in a head's chat: the head cannot run them.
-    const typed = TYPED_COMMAND.exec(text.trim()) ?? LICK_COMMAND.exec(text.trim());
+    // A bare command typed in a head's chat runs at once. shed, evolve and the skills stay on their buttons.
+    const typed = typedCommand(text);
     if (typed && (info.kind === "head" || info.kind === "global")) {
       this.sessionMessage(info.project, sessionId, text, "user");
       let reply: string;
       try {
-        reply = await this.command(
-          info.project,
-          (typed[1] as string).toLowerCase() as HeartCommand,
-          typed[2]?.trim(),
-        );
+        reply = await this.command(info.project, typed.command, typed.arg);
       } catch (e) {
-        reply = `${typed[1]} failed: ${e instanceof Error ? e.message : String(e)}`;
+        reply = `${typed.command} failed: ${e instanceof Error ? e.message : String(e)}`;
       }
       this.sessionMessage(info.project, sessionId, reply);
       return;
@@ -1319,21 +1403,65 @@ export class Heart {
     text: string,
     sessionId?: string,
     round = 0,
+    /** The head is answering the result of its own commands: it runs no further one. */
+    reporting = false,
   ): Promise<void> {
     const questions = parseQuestions(text);
     if (questions && "error" in questions)
       this.noteForHead(projectSlug, `Questions block rejected: ${questions.error}`, sessionId);
-    const { actions, rejections } = readActions(text);
-    for (const rejection of rejections) this.noteForHead(projectSlug, rejection, sessionId);
+    const blocks = readActions(text);
+    const actions = blocks.flatMap((b) => ("action" in b ? [b.action] : []));
+    for (const b of blocks)
+      if ("refused" in b) this.noteForHead(projectSlug, `${b.name} rejected: ${b.refused}`, sessionId);
     // An autonomous chat: nobody reads it, so what waits for the user frees a lick all interview's slot.
     const autonomous =
       sessionId !== undefined && this.sessions.chatMode(sessionId) === "autonomous" ? sessionId : null;
     const failures: string[] = [];
+    const results: string[] = [];
     // What the head called the cards it creates here → the ids the heart gave them.
     const assigned = new Map<string, string>();
-    for (const requested of actions) {
+    // What did not happen, so that nothing building on it runs either (FIX-49).
+    const failed: FailedAction[] = [];
+    for (const block of inRunOrder(blocks)) {
+      if ("refused" in block) {
+        failed.push({ name: block.name, why: block.refused, cards: block.cards });
+        continue;
+      }
+      const requested = block.action;
       // Later actions name this message's new cards by placeholder; create_cards resolves its own.
       const action = resolveActionRefs(requested, assigned);
+      const sent = actionCards(requested);
+      const resolved = actionCards(action);
+      const cards = {
+        changes: [...new Set([...sent.changes, ...resolved.changes])],
+        names: [...new Set([...sent.names, ...resolved.names])],
+      };
+      const name = actionName(action.action, cards.changes);
+      const blocker = failed.find((f) => dependsOnFailed(action, cards, f.cards));
+      if (blocker) {
+        const skipped = `${name} not run: it depends on ${blocker.name}, which failed: ${blocker.why.replace(/\.$/, "")}. Fix that and send both again.`;
+        this.d.log?.warn(`${projectSlug ?? "the global chat"}: ${skipped}`);
+        failures.push(skipped);
+        this.noteForHead(projectSlug, skipped, sessionId);
+        // What depends on this one is held back for the same cause.
+        failed.push({ ...blocker, cards });
+        continue;
+      }
+      if (action.action === "run_command") {
+        const refused = !projectSlug
+          ? "commands run from a project's chat"
+          : reporting && !action.offer
+            ? "you are reporting a command's result; run another only when the user asks"
+            : null;
+        if (refused) {
+          this.noteForHead(projectSlug, `run_command rejected: ${refused}`, sessionId);
+          continue;
+        }
+        if (!action.offer) {
+          results.push(await this.runForHead(projectSlug, action));
+          continue;
+        }
+      }
       if (needsTap(action)) {
         const id = randomUUID();
         const summary = describeAction(action) + this.unknownCards(projectSlug, action);
@@ -1395,6 +1523,9 @@ export class Heart {
         const failure = `${actionName(action.action, ids)} failed: ${why}`;
         failures.push(failure);
         this.noteForHead(projectSlug, failure, sessionId);
+        // Cards a create_cards made before it failed are there to build on.
+        const missing = cards.changes.filter((id) => !assigned.has(id));
+        failed.push({ name, why, cards: { ...cards, changes: missing } });
       }
     }
     if (autonomous && actions.length > 0 && failures.length === 0)
@@ -1413,10 +1544,42 @@ export class Heart {
     const retry = autonomous && failures.length > 0 ? this.interviews.actionFailed(autonomous) : null;
     if (autonomous && retry?.kind === "give_up")
       this.interviewGaveUp(projectSlug, autonomous, failures, retry.retries);
+    const retrying = !judged && autonomous && retry?.kind === "retry";
+    // Another turn follows: the command results reach the head with it.
+    if (judged || retrying) for (const result of results) this.noteForHead(projectSlug, result, sessionId);
     if (judged && projectSlug && headId) await this.answerForUser(projectSlug, headId, judged, round);
     // A judged round already brings the failures to the head with its answers.
     else if (autonomous && retry?.kind === "retry")
       await this.retryActions(autonomous, failures, retry, round);
+    else if (results.length > 0 && headId) await this.reportCommands(headId, results, round);
+  }
+
+  /** Run the command a head's action names; resolves to what happened, also when it failed. */
+  private async runForHead(projectSlug: string | null, action: RunCommandAction): Promise<string> {
+    const line = commandLine(action);
+    const [command, arg] =
+      action.command === "lick_all"
+        ? (["lick", action.lane ? `all ${action.lane}` : "all"] as const)
+        : ([action.command, action.card] as const);
+    try {
+      return `${line}: ${await this.command(projectSlug, command, arg)}`;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      this.d.log?.warn(`${line} in ${projectSlug ?? "the global chat"} failed: ${why}`);
+      return `${line} failed: ${why}`;
+    }
+  }
+
+  /** Give a head the results of the commands it ran in a new turn, so it tells the user what really happened. */
+  private async reportCommands(sessionId: string, results: string[], round: number): Promise<void> {
+    const info = this.sessions.get(sessionId);
+    if (!info || info.state === "ended" || info.chat?.archivedAt) return;
+    await this.headTurn(
+      info,
+      `Result of the command(s) you ran:\n${results.map((r) => `- ${r}`).join("\n")}\n\nTell the user what happened; when nothing started, say so.`,
+      "heart",
+      { round, reporting: true },
+    );
   }
 
   /** Send an interview's head its failed actions' errors in a new turn, so it can fix them and send them again. */
@@ -1560,6 +1723,11 @@ export class Heart {
   ): Promise<void> {
     const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
     switch (action.action) {
+      // Reached by the user's tap on an offered command; one the head runs goes through handleHeadOutput.
+      case "run_command": {
+        note(projectSlug, await this.runForHead(projectSlug, action));
+        return;
+      }
       case "create_cards": {
         // A project chat may only target its own project, or the prey (milk proposals).
         const target = action.project ?? projectSlug;
@@ -1574,7 +1742,7 @@ export class Heart {
             `card id(s) repeated in one action: ${[...new Set(repeated)].join(", ")}. Give each new card its own placeholder.`,
           );
         // The heart assigns the ids: never one a card used before, nor one another chat is creating.
-        const existing = await this.d.backend.listCards(project);
+        const existing = await this.backend.listCards(project);
         const ids = this.cardIds.assign(
           target,
           existing.map((c) => c.id),
@@ -1609,7 +1777,7 @@ export class Heart {
         for (const [i, c] of cards.entries()) {
           const card = this.newCard(target, c);
           const withRisk = { ...card, risk: effectiveRisk(card, target) };
-          const saved = await this.d.backend.createCard(project, withRisk).catch((e) => {
+          const saved = await this.backend.createCard(project, withRisk).catch((e) => {
             // The failed card may have left an issue behind, so its id stays reserved; the rest are free.
             this.cardIds.release(target, ids.slice(i + 1));
             const before = created.length > 0 ? ` Created before the failure: ${created.join(", ")}.` : "";
@@ -1707,13 +1875,19 @@ export class Heart {
       case "update_card": {
         const project = this.ownProject(projectSlug);
         const card = await this.unfinishedCard(project, action.card);
-        if (card.status === "backlog")
-          throw new Error(`${card.id} is in the backlog: promote it with promote_card`);
-        const updated = Card.parse({ ...card, ...action.changes });
+        const { lane, ...rest } = action.changes;
+        if (card.status === "backlog") {
+          const refused = Object.keys(action.changes).filter((f) => !BACKLOG_CHANGES.has(f));
+          if (refused.length > 0)
+            throw new Error(
+              `${card.id} is in the backlog, where ${refused.join(", ")} cannot be set: promote it with promote_card`,
+            );
+        } else if (lane) throw new Error(`${card.id} is ${card.status}: only a backlog card has a lane`);
+        const updated = Card.parse({ ...card, ...rest, ...(lane ? { backlog: lane } : {}) });
         const all = await this.cards(project);
         if (action.changes.dependsOn) this.refuseDeadDependencies(all, new Map(), [updated]);
         if (action.changes.consumes) this.refuseUnknownContracts(all, [updated]);
-        await this.d.backend.updateCard(project, updated);
+        await this.backend.updateCard(project, updated);
         this.cacheCard(project.slug, updated);
         if (this.runner.amend(project.slug, updated) && action.changes.writeScope)
           this.d.db.run(
@@ -1723,7 +1897,7 @@ export class Heart {
             updated.id,
           );
         const changed = Object.keys(action.changes).join(", ");
-        await this.d.backend.comment(
+        await this.backend.comment(
           project,
           updated,
           `### boros updated this card\n\nChanged: ${changed}.\n\n${action.reason}`,
@@ -1746,9 +1920,9 @@ export class Heart {
         this.refuseDeadDependencies(all, new Map(), [promoted]);
         this.refuseUnknownContracts(all, [promoted]);
         const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug) };
-        await this.d.backend.updateCard(project, ready);
+        await this.backend.updateCard(project, ready);
         this.cacheCard(project.slug, ready);
-        await this.d.backend.comment(
+        await this.backend.comment(
           project,
           ready,
           `### boros promoted this card from the ${card.backlog ?? "near-term"} backlog to Ready`,
@@ -1825,7 +1999,7 @@ export class Heart {
       return true;
     }
     await this.setCardStatus(project, card, "cancelled");
-    await this.d.backend.comment(project, card, `### boros cancelled this card\n\n${reason}`);
+    await this.backend.comment(project, card, `### boros cancelled this card\n\n${reason}`);
     return false;
   }
 
@@ -1855,12 +2029,12 @@ export class Heart {
       // The janitor deletes a done card's worktree: keep unmerged work on the branch first.
       await this.dropWorktree(project, before);
       await this.setCardStatus(project, before, "done", { merged: false });
-      await this.d.backend.comment(
+      await this.backend.comment(
         project,
         before,
         `### boros closed this card as done\n\nIts fix is already on \`${branch}\`: commit ${commit}.\n\n${action.reason}`,
       );
-      await this.d.backend
+      await this.backend
         .closePullRequests(project, before, `Closed: the fix of ${before.id} is already in ${commit}.`)
         .catch((e) => this.problem(e, `closing ${before.id}'s pull request`));
       return { before, commit, branch };
@@ -1903,7 +2077,7 @@ export class Heart {
           await this.cancelCard(project, card, reason);
         },
         restore: async (project, card) => {
-          await this.d.backend.updateCard(project, card);
+          await this.backend.updateCard(project, card);
           this.cacheCard(project.slug, card);
           this.runner.amend(project.slug, card);
           this.hub.publish(
@@ -1921,7 +2095,7 @@ export class Heart {
         },
         setStatus: (project, card, status) => this.setCardStatus(project, card, status),
         comment: (project, card, body) =>
-          this.d.backend
+          this.backend
             .comment(project, card, body)
             .catch((e) => this.problem(e, `commenting on ${card.id}'s undo`)),
       },
@@ -2140,7 +2314,7 @@ export class Heart {
       status: row?.status ?? card.status,
       writeScope: [...new Set([...card.writeScope, ...paths])],
     });
-    await this.d.backend.updateCard(project, updated);
+    await this.backend.updateCard(project, updated);
     this.cacheCard(project.slug, updated);
     this.d.db.run(
       "UPDATE leases SET scopes = ? WHERE project = ? AND card_id = ?",
@@ -2148,7 +2322,7 @@ export class Heart {
       project.slug,
       updated.id,
     );
-    await this.d.backend
+    await this.backend
       .comment(project, updated, comment)
       .catch((e) =>
         this.d.log?.warn(
@@ -2164,15 +2338,26 @@ export class Heart {
   /**
    * Problems a fang found outside its card's scope become FIX-N cards, ready to run: one file each, never a
    * duplicate of an unfinished card (same problem, in this file or another), never something the card itself may fix.
+   * A plain finding waits for the card that found it. A bug that blocks something (`blocks`) is a critical fix based
+   * on the default branch, so it runs at once; one that blocks every card may also take a running card's slot.
+   * Resolves with the ids of the cards that track the findings.
    */
   private async createFollowUps(
     project: Project,
     from: Card,
     findings: FollowUp[],
     sessionId: string,
-  ): Promise<void> {
+    blocks: BugBlocks = "none",
+  ): Promise<string[]> {
+    const blocker = blocks !== "none";
+    const tracking: string[] = [];
+    const track = (card: Card) => {
+      if (!tracking.includes(card.id)) tracking.push(card.id);
+      if (blocks === "everything")
+        this.urgent.set(`${project.slug}/${card.id}`, `${project.slug}/${from.id}`);
+    };
     const ownScope = scopeMatcher(from);
-    const all = await this.d.backend.listCards(project);
+    const all = await this.backend.listCards(project);
     const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
     const created: string[] = [];
     for (const f of findings) {
@@ -2184,11 +2369,16 @@ export class Heart {
       // The fang's own judgement first (it read the code); without one, the titles are compared.
       const judged = f.duplicateOf ? open.find((c) => c.id === f.duplicateOf) : undefined;
       const same = judged ?? open.find((c) => sameProblem({ title: f.title, path }, c));
-      if (same) {
+      // A blocker parks the card that found it until the card tracking it ends: only a card that runs by itself may
+      // track it. One in the backlog (maybe without scope or criteria) or blocked would leave the finder parked.
+      const stalls = blocker && same !== undefined && !RUNS_BY_ITSELF.has(same.status);
+      if (same && !stalls) {
         // Not a new card: the open one hears of it, with where else it shows.
-        await this.d.backend
+        await this.backend
           .comment(project, same, `### Also found by ${from.id}\n\n${f.title} (${path}): ${f.detail}`)
           .catch(() => {});
+        if (same.id === from.id) continue;
+        track(blocker ? await this.makeCritical(project, same, from) : same);
         continue;
       }
       const [id = ""] = this.cardIds.assign(
@@ -2205,10 +2395,11 @@ export class Heart {
         risk: "low",
         status: "ready",
         version: from.version,
-        priorityCritical: false,
+        priorityCritical: blocker,
         skills: [],
-        // The finding is about the code as the finding card left it: run after that card is merged.
-        dependsOn: [from.id],
+        // A plain finding is about the code as the finding card left it: run after that card is merged. A blocker
+        // is fixed on the default branch, while the card that found it waits.
+        dependsOn: blocker ? [] : [from.id],
         consumes: [],
         produces: [],
         writeScope: [path],
@@ -2217,17 +2408,26 @@ export class Heart {
         references: [],
         createdAt: this.now().toISOString(),
       };
-      const card = await this.d.backend.createCard(project, {
+      const card = await this.backend.createCard(project, {
         ...draft,
         risk: effectiveRisk(draft, project.slug),
       });
-      await this.d.backend.comment(project, card, `### Found by ${from.id}\n\n${f.detail}`).catch(() => {});
+      await this.backend.comment(project, card, `### Found by ${from.id}\n\n${f.detail}`).catch(() => {});
+      if (same && stalls)
+        await this.backend
+          .comment(
+            project,
+            same,
+            `### Also found by ${from.id}, as a blocker\n\n${f.title} (${path}): ${f.detail}\n\nThis card is ${same.status}, so the critical fix ${card.id} was filed for it.`,
+          )
+          .catch(() => {});
       open.push(card);
       created.push(`${card.id} ${card.title} (${path})`);
+      track(card);
     }
-    if (created.length === 0) return;
+    if (created.length === 0) return tracking;
     const list = created.map((c) => `- ${c}`).join("\n");
-    await this.d.backend.comment(project, from, `### Follow-up cards\n\n${list}`).catch(() => {});
+    await this.backend.comment(project, from, `### Follow-up cards\n\n${list}`).catch(() => {});
     this.sessionMessage(
       project.slug,
       sessionId,
@@ -2243,6 +2443,28 @@ export class Heart {
       created.join("; ").slice(0, 200),
       `/p/${project.slug}/board`,
     );
+    // A blocker starts when the card that found it parks and frees its slot (slotFreed), not before.
+    return tracking;
+  }
+
+  /**
+   * An open card that repeats a blocking bug becomes a critical fix, and stops waiting for the card that found it
+   * (which now waits for it).
+   */
+  private async makeCritical(project: Project, card: Card, from: Card): Promise<Card> {
+    if (card.priorityCritical && !card.dependsOn.includes(from.id)) return card;
+    const updated: Card = {
+      ...card,
+      priorityCritical: true,
+      dependsOn: card.dependsOn.filter((id) => id !== from.id),
+    };
+    try {
+      await this.backend.updateCard(project, updated);
+      return updated;
+    } catch (e) {
+      this.problem(e, `making ${card.id} critical`);
+      return card;
+    }
   }
 
   // ---------- retry ----------
@@ -2286,11 +2508,11 @@ export class Heart {
         );
       const { lane, ...rest } = changes;
       const updated = Card.parse({ ...card, ...rest, ...(lane ? { backlog: lane } : {}) });
-      await this.d.backend.updateCard(project, updated);
+      await this.backend.updateCard(project, updated);
       this.cacheCard(project.slug, updated);
       const changed = fields.join(", ");
       // The edit is saved: a failed comment is reported, not turned into a failed edit.
-      await this.d.backend
+      await this.backend
         .comment(project, updated, `edited by the user: ${changed}`)
         .catch((e) => this.problem(e, `commenting on ${cardId}'s edit`));
       this.noteForHead(project.slug, `The user edited ${cardId}: ${changed}.`);
@@ -2561,6 +2783,9 @@ export class Heart {
         return "Paused: running cards finish, no new card starts.";
       case "rattle":
         return project ? this.rattle(project) : this.rattleAll();
+      case "resume":
+        if (!project) throw new Error("resume needs a project");
+        return this.resumeQuota(project.slug);
       case "lick": {
         if (!project) throw new Error("lick all needs a project");
         const words = (arg ?? "all").trim().toLowerCase().split(/\s+/);
@@ -2644,9 +2869,12 @@ export class Heart {
     )[0];
   }
 
-  private launch(project: Project, picked: Card): void {
+  private launch(project: Project, picked: Card, express = false): void {
     const key = `${project.slug}/${picked.id}`;
     if (this.running.has(key) || this.editing.has(key)) return;
+    if (express) this.express = key;
+    this.urgent.delete(key);
+    this.preempting.delete(key);
     const card = this.withLatestEdits(project.slug, picked);
     // Lease the write scope synchronously so the same tick cannot pick an overlapping card.
     this.d.db.run(
@@ -2661,7 +2889,9 @@ export class Heart {
       .catch((e) => this.problem(e, `${card.id}`))
       .finally(() => {
         this.running.delete(key);
-        void this.tick().catch(() => {});
+        if (this.express === key) this.express = null;
+        // A card finished: its slot is free for the next one.
+        this.tickSoon();
       });
     this.running.set(key, p);
   }
@@ -2853,8 +3083,7 @@ export class Heart {
     this.wakeInterviews({ runtime, window });
     const why = `The ${window === "weekly" ? "weekly" : "session"} window of ${runtime} reset`;
     const projects = this.projects.list().map((p) => p.slug);
-    if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
-      void this.tick().catch((e) => this.problem(e));
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
   }
 
   /**
@@ -2868,8 +3097,7 @@ export class Heart {
     this.wakeInterviews({ runtime, window });
     const why = `${runtime} accepts work again`;
     const projects = this.projects.list().map((p) => p.slug);
-    if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
-      void this.tick().catch((e) => this.problem(e));
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
   }
 
   /** End matching interview pauses now; returns their cards. */
@@ -2965,6 +3193,118 @@ export class Heart {
     return `Update pending: no new card or interview starts; draining ${running} running card(s). In ${left} min any still running are checkpointed and continue after the restart.`;
   }
 
+  /** Running cards that hold an agent slot: neither parked (their slot is free) nor in the express slot. */
+  private activeCount(): number {
+    const parked = new Set(this.runner.parkedCards().map((p) => `${p.project}/${p.card}`));
+    return [...this.running.keys()].filter((k) => !parked.has(k) && k !== this.express).length;
+  }
+
+  /** Whether a critical fix runs in the express slot now (a parked one leaves it free). */
+  private expressBusy(): boolean {
+    const key = this.express;
+    if (!key || !this.running.has(key)) return false;
+    return !this.runner.parkedCards().some((p) => `${p.project}/${p.card}` === key);
+  }
+
+  /** Wake parked cards whose awaited cards have ended: each takes its slot back. */
+  private async resumeParked(projects: Project[], cardsBy: Map<string, Card[]>): Promise<void> {
+    const slugs = new Set(this.runner.parkedCards().map((p) => p.project));
+    for (const slug of slugs) {
+      const project = projects.find((p) => p.slug === slug);
+      if (!project) continue;
+      const cards = cardsBy.get(slug) ?? (await this.cards(project).catch(() => null));
+      if (cards) this.runner.resumeParked(slug, cards);
+    }
+  }
+
+  /**
+   * Fixes for a bug that blocks every card start before anything else, in the free slots; returns the slots left.
+   * Those that are no longer ready leave the list.
+   */
+  private startUrgent(projects: Project[], cardsBy: Map<string, Card[]>, slots: number): number {
+    let left = slots;
+    for (const key of [...this.urgent.keys()]) {
+      const [slug, id] = key.split("/") as [string, string];
+      const project = projects.find((p) => p.slug === slug);
+      const cards = cardsBy.get(slug);
+      if (!project) {
+        this.urgent.delete(key);
+        continue;
+      }
+      // A project that is not eating keeps its urgent fixes until it eats again.
+      if (!cards) continue;
+      if (cards.find((c) => c.id === id)?.status !== "ready" || this.running.has(key)) {
+        this.urgent.delete(key);
+        this.preempting.delete(key);
+        continue;
+      }
+      if (left <= 0) continue;
+      const eligible = this.economy.eligible(slug);
+      const picked = this.pick(cards, (c) => c.id === id && eligible(c));
+      if (!picked) continue;
+      this.launch(project, picked);
+      this.markStarted(cardsBy, slug, id);
+      left--;
+    }
+    return left;
+  }
+
+  /** With every slot taken, one critical fix starts at once in the express slot. */
+  private startExpress(projects: Project[], cardsBy: Map<string, Card[]>): void {
+    if (this.diskLow || this.expressBusy()) return;
+    for (const project of projects) {
+      const cards = cardsBy.get(project.slug);
+      if (!cards) continue;
+      const eligible = this.economy.eligible(project.slug);
+      const card = this.pick(cards, (c) => isCriticalFix(c) && eligible(c));
+      if (!card) continue;
+      this.launch(project, card, true);
+      this.markStarted(cardsBy, project.slug, card.id);
+      return;
+    }
+  }
+
+  /**
+   * An urgent fix that still cannot start (no free slot, the express slot taken) asks the lowest-priority running
+   * card of its project to keep its work and yield its slot at its next turn boundary; that card resumes once the
+   * fix has ended. A fix that waits for something else (a lease, a dependency) pauses nobody.
+   */
+  private preemptForUrgent(cardsBy: Map<string, Card[]>): void {
+    if (this.diskLow || !this.expressBusy()) return;
+    const parked = new Set(this.runner.parkedCards().map((p) => `${p.project}/${p.card}`));
+    for (const [key, finder] of this.urgent) {
+      const [slug, id] = key.split("/") as [string, string];
+      const cards = cardsBy.get(slug);
+      if (!cards || this.running.has(key)) continue;
+      // The card that found the bug parks and frees its own slot first: until then, nobody else is paused.
+      if (this.running.has(finder) && !parked.has(finder)) continue;
+      const asked = this.preempting.get(key);
+      if (asked) {
+        const [p, c] = asked.split("/") as [string, string];
+        if (this.running.has(asked) && this.runner.pauseRequested(p, c)) continue;
+      }
+      const eligible = this.economy.eligible(slug);
+      if (!this.pick(cards, (c) => c.id === id && eligible(c))) continue;
+      const candidates = this.runner
+        .pausable()
+        .filter((c) => c.project === slug && `${slug}/${c.id}` !== this.express);
+      const victim = pickPreemptable(candidates, cards);
+      if (!victim || !this.runner.requestPause(slug, victim.id, [id])) continue;
+      this.preempting.set(key, `${slug}/${victim.id}`);
+      this.noteForHead(
+        slug,
+        `${victim.id} yields its slot to ${id}, a fix for a bug that blocks every card.`,
+      );
+    }
+  }
+
+  private markStarted(cardsBy: Map<string, Card[]>, slug: string, id: string): void {
+    cardsBy.set(
+      slug,
+      (cardsBy.get(slug) ?? []).map((c) => (c.id === id ? { ...c, status: "in_progress" } : c)),
+    );
+  }
+
   private runningIn(project: string): string[] {
     return [...this.running.keys()]
       .filter((k) => k.startsWith(`${project}/`))
@@ -2998,8 +3338,11 @@ export class Heart {
         const runnable = (c: Card) => !HEART_CARD.test(c.id) && !unproduced.has(c.id) && eligible(c);
         return sum + pickBatch(input, s.scheduler.maxAgents, runnable).length;
       }, 0);
+    // Parked cards wait with their slots free; those whose awaited cards ended take theirs back first.
+    await this.resumeParked(projects, cardsBy);
+    const active = this.activeCount();
     const signals = this.signals();
-    const decision = decideParallelism(this.running.size, startable, signals, s.scheduler);
+    const decision = decideParallelism(active, startable, signals, s.scheduler);
     const diskLow = diskLimit(signals.freeDiskGb, s.scheduler.minFreeDiskGb);
     if (diskLow && !this.diskLow) {
       this.machineProblem("ENOSPC", "scheduler", `No new card starts: ${diskLow}.`, "disk.low");
@@ -3010,7 +3353,7 @@ export class Heart {
 
     // A self-update is due: nothing new starts, so the running work drains and the heart restarts on the new code.
     const holding = this.updater.holding();
-    let slots = holding ? 0 : decision.allowed - this.running.size;
+    let slots = holding ? 0 : this.startUrgent(projects, cardsBy, decision.allowed - active);
     while (slots > 0) {
       const slug = this.economy.next(states);
       if (!slug) break;
@@ -3022,10 +3365,7 @@ export class Heart {
         continue;
       }
       this.launch(projects.find((p) => p.slug === slug) as Project, card);
-      cardsBy.set(
-        slug,
-        (cardsBy.get(slug) ?? []).map((c) => (c.id === card.id ? { ...c, status: "in_progress" } : c)),
-      );
+      this.markStarted(cardsBy, slug, card.id);
       // An eat paused for quota tries one card per interval.
       this.economy.probed(slug);
       st.eating = this.economy.hungry(slug);
@@ -3034,6 +3374,10 @@ export class Heart {
       slots--;
     }
     this.economy.endProbes();
+    if (!holding) {
+      this.startExpress(projects, cardsBy);
+      this.preemptForUrgent(cardsBy);
+    }
 
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
     this.continuePausedInterviews();
@@ -3127,7 +3471,7 @@ export class Heart {
     const shape = `${where}|${message.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
     const key = `problem.filed.${createHash("sha1").update(shape).digest("hex").slice(0, 16)}`;
     if (this.d.db.kvGet(key)) return;
-    const all = await this.d.backend.listCards(project);
+    const all = await this.backend.listCards(project);
     const title = `Heart problem in ${where}: ${message.replace(/\s+/g, " ").slice(0, 80)}`;
     const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
     if (open.some((c) => sameProblem({ title, path: file }, c))) {
@@ -3163,12 +3507,12 @@ export class Heart {
       references: [],
       createdAt: this.now().toISOString(),
     };
-    const card = await this.d.backend.createCard(project, {
+    const card = await this.backend.createCard(project, {
       ...draft,
       risk: effectiveRisk(draft, project.slug),
     });
     this.d.db.kvSet(key, card.id);
-    await this.d.backend
+    await this.backend
       .comment(
         project,
         card,
@@ -3242,6 +3586,39 @@ export type PendingAction = { id: string } & (
     }
 );
 
+/** What update_card may change on a backlog card; the rest is decided when it is promoted (ADR 0020). */
+const BACKLOG_CHANGES: ReadonlySet<string> = new Set<keyof CardChanges>([
+  "title",
+  "description",
+  "acceptance",
+  "dependsOn",
+  "lane",
+  "priorityCritical",
+]);
+
+/** One `boros-action` block of a head's message: its action, or why it was refused. */
+type HeadBlock = { action: HeadAction } | { name: string; refused: string; cards: ActionCards };
+
+/**
+ * The order a message's blocks run in. Cancelling is what loses work, so it runs once everything it may depend on had
+ * its turn; commands come after it, so they act on the board the message leaves behind.
+ */
+function inRunOrder(blocks: HeadBlock[]): HeadBlock[] {
+  const rank = (b: HeadBlock): number => {
+    if (!("action" in b)) return 0;
+    if (b.action.action === "run_command") return 2;
+    return b.action.action === "cancel_card" ? 1 : 0;
+  };
+  return [...blocks].sort((a, b) => rank(a) - rank(b));
+}
+
+/** An action of a message that did not happen, and why. */
+interface FailedAction {
+  name: string;
+  why: string;
+  cards: ActionCards;
+}
+
 /** How a rejection names an action and, for cards, the ids it concerns. */
 function actionName(action: string, ids: string[]): string {
   return ids.length > 0 ? `Action ${action} (${ids.join(", ")})` : `Action ${action}`;
@@ -3255,8 +3632,15 @@ const RefusedBlock = z.object({
 });
 
 /** Why one block was refused, naming its action and the offending cards as far as the block can be read. */
-function describeRejection(block: string, error: string): string {
+function refusedBlock(block: string, error: string): HeadBlock {
   const body = block.replace(/^```boros-action\s*\n|\n```$/g, "");
+  // Escaped line breaks would otherwise glue themselves to a card id.
+  const names = namedCards(body.replace(/\\[nrt]/g, " "));
+  const refused = (action: string, ids: string[], all: string[] = ids): HeadBlock => ({
+    name: actionName(action, ids),
+    refused: error,
+    cards: { changes: all, names },
+  });
   let json: unknown;
   try {
     json = JSON.parse(body);
@@ -3264,34 +3648,34 @@ function describeRejection(block: string, error: string): string {
     // Not JSON (the error says so): pick the names out of the text.
     const action = /"action"\s*:\s*"(\w{1,40})"/.exec(body)?.[1] ?? "unknown";
     const ids = [...body.matchAll(/"(?:id|card)"\s*:\s*"([\w?-]{1,40})"/g)].map((m) => m[1] ?? "");
-    return `${actionName(action, ids)} rejected: ${error}`;
+    return refused(action, ids);
   }
   const read = RefusedBlock.safeParse(json);
-  if (!read.success) return `Action rejected: ${error}`;
+  if (!read.success) return { name: "Action", refused: error, cards: { changes: [], names } };
   const { action, card, cards } = read.data;
   const faulty = new Set([...error.matchAll(/\bcards\.(\d+)/g)].map((m) => Number(m[1])));
-  const ids = [card, ...cards.filter((_, i) => faulty.size === 0 || faulty.has(i)).map((c) => c.id)];
-  return `${actionName(
+  const known = (ids: Array<string | undefined>): string[] => ids.filter((id) => id !== undefined);
+  return refused(
     action,
-    ids.filter((id) => id !== undefined),
-  )} rejected: ${error}`;
+    known([card, ...cards.filter((_, i) => faulty.size === 0 || faulty.has(i)).map((c) => c.id)]),
+    // The whole block is refused: none of its cards is created or changed.
+    known([card, ...cards.map((c) => c.id)]),
+  );
 }
 
-/** `parseActions` one block at a time, so that each rejection can say what it refused. */
-function readActions(text: string): { actions: HeadAction[]; rejections: string[] } {
-  const parsed = (text.match(/```boros-action\s*\n[\s\S]*?\n```/g) ?? []).map((block) => ({
-    block,
-    ...parseActions(block),
-  }));
-  return {
-    actions: parsed.flatMap((p) => p.actions),
-    rejections: parsed.flatMap((p) => p.errors.map((error) => describeRejection(p.block, error))),
-  };
+/** `parseActions` one block at a time, in the message's order, so that each rejection can say what it refused. */
+function readActions(text: string): HeadBlock[] {
+  return (text.match(/```boros-action\s*\n[\s\S]*?\n```/g) ?? []).flatMap((block) => {
+    const { actions, errors } = parseActions(block);
+    return [...actions.map((action) => ({ action })), ...errors.map((error) => refusedBlock(block, error))];
+  });
 }
 
 /** One line the user reads before confirming a head action. */
 export function describeAction(action: HeadAction): string {
   switch (action.action) {
+    case "run_command":
+      return `Run \`${commandLine(action)}\``;
     case "reply_fang":
       return `Answer ${action.card}'s fang: "${action.text}"`;
     case "cancel_card":
@@ -3311,6 +3695,8 @@ export function describeAction(action: HeadAction): string {
         c.produces ? `produces ${c.produces.join(", ") || "nothing"}` : "",
         c.writeScope ? `write scope ${c.writeScope.join(", ")}` : "",
         c.acceptance ? `acceptance criteria:\n${c.acceptance.map((a) => `  - ${a}`).join("\n")}` : "",
+        c.lane ? `lane ${c.lane}` : "",
+        c.priorityCritical !== undefined ? `priority ${c.priorityCritical ? "critical" : "normal"}` : "",
       ].filter(Boolean);
       return `Update ${action.card} (${action.reason}): ${parts.join("; ")}`;
     }
@@ -3375,6 +3761,15 @@ const ADOPT = /^ADOPT-\d+$/;
 /** Cards the heart runs itself, never a fang. */
 const HEART_CARD = /^(RESCUE|ADOPT)-\d+$/;
 
+/** Statuses of a card that reaches its end without anyone acting: it may track a blocking bug. */
+const RUNS_BY_ITSELF: ReadonlySet<CardStatus> = new Set<CardStatus>([
+  "ready",
+  "in_progress",
+  "review",
+  "needs_decision",
+  "awaiting_approval",
+]);
+
 /** What the user may edit, by the card's status. */
 const EDITABLE = {
   backlog: ["title", "description", "lane"],
@@ -3384,10 +3779,5 @@ const EDITABLE = {
 /** Rounds of questions the judge answers in a row for an autonomous chat before one waits for the user. */
 const AUTONOMOUS_ROUNDS = 8;
 
-/** The commands the heart runs: the shared ones, and `lick all` / `lick stop` (ADR 0030). */
-export type HeartCommand = Command | "lick";
-
-/** Commands the heart runs when typed alone in a head's chat. shed, evolve and the skills stay on their buttons. */
-const TYPED_COMMAND = /^(bite|eat|bask|rattle)(?:\s+(\S.*))?$/i;
-/** `lick all [long-term]` and `lick stop` run in the heart; `lick <ID>` goes to the head as an interview. */
-const LICK_COMMAND = /^(lick)\s+(all(?:\s+(?:near-term|long-term))?|stop)$/i;
+/** The commands the heart runs: the shared ones, `lick all` / `lick stop` (ADR 0030) and `resume`. */
+export type HeartCommand = Command | "lick" | "resume";

@@ -17,6 +17,37 @@ export const COMMANDS = [
 export const Command = z.enum(COMMANDS);
 export type Command = z.infer<typeof Command>;
 
+/** The commands a head may run, or offer to run, when the user asks for one in words. */
+export const HEAD_COMMANDS = ["eat", "bite", "bask", "resume", "lick_all"] as const;
+export const HeadCommand = z.enum(HEAD_COMMANDS);
+export type HeadCommand = z.infer<typeof HeadCommand>;
+
+/** The head action behind such a command. With `offer` nothing runs until the user taps the run button. */
+export const RunCommandAction = z
+  .strictObject({
+    action: z.literal("run_command"),
+    command: HeadCommand,
+    /** `bite` only: the card to run, instead of the next ready one. */
+    card: Card.shape.id.optional(),
+    /** `lick_all` only: the backlog lane, near-term when absent. */
+    lane: BacklogLane.optional(),
+    offer: z.boolean().default(false),
+  })
+  .refine((a) => a.card === undefined || a.command === "bite", {
+    message: "only bite takes a card",
+    path: ["card"],
+  })
+  .refine((a) => a.lane === undefined || a.command === "lick_all", {
+    message: "only lick_all takes a lane",
+    path: ["lane"],
+  });
+export type RunCommandAction = z.infer<typeof RunCommandAction>;
+
+/** The command as the user would type it. */
+export function commandLine({ command, card, lane }: RunCommandAction): string {
+  return [command === "lick_all" ? "lick all" : command, card, lane].filter(Boolean).join(" ");
+}
+
 export const SESSION_KINDS = ["head", "global", "fang", "chew", "rescue", "research", "judge"] as const;
 export const SessionKind = z.enum(SESSION_KINDS);
 export type SessionKind = z.infer<typeof SessionKind>;

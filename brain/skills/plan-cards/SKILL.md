@@ -45,7 +45,7 @@ Write scopes that do not overlap do not make two cards independent.
 - When that existing card is already in progress, in review or done, do not only create the new card: tell the user
   and propose how to proceed (cancel it with `cancel_card`, replan it, or answer its fang with `reply_fang`). A done
   card cannot be changed: propose how to replan the work around what it merged.
-- A backlog card takes no `update_card`: give it the dependency in its `promote_card`.
+- A backlog card takes the dependency the same way, with `update_card`: it stays in the backlog (ADR 0039).
 
 ## Backlog cards
 

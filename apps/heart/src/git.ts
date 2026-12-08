@@ -49,8 +49,12 @@ export class Git {
     return true;
   }
 
-  async push(branch: string): Promise<void> {
-    await this.run("push", "-u", "origin", branch);
+  /**
+   * Push a branch. `rewritten` allows a branch whose history was rewritten (a rebase), but only over the remote
+   * state last fetched (`--force-with-lease`).
+   */
+  async push(branch: string, { rewritten = false }: { rewritten?: boolean } = {}): Promise<void> {
+    await this.run("push", ...(rewritten ? ["--force-with-lease"] : []), "-u", "origin", branch);
   }
 
   /**
@@ -78,6 +82,25 @@ export class Git {
   async changedFiles(base: string): Promise<string[]> {
     const out = await this.run("diff", "--name-only", `${base}...HEAD`);
     return out ? out.split("\n") : [];
+  }
+
+  /** The branch's own change of one file since it left `base` (unified diff, empty when unchanged). */
+  async fileDiff(base: string, file: string): Promise<string> {
+    return this.run("diff", "--no-color", "--no-ext-diff", `${base}...HEAD`, "--", file);
+  }
+
+  /** The commits on the branch since `base` whose subject is exactly `subject`, newest first. */
+  async commitsWithSubject(base: string, subject: string): Promise<string[]> {
+    const out = await this.run("log", "--format=%H %s", `${base}..HEAD`);
+    return out
+      .split("\n")
+      .filter((l) => l.slice(l.indexOf(" ") + 1) === subject)
+      .map((l) => l.slice(0, l.indexOf(" ")));
+  }
+
+  /** What one commit changed in one file (unified diff against its first parent). */
+  async commitDiff(sha: string, file: string): Promise<string> {
+    return this.run("show", "--no-color", "--no-ext-diff", "--format=", sha, "--", file);
   }
 
   async diffStat(base: string): Promise<string> {

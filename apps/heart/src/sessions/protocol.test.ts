@@ -1,6 +1,17 @@
 import type { ChatMessage } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { needsTap, parseActions, parseQuestions, resolveCardRefs, withQuestions } from "./protocol";
+import {
+  actionCards,
+  dependsOnFailed,
+  needsTap,
+  parseActions,
+  parseFangReport,
+  parseQuestions,
+  resolveActionRefs,
+  resolveCardRefs,
+  typedCommand,
+  withQuestions,
+} from "./protocol";
 
 const question = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -100,6 +111,20 @@ describe("chat messages with questions", () => {
   });
 });
 
+describe("parseFangReport with report_bug", () => {
+  const reportBlock = (body: Record<string, unknown>) =>
+    `Found it.\n\`\`\`boros-report\n${JSON.stringify({ summary: "x", ...body })}\n\`\`\``;
+
+  it("reads what a bug reported mid-run blocks", () => {
+    const report = parseFangReport(reportBlock({ status: "report_bug", blocks: "everything", findings: [] }));
+    expect(report).toMatchObject({ status: "report_bug", blocks: "everything" });
+  });
+
+  it("rejects an unknown blocks value", () => {
+    expect(parseFangReport(reportBlock({ status: "report_bug", blocks: "all" }))).toBeNull();
+  });
+});
+
 describe("close_card", () => {
   const block = (commit: string) =>
     `\`\`\`boros-action\n${JSON.stringify({ action: "close_card", card: "APP-1", commit, reason: "landed" })}\n\`\`\``;
@@ -145,5 +170,101 @@ describe("card id placeholders", () => {
     expect(
       resolveCardRefs({ dependsOn: ["WEB-?1", "WEB-2"], acceptance: ["After WEB-?1, unlike WEB-2"] }, ids),
     ).toEqual({ dependsOn: ["WEB-8", "WEB-9"], acceptance: ["After WEB-8, unlike WEB-2"] });
+  });
+});
+
+describe("actions that depend on a failed one", () => {
+  const failed = { changes: ["APP-77"], names: ["APP-77", "APP-31"] };
+  const cancel = (card: string, reason: string) => ({ action: "cancel_card", card, reason }) as const;
+  const depends = (action: ReturnType<typeof cancel>) => dependsOnFailed(action, actionCards(action), failed);
+
+  it("holds back an action that names a card the failed one was to change", () => {
+    expect(depends(cancel("APP-2", "folded into\nAPP-77"))).toBe(true);
+  });
+
+  it("holds back the cancellation of a card the failed one names", () => {
+    expect(depends(cancel("APP-31", "not wanted"))).toBe(true);
+  });
+
+  it("lets an unrelated action run, even with a longer id that starts alike", () => {
+    expect(depends(cancel("APP-2", "duplicate of APP-770"))).toBe(false);
+  });
+
+  it("names placeholders like ids", () => {
+    expect(actionCards(cancel("APP-2", "replaced by APP-?1")).names).toEqual(["APP-2", "APP-?1"]);
+  });
+
+  it("writes the assigned id in a cancellation's reason", () => {
+    const resolved = resolveActionRefs(cancel("APP-2", "replaced by APP-?1"), new Map([["APP-?1", "APP-9"]]));
+    expect(resolved).toMatchObject({ reason: "replaced by APP-9" });
+  });
+
+  it("counts the card a command names as needed, not as changed", () => {
+    const bite = { action: "run_command", command: "bite", card: "APP-77", offer: false } as const;
+    expect(actionCards(bite)).toEqual({ changes: [], names: ["APP-77"] });
+  });
+});
+
+describe("commands typed in a head's chat", () => {
+  it.each([
+    ["eat", "eat", undefined],
+    [" Bask ", "bask", undefined],
+    ["rattle", "rattle", undefined],
+    ["resume", "resume", undefined],
+    ["bite", "bite", undefined],
+    ["bite APP-3", "bite", "APP-3"],
+    ["bite #APP-3", "bite", "#APP-3"],
+    ["lick all", "lick", "all"],
+    ["lick all long-term", "lick", "all long-term"],
+    ["lick stop", "lick", "stop"],
+  ])("takes %j as the %s command", (text, command, arg) => {
+    expect(typedCommand(text)).toEqual({ command, arg });
+  });
+
+  it.each([
+    "eat funciona como?",
+    "eat?",
+    "eat os cards prontos, pode ser?",
+    "bask is what pauses it, right?",
+    "bite the login bug first",
+    "bite APP-3 and APP-4",
+    "rattle me the details",
+    "resume the discussion we had",
+    "lick all the cards about login",
+    "lick APP-1",
+    "pode rodar o eat?",
+    "eat\nand then tell me why it stopped",
+  ])("leaves %j to the head", (text) => {
+    expect(typedCommand(text)).toBeNull();
+  });
+});
+
+describe("run_command", () => {
+  const parse = (fields: object) =>
+    parseActions(`\`\`\`boros-action\n${JSON.stringify({ action: "run_command", ...fields })}\n\`\`\``);
+
+  it.each([
+    { command: "eat" },
+    { command: "bite", card: "APP-1" },
+    { command: "bask" },
+    { command: "resume" },
+    { command: "lick_all", lane: "long-term" },
+  ])("runs $command without the user's tap", (fields) => {
+    const { actions, errors } = parse(fields);
+    expect(errors).toEqual([]);
+    expect(actions.map(needsTap)).toEqual([false]);
+  });
+
+  it("waits for the user's tap when it only offers the command", () => {
+    expect(parse({ command: "eat", offer: true }).actions.map(needsTap)).toEqual([true]);
+  });
+
+  it.each([
+    { command: "shed" },
+    { command: "eat", card: "APP-1" },
+    { command: "bite", lane: "long-term" },
+    { command: "eat", force: true },
+  ])("rejects %o", (fields) => {
+    expect(parse(fields).errors).toHaveLength(1);
   });
 });

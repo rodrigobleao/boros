@@ -11,6 +11,7 @@ import {
   Reference,
   ReversalCost,
   Risk,
+  RunCommandAction,
   type SessionKind,
   WriteScope,
 } from "@boros/shared";
@@ -79,8 +80,15 @@ export const Finding = z.object({
 });
 export type Finding = z.infer<typeof Finding>;
 
+/**
+ * What a bug reported mid-run (status report_bug) stops: nothing ("none", a plain follow-up), the reporting card
+ * ("card") or every card ("everything"). A bug that stops anything is a critical fix, based on the default branch.
+ */
+export const BugBlocks = z.enum(["none", "card", "everything"]);
+export type BugBlocks = z.infer<typeof BugBlocks>;
+
 export const FangReport = z.object({
-  status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request"]),
+  status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request", "report_bug"]),
   summary: z.string(),
   decisions: z.array(z.string()).default([]),
   lessons: z.array(Lesson).default([]),
@@ -101,6 +109,8 @@ export const FangReport = z.object({
   irreversible: z.boolean().optional(),
   /** With needs_decision or research_request: a short kebab-case label of what the decision is about. */
   kind: z.string().optional(),
+  /** With report_bug: what the bugs in `findings` stop. Absent: nothing. */
+  blocks: BugBlocks.optional(),
 });
 export type FangReport = z.infer<typeof FangReport>;
 
@@ -195,8 +205,9 @@ export type PromoteFields = z.infer<typeof PromoteFields>;
 export const RetryReason = z.string().min(1).max(2_000);
 
 /**
- * What update_card may change: title, description, criteria, dependencies, contracts, scope and budget, so a wrong
- * field is fixed on the same card and issue, never by cancelling and recreating it. Never the risk, repo or type.
+ * What update_card may change: title, description, criteria, dependencies, contracts, scope, budget, priority and a
+ * backlog card's lane, so a wrong field is fixed on the same card and issue, never by cancelling and recreating it.
+ * Never the risk, repo or type. Which of these a card takes depends on its status, checked by the heart.
  */
 export const CardChanges = z
   .strictObject({
@@ -209,22 +220,50 @@ export const CardChanges = z
     produces: Card.shape.produces.optional(),
     writeScope: WriteScope.optional(),
     tokenBudget: Card.shape.tokenBudget.optional(),
+    priorityCritical: EditCardRequest.shape.priorityCritical,
+    lane: EditCardRequest.shape.lane,
   })
   .refine((c) => Object.keys(c).length > 0, "give at least one change");
 export type CardChanges = z.infer<typeof CardChanges>;
 
 /**
- * Head actions that still wait for the user's tap: an adoption opens a pull request in the project. Every other card
+ * Head actions that always wait for the user's tap: an adoption opens a pull request in the project. Every card
  * action runs at once and is audited in the digest, where the user can undo it (ADR 0026).
  */
 export const TAP_ACTIONS = ["adopt_items"] as const;
 
-/** Whether a head action waits for the user's tap (ADR 0026). */
+/** Whether a head action waits for the user's tap (ADR 0026): a command the head only offers does too. */
 export function needsTap(action: HeadAction): boolean {
+  if (action.action === "run_command") return action.offer;
   return (TAP_ACTIONS as readonly string[]).includes(action.action);
 }
 
+/** The commands the heart runs, each with the only options it takes; anything else is a message for the head. */
+const TYPED_COMMANDS = [
+  /^(eat|bask|rattle|resume)$/i,
+  /^(bite)(?:[ \t]+(#?[a-z][a-z0-9]*-\d+))?$/i,
+  /^(lick)[ \t]+(all(?:[ \t]+(?:near-term|long-term))?|stop)$/i,
+];
+
+/**
+ * The command a chat message is, when it is nothing but the command (`lick <ID>` is an interview, for the head). A
+ * sentence that starts with a command word, such as a question about it, is not one.
+ */
+export function typedCommand(
+  text: string,
+): { command: "eat" | "bite" | "bask" | "rattle" | "resume" | "lick"; arg: string | undefined } | null {
+  for (const pattern of TYPED_COMMANDS) {
+    const m = pattern.exec(text.trim());
+    if (!m) continue;
+    const command = m[1]?.toLowerCase() as "eat" | "bite" | "bask" | "rattle" | "resume" | "lick";
+    return { command, arg: m[2] };
+  }
+  return null;
+}
+
 export const HeadAction = z.discriminatedUnion("action", [
+  /** Run a command the user asked for in words, or offer it with a run button. */
+  RunCommandAction,
   z.object({
     action: z.literal("create_cards"),
     /** Only "boros": proposals for the boros prey (milk, general lessons) from any project's chat. */
@@ -332,7 +371,7 @@ interface CardRefs {
  * follow every entry; prose only placeholders, since a number in a text may mean the card that already has it.
  */
 export function resolveCardRefs<T extends CardRefs>(fields: T, ids: ReadonlyMap<string, string>): T {
-  const prose = (text: string): string => text.replace(PLACEHOLDERS, (p) => ids.get(p) ?? p);
+  const prose = (text: string): string => resolveProse(text, ids);
   const { title, description, acceptance, dependsOn } = fields;
   return {
     ...fields,
@@ -343,11 +382,61 @@ export function resolveCardRefs<T extends CardRefs>(fields: T, ids: ReadonlyMap<
   };
 }
 
+function resolveProse(text: string, ids: ReadonlyMap<string, string>): string {
+  return text.replace(PLACEHOLDERS, (p) => ids.get(p) ?? p);
+}
+
 /** A card action that follows a create_cards in the same message may name its cards by their placeholders. */
 export function resolveActionRefs(action: HeadAction, ids: ReadonlyMap<string, string>): HeadAction {
-  if (action.action === "update_card") return { ...action, changes: resolveCardRefs(action.changes, ids) };
+  if (action.action === "update_card")
+    return {
+      ...action,
+      reason: resolveProse(action.reason, ids),
+      changes: resolveCardRefs(action.changes, ids),
+    };
+  if (action.action === "cancel_card") return { ...action, reason: resolveProse(action.reason, ids) };
   if (action.action === "promote_card") return { ...action, fields: resolveCardRefs(action.fields, ids) };
   return action;
+}
+
+/** The cards one action of a message is about, to tell which of the others depend on it. */
+export interface ActionCards {
+  /** The cards it creates or changes. */
+  changes: string[];
+  /** Every card id or placeholder it names, in any field. */
+  names: string[];
+}
+
+const CARD_MENTION = /(?<![\w-])[A-Z][A-Z0-9]*-(?:\d+|\?[A-Za-z0-9]+)/g;
+
+export function namedCards(text: string): string[] {
+  return [...new Set(text.match(CARD_MENTION) ?? [])];
+}
+
+function strings(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.values(value).flatMap(strings);
+}
+
+export function actionCards(action: HeadAction): ActionCards {
+  // A command changes no card's fields: the card a bite names is only one it depends on.
+  const changes =
+    action.action === "create_cards"
+      ? action.cards.map((c) => c.id)
+      : action.action !== "run_command" && "card" in action
+        ? [action.card]
+        : [];
+  return { changes, names: namedCards(strings(action).join("\n")) };
+}
+
+/**
+ * Whether an action of a message must not run because an earlier one failed: it names a card the failed one was to
+ * create or change, or it cancels a card the failed one names (what that card holds may not have moved yet).
+ */
+export function dependsOnFailed(action: HeadAction, cards: ActionCards, failed: ActionCards): boolean {
+  if (failed.changes.some((id) => cards.names.includes(id))) return true;
+  return action.action === "cancel_card" && failed.names.includes(action.card);
 }
 
 export function parseFangReport(text: string): FangReport | null {
