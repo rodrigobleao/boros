@@ -185,6 +185,15 @@ describe("GitHub native card fields", () => {
     expect(byId(await store.listCards(project), "WEB-2")?.dependsOn).toEqual(["API-1", "WEB-1"]);
   });
 
+  it("does not fail when GitHub says a dependency link already exists that its list left out", async () => {
+    const { gh, store } = setup();
+    await store.createCard(project, card({ id: "WEB-1" }));
+    const c = await store.createCard(project, card({ id: "WEB-2" }));
+    gh.unlistedBlockers.add(`acme/web#2:${gh.issue("acme/web", 1).databaseId}`);
+    await store.updateCard(project, { ...c, dependsOn: ["WEB-1"] });
+    expect(byId(await store.listCards(project), "WEB-2")).toBeDefined();
+  });
+
   it("removes a dependency the card no longer has, leaving other blockers alone", async () => {
     const { gh, store } = setup();
     gh.seedIssue("acme/web", { title: "Not a card", body: "plain", labels: [] });

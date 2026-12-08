@@ -306,7 +306,11 @@ export class GitHubCards {
     const cardIds = new Set([...this.projectIndex(project).values()].map((l) => l.databaseId));
     const want = new Set(wanted.map((w) => w.databaseId));
     for (const id of want)
-      if (!current.includes(id)) await this.gh.addBlockedBy(issue.repo, issue.number, id);
+      if (!current.includes(id))
+        await this.gh.addBlockedBy(issue.repo, issue.number, id).catch((e: unknown) => {
+          // GitHub can hold a link its "blocked by" list leaves out; adding it again is refused, and it is there.
+          if (!alreadyLinked(e)) throw e;
+        });
     for (const id of current)
       if (!want.has(id) && cardIds.has(id)) await this.gh.removeBlockedBy(issue.repo, issue.number, id);
   }
@@ -426,6 +430,12 @@ export class GitHubCards {
       `Moved ${moved} card${moved === 1 ? "" : "s"} to the GitHub board "${board.title}", milestones and issue dependencies; deleted ${deleted} boros label${deleted === 1 ? "" : "s"}.`,
     );
   }
+}
+
+/** GitHub's answer to adding a "blocked by" link that already exists. */
+function alreadyLinked(e: unknown): boolean {
+  const status = typeof e === "object" && e !== null && "status" in e ? e.status : undefined;
+  return status === 422 && e instanceof Error && /already been taken/i.test(e.message);
 }
 
 function rest(i: RawIssue): { number: number; html_url: string; title: string; body: string; state: string } {
