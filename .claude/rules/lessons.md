@@ -65,4 +65,4 @@ longer true.
 - When the heart blocks a retried card for .claude/rules/lessons.md, merge origin/main into the branch after restoring the file: main's own later lessons commits keep the file in the branch's three-dot diff otherwise (HEART-65)
 - On a retry the fang may merge or rebase on origin/main: any runner check comparing the branch with its own start commit (startSha) sees other cards' changes; compare against the merge base (`base...HEAD`) instead (FIX-55)
 - In heart.test.ts, blockedCard({ origin: true, later }) runs `later(worktree)` in every fang after the first; simulate another card merging by cloning t.remote, committing and pushing main (FIX-55)
-- rebaseOnto (pipeline/recovery.ts) squashes the branch into one commit when a plain rebase conflicts: any check that finds the heart's commits by subject (e.g. lessonsCommit) must save what it needs before the rebase (HEART-24)
+- In heart.ts, cards are written through this.backend (the CachedBackend), never this.d.backend: code merged from main that uses d.backend skips the card cache (HEART-54)
