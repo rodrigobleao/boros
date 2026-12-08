@@ -126,7 +126,9 @@ package manager before the fang sees what is left.
 - `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles and changelogs (`CHANGELOG.md`,
   `changelog.d/`, `.changeset/`).
 - `scheduler.exclusivePaths`: globs two cards never write at once, besides migrations (`migrations/`,
-  `migrations.*`). Two cards whose plans name the same code symbol in backticks, and refactor cards, also wait.
+  `migrations.*`). Two folder scopes overlap on an exclusive path when the repository tracks a matching file under
+  the shared folder (read with `git ls-files`, every 5 minutes and after each merge; if it cannot be read, every
+  folder overlap waits). Two cards whose plans name the same code symbol in backticks, and refactor cards, also wait.
 - `scheduler.maxConflictShare` (default 0.3): when more than this share of the project's last 20 merges needed
   conflict rework, the shared-file limit drops by one; it goes back once the share falls under half of it. Each move
   is a note in the digest.

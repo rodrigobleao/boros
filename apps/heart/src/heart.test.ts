@@ -11,6 +11,7 @@ import { FakeIssues } from "./github/fake-issues";
 import { GitHub } from "./github/github";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
+import type { LockfileExec } from "./pipeline/recovery";
 import { cwdFolderName } from "./pipeline/runner";
 import { CRASH_REASON, DRAIN_REASON } from "./pipeline/runner/resume";
 import { FakeAdapter, type FakeScript } from "./runtimes/fake";
@@ -48,6 +49,7 @@ function setup(
     update?: HeartUpdate;
     /** Used by the heart instead of the in-memory backend. */
     backend?: CardsBackend;
+    lockfileExec?: LockfileExec;
   } = {},
 ) {
   const root = tempDir("e2e");
@@ -111,6 +113,7 @@ function setup(
     referenceUrl,
     checksPollMs: 1,
     researchTokenCap: extra.researchTokenCap,
+    ...(extra.lockfileExec ? { lockfileExec: extra.lockfileExec } : {}),
     // Never the runtime's real temporary folders.
     agentTempDirs: extra.agentTempDirs ?? [],
     now: extra.now,
@@ -6008,10 +6011,13 @@ describe("blocked-card recovery (ADR 0040)", () => {
   async function recovering(
     script: FakeScript,
     card: Partial<Card> = {},
-    options: { origin?: boolean } = {},
+    options: { origin?: boolean; lockfileExec?: LockfileExec } = {},
   ) {
     let clock = new Date("2026-12-08T10:00:00.000Z");
-    const env = setup(script, undefined, { now: () => clock });
+    const env = setup(script, undefined, {
+      now: () => clock,
+      ...(options.lockfileExec ? { lockfileExec: options.lockfileExec } : {}),
+    });
     const remote = join(env.root, "origin.git");
     if (options.origin) {
       git(env.root, "init", "-q", "--bare", "-b", "main", remote);
@@ -6347,6 +6353,110 @@ describe("blocked-card recovery (ADR 0040)", () => {
     const branch = t.backend.prs[0]?.branch ?? "";
     expect(git(t.remote, "show", `${branch}:src/a.ts`)).toBe("main\ncard\n");
     expect(t.backend.prs[0]?.merged).toBe(true);
+  });
+
+  describe("a conflicted lockfile in the conflict remedy (FIX-87)", () => {
+    /** The package manager: main's lockfile plus what the card adds. Counts its runs. */
+    const packageManager = (ok = true) => {
+      const runs: Array<{ cmd: string; args: string[] }> = [];
+      const exec: LockfileExec = async (cmd, args, cwd) => {
+        runs.push({ cmd, args });
+        if (!ok) return { ok: false, out: "ERR_PNPM_FETCH_404 registry unreachable" };
+        const lock = readFileSync(join(cwd, "pnpm-lock.yaml"), "utf8");
+        writeFileSync(join(cwd, "pnpm-lock.yaml"), `${lock}card: 1\n`);
+        return { ok: true, out: "" };
+      };
+      return { exec, runs };
+    };
+
+    /** APP-1 adds a lockfile entry (and src/a.ts); during its review another card changes main the same way. */
+    async function conflicted(
+      exec: LockfileExec,
+      mainFiles: Record<string, string>,
+      fang: (text: string, cwd: string) => void = () => {},
+    ) {
+      let reviews = 0;
+      let code = "";
+      const prompts: string[] = [];
+      const t = await recovering(
+        {
+          respond: (opts, text) => {
+            if (opts.level === "investigator") {
+              if (++reviews === 1) {
+                for (const [f, content] of Object.entries(mainFiles)) writeFileSync(join(code, f), content);
+                git(code, "add", "-A");
+                git(code, "commit", "-qm", "feat(APP-9): other");
+                git(code, "push", "-q", "origin", "main");
+              }
+              return approve;
+            }
+            prompts.push(text);
+            // Only the first run adds the dependency: later turns leave the lockfile to the remedy.
+            if (text.startsWith("Implement this card now"))
+              writeFileSync(join(opts.cwd, "pnpm-lock.yaml"), "base: 1\ncard-only: 1\n");
+            fang(text, opts.cwd);
+            return report("done");
+          },
+          writes: { "src/a.ts": "card\n" },
+        },
+        { writeScope: ["src/**", "pnpm-lock.yaml"] },
+        { origin: true, lockfileExec: exec },
+      );
+      code = t.code;
+      await t.bite();
+      expect(t.status()).toBe("blocked");
+      expect(t.stops().at(-1)).toContain("**Cause:** `conflict`");
+      await t.later(10_000);
+      await t.bite();
+      return { t, prompts };
+    }
+
+    it("regenerates the lockfile with the package manager and merges without asking the fang", async () => {
+      const pm = packageManager();
+      const { t, prompts } = await conflicted(pm.exec, { "pnpm-lock.yaml": "base: 1\nmain: 1\n" });
+      expect(t.status()).toBe("done");
+      expect(pm.runs).toEqual([{ cmd: "pnpm", args: ["install", "--lockfile-only", "--ignore-scripts"] }]);
+      expect(prompts.some((p) => p.includes("The rebase stopped with conflicts in"))).toBe(false);
+      const branch = t.backend.prs[0]?.branch ?? "";
+      expect(git(t.remote, "show", `${branch}:pnpm-lock.yaml`)).toBe("base: 1\nmain: 1\ncard: 1\n");
+      expect(t.backend.prs[0]?.merged).toBe(true);
+    });
+
+    it("sends the fang only the conflicts left, saying which lockfile it regenerated", async () => {
+      const pm = packageManager();
+      const { t, prompts } = await conflicted(
+        pm.exec,
+        { "pnpm-lock.yaml": "base: 1\nmain: 1\n", "src/a.ts": "main\n" },
+        (text, cwd) => {
+          if (text.includes("The rebase stopped with conflicts in"))
+            writeFileSync(join(cwd, "src/a.ts"), "main\ncard\n");
+        },
+      );
+      expect(t.status()).toBe("done");
+      const prompt = prompts.find((p) => p.includes("The rebase stopped with conflicts in")) ?? "";
+      expect(prompt).toContain("- src/a.ts");
+      expect(prompt).not.toContain("- pnpm-lock.yaml");
+      expect(prompt).toContain("boros already regenerated pnpm-lock.yaml with the package manager");
+      const branch = t.backend.prs[0]?.branch ?? "";
+      expect(git(t.remote, "show", `${branch}:pnpm-lock.yaml`)).toBe("base: 1\nmain: 1\ncard: 1\n");
+    });
+
+    it("hands the lockfile to the fang with the error when the package manager fails", async () => {
+      const pm = packageManager(false);
+      const { t, prompts } = await conflicted(
+        pm.exec,
+        { "pnpm-lock.yaml": "base: 1\nmain: 1\n" },
+        (text, cwd) => {
+          if (text.includes("The rebase stopped with conflicts in"))
+            writeFileSync(join(cwd, "pnpm-lock.yaml"), "base: 1\nmain: 1\ncard-only: 1\n");
+        },
+      );
+      expect(t.status()).toBe("done");
+      const prompt = prompts.find((p) => p.includes("The rebase stopped with conflicts in")) ?? "";
+      expect(prompt).toContain("- pnpm-lock.yaml");
+      expect(prompt).toContain("Regenerating these lockfiles failed; run the package manager yourself:");
+      expect(prompt).toContain("ERR_PNPM_FETCH_404 registry unreachable");
+    });
   });
 
   it("records a merge that needed conflict rework, and notes in the digest when it lowers the shared-file limit", async () => {

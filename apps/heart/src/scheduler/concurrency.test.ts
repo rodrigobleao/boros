@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   type ConcurrencyRules,
   concurrencyRules,
+  exclusiveFilesIn,
   type Holder,
   overlapKind,
   STRICT_RULES,
@@ -40,8 +41,10 @@ function card(p: Partial<Card> & { id: string }): Card {
   };
 }
 
+/** The tracked migration files of the repository the test cards live in. */
+const MIGRATIONS = new Map([["boros", ["apps/heart/src/db/migrations.ts", "api/migrations/0001.sql"]]]);
 const rules = (over: Partial<{ mergeablePaths: string[]; exclusivePaths: string[] }> = {}, shared = 2) =>
-  concurrencyRules({ mergeablePaths: [], exclusivePaths: [], ...over }, shared);
+  concurrencyRules({ mergeablePaths: [], exclusivePaths: [], ...over }, shared, MIGRATIONS);
 const scope = (glob: string) => parseScope(glob, "boros");
 const as = (c: Card): Holder => holder(c.id, scopesOf(c), c);
 const running = (c: Card): Holder => as({ ...c, status: "in_progress" });
@@ -88,6 +91,44 @@ describe("which overlaps block (FIX-87)", () => {
       expect(kind(card({ id: "A-1", writeScope: [x] }), card({ id: "B-1", writeScope: [y] }), r)).toBe(
         "lock",
       );
+  });
+
+  it("locks two folder scopes that both hold a migration, and shares folders that hold none", () => {
+    const broad = card({ id: "A-1", writeScope: ["apps/heart/src/**"] });
+    const db = card({ id: "B-1", writeScope: ["apps/heart/src/db/**"] });
+    const scheduler = card({ id: "C-1", writeScope: ["apps/heart/src/scheduler/**"] });
+    expect(kind(broad, db, rules())).toBe("lock");
+    expect(kind(broad, broad, rules())).toBe("lock");
+    expect(kind(broad, scheduler, rules())).toBe("shared");
+  });
+
+  it("locks folder overlaps when the repository's files are unknown", () => {
+    const unknown = concurrencyRules({ mergeablePaths: [], exclusivePaths: [] }, 2);
+    const broad = card({ id: "A-1", writeScope: ["apps/heart/src/**"] });
+    const scheduler = card({ id: "C-1", writeScope: ["apps/heart/src/scheduler/**"] });
+    const file = card({ id: "D-1", writeScope: ["apps/heart/src/heart.ts"] });
+    expect(kind(broad, scheduler, unknown)).toBe("lock");
+    expect(kind(broad, file, unknown)).toBe("shared");
+  });
+
+  it("finds a scheduler.exclusivePaths file inside a folder scope", () => {
+    const r = concurrencyRules(
+      { mergeablePaths: [], exclusivePaths: ["**/schema.prisma"] },
+      2,
+      new Map([
+        ["boros", exclusiveFilesIn(["api/prisma/schema.prisma", "api/src/a.ts"], ["**/schema.prisma"])],
+      ]),
+    );
+    expect(
+      kind(
+        card({ id: "A-1", writeScope: ["api/**"] }),
+        card({ id: "B-1", writeScope: ["api/prisma/**"] }),
+        r,
+      ),
+    ).toBe("lock");
+    expect(
+      kind(card({ id: "A-1", writeScope: ["api/**"] }), card({ id: "B-1", writeScope: ["api/src/**"] }), r),
+    ).toBe("shared");
   });
 
   it("locks a refactor, which may move or split the files", () => {

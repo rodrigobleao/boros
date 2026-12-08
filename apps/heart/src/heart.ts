@@ -47,7 +47,13 @@ import { Notifier } from "./notifications/notifier";
 import type { BorosPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { sameProblem } from "./pipeline/duplicates";
-import { blockedWhy, conflictProtocol, digestWhy, RecoveryStore } from "./pipeline/recovery";
+import {
+  blockedWhy,
+  conflictProtocol,
+  digestWhy,
+  type LockfileExec,
+  RecoveryStore,
+} from "./pipeline/recovery";
 import { RescueService } from "./pipeline/rescue";
 import { CardRunner, type RetryFrom } from "./pipeline/runner";
 import { scopeMatcher } from "./pipeline/write-request";
@@ -62,7 +68,7 @@ import { Reconciler } from "./reconcile/reconciler";
 import { RunLog } from "./runs/runs";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "./runs/summary";
 import type { RuntimeAdapter } from "./runtimes/types";
-import { concurrencyRules } from "./scheduler/concurrency";
+import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "./scheduler/concurrency";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
 import { isCriticalFix, pickPreemptable } from "./scheduler/express";
 import { ConflictFeedback } from "./scheduler/feedback";
@@ -75,6 +81,7 @@ import {
   unproducedContracts,
   unproducedReason,
 } from "./scheduler/preflight";
+import { RepoFiles } from "./scheduler/repo-files";
 import { effectiveRisk } from "./scheduler/risk";
 import { parseScope, type Scope } from "./scheduler/scope";
 import {
@@ -144,6 +151,8 @@ export interface HeartDeps {
   checksPollMs?: number;
   /** Tokens a research session may spend (ADR 0025); tests lower it. */
   researchTokenCap?: number;
+  /** Runs the package manager that regenerates a conflicted lockfile (FIX-87); tests use a fake. */
+  lockfileExec?: LockfileExec;
   /**
    * Folders where agent runtimes keep one temporary folder per working directory (`<root>/<cwd with every
    * non-alphanumeric character as "-">`): removed when a card ends, and watched for free space. Default: the Claude
@@ -214,6 +223,8 @@ export class Heart {
   readonly scopeWaits = new ScopeWaits();
   /** The conflict-share feedback on each project's shared-file limit (FIX-87). */
   readonly conflictFeedback: ConflictFeedback;
+  /** Each checkout's tracked files, where the scheduler finds migrations inside folder scopes (FIX-87). */
+  private readonly repoFiles: RepoFiles;
   /** Each eat and lick all, and the summary the user sees when it ends (UI-35). */
   readonly runs: RunLog;
   private running = new Map<string, Promise<unknown>>(); // key project/card
@@ -426,6 +437,7 @@ export class Heart {
     });
     this.recovery = new RecoveryStore(d.db, this.now);
     this.conflictFeedback = new ConflictFeedback(d.db, this.now);
+    this.repoFiles = new RepoFiles(this.now, (m) => d.log?.warn(m));
     const lessons = new LessonStore(d.db, this.now);
     this.runner = new CardRunner({
       db: d.db,
@@ -467,6 +479,7 @@ export class Heart {
       agentTempDirs: this.agentTempDirs,
       recovery: this.recovery,
       conflictProtocol: () => conflictProtocol(d.paths.brain),
+      ...(d.lockfileExec ? { lockfileExec: d.lockfileExec } : {}),
     });
     this.cardIds = new CardIds(d.db);
     this.rescue = new RescueService({
@@ -3058,7 +3071,17 @@ export class Heart {
         return holder(r.card_id, scopes, byKey.get(`${r.project}/${r.card_id}`));
       });
     const s = this.d.settings.get().scheduler;
-    const rules = concurrencyRules(s, this.conflictFeedback.limit(slug, s.sharedFileConcurrency));
+    const globs = exclusiveGlobs(s);
+    const exclusiveFiles = new Map<string, string[]>();
+    for (const repo of this.projects.list().find((p) => p.slug === slug)?.repos ?? []) {
+      const files = this.repoFiles.files(repo.path);
+      if (files) exclusiveFiles.set(repo.name, exclusiveFilesIn(files, globs));
+    }
+    const rules = concurrencyRules(
+      s,
+      this.conflictFeedback.limit(slug, s.sharedFileConcurrency),
+      exclusiveFiles,
+    );
     return {
       cards,
       frozenContracts: frozenContracts(cards),
@@ -3070,6 +3093,8 @@ export class Heart {
 
   /** A card merged: record whether it needed conflict rework, and move the shared-file limit when due (FIX-87). */
   private mergeOutcome(project: string, card: string): void {
+    // The merge may have added a migration.
+    this.repoFiles.invalidate();
     const conflict = (this.recovery.get(project, card)?.attempts.conflict ?? 0) > 0;
     const s = this.d.settings.get().scheduler;
     const change = this.conflictFeedback.recordMerge(

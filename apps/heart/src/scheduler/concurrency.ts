@@ -38,18 +38,35 @@ export interface ConcurrencyRules {
   exclusive: string[];
   /** How many cards may write the same file at once (1: any overlap waits, as before FIX-87). */
   shared: number;
+  /**
+   * The tracked files of each repository (by repo name) that match `exclusive`: a folder region holding one of them
+   * locks. A repository missing here is unknown, and every folder region in it is taken to hold one.
+   */
+  exclusiveFiles?: ReadonlyMap<string, readonly string[]>;
 }
 
 /** The rules the settings give, with the built-in paths. `shared` is the limit in force (see ConflictFeedback). */
 export function concurrencyRules(
   s: { mergeablePaths: string[]; exclusivePaths: string[] },
   shared: number,
+  exclusiveFiles?: ReadonlyMap<string, readonly string[]>,
 ): ConcurrencyRules {
   return {
     mergeable: [...NEVER_LOCK_PATHS, ...s.mergeablePaths],
-    exclusive: [...ALWAYS_EXCLUSIVE_PATHS, ...s.exclusivePaths],
+    exclusive: exclusiveGlobs(s),
     shared: Math.max(1, shared),
+    ...(exclusiveFiles ? { exclusiveFiles } : {}),
   };
+}
+
+/** The globs two cards never write at once: migrations and scheduler.exclusivePaths. */
+export function exclusiveGlobs(s: { exclusivePaths: string[] }): string[] {
+  return [...ALWAYS_EXCLUSIVE_PATHS, ...s.exclusivePaths];
+}
+
+/** Of a repository's tracked files, those that match the exclusive globs. */
+export function exclusiveFilesIn(files: readonly string[], globs: string[]): string[] {
+  return files.filter((f) => globs.some((g) => matcher(g)(f)));
 }
 
 /** The rules before FIX-87: any overlap waits. */
@@ -67,8 +84,8 @@ function matcher(glob: string): (path: string) => boolean {
 
 /**
  * Whether everything a scope may write lies inside one of `globs`. A file scope is tested as it is; a folder scope
- * (`dir/**`) by a path inside its folder. Imprecise only towards "no", which costs parallelism for mergeable paths
- * and is caught by the region rule for exclusive ones.
+ * (`dir/**`) by a path inside its folder. Imprecise only towards "no", which only costs parallelism for mergeable
+ * paths; exclusive paths use touchesExclusive, which also looks inside folders.
  */
 export function within(scope: Scope, globs: string[]): boolean {
   if (globs.length === 0) return false;
@@ -77,6 +94,21 @@ export function within(scope: Scope, globs: string[]): boolean {
   const probe = exact ? prefix.join("/") : [...prefix, "__boros_probe__"].join("/");
   if (probe === "") return false;
   return globs.some((g) => matcher(g)(probe));
+}
+
+/**
+ * Whether a region may write an exclusive path: it lies inside an exclusive glob, or it is a folder (or pattern) that
+ * holds a tracked file matching one. With the repository's files unknown, any folder region may.
+ */
+export function touchesExclusive(region: Scope, rules: ConcurrencyRules): boolean {
+  if (rules.exclusive.length === 0) return false;
+  if (within(region, rules.exclusive)) return true;
+  const glob = region.glob.replace(/^\.\//, "").replace(/\/+$/, "");
+  if (staticPrefix(glob).join("/") === glob) return false;
+  const files = rules.exclusiveFiles?.get(region.repo);
+  if (!files) return true;
+  const inRegion = matcher(glob);
+  return files.some((f) => inRegion(f));
 }
 
 /** What an overlap between two cards' scopes does to the second card. */
@@ -130,7 +162,7 @@ export function overlapKind(
   if (!scopesOverlap(a, b)) return { kind: "none" };
   const r = region(a, b);
   if (within(r, rules.mergeable)) return { kind: "none" };
-  if (within(r, rules.exclusive)) return { kind: "lock", region: r, why: "exclusive path" };
+  if (touchesExclusive(r, rules)) return { kind: "lock", region: r, why: "exclusive path" };
   const refactor = [ca, cb].find((h) => h.card?.type === "refactor");
   if (refactor)
     return { kind: "lock", region: r, why: `${refactor.id} is a refactor that may move or split files` };
