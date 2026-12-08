@@ -280,6 +280,11 @@ export class Heart {
   /** A tick is under way, and an event asked for one more after it. */
   private ticking = false;
   private tickAgain = false;
+  /**
+   * The recovery after a restart, while it runs: a tick waits for it, so it never takes the cards still cached as
+   * running for finished work (which would end an eat that was on before the restart).
+   */
+  private recovering: Promise<unknown> | null = null;
 
   constructor(private readonly d: HeartDeps) {
     this.agentTempDirs = d.agentTempDirs ?? defaultAgentTempDirs();
@@ -661,9 +666,16 @@ export class Heart {
    * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions,
    * release its leases and put its cards back in Ready so they run again: on their branch when it is on the remote
    * (its pull request is never overwritten) or they were retried, otherwise from the default branch. A card awaiting
-   * approval was not running: it waits for the approval again.
+   * approval was not running: it waits for the approval again. The next tick starts the Ready ones again by itself,
+   * ahead of new cards and whether or not their project eats (see resumeRecovered).
    */
   async recover(): Promise<string[]> {
+    const run = this.recoverCards();
+    this.recovering = run.catch(() => {});
+    return run;
+  }
+
+  private async recoverCards(): Promise<string[]> {
     const ended = this.now().toISOString();
     this.d.db.run("UPDATE sessions SET state = 'ended', ended_at = ? WHERE state != 'ended'", ended);
     const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
@@ -729,14 +741,90 @@ export class Heart {
         : "continues on its branch if it pushed one, otherwise starts from the default branch";
       await this.setCardStatus(project, card, "ready");
       restarted.push(`${project.slug}/${card.id}`);
+      this.rememberResume(`${project.slug}/${card.id}`);
       this.notify(
         "card.handoff",
         `${card.id} will start again`,
-        `boros restarted while this card was running. It is back in Ready and ${from}.`,
+        `boros restarted while this card was running. It starts again by itself and ${from}.`,
         `/p/${project.slug}/board`,
       );
     }
     return restarted;
+  }
+
+  /** Cards a restart interrupted (project/card): the tick starts them again first. Kept across restarts. */
+  private resumeList(): string[] {
+    const raw = this.d.db.kvGet(RESUME_KEY);
+    if (!raw) return [];
+    try {
+      const value: unknown = JSON.parse(raw);
+      return Array.isArray(value) ? value.filter((k): k is string => typeof k === "string") : [];
+    } catch (e) {
+      this.problem(new Error(`unreadable ${RESUME_KEY}: ${e instanceof Error ? e.message : String(e)}`));
+      return [];
+    }
+  }
+
+  private saveResumeList(keys: string[]): void {
+    this.d.db.kvSet(RESUME_KEY, keys.length > 0 ? JSON.stringify(keys) : "");
+  }
+
+  private rememberResume(key: string): void {
+    const keys = this.resumeList();
+    if (!keys.includes(key)) this.saveResumeList([...keys, key]);
+  }
+
+  /**
+   * Start again the cards a restart interrupted, in the free slots, before any new card and whatever the project's
+   * eat state. Like any card they wait while the disk is low or no slot is free (principle 7). A card that is no
+   * longer Ready (the user cancelled or moved it) or whose project was removed is forgotten; one being edited, whose
+   * write scope overlaps a running card's lease, or whose project's cards cannot be read, waits for a later tick.
+   * Returns the slots left.
+   */
+  private async resumeRecovered(
+    projects: Project[],
+    cardsBy: Map<string, Card[]>,
+    slots: number,
+  ): Promise<number> {
+    const keys = this.resumeList();
+    if (keys.length === 0) return slots;
+    let free = slots;
+    const left: string[] = [];
+    for (const key of keys) {
+      const slash = key.indexOf("/");
+      const slug = key.slice(0, slash);
+      const id = key.slice(slash + 1);
+      const project = projects.find((p) => p.slug === slug);
+      if (!project || this.running.has(key)) continue;
+      if (this.diskLow || free <= 0) {
+        left.push(key);
+        continue;
+      }
+      const cards =
+        cardsBy.get(slug) ??
+        (await this.cards(project).catch((e: unknown) => {
+          this.problem(e, `card list of ${slug} to resume ${id} after a restart`);
+          return null;
+        }));
+      if (!cards) {
+        left.push(key);
+        continue;
+      }
+      const card = cards.find((c) => c.id === id);
+      if (card?.status !== "ready") continue;
+      // Like any start, it waits while it is being edited, its write scope overlaps a running card's lease or a
+      // contract it consumes is not ready (recover() released every lease, so nothing else guards the scope).
+      const picked = this.pick(cards, (c) => c.id === id);
+      if (!picked) {
+        left.push(key);
+        continue;
+      }
+      this.launch(project, picked);
+      if (cardsBy.has(slug)) this.markStarted(cardsBy, slug, id);
+      free--;
+    }
+    this.saveResumeList(left);
+    return free;
   }
 
   stop(): void {
@@ -3601,6 +3689,7 @@ export class Heart {
 
   /** The control loop: the economy's stop/resume and Always Feasting, then fill free agent slots by fair share. */
   async tick(): Promise<FeastState> {
+    if (this.recovering) await this.recovering;
     const s = this.d.settings.get();
     const projects = this.projects.list();
     const slugs = projects.map((p) => p.slug);
@@ -3633,7 +3722,9 @@ export class Heart {
     await this.resumeParked(projects, cardsBy);
     const active = this.activeCount();
     const signals = this.signals();
-    const decision = decideParallelism(active, startable, signals, s.scheduler);
+    // Cards a restart interrupted can start whether or not their project eats: they count as startable too (an
+    // eating project's may be counted twice, which only raises a ceiling maxAgents still caps).
+    const decision = decideParallelism(active, startable + this.resumeList().length, signals, s.scheduler);
     const diskLow = diskLimit(signals.freeDiskGb, s.scheduler.minFreeDiskGb);
     if (diskLow && !this.diskLow) {
       this.machineProblem("ENOSPC", "scheduler", `No new card starts: ${diskLow}.`, "disk.low");
@@ -3644,7 +3735,9 @@ export class Heart {
 
     // A self-update is due: nothing new starts, so the running work drains and the heart restarts on the new code.
     const holding = this.updater.holding();
-    let slots = holding ? 0 : this.startUrgent(projects, cardsBy, decision.allowed - active);
+    // Cards a restart interrupted take the free slots before anything new starts.
+    const free = holding ? 0 : await this.resumeRecovered(projects, cardsBy, decision.allowed - active);
+    let slots = holding ? 0 : this.startUrgent(projects, cardsBy, free);
     while (slots > 0) {
       const slug = this.economy.next(states);
       if (!slug) break;
@@ -4125,6 +4218,8 @@ const HEART_CARD = /^(RESCUE|ADOPT|LESSONS)-\d+$/;
 
 /** Set once a project's cards were listed in full, so an empty cache of it means it has none. */
 const listedKey = (project: string): string => `cards-listed:${project}`;
+/** kv key of the cards a restart interrupted, which the tick starts again (FIX-65). */
+const RESUME_KEY = "restart.resume";
 
 /** Statuses of a card that reaches its end without anyone acting: it may track a blocking bug. */
 const RUNS_BY_ITSELF: ReadonlySet<CardStatus> = new Set<CardStatus>([
