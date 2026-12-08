@@ -376,3 +376,114 @@ describe("session cost", () => {
     ]);
   });
 });
+
+describe("models and efforts per action", () => {
+  function manager() {
+    const home = tempDir("session-models");
+    const settings = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(home, "settings.yaml"),
+      changelogFile: join(home, "changelog.jsonl"),
+    });
+    settings.update({
+      runtimes: { fake: { enabled: true }, codex: { enabled: true } },
+      roles: {
+        judge: [{ runtime: "fake", tier: "reasoning", model: "fable", effort: "high" }],
+        chew: [
+          { runtime: "fake", tier: "reasoning", model: "fable", risks: ["high"] },
+          { runtime: "fake", tier: "reasoning" },
+        ],
+        fang: [
+          { runtime: "fake", tier: "reasoning", model: "opus", effort: "high", risks: ["high"] },
+          { runtime: "fake", tier: "standard" },
+        ],
+        handoff: [{ runtime: "codex", tier: "standard", model: "gpt-5", effort: "max" }],
+      },
+    });
+    const fake = new FakeAdapter({ calls: () => [call] });
+    // A runtime without effort support, played by the fake so nothing runs for real.
+    const codex = new FakeAdapter();
+    const db = new Db(":memory:");
+    const sessions = new SessionManager({
+      db,
+      hub: new Hub(),
+      settings,
+      adapters: { fake, codex },
+      transcriptsDir: join(home, "transcripts"),
+      usage: { onRateLimit: () => {} },
+      isolated: () => true,
+      brainVersion: "1.0.0",
+    });
+    const start = (role: "judge" | "chew" | "fang" | "handoff", risk: "low" | "high" | null) =>
+      sessions.start({
+        project: "app",
+        kind: role === "judge" ? "judge" : role === "chew" ? "chew" : "fang",
+        role,
+        risk,
+        title: role,
+        cardId: null,
+        cwd: home,
+        level: role === "fang" || role === "handoff" ? "executor" : "investigator",
+        instructions: "",
+        readDirs: [],
+        skillDirs: [],
+        allowWebSearch: false,
+      });
+    return { sessions, fake, codex, db, start };
+  }
+  const call = {
+    provider: "anthropic",
+    responseModel: "claude-fable-5-2",
+    latencyMs: 100,
+    inputTokens: 10,
+    outputTokens: 5,
+    cacheReadInputTokens: 0,
+    cacheCreationInputTokens: 0,
+    cacheCreation1hInputTokens: 0,
+    reasoningOutputTokens: null,
+    webSearchRequests: 0,
+  };
+  const invoked = (opts: StartOptions | undefined) => ({ model: opts?.model, effort: opts?.effort });
+
+  it("starts the judge and a high-risk review on fable while a high-risk implementation stays on opus/high", () => {
+    const { fake, start, sessions } = manager();
+    const ids = [start("judge", null), start("chew", "high"), start("fang", "high")].map((s) => s.id);
+    expect(fake.sessions.map(invoked)).toEqual([
+      { model: "fable", effort: "high" },
+      { model: "fable", effort: undefined },
+      { model: "opus", effort: "high" },
+    ]);
+    for (const id of ids) sessions.end(id);
+  });
+
+  it("keeps the tier's model at the default effort for actions that choose none", () => {
+    const { fake, start, sessions } = manager();
+    const ids = [start("chew", "low"), start("fang", "low")].map((s) => s.id);
+    expect(fake.sessions.map(invoked)).toEqual([
+      { model: "fake", effort: undefined },
+      { model: "fake", effort: undefined },
+    ]);
+    for (const id of ids) sessions.end(id);
+  });
+
+  it("never passes an effort to a runtime without effort support", () => {
+    const { codex, start, sessions } = manager();
+    const info = start("handoff", null);
+    expect(codex.sessions.map(invoked)).toEqual([{ model: "gpt-5", effort: undefined }]);
+    sessions.end(info.id);
+  });
+
+  it("records each call's requested model and effort in llm_calls", async () => {
+    const { db, start, sessions } = manager();
+    const judge = start("judge", null);
+    await sessions.send(judge.id, "decide");
+    const chew = start("chew", "low");
+    await sessions.send(chew.id, "review");
+    expect(db.all("SELECT request_model, request_effort FROM llm_calls ORDER BY seq")).toEqual([
+      { request_model: "fable", request_effort: "high" },
+      { request_model: "fake", request_effort: null },
+    ]);
+    sessions.end(judge.id);
+    sessions.end(chew.id);
+  });
+});

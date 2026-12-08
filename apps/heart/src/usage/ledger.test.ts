@@ -38,6 +38,7 @@ const context = (c: Partial<CallContext> = {}): CallContext => ({
   sessionId: "s1",
   runtime: "claude",
   requestModel: "opus",
+  requestEffort: null,
   project: "app",
   cardId: "APP-1",
   phase: "implement",

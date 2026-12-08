@@ -1,4 +1,4 @@
-import type { RuntimeId } from "@boros/shared";
+import type { Effort, RuntimeId } from "@boros/shared";
 import type { SandboxPolicy } from "../sandbox/policy";
 
 export type PermissionLevel = "planner" | "investigator" | "executor";
@@ -8,6 +8,8 @@ export interface StartOptions {
    * The runtime loads the repository's own CLAUDE.md / AGENTS.md / .claude/ from here, like any coding agent. */
   cwd: string;
   model: string;
+  /** How hard the model thinks; absent = the runtime's default. Only set for runtimes with effort support. */
+  effort?: Effort;
   level: PermissionLevel;
   /** boros's own rules + the card or project facts (Constitution, protocol, card brief). */
   instructions: string;

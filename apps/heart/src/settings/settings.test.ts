@@ -178,7 +178,68 @@ describe("resolveRole", () => {
       runtime: "claude",
       tier: "reasoning",
       model: "opus",
+      effort: null,
     });
+  });
+
+  it("keeps a user's old tier-only assignments working unchanged", () => {
+    const dir = tempDir("settings");
+    writeFileSync(
+      join(dir, "settings.yaml"),
+      [
+        "roles:",
+        "  judge: [{ runtime: claude, tier: standard }]",
+        "  fang:",
+        "    - { runtime: claude, tier: reasoning, risks: [high] }",
+        "    - { runtime: claude, tier: fast }",
+        "",
+      ].join("\n"),
+    );
+    const s = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(dir, "settings.yaml"),
+      changelogFile: join(dir, "changelog.jsonl"),
+    });
+    expect(resolveRole(s.get(), "judge", null)).toEqual({
+      runtime: "claude",
+      tier: "standard",
+      model: "sonnet",
+      effort: null,
+    });
+    expect(resolveRole(s.get(), "fang", "high").model).toBe("opus");
+    expect(resolveRole(s.get(), "fang", "low").model).toBe("haiku");
+  });
+
+  it("uses the model and effort chosen for an action instead of the tier's", () => {
+    const { s } = store();
+    s.update({
+      roles: {
+        judge: [{ runtime: "claude", tier: "reasoning", model: "fable", effort: "high" }],
+        chew: [
+          { runtime: "claude", tier: "reasoning", model: "fable", risks: ["high"] },
+          { runtime: "claude", tier: "reasoning" },
+        ],
+      },
+    });
+    expect(resolveRole(s.get(), "judge", null)).toMatchObject({ model: "fable", effort: "high" });
+    expect(resolveRole(s.get(), "chew", "high")).toMatchObject({ model: "fable", effort: null });
+    expect(resolveRole(s.get(), "chew", "low")).toMatchObject({ model: "opus", effort: null });
+  });
+
+  it("drops the effort of a runtime that takes none", () => {
+    const { s } = store();
+    s.update({
+      runtimes: { codex: { enabled: true } },
+      roles: { judge: [{ runtime: "codex", tier: "reasoning", effort: "max" }] },
+    });
+    expect(resolveRole(s.get(), "judge", null)).toMatchObject({ runtime: "codex", effort: null });
+  });
+
+  it("rejects an effort level the runtimes do not know", () => {
+    const { s } = store();
+    expect(() =>
+      s.update({ roles: { judge: [{ runtime: "claude", tier: "reasoning", effort: "extreme" }] } }),
+    ).toThrow();
   });
 
   it("runs the judge on the model set for it", () => {
