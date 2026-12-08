@@ -1,7 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { EventName, Period } from "@boros/shared";
+import {
+  type EventName,
+  type InboxNotification,
+  type InboxPage,
+  type InboxQuery,
+  NOTIFICATION_KIND_OF,
+  NOTIFICATION_KINDS,
+  type NotificationKind,
+  type NotificationLevel,
+  type Period,
+} from "@boros/shared";
 import * as webpush from "web-push";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
@@ -50,6 +60,32 @@ export function pushHealth(db: Db): PushHealth {
     .all<{ value: string }>("SELECT value FROM kv WHERE key LIKE 'push.error:%'")
     .map((r) => JSON.parse(r.value) as PushProblem);
   return { devices, problems };
+}
+
+const PAGE_SIZE = 30;
+
+/** The project a notification's link points into. */
+function projectOf(url: string | null): string | null {
+  return url?.match(/^\/p\/([^/?#]+)/)?.[1] ?? null;
+}
+
+const kindOf = (event: string): NotificationKind =>
+  Object.hasOwn(NOTIFICATION_KIND_OF, event) ? NOTIFICATION_KIND_OF[event as EventName] : "system";
+
+function inboxItem(r: NotificationRecord): InboxNotification {
+  return {
+    id: r.id,
+    event: r.event,
+    kind: kindOf(r.event),
+    level: r.level as NotificationLevel,
+    title: r.title,
+    body: r.body,
+    url: r.url,
+    project: projectOf(r.url),
+    read: r.read === 1,
+    pushed: r.pushed === 1,
+    at: r.at,
+  };
 }
 
 /**
@@ -103,11 +139,96 @@ export class Notifier {
     );
     this.hub.publish({ type: "notification", event, level, title, body, url });
     const short = body.length > PUSH_BODY_MAX ? `${body.slice(0, PUSH_BODY_MAX - 1)}…` : body;
-    if (push) await this.push({ title, body: short, url: url ?? "/" });
+    // A tap opens this notification in the Inbox, where its actions are.
+    if (push) await this.push({ title, body: short, url: `/inbox/${id}` });
   }
 
   list(limit = 100): NotificationRecord[] {
     return this.db.all<NotificationRecord>("SELECT * FROM notifications ORDER BY at DESC LIMIT ?", limit);
+  }
+
+  /** One page of the Inbox, newest first, with the count behind every filter option. */
+  inbox(query: InboxQuery): InboxPage {
+    const where: string[] = [];
+    const params: Array<string | number> = [];
+    if (query.kind) {
+      const events = Object.entries(NOTIFICATION_KIND_OF)
+        .filter(([, kind]) => kind === query.kind)
+        .map(([event]) => event);
+      // Events no longer known read as "system" (kindOf), so that filter lists them too.
+      const known = Object.keys(NOTIFICATION_KIND_OF);
+      const unknown = query.kind === "system" ? ` OR event NOT IN (${known.map(() => "?").join(",")})` : "";
+      where.push(`(event IN (${events.map(() => "?").join(",")})${unknown})`);
+      params.push(...events, ...(unknown ? known : []));
+    }
+    if (query.state) {
+      where.push("read = ?");
+      params.push(query.state === "read" ? 1 : 0);
+    }
+    if (query.project) {
+      // Compared by prefix length, not LIKE, so no character of the slug is a wildcard.
+      const base = `/p/${query.project}`;
+      where.push("(url = ? OR substr(url, 1, ?) = ?)");
+      params.push(base, base.length + 1, `${base}/`);
+    }
+    if (query.before) {
+      const [at = "", id = ""] = query.before.split("|");
+      where.push("(at < ? OR (at = ? AND id < ?))");
+      params.push(at, at, id);
+    }
+    const limit = query.limit ?? PAGE_SIZE;
+    const rows = this.db.all<NotificationRecord>(
+      `SELECT * FROM notifications ${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY at DESC, id DESC LIMIT ?`,
+      ...params,
+      limit + 1,
+    );
+    const items = rows.slice(0, limit);
+    const last = items.at(-1);
+    return {
+      items: items.map(inboxItem),
+      next: rows.length > limit && last ? `${last.at}|${last.id}` : null,
+      counts: this.inboxCounts(query),
+    };
+  }
+
+  get(id: string): InboxNotification | null {
+    const row = this.db.get<NotificationRecord>("SELECT * FROM notifications WHERE id = ?", id);
+    return row ? inboxItem(row) : null;
+  }
+
+  /** False when there is no such notification. */
+  markOneRead(id: string): boolean {
+    if (!this.get(id)) return false;
+    this.db.run("UPDATE notifications SET read = 1 WHERE id = ?", id);
+    return true;
+  }
+
+  private inboxCounts(query: InboxQuery): InboxPage["counts"] {
+    const groups = this.db.all<{ event: string; read: number; url: string | null; n: number }>(
+      "SELECT event, read, url, COUNT(*) AS n FROM notifications GROUP BY event, read, url",
+    );
+    const kind: Record<string, number> = { all: 0 };
+    for (const k of NOTIFICATION_KINDS) kind[k] = 0;
+    const state: Record<string, number> = { all: 0, unread: 0, read: 0 };
+    const project: Record<string, number> = { all: 0 };
+    const add = (counts: Record<string, number>, key: string | null, n: number) => {
+      counts.all = (counts.all ?? 0) + n;
+      if (key !== null) counts[key] = (counts[key] ?? 0) + n;
+    };
+    for (const g of groups) {
+      const is = {
+        kind: kindOf(g.event),
+        state: g.read === 1 ? "read" : "unread",
+        project: projectOf(g.url),
+      };
+      const kindFits = !query.kind || is.kind === query.kind;
+      const stateFits = !query.state || is.state === query.state;
+      const projectFits = !query.project || is.project === query.project;
+      if (stateFits && projectFits) add(kind, is.kind, g.n);
+      if (kindFits && projectFits) add(state, is.state, g.n);
+      if (kindFits && stateFits) add(project, is.project, g.n);
+    }
+    return { kind, state, project };
   }
 
   unread(): number {
