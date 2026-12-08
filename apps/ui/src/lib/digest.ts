@@ -1,4 +1,4 @@
-import type { Decision, Digest, DigestDay, DigestItem, DigestKind } from "@boros/shared";
+import type { Digest, DigestDay, DigestItem, DigestKind } from "@boros/shared";
 
 /** Where the heart serves a project's digest; `open` counts the visit as opening it (open rate). */
 export function digestPath(project: string, open = false): string {
@@ -32,32 +32,19 @@ export function digestSections(digest: Digest): DigestSection[] {
 }
 
 export interface DigestPageSections {
-  /** Important decisions, pinned on top. */
-  pinned: DigestItem[];
   /** Failures and parked cards. */
   exceptions: DigestSection[];
-  /** Everything else, collapsed; merged cards are left to `mergedLine`. */
+  /** Actions and notes, collapsed; merged cards are left to `mergedLine`. */
   routine: DigestSection[];
   routineCount: number;
 }
 
-/**
- * The digest page's order. A decision is important when it is a one-way door or was taken with low confidence; one
- * whose record is not loaded counts as important, so nothing is hidden by mistake.
- */
-export function digestPageSections(
-  digest: Digest,
-  decisions: ReadonlyArray<Pick<Decision, "id" | "door" | "confidence">>,
-): DigestPageSections {
-  const routineRefs = new Set(
-    decisions.filter((d) => d.door === "two-way" && d.confidence !== "low").map((d) => d.id),
-  );
-  const pinned = digest.items.filter((i) => i.kind === "decision" && !routineRefs.has(i.ref));
-  const rest = digest.items.filter((i) => !pinned.includes(i));
-  const exceptions = sectionsOf(rest, ["failure", "parked"]);
-  const routine = sectionsOf(rest, ["decision", "action", "note"]);
-  const merged = rest.filter((i) => i.kind === "merged").length;
-  return { pinned, exceptions, routine, routineCount: routine.reduce((n, s) => n + s.items.length, merged) };
+/** The digest page below its Decisions section, which lists every decision item (`decisionGroups`). */
+export function digestPageSections(digest: Digest): DigestPageSections {
+  const exceptions = sectionsOf(digest.items, ["failure", "parked"]);
+  const routine = sectionsOf(digest.items, ["action", "note"]);
+  const merged = digest.items.filter((i) => i.kind === "merged").length;
+  return { exceptions, routine, routineCount: routine.reduce((n, s) => n + s.items.length, merged) };
 }
 
 /** How many items still wait for the user's audit. */
