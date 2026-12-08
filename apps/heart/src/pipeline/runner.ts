@@ -38,6 +38,7 @@ import {
   parseVerdict,
 } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
+import { cardStart, findCardBranch, unusedBranch } from "./recovery";
 import {
   classifyWidening,
   isFree,
@@ -109,32 +110,19 @@ const Retry = z.object({
   found: z.boolean(),
   /** The branch of the earlier work. Records saved before it was kept have none. */
   branch: z.string().optional(),
+  /**
+   * The user restarted the card from scratch: its next run starts `branch`, a new one, from the default branch. Set
+   * back to false once that branch exists, so a later restart continues on it.
+   */
+  scratch: z.boolean().optional(),
 });
 type Retry = z.infer<typeof Retry>;
 
+/** Where a retried card's next run starts: its existing branch, or a new one after closing its pull request. */
+export type RetryFrom = "branch" | "scratch";
+
 /** The pull request a card's run opened, so a retry continues on it. */
 const SavedPullRequest = z.object({ branch: z.string(), number: z.number(), url: z.string() });
-
-/**
- * The ref holding a card's earlier work, or null when its branch no longer exists. The remote branch (the one of the
- * pull request) wins, unless the local one only adds commits to it.
- */
-export async function findCardBranch(
-  git: Git,
-  branch: string,
-): Promise<{ ref: string | null; remote: string | null }> {
-  const resolve = async (ref: string) => {
-    const r = await git.tryRun("rev-parse", "--verify", "--quiet", `${ref}^{commit}`);
-    return r.ok ? r.out : null;
-  };
-  const localRef = `refs/heads/${branch}`;
-  const remoteRef = `refs/remotes/origin/${branch}`;
-  const local = await resolve(localRef);
-  const remote = await resolve(remoteRef);
-  if (!remote) return { ref: local ? localRef : null, remote: null };
-  const ahead = local && (await git.tryRun("merge-base", "--is-ancestor", remoteRef, localRef)).ok;
-  return { ref: ahead ? localRef : remoteRef, remote };
-}
 
 /** The newest pull request whose head is one of these commits, from the `refs/pull/<n>/head` refs GitHub publishes. */
 export async function findPullRequest(git: Git, ...shas: string[]): Promise<number | null> {
@@ -515,29 +503,61 @@ export class CardRunner {
   /**
    * Record that a blocked card is to run again from its branch, with why it was blocked and why it is retried, and
    * say so on its issue. The caller puts the card back in Ready.
+   *
+   * `from: "scratch"` is the only way a card starts over (FIX-63): its open pull requests are closed with a comment,
+   * their branch is kept, and the next run starts a new branch from the default branch.
    */
   async prepareRetry(
     project: Project,
     card: Card,
     reason: string,
-  ): Promise<{ branch: string; found: boolean }> {
+    from: RetryFrom = "branch",
+  ): Promise<{ branch: string; found: boolean; closed: number[] }> {
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
     const git = new Git(repo.path);
     if ((await git.tryRun("remote", "get-url", "origin")).ok) await git.tryRun("fetch", "--prune", "origin");
+    if (from === "scratch") return this.prepareScratch(project, card, git, reason);
     const branch = this.branchOf(project.slug, card);
     const found = (await findCardBranch(git, branch)).ref !== null;
     const blocked = this.blockedWhy(project.slug, card.id);
-    const from = found
+    const where = found
       ? `It continues on branch \`${branch}\`, keeping its work.`
       : `Branch \`${branch}\` no longer exists: it starts again from the default branch.`;
     await this.d.backend.comment(
       project,
       card,
-      `### boros retries this card\n\n${reason}\n\n${from}\n\n**It was blocked because:** ${blocked}`,
+      `### boros retries this card\n\n${reason}\n\n${where}\n\n**It was blocked because:** ${blocked}`,
     );
     this.saveRetry(project.slug, card.id, { reason, blocked, found, branch });
-    return { branch, found };
+    return { branch, found, closed: [] };
+  }
+
+  /** Restart a card from scratch: close its pull requests with a comment and record a new branch for its next run. */
+  private async prepareScratch(
+    project: Project,
+    card: Card,
+    git: Git,
+    reason: string,
+  ): Promise<{ branch: string; found: boolean; closed: number[] }> {
+    const old = this.branchOf(project.slug, card);
+    const branch = await unusedBranch(git, branchName(card));
+    const blocked = this.blockedWhy(project.slug, card.id);
+    const closed = await this.d.backend.closePullRequests(
+      project,
+      card,
+      `Closed: card ${card.id} restarts from scratch on branch \`${branch}\`, as asked: ${reason}\n\nThis branch is kept with its work.`,
+    );
+    this.forgetPullRequest(project.slug, card.id);
+    const prs =
+      closed.length > 0 ? `Closed its pull request(s) ${closed.map((n) => `#${n}`).join(", ")}; ` : "";
+    await this.d.backend.comment(
+      project,
+      card,
+      `### boros restarts this card from scratch\n\n${reason}\n\n${prs}branch \`${old}\` is kept. The next run starts branch \`${branch}\` from the default branch.\n\n**It was blocked because:** ${blocked}`,
+    );
+    this.saveRetry(project.slug, card.id, { reason, blocked, found: false, branch, scratch: true });
+    return { branch, found: false, closed };
   }
 
   /**
@@ -567,6 +587,11 @@ export class CardRunner {
       project: key.slice(0, key.indexOf("/")),
       card: entry.card,
     }));
+  }
+
+  /** The card's pull requests were closed (it was cancelled): a later run opens a new one on its branch. */
+  forgetPullRequest(project: string, cardId: string): void {
+    this.d.db.kvSet(`pr:${project}/${cardId}`, "");
   }
 
   isRetry(project: string, cardId: string): boolean {
@@ -609,8 +634,21 @@ export class CardRunner {
   }
 
   /**
-   * The card's worktree. A new run starts a new branch from the default branch; a retry continues on the card's
-   * existing branch, or says on the issue that it is gone.
+   * The branch a run works on. A retry keeps the name of the earlier work; any other run also keeps it while that
+   * branch exists on the remote (it holds the card's pull request), and otherwise names its branch after the current
+   * title. Reads the refs last fetched.
+   */
+  private async runBranch(project: string, card: Card, git: Git): Promise<string> {
+    const earlier = this.branchOf(project, card);
+    if (this.isRetry(project, card.id)) return earlier;
+    return (await findCardBranch(git, earlier)).remote !== null ? earlier : branchName(card);
+  }
+
+  /**
+   * The card's worktree. A run continues on the card's existing branch whenever that branch is on the remote (its
+   * pull request is never overwritten, FIX-63) or the card is retried; otherwise it starts the branch from the default
+   * branch. Only a restart from scratch (a retry `scratch`) starts over, on a new branch. A retry whose branch is
+   * gone says so on the issue.
    */
   private async openWorktree(
     project: Project,
@@ -619,32 +657,34 @@ export class CardRunner {
     worktree: string,
     branch: string,
     base: string,
-  ): Promise<{ resumed: boolean; remote: string | null }> {
+  ): Promise<{ resumed: boolean; remote: string | null; scratch: boolean }> {
     const retry = this.retryOf(project.slug, card.id);
-    if (retry) {
-      // A run cut short by a restart leaves its worktree behind: keep what is in it.
-      if (existsSync(worktree)) await this.keepWork(worktree, `wip(${card.id}): kept before a retry`);
-      await git.removeWorktree(worktree);
-      if ((await git.tryRun("remote", "get-url", "origin")).ok)
-        await git.tryRun("fetch", "--prune", "origin");
-      const { ref, remote } = await findCardBranch(git, branch);
-      if (ref) {
-        if (ref.startsWith("refs/remotes/")) await git.run("branch", "--no-track", "-f", branch, ref);
-        mkdirSync(dirname(worktree), { recursive: true });
-        await git.run("worktree", "add", worktree, branch);
-        return { resumed: true, remote };
-      }
-      if (retry.found) {
-        await this.d.backend.comment(
-          project,
-          card,
-          `### boros retries this card from the default branch\n\nBranch \`${branch}\` no longer exists.`,
-        );
-        this.saveRetry(project.slug, card.id, { ...retry, found: false });
-      }
+    const scratch = retry?.scratch === true;
+    // A run cut short by a restart leaves its worktree behind: keep what is in it, on its branch.
+    if (existsSync(worktree))
+      await this.keepWork(worktree, `wip(${card.id}): kept before ${retry ? "a retry" : "a new run"}`);
+    await git.removeWorktree(worktree);
+    if ((await git.tryRun("remote", "get-url", "origin")).ok) await git.tryRun("fetch", "--prune", "origin");
+    const start = await cardStart(git, branch, { retry: retry !== null, fresh: scratch });
+    if (start.kind === "resume") {
+      if (start.ref.startsWith("refs/remotes/"))
+        await git.run("branch", "--no-track", "-f", branch, start.ref);
+      mkdirSync(dirname(worktree), { recursive: true });
+      await git.run("worktree", "add", worktree, branch);
+      return { resumed: true, remote: start.remote, scratch: false };
+    }
+    if (retry?.found) {
+      await this.d.backend.comment(
+        project,
+        card,
+        `### boros retries this card from the default branch\n\nBranch \`${branch}\` no longer exists.`,
+      );
+      this.saveRetry(project.slug, card.id, { ...retry, found: false });
     }
     await git.addWorktree(worktree, branch, base);
-    return { resumed: false, remote: null };
+    // The new branch exists now: a later restart continues on it.
+    if (retry && scratch) this.saveRetry(project.slug, card.id, { ...retry, scratch: false });
+    return { resumed: false, remote: null, scratch };
   }
 
   /** The card's pull request: the one it already has when it continues on its branch, otherwise a new one. */
@@ -751,11 +791,11 @@ export class CardRunner {
     if (!repo) throw new Error(`unknown repo ${card.repo}`);
     const risk = effectiveRisk(card, project.slug);
     const git = new Git(repo.path);
-    // A new run names its branch after the current title; a retry keeps the name of the earlier work.
-    const branch = this.isRetry(project.slug, card.id) ? this.branchOf(project.slug, card) : branchName(card);
     const worktree = join(this.d.worktreesDir, project.slug, card.id);
     const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
-    if (hasRemote) await git.tryRun("fetch", "origin");
+    // Pruned: a branch deleted on the remote (its pull request closed) must not count as the card's.
+    if (hasRemote) await git.tryRun("fetch", "--prune", "origin");
+    const branch = await this.runBranch(project.slug, card, git);
     const defaultBranch = await git.defaultBranch();
     const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
 
@@ -794,7 +834,11 @@ export class CardRunner {
           [
             brief,
             await this.relatedFacts(project, card, worktree),
-            retry ? retryBrief(retry, start.resumed, branch, defaultBranch) : "",
+            retry
+              ? retryBrief(retry, start, branch, defaultBranch)
+              : start.resumed
+                ? resumeBrief(branch)
+                : "",
           ]
             .filter((x) => x !== "")
             .join("\n\n"),
@@ -2251,16 +2295,31 @@ function onlyTheUser(report: FangReport | null): boolean {
   );
 }
 
-function retryBrief(retry: Retry, resumed: boolean, branch: string, defaultBranch: string): string {
-  const where = resumed
-    ? `Your worktree is on the card's existing branch \`${branch}\`, with the work of earlier runs. Review it and continue from it; do not start over. Every file the branch changes must be inside the write scope.`
-    : `The card's earlier branch no longer exists: your worktree starts from \`${defaultBranch}\`.`;
+const CONTINUE = (branch: string) =>
+  `Your worktree is on the card's existing branch \`${branch}\`, with the work of earlier runs. Review it and continue from it; do not start over. Every file the branch changes must be inside the write scope.`;
+
+function retryBrief(
+  retry: Retry,
+  start: { resumed: boolean; scratch: boolean },
+  branch: string,
+  defaultBranch: string,
+): string {
+  const where = start.resumed
+    ? CONTINUE(branch)
+    : start.scratch
+      ? `The card was restarted from scratch: its earlier pull request is closed and your worktree starts a new branch \`${branch}\` from \`${defaultBranch}\`.`
+      : `The card's earlier branch no longer exists: your worktree starts from \`${defaultBranch}\`.`;
   return [
-    "### Retry of a blocked card",
+    start.scratch ? "### Restart of a blocked card from scratch" : "### Retry of a blocked card",
     where,
     `\n**Why it was blocked:** ${retry.blocked}`,
     `\n**Why it is retried:** ${retry.reason}`,
   ].join("\n");
+}
+
+/** A run that is not a retry but found the card's branch on the remote, with its pull request (a restart of boros). */
+function resumeBrief(branch: string): string {
+  return ["### Continuing earlier work", CONTINUE(branch)].join("\n");
 }
 
 /**

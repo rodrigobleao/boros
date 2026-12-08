@@ -2,16 +2,41 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { execa } from "execa";
 
+/**
+ * Why a git command may not run, or null. A push may only replace the remote's history over the state last fetched
+ * (`--force-with-lease`): a plain `--force`, `-f` or a `+refspec` could overwrite an open pull request's branch with
+ * work that never saw it.
+ */
+export function unsafePush(args: readonly string[]): string | null {
+  if (args[0] !== "push") return null;
+  const bad = args
+    .slice(1)
+    .find(
+      (a) =>
+        a === "--force" ||
+        a === "--mirror" ||
+        a === "--delete" ||
+        /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) ||
+        /^\+/.test(a) ||
+        /^:/.test(a),
+    );
+  return bad === undefined ? null : `git push ${bad} is refused: use --force-with-lease`;
+}
+
 /** Thin wrapper over the git CLI (decision: no abstraction layer; worktrees are native to git). */
 export class Git {
   constructor(private readonly cwd: string) {}
 
   async run(...args: string[]): Promise<string> {
+    const refused = unsafePush(args);
+    if (refused) throw new Error(refused);
     const { stdout } = await execa("git", args, { cwd: this.cwd });
     return stdout.trim();
   }
 
   async tryRun(...args: string[]): Promise<{ ok: boolean; out: string }> {
+    const refused = unsafePush(args);
+    if (refused) return { ok: false, out: refused };
     const r = await execa("git", args, { cwd: this.cwd, reject: false });
     return { ok: r.exitCode === 0, out: `${r.stdout}\n${r.stderr}`.trim() };
   }
@@ -51,7 +76,7 @@ export class Git {
 
   /**
    * Push a branch. `rewritten` allows a branch whose history was rewritten (a rebase), but only over the remote
-   * state last fetched (`--force-with-lease`).
+   * state last fetched (`--force-with-lease`); a plain force push is never made (see unsafePush).
    */
   async push(branch: string, { rewritten = false }: { rewritten?: boolean } = {}): Promise<void> {
     await this.run("push", ...(rewritten ? ["--force-with-lease"] : []), "-u", "origin", branch);
