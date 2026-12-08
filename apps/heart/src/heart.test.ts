@@ -5276,9 +5276,8 @@ describe("blocked-card recovery (ADR 0038)", () => {
     expect(t.status()).toBe("done");
     expect(t.fangs().at(-1)?.instructions).toContain("# Conflict protocol");
     expect(prompts.at(-1)).toContain("- src/a.ts");
-    expect(prompts.some((p) => p.startsWith("Implement this card now") && prompts.indexOf(p) > 0)).toBe(
-      false,
-    );
+    // Only the first run implemented the card: the conflict retry only resolved the rebase.
+    expect(prompts.filter((p) => p.startsWith("Implement this card now"))).toHaveLength(1);
     const branch = t.backend.prs[0]?.branch ?? "";
     expect(git(t.remote, "show", `${branch}:src/a.ts`)).toBe("main\ncard\n");
     expect(t.backend.prs[0]?.merged).toBe(true);
