@@ -19,6 +19,7 @@ import {
   UNSEEN_RUNS_PATH,
   withoutItem,
 } from "../lib/run-summary";
+import { CardLinks, CardText } from "./CardLink";
 import { Modal } from "./Modal";
 
 const ACTION = "text-link underline hover:text-hover transition-colors";
@@ -63,8 +64,14 @@ function Row({
   const { item } = row;
   return (
     <li className="rounded-xl border border-border bg-surface p-3 text-sm">
-      <p className="break-words">{row.text}</p>
-      {row.detail && <p className="mt-1 whitespace-pre-wrap break-words text-muted">{row.detail}</p>}
+      <p className="break-words">
+        <CardText text={row.text} />
+      </p>
+      {row.detail && (
+        <p className="mt-1 whitespace-pre-wrap break-words text-muted">
+          <CardText text={row.detail} />
+        </p>
+      )}
       <div className="mt-2 flex flex-wrap gap-3">
         {row.card && /^[A-Z][A-Z0-9]*-\d+$/.test(row.card) && (
           <Link to="/p/$project/board" params={{ project }} search={{ card: row.card }} className={ACTION}>
@@ -127,56 +134,60 @@ export function RunSummaryModal({
   }, [s?.id]);
   const error = actions.error ?? seenError;
   return (
-    <Modal title={s ? runTitle(s) : "Run summary"} onClose={onClose}>
-      {summary.isPending && <p role="status">Loading…</p>}
-      {summary.error && (
-        <p role="alert" className="text-danger">
-          Could not load this summary: {summary.error.message}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="mb-2 text-danger">
-          {error}
-        </p>
-      )}
-      {s && (
-        <>
-          <p className="mb-3 px-1 text-muted">
-            <time dateTime={s.startedAt}>{new Date(s.startedAt).toLocaleString()}</time>
-            {" – "}
-            <time dateTime={s.endedAt}>{new Date(s.endedAt).toLocaleString()}</time>
+    <CardLinks project={project}>
+      <Modal title={s ? runTitle(s) : "Run summary"} onClose={onClose}>
+        {summary.isPending && <p role="status">Loading…</p>}
+        {summary.error && (
+          <p role="alert" className="text-danger">
+            Could not load this summary: {summary.error.message}
           </p>
-          {runSummarySections(s).map((section) => (
-            <section key={section.key} className="mb-3">
-              <h3 className="mb-1 px-1 text-sm font-semibold">{section.heading}</h3>
-              <ul className="flex flex-col gap-2">
-                {section.rows.map((row) => (
-                  <Row key={row.key} project={project} row={row} actions={actions} />
-                ))}
-              </ul>
-            </section>
-          ))}
-          {s.kind === "eat" && (
-            <>
-              <p className="mb-3 px-1 text-muted">Used: {tokensLine(s.tokens)}</p>
-              <section className="mb-3">
-                <h3 className="mb-1 px-1 text-sm font-semibold">What is next</h3>
-                <ul className="list-disc pl-6 text-sm">
-                  {s.next.map((line) => (
-                    <li key={line}>{line}</li>
+        )}
+        {error && (
+          <p role="alert" className="mb-2 text-danger">
+            {error}
+          </p>
+        )}
+        {s && (
+          <>
+            <p className="mb-3 px-1 text-muted">
+              <time dateTime={s.startedAt}>{new Date(s.startedAt).toLocaleString()}</time>
+              {" – "}
+              <time dateTime={s.endedAt}>{new Date(s.endedAt).toLocaleString()}</time>
+            </p>
+            {runSummarySections(s).map((section) => (
+              <section key={section.key} className="mb-3">
+                <h3 className="mb-1 px-1 text-sm font-semibold">{section.heading}</h3>
+                <ul className="flex flex-col gap-2">
+                  {section.rows.map((row) => (
+                    <Row key={row.key} project={project} row={row} actions={actions} />
                   ))}
                 </ul>
               </section>
-            </>
-          )}
-          <p className="mt-3 px-1">
-            <Link to="/p/$project/digest" params={{ project }} className={ACTION}>
-              Open the digest
-            </Link>
-          </p>
-        </>
-      )}
-    </Modal>
+            ))}
+            {s.kind === "eat" && (
+              <>
+                <p className="mb-3 px-1 text-muted">Used: {tokensLine(s.tokens)}</p>
+                <section className="mb-3">
+                  <h3 className="mb-1 px-1 text-sm font-semibold">What is next</h3>
+                  <ul className="list-disc pl-6 text-sm">
+                    {s.next.map((line) => (
+                      <li key={line}>
+                        <CardText text={line} />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </>
+            )}
+            <p className="mt-3 px-1">
+              <Link to="/p/$project/digest" params={{ project }} className={ACTION}>
+                Open the digest
+              </Link>
+            </p>
+          </>
+        )}
+      </Modal>
+    </CardLinks>
   );
 }
 

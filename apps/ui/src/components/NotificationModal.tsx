@@ -14,6 +14,7 @@ import {
   readNotification,
 } from "../lib/notification";
 import { BoardNotices } from "./CardDetails";
+import { CardLinks, CardText } from "./CardLink";
 import { INBOX_HEADING, inboxItemId } from "./Inbox";
 import { Modal } from "./Modal";
 
@@ -134,39 +135,43 @@ export function NotificationModal({ id, onClose }: { id: string; onClose: () => 
       );
   }, [n?.id]);
   return (
-    <Modal
-      title={n?.title ?? "Notification"}
-      onClose={onClose}
-      returnTo={() => document.getElementById(inboxItemId(id)) ?? document.getElementById(INBOX_HEADING)}
-    >
-      {notification.isPending && <p role="status">Loading…</p>}
-      {notification.error && (
-        <p role="alert" className="text-danger">
-          Could not load this notification: {notification.error.message}
-        </p>
-      )}
-      {readError && (
-        <p role="alert" className="mb-2 text-danger">
-          Could not mark it read: {readError}
-        </p>
-      )}
-      {n && (
-        <>
-          <p className="whitespace-pre-wrap break-words">{n.body}</p>
-          <p className="mt-3 text-muted">
-            <time dateTime={n.at}>{new Date(n.at).toLocaleString()}</time>
-            {n.project && (
-              <>
-                {" · "}
-                <Link to="/p/$project" params={{ project: n.project }} className={LINK}>
-                  {n.project}
-                </Link>
-              </>
-            )}
+    <CardLinks project={n?.project ?? null}>
+      <Modal
+        title={n?.title ?? "Notification"}
+        onClose={onClose}
+        returnTo={() => document.getElementById(inboxItemId(id)) ?? document.getElementById(INBOX_HEADING)}
+      >
+        {notification.isPending && <p role="status">Loading…</p>}
+        {notification.error && (
+          <p role="alert" className="text-danger">
+            Could not load this notification: {notification.error.message}
           </p>
-          <Actions n={n} />
-        </>
-      )}
-    </Modal>
+        )}
+        {readError && (
+          <p role="alert" className="mb-2 text-danger">
+            Could not mark it read: {readError}
+          </p>
+        )}
+        {n && (
+          <>
+            <p className="whitespace-pre-wrap break-words">
+              <CardText text={n.body} />
+            </p>
+            <p className="mt-3 text-muted">
+              <time dateTime={n.at}>{new Date(n.at).toLocaleString()}</time>
+              {n.project && (
+                <>
+                  {" · "}
+                  <Link to="/p/$project" params={{ project: n.project }} className={LINK}>
+                    {n.project}
+                  </Link>
+                </>
+              )}
+            </p>
+            <Actions n={n} />
+          </>
+        )}
+      </Modal>
+    </CardLinks>
   );
 }

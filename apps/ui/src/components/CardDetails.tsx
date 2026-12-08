@@ -77,6 +77,7 @@ export function CardActions({
   onBite,
   onApprove,
   onEdit,
+  onLeave,
 }: {
   project: string;
   card: Card;
@@ -84,6 +85,8 @@ export function CardActions({
   onApprove: () => void;
   /** Given by the modal: shows 'Edit' on the cards that can be edited. */
   onEdit?: () => void;
+  /** Called when an action takes the user to a chat, so a modal over a chat gets out of the way. */
+  onLeave?: () => void;
 }) {
   const navigate = useNavigate();
   const optimistic = useOptimisticBoard();
@@ -92,7 +95,10 @@ export function CardActions({
     mutationFn: () =>
       lickCard(project, card, {
         request: api,
-        openChat: () => navigate({ to: "/p/$project", params: { project } }),
+        openChat: () => {
+          onLeave?.();
+          return navigate({ to: "/p/$project", params: { project } });
+        },
       }),
   });
   return (
@@ -200,7 +206,17 @@ function useCardDetails(project: string, id: string) {
  * Edits a backlog or Ready card. `card` is the card as it was when editing started: only what the user changed from
  * it is sent, so an update arriving meanwhile is not overwritten.
  */
-function CardEditForm({ project, card, onDone }: { project: string; card: Card; onDone: () => void }) {
+function CardEditForm({
+  project,
+  card,
+  onDone,
+  onLeave,
+}: {
+  project: string;
+  card: Card;
+  onDone: () => void;
+  onLeave?: () => void;
+}) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const optimistic = useOptimisticBoard();
@@ -216,7 +232,10 @@ function CardEditForm({ project, card, onDone }: { project: string; card: Card; 
     mutationFn: () =>
       askHeadToEdit(project, card.id, {
         request: api,
-        openChat: () => navigate({ to: "/p/$project", params: { project } }),
+        openChat: () => {
+          onLeave?.();
+          return navigate({ to: "/p/$project", params: { project } });
+        },
       }),
   });
   const { problems } = checkEdit(card, form);
@@ -321,6 +340,7 @@ export function CardDetailsModal({
   card,
   startEditing = false,
   onClose,
+  onLeave,
   onBite,
   onApprove,
 }: {
@@ -328,6 +348,7 @@ export function CardDetailsModal({
   card: Card;
   startEditing?: boolean;
   onClose: () => void;
+  onLeave?: () => void;
   onBite: () => void;
   onApprove: () => void;
 }) {
@@ -375,7 +396,12 @@ export function CardDetailsModal({
           {/* A modal covers the board's own bar. */}
           <BoardNotices project={project} />
           {editing ? (
-            <CardEditForm project={project} card={editing} onDone={() => setEditing(null)} />
+            <CardEditForm
+              project={project}
+              card={editing}
+              onDone={() => setEditing(null)}
+              onLeave={onLeave}
+            />
           ) : (
             <>
               <section className="mb-4">
@@ -428,6 +454,7 @@ export function CardDetailsModal({
             onBite={onBite}
             onApprove={onApprove}
             onEdit={() => setEditing(card)}
+            onLeave={onLeave}
           />
         </footer>
       </div>

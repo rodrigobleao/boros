@@ -17,6 +17,7 @@ import {
   ratesLine,
   showDigestOnHome,
 } from "../lib/digest";
+import { CardLinks, CardText } from "./CardLink";
 import { Modal } from "./Modal";
 
 const VERB_LABEL = { accept: "Accept", swap: "Swap", undo: "Undo" } as const;
@@ -81,8 +82,14 @@ function Items({ items, actions }: { items: DigestItem[]; actions: Actions }) {
     <ul className="flex flex-col gap-2">
       {items.map((item) => (
         <li key={item.id} className="rounded-xl border border-border bg-surface p-3 text-sm">
-          <p className="break-words">{item.title}</p>
-          {item.detail && <p className="mt-1 whitespace-pre-wrap break-words text-muted">{item.detail}</p>}
+          <p className="break-words">
+            <CardText text={item.title} />
+          </p>
+          {item.detail && (
+            <p className="mt-1 whitespace-pre-wrap break-words text-muted">
+              <CardText text={item.detail} />
+            </p>
+          )}
           <div className="mt-2 flex gap-3">
             {item.verbs.map((verb) => (
               <button
@@ -155,21 +162,27 @@ export function HomeDigest({ project }: { project: string }) {
   const merged = mergedLine(d);
   const error = actions.error ?? openError;
   return (
-    <Modal title={`${project}: your digest`} onClose={() => setModal("closed")}>
-      {error && (
-        <p role="alert" className="mb-2 text-danger">
-          {error}
+    <CardLinks project={project}>
+      <Modal title={`${project}: your digest`} onClose={() => setModal("closed")}>
+        {error && (
+          <p role="alert" className="mb-2 text-danger">
+            {error}
+          </p>
+        )}
+        {d.items.length === 0 && <p className="text-muted">Nothing waits for you.</p>}
+        <Sections sections={digestSections(d)} actions={actions} />
+        {merged && (
+          <p className="px-1 text-muted">
+            <CardText text={merged} />
+          </p>
+        )}
+        <p className="mt-3 px-1">
+          <Link to="/p/$project/digest" params={{ project }} className={ACTION}>
+            Open the full digest
+          </Link>
         </p>
-      )}
-      {d.items.length === 0 && <p className="text-muted">Nothing waits for you.</p>}
-      <Sections sections={digestSections(d)} actions={actions} />
-      {merged && <p className="px-1 text-muted">{merged}</p>}
-      <p className="mt-3 px-1">
-        <Link to="/p/$project/digest" params={{ project }} className={ACTION}>
-          Open the full digest
-        </Link>
-      </p>
-    </Modal>
+      </Modal>
+    </CardLinks>
   );
 }
 
@@ -192,57 +205,65 @@ export function DigestBody({ project }: { project: string }) {
   const rates = d ? ratesLine(d.stats) : null;
   const error = actions.error ?? openError;
   return (
-    <div className="mx-auto max-w-3xl p-4">
-      <div className="mb-3 flex items-center gap-3">
-        <h1 className="text-xl font-semibold">Digest</h1>
-        {d && d.items.length > 0 && (
-          <button type="button" disabled={actions.busy} onClick={actions.acknowledgeAll} className={ACTION}>
-            Acknowledge all ({d.items.length})
-          </button>
+    <CardLinks project={project}>
+      <div className="mx-auto max-w-3xl p-4">
+        <div className="mb-3 flex items-center gap-3">
+          <h1 className="text-xl font-semibold">Digest</h1>
+          {d && d.items.length > 0 && (
+            <button type="button" disabled={actions.busy} onClick={actions.acknowledgeAll} className={ACTION}>
+              Acknowledge all ({d.items.length})
+            </button>
+          )}
+        </div>
+        {error && (
+          <p role="alert" className="mb-2 text-danger">
+            {error}
+          </p>
+        )}
+        {digest.error && (
+          <p role="alert" className="mb-2 text-danger">
+            Could not load the digest: {digest.error.message}
+          </p>
+        )}
+        {digest.isPending && <p className="text-muted">Loading…</p>}
+        {d && d.items.length === 0 && <p className="mb-3 text-muted">Nothing waits for you.</p>}
+        {page && page.pinned.length > 0 && (
+          <section className="mb-3">
+            <h2 className="mb-1 px-1 text-sm font-semibold">Important decisions</h2>
+            <Items items={page.pinned} actions={actions} />
+          </section>
+        )}
+        {page && <Sections sections={page.exceptions} actions={actions} />}
+        {d && page && (
+          <details className="rounded-xl border border-border p-3 text-sm">
+            <summary className="cursor-pointer font-semibold hover:text-hover transition-colors">
+              Routine ({page.routineCount})
+            </summary>
+            <div className="mt-3">
+              <Sections sections={page.routine} actions={actions} />
+              {d.idle.length > 0 && (
+                <div className="mb-3 px-1">
+                  <h3 className="font-semibold">Did not run</h3>
+                  <ul className="list-disc pl-5 text-muted">
+                    {d.idle.map((line) => (
+                      <li key={line}>
+                        <CardText text={line} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {merged && (
+                <p className="px-1 text-muted">
+                  <CardText text={merged} />
+                </p>
+              )}
+              {d.quota.length > 0 && <p className="px-1 text-muted">Quota: {d.quota.join("; ")}</p>}
+              {rates && <p className="px-1 text-muted">{rates}</p>}
+            </div>
+          </details>
         )}
       </div>
-      {error && (
-        <p role="alert" className="mb-2 text-danger">
-          {error}
-        </p>
-      )}
-      {digest.error && (
-        <p role="alert" className="mb-2 text-danger">
-          Could not load the digest: {digest.error.message}
-        </p>
-      )}
-      {digest.isPending && <p className="text-muted">Loading…</p>}
-      {d && d.items.length === 0 && <p className="mb-3 text-muted">Nothing waits for you.</p>}
-      {page && page.pinned.length > 0 && (
-        <section className="mb-3">
-          <h2 className="mb-1 px-1 text-sm font-semibold">Important decisions</h2>
-          <Items items={page.pinned} actions={actions} />
-        </section>
-      )}
-      {page && <Sections sections={page.exceptions} actions={actions} />}
-      {d && page && (
-        <details className="rounded-xl border border-border p-3 text-sm">
-          <summary className="cursor-pointer font-semibold hover:text-hover transition-colors">
-            Routine ({page.routineCount})
-          </summary>
-          <div className="mt-3">
-            <Sections sections={page.routine} actions={actions} />
-            {d.idle.length > 0 && (
-              <div className="mb-3 px-1">
-                <h3 className="font-semibold">Did not run</h3>
-                <ul className="list-disc pl-5 text-muted">
-                  {d.idle.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {merged && <p className="px-1 text-muted">{merged}</p>}
-            {d.quota.length > 0 && <p className="px-1 text-muted">Quota: {d.quota.join("; ")}</p>}
-            {rates && <p className="px-1 text-muted">{rates}</p>}
-          </div>
-        </details>
-      )}
-    </div>
+    </CardLinks>
   );
 }
