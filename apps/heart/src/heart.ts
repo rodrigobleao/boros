@@ -8,6 +8,7 @@ import {
   type CardStatus,
   type ChatMode,
   type Command,
+  commandLine,
   DEFAULT_CHAT_TITLE,
   type Digest,
   type EditCardRequest,
@@ -15,6 +16,7 @@ import {
   type FeastState,
   type Project,
   type QuestionGroup,
+  type RunCommandAction,
   type RuntimeId,
   type SessionInfo,
   type Tier,
@@ -78,6 +80,7 @@ import {
   type ReadyNewCard,
   resolveActionRefs,
   resolveCardRefs,
+  typedCommand,
 } from "./sessions/protocol";
 import type { SettingsStore } from "./settings/store";
 import { StatusBoard, transcriptFile } from "./status/board";
@@ -880,7 +883,7 @@ export class Heart {
     info: SessionInfo,
     text: string,
     from: "user" | "heart",
-    opts: { round?: number; resuming?: QuotaPause } = {},
+    opts: { round?: number; resuming?: QuotaPause; reporting?: boolean } = {},
   ): Promise<void> {
     const paused = this.interviews.unpause(info.id) ?? opts.resuming;
     const message = opts.resuming?.message ?? text;
@@ -896,7 +899,7 @@ export class Heart {
         if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
       } else this.quotaRestored(info.runtime, paused.window, new Date(paused.since));
     }
-    await this.handleHeadOutput(info.project, turn.text, info.id, opts.round);
+    await this.handleHeadOutput(info.project, turn.text, info.id, opts.round, opts.reporting);
   }
 
   /**
@@ -1058,19 +1061,15 @@ export class Heart {
       // After a restart the chat's head starts again from the chat's own messages.
       if (!this.sessions.isLive(sessionId)) info = this.reviveChat(sessionId);
     } else if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
-    // Commands the heart runs itself, typed in a head's chat: the head cannot run them.
-    const typed = TYPED_COMMAND.exec(text.trim()) ?? LICK_COMMAND.exec(text.trim());
+    // A bare command typed in a head's chat runs at once. shed, evolve and the skills stay on their buttons.
+    const typed = typedCommand(text);
     if (typed && (info.kind === "head" || info.kind === "global")) {
       this.sessionMessage(info.project, sessionId, text, "user");
       let reply: string;
       try {
-        reply = await this.command(
-          info.project,
-          (typed[1] as string).toLowerCase() as HeartCommand,
-          typed[2]?.trim(),
-        );
+        reply = await this.command(info.project, typed.command, typed.arg);
       } catch (e) {
-        reply = `${typed[1]} failed: ${e instanceof Error ? e.message : String(e)}`;
+        reply = `${typed.command} failed: ${e instanceof Error ? e.message : String(e)}`;
       }
       this.sessionMessage(info.project, sessionId, reply);
       return;
@@ -1303,6 +1302,8 @@ export class Heart {
     text: string,
     sessionId?: string,
     round = 0,
+    /** The head is answering the result of its own commands: it runs no further one. */
+    reporting = false,
   ): Promise<void> {
     const questions = parseQuestions(text);
     if (questions && "error" in questions)
@@ -1313,11 +1314,27 @@ export class Heart {
     const autonomous =
       sessionId !== undefined && this.sessions.chatMode(sessionId) === "autonomous" ? sessionId : null;
     const failures: string[] = [];
+    const results: string[] = [];
     // What the head called the cards it creates here → the ids the heart gave them.
     const assigned = new Map<string, string>();
     for (const requested of actions) {
       // Later actions name this message's new cards by placeholder; create_cards resolves its own.
       const action = resolveActionRefs(requested, assigned);
+      if (action.action === "run_command") {
+        const refused = !projectSlug
+          ? "commands run from a project's chat"
+          : reporting && !action.offer
+            ? "you are reporting a command's result; run another only when the user asks"
+            : null;
+        if (refused) {
+          this.noteForHead(projectSlug, `run_command rejected: ${refused}`, sessionId);
+          continue;
+        }
+        if (!action.offer) {
+          results.push(await this.runForHead(projectSlug, action));
+          continue;
+        }
+      }
       if (needsTap(action)) {
         const id = randomUUID();
         const summary = describeAction(action) + this.unknownCards(projectSlug, action);
@@ -1397,10 +1414,42 @@ export class Heart {
     const retry = autonomous && failures.length > 0 ? this.interviews.actionFailed(autonomous) : null;
     if (autonomous && retry?.kind === "give_up")
       this.interviewGaveUp(projectSlug, autonomous, failures, retry.retries);
+    const retrying = !judged && autonomous && retry?.kind === "retry";
+    // Another turn follows: the command results reach the head with it.
+    if (judged || retrying) for (const result of results) this.noteForHead(projectSlug, result, sessionId);
     if (judged && projectSlug && headId) await this.answerForUser(projectSlug, headId, judged, round);
     // A judged round already brings the failures to the head with its answers.
     else if (autonomous && retry?.kind === "retry")
       await this.retryActions(autonomous, failures, retry, round);
+    else if (results.length > 0 && headId) await this.reportCommands(headId, results, round);
+  }
+
+  /** Run the command a head's action names; resolves to what happened, also when it failed. */
+  private async runForHead(projectSlug: string | null, action: RunCommandAction): Promise<string> {
+    const line = commandLine(action);
+    const [command, arg] =
+      action.command === "lick_all"
+        ? (["lick", action.lane ? `all ${action.lane}` : "all"] as const)
+        : ([action.command, action.card] as const);
+    try {
+      return `${line}: ${await this.command(projectSlug, command, arg)}`;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      this.d.log?.warn(`${line} in ${projectSlug ?? "the global chat"} failed: ${why}`);
+      return `${line} failed: ${why}`;
+    }
+  }
+
+  /** Give a head the results of the commands it ran in a new turn, so it tells the user what really happened. */
+  private async reportCommands(sessionId: string, results: string[], round: number): Promise<void> {
+    const info = this.sessions.get(sessionId);
+    if (!info || info.state === "ended" || info.chat?.archivedAt) return;
+    await this.headTurn(
+      info,
+      `Result of the command(s) you ran:\n${results.map((r) => `- ${r}`).join("\n")}\n\nTell the user what happened; when nothing started, say so.`,
+      "heart",
+      { round, reporting: true },
+    );
   }
 
   /** Send an interview's head its failed actions' errors in a new turn, so it can fix them and send them again. */
@@ -1544,6 +1593,11 @@ export class Heart {
   ): Promise<void> {
     const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
     switch (action.action) {
+      // Reached by the user's tap on an offered command; one the head runs goes through handleHeadOutput.
+      case "run_command": {
+        note(projectSlug, await this.runForHead(projectSlug, action));
+        return;
+      }
       case "create_cards": {
         // A project chat may only target its own project, or the prey (milk proposals).
         const target = action.project ?? projectSlug;
@@ -2466,6 +2520,9 @@ export class Heart {
         return "Paused: running cards finish, no new card starts.";
       case "rattle":
         return project ? this.rattle(project) : this.rattleAll();
+      case "resume":
+        if (!project) throw new Error("resume needs a project");
+        return this.resumeQuota(project.slug);
       case "lick": {
         if (!project) throw new Error("lick all needs a project");
         const words = (arg ?? "all").trim().toLowerCase().split(/\s+/);
@@ -3197,6 +3254,8 @@ function readActions(text: string): { actions: HeadAction[]; rejections: string[
 /** One line the user reads before confirming a head action. */
 export function describeAction(action: HeadAction): string {
   switch (action.action) {
+    case "run_command":
+      return `Run \`${commandLine(action)}\``;
     case "reply_fang":
       return `Answer ${action.card}'s fang: "${action.text}"`;
     case "cancel_card":
@@ -3289,10 +3348,5 @@ const EDITABLE = {
 /** Rounds of questions the judge answers in a row for an autonomous chat before one waits for the user. */
 const AUTONOMOUS_ROUNDS = 8;
 
-/** The commands the heart runs: the shared ones, and `lick all` / `lick stop` (ADR 0030). */
-export type HeartCommand = Command | "lick";
-
-/** Commands the heart runs when typed alone in a head's chat. shed, evolve and the skills stay on their buttons. */
-const TYPED_COMMAND = /^(bite|eat|bask|rattle)(?:\s+(\S.*))?$/i;
-/** `lick all [long-term]` and `lick stop` run in the heart; `lick <ID>` goes to the head as an interview. */
-const LICK_COMMAND = /^(lick)\s+(all(?:\s+(?:near-term|long-term))?|stop)$/i;
+/** The commands the heart runs: the shared ones, `lick all` / `lick stop` (ADR 0030) and `resume`. */
+export type HeartCommand = Command | "lick" | "resume";

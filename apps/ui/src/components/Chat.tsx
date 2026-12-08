@@ -1,4 +1,11 @@
-import type { Command, RuntimeId, SessionInfo, Tier } from "@boros/shared";
+import {
+  type Command,
+  commandLine,
+  RunCommandAction,
+  type RuntimeId,
+  type SessionInfo,
+  type Tier,
+} from "@boros/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -21,7 +28,7 @@ import {
   toggle,
   type,
 } from "../lib/composer-command";
-import { unread, useHeart, useMessages } from "../lib/hooks";
+import { type PendingAction, unread, useHeart, useMessages } from "../lib/hooks";
 import { startRescue } from "../lib/rescue";
 import { CommandChip, optionId, SlashMenu } from "./chat/ComposerCommand";
 import { CopyStatus } from "./chat/CopyButton";
@@ -45,6 +52,63 @@ const COMMAND_HELP: Record<Command, string> = {
   coil: "Adopt an existing repository",
 };
 
+/** A command the head offers instead of running: nothing starts until the user taps Run. */
+function RunOffer({ id, command }: { id: string; command: RunCommandAction }) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function decide(verb: "approve" | "reject") {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("POST", `/api/actions/${id}/${verb}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+      await qc.invalidateQueries({ queryKey: ["state"] });
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-border bg-surface px-3 py-2">
+      {error && (
+        <p role="alert" className="mb-1 text-sm text-danger">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void decide("approve")}
+          className="rounded-lg bg-accent px-3 py-1 text-sm text-on-accent disabled:opacity-50 hover:bg-accent-hover transition-colors"
+        >
+          {busy ? "…" : `Run ${commandLine(command)}`}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void decide("reject")}
+          className="rounded-lg border border-border px-3 py-1 text-sm disabled:opacity-50 hover:text-hover hover:border-hover transition-colors"
+        >
+          Dismiss
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PendingItem({ action }: { action: PendingAction }) {
+  const offer = RunCommandAction.safeParse(action.action);
+  return offer.success ? (
+    <RunOffer id={action.id} command={offer.data} />
+  ) : (
+    <PendingActionItem action={action} />
+  );
+}
+
 /** What waits for the user in this chat: what its own head asked, or the fang's write or widening request. */
 function PendingActions({ session }: { session: SessionInfo }) {
   const heart = useHeart();
@@ -56,7 +120,7 @@ function PendingActions({ session }: { session: SessionInfo }) {
       aria-label="Waiting for you"
     >
       {pending.map((a) => (
-        <PendingActionItem key={a.id} action={a} />
+        <PendingItem key={a.id} action={a} />
       ))}
     </section>
   );
