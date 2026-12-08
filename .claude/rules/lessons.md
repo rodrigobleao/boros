@@ -63,3 +63,4 @@ longer true.
 - In heart.test.ts, waitingCard's fake head repeats the action set by `say` on heart-initiated turns too: expect the repeat to be handled (or refused) when an action triggers a follow-up turn (FIX-50)
 - The full `pnpm check` can exceed the 10-minute command limit: run lint and typecheck, `pnpm --filter @boros/heart test --exclude src/heart.test.ts`, `pnpm --filter @boros/heart test src/heart.test.ts` and `pnpm test:e2e` as separate commands, plus the shared and ui tests (FIX-49)
 - A card awaiting approval keeps its run promise in heart.running (CardRunner waits in process): use runner.awaitingApproval to tell it apart from cards doing work (FIX-56)
+- A retried card's fang always adds a commit (`chore(<card>): retry`) to its branch, even when it changes nothing: compare `<ref>^{tree}` rather than the commit sha to tell whether the branch's content changed (FIX-56)
