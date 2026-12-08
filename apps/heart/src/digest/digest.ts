@@ -7,10 +7,12 @@ import {
   type DigestItem,
   type DigestKind,
   type DigestVerb,
+  type FlowMetrics,
   type Settings,
   type UndoEntry,
 } from "@boros/shared";
 import type { Db } from "../db/database";
+import { flowMetrics, flowText, recordUserTap, type UserTap } from "../metrics/flow";
 import { periodAt } from "../notifications/route";
 
 /** What a project's digest is built from, read fresh each time. */
@@ -227,8 +229,21 @@ export class DigestService {
     return sources;
   }
 
-  /** The project's digest as it stands: its open items in order, why Ready cards wait, quota and the daily rates. */
-  async view(project: string): Promise<Digest> {
+  /** The project's flow metrics over the last 7 days: what the digest shows and the metrics API returns. */
+  flow(project: string): FlowMetrics {
+    return flowMetrics(this.d.db, project, this.d.now());
+  }
+
+  /** The user acted on a card with a tap (an approval, a retry, an answer): the flow metrics count it. */
+  recordTap(project: string, card: string, tap: UserTap): void {
+    recordUserTap(this.d.db, project, card, tap, this.d.now());
+  }
+
+  /**
+   * The project's digest as it stands: its open items in order, why Ready cards wait, quota, the daily rates and the
+   * week's flow metrics.
+   */
+  async view(project: string): Promise<Digest & { flow: FlowMetrics }> {
     const sources = await this.sync(project);
     const decisions = new Map(sources.decisions.map((x) => [x.id, x]));
     const actions = new Map(sources.actions.map((x) => [x.id, x]));
@@ -242,6 +257,7 @@ export class DigestService {
       quota: sources.quota,
       stats: this.stats(project),
       unopened: this.latest(project)?.opened_at === null,
+      flow: this.flow(project),
     };
   }
 
@@ -430,9 +446,10 @@ const HEADINGS: Record<DigestKind, string> = {
 
 /**
  * A digest as text, in its order: decisions to audit, actions to undo, failures and parked cards, notes, why Ready cards did
- * not run, merged cards in one line, then quota.
+ * not run, merged cards in one line, quota, then the week's flow metrics (last, so a notification cut short keeps
+ * what waits for the user).
  */
-export function digestText(digest: Digest): string {
+export function digestText(digest: Digest & { flow?: FlowMetrics }): string {
   const lines: string[] = [];
   for (const kind of ["decision", "action", "failure", "parked", "note"] as const) {
     const items = digest.items.filter((i) => i.kind === kind);
@@ -447,5 +464,8 @@ export function digestText(digest: Digest): string {
   const merged = digest.items.filter((i) => i.kind === "merged");
   if (merged.length > 0) lines.push(`Merged (${merged.length}): ${merged.map((i) => i.ref).join(", ")}`);
   if (digest.quota.length > 0) lines.push(`Quota: ${digest.quota.join("; ")}`);
-  return lines.length > 0 ? lines.join("\n") : "Nothing waits for you.";
+  if (lines.length === 0) lines.push("Nothing waits for you.");
+  const flow = digest.flow ? flowText(digest.flow) : [];
+  if (flow.length > 0) lines.push("Last 7 days:", ...flow.map((l) => `  ${l}`));
+  return lines.join("\n");
 }

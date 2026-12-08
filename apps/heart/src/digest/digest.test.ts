@@ -183,6 +183,28 @@ describe("the digest", () => {
     expect((await t.digest.view("app")).unopened).toBe(false);
   });
 
+  it("shows the week's flow numbers with their denominators, after what waits for the user", async () => {
+    const t = setup();
+    t.at(3, 8, 30);
+    t.db.run(
+      `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, started_at)
+       VALUES ('s1', 'app', 'fang', 'ended', 't', 'APP-4', 'fake', 'x', 'x', ?)`,
+      new Date(2026, 11, 3, 8, 0).toISOString(),
+    );
+    t.digest.recordMerged("app", { id: "APP-4", title: "Card APP-4" });
+    const view = await t.digest.view("app");
+    expect(view.flow).toEqual(t.digest.flow("app"));
+    const text = digestText(view);
+    expect(text).toContain("Last 7 days:\n  merge rate 100% (1 of 1 cards)");
+    expect(text).toContain("unattended 100% (1 of 1 merged cards)");
+    expect(text.indexOf("Merged (1)")).toBeLessThan(text.indexOf("Last 7 days:"));
+  });
+
+  it("says nothing about the week when there is nothing to measure", async () => {
+    const t = setup();
+    expect(digestText(await t.digest.view("app"))).toBe("Nothing waits for you.");
+  });
+
   it("records opens and swaps per day as open rate and veto rate", async () => {
     const t = setup();
     t.sources.decisions.push(decision("D-1"));
