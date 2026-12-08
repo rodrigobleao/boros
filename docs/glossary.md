@@ -42,3 +42,5 @@ words come from the snake.
 | **handoff** | The pack that lets another model or a later session continue a card |
 | **frozen contract** | An interface (API, schema, event) in code whose producing card is done; consumers may then run in parallel |
 | **risk** | low, medium or high; high needs your approval to merge |
+| **tier** | A runtime's reasoning, standard or fast model; an action uses its tier's model unless it picks one of its own |
+| **effort** | How hard the model thinks (low, medium, high, xhigh, max), chosen per action; runtimes without it ignore it |

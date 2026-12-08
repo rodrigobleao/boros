@@ -372,9 +372,14 @@ export const MIGRATIONS: Array<{ version: number; sql: string }> = [
     `,
   },
   {
+    // The effort a session asked its model for (HEART-105); NULL when it set none or its runtime takes none.
+    version: 14,
+    sql: `ALTER TABLE llm_calls ADD COLUMN request_effort TEXT;`,
+  },
+  {
     // The migration of a project's cards off boros labels (FIX-48): one row per project and one per card, so a
     // restart continues it. `retry_at`: when a run that left failures is tried again (NULL: now).
-    version: 14,
+    version: 15,
     sql: `
       CREATE TABLE card_migrations (
         project TEXT PRIMARY KEY,

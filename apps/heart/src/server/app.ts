@@ -23,6 +23,7 @@ import type { Passkeys } from "../auth/passkeys";
 import { decisionLines } from "../decisions/format";
 import { digestText } from "../digest/digest";
 import type { Heart } from "../heart";
+import type { UserTap } from "../metrics/flow";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
@@ -128,6 +129,16 @@ export function createApp(d: AppDeps) {
   });
   const deny = (c: Context) => c.json({ error: "confirm with Face ID / Touch ID", elevation: true }, 403);
   const requireElevation = (c: Context) => (elevated(c) ? null : deny(c));
+
+  /** Counts a user's tap for the flow metrics. A failure is logged: it never fails what the user did. */
+  const tapped = (project: string, card: string, tap: UserTap) => {
+    try {
+      h.digest.recordTap(project, card, tap);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      console.error(maskSecrets(`flow metrics: could not record the ${tap} on ${project}/${card}: ${why}`));
+    }
+  };
 
   /**
    * Hands a chat message to the heart without waiting for the agent's turn. Resolves with why the heart refused
@@ -394,6 +405,7 @@ export function createApp(d: AppDeps) {
       .parse(await c.req.json());
     try {
       await h.retryCard(body.project, body.card, body.reason ?? "Retried from the CLI.");
+      tapped(body.project, body.card, "retry");
       return c.json({ ok: true });
     } catch (e) {
       return cliFailed(c, e);
@@ -511,6 +523,17 @@ export function createApp(d: AppDeps) {
     }
   });
 
+  // Flow metrics (HEART-101): the same numbers the digest shows.
+  app.get("/api/projects/:slug/metrics", (c) => {
+    let slug: string;
+    try {
+      slug = h.projects.get(c.req.param("slug")).slug;
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
+    }
+    return c.json(h.digest.flow(slug));
+  });
+
   // Run summaries (UI-35): what an eat or a lick all did, shown once when it ends.
   const RunId = z.coerce.number().int().positive();
   app.get("/api/runs/unseen", (c) => c.json(h.runs.unseen()));
@@ -571,7 +594,10 @@ export function createApp(d: AppDeps) {
   app.post("/api/cards/:project/:id/approve", (c) => {
     const denied = requireElevation(c);
     if (denied) return denied;
-    return c.json({ ok: h.runner.approve(c.req.param("project"), c.req.param("id")) });
+    const { project, id } = c.req.param();
+    const ok = h.runner.approve(project, id);
+    if (ok) tapped(project, id, "approval");
+    return c.json({ ok });
   });
   // Retrying a blocked card is a card action: the passkey session's tap is enough, as in the chat.
   app.post("/api/cards/:project/:id/retry", async (c) => {
@@ -579,6 +605,7 @@ export function createApp(d: AppDeps) {
       const raw = await c.req.text();
       const body = z.object({ reason: RetryReason.optional() }).parse(raw ? JSON.parse(raw) : {});
       await h.retryCard(c.req.param("project"), c.req.param("id"), body.reason ?? "Retried by the user.");
+      tapped(c.req.param("project"), c.req.param("id"), "retry");
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }
@@ -600,6 +627,9 @@ export function createApp(d: AppDeps) {
     }
     return c.json({ ok: true });
   });
+  /** The card whose write request or scope widening `id` is, read before the answer removes it. */
+  const askedByCard = (id: string) =>
+    [...h.runner.pendingWrites(), ...h.runner.pendingScopes()].find((p) => p.id === id);
   app.post("/api/actions/:id/approve", async (c) => {
     const id = c.req.param("id");
     // An adoption and a scope widening need only the tap of a passkey session (other card actions do not wait,
@@ -609,7 +639,9 @@ export function createApp(d: AppDeps) {
       if (denied) return denied;
     }
     try {
+      const asked = askedByCard(id);
       await h.approveAction(id);
+      if (asked) tapped(asked.project, asked.card, "answer");
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }
@@ -618,7 +650,9 @@ export function createApp(d: AppDeps) {
   // Refusing changes nothing, so a passkey session is enough.
   app.post("/api/actions/:id/reject", (c) => {
     try {
+      const asked = askedByCard(c.req.param("id"));
       h.rejectAction(c.req.param("id"));
+      if (asked) tapped(asked.project, asked.card, "answer");
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }

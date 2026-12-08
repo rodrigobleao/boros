@@ -505,3 +505,47 @@ export const UnseenRun = z.object({
   endedAt: z.string(),
 });
 export type UnseenRun = z.infer<typeof UnseenRun>;
+
+// ---------- flow metrics (HEART-101) ----------
+
+/** `count` of `total`; `rate` is null when there is nothing to divide. */
+export const FlowShare = z.object({
+  rate: z.number().min(0).max(1).nullable(),
+  count: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+export type FlowShare = z.infer<typeof FlowShare>;
+
+/** The median of `samples` durations; null without any. */
+export const FlowDuration = z.object({
+  medianMs: z.number().nonnegative().nullable(),
+  samples: z.number().int().nonnegative(),
+});
+export type FlowDuration = z.infer<typeof FlowDuration>;
+
+/**
+ * GET /api/projects/:slug/metrics: how work flowed over the last 7 days. "Merged cards" are those an agent (fang or
+ * rescue) worked on and boros merged in the window.
+ */
+export const FlowMetrics = z.object({
+  project: z.string(),
+  since: z.string(),
+  until: z.string(),
+  /** Merged cards, of those that either merged or ran in the window and are now blocked or cancelled. */
+  mergeRate: FlowShare,
+  /** Times review asked a merged card for changes, per merged card. */
+  fixRounds: z.object({
+    average: z.number().nonnegative().nullable(),
+    rounds: z.number().int().nonnegative(),
+    cards: z.number().int().nonnegative(),
+  }),
+  /** Merged cards that needed nothing from the user: no message, approval or retry. */
+  unattended: FlowShare,
+  /** From a merged card's creation to its merge. */
+  leadTime: FlowDuration,
+  /** From asking the user to approve a merge to the approval, for approvals given in the window. */
+  approvalWait: FlowDuration,
+  /** Merged cards that a fix card created after the merge names. */
+  changeFail: FlowShare,
+});
+export type FlowMetrics = z.infer<typeof FlowMetrics>;

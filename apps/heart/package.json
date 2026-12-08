@@ -9,9 +9,10 @@
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p test/e2e",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test/e2e && tsc --noEmit -p test/crash",
     "test": "vitest run --testTimeout=60000 --hookTimeout=60000 --maxWorkers=4",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "test:crash": "vitest run --config test/crash/vitest.config.ts",
     "build": "tsc --noEmit"
   },
   "dependencies": {

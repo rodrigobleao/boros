@@ -30,6 +30,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
+- Defaults: a role assignment may set its own `model` (instead of its tier's) and an `effort` level, and the Claude
+  runtime lists the models a role may pick (`fable`, `opus`, `sonnet`, `haiku`). Settings with only a tier work as
+  before (HEART-105).
 - Conflict protocol (`protocols/conflict.md`): a fang resolves the conflicts left when boros squashes a blocked
   card's branch and rebases it on the default branch, keeping both sides' intent and running the checks; boros
   finishes the rebase and merges only after CI is green on the resolved commit (ADR 0040, HEART-24).

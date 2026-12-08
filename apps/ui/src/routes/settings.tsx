@@ -1,4 +1,6 @@
 import {
+  EFFORTS,
+  type Effort,
   EVENTS,
   NOTIFICATION_LEVELS,
   PERIODS,
@@ -14,6 +16,15 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { api } from "../lib/api";
+import {
+  ACTION_LABELS,
+  describeAssignment,
+  effortNote,
+  modelChoices,
+  withEffort,
+  withModel,
+  withRuntime,
+} from "../lib/models";
 import { loadOpenSections, toggleSection } from "../lib/settings-sections";
 
 interface SettingsResponse {
@@ -40,11 +51,15 @@ const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
   { key: "commands", title: "Commands", help: "Confirmations for command buttons." },
   { key: "transcripts", title: "Transcripts", help: "How long full agent transcripts are kept." },
   { key: "projects", title: "Projects", help: "Where new projects are created." },
-  { key: "runtimes", title: "Models", help: "Which AI tools are enabled and the model used at each tier." },
+  {
+    key: "runtimes",
+    title: "Models",
+    help: "Which AI tools are enabled, the model used at each tier, and the other models an action may pick.",
+  },
   {
     key: "roles",
-    title: "Roles",
-    help: "Who does what. The first enabled entry that matches the card's risk wins. The judge answers fangs' and autonomous chats' questions instead of you: by default the runtime's strongest (reasoning) model.",
+    title: "Models per action",
+    help: "Who does what, with which model and effort. The first enabled entry that matches the card's risk wins. Without a model of its own an entry uses its tier's; without an effort, the runtime's default. The judge answers fangs' and autonomous chats' questions instead of you: by default the runtime's strongest (reasoning) model.",
   },
   { key: "sandbox", title: "Sandbox", help: "What agents may reach. Changes ask for Face ID." },
   {
@@ -251,21 +266,27 @@ function RolesEditor({
         const list = roles[role] ?? [];
         return (
           <div key={role} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3">
-            <span className="w-28 pt-1 font-semibold capitalize">{role}</span>
+            <span className="w-28 pt-1 font-semibold" title={role}>
+              {ACTION_LABELS[role]}
+            </span>
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               {list.map((a, i) => {
-                const update = (patch: Partial<RoleAssignment>) =>
+                const replace = (next: RoleAssignment) =>
                   set(
                     role,
-                    list.map((x, j) => (j === i ? { ...x, ...patch } : x)),
+                    list.map((x, j) => (j === i ? next : x)),
                   );
+                const update = (patch: Partial<RoleAssignment>) => replace({ ...a, ...patch });
+                const note = a.effort ? effortNote(a.runtime) : null;
                 return (
                   // biome-ignore lint/suspicious/noArrayIndexKey: order is the priority
                   <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="w-5 text-muted">{i + 1}.</span>
                     <select
                       value={a.runtime}
-                      onChange={(e) => update({ runtime: e.target.value as RoleAssignment["runtime"] })}
+                      onChange={(e) =>
+                        replace(withRuntime(a, runtimes, e.target.value as RoleAssignment["runtime"]))
+                      }
                       className={field}
                       aria-label={`${role} runtime`}
                     >
@@ -288,6 +309,33 @@ function RolesEditor({
                         </option>
                       ))}
                     </select>
+                    <select
+                      value={a.model ?? ""}
+                      onChange={(e) => replace(withModel(a, e.target.value))}
+                      className={field}
+                      aria-label={`${role} model`}
+                    >
+                      <option value="">tier's model</option>
+                      {modelChoices(runtimes, a.runtime).map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={a.effort ?? ""}
+                      onChange={(e) => replace(withEffort(a, e.target.value as Effort | ""))}
+                      className={field}
+                      aria-label={`${role} effort`}
+                    >
+                      <option value="">default effort</option>
+                      {EFFORTS.map((x) => (
+                        <option key={x} value={x}>
+                          {x}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-muted">= {describeAssignment(a, runtimes)}</span>
                     <span className="text-muted">for</span>
                     {RISK_LEVELS.map((r) => {
                       const on = !a.risks || a.risks.length === 0 || a.risks.includes(r);
@@ -327,6 +375,7 @@ function RolesEditor({
                         Remove
                       </button>
                     )}
+                    {note && <p className="w-full pl-7 text-muted">{note}</p>}
                   </div>
                 );
               })}
