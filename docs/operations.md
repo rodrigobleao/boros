@@ -6,15 +6,38 @@ Setup is in the [README](../README.md). This page covers running, updating and f
 
 | Command | What it does |
 | --- | --- |
-| `boros install` | First install: state folder, `boros-settings`, boros project, launchd service, pairing code, doctor |
+| `boros install` | First install: state folder and its identity, `boros-settings`, boros project, launchd services, pairing code, doctor |
 | `boros start` / `boros stop` | Start or stop the background service |
 | `boros pair` | New pairing code for another device (valid 10 minutes) |
-| `boros doctor` | Checks git, GitHub CLI and its scopes, Tailscale, settings, Claude Code, Codex |
+| `boros doctor` | Checks the state volume (mounted, writable, identity file, free space), git, GitHub CLI and its scopes, Tailscale, settings, Claude Code, Codex |
 | `boros doctor --isolation` | Also proves each runtime's sandbox (spends a few tokens) |
 | `boros upgrade` | Pull, install, build, restart; the database migrates on start |
 
 The service is `dev.boros.heart` (launchd). It listens on `127.0.0.1:7414`; `tailscale serve --bg 7414` publishes it
 to your tailnet over HTTPS.
+
+## State volume
+
+The state folder (`BOROS_HOME`, `~/.boros` by default) may live on its own volume, such as an APFS disk image on an
+external disk (`/Volumes/<name>/…`). The heart then never starts without it:
+
+- **Identity file.** `boros install` writes `<BOROS_HOME>/.boros-home.json` with a random id and pins the heart to
+  it (`BOROS_HOME_ID` in its launchd plist). A state folder from before identity files gets one at its next boot.
+- **Boot guard.** Before it writes anything, the heart checks that the state folder exists, that its volume is
+  mounted (a stray folder left under `/Volumes` does not count), that it is writable and that its identity is the
+  pinned one. Otherwise it logs the reason to `heart.err.log`, shows a macOS notification (once an hour for the same
+  problem) and exits: it never creates empty state elsewhere.
+- **`dev.boros.heart`** has `KeepAlive` → `PathState` on the state folder: launchd starts the heart when the folder
+  appears and does not restart it while it is missing.
+- **`dev.boros.volume`** (installed when the state folder is under `/Volumes`) runs
+  `~/Library/Application Support/boros/mount-volume.sh` at login and whenever a disk mounts (`StartOnMount`). It
+  attaches the disk image (found with `hdiutil info` at install, or `BOROS_VOLUME_IMAGE`); when a plain attach
+  fails, it attaches with `-nomount` and mounts the volume with `diskutil mount`. It retries with exponential
+  backoff (5 s, doubling, at most 5 minutes) and sends a critical notification after 3 failed attempts. Its log
+  is `~/Library/Logs/boros-volume.log`. The script lives outside the volume because the repository may be on it.
+
+`boros doctor` reports a missing, unmounted, read-only or foreign state volume, the identity file and the free
+space left on the volume. After changing the volume or `BOROS_HOME`, run `boros install` again.
 
 ## GitHub token scope (one time)
 
@@ -83,6 +106,7 @@ Other machine problems (the network, memory) stay `machine.problem`, which is `a
 | GitHub errors | `gh auth status`; the token needs the `project` scope (`gh auth refresh -s project`) |
 | Cloning a private repository fails (new project, strike) | `gh auth setup-git` (done by `boros install`) |
 | The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays` |
+| The heart does not start, a notification says boros heart is stopped | The state volume is missing or not the right one: `boros doctor`, then mount it or run `boros install` |
 | Anything else | `~/.boros/logs/heart.err.log` and `heart.log` |
 
 ## Development
