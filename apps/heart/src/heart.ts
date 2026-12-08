@@ -70,9 +70,14 @@ import { cardChatTitle, titleFromMessage } from "./sessions/chats";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
 import {
+  type ActionCards,
+  actionCards,
   type BacklogNewCard,
+  type CardChanges,
+  dependsOnFailed,
   type FollowUp,
   type HeadAction,
+  namedCards,
   needsTap,
   parseActions,
   parseFangReport,
@@ -1308,8 +1313,10 @@ export class Heart {
     const questions = parseQuestions(text);
     if (questions && "error" in questions)
       this.noteForHead(projectSlug, `Questions block rejected: ${questions.error}`, sessionId);
-    const { actions, rejections } = readActions(text);
-    for (const rejection of rejections) this.noteForHead(projectSlug, rejection, sessionId);
+    const blocks = readActions(text);
+    const actions = blocks.flatMap((b) => ("action" in b ? [b.action] : []));
+    for (const b of blocks)
+      if ("refused" in b) this.noteForHead(projectSlug, `${b.name} rejected: ${b.refused}`, sessionId);
     // An autonomous chat: nobody reads it, so what waits for the user frees a lick all interview's slot.
     const autonomous =
       sessionId !== undefined && this.sessions.chatMode(sessionId) === "autonomous" ? sessionId : null;
@@ -1317,9 +1324,33 @@ export class Heart {
     const results: string[] = [];
     // What the head called the cards it creates here → the ids the heart gave them.
     const assigned = new Map<string, string>();
-    for (const requested of actions) {
+    // What did not happen, so that nothing building on it runs either (FIX-49).
+    const failed: FailedAction[] = [];
+    for (const block of inRunOrder(blocks)) {
+      if ("refused" in block) {
+        failed.push({ name: block.name, why: block.refused, cards: block.cards });
+        continue;
+      }
+      const requested = block.action;
       // Later actions name this message's new cards by placeholder; create_cards resolves its own.
       const action = resolveActionRefs(requested, assigned);
+      const sent = actionCards(requested);
+      const resolved = actionCards(action);
+      const cards = {
+        changes: [...new Set([...sent.changes, ...resolved.changes])],
+        names: [...new Set([...sent.names, ...resolved.names])],
+      };
+      const name = actionName(action.action, cards.changes);
+      const blocker = failed.find((f) => dependsOnFailed(action, cards, f.cards));
+      if (blocker) {
+        const skipped = `${name} not run: it depends on ${blocker.name}, which failed: ${blocker.why.replace(/\.$/, "")}. Fix that and send both again.`;
+        this.d.log?.warn(`${projectSlug ?? "the global chat"}: ${skipped}`);
+        failures.push(skipped);
+        this.noteForHead(projectSlug, skipped, sessionId);
+        // What depends on this one is held back for the same cause.
+        failed.push({ ...blocker, cards });
+        continue;
+      }
       if (action.action === "run_command") {
         const refused = !projectSlug
           ? "commands run from a project's chat"
@@ -1396,6 +1427,9 @@ export class Heart {
         const failure = `${actionName(action.action, ids)} failed: ${why}`;
         failures.push(failure);
         this.noteForHead(projectSlug, failure, sessionId);
+        // Cards a create_cards made before it failed are there to build on.
+        const missing = cards.changes.filter((id) => !assigned.has(id));
+        failed.push({ name, why, cards: { ...cards, changes: missing } });
       }
     }
     if (autonomous && actions.length > 0 && failures.length === 0)
@@ -1745,9 +1779,15 @@ export class Heart {
       case "update_card": {
         const project = this.ownProject(projectSlug);
         const card = await this.unfinishedCard(project, action.card);
-        if (card.status === "backlog")
-          throw new Error(`${card.id} is in the backlog: promote it with promote_card`);
-        const updated = Card.parse({ ...card, ...action.changes });
+        const { lane, ...rest } = action.changes;
+        if (card.status === "backlog") {
+          const refused = Object.keys(action.changes).filter((f) => !BACKLOG_CHANGES.has(f));
+          if (refused.length > 0)
+            throw new Error(
+              `${card.id} is in the backlog, where ${refused.join(", ")} cannot be set: promote it with promote_card`,
+            );
+        } else if (lane) throw new Error(`${card.id} is ${card.status}: only a backlog card has a lane`);
+        const updated = Card.parse({ ...card, ...rest, ...(lane ? { backlog: lane } : {}) });
         const all = await this.cards(project);
         if (action.changes.dependsOn) this.refuseDeadDependencies(all, new Map(), [updated]);
         if (action.changes.consumes) this.refuseUnknownContracts(all, [updated]);
@@ -3204,6 +3244,39 @@ export type PendingAction = { id: string } & (
     }
 );
 
+/** What update_card may change on a backlog card; the rest is decided when it is promoted (ADR 0020). */
+const BACKLOG_CHANGES: ReadonlySet<string> = new Set<keyof CardChanges>([
+  "title",
+  "description",
+  "acceptance",
+  "dependsOn",
+  "lane",
+  "priorityCritical",
+]);
+
+/** One `boros-action` block of a head's message: its action, or why it was refused. */
+type HeadBlock = { action: HeadAction } | { name: string; refused: string; cards: ActionCards };
+
+/**
+ * The order a message's blocks run in. Cancelling is what loses work, so it runs once everything it may depend on had
+ * its turn; commands come after it, so they act on the board the message leaves behind.
+ */
+function inRunOrder(blocks: HeadBlock[]): HeadBlock[] {
+  const rank = (b: HeadBlock): number => {
+    if (!("action" in b)) return 0;
+    if (b.action.action === "run_command") return 2;
+    return b.action.action === "cancel_card" ? 1 : 0;
+  };
+  return [...blocks].sort((a, b) => rank(a) - rank(b));
+}
+
+/** An action of a message that did not happen, and why. */
+interface FailedAction {
+  name: string;
+  why: string;
+  cards: ActionCards;
+}
+
 /** How a rejection names an action and, for cards, the ids it concerns. */
 function actionName(action: string, ids: string[]): string {
   return ids.length > 0 ? `Action ${action} (${ids.join(", ")})` : `Action ${action}`;
@@ -3217,8 +3290,15 @@ const RefusedBlock = z.object({
 });
 
 /** Why one block was refused, naming its action and the offending cards as far as the block can be read. */
-function describeRejection(block: string, error: string): string {
+function refusedBlock(block: string, error: string): HeadBlock {
   const body = block.replace(/^```boros-action\s*\n|\n```$/g, "");
+  // Escaped line breaks would otherwise glue themselves to a card id.
+  const names = namedCards(body.replace(/\\[nrt]/g, " "));
+  const refused = (action: string, ids: string[], all: string[] = ids): HeadBlock => ({
+    name: actionName(action, ids),
+    refused: error,
+    cards: { changes: all, names },
+  });
   let json: unknown;
   try {
     json = JSON.parse(body);
@@ -3226,29 +3306,27 @@ function describeRejection(block: string, error: string): string {
     // Not JSON (the error says so): pick the names out of the text.
     const action = /"action"\s*:\s*"(\w{1,40})"/.exec(body)?.[1] ?? "unknown";
     const ids = [...body.matchAll(/"(?:id|card)"\s*:\s*"([\w?-]{1,40})"/g)].map((m) => m[1] ?? "");
-    return `${actionName(action, ids)} rejected: ${error}`;
+    return refused(action, ids);
   }
   const read = RefusedBlock.safeParse(json);
-  if (!read.success) return `Action rejected: ${error}`;
+  if (!read.success) return { name: "Action", refused: error, cards: { changes: [], names } };
   const { action, card, cards } = read.data;
   const faulty = new Set([...error.matchAll(/\bcards\.(\d+)/g)].map((m) => Number(m[1])));
-  const ids = [card, ...cards.filter((_, i) => faulty.size === 0 || faulty.has(i)).map((c) => c.id)];
-  return `${actionName(
+  const known = (ids: Array<string | undefined>): string[] => ids.filter((id) => id !== undefined);
+  return refused(
     action,
-    ids.filter((id) => id !== undefined),
-  )} rejected: ${error}`;
+    known([card, ...cards.filter((_, i) => faulty.size === 0 || faulty.has(i)).map((c) => c.id)]),
+    // The whole block is refused: none of its cards is created or changed.
+    known([card, ...cards.map((c) => c.id)]),
+  );
 }
 
-/** `parseActions` one block at a time, so that each rejection can say what it refused. */
-function readActions(text: string): { actions: HeadAction[]; rejections: string[] } {
-  const parsed = (text.match(/```boros-action\s*\n[\s\S]*?\n```/g) ?? []).map((block) => ({
-    block,
-    ...parseActions(block),
-  }));
-  return {
-    actions: parsed.flatMap((p) => p.actions),
-    rejections: parsed.flatMap((p) => p.errors.map((error) => describeRejection(p.block, error))),
-  };
+/** `parseActions` one block at a time, in the message's order, so that each rejection can say what it refused. */
+function readActions(text: string): HeadBlock[] {
+  return (text.match(/```boros-action\s*\n[\s\S]*?\n```/g) ?? []).flatMap((block) => {
+    const { actions, errors } = parseActions(block);
+    return [...actions.map((action) => ({ action })), ...errors.map((error) => refusedBlock(block, error))];
+  });
 }
 
 /** One line the user reads before confirming a head action. */
@@ -3275,6 +3353,8 @@ export function describeAction(action: HeadAction): string {
         c.produces ? `produces ${c.produces.join(", ") || "nothing"}` : "",
         c.writeScope ? `write scope ${c.writeScope.join(", ")}` : "",
         c.acceptance ? `acceptance criteria:\n${c.acceptance.map((a) => `  - ${a}`).join("\n")}` : "",
+        c.lane ? `lane ${c.lane}` : "",
+        c.priorityCritical !== undefined ? `priority ${c.priorityCritical ? "critical" : "normal"}` : "",
       ].filter(Boolean);
       return `Update ${action.card} (${action.reason}): ${parts.join("; ")}`;
     }

@@ -1,4 +1,4 @@
-import { Card, type CardStatus, type Project } from "@boros/shared";
+import { Card, type CardStatus, type Project, type UndoEntry } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { Db } from "../db/database";
 import { type UndoDeps, undoAction } from "./undo";
@@ -19,9 +19,9 @@ const card = (status: CardStatus): Card =>
     consumes: [],
     produces: [],
     createdAt: "2026-01-01T00:00:00.000Z",
-    writeScope: ["src/**"],
+    writeScope: status === "backlog" ? [] : ["src/**"],
     tokenBudget: 300000,
-    acceptance: ["it works"],
+    acceptance: status === "backlog" ? [] : ["it works"],
   });
 
 /** The undo of a close_card recorded when the card had `before`, with the card now `current`. */
@@ -81,5 +81,59 @@ describe("undoing close_card", () => {
     const t = closed("blocked", "ready");
     await expect(t.undo()).rejects.toThrow("APP-1 is ready, not done");
     expect(t.done).toEqual([]);
+  });
+});
+
+/** An `update_card` entry made while the card was `before`, undone when it is `now`. */
+function undoUpdate(before: CardStatus, now: CardStatus) {
+  const restored: Card[] = [];
+  const entry: UndoEntry = {
+    id: "U-1",
+    project: "app",
+    card: "APP-1",
+    action: "update_card",
+    summary: "Update APP-1",
+    at: "2026-12-08T00:00:00Z",
+    undoable: true,
+    undoneAt: null,
+    undoNote: null,
+  };
+  const log = {
+    get: () => ({ entry, before: card(before) }),
+    markUndone: () => entry,
+  } as unknown as UndoLog;
+  const deps: UndoDeps = {
+    log,
+    project: (slug): Project => ({ slug, name: slug, repos: [] }) as unknown as Project,
+    findCard: async () => card(now),
+    running: () => false,
+    cancel: async () => {},
+    restore: async (_project, c) => {
+      restored.push(c);
+    },
+    retry: async () => {},
+    setStatus: async () => {},
+    comment: async () => {},
+  };
+  return { run: () => undoAction(deps, "U-1"), restored };
+}
+
+describe("undoing an update_card", () => {
+  it("restores a backlog card that is still in the backlog", async () => {
+    const t = undoUpdate("backlog", "backlog");
+    await t.run();
+    expect(t.restored.map((c) => c.status)).toEqual(["backlog"]);
+  });
+
+  it("refuses to give a promoted card its backlog fields back", async () => {
+    const t = undoUpdate("backlog", "ready");
+    await expect(t.run()).rejects.toThrow("APP-1 left the backlog since U-1: undo its promotion first");
+    expect(t.restored).toEqual([]);
+  });
+
+  it("refuses to give a card returned to the backlog its planned fields", async () => {
+    const t = undoUpdate("ready", "backlog");
+    await expect(t.run()).rejects.toThrow("APP-1 is back in the backlog since U-1");
+    expect(t.restored).toEqual([]);
   });
 });
