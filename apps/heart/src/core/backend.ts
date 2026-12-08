@@ -24,6 +24,8 @@ export interface CardsBackend {
   /** Rewrite a card's issue (title, body, board fields, milestone, dependencies) from the card. */
   updateCard(project: Project, card: Card): Promise<void>;
   comment(project: Project, card: Card, body: string): Promise<void>;
+  /** Comment on one of the card's pull requests. */
+  commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void>;
   openPullRequest(
     project: Project,
     card: Card,
@@ -110,6 +112,11 @@ export class GitHubBackend implements CardsBackend {
     if (card.issue) await (await this.gh()).comment(repoOf(project, card), card.issue.number, body);
   }
 
+  async commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void> {
+    // A pull request is an issue to GitHub's comment API.
+    await (await this.gh()).comment(repoOf(project, card), pr, body);
+  }
+
   async openPullRequest(
     project: Project,
     card: Card,
@@ -147,6 +154,7 @@ export class MemoryBackend implements CardsBackend {
   cards = new Map<string, Card>();
   prs: Array<{ card: string; branch: string; number: number; merged: boolean; closed?: boolean }> = [];
   comments: Array<{ card: string; body: string }> = [];
+  prComments: Array<{ card: string; pr: number; body: string }> = [];
   /** CI states returned one per call, then `none`; branches whose CI was run again. */
   checkStates: CheckState[] = [];
   reruns: string[] = [];
@@ -180,6 +188,10 @@ export class MemoryBackend implements CardsBackend {
 
   async comment(_project: Project, card: Card, body: string): Promise<void> {
     this.comments.push({ card: card.id, body });
+  }
+
+  async commentPullRequest(_project: Project, card: Card, pr: number, body: string): Promise<void> {
+    this.prComments.push({ card: card.id, pr, body });
   }
 
   async openPullRequest(_project: Project, card: Card, branch: string) {

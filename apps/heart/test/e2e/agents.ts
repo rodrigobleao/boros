@@ -142,7 +142,19 @@ export class Agents implements RuntimeAdapter {
       if (this.rejected >= (this.options.rejections ?? 0))
         return block("boros-verdict", { verdict: "approve", findings: [] });
       this.rejected++;
-      return block("boros-verdict", { verdict: "changes", findings: ["Name the greeting"] });
+      // Blocking with evidence: only such a finding sends the card back (ADR 0048). The verifier gets a verdict back,
+      // which it cannot read as an answer, so the finding goes on to the fang.
+      return block("boros-verdict", {
+        verdict: "changes",
+        findings: [
+          {
+            severity: "blocking",
+            file: "README.md",
+            summary: "Name the greeting",
+            evidence: "README.md has no greeting",
+          },
+        ],
+      });
     }
     if (opts.level === "executor")
       return block(
