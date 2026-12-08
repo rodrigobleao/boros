@@ -24,12 +24,21 @@ export interface FakeScript {
   /** Model calls the agent reports on each turn, and the provider's totals per model for it. */
   calls?: (turn: number) => LlmCall[];
   models?: (turn: number) => ModelTurnUsage[];
+  /**
+   * A turn that hangs after its writes: the agent emits nothing more until it is interrupted, then ends the turn as
+   * an error (a run the heart is killed in the middle of never sees that). With `ignoreInterrupt` it never ends by
+   * itself (a runtime that stopped answering).
+   */
+  hang?: (opts: StartOptions, text: string, turn: number) => boolean | "ignoreInterrupt";
+  /**
+   * A turn during which the runtime waits on a used-up quota window for this many ms (it reports the window at 100%
+   * and emits nothing meanwhile), then answers as usual.
+   */
+  quotaWait?: (opts: StartOptions, text: string, turn: number) => number | undefined;
   costPerTurn?: number;
   utilizationPerTurn?: number;
   /** A resume the runtime refuses (its session is gone): the session fails before any turn, as a real runtime does. */
   refuseResume?: (opts: StartOptions) => boolean;
-  /** A turn that never answers, after its writes (a run the heart is killed in the middle of). */
-  hang?: (opts: StartOptions, text: string, turn: number) => boolean;
 }
 
 /** What a fake runtime session has done so far: a resumed session continues from it. */
@@ -51,6 +60,8 @@ export class FakeAdapter implements RuntimeAdapter {
   sessions: StartOptions[] = [];
   /** Every message sent to a session, by the session's index in `sessions`. */
   messages: Array<{ session: number; text: string }> = [];
+  /** How many times each session (by its index in `sessions`) was interrupted. */
+  interrupts: number[] = [];
   /** The runtime's sessions by id, which outlive the heart's process like a real runtime's stored sessions. */
   private runtimeSessions = new Map<string, FakeRuntimeSession>();
 
@@ -64,6 +75,7 @@ export class FakeAdapter implements RuntimeAdapter {
     this.sessions.push(opts);
     const index = this.sessions.length - 1;
     const events = new Channel<AgentEvent>();
+    this.interrupts[index] = 0;
     if (opts.resume !== undefined && this.script.refuseResume?.(opts)) {
       events.push({ type: "error", message: `No conversation found with session ID: ${opts.resume}` });
       events.close();
@@ -73,12 +85,27 @@ export class FakeAdapter implements RuntimeAdapter {
     // A resumed session goes on counting its turns and cost, as a real runtime's totals do.
     const state = this.runtimeSessions.get(id) ?? { turn: 0, cost: 0, wrote: false };
     this.runtimeSessions.set(id, state);
+    /** Ends the hung turn, when one hangs and answers an interrupt. */
+    let hung: (() => void) | null = null;
     events.push({ type: "session", runtimeSessionId: id });
     return {
       events,
       send: (text) => {
         this.messages.push({ session: index, text });
-        queueMicrotask(() => {
+        const waitMs = this.script.quotaWait?.(opts, text, state.turn);
+        if (waitMs !== undefined) {
+          events.push({
+            type: "rate_limit",
+            window: "session",
+            windowMinutes: 300,
+            utilizationPct: 100,
+            resetsAt: new Date(Date.now() + waitMs).toISOString(),
+            rejected: false,
+          });
+        }
+        const answer = (fn: () => void) =>
+          waitMs === undefined ? queueMicrotask(fn) : void setTimeout(fn, waitMs);
+        answer(() => {
           const turn = state.turn;
           const refused = this.script.quota?.(opts, text, turn);
           if (refused) {
@@ -114,8 +141,22 @@ export class FakeAdapter implements RuntimeAdapter {
               writeFileSync(path, content);
             }
           }
-          // Killed mid-turn: what it wrote stays, nothing else happens.
-          if (this.script.hang?.(opts, text, turn)) return;
+          // A hung turn: what it wrote stays, nothing else happens until it is interrupted (if ever).
+          const hangs = this.script.hang?.(opts, text, turn);
+          if (hangs) {
+            state.turn++;
+            if (hangs === true)
+              hung = () =>
+                events.push({
+                  type: "result",
+                  isError: true,
+                  text: "Interrupted.",
+                  costUsd: state.cost,
+                  durationMs: 5,
+                  usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                });
+            return;
+          }
           const reply =
             this.script.respond?.(opts, text, turn) ??
             this.script.replies?.[turn] ??
@@ -146,7 +187,12 @@ export class FakeAdapter implements RuntimeAdapter {
           });
         });
       },
-      interrupt: async () => {},
+      interrupt: async () => {
+        this.interrupts[index] = (this.interrupts[index] ?? 0) + 1;
+        const end = hung;
+        hung = null;
+        end?.();
+      },
       close: () => events.close(),
     };
   }

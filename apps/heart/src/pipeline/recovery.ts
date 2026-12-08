@@ -16,6 +16,7 @@ export const BLOCK_CAUSES = [
   "review_exhausted",
   "quota_loop",
   "budget_exhausted",
+  "stalled",
 ] as const;
 export const BlockCause = z.enum(BLOCK_CAUSES);
 export type BlockCause = z.infer<typeof BlockCause>;
@@ -37,6 +38,7 @@ export const RETRIES: Record<BlockCause, number> = {
   review_exhausted: 0,
   quota_loop: 0,
   budget_exhausted: 0,
+  stalled: MAX_ATTEMPTS,
 };
 
 /** What the retried run does about each cause, for the fang's retry brief. */
@@ -56,6 +58,8 @@ export const REMEDY: Record<BlockCause, string> = {
   review_exhausted: "The review kept requesting changes.",
   quota_loop: "The run kept being refused for quota.",
   budget_exhausted: "The run used its token budget and its one extension.",
+  stalled:
+    "The run made no progress for too long, even after a nudge, so boros stopped it and kept its work on the branch. Check what is there and continue from it; avoid whatever hung (a command that never ends, a watcher, a prompt waiting for input).",
 };
 
 /** The wait before the n-th automatic retry of a cause (n from 1): 10 s doubled each time, at most 5 minutes. */

@@ -94,6 +94,10 @@ interface Live {
    * text, tool call or answered turn is the runtime refusing the resume.
    */
   resuming: boolean;
+  /** When the agent last showed progress (a message sent to it, or any event it emitted), in ms since the epoch. */
+  activeAt: number;
+  /** Set while the runtime says the turn waits on a used-up quota window: such a wait is never a stall. */
+  quotaWait: boolean;
 }
 
 /** What a session's work is, unless the heart says otherwise. A head's chat about a card is its interview. */
@@ -239,6 +243,8 @@ export class SessionManager {
       phase: null,
       calls: [],
       resuming: spec.resume !== undefined,
+      activeAt: Date.now(),
+      quotaWait: false,
     };
     this.refused.delete(info.id);
     this.live.set(info.id, live);
@@ -373,6 +379,8 @@ export class SessionManager {
     if (!live) throw new Error("session is not running");
     this.record(sessionId, from === "user" ? "user" : "system", text);
     live.quota = null;
+    live.activeAt = Date.now();
+    live.quotaWait = false;
     this.setState(live, "running");
     const done = new Promise<TurnResult>((resolve) => live.waiters.push(resolve));
     live.agent.send(facts ? `${facts}\n\n---\n\n${text}` : text);
@@ -389,6 +397,16 @@ export class SessionManager {
 
   async interrupt(sessionId: string): Promise<void> {
     await this.live.get(sessionId)?.agent.interrupt();
+  }
+
+  /**
+   * How long the session's running turn has shown no progress (no event from its agent), in ms. Null when it runs no
+   * turn, or while its runtime says the turn waits on a used-up quota window: a quota wait is never a stall.
+   */
+  idleMs(sessionId: string): number | null {
+    const live = this.live.get(sessionId);
+    if (live?.info.state !== "running" || live.waiters.length === 0 || live.quotaWait) return null;
+    return Math.max(0, Date.now() - live.activeAt);
   }
 
   /** The session's next model calls count towards this phase. */
@@ -477,6 +495,10 @@ export class SessionManager {
 
   private async pump(live: Live): Promise<void> {
     for await (const e of live.agent.events) {
+      live.activeAt = Date.now();
+      // A runtime waiting on a used-up window emits nothing until it resets: that silence is not a stall.
+      if (e.type === "rate_limit") live.quotaWait = e.rejected || (e.utilizationPct ?? 0) >= 100;
+      else if (e.type !== "result" && e.type !== "error") live.quotaWait = false;
       switch (e.type) {
         case "session":
           live.runtimeSessionId = e.runtimeSessionId;
