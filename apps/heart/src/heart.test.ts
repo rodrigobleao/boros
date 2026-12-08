@@ -2764,6 +2764,16 @@ describe("a card that passes its token budget while its fang still asks (the FIX
     expect(why).toContain("2. postgres");
   });
 
+  it("stores the second overrun as budget_exhausted and never retries it automatically", async () => {
+    const t = overBudget([widening, { status: "needs_decision", question: "Which database?" }]);
+    await bite(t);
+    await t.heart.idle();
+    const why = t.backend.comments.find((c) => c.body.includes("boros stopped this card"))?.body;
+    expect(why).toContain("**Cause:** `budget_exhausted`");
+    expect(why).toContain("No automatic retry");
+    expect(t.heart.recovery.get("app", "APP-1")).toMatchObject({ cause: "budget_exhausted", dueAt: null });
+  });
+
   it("still grants a free write-scope request that arrives with the second overrun, for the retry", async () => {
     const t = overBudget([{ status: "needs_decision", question: "Go on?", irreversible: true }, widening]);
     await bite(t);
@@ -5757,6 +5767,388 @@ describe("lick all across a quota pause (principle 5)", () => {
     await t.heart.tick();
     await until(() => t.status(1) === "ready");
     expect(t.status(1)).toBe("ready");
+  });
+});
+
+describe("blocked-card recovery (ADR 0040)", () => {
+  /** A heart with a clock the test moves, and APP-1 ready. */
+  async function recovering(
+    script: FakeScript,
+    card: Partial<Card> = {},
+    options: { origin?: boolean } = {},
+  ) {
+    let clock = new Date("2026-12-08T10:00:00.000Z");
+    const env = setup(script, undefined, { now: () => clock });
+    const remote = join(env.root, "origin.git");
+    if (options.origin) {
+      git(env.root, "init", "-q", "--bare", "-b", "main", remote);
+      git(env.code, "remote", "add", "origin", remote);
+      git(env.code, "push", "-q", "origin", "main");
+    }
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1", card),
+        project: "app",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "ready",
+      }),
+    );
+    const bite = async () => {
+      await env.heart.command("app", "bite", "APP-1");
+      await env.heart.idle();
+    };
+    const later = async (ms: number) => {
+      clock = new Date(clock.getTime() + ms);
+      await env.heart.tick();
+    };
+    const status = () => env.backend.cards.get("app/APP-1")?.status;
+    const comments = () => env.backend.comments.filter((c) => c.card === "APP-1").map((c) => c.body);
+    const stops = () => comments().filter((b) => b.startsWith("### boros stopped this card"));
+    const fangs = () => env.fake.sessions.filter((o) => o.level === "executor");
+    const failure = async () =>
+      (await env.heart.digestOf("app")).items.find((i) => i.kind === "failure" && i.ref === "APP-1");
+    return { ...env, project, remote, bite, later, status, comments, stops, fangs, failure };
+  }
+
+  const blockedFang = (summary: string): FakeScript => ({
+    respond: (opts) => (opts.level === "investigator" ? approve : report("blocked", { summary })),
+    writes: { "src/first.ts": "first\n" },
+  });
+
+  it("names the cause in the stop comment and retries once its due time came, on its branch with the cause in the brief", async () => {
+    const t = await recovering(blockedFang("the build tool is missing"));
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("**Cause:** `fang_blocked`");
+    expect(t.stops().at(-1)).toContain("attempt 1 of 1");
+    expect(t.heart.recovery.get("app", "APP-1")?.dueAt).toBe("2026-12-08T10:00:10.000Z");
+
+    await t.later(9_000);
+    expect(t.status()).toBe("blocked");
+    await t.later(1_000);
+    expect(t.status()).toBe("ready");
+    expect(t.heart.recovery.get("app", "APP-1")?.dueAt).toBeNull();
+    expect(t.comments().at(-1)).toContain("### boros retries this card");
+    expect(t.comments().at(-1)).toContain("(`fang_blocked`) the build tool is missing");
+
+    await t.bite();
+    const brief = t.fangs().at(-1)?.instructions ?? "";
+    expect(brief).toContain("Your worktree is on the card's existing branch");
+    expect(brief).toContain("**Cause:** `fang_blocked`");
+    expect(brief).toContain("**Why it was blocked:** the build tool is missing");
+  });
+
+  it("stores repeated agent failures as a crash, not as the fang reporting blocked", async () => {
+    // Every turn repeats one tool call past quality.loopDetection (3), so the session stops it as a failed turn.
+    const t = await recovering({
+      respond: () => "still working",
+      tools: () => Array.from({ length: 3 }, () => ({ name: "Bash", summary: "npm test" })),
+    });
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("The agent failed 2 times");
+    expect(t.stops().at(-1)).toContain("**Cause:** `crash`");
+    expect(t.heart.recovery.get("app", "APP-1")?.cause).toBe("crash");
+  });
+
+  it("sends a card that used its retries to the digest with the cause, the attempts and the last stop reason", async () => {
+    const t = await recovering(blockedFang("the build tool is missing"));
+    await t.bite();
+    await t.later(10_000);
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("No automatic retry");
+    await t.later(3_600_000);
+    expect(t.status()).toBe("blocked");
+    const item = await t.failure();
+    expect(item?.detail).toContain("cause fang_blocked, 1 automatic retry");
+    expect(item?.detail).toContain("Last stop: the build tool is missing");
+  });
+
+  it("leaves a card waiting for its automatic retry out of the digest", async () => {
+    const t = await recovering(blockedFang("the build tool is missing"));
+    await t.bite();
+    expect(await t.failure()).toBeUndefined();
+  });
+
+  it("drops the pending retry when the user retries the card, counting its causes from zero", async () => {
+    const t = await recovering(blockedFang("the build tool is missing"));
+    await t.bite();
+    await t.heart.retryCard("app", "APP-1", "the tool is installed now");
+    expect(t.heart.recovery.get("app", "APP-1")).toBeNull();
+    await t.bite();
+    expect(t.stops().at(-1)).toContain("attempt 1 of 1");
+  });
+
+  it("never retries a cancelled card automatically", async () => {
+    const t = await recovering(blockedFang("the build tool is missing"));
+    await t.bite();
+    const card = t.backend.cards.get("app/APP-1") as Card;
+    await t.backend.setStatus(t.project, card, "cancelled");
+    await t.later(10_000);
+    expect(t.status()).toBe("cancelled");
+    expect(t.heart.recovery.get("app", "APP-1")).toBeNull();
+  });
+
+  it("does not retry a card blocked before causes were stored", async () => {
+    const t = await recovering({ respond: () => "ok" }, { status: "blocked" });
+    t.backend.cards.set("app/APP-1", { ...(t.backend.cards.get("app/APP-1") as Card), status: "blocked" });
+    await t.later(3_600_000);
+    expect(t.status()).toBe("blocked");
+    expect(t.heart.recovery.get("app", "APP-1")).toBeNull();
+  });
+
+  it("retries a crashed run with backoff and forgets its recovery once the card is done", async () => {
+    const t = await recovering({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/a.ts": "a\n" },
+    });
+    const checks = t.backend.checks.bind(t.backend);
+    t.backend.checks = async () => {
+      throw new Error("ENOSPC: no space left on device");
+    };
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("**Cause:** `crash`");
+    expect(t.stops().at(-1)).toContain("attempt 1 of 3");
+
+    t.backend.checks = checks;
+    await t.later(10_000);
+    expect(t.status()).toBe("ready");
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(t.heart.recovery.get("app", "APP-1")).toBeNull();
+  });
+
+  it("widens the scope with files changed outside it when the heart may grant them, and retries", async () => {
+    const t = await recovering(
+      {
+        respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+        writes: { "src/other/x.ts": "x\n" },
+      },
+      { writeScope: ["src/auth/**"] },
+    );
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("**Cause:** `out_of_scope`");
+    expect(t.comments().some((b) => b.includes("Write scope widened") && b.includes("src/other/x.ts"))).toBe(
+      true,
+    );
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toContain("src/other/x.ts");
+
+    await t.later(10_000);
+    await t.bite();
+    expect(t.status()).toBe("done");
+  });
+
+  it("sends a card that changed a protected file to the digest without widening its scope", async () => {
+    const t = await recovering({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { ".github/workflows/ci.yml": "on: push\n" },
+    });
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("No automatic retry");
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**"]);
+    await t.later(3_600_000);
+    expect(t.status()).toBe("blocked");
+    expect((await t.failure())?.detail).toContain("cause out_of_scope");
+  });
+
+  it("retries a failed CI once on a fresh rebase, then sends it to the digest", async () => {
+    const t = await recovering({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/a.ts": "a\n" },
+    });
+    t.backend.checks = async () => "failure";
+    await t.bite();
+    expect(t.stops().at(-1)).toContain("**Cause:** `ci_failed`");
+    await t.later(10_000);
+    await t.bite();
+    expect(t.fangs().at(-1)?.instructions).toContain("# Conflict protocol");
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("No automatic retry");
+    expect(t.heart.recovery.get("app", "APP-1")?.attempts).toEqual({ ci_failed: 1 });
+  });
+
+  it("keeps a ci_failed retry's rebase and fixes when that retry stops before pushing", async () => {
+    let code = "";
+    let runs = 0;
+    const seen = { fix: false, other: false };
+    const t = await recovering(
+      {
+        respond: (opts, text) => {
+          if (opts.level === "investigator") return approve;
+          if (!text.startsWith("Implement this card now")) return report("done");
+          runs++;
+          if (runs === 3) {
+            seen.fix = existsSync(join(opts.cwd, "src/fix.ts"));
+            seen.other = existsSync(join(opts.cwd, "src/other.ts"));
+          }
+          if (runs === 2) {
+            writeFileSync(join(opts.cwd, "src/fix.ts"), "fix\n");
+            return report("blocked", { summary: "the fix needs a decision" });
+          }
+          return report("done");
+        },
+        writes: { "src/a.ts": "a\n" },
+      },
+      {},
+      { origin: true },
+    );
+    code = t.code;
+    const checks = t.backend.checks.bind(t.backend);
+    // CI fails, and another card merges into main meanwhile, without conflicting.
+    t.backend.checks = async () => {
+      writeFileSync(join(code, "src/other.ts"), "other\n");
+      git(code, "add", "-A");
+      git(code, "commit", "-qm", "feat(APP-9): other");
+      git(code, "push", "-q", "origin", "main");
+      t.backend.checks = async () => "failure";
+      return "failure";
+    };
+    await t.bite();
+    expect(t.stops().at(-1)).toContain("**Cause:** `ci_failed`");
+
+    t.backend.checks = checks;
+    await t.later(10_000);
+    await t.bite();
+    expect(t.stops().at(-1)).toContain("**Cause:** `fang_blocked`");
+
+    await t.later(10_000);
+    await t.bite();
+    expect(seen).toEqual({ fix: true, other: true });
+    expect(t.status()).toBe("done");
+    const branch = t.backend.prs[0]?.branch ?? "";
+    expect(git(t.remote, "show", `${branch}:src/fix.ts`)).toBe("fix\n");
+  });
+
+  it("retries a cancelled CI on the unchanged work with a new commit, without implementing the card again", async () => {
+    const prompts: string[] = [];
+    const t = await recovering(
+      {
+        respond: (opts, text) => {
+          if (opts.level === "investigator") return approve;
+          prompts.push(text);
+          return report("done");
+        },
+        writes: { "src/a.ts": "a\n" },
+      },
+      {},
+      { origin: true },
+    );
+    const checks = t.backend.checks.bind(t.backend);
+    t.backend.checks = async () => "cancelled";
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("**Cause:** `ci_cancelled`");
+    expect(t.stops().at(-1)).toContain("attempt 1 of 3");
+    const branch = t.backend.prs[0]?.branch ?? "";
+    const before = git(t.remote, "rev-parse", branch);
+
+    t.backend.checks = checks;
+    await t.later(10_000);
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(prompts.filter((p) => p.startsWith("Implement this card now"))).toHaveLength(1);
+    expect(git(t.remote, "log", "-1", "--format=%s", branch).trim()).toBe("chore(APP-1): retry");
+    expect(git(t.remote, "rev-parse", `${branch}^`)).toBe(before);
+    expect(t.backend.prs[0]?.merged).toBe(true);
+  });
+
+  it("does not retry a card whose review kept requesting changes", async () => {
+    const t = await recovering({
+      respond: (opts) =>
+        opts.level === "investigator"
+          ? '```boros-verdict\n{"verdict":"request_changes","findings":["still wrong"]}\n```'
+          : report("done"),
+      writes: { "src/a.ts": "a\n" },
+    });
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("**Cause:** `review_exhausted`");
+    expect(t.heart.recovery.get("app", "APP-1")?.dueAt).toBeNull();
+  });
+
+  it("rebases a conflicted card, has the fang resolve what remains, and merges once CI is green on the resolution", async () => {
+    let reviews = 0;
+    let code = "";
+    const prompts: string[] = [];
+    const t = await recovering(
+      {
+        respond: (opts, text) => {
+          if (opts.level === "investigator") {
+            // Another card merges into main while this one is in review.
+            if (++reviews === 1) {
+              writeFileSync(join(code, "src/a.ts"), "main\n");
+              git(code, "add", "-A");
+              git(code, "commit", "-qm", "feat(APP-9): other");
+              git(code, "push", "-q", "origin", "main");
+            }
+            return approve;
+          }
+          prompts.push(text);
+          if (text.includes("The rebase stopped with conflicts in"))
+            writeFileSync(join(opts.cwd, "src/a.ts"), "main\ncard\n");
+          return report("done");
+        },
+        writes: { "src/a.ts": "card\n" },
+      },
+      {},
+      { origin: true },
+    );
+    code = t.code;
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("**Cause:** `conflict`");
+
+    await t.later(10_000);
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(t.fangs().at(-1)?.instructions).toContain("# Conflict protocol");
+    expect(prompts.at(-1)).toContain("- src/a.ts");
+    // Only the first run implemented the card: the conflict retry only resolved the rebase.
+    expect(prompts.filter((p) => p.startsWith("Implement this card now"))).toHaveLength(1);
+    const branch = t.backend.prs[0]?.branch ?? "";
+    expect(git(t.remote, "show", `${branch}:src/a.ts`)).toBe("main\ncard\n");
+    expect(t.backend.prs[0]?.merged).toBe(true);
+  });
+
+  it("counts a resolution that fails CI as an attempt of the conflict", async () => {
+    let reviews = 0;
+    let code = "";
+    const t = await recovering(
+      {
+        respond: (opts, text) => {
+          if (opts.level === "investigator") {
+            if (++reviews === 1) {
+              writeFileSync(join(code, "src/a.ts"), "main\n");
+              git(code, "add", "-A");
+              git(code, "commit", "-qm", "feat(APP-9): other");
+              git(code, "push", "-q", "origin", "main");
+            }
+            return approve;
+          }
+          if (text.includes("The rebase stopped with conflicts in"))
+            writeFileSync(join(opts.cwd, "src/a.ts"), "main\ncard\n");
+          return report("done");
+        },
+        writes: { "src/a.ts": "card\n" },
+      },
+      {},
+      { origin: true },
+    );
+    code = t.code;
+    await t.bite();
+    t.backend.checks = async () => "failure";
+    await t.later(10_000);
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("**Cause:** `conflict`");
+    expect(t.stops().at(-1)).toContain("attempt 2 of 3");
+    expect(t.backend.prs[0]?.merged).toBe(false);
   });
 });
 

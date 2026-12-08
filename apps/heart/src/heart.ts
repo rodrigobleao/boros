@@ -44,6 +44,7 @@ import { Notifier } from "./notifications/notifier";
 import type { BorosPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { sameProblem } from "./pipeline/duplicates";
+import { blockedWhy, conflictProtocol, digestWhy, RecoveryStore } from "./pipeline/recovery";
 import { RescueService } from "./pipeline/rescue";
 import { CardRunner, type RetryFrom } from "./pipeline/runner";
 import { scopeMatcher } from "./pipeline/write-request";
@@ -193,6 +194,8 @@ export class Heart {
   readonly digest: DigestService;
   /** `lick all`: backlog interviews, a few card chats at a time (ADR 0030). */
   readonly interviews: InterviewQueue;
+  /** Blocked cards' causes and their automatic retries, which the tick starts when due (ADR 0040). */
+  readonly recovery: RecoveryStore;
   /** Each eat and lick all, and the summary the user sees when it ends (UI-35). */
   readonly runs: RunLog;
   private running = new Map<string, Promise<unknown>>(); // key project/card
@@ -397,6 +400,7 @@ export class Heart {
       projectFacts: (project) => projectContext(project, this.prey, this.d.paths.references),
       warn: (message) => this.d.log?.warn(message),
     });
+    this.recovery = new RecoveryStore(d.db, this.now);
     this.runner = new CardRunner({
       db: d.db,
       backend: this.backend,
@@ -431,6 +435,8 @@ export class Heart {
       judge: this.judge,
       denials: new DenialTracker(d.db),
       agentTempDirs: this.agentTempDirs,
+      recovery: this.recovery,
+      conflictProtocol: () => conflictProtocol(d.paths.brain),
     });
     this.cardIds = new CardIds(d.db);
     this.rescue = new RescueService({
@@ -756,6 +762,8 @@ export class Heart {
     this.interviews.cardChanged(project, c);
     // A card chat leaves the sidebar with its card; it stays readable in History.
     if (c.status === "done" || c.status === "cancelled") {
+      // A done or cancelled card is never retried automatically (ADR 0040).
+      this.recovery.drop(project, c.id);
       const chat = this.sessions.chats.forCard(project, c.id);
       if (chat) this.archiveChat(chat.sessionId);
     }
@@ -2114,6 +2122,7 @@ export class Heart {
             await this.setCardStatus(project, card, "backlog");
             return;
           }
+          this.recovery.drop(project.slug, card.id);
           await this.runner.prepareRetry(project, card, reason);
           await this.setCardStatus(project, card, "ready");
         },
@@ -2205,6 +2214,13 @@ export class Heart {
       .map((r) => JSON.parse(r.json) as Card);
     const stuck: DigestSources["stuck"] = [];
     for (const card of cards.filter((c) => DIGEST_STUCK.includes(c.status))) {
+      const recovery = card.status === "blocked" ? this.recovery.get(projectSlug, card.id) : null;
+      // A card waiting for its automatic retry does not wait for the user.
+      if (recovery?.dueAt) continue;
+      if (recovery) {
+        stuck.push({ card, why: digestWhy(recovery).replace(/\s+/g, " ").slice(0, 300) });
+        continue;
+      }
       const details = await this.status.details(projectSlug, card.id).catch(() => null);
       const why =
         card.status === "awaiting_approval"
@@ -2277,6 +2293,11 @@ export class Heart {
       .map((r) => JSON.parse(r.json) as Card);
     const why: Record<string, string> = {};
     for (const s of sources.stuck) why[s.card.id] ??= s.why;
+    // The digest leaves out a card waiting for its automatic retry; the run summary still says why it stopped.
+    for (const c of cards.filter((x) => x.status === "blocked" && !why[x.id])) {
+      const recovery = this.recovery.get(project, c.id);
+      if (recovery) why[c.id] = blockedWhy(recovery).replace(/\s+/g, " ").slice(0, 300);
+    }
     // A card ran when a fang or a reviewer worked on it during the run.
     const ran = this.d.db.all<{ card_id: string }>(
       `SELECT DISTINCT card_id FROM sessions WHERE project = ? AND card_id IS NOT NULL AND kind IN ('fang', 'chew')
@@ -2504,6 +2525,8 @@ export class Heart {
       throw new Error(`${cardId} is ${card.status}, not blocked: only blocked cards can be retried`);
     if (HEART_CARD.test(card.id))
       throw new Error(`${cardId} is run by the heart, not by a fang: it cannot be retried`);
+    // The user's retry replaces any automatic one, and its cause counts from zero again (ADR 0040).
+    this.recovery.drop(project.slug, card.id);
     const retry = await this.runner.prepareRetry(project, card, reason, from);
     await this.setCardStatus(project, card, "ready");
     return retry;
@@ -3369,6 +3392,7 @@ export class Heart {
     const s = this.d.settings.get();
     const projects = this.projects.list();
     const slugs = projects.map((p) => p.slug);
+    await this.startDueRetries(projects);
     const plan = this.economy.assess(slugs, this.running.size, (p) => this.runningIn(p).length > 0);
 
     const cardsBy = new Map<string, Card[]>();
@@ -3446,6 +3470,49 @@ export class Heart {
     this.hub.publish({ type: "feast.updated", feast });
     await this.updater.maybeUpdate().catch((e) => this.problem(e, "self-update"));
     return feast;
+  }
+
+  /**
+   * Blocked cards whose automatic retry is due go back to Ready and continue on their branch with the cause in their
+   * retry brief (ADR 0040). The tick polls the stored due times: no timer outlives a tick.
+   */
+  private async startDueRetries(projects: Project[]): Promise<void> {
+    for (const due of this.recovery.due()) {
+      const project = projects.find((p) => p.slug === due.project);
+      try {
+        if (!project) {
+          this.recovery.clearPending(due.project, due.card, "its project is no longer registered");
+          continue;
+        }
+        if (this.running.has(`${project.slug}/${due.card}`)) continue;
+        const card = (await this.cards(project)).find((c) => c.id === due.card);
+        if (card?.status !== "blocked") {
+          // Retried, cancelled or finished meanwhile: nothing is left to retry.
+          if (!card || card.status === "done" || card.status === "cancelled")
+            this.recovery.drop(project.slug, due.card);
+          else this.recovery.clearPending(project.slug, due.card);
+          continue;
+        }
+        const n = due.attempts[due.cause] ?? 1;
+        // Cleared first: a failure below must not retry it on every tick.
+        this.recovery.clearPending(project.slug, card.id);
+        await this.runner.prepareRetry(
+          project,
+          card,
+          `Automatic retry ${n} for cause \`${due.cause}\` (ADR 0040).`,
+          "branch",
+          { cause: due.cause, blocked: due.reason },
+        );
+        await this.setCardStatus(project, card, "ready");
+      } catch (e) {
+        this.recovery.clearPending(
+          due.project,
+          due.card,
+          `the automatic retry failed: ${String(e).slice(0, 200)}`,
+        );
+        this.problem(e, `retrying ${due.card} automatically`);
+      }
+    }
   }
 
   /** Card keys currently executing (project/card). */

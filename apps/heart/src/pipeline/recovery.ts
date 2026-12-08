@@ -1,4 +1,312 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import type { Db } from "../db/database";
 import type { Git } from "../git";
+
+/** Why the runner stopped a card (ADR 0040). A closed union: every stop names exactly one. */
+export const BLOCK_CAUSES = [
+  "crash",
+  "conflict",
+  "ci_failed",
+  "ci_cancelled",
+  "out_of_scope",
+  "no_changes",
+  "fang_blocked",
+  "review_exhausted",
+  "quota_loop",
+  "budget_exhausted",
+] as const;
+export const BlockCause = z.enum(BLOCK_CAUSES);
+export type BlockCause = z.infer<typeof BlockCause>;
+
+/** No cause is retried automatically more often than this. */
+export const MAX_ATTEMPTS = 3;
+const BACKOFF_BASE_MS = 10_000;
+const BACKOFF_CAP_MS = 300_000;
+
+/** Automatic retries each cause gets (0: no remedy, the card goes to the digest). */
+export const RETRIES: Record<BlockCause, number> = {
+  crash: MAX_ATTEMPTS,
+  conflict: MAX_ATTEMPTS,
+  ci_failed: 1,
+  ci_cancelled: MAX_ATTEMPTS,
+  out_of_scope: MAX_ATTEMPTS,
+  no_changes: 1,
+  fang_blocked: 1,
+  review_exhausted: 0,
+  quota_loop: 0,
+  budget_exhausted: 0,
+};
+
+/** What the retried run does about each cause, for the fang's retry brief. */
+export const REMEDY: Record<BlockCause, string> = {
+  crash: "The run crashed. Check the work on the branch and finish the card.",
+  conflict:
+    "The branch conflicted with the default branch. boros rebased it first; conflicts it could not apply are yours to resolve following the conflict protocol. The card merges only after CI is green on the resolved commit.",
+  ci_failed:
+    "CI failed on the pull request. boros rebased the branch on the default branch first. Run the project's checks, find why they fail and fix it within the write scope.",
+  ci_cancelled: "CI was cancelled before it ran. The change itself did not fail: CI runs again on it.",
+  out_of_scope:
+    "The branch changed files outside the write scope. boros widened the write scope with them (inside the repository, no protected path), so the work stands. Check it and finish the card.",
+  no_changes:
+    "The run produced no changes. Read the reason below and implement the card, or report blocked with why.",
+  fang_blocked:
+    "The fang reported blocked. Read the reason below: do what is possible now, or report blocked again with what is missing.",
+  review_exhausted: "The review kept requesting changes.",
+  quota_loop: "The run kept being refused for quota.",
+  budget_exhausted: "The run used its token budget and its one extension.",
+};
+
+/** The wait before the n-th automatic retry of a cause (n from 1): 10 s doubled each time, at most 5 minutes. */
+export function backoffMs(n: number): number {
+  return Math.min(BACKOFF_BASE_MS * 2 ** (Math.max(1, n) - 1), BACKOFF_CAP_MS);
+}
+
+const Attempts = z.partialRecord(BlockCause, z.number().int().nonnegative());
+type Attempts = z.infer<typeof Attempts>;
+
+/** A card's recovery as stored: its last stop and what follows it. */
+export interface RecoveryRecord {
+  project: string;
+  card: string;
+  cause: BlockCause;
+  /** Automatic retries scheduled so far, per cause. */
+  attempts: Attempts;
+  /** Why the card last stopped. */
+  reason: string;
+  stoppedAt: string;
+  /** When the pending automatic retry is due; null when none is pending. */
+  dueAt: string | null;
+  /** Why the last stop has no automatic retry, when it has none. */
+  note: string | null;
+}
+
+/** What follows a stop: an automatic retry at an absolute time, or the digest, with why. */
+export type RecoveryPlan =
+  | { kind: "retry"; attempt: number; of: number; dueAt: string }
+  | { kind: "digest"; why: string };
+
+interface Row {
+  project: string;
+  card_id: string;
+  cause: string;
+  attempts: string;
+  reason: string;
+  stopped_at: string;
+  due_at: string | null;
+  note: string | null;
+}
+
+/**
+ * The recovery of blocked cards, kept in the database so a pending retry survives a restart. It holds no timer: the
+ * heart's tick asks which retries are due.
+ */
+export class RecoveryStore {
+  constructor(
+    private readonly db: Db,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /** What a stop for `cause` leads to, given the card's earlier attempts. Stores nothing. */
+  plan(project: string, card: string, cause: BlockCause): RecoveryPlan {
+    const cap = RETRIES[cause];
+    if (cap === 0) return { kind: "digest", why: `cause ${cause} has no automatic retry` };
+    const done = this.get(project, card)?.attempts[cause] ?? 0;
+    if (done >= cap)
+      return {
+        kind: "digest",
+        why: `cause ${cause} already had ${done} automatic ${done === 1 ? "retry" : "retries"}, its limit`,
+      };
+    const attempt = done + 1;
+    return {
+      kind: "retry",
+      attempt,
+      of: cap,
+      dueAt: new Date(this.now().getTime() + backoffMs(attempt)).toISOString(),
+    };
+  }
+
+  /** Store a stop and its plan: a retry counts as an attempt of its cause from now on. */
+  record(project: string, card: string, cause: BlockCause, reason: string, plan: RecoveryPlan): void {
+    const attempts: Attempts = { ...(this.get(project, card)?.attempts ?? {}) };
+    if (plan.kind === "retry") attempts[cause] = plan.attempt;
+    this.db.run(
+      `INSERT INTO card_recovery (project, card_id, cause, attempts, reason, stopped_at, due_at, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(project, card_id) DO UPDATE SET cause = excluded.cause, attempts = excluded.attempts, reason = excluded.reason,
+         stopped_at = excluded.stopped_at, due_at = excluded.due_at, note = excluded.note`,
+      project,
+      card,
+      cause,
+      JSON.stringify(attempts),
+      reason,
+      this.now().toISOString(),
+      plan.kind === "retry" ? plan.dueAt : null,
+      plan.kind === "digest" ? plan.why : null,
+    );
+  }
+
+  get(project: string, card: string): RecoveryRecord | null {
+    const row = this.db.get<Row>(
+      "SELECT * FROM card_recovery WHERE project = ? AND card_id = ?",
+      project,
+      card,
+    );
+    return row ? toRecord(row) : null;
+  }
+
+  /** Whether the card waits for an automatic retry. */
+  pending(project: string, card: string): boolean {
+    return (this.get(project, card)?.dueAt ?? null) !== null;
+  }
+
+  /** Retries whose time has come, oldest first. */
+  due(): RecoveryRecord[] {
+    return this.db
+      .all<Row>(
+        "SELECT * FROM card_recovery WHERE due_at IS NOT NULL AND due_at <= ? ORDER BY due_at",
+        this.now().toISOString(),
+      )
+      .flatMap((r) => {
+        const record = toRecord(r);
+        return record ? [record] : [];
+      });
+  }
+
+  /** The pending retry was started or cannot happen: the attempts stay counted. */
+  clearPending(project: string, card: string, note: string | null = null): void {
+    this.db.run(
+      "UPDATE card_recovery SET due_at = NULL, note = COALESCE(?, note) WHERE project = ? AND card_id = ?",
+      note,
+      project,
+      card,
+    );
+  }
+
+  /** Forget the card's recovery: it is done or cancelled, or the user retried it. */
+  drop(project: string, card: string): void {
+    this.db.run("DELETE FROM card_recovery WHERE project = ? AND card_id = ?", project, card);
+  }
+}
+
+function toRecord(row: Row): RecoveryRecord | null {
+  const cause = BlockCause.safeParse(row.cause);
+  if (!cause.success) return null;
+  let attempts: Attempts = {};
+  try {
+    const parsed = Attempts.safeParse(JSON.parse(row.attempts));
+    if (parsed.success) attempts = parsed.data;
+  } catch {
+    // Not JSON: the heart wrote it, so this never happens; counting from zero only allows a retry more.
+  }
+  return {
+    project: row.project,
+    card: row.card_id,
+    cause: cause.data,
+    attempts,
+    reason: row.reason,
+    stoppedAt: row.stopped_at,
+    dueAt: row.due_at,
+    note: row.note,
+  };
+}
+
+/** The issue's stop comment: the cause, why, and what follows. */
+export function stopComment(cause: BlockCause, why: string, plan: RecoveryPlan | null): string {
+  const next =
+    plan === null
+      ? ""
+      : plan.kind === "retry"
+        ? `\n\nboros retries it automatically at ${plan.dueAt} (attempt ${plan.attempt} of ${plan.of} for this cause).`
+        : `\n\nNo automatic retry: ${plan.why}. The digest lists it.`;
+  return `### boros stopped this card\n\n**Cause:** \`${cause}\`\n\n${why}${next}`;
+}
+
+/** Why a blocked card waits for the user, as the digest lists it: cause, attempts and the last stop reason. */
+export function digestWhy(record: RecoveryRecord): string {
+  const n = record.attempts[record.cause] ?? 0;
+  const tries = `${n} automatic ${n === 1 ? "retry" : "retries"}`;
+  const note = record.note ? ` (${record.note})` : "";
+  return `cause ${record.cause}, ${tries}${note}. Last stop: ${record.reason}`;
+}
+
+/**
+ * Why a blocked card stopped, for a run summary: the digest's text, or for a card waiting for its automatic retry,
+ * when that retry is due.
+ */
+export function blockedWhy(record: RecoveryRecord): string {
+  if (!record.dueAt) return digestWhy(record);
+  const n = record.attempts[record.cause] ?? 1;
+  return `cause ${record.cause}, automatic retry ${n} due at ${record.dueAt}. Last stop: ${record.reason}`;
+}
+
+/** The conflict protocol a fang follows to resolve a rebase, or "" when the brain has none. */
+export function conflictProtocol(brainDir: string): string {
+  try {
+    return readFileSync(join(brainDir, "protocols", "conflict.md"), "utf8").trim();
+  } catch {
+    // A brain without the protocol: the fang is still told what to do in its prompt.
+    return "";
+  }
+}
+
+/**
+ * Bring a card's branch onto `base`. A plain rebase first; when that conflicts, the branch's commits are squashed into
+ * one (cards merge by squash anyway) and rebased again, which leaves the rebase stopped on that single commit with its
+ * conflicted files listed. `moved` says whether the branch changed.
+ */
+export async function rebaseOnto(
+  git: Git,
+  base: string,
+  message: string,
+): Promise<{ moved: boolean; conflicts: string[] }> {
+  if ((await git.tryRun("merge-base", "--is-ancestor", base, "HEAD")).ok)
+    return { moved: false, conflicts: [] };
+  if (await git.rebase(base)) return { moved: true, conflicts: [] };
+  const fork = await git.run("merge-base", "HEAD", base);
+  await git.run("reset", "--soft", fork);
+  await git.run("commit", "--allow-empty", "-m", message);
+  const r = await git.tryRun("rebase", base);
+  if (r.ok) return { moved: true, conflicts: [] };
+  const conflicts = (await git.run("diff", "--name-only", "--diff-filter=U"))
+    .split("\n")
+    .filter((f) => f !== "");
+  if (conflicts.length === 0) {
+    await git.tryRun("rebase", "--abort");
+    throw new Error(`rebasing onto ${base} failed: ${r.out.slice(0, 500)}`);
+  }
+  return { moved: true, conflicts };
+}
+
+const MARKER = /^(<{7}( |$)|={7}$|>{7}( |$))/m;
+
+/**
+ * Finish a rebase whose conflicts a fang resolved. Resolves with the files still unresolved (conflict markers left in
+ * them, or the rebase would not continue); empty when the rebase is complete.
+ */
+export async function finishRebase(git: Git, worktree: string, conflicts: string[]): Promise<string[]> {
+  const marked = conflicts.filter((f) => {
+    try {
+      return MARKER.test(readFileSync(join(worktree, f), "utf8"));
+    } catch {
+      // Deleted while resolving: a valid resolution.
+      return false;
+    }
+  });
+  if (marked.length > 0) return marked;
+  await git.run("add", "-A");
+  const r = await git.tryRun("-c", "core.editor=true", "rebase", "--continue");
+  if (r.ok) return [];
+  const left = (await git.tryRun("diff", "--name-only", "--diff-filter=U")).out
+    .split("\n")
+    .filter((f) => f !== "");
+  return left.length > 0 ? left : conflicts;
+}
+
+/** Leave a stopped rebase, so the branch is as it was before it (squashed). */
+export async function abortRebase(git: Git): Promise<void> {
+  await git.tryRun("rebase", "--abort");
+}
 
 /**
  * Where a card's run starts. A branch that exists on the remote holds the card's pull request (deleting it closes

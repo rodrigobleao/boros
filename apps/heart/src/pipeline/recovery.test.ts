@@ -1,9 +1,226 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
+import { Db } from "../db/database";
 import { Git } from "../git";
-import { cardStart, unusedBranch } from "./recovery";
+import {
+  type BlockCause,
+  backoffMs,
+  blockedWhy,
+  cardStart,
+  conflictProtocol,
+  digestWhy,
+  finishRebase,
+  RecoveryStore,
+  rebaseOnto,
+  stopComment,
+  unusedBranch,
+} from "./recovery";
+
+const brain = join(import.meta.dirname, "../../../../brain");
+
+function store(start = "2026-12-08T10:00:00.000Z") {
+  const file = join(tempDir("recovery"), "state.db");
+  let now = new Date(start);
+  const clock = {
+    advance: (ms: number) => {
+      now = new Date(now.getTime() + ms);
+    },
+  };
+  const db = new Db(file);
+  return { db, file, clock, recovery: new RecoveryStore(db, () => now), now: () => now };
+}
+
+/** Block a card for `cause` the way the runner does: plan, then record. */
+function block(r: RecoveryStore, cause: BlockCause, reason = "it broke") {
+  const plan = r.plan("app", "APP-1", cause);
+  r.record("app", "APP-1", cause, reason, plan);
+  return plan;
+}
+
+describe("the backoff of automatic retries", () => {
+  it("doubles from 10 seconds and stops at 5 minutes", () => {
+    expect([1, 2, 3, 4, 5, 6, 7].map(backoffMs)).toEqual([
+      10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000,
+    ]);
+  });
+});
+
+describe("what follows a stop", () => {
+  it("retries a crash 3 times, each at an absolute due time after the stop, then sends it to the digest", () => {
+    const { recovery, clock } = store();
+    const plans = [block(recovery, "crash"), block(recovery, "crash"), block(recovery, "crash")];
+    expect(plans).toEqual([
+      { kind: "retry", attempt: 1, of: 3, dueAt: "2026-12-08T10:00:10.000Z" },
+      { kind: "retry", attempt: 2, of: 3, dueAt: "2026-12-08T10:00:20.000Z" },
+      { kind: "retry", attempt: 3, of: 3, dueAt: "2026-12-08T10:00:40.000Z" },
+    ]);
+    clock.advance(60_000);
+    expect(block(recovery, "crash").kind).toBe("digest");
+    expect(recovery.pending("app", "APP-1")).toBe(false);
+  });
+
+  it.each([
+    ["ci_failed", 1],
+    ["no_changes", 1],
+    ["fang_blocked", 1],
+    ["ci_cancelled", 3],
+    ["conflict", 3],
+    ["out_of_scope", 3],
+    ["review_exhausted", 0],
+    ["quota_loop", 0],
+    ["budget_exhausted", 0],
+  ] as const)("gives cause %s %i automatic retries", (cause, retries) => {
+    const { recovery } = store();
+    const kinds = Array.from({ length: retries + 1 }, () => block(recovery, cause).kind);
+    expect(kinds).toEqual([...Array(retries).fill("retry"), "digest"]);
+  });
+
+  it("counts attempts per cause", () => {
+    const { recovery } = store();
+    block(recovery, "fang_blocked");
+    expect(block(recovery, "no_changes")).toMatchObject({ kind: "retry", attempt: 1 });
+    expect(recovery.get("app", "APP-1")?.attempts).toEqual({ fang_blocked: 1, no_changes: 1 });
+  });
+
+  it("keeps a pending retry across a restart and reports it due only once its time came", () => {
+    const { db, file, clock, now } = store();
+    block(new RecoveryStore(db, now), "crash");
+    db.close();
+    const again = new RecoveryStore(new Db(file), now);
+    expect(again.pending("app", "APP-1")).toBe(true);
+    clock.advance(9_999);
+    expect(again.due()).toEqual([]);
+    clock.advance(1);
+    expect(again.due().map((r) => [r.card, r.cause, r.reason])).toEqual([["APP-1", "crash", "it broke"]]);
+  });
+
+  it("forgets the pending retry once started, keeping the attempts", () => {
+    const { recovery, clock } = store();
+    block(recovery, "conflict");
+    recovery.clearPending("app", "APP-1");
+    clock.advance(600_000);
+    expect(recovery.due()).toEqual([]);
+    expect(recovery.get("app", "APP-1")?.attempts).toEqual({ conflict: 1 });
+  });
+
+  it("forgets everything when dropped", () => {
+    const { recovery } = store();
+    block(recovery, "crash");
+    recovery.drop("app", "APP-1");
+    expect(recovery.get("app", "APP-1")).toBeNull();
+  });
+});
+
+describe("what the issue and the digest say", () => {
+  it("names the cause and the automatic retry in the stop comment", () => {
+    const text = stopComment("ci_cancelled", "CI was cancelled.", {
+      kind: "retry",
+      attempt: 2,
+      of: 3,
+      dueAt: "2026-12-08T10:00:20.000Z",
+    });
+    expect(text).toContain("**Cause:** `ci_cancelled`");
+    expect(text).toContain("CI was cancelled.");
+    expect(text).toContain("attempt 2 of 3");
+  });
+
+  it("says the digest lists a stop without a retry", () => {
+    const text = stopComment("review_exhausted", "Review still requests changes.", {
+      kind: "digest",
+      why: "cause review_exhausted has no automatic retry",
+    });
+    expect(text).toContain("**Cause:** `review_exhausted`");
+    expect(text).toContain("The digest lists it.");
+  });
+
+  it("lists the cause, the attempts and the last stop reason in the digest", () => {
+    const { recovery } = store();
+    block(recovery, "fang_blocked", "the tool is missing");
+    block(recovery, "fang_blocked", "the tool is still missing");
+    const record = recovery.get("app", "APP-1");
+    if (!record) throw new Error("no record");
+    const why = digestWhy(record);
+    expect(why).toContain("cause fang_blocked");
+    expect(why).toContain("1 automatic retry");
+    expect(why).toContain("Last stop: the tool is still missing");
+  });
+
+  it("says when a card's pending automatic retry is due, for the run summary", () => {
+    const { recovery } = store();
+    block(recovery, "crash", "the session died");
+    const record = recovery.get("app", "APP-1");
+    if (!record) throw new Error("no record");
+    const why = blockedWhy(record);
+    expect(why).toContain("cause crash, automatic retry 1 due at 2026-12-08T10:00:10.000Z");
+    expect(why).toContain("Last stop: the session died");
+  });
+
+  it("reads the conflict protocol from the brain", () => {
+    expect(conflictProtocol(brain)).toContain("# Conflict protocol");
+    expect(conflictProtocol(tempDir("no-brain"))).toBe("");
+  });
+});
+
+describe("rebasing a card's branch", () => {
+  function repo() {
+    const dir = tempDir("rebase");
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString().trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "t");
+    git("config", "user.email", "t@t");
+    const commit = (file: string, text: string, message: string) => {
+      writeFileSync(join(dir, file), text);
+      git("add", "-A");
+      git("commit", "-qm", message);
+    };
+    commit("a.ts", "base\n", "init");
+    git("checkout", "-q", "-b", "card");
+    commit("a.ts", "card one\n", "one");
+    commit("b.ts", "b\n", "two");
+    git("checkout", "-q", "main");
+    return { dir, git, commit, card: () => git("checkout", "-q", "card") };
+  }
+
+  it("does nothing when the branch already holds the default branch", async () => {
+    const r = repo();
+    r.card();
+    expect(await rebaseOnto(new Git(r.dir), "main", "feat(APP-1): card")).toEqual({
+      moved: false,
+      conflicts: [],
+    });
+  });
+
+  it("rebases cleanly when nothing conflicts", async () => {
+    const r = repo();
+    r.commit("c.ts", "c\n", "other card");
+    r.card();
+    expect(await rebaseOnto(new Git(r.dir), "main", "feat(APP-1): card")).toEqual({
+      moved: true,
+      conflicts: [],
+    });
+    expect(r.git("ls-files")).toContain("c.ts");
+  });
+
+  it("stops on the squashed commit with the conflicted files, and finishes once they are resolved", async () => {
+    const r = repo();
+    r.commit("a.ts", "main changed it\n", "other card");
+    r.card();
+    const git = new Git(r.dir);
+    const step = await rebaseOnto(git, "main", "feat(APP-1): card");
+    expect(step).toEqual({ moved: true, conflicts: ["a.ts"] });
+    expect(await finishRebase(git, r.dir, step.conflicts)).toEqual(["a.ts"]);
+
+    writeFileSync(join(r.dir, "a.ts"), "main changed it\ncard one\n");
+    expect(await finishRebase(git, r.dir, step.conflicts)).toEqual([]);
+    expect(readFileSync(join(r.dir, "a.ts"), "utf8")).toBe("main changed it\ncard one\n");
+    expect(r.git("log", "--format=%s", "main..HEAD")).toBe("feat(APP-1): card");
+    expect(r.git("ls-files")).toContain("b.ts");
+  });
+});
 
 const BRANCH = "feat/APP-1-card";
 

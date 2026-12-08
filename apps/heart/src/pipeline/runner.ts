@@ -38,7 +38,19 @@ import {
   parseVerdict,
 } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
-import { cardStart, findCardBranch, unusedBranch } from "./recovery";
+import {
+  abortRebase,
+  BlockCause,
+  cardStart,
+  findCardBranch,
+  finishRebase,
+  REMEDY,
+  type RecoveryPlan,
+  type RecoveryStore,
+  rebaseOnto,
+  stopComment,
+  unusedBranch,
+} from "./recovery";
 import {
   classifyWidening,
   isFree,
@@ -110,6 +122,8 @@ const Retry = z.object({
   found: z.boolean(),
   /** The branch of the earlier work. Records saved before it was kept have none. */
   branch: z.string().optional(),
+  /** Why the card stopped, for an automatic retry (ADR 0040): its remedy runs first. */
+  cause: BlockCause.optional(),
   /**
    * The user restarted the card from scratch: its next run starts `branch`, a new one, from the default branch. Set
    * back to false once that branch exists, so a later restart continues on it.
@@ -214,6 +228,12 @@ export interface RunnerDeps {
    * when the card ends (principle 9).
    */
   agentTempDirs?: string[];
+  /**
+   * Blocked cards' causes and automatic retries (ADR 0040). Absent, a stop names its cause but nothing is retried.
+   */
+  recovery?: RecoveryStore;
+  /** The conflict protocol a fang follows to resolve a rebase (brain/protocols/conflict.md). */
+  conflictProtocol?: () => string;
 }
 
 /** A card paused for quota: what it waits on, and how to wake it at once. */
@@ -267,6 +287,8 @@ export class CardRunner {
   private writes = new Map<string, PendingWrite>();
   /** Fang sessions that had to ask the user (not a first-pass card). */
   private escalated = new Set<string>();
+  /** Blocked reports the heart wrote itself (not the fang), with the cause each one stops the card for. */
+  private heartStops = new WeakMap<FangReport, BlockCause>();
   /** Cards running now (project/card): their latest version, their fang and, once cancelled, why. */
   private active = new Map<
     string,
@@ -513,6 +535,7 @@ export class CardRunner {
     card: Card,
     reason: string,
     from: RetryFrom = "branch",
+    auto?: { cause: BlockCause; blocked: string },
   ): Promise<{ branch: string; found: boolean; closed: number[] }> {
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
@@ -521,16 +544,16 @@ export class CardRunner {
     if (from === "scratch") return this.prepareScratch(project, card, git, reason);
     const branch = this.branchOf(project.slug, card);
     const found = (await findCardBranch(git, branch)).ref !== null;
-    const blocked = this.blockedWhy(project.slug, card.id);
+    const blocked = auto?.blocked ?? this.blockedWhy(project.slug, card.id);
     const where = found
       ? `It continues on branch \`${branch}\`, keeping its work.`
       : `Branch \`${branch}\` no longer exists: it starts again from the default branch.`;
     await this.d.backend.comment(
       project,
       card,
-      `### boros retries this card\n\n${reason}\n\n${where}\n\n**It was blocked because:** ${blocked}`,
+      `### boros retries this card\n\n${reason}\n\n${where}\n\n**It was blocked because:** ${auto ? `(\`${auto.cause}\`) ` : ""}${blocked}`,
     );
-    this.saveRetry(project.slug, card.id, { reason, blocked, found, branch });
+    this.saveRetry(project.slug, card.id, { reason, blocked, found, branch, cause: auto?.cause });
     return { branch, found, closed: [] };
   }
 
@@ -760,9 +783,11 @@ export class CardRunner {
     try {
       const now = (await this.d.backend.listCards(project)).find((c) => c.id === card.id);
       if (now && (now.status === "done" || now.status === "cancelled")) return;
+      this.saveRetry(project.slug, card.id, null);
+      const plan = this.planRecovery(project, card, "crash", why);
       await this.d.setCardStatus(project, card, "blocked");
       // The comment is a courtesy: the status and the notification below matter more.
-      await this.d.backend.comment(project, card, `### boros stopped this card\n\n${why}`).catch(() => {});
+      await this.d.backend.comment(project, card, stopComment("crash", why, plan)).catch(() => {});
       if (fang) {
         this.d.tell(project.slug, fang, `${STOPPED}${why}`);
         this.d.sessions.end(fang);
@@ -840,6 +865,9 @@ export class CardRunner {
               : start.resumed
                 ? resumeBrief(branch)
                 : "",
+            retry?.cause === "conflict" || retry?.cause === "ci_failed"
+              ? (this.d.conflictProtocol?.() ?? "")
+              : "",
           ]
             .filter((x) => x !== "")
             .join("\n\n"),
@@ -856,17 +884,39 @@ export class CardRunner {
       const cancelled = () => this.cancelled(project, card, fang.id, worktree);
 
       const windowStart = this.d.windowPct();
-      let report = await this.converse(
-        project,
-        card,
-        fang.id,
-        worktree,
-        "Implement this card now. Finish with the boros-report block.",
-      );
+      const cause = start.resumed ? retry?.cause : undefined;
+      // A retry for a conflict or a failed CI starts on the current default branch (ADR 0040).
+      let rebased = false;
+      let resolution: FangReport | null = null;
+      // The heart's lessons commits vanish into the squash a conflicted rebase makes: keep their diffs to judge by.
+      let heartLessonDiffs: string[] = [];
+      if (cause === "conflict" || cause === "ci_failed") {
+        heartLessonDiffs = await lessonDiffs(new Git(worktree), card.id, base);
+        const step = await this.rebaseRetry(project, card, fang.id, worktree, base, defaultBranch);
+        if (step.kind === "cancelled") return await cancelled();
+        if (step.kind === "stopped")
+          return await this.stop(project, card, fang.id, worktree, step.why, "conflict");
+        rebased = step.moved;
+        resolution = step.report;
+        // Publish the rebase at once: a run that stops later keeps its work on top of it, so the next retry finds
+        // the local branch ahead of the remote one instead of resetting it to the pre-rebase remote branch.
+        if (hasRemote && rebased) await new Git(worktree).push(branch, { rewritten: true });
+      }
+      // A conflict or a cancelled CI says nothing against the change: it is not implemented again.
+      let report =
+        cause === "conflict" || cause === "ci_cancelled"
+          ? (resolution ?? unchangedReport(cause, defaultBranch))
+          : await this.converse(
+              project,
+              card,
+              fang.id,
+              worktree,
+              "Implement this card now. Finish with the boros-report block.",
+            );
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
       await this.followUp(project, card, report, fang.id, worktree, base);
       if (report.status === "blocked")
-        return await this.stop(project, card, fang.id, worktree, report.summary);
+        return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
 
       // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
       card = this.current(project, card);
@@ -878,7 +928,7 @@ export class CardRunner {
       const heartLessons =
         start.resumed &&
         changed.includes(LESSONS_FILE) &&
-        (await branchHasOnlyHeartLessons(wt, card.id, base));
+        (await branchHasOnlyHeartLessons(wt, card.id, base, heartLessonDiffs));
       const outside = changed.filter((f) => !inScope(f) && !(heartLessons && f === LESSONS_FILE));
       if (outside.length > 0) {
         return await this.stop(
@@ -887,10 +937,12 @@ export class CardRunner {
           fang.id,
           worktree,
           `Changed files outside the write scope: ${outside.join(", ")}`,
+          "out_of_scope",
+          outside,
         );
       }
       if (changed.length === 0)
-        return await this.stop(project, card, fang.id, worktree, "No changes were produced.");
+        return await this.stop(project, card, fang.id, worktree, "No changes were produced.", "no_changes");
       // Only a report whose work stands: a card stopped for its scope keeps no decisions.
       await this.recordDecisions(project, card, report, fang.id);
 
@@ -944,6 +996,7 @@ export class CardRunner {
             fang.id,
             worktree,
             `Review still requests changes after ${round} rounds:\n${verdict.findings.join("\n")}`,
+            "review_exhausted",
           );
         }
         this.d.notify(
@@ -966,7 +1019,7 @@ export class CardRunner {
         if (!report || this.cancelledWhy(project, card)) return await cancelled();
         await this.followUp(project, card, report, fang.id, worktree, base);
         if (report.status !== "done")
-          return await this.stop(project, card, fang.id, worktree, report.summary);
+          return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
         await this.recordDecisions(project, card, report, fang.id);
         await wt.commitAll(`fix(${card.id}): address review findings`);
         if (hasRemote) await wt.push(branch, { rewritten: true });
@@ -1004,6 +1057,7 @@ export class CardRunner {
         report,
         firstPass,
         windowStart,
+        cause,
       });
       // The merge ran its course: an approval is only kept across a crash.
       this.forgetApproval(project.slug, card.id);
@@ -1104,9 +1158,16 @@ export class CardRunner {
       if (!ref) {
         this.forgetApproval(project.slug, card.id);
         this.saveRetry(project.slug, card.id, null);
-        await this.d.setCardStatus(project, current, "blocked");
         const why = `Branch \`${branch}\` no longer exists: it cannot be merged.`;
-        await this.d.backend.comment(project, current, `### boros stopped this card\n\n${why}`);
+        // Nothing is left to merge: a retry would only start the approved work over, which is the user's call.
+        const plan: RecoveryPlan = { kind: "digest", why: "the approved branch is gone" };
+        this.d.recovery?.record(project.slug, card.id, "crash", why, plan);
+        await this.d.setCardStatus(project, current, "blocked");
+        await this.d.backend.comment(
+          project,
+          current,
+          stopComment("crash", why, this.d.recovery ? plan : null),
+        );
         this.d.tell(project.slug, parked.fang, `${STOPPED}${why}`);
         this.d.notify("card.blocked", `${card.id} blocked`, why, `/p/${project.slug}`);
         return "blocked";
@@ -1188,6 +1249,8 @@ export class CardRunner {
     firstPass: boolean;
     /** Where the quota window stood when the run started; unknown for a run resumed after a restart. */
     windowStart: number | null | "unknown";
+    /** The cause this run recovers from, if it is an automatic retry (ADR 0040). */
+    cause?: BlockCause;
   }): Promise<Outcome> {
     const { project, card, risk, git, worktree, branch, base, defaultBranch, hasRemote, pr, report } = m;
     const wt = new Git(worktree);
@@ -1210,13 +1273,17 @@ export class CardRunner {
     });
     if (merged === "cancelled") return await cancelled();
     if (merged !== "merged") {
+      // A conflict resolution that fails CI counts as an attempt of the conflict, which resolves it again.
+      const failedResolution = merged === "ci_failed" && m.cause === "conflict";
       const why =
         merged === "conflict"
           ? `The branch conflicts with ${defaultBranch}; it needs a new run of this card.`
           : merged === "ci_cancelled"
             ? `CI was cancelled ${CI_RUNS} times on the pull request, likely before it ran (no runner available); the code itself did not fail.`
-            : "CI failed on the pull request.";
-      return await this.stop(project, card, m.fang, worktree, why);
+            : failedResolution
+              ? `CI failed on the commit that resolved the conflicts with ${defaultBranch}.`
+              : "CI failed on the pull request.";
+      return await this.stop(project, card, m.fang, worktree, why, failedResolution ? "conflict" : merged);
     }
 
     // Digest: evidence for the prey, the card report on the issue, general lessons as a prey proposal.
@@ -1375,13 +1442,13 @@ export class CardRunner {
       }
       if (!report) {
         if (turn.isError && ++failures >= s.quality.cardFailureLimit) {
-          return {
+          return this.heartStop("crash", {
             status: "blocked",
             summary: `The agent failed ${failures} times: ${turn.text.slice(-500)}`,
             decisions: [],
             lessons: [],
             findings: [],
-          };
+          });
         }
         message = "Finish with the boros-report block as described in your instructions.";
         continue;
@@ -1500,13 +1567,27 @@ export class CardRunner {
       : report.status === "write_request"
         ? `\n\nThe fang's write_request was not processed: ${report.summary}`
         : `\n\nThe fang was asking:\n${questionText(report)}`;
-    return {
+    return this.heartStop("budget_exhausted", {
       status: "blocked",
       summary: `${cause}${last}`,
       decisions: [],
       lessons: [],
       findings: report?.findings ?? [],
-    };
+    });
+  }
+
+  /** Mark a blocked report the heart wrote itself with its own cause: it is not the fang reporting blocked. */
+  private heartStop(cause: BlockCause, report: FangReport): FangReport {
+    this.heartStops.set(report, cause);
+    return report;
+  }
+
+  /**
+   * Why a run that ended without done stops (ADR 0040): the cause of a stop the heart made itself (repeated agent
+   * failures are a crash, a second budget overrun is budget_exhausted), otherwise the fang's own blocked report.
+   */
+  private blockCause(report: FangReport): BlockCause {
+    return this.heartStops.get(report) ?? "fang_blocked";
   }
 
   /**
@@ -2445,12 +2526,137 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
     return "cancelled";
   }
 
+  /**
+   * What follows a stop for `cause` (ADR 0040): an automatic retry with backoff while the cause has attempts left,
+   * otherwise the digest. Stored at once, so a pending retry survives a restart; null without a recovery store.
+   */
+  private planRecovery(project: Project, card: Card, cause: BlockCause, why: string): RecoveryPlan | null {
+    const store = this.d.recovery;
+    if (!store) return null;
+    const plan = store.plan(project.slug, card.id, cause);
+    store.record(project.slug, card.id, cause, why, plan);
+    return plan;
+  }
+
+  /**
+   * A card stopped for files outside its write scope is retried only when every path could have been granted to a
+   * fang's widening request without asking (HEART-27): inside the repository, no protected path, no running card's
+   * scope. The scope is widened on the issue first; otherwise the card goes to the digest.
+   */
+  private async planScopeRecovery(
+    project: Project,
+    card: Card,
+    outside: string[],
+    why: string,
+  ): Promise<RecoveryPlan | null> {
+    const store = this.d.recovery;
+    if (!store) return null;
+    const plan = store.plan(project.slug, card.id, "out_of_scope");
+    if (plan.kind === "digest" || !this.d.widenScope) {
+      const final: RecoveryPlan =
+        plan.kind === "digest" ? plan : { kind: "digest", why: "this heart cannot widen a write scope" };
+      store.record(project.slug, card.id, "out_of_scope", why, final);
+      return final;
+    }
+    const paths = classifyWidening(outside, {
+      repo: card.repo,
+      protectedPatterns: protectedPatterns(this.d.settings.get(), project.slug),
+      running: this.runningScopes(project, card),
+    });
+    const kept = paths.filter((p) => !isFree(p));
+    if (paths.length === 0 || kept.length > 0) {
+      const final: RecoveryPlan = {
+        kind: "digest",
+        why: `the scope cannot be widened without asking: ${kept.map(wideningReason).join("; ") || "no path to add"}`,
+      };
+      store.record(project.slug, card.id, "out_of_scope", why, final);
+      return final;
+    }
+    const list = paths.map((p) => p.path).join(", ");
+    await this.grantScope(
+      project,
+      card,
+      paths.map((p) => p.path),
+      [
+        "### Write scope widened (inside the repository, granted by the heart)",
+        "",
+        `Added: ${list}`,
+        "",
+        "**Why:** the card's run changed these files outside the write scope; every one is inside the repository, matches no protected path and no running card's scope, so the card is retried with them (ADR 0040).",
+      ],
+    );
+    store.record(project.slug, card.id, "out_of_scope", why, plan);
+    return plan;
+  }
+
+  /**
+   * Bring a retried card's branch onto the current default branch. Conflicts the rebase leaves are resolved by the
+   * fang following the conflict protocol; the heart then finishes the rebase. `report` is the fang's resolution, null
+   * when there was nothing to resolve.
+   */
+  private async rebaseRetry(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    base: string,
+    defaultBranch: string,
+  ): Promise<
+    | { kind: "rebased"; moved: boolean; report: FangReport | null }
+    | { kind: "stopped"; why: string }
+    | { kind: "cancelled" }
+  > {
+    const wt = new Git(worktree);
+    let step: { moved: boolean; conflicts: string[] };
+    try {
+      step = await rebaseOnto(wt, base, `${card.type}(${card.id}): ${card.title}`);
+    } catch (e) {
+      return { kind: "stopped", why: `Rebasing onto ${defaultBranch} failed: ${errorText(e)}` };
+    }
+    if (step.conflicts.length === 0) return { kind: "rebased", moved: step.moved, report: null };
+    const conflicts = step.conflicts;
+    const report = await this.converse(
+      project,
+      card,
+      sessionId,
+      worktree,
+      [
+        `boros squashed this card's branch into one commit and is rebasing it onto \`${defaultBranch}\`. The rebase stopped with conflicts in:`,
+        ...conflicts.map((f) => `- ${f}`),
+        "",
+        "Resolve every conflict following the conflict protocol in your instructions: keep both sides' intent, remove every conflict marker, and run the project's checks. Do not run git rebase, commit or push: boros finishes the rebase. Finish with the boros-report block (status done, or blocked with why).",
+      ].join("\n"),
+    );
+    if (!report || this.cancelledWhy(project, card)) {
+      await abortRebase(wt);
+      return { kind: "cancelled" };
+    }
+    if (report.status !== "done") {
+      await abortRebase(wt);
+      return {
+        kind: "stopped",
+        why: `The conflicts with ${defaultBranch} were not resolved: ${report.summary}`,
+      };
+    }
+    const left = await finishRebase(wt, worktree, conflicts);
+    if (left.length > 0) {
+      await abortRebase(wt);
+      return {
+        kind: "stopped",
+        why: `Conflicts with ${defaultBranch} remain after the fang's resolution in: ${left.join(", ")}`,
+      };
+    }
+    return { kind: "rebased", moved: true, report };
+  }
+
   private async stop(
     project: Project,
     card: Card,
     sessionId: string,
     worktree: string,
     why: string,
+    cause: BlockCause,
+    outside: string[] = [],
   ): Promise<Outcome> {
     // Keep the fang's work on its branch for a retry: the worktree is removed next.
     await this.keepWork(worktree, `wip(${card.id}): blocked`).catch((e) =>
@@ -2462,9 +2668,13 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
     );
     // Before the status changes: from then on a new retry may be recorded.
     this.saveRetry(project.slug, card.id, null);
+    const plan =
+      cause === "out_of_scope"
+        ? await this.planScopeRecovery(project, card, outside, why)
+        : this.planRecovery(project, card, cause, why);
     await this.d.setCardStatus(project, card, "blocked");
     // The handoff lives on the issue, where the next run (or a person) will look.
-    await this.d.backend.comment(project, card, `### boros stopped this card\n\n${why}`);
+    await this.d.backend.comment(project, card, stopComment(cause, why, plan));
     // Kept in the chat too, so the head's status file shows why the card stopped.
     this.d.tell(project.slug, sessionId, `${STOPPED}${why}`);
     this.d.sessions.end(sessionId);
@@ -2518,6 +2728,7 @@ function retryBrief(
     start.scratch ? "### Restart of a blocked card from scratch" : "### Retry of a blocked card",
     where,
     `\n**Why it was blocked:** ${retry.blocked}`,
+    ...(retry.cause ? [`\n**Cause:** \`${retry.cause}\`. ${REMEDY[retry.cause]}`] : []),
     `\n**Why it is retried:** ${retry.reason}`,
   ].join("\n");
 }
@@ -2528,17 +2739,50 @@ function resumeBrief(branch: string): string {
 }
 
 /**
+ * The report of a retry that implements nothing again: a conflict rebased without anything to resolve, or CI that
+ * was cancelled. The work on the branch stands as it is.
+ */
+function unchangedReport(cause: BlockCause, defaultBranch: string): FangReport {
+  return {
+    status: "done",
+    summary:
+      cause === "conflict"
+        ? `Rebased on ${defaultBranch} without conflicts left to resolve.`
+        : "CI runs again on the unchanged work.",
+    decisions: [],
+    lessons: [],
+    findings: [],
+  };
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/**
  * Whether the branch's change of the lessons file is only the lines the heart's own lessons commits added. Judged by
  * content, not history: a fang that merges or rebases on the default branch brings other cards' lessons in, which
  * are not the branch's change.
  */
-async function branchHasOnlyHeartLessons(wt: Git, cardId: string, base: string): Promise<boolean> {
-  const commits = await wt.commitsWithSubject(base, lessonsCommit(cardId));
-  if (commits.length === 0) return false;
-  const heart = await Promise.all(commits.map((sha) => wt.commitDiff(sha, LESSONS_FILE)));
+async function branchHasOnlyHeartLessons(
+  wt: Git,
+  cardId: string,
+  base: string,
+  earlier: string[] = [],
+): Promise<boolean> {
+  const found = await lessonDiffs(wt, cardId, base);
+  // A squashed branch no longer holds the commits: fall back to their diffs from before the squash.
+  const heart = found.length > 0 ? found : earlier;
+  if (heart.length === 0) return false;
   // A branch that deleted the file holds none of the heart's lines (and its diff removes lines).
   const content = await wt.tryRun("show", `HEAD:${LESSONS_FILE}`);
   return onlyHeartLessons(await wt.fileDiff(base, LESSONS_FILE), heart, content.ok ? content.out : "");
+}
+
+/** The diffs of the lessons file made by the heart's own lessons commits on the branch since `base`. */
+async function lessonDiffs(wt: Git, cardId: string, base: string): Promise<string[]> {
+  const commits = await wt.commitsWithSubject(base, lessonsCommit(cardId));
+  return Promise.all(commits.map((sha) => wt.commitDiff(sha, LESSONS_FILE)));
 }
 
 function prBody(
