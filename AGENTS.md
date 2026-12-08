@@ -29,8 +29,11 @@ on it like on any other project (it is registered as the `boros` project).
 ## Rules
 
 - Everything in this repository is written in English.
-- Never switch branches in the boros checkout (`~/Dev/boros`): the heart runs from it and updates itself only on a
-  clean `main`. Work in a git worktree outside the repository (`git worktree add ../boros-wt/<branch> -b <branch>`).
+- The heart runs the newest `vX.Y.Z` tag from `~/.boros/release`; merging into `main` does not restart it, a release
+  does (ADR 0042; [releases and rollback](docs/operations.md#releases-and-rollback)). Never work in that checkout.
+- Keep `~/Dev/boros` on `main`: work in a git worktree outside the repository
+  (`git worktree add ../boros-wt/<branch> -b <branch>`). Until HEART-50 merges the heart still runs from
+  `~/Dev/boros` and updates itself only on a clean `main`, so never switch branches there.
 - Cards touching the Constitution, `brain/defaults.yaml`, the sandbox, the scheduler, merge rules or the
   settings schema are high risk automatically and need the user's approval.
 - A brain change updates `brain/CHANGELOG.md`.

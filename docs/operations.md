@@ -54,9 +54,29 @@ for the scope. Once the scope is there, the first time boros lists a project's c
 milestones and dependencies, deletes its `status:*`, `type:*`, `risk:*`, `version:*`, `backlog:*` and
 `priority:critical` labels, and adds one entry to the project's digest.
 
+## Releases and rollback
+
+The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release` (`release/` in the state folder).
+`~/Dev/boros` stays on `main` for development, and merging into `main` does not restart the heart (ADR 0042).
+
+> HEART-50 (release checkout) and HEART-64 (releases) bring this in. Until they merge, the heart runs from
+> `~/Dev/boros` and restarts when its `main` moves (ADR 0014, ADR 0017).
+
+**A release** is cut by boros itself, once a day and at once (a patch release) when a rescue or `FIX` card merges:
+
+1. It starts only from a `main` commit whose checks are all green.
+2. The version follows semantic versioning, from the Conventional Commits since the last tag (the first is `v0.1.0`).
+3. A `chore(release)` pull request updates `CHANGELOG.md` (Keep a Changelog) and merges after green CI.
+4. boros tags it and publishes a GitHub release, whose notes include the `brain/CHANGELOG.md` section.
+5. The heart moves `~/.boros/release` to the tag and restarts, after draining running cards (ADR 0038).
+
+**A rollback** returns to the previous tag by itself: a release that does not load is never started, and one that
+does not become healthy after the restart is undone by the boot guard (ADR 0014). Neither is tried again. To correct
+a release that runs but misbehaves, merge a `FIX` card or ship a rescue: it is released at once.
+
 ## Updating
 
-- **boros itself:** `boros upgrade`. Best done when no card is running (`bask` first): cards that were running go
+- **boros itself:** releases reach the heart without you. By hand: `boros upgrade`. Best done when no card is running (`bask` first): cards that were running go
   back to Ready after the restart and start again from the default branch. The same happens after a crash or a
   reboot.
 - **The prey:** `git pull` in `~/Dev/boros-prey` (or let boros change it through `boros-prey` cards, which
