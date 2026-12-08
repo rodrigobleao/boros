@@ -52,6 +52,8 @@ import { projectContext } from "./project/context";
 import { References } from "./project/references";
 import { PREY_SLUG, Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
+import { CachedBackend } from "./reconcile/cached-backend";
+import { Reconciler } from "./reconcile/reconciler";
 import type { RuntimeAdapter } from "./runtimes/types";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
 import { isCriticalFix, pickPreemptable } from "./scheduler/express";
@@ -231,9 +233,37 @@ export class Heart {
   /** Why no new card starts because the disk is low (as of the last tick); null when it has room. */
   private diskLow: string | null = null;
   private readonly agentTempDirs: string[];
+  /** Keeps the card cache in step with GitHub; the tick only reads the cache (HEART-54). */
+  private readonly reconciler: Reconciler;
+  /** The backend everything in the heart writes through: each write is in the card cache at once. */
+  private readonly backend: CachedBackend;
+  /** A tick is under way, and an event asked for one more after it. */
+  private ticking = false;
+  private tickAgain = false;
 
   constructor(private readonly d: HeartDeps) {
     this.agentTempDirs = d.agentTempDirs ?? defaultAgentTempDirs();
+    this.reconciler = new Reconciler({
+      backend: d.backend,
+      intervalSeconds: () => d.settings.get().github.reconcileSeconds,
+      replace: (project, cards) => this.replaceCards(project, cards),
+      problem: (e, where) => this.problem(e, where),
+      now: this.now,
+    });
+    this.backend = new CachedBackend(d.backend, {
+      card: (project, card) => {
+        // A rewrite carries no issue of its own: the cached one stays.
+        const issue = card.issue ?? this.cachedCard(project.slug, card.id)?.issue;
+        this.cacheCard(project.slug, issue ? { ...card, issue } : card);
+      },
+      status: (project, card, status) =>
+        this.cacheCard(project.slug, { ...(this.cachedCard(project.slug, card.id) ?? card), status }),
+      changed: (project) => {
+        this.reconciler.touched(project.slug);
+        this.wake();
+      },
+      checked: () => this.wake(),
+    });
     this.projects = new Projects(d.paths.projectsFile);
     this.instructions = new Instructions(d.paths.brain);
     this.references = new References(d.paths.references, d.referenceUrl);
@@ -256,7 +286,7 @@ export class Heart {
     this.provisioner = new Provisioner({
       projects: this.projects,
       settings: d.settings,
-      backend: d.backend,
+      backend: this.backend,
       references: this.references,
       prey: this.prey,
       github: d.github,
@@ -301,7 +331,7 @@ export class Heart {
       ledger: new DecisionLedger(d.db, this.now),
       sessions: this.researchSessions(),
       instructions: this.instructions,
-      backend: d.backend,
+      backend: this.backend,
       project: (slug) => this.projects.get(slug),
       publish: (project) => this.hub.publish({ type: "decisions.updated", project }, project),
       warn: (message) => this.d.log?.warn(message),
@@ -353,7 +383,7 @@ export class Heart {
     });
     this.runner = new CardRunner({
       db: d.db,
-      backend: d.backend,
+      backend: this.backend,
       sessions: this.sessions,
       settings: d.settings,
       instructions: this.instructions,
@@ -380,7 +410,7 @@ export class Heart {
       widenScope: (project, card, paths, comment) => this.widenScope(project, card, paths, comment),
       followUps: (project, card, findings, sessionId, blocks) =>
         this.createFollowUps(project, card, findings, sessionId, blocks),
-      slotFreed: () => void this.tick().catch((e) => this.problem(e, "tick")),
+      slotFreed: () => this.tickSoon(),
       decisions: this.decisions,
       judge: this.judge,
       denials: new DenialTracker(d.db),
@@ -390,7 +420,7 @@ export class Heart {
     this.rescue = new RescueService({
       cardIds: this.cardIds,
       db: d.db,
-      backend: d.backend,
+      backend: this.backend,
       sessions: this.sessions,
       runner: this.runner,
       instructions: this.instructions,
@@ -407,7 +437,7 @@ export class Heart {
     this.adopt = new AdoptService({
       cardIds: this.cardIds,
       db: d.db,
-      backend: d.backend,
+      backend: this.backend,
       runner: this.runner,
       worktreesDir: d.paths.worktrees,
       preyDir: d.paths.prey,
@@ -502,7 +532,7 @@ export class Heart {
       // Agent turns never hold up recovery: lick all resumes last, its interviews in the background.
       .then(() => this.resumeInterviews())
       .catch((e) => this.problem(e));
-    this.timer = setInterval(() => void this.tick().catch((e) => this.problem(e)), tickMs);
+    this.timer = setInterval(() => this.wake(), tickMs);
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
   }
 
@@ -579,7 +609,7 @@ export class Heart {
           .commitAll(`wip(${card.id}): kept at restart`)
           .catch(() => false);
         await this.setCardStatus(project, card, "cancelled");
-        await this.d.backend
+        await this.backend
           .comment(
             project,
             card,
@@ -605,6 +635,7 @@ export class Heart {
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
+    this.timer = null;
     if (this.janitorTimer) clearInterval(this.janitorTimer);
     this.status.stop();
   }
@@ -615,17 +646,51 @@ export class Heart {
 
   // ---------- projects ----------
 
+  /**
+   * A project's cards from the local cache, reconciled with GitHub first when its interval has passed or boros
+   * changed one of them (HEART-54). A failed reconcile keeps the last cache and is reported.
+   */
   async cards(project: Project): Promise<Card[]> {
-    const cards = await this.d.backend.listCards(project);
+    await this.reconciler.refresh(project);
+    return this.d.db
+      .all<{ json: string }>("SELECT json FROM cards WHERE project = ? ORDER BY rowid", project.slug)
+      .map((r) => JSON.parse(r.json) as Card);
+  }
+
+  /** GitHub is the source of truth: the cache becomes its list, in its order, and a card gone from it leaves. */
+  private replaceCards(project: Project, cards: Card[]): void {
     this.d.db.tx(() => {
-      // GitHub is the source of truth: a card whose issue is gone must not linger in the heads' status files.
-      const ids = new Set(cards.map((c) => c.id));
-      for (const row of this.d.db.all<{ id: string }>("SELECT id FROM cards WHERE project = ?", project.slug))
-        if (!ids.has(row.id))
-          this.d.db.run("DELETE FROM cards WHERE project = ? AND id = ?", project.slug, row.id);
+      this.d.db.run("DELETE FROM cards WHERE project = ?", project.slug);
       for (const c of cards) this.cacheCard(project.slug, c);
     });
-    return cards;
+  }
+
+  /**
+   * An event the loop acts on at once (a card moved or merged, an answer, a CI result): a tick now, while the loop
+   * runs (start). Before that, only the heart's own commands tick.
+   */
+  private wake(): void {
+    if (this.timer) this.tickSoon();
+  }
+
+  /**
+   * One tick now, or one more right after the running one: the loop's timer and every event tick through here, so
+   * they never overlap one another. A command (eat, resume) still awaits its own tick at once.
+   */
+  private tickSoon(): void {
+    if (this.ticking) {
+      this.tickAgain = true;
+      return;
+    }
+    this.ticking = true;
+    void this.tick()
+      .catch((e) => this.problem(e))
+      .finally(() => {
+        this.ticking = false;
+        if (!this.tickAgain) return;
+        this.tickAgain = false;
+        this.tickSoon();
+      });
   }
 
   /** The statuses of a project's cards as last cached: for views polled too often to ask GitHub. */
@@ -673,19 +738,19 @@ export class Heart {
     status: CardStatus,
     { merged = true }: { merged?: boolean } = {},
   ): Promise<void> {
-    await this.d.backend.setStatus(project, card, status);
+    await this.backend.setStatus(project, card, status);
     // A cancelled card leaves no pull request open, whoever cancelled it; its branch keeps the work.
     if (status === "cancelled") {
       // A running card's own run keeps its work and removes its worktree when it stops.
       if (!this.running.has(`${project.slug}/${card.id}`)) await this.dropWorktree(project, card);
-      const closed = await this.d.backend
+      const closed = await this.backend
         .closePullRequests(project, card, `Closed: card ${card.id} was cancelled. Its branch is kept.`)
         .catch((e) => {
           this.problem(e, `closing ${card.id}'s pull request`);
           return [] as number[];
         });
       if (closed.length > 0)
-        await this.d.backend
+        await this.backend
           .comment(project, card, `Closed its pull request(s): ${closed.map((n) => `#${n}`).join(", ")}.`)
           .catch(() => {});
     }
@@ -1064,7 +1129,10 @@ export class Heart {
     let info = this.sessions.get(sessionId);
     if (!info) throw new Error("unknown session");
     if (info.kind === "fang" || info.kind === "chew") {
-      if (this.runner.deliverReply(sessionId, text)) return;
+      if (this.runner.deliverReply(sessionId, text)) {
+        this.wake();
+        return;
+      }
       if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
       // A reviewer's output is a verdict, never a head's request: it takes no messages.
       if (info.kind === "chew")
@@ -1658,7 +1726,7 @@ export class Heart {
             `card id(s) repeated in one action: ${[...new Set(repeated)].join(", ")}. Give each new card its own placeholder.`,
           );
         // The heart assigns the ids: never one a card used before, nor one another chat is creating.
-        const existing = await this.d.backend.listCards(project);
+        const existing = await this.backend.listCards(project);
         const ids = this.cardIds.assign(
           target,
           existing.map((c) => c.id),
@@ -1693,7 +1761,7 @@ export class Heart {
         for (const [i, c] of cards.entries()) {
           const card = this.newCard(target, c);
           const withRisk = { ...card, risk: effectiveRisk(card, target) };
-          const saved = await this.d.backend.createCard(project, withRisk).catch((e) => {
+          const saved = await this.backend.createCard(project, withRisk).catch((e) => {
             // The failed card may have left an issue behind, so its id stays reserved; the rest are free.
             this.cardIds.release(target, ids.slice(i + 1));
             const before = created.length > 0 ? ` Created before the failure: ${created.join(", ")}.` : "";
@@ -1803,7 +1871,7 @@ export class Heart {
         const all = await this.cards(project);
         if (action.changes.dependsOn) this.refuseDeadDependencies(all, new Map(), [updated]);
         if (action.changes.consumes) this.refuseUnknownContracts(all, [updated]);
-        await this.d.backend.updateCard(project, updated);
+        await this.backend.updateCard(project, updated);
         this.cacheCard(project.slug, updated);
         if (this.runner.amend(project.slug, updated) && action.changes.writeScope)
           this.d.db.run(
@@ -1813,7 +1881,7 @@ export class Heart {
             updated.id,
           );
         const changed = Object.keys(action.changes).join(", ");
-        await this.d.backend.comment(
+        await this.backend.comment(
           project,
           updated,
           `### boros updated this card\n\nChanged: ${changed}.\n\n${action.reason}`,
@@ -1836,9 +1904,9 @@ export class Heart {
         this.refuseDeadDependencies(all, new Map(), [promoted]);
         this.refuseUnknownContracts(all, [promoted]);
         const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug) };
-        await this.d.backend.updateCard(project, ready);
+        await this.backend.updateCard(project, ready);
         this.cacheCard(project.slug, ready);
-        await this.d.backend.comment(
+        await this.backend.comment(
           project,
           ready,
           `### boros promoted this card from the ${card.backlog ?? "near-term"} backlog to Ready`,
@@ -1915,7 +1983,7 @@ export class Heart {
       return true;
     }
     await this.setCardStatus(project, card, "cancelled");
-    await this.d.backend.comment(project, card, `### boros cancelled this card\n\n${reason}`);
+    await this.backend.comment(project, card, `### boros cancelled this card\n\n${reason}`);
     return false;
   }
 
@@ -1945,12 +2013,12 @@ export class Heart {
       // The janitor deletes a done card's worktree: keep unmerged work on the branch first.
       await this.dropWorktree(project, before);
       await this.setCardStatus(project, before, "done", { merged: false });
-      await this.d.backend.comment(
+      await this.backend.comment(
         project,
         before,
         `### boros closed this card as done\n\nIts fix is already on \`${branch}\`: commit ${commit}.\n\n${action.reason}`,
       );
-      await this.d.backend
+      await this.backend
         .closePullRequests(project, before, `Closed: the fix of ${before.id} is already in ${commit}.`)
         .catch((e) => this.problem(e, `closing ${before.id}'s pull request`));
       return { before, commit, branch };
@@ -1993,7 +2061,7 @@ export class Heart {
           await this.cancelCard(project, card, reason);
         },
         restore: async (project, card) => {
-          await this.d.backend.updateCard(project, card);
+          await this.backend.updateCard(project, card);
           this.cacheCard(project.slug, card);
           this.runner.amend(project.slug, card);
           this.hub.publish(
@@ -2011,7 +2079,7 @@ export class Heart {
         },
         setStatus: (project, card, status) => this.setCardStatus(project, card, status),
         comment: (project, card, body) =>
-          this.d.backend
+          this.backend
             .comment(project, card, body)
             .catch((e) => this.problem(e, `commenting on ${card.id}'s undo`)),
       },
@@ -2152,7 +2220,7 @@ export class Heart {
       status: row?.status ?? card.status,
       writeScope: [...new Set([...card.writeScope, ...paths])],
     });
-    await this.d.backend.updateCard(project, updated);
+    await this.backend.updateCard(project, updated);
     this.cacheCard(project.slug, updated);
     this.d.db.run(
       "UPDATE leases SET scopes = ? WHERE project = ? AND card_id = ?",
@@ -2160,7 +2228,7 @@ export class Heart {
       project.slug,
       updated.id,
     );
-    await this.d.backend
+    await this.backend
       .comment(project, updated, comment)
       .catch((e) =>
         this.d.log?.warn(
@@ -2195,7 +2263,7 @@ export class Heart {
         this.urgent.set(`${project.slug}/${card.id}`, `${project.slug}/${from.id}`);
     };
     const ownScope = scopeMatcher(from);
-    const all = await this.d.backend.listCards(project);
+    const all = await this.backend.listCards(project);
     const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
     const created: string[] = [];
     for (const f of findings) {
@@ -2212,7 +2280,7 @@ export class Heart {
       const stalls = blocker && same !== undefined && !RUNS_BY_ITSELF.has(same.status);
       if (same && !stalls) {
         // Not a new card: the open one hears of it, with where else it shows.
-        await this.d.backend
+        await this.backend
           .comment(project, same, `### Also found by ${from.id}\n\n${f.title} (${path}): ${f.detail}`)
           .catch(() => {});
         if (same.id === from.id) continue;
@@ -2246,13 +2314,13 @@ export class Heart {
         references: [],
         createdAt: this.now().toISOString(),
       };
-      const card = await this.d.backend.createCard(project, {
+      const card = await this.backend.createCard(project, {
         ...draft,
         risk: effectiveRisk(draft, project.slug),
       });
-      await this.d.backend.comment(project, card, `### Found by ${from.id}\n\n${f.detail}`).catch(() => {});
+      await this.backend.comment(project, card, `### Found by ${from.id}\n\n${f.detail}`).catch(() => {});
       if (same && stalls)
-        await this.d.backend
+        await this.backend
           .comment(
             project,
             same,
@@ -2265,7 +2333,7 @@ export class Heart {
     }
     if (created.length === 0) return tracking;
     const list = created.map((c) => `- ${c}`).join("\n");
-    await this.d.backend.comment(project, from, `### Follow-up cards\n\n${list}`).catch(() => {});
+    await this.backend.comment(project, from, `### Follow-up cards\n\n${list}`).catch(() => {});
     this.sessionMessage(
       project.slug,
       sessionId,
@@ -2297,7 +2365,7 @@ export class Heart {
       dependsOn: card.dependsOn.filter((id) => id !== from.id),
     };
     try {
-      await this.d.backend.updateCard(project, updated);
+      await this.backend.updateCard(project, updated);
       return updated;
     } catch (e) {
       this.problem(e, `making ${card.id} critical`);
@@ -2346,11 +2414,11 @@ export class Heart {
         );
       const { lane, ...rest } = changes;
       const updated = Card.parse({ ...card, ...rest, ...(lane ? { backlog: lane } : {}) });
-      await this.d.backend.updateCard(project, updated);
+      await this.backend.updateCard(project, updated);
       this.cacheCard(project.slug, updated);
       const changed = fields.join(", ");
       // The edit is saved: a failed comment is reported, not turned into a failed edit.
-      await this.d.backend
+      await this.backend
         .comment(project, updated, `edited by the user: ${changed}`)
         .catch((e) => this.problem(e, `commenting on ${cardId}'s edit`));
       this.noteForHead(project.slug, `The user edited ${cardId}: ${changed}.`);
@@ -2727,7 +2795,8 @@ export class Heart {
       .finally(() => {
         this.running.delete(key);
         if (this.express === key) this.express = null;
-        void this.tick().catch(() => {});
+        // A card finished: its slot is free for the next one.
+        this.tickSoon();
       });
     this.running.set(key, p);
   }
@@ -2919,8 +2988,7 @@ export class Heart {
     this.wakeInterviews({ runtime, window });
     const why = `The ${window === "weekly" ? "weekly" : "session"} window of ${runtime} reset`;
     const projects = this.projects.list().map((p) => p.slug);
-    if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
-      void this.tick().catch((e) => this.problem(e));
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
   }
 
   /**
@@ -2934,8 +3002,7 @@ export class Heart {
     this.wakeInterviews({ runtime, window });
     const why = `${runtime} accepts work again`;
     const projects = this.projects.list().map((p) => p.slug);
-    if (this.economy.resumeAll(projects, runtime, window, why).length > 0)
-      void this.tick().catch((e) => this.problem(e));
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
   }
 
   /** End matching interview pauses now; returns their cards. */
@@ -3309,7 +3376,7 @@ export class Heart {
     const shape = `${where}|${message.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
     const key = `problem.filed.${createHash("sha1").update(shape).digest("hex").slice(0, 16)}`;
     if (this.d.db.kvGet(key)) return;
-    const all = await this.d.backend.listCards(project);
+    const all = await this.backend.listCards(project);
     const title = `Heart problem in ${where}: ${message.replace(/\s+/g, " ").slice(0, 80)}`;
     const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
     if (open.some((c) => sameProblem({ title, path: file }, c))) {
@@ -3345,12 +3412,12 @@ export class Heart {
       references: [],
       createdAt: this.now().toISOString(),
     };
-    const card = await this.d.backend.createCard(project, {
+    const card = await this.backend.createCard(project, {
       ...draft,
       risk: effectiveRisk(draft, project.slug),
     });
     this.d.db.kvSet(key, card.id);
-    await this.d.backend
+    await this.backend
       .comment(
         project,
         card,

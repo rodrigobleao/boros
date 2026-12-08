@@ -1,12 +1,19 @@
 import type { Card, CardStatus, Project } from "@boros/shared";
 import type { GitHub } from "../github/github";
-import { type CardStoreHooks, GitHubCards } from "../github/native";
+import { type CardChanges, type CardStoreHooks, GitHubCards } from "../github/native";
+
+export type { CardChanges } from "../github/native";
 
 export type CheckState = "success" | "pending" | "failure" | "cancelled" | "none";
 
 /** Where cards, pull requests and merges live. GitHub in production; in memory for tests and demos. */
 export interface CardsBackend {
   listCards(project: Project): Promise<Card[]>;
+  /**
+   * Whether a project's cards may have changed since `etags`: conditional requests on the issues (a 304 costs no
+   * rate limit) plus a fingerprint of board moves and deleted issues. Absent: every reconcile lists.
+   */
+  changes?(project: Project, etags: Record<string, string>): Promise<CardChanges>;
   createCard(project: Project, card: Card): Promise<Card>;
   setStatus(project: Project, card: Card, status: CardStatus): Promise<void>;
   /** Rewrite a card's issue (title, body, board fields, milestone, dependencies) from the card. */
@@ -57,6 +64,10 @@ export class GitHubBackend implements CardsBackend {
 
   async listCards(project: Project): Promise<Card[]> {
     return (await this.cards()).listCards(project);
+  }
+
+  async changes(project: Project, etags: Record<string, string>): Promise<CardChanges> {
+    return (await this.cards()).changes(project, etags);
   }
 
   async createCard(project: Project, card: Card): Promise<Card> {
