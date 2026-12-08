@@ -410,7 +410,9 @@ export class Heart {
     this.updater = new Updater({
       repoDir: d.paths.repo,
       home: d.paths.home,
-      busy: () => this.running.size > 0 || this.rescue.isActive() || this.adopt.isActive(),
+      // A card awaiting the user's approval runs nothing: a restart keeps it waiting (recover), so it never holds
+      // an update back.
+      busy: () => this.busyCards().length > 0 || this.rescue.isActive() || this.adopt.isActive(),
       unsafe: () => this.merging > 0 || this.rescue.isActive() || this.adopt.isActive(),
       checkpoint: () => this.checkpointRunning(),
       drainMs: () => d.settings.get().scheduler.updateDrainMinutes * 60_000,
@@ -529,7 +531,7 @@ export class Heart {
   /**
    * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions,
    * release its leases and put its cards back in Ready so they run again from the default branch (a retried card,
-   * from its own branch).
+   * from its own branch). A card awaiting approval was not running: it waits for the approval again.
    */
   async recover(): Promise<string[]> {
     const ended = this.now().toISOString();
@@ -556,6 +558,16 @@ export class Heart {
       if (!project) continue;
       const card = (await this.cards(project)).find((c) => c.id === l.card_id);
       if (!card || card.status === "done" || card.status === "cancelled") continue;
+      if (
+        card.status === "awaiting_approval" &&
+        !ADOPT.test(card.id) &&
+        !RESCUE.test(card.id) &&
+        this.runner.canResumeApproval(project.slug, card.id)
+      ) {
+        // Nothing of it was running: its work is pushed and its pull request waits for the user's approval.
+        this.resumeApproval(project, card);
+        continue;
+      }
       if (ADOPT.test(card.id)) {
         // Cheap to do again: the head can ask for the same adoption.
         await this.setCardStatus(project, card, "cancelled");
@@ -2646,6 +2658,31 @@ export class Heart {
     )[0];
   }
 
+  /** Cards running work a restart would interrupt: every running card except those awaiting approval. */
+  private busyCards(): string[] {
+    return [...this.running.keys()].filter((key) => {
+      const slash = key.indexOf("/");
+      return !this.runner.awaitingApproval(key.slice(0, slash), key.slice(slash + 1));
+    });
+  }
+
+  /**
+   * After a restart, a card that was awaiting approval waits for it again, its pull request as it is; approving it
+   * merges it.
+   */
+  private resumeApproval(project: Project, card: Card): void {
+    const key = `${project.slug}/${card.id}`;
+    if (this.running.has(key)) return;
+    const p = this.runner
+      .resumeApproval(project, card)
+      .catch((e) => this.problem(e, `${card.id}`))
+      .finally(() => {
+        this.running.delete(key);
+        void this.tick().catch(() => {});
+      });
+    this.running.set(key, p);
+  }
+
   private launch(project: Project, picked: Card): void {
     const key = `${project.slug}/${picked.id}`;
     if (this.running.has(key) || this.editing.has(key)) return;
@@ -2696,6 +2733,7 @@ export class Heart {
   private async checkpointRunning(): Promise<void> {
     await this.mergeLock(async () => {
       for (const { project: slug, card } of this.runner.activeCards()) {
+        if (this.runner.awaitingApproval(slug, card.id)) continue;
         const project = this.projects.list().find((p) => p.slug === slug);
         if (!project) continue;
         await this.runner
@@ -2959,7 +2997,7 @@ export class Heart {
   /** A pending self-update and its drain, or "" when none is due. */
   private updateStatus(): string {
     if (!this.updater.holding()) return "";
-    const running = this.running.size;
+    const running = this.busyCards().length;
     const drain = this.updater.drain();
     if (running === 0 || !drain)
       return "Update: boros is updating itself; new cards and interviews start after it.";
