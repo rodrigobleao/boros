@@ -81,10 +81,10 @@ import { applyWrite, type PreparedWrite, prepareWrite, scopeMatcher } from "./wr
 
 export type Outcome = "merged" | "awaiting_approval" | "blocked" | "needs_decision" | "cancelled";
 
-/** How the user answered a pending write request: the approval itself, a refusal, or a message in the chat. */
 /** A reviewer's verdict with the diff it reviewed, or its text when the verdict block cannot be read. */
 type ChewReview = { kind: "verdict"; verdict: ChewVerdict; diff: string } | { kind: "unread"; text: string };
 
+/** How the user answered a pending write request: the approval itself, a refusal, or a message in the chat. */
 type WriteDecision = { kind: "approved" } | { kind: "rejected" } | { kind: "reply"; text: string };
 
 interface PendingWrite {
