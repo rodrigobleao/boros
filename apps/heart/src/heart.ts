@@ -50,6 +50,7 @@ import { CardRunner, type RetryFrom } from "./pipeline/runner";
 import { scopeMatcher } from "./pipeline/write-request";
 import { PreyService } from "./prey/service";
 import { projectContext } from "./project/context";
+import { LessonStore, LessonsService } from "./project/lessons";
 import { References } from "./project/references";
 import { PREY_SLUG, Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
@@ -230,6 +231,8 @@ export class Heart {
   private readonly cardIds: CardIds;
   /** Adoptions running in the background (ADR 0016). */
   private adoptions = new Set<Promise<unknown>>();
+  /** The periodic lessons pull requests (FIX-64). */
+  private readonly lessons: LessonsService;
   /** Interviews told to continue after a restart, running in the background (ADR 0030). */
   private continuing = new Set<Promise<void>>();
   /** Chats whose quota-paused turn is being sent again. */
@@ -401,6 +404,7 @@ export class Heart {
       warn: (message) => this.d.log?.warn(message),
     });
     this.recovery = new RecoveryStore(d.db, this.now);
+    const lessons = new LessonStore(d.db, this.now);
     this.runner = new CardRunner({
       db: d.db,
       backend: this.backend,
@@ -411,6 +415,7 @@ export class Heart {
       references: this.references,
       preyDir: d.paths.prey,
       checksPollMs: d.checksPollMs,
+      recordLessons: (p, c, texts) => lessons.add(p.slug, c.repo, c.id, texts),
       proposeToPrey: async (p, c, l) => {
         await this.provisioner.proposeToPrey(p, c, l);
       },
@@ -471,12 +476,34 @@ export class Heart {
       merged: (project) => this.updater.merged(project),
       now: this.now,
     });
+    this.lessons = new LessonsService({
+      db: d.db,
+      store: lessons,
+      backend: this.backend,
+      cardIds: this.cardIds,
+      runner: this.runner,
+      worktreesDir: d.paths.worktrees,
+      projects: () => this.projects.list(),
+      cards: (p) => this.cards(p),
+      setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
+      cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
+      approvalRisks: () => d.settings.get().quality.approvalRisks,
+      notify: (e, t, b, u) => this.notify(e, t, b, u),
+      mergeLock: (fn) => this.mergeLock(fn),
+      merged: (project) => this.updater.merged(project),
+      problem: (e, where) => this.problem(e, where),
+      now: this.now,
+    });
     this.updater = new Updater({
       repoDir: d.paths.repo,
       home: d.paths.home,
       // A card awaiting the user's approval runs nothing: a restart keeps it waiting (recover), so it never holds
       // an update back.
-      busy: () => this.busyCards().length > 0 || this.rescue.isActive() || this.adopt.isActive(),
+      busy: () =>
+        this.busyCards().length > 0 ||
+        this.rescue.isActive() ||
+        this.adopt.isActive() ||
+        this.lessons.isBusy(),
       unsafe: () => this.merging > 0 || this.rescue.isActive() || this.adopt.isActive(),
       checkpoint: () => this.checkpointRunning(),
       drainMs: () => d.settings.get().scheduler.updateDrainMinutes * 60_000,
@@ -626,6 +653,7 @@ export class Heart {
       if (
         card.status === "awaiting_approval" &&
         !ADOPT.test(card.id) &&
+        !LESSONS.test(card.id) &&
         !RESCUE.test(card.id) &&
         this.runner.canResumeApproval(project.slug, card.id)
       ) {
@@ -633,8 +661,8 @@ export class Heart {
         this.resumeApproval(project, card);
         continue;
       }
-      if (ADOPT.test(card.id)) {
-        // Cheap to do again: the head can ask for the same adoption.
+      if (ADOPT.test(card.id) || LESSONS.test(card.id)) {
+        // Cheap to do again: the head can ask for the same adoption, and the lessons are still waiting.
         await this.setCardStatus(project, card, "cancelled");
         continue;
       }
@@ -779,6 +807,8 @@ export class Heart {
     await this.backend.setStatus(project, card, status);
     // A cancelled card leaves no pull request open, whoever cancelled it; its branch keeps the work.
     if (status === "cancelled") {
+      // A lessons card waiting for approval is no running card: release its wait, so it sees it was cancelled.
+      if (LESSONS.test(card.id)) this.runner.approve(project.slug, card.id);
       // A running card's own run keeps its work and removes its worktree when it stops.
       if (!this.running.has(`${project.slug}/${card.id}`)) await this.dropWorktree(project, card);
       const closed = await this.backend
@@ -3454,6 +3484,9 @@ export class Heart {
     if (!holding) {
       this.startExpress(projects, cardsBy);
       this.preemptForUrgent(cardsBy);
+      // A lessons pull request is a card start like any other: only where the economy allows one.
+      if (!diskLow)
+        this.lessons.publishDue((c) => this.economy.hungry(c.project) && this.economy.eligible(c.project)(c));
     }
 
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
@@ -3522,8 +3555,18 @@ export class Heart {
 
   /** Wait for every running card (tests). */
   async idle(): Promise<void> {
-    while (this.running.size > 0 || this.adoptions.size > 0 || this.continuing.size > 0)
-      await Promise.allSettled([...this.running.values(), ...this.adoptions, ...this.continuing]);
+    while (
+      this.running.size > 0 ||
+      this.adoptions.size > 0 ||
+      this.continuing.size > 0 ||
+      this.lessons.running().length > 0
+    )
+      await Promise.allSettled([
+        ...this.running.values(),
+        ...this.adoptions,
+        ...this.continuing,
+        ...this.lessons.running(),
+      ]);
     await this.interviews.idle();
   }
 
@@ -3880,8 +3923,10 @@ function auditNote(ids: string[]): string {
 const RESCUE = /^RESCUE-\d+$/;
 /** Adoptions done by the heart itself (ADR 0016), likewise never scheduled. */
 const ADOPT = /^ADOPT-\d+$/;
+/** The periodic lessons pull requests (FIX-64), likewise run by the heart. */
+const LESSONS = /^LESSONS-\d+$/;
 /** Cards the heart runs itself, never a fang. */
-const HEART_CARD = /^(RESCUE|ADOPT)-\d+$/;
+const HEART_CARD = /^(RESCUE|ADOPT|LESSONS)-\d+$/;
 
 /** Statuses of a card that reaches its end without anyone acting: it may track a blocking bug. */
 const RUNS_BY_ITSELF: ReadonlySet<CardStatus> = new Set<CardStatus>([

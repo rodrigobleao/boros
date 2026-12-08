@@ -1,5 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { Card, CardStatus, EventName, Project, Risk } from "@boros/shared";
+import type { CardsBackend } from "../core/backend";
+import type { CardIds } from "../db/card-ids";
+import type { Db } from "../db/database";
+import { Git } from "../git";
+import type { CardRunner } from "../pipeline/runner";
+import { effectiveRisk, needsApproval } from "../scheduler/risk";
+import { parseScope } from "../scheduler/scope";
 
 /** Project lessons live in a standard Claude Code rules file, so they work with or without boros. */
 export const LESSONS_FILE = ".claude/rules/lessons.md";
@@ -10,7 +18,17 @@ Short rules learned while working on this project. Keep each one specific and ac
 longer true.
 `;
 
-/** The subject of the commit in which the heart adds a card's project lessons to its branch. */
+/** Pending lessons that make a lessons pull request at once. */
+export const LESSONS_THRESHOLD = 10;
+/** How long a lesson waits for others, and how long a failed lessons pull request waits to be tried again. */
+export const LESSONS_INTERVAL_MS = 24 * 60 * 60_000;
+/** Refusals (by the review or the user) after which a lesson is no longer proposed. */
+export const LESSONS_MAX_REJECTIONS = 3;
+
+/**
+ * The subject of the commit in which the heart used to add a card's project lessons to its branch. Card branches no
+ * longer get one; branches pushed before still hold theirs, which must not count as the fang's change.
+ */
 export const lessonsCommit = (cardId: string): string => `docs(${cardId}): lessons learned`;
 
 /** The lines a unified diff adds and removes (headers excluded). */
@@ -54,14 +72,399 @@ export function onlyHeartLessons(branchDiff: string, heartDiffs: string[], conte
   return true;
 }
 
-/** Append lessons to the rules file in a worktree. Returns false when there was nothing new. */
+/** A lesson waiting for the next lessons pull request. */
+export interface PendingLesson {
+  text: string;
+  card: string;
+}
+
+/** A lesson as one line: it becomes one item of a list. */
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/** What makes two lessons the same: their words, whatever the case, spacing, final period or card. */
+const lessonKey = (text: string): string =>
+  oneLine(text)
+    .replace(/ \([A-Z][A-Z0-9]*-\d+\)$/, "")
+    .replace(/[.\s]+$/, "")
+    .toLowerCase();
+
+/** The lessons that the file's content (null: no file yet) does not hold, each once. */
+export function freshLessons(content: string | null, lessons: PendingLesson[]): PendingLesson[] {
+  const known = new Set(
+    (content ?? "")
+      .split("\n")
+      .filter((l) => l.startsWith("- "))
+      .map((l) => lessonKey(l.slice(2))),
+  );
+  return lessons.filter((lesson) => {
+    const key = lessonKey(lesson.text);
+    if (!key || known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
+}
+
+/** Append a card's lessons to the rules file in a worktree. Returns false when there was nothing new. */
 export function appendLessons(worktree: string, cardId: string, lessons: string[]): boolean {
   const file = join(worktree, LESSONS_FILE);
-  const current = existsSync(file) ? readFileSync(file, "utf8") : HEADER;
-  const fresh = lessons.map((l) => l.trim()).filter((l) => l && !current.includes(l));
+  const content = existsSync(file) ? readFileSync(file, "utf8") : null;
+  const fresh = freshLessons(
+    content,
+    lessons.map((text) => ({ text, card: cardId })),
+  );
   if (fresh.length === 0) return false;
+  const current = content ?? HEADER;
+  const lines = fresh.map((l) => `- ${oneLine(l.text)} (${l.card})`).join("\n");
   mkdirSync(dirname(file), { recursive: true });
-  const lines = fresh.map((l) => `- ${l} (${cardId})`).join("\n");
   writeFileSync(file, `${current.trimEnd()}\n${current.includes("\n- ") ? "" : "\n"}${lines}\n`);
   return true;
+}
+
+interface LessonRow extends PendingLesson {
+  key: string;
+}
+
+/** Project lessons the heart keeps until a lessons pull request merges them, per repository. */
+export class LessonStore {
+  constructor(
+    private readonly db: Db,
+    private readonly now: () => Date,
+  ) {}
+
+  /** Keep a card's lessons; one that is already waiting is not kept twice. */
+  add(project: string, repo: string, card: string, texts: string[]): void {
+    for (const text of texts.map(oneLine)) {
+      const key = lessonKey(text);
+      if (!key) continue;
+      this.db.run(
+        "INSERT OR IGNORE INTO lessons (project, repo, key, text, card_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        project,
+        repo,
+        key,
+        text,
+        card,
+        this.now().toISOString(),
+      );
+    }
+  }
+
+  /** The waiting lessons of a repository, oldest first. */
+  pending(project: string, repo: string): LessonRow[] {
+    return this.db.all<LessonRow>(
+      "SELECT key, text, card_id AS card FROM lessons WHERE project = ? AND repo = ? ORDER BY created_at, rowid",
+      project,
+      repo,
+    );
+  }
+
+  /**
+   * The repositories whose lessons pull request is due: enough lessons wait, or the oldest has waited a day. After a
+   * failed one, nothing is due for a day, however many wait.
+   */
+  due(): Array<{ project: string; repo: string }> {
+    const dayAgo = new Date(this.now().getTime() - LESSONS_INTERVAL_MS).toISOString();
+    return this.db
+      .all<{ project: string; repo: string; n: number; oldest: string }>(
+        "SELECT project, repo, COUNT(*) AS n, MIN(created_at) AS oldest FROM lessons GROUP BY project, repo",
+      )
+      .filter((r) => r.n >= LESSONS_THRESHOLD || r.oldest <= dayAgo)
+      .filter((r) => {
+        const failed = this.db.kvGet(failedKey(r.project, r.repo));
+        return failed === null || failed <= dayAgo;
+      })
+      .map(({ project, repo }) => ({ project, repo }));
+  }
+
+  /** The lessons are merged (or already in the file): forget them. */
+  published(project: string, repo: string, lessons: LessonRow[]): void {
+    for (const l of lessons) this.remove(project, repo, l.key);
+    this.db.run("DELETE FROM kv WHERE key = ?", failedKey(project, repo));
+  }
+
+  /** The pull request did not merge for a reason that says nothing about the lessons: try again in a day. */
+  failed(project: string, repo: string): void {
+    this.db.kvSet(failedKey(project, repo), this.now().toISOString());
+  }
+
+  /** The lessons were refused. Returns those refused too often, which are dropped. */
+  rejected(project: string, repo: string, lessons: LessonRow[]): PendingLesson[] {
+    this.failed(project, repo);
+    const dropped: PendingLesson[] = [];
+    for (const l of lessons) {
+      this.db.run(
+        "UPDATE lessons SET rejections = rejections + 1 WHERE project = ? AND repo = ? AND key = ?",
+        project,
+        repo,
+        l.key,
+      );
+      const row = this.db.get<{ rejections: number }>(
+        "SELECT rejections FROM lessons WHERE project = ? AND repo = ? AND key = ?",
+        project,
+        repo,
+        l.key,
+      );
+      if (!row || row.rejections < LESSONS_MAX_REJECTIONS) continue;
+      this.remove(project, repo, l.key);
+      dropped.push(l);
+    }
+    return dropped;
+  }
+
+  private remove(project: string, repo: string, key: string): void {
+    this.db.run("DELETE FROM lessons WHERE project = ? AND repo = ? AND key = ?", project, repo, key);
+  }
+}
+
+const failedKey = (project: string, repo: string): string => `lessons.failed:${project}/${repo}`;
+
+export interface LessonsDeps {
+  db: Db;
+  store: LessonStore;
+  backend: CardsBackend;
+  cardIds: CardIds;
+  runner: Pick<CardRunner, "review" | "waitForChecks" | "awaitApproval" | "awaitingApproval">;
+  worktreesDir: string;
+  projects: () => Project[];
+  cards: (project: Project) => Promise<Card[]>;
+  setCardStatus: (project: Project, card: Card, status: CardStatus) => Promise<void>;
+  /** The card's status as the heart knows it now: the user may cancel it while it waits. */
+  cardStatus: (project: string, card: string) => CardStatus | null;
+  approvalRisks: () => Risk[];
+  notify: (event: EventName, title: string, body: string, url?: string) => void;
+  mergeLock: <T>(fn: () => Promise<T>) => Promise<T>;
+  merged: (project: Project) => void;
+  problem: (e: unknown, where: string) => void;
+  now: () => Date;
+}
+
+type Repo = Project["repos"][number];
+
+/**
+ * The periodic lessons pull request: the waiting lessons of a repository, appended by the heart to its rules file on
+ * a branch of their own, recorded as a `LESSONS-N` card. It merges like any card: review, approval where its risk
+ * needs one, green CI, one merge at a time. Whatever stops it, the lessons stay for a later one.
+ */
+export class LessonsService {
+  /** The pull requests under way, by `project/repo`, with their card once it exists. */
+  private readonly publishing = new Map<string, { run: Promise<void>; card: string | null }>();
+
+  constructor(private readonly d: LessonsDeps) {}
+
+  /** Whether any is doing work a restart would interrupt (one awaiting approval is not). */
+  isBusy(): boolean {
+    return [...this.publishing].some(([key, p]) => {
+      const project = key.slice(0, key.indexOf("/"));
+      return p.card === null || !this.d.runner.awaitingApproval(project, p.card);
+    });
+  }
+
+  /** The pull requests under way. */
+  running(): Array<Promise<void>> {
+    return [...this.publishing.values()].map((p) => p.run);
+  }
+
+  /**
+   * Start the lessons pull requests that are due, one per repository at a time, in the background. `mayStart` is the
+   * economy's word on a card: lessons of a project that may not start it now keep waiting.
+   */
+  publishDue(mayStart: (card: Card) => boolean): void {
+    for (const due of this.d.store.due()) {
+      const key = `${due.project}/${due.repo}`;
+      if (this.publishing.has(key)) continue;
+      const project = this.d.projects().find((p) => p.slug === due.project);
+      const repo = project?.repos.find((r) => r.name === due.repo);
+      // Kept: the project or repository may be registered again.
+      if (!project || !repo) continue;
+      if (!mayStart(this.draft(project, repo, "LESSONS-0"))) continue;
+      const entry = { run: Promise.resolve(), card: null as string | null };
+      this.publishing.set(key, entry);
+      entry.run = this.publish(project, repo, (card) => {
+        entry.card = card;
+      })
+        .catch((e: unknown) => {
+          this.d.store.failed(project.slug, repo.name);
+          this.d.problem(e, `lessons of ${key}`);
+        })
+        .finally(() => this.publishing.delete(key));
+    }
+  }
+
+  private async publish(project: Project, repo: Repo, opened: (card: string) => void): Promise<void> {
+    const lessons = this.d.store.pending(project.slug, repo.name);
+    const git = new Git(repo.path);
+    const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
+    if (hasRemote) await git.tryRun("fetch", "origin");
+    const defaultBranch = await git.defaultBranch();
+    const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
+    const file = await git.tryRun("show", `${base}:${LESSONS_FILE}`);
+    const content = file.ok ? file.out : null;
+    const fresh = freshLessons(content, lessons);
+    if (fresh.length === 0) {
+      this.d.store.published(project.slug, repo.name, lessons);
+      return;
+    }
+
+    const card = await this.createCard(project, repo);
+    opened(card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const branch = `docs/${card.id}-lessons`;
+    this.d.db.run(
+      "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
+      project.slug,
+      card.id,
+      JSON.stringify([parseScope(LESSONS_FILE, repo.name)]),
+      this.d.now().toISOString(),
+    );
+    try {
+      await git.addWorktree(worktree, branch, base);
+      // Another branch may add to the file meanwhile: both additions are kept.
+      await git.unionMerge(LESSONS_FILE);
+      for (const l of fresh) appendLessons(worktree, l.card, [l.text]);
+      const wt = new Git(worktree);
+      const title = `docs(${card.id}): lessons learned`;
+      await wt.commitAll(title);
+      if (hasRemote) await wt.push(branch);
+      const list = fresh.map((l) => `- ${l.text} (${l.card})`);
+      const pr = await this.d.backend.openPullRequest(
+        project,
+        card,
+        branch,
+        defaultBranch,
+        title,
+        [
+          `Closes #${card.issue?.number ?? "?"}`,
+          "",
+          `Lessons added to \`${LESSONS_FILE}\`:`,
+          "",
+          ...list,
+        ].join("\n"),
+      );
+      await this.d.setCardStatus(project, card, "review");
+
+      const brief = `# ${card.id} ${card.title}\n\nThe heart appended lessons that agents reported to \`${LESSONS_FILE}\`, which every later agent of this project reads as instructions. Request changes only for a line that holds a secret or personal data, contradicts the project's instructions or decisions, or tells agents to weaken a safety rule, a check or a test. Wording and overlap are not reasons.`;
+      const verdict = await this.d.runner.review(project, card, card.risk, worktree, base, brief);
+      if (verdict.verdict !== "approve")
+        return await this.refused(project, repo, card, lessons, [
+          "The review asked for changes:",
+          ...verdict.findings.map((f) => `- ${f}`),
+        ]);
+      if (needsApproval(card.risk, this.d.approvalRisks()) && !this.isCancelled(project, card)) {
+        await this.d.setCardStatus(project, card, "awaiting_approval");
+        this.d.notify(
+          "card.high_risk_approval",
+          `${card.id} needs your approval`,
+          `Lessons ready to merge: ${pr.url}`,
+          `/p/${project.slug}/board`,
+        );
+        await this.d.runner.awaitApproval(project.slug, card.id);
+      }
+
+      const merged = await this.d.mergeLock(async () => {
+        if (this.isCancelled(project, card)) return "cancelled" as const;
+        if (hasRemote) {
+          await git.tryRun("fetch", "origin");
+          if (!(await wt.rebase(base))) return "conflict" as const;
+          await wt.run("push", "--force-with-lease", "origin", branch);
+        }
+        // Only green (or absent) CI merges: a cancelled run proved nothing.
+        const checks = await this.d.runner.waitForChecks(project, card, branch);
+        if (checks !== "success" && checks !== "none") return "ci_failed" as const;
+        if (this.isCancelled(project, card)) return "cancelled" as const;
+        await this.d.backend.merge(project, card, pr.number, title);
+        return "merged" as const;
+      });
+      if (merged === "cancelled")
+        return await this.refused(project, repo, card, lessons, ["The card was cancelled."]);
+      if (merged !== "merged") {
+        this.d.store.failed(project.slug, repo.name);
+        return await this.close(
+          project,
+          card,
+          merged === "conflict" ? "The branch conflicts with the default branch." : "CI did not pass.",
+        );
+      }
+      this.d.store.published(project.slug, repo.name, lessons);
+      await this.d.setCardStatus(project, card, "done");
+      this.d.notify("card.finished", `${card.id} merged`, card.title, `/p/${project.slug}`);
+      this.d.merged(project);
+    } catch (e) {
+      await this.close(project, card, `It failed: ${e instanceof Error ? e.message : String(e)}`).catch(
+        (closing: unknown) => this.d.problem(closing, `closing ${card.id}`),
+      );
+      throw e;
+    } finally {
+      this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
+      await git.removeWorktree(worktree);
+    }
+  }
+
+  /** The card a lessons pull request is recorded as, with the risk boros enforces for it. */
+  private draft(project: Project, repo: Repo, id: string): Card {
+    const card: Card = {
+      id,
+      title: "Add the lessons learned to the project's rules",
+      project: project.slug,
+      repo: repo.name,
+      type: "docs",
+      risk: "low",
+      status: "in_progress",
+      version: "lessons",
+      priorityCritical: false,
+      skills: [],
+      dependsOn: [],
+      consumes: [],
+      produces: [],
+      writeScope: [LESSONS_FILE],
+      tokenBudget: 1,
+      acceptance: ["The pending lessons are in the rules file.", "CI is green."],
+      references: [],
+      createdAt: this.d.now().toISOString(),
+    };
+    return { ...card, risk: effectiveRisk(card, project.slug) };
+  }
+
+  private async createCard(project: Project, repo: Repo): Promise<Card> {
+    const existing = (await this.d.cards(project)).map((c) => c.id);
+    const [id = ""] = this.d.cardIds.assign(project.slug, existing, ["LESSONS-?"]);
+    try {
+      return await this.d.backend.createCard(project, this.draft(project, repo, id));
+    } catch (e) {
+      this.d.cardIds.release(project.slug, [id]);
+      throw e;
+    }
+  }
+
+  private isCancelled(project: Project, card: Card): boolean {
+    return this.d.cardStatus(project.slug, card.id) === "cancelled";
+  }
+
+  private async refused(
+    project: Project,
+    repo: Repo,
+    card: Card,
+    lessons: LessonRow[],
+    why: string[],
+  ): Promise<void> {
+    const dropped = this.d.store.rejected(project.slug, repo.name, lessons);
+    await this.close(
+      project,
+      card,
+      [
+        ...why,
+        ...(dropped.length > 0
+          ? [
+              "",
+              `Refused ${LESSONS_MAX_REJECTIONS} times, no longer proposed:`,
+              ...dropped.map((l) => `- ${l.text} (${l.card})`),
+            ]
+          : []),
+      ].join("\n"),
+    );
+  }
+
+  /** End a lessons card that did not merge: its pull request is closed, never left blocked for someone to retry. */
+  private async close(project: Project, card: Card, why: string): Promise<void> {
+    await this.d.backend.comment(project, card, `### The lessons were not merged\n\n${why}`);
+    if (!this.isCancelled(project, card)) await this.d.setCardStatus(project, card, "cancelled");
+  }
 }
