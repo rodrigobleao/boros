@@ -205,6 +205,14 @@ web:
 github:
   reconcileSeconds: 60
 
+# The eval suite of golden cases (ADR 0034): a private git repository no agent session can read or write.
+evals:
+  dir: ~/Dev/boros-evals
+  # Each case runs k times: pass@1 is the first attempt, pass^k is all k.
+  k: 3
+  # The project's checks, run by `sh -c` in an attempt's worktree before and after the hidden tests are copied in.
+  checks: pnpm install --frozen-lockfile && pnpm check
+
 # Widening a card's write scope. A fang's request for paths inside the repository that match no protected pattern
 # and no running card's write scope is granted at once; anything else goes to the judge.
 scope:
