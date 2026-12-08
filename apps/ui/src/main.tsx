@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import { PendingRunSummary } from "./components/RunSummary";
 import { Shell } from "./components/Shell";
 import { api } from "./lib/api";
+import { parseChatSearch } from "./lib/board-empty";
 import { LiveContext } from "./lib/hooks";
 import { parseInboxSearch } from "./lib/inbox";
 import { Live } from "./lib/live";
@@ -52,6 +53,7 @@ const newProject = createRoute({ getParentRoute: () => shell, path: "/new", comp
 const projectChat = createRoute({
   getParentRoute: () => shell,
   path: "/p/$project",
+  validateSearch: parseChatSearch,
   component: ProjectChatPage,
 });
 const fang = createRoute({

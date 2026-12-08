@@ -15,6 +15,11 @@ export interface Composer {
 
 export const EMPTY: Composer = { text: "", armed: null, menu: null };
 
+/** Open with a starter text for the user to finish; what they already wrote stays. */
+export function prefill(state: Composer, starter: string): Composer {
+  return state.text === "" ? { ...state, text: starter } : state;
+}
+
 /** The user changed the text: a "/" typed into an empty composer opens the menu, anything else closes it. */
 export function type(state: Composer, text: string): Composer {
   return { ...state, text, menu: state.text === "" && text === "/" ? 0 : null };

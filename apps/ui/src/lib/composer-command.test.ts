@@ -9,6 +9,7 @@ import {
   keyDown,
   outgoing,
   pick,
+  prefill,
   settle,
   toggle,
   type,
@@ -154,5 +155,16 @@ describe("enter", () => {
 
   it("is a new line with shift", () => {
     expect(press(armed("strike"), "Enter", { shiftKey: true }).handled).toBe(false);
+  });
+});
+
+describe("starter text", () => {
+  it("fills an empty composer", () => {
+    expect(prefill(EMPTY, "Create a new card: ")).toEqual({ ...EMPTY, text: "Create a new card: " });
+  });
+
+  it("never replaces what the user already wrote", () => {
+    const written = armed("strike", "auth");
+    expect(prefill(written, "Create a new card: ")).toBe(written);
   });
 });

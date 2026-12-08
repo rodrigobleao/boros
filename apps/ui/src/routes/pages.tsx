@@ -2,7 +2,8 @@ import type { Card, InboxNotification, SessionInfo } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import clsx from "clsx";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { BoardColumns } from "../components/BoardColumns";
 import { BoardNotices, CardActions, CardDetailsModal, Loader } from "../components/CardDetails";
 import { Chat } from "../components/Chat";
 import { DigestBody, HomeDigest } from "../components/DigestViews";
@@ -12,8 +13,8 @@ import { NotificationModal } from "../components/NotificationModal";
 import { PendingActionItem } from "../components/PendingAction";
 import { RunSummaryModal } from "../components/RunSummary";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
-import { boardColumns } from "../lib/backlog";
 import { approveMerge, biteCard } from "../lib/board-actions";
+import { createCardTarget, starterText } from "../lib/board-empty";
 import { useBoardView, useOptimisticBoard } from "../lib/board-react";
 import { isEditable } from "../lib/card-edit";
 import { historyChats } from "../lib/chats";
@@ -21,7 +22,6 @@ import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { notificationPath } from "../lib/notification";
 import { useCurrentProject } from "../lib/project";
 import { runOfUrl } from "../lib/run-summary";
-import { STATUS_DOT, STATUS_TEXT } from "../lib/status";
 
 function useHead(project: string | null) {
   return useQuery({
@@ -118,10 +118,25 @@ export function ProjectChatPage() {
   const { project } = useParams({ from: "/shell/p/$project" });
   const head = useHead(project);
   const live = useLiveSession(head.data?.id, project);
+  const search = useSearch({ from: "/shell/p/$project" });
+  const navigate = useNavigate();
+  // A visit that came to write is not covered by the digest, which would also take the composer's focus.
+  const [writingIn] = useState(search.compose ? project : null);
+  // The starter is used once: a reload or going back must not bring it again.
+  const started = useCallback(
+    () => void navigate({ to: "/p/$project", params: { project }, search: {}, replace: true }),
+    [navigate, project],
+  );
   return (
     <>
-      <Chat session={live ?? head.data} project={project} commands />
-      <HomeDigest key={project} project={project} />
+      <Chat
+        session={live ?? head.data}
+        project={project}
+        commands
+        starter={starterText(search)}
+        onStarted={started}
+      />
+      {writingIn !== project && <HomeDigest key={project} project={project} />}
     </>
   );
 }
@@ -217,7 +232,6 @@ export function BoardPage() {
   const view = useBoardView(optimistic.board, project, cards.data);
   const bite = (id: string) => void biteCard(optimistic, project, id);
   const approve = (id: string) => void approveMerge(optimistic, project, id);
-  const columns = boardColumns(view.cards);
   const [selected, setSelected] = useState<{ project: string; id: string; edit: boolean } | null>(null);
   // A link may name the card to open (a notification's).
   const { card: linked } = useSearch({ from: "/shell/p/$project/board" });
@@ -225,6 +239,9 @@ export function BoardPage() {
   const wanted = selected?.project === project ? selected.id : linked;
   // Looked up on every render, so the modal follows the board's updates.
   const open = view.cards.find((c) => c.id === wanted);
+  // Not while loading, nor while the last card's cancellation still waits for the heart.
+  const loading = cards.data === undefined;
+  const empty = !loading && view.cards.every((c) => c.status === "cancelled") && view.removing.length === 0;
   const close = () => {
     setSelected(null);
     if (linked) void navigate({ to: "/p/$project/board", params: { project }, search: {}, replace: true });
@@ -235,44 +252,33 @@ export function BoardPage() {
         <p className="mb-3 text-danger">Could not load the board: {(cards.error as Error).message}</p>
       )}
       <BoardNotices project={project} />
-      <InterviewQueue project={project} hasBacklog={view.cards.some((c) => c.status === "backlog")} />
+      {!empty && (
+        <InterviewQueue project={project} hasBacklog={view.cards.some((c) => c.status === "backlog")} />
+      )}
       {view.removing.map((id) => (
         <p key={id} className="mb-3 flex items-center gap-2 text-muted">
           <Loader label={`Waiting for the heart on ${id}`} />
           Cancelling {id}
         </p>
       ))}
-      {cards.data?.length === 0 && (
-        <p className="mb-3 text-muted">
-          No cards yet. Tell boros what you want in the chat; it plans the cards after the interview.
-        </p>
+      {!loading && (empty || view.cards.some((c) => c.status !== "cancelled")) && (
+        <BoardColumns
+          cards={view.cards}
+          onCreate={() => void navigate(createCardTarget(project))}
+          renderCard={(c) => (
+            <CardItem
+              key={c.id}
+              project={project}
+              card={c}
+              pending={view.pending.has(c.id)}
+              onOpen={() => setSelected({ project, id: c.id, edit: false })}
+              onEdit={() => setSelected({ project, id: c.id, edit: true })}
+              onBite={() => bite(c.id)}
+              onApprove={() => approve(c.id)}
+            />
+          )}
+        />
       )}
-      <div className="flex gap-3">
-        {columns.map((column) => (
-          <section key={column.key} className="w-72 shrink-0">
-            <h2
-              className={clsx("mb-2 flex items-center gap-2 px-1 font-semibold", STATUS_TEXT[column.status])}
-            >
-              <span className={clsx("size-2 rounded-full", STATUS_DOT[column.status])} aria-hidden="true" />
-              {column.label} <span className="font-normal text-muted">{column.cards.length}</span>
-            </h2>
-            <div className="flex flex-col gap-2">
-              {column.cards.map((c) => (
-                <CardItem
-                  key={c.id}
-                  project={project}
-                  card={c}
-                  pending={view.pending.has(c.id)}
-                  onOpen={() => setSelected({ project, id: c.id, edit: false })}
-                  onEdit={() => setSelected({ project, id: c.id, edit: true })}
-                  onBite={() => bite(c.id)}
-                  onApprove={() => approve(c.id)}
-                />
-              ))}
-            </div>
-          </section>
-        ))}
-      </div>
       {open && (
         <CardDetailsModal
           key={`${project}/${open.id}`}

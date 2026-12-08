@@ -9,7 +9,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { groupTools } from "../lib/chat-groups";
 import { CHAT_MODE_HELP, chatModeOf, hasChatMode, otherMode, switchChatMode } from "../lib/chat-mode";
@@ -24,6 +24,7 @@ import {
   keyDown,
   outgoing,
   pick,
+  prefill,
   settle,
   toggle,
   type,
@@ -306,6 +307,10 @@ interface ChatProps {
   session: SessionInfo | undefined;
   project: string | null;
   commands: boolean;
+  /** Text to open the composer with, focused, once the chat can be written to. */
+  starter?: string;
+  /** The starter is in the composer. */
+  onStarted?: () => void;
 }
 
 /** A chat, where the ids of the project's cards open them over it. */
@@ -317,7 +322,7 @@ export function Chat(props: ChatProps) {
   );
 }
 
-function ChatView({ session, project, commands }: ChatProps) {
+function ChatView({ session, project, commands, starter, onStarted }: ChatProps) {
   const messages = useMessages(session?.id);
   const heart = useHeart();
   const [composer, setComposer] = useState<Composer>(EMPTY);
@@ -378,6 +383,15 @@ function ChatView({ session, project, commands }: ChatProps) {
   const sendable =
     !dictating && out !== null && (out.kind === "bite" ? !busy : session !== undefined && !ended);
   const option = activeOption(composer);
+
+  const input = useRef<HTMLTextAreaElement>(null);
+  const writable = session !== undefined && !ended;
+  useEffect(() => {
+    if (!starter || !writable) return;
+    setComposer((c) => prefill(c, starter));
+    input.current?.focus();
+    onStarted?.();
+  }, [starter, writable, onStarted]);
 
   async function send(e?: FormEvent) {
     e?.preventDefault();
@@ -515,6 +529,7 @@ function ChatView({ session, project, commands }: ChatProps) {
         {composer.armed && <CommandChip command={composer.armed} onRemove={() => setComposer(disarm)} />}
         <div className="flex gap-2">
           <textarea
+            ref={input}
             value={composer.text}
             onChange={(e) => {
               const text = e.target.value;

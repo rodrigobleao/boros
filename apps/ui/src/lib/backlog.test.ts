@@ -1,6 +1,6 @@
 import type { Card } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { boardColumns } from "./backlog";
+import { boardColumns, visibleColumns } from "./backlog";
 
 const card = (id: string, extra: Partial<Card> = {}): Card => ({
   id,
@@ -77,5 +77,26 @@ describe("board columns", () => {
 
   it("shows cancelled cards in no column", () => {
     expect(boardColumns(cards).flatMap((c) => ids(c.cards))).not.toContain("APP-4");
+  });
+});
+
+describe("visible columns", () => {
+  const keys = (cards: Card[]) => visibleColumns(cards).map((c) => c.key);
+
+  it("hides the columns with no cards and keeps the others in the board's order", () => {
+    const cards = [card("APP-1", { status: "done" }), card("APP-2", { status: "backlog" }), card("APP-3")];
+    expect(keys(cards)).toEqual(["near-term", "ready", "done"]);
+  });
+
+  it("shows a column when a card enters it and hides it when it empties", () => {
+    expect(keys([card("APP-1"), card("APP-2")])).toEqual(["ready"]);
+    expect(keys([card("APP-1"), card("APP-2", { status: "blocked" })])).toEqual(["ready", "blocked"]);
+    expect(keys([card("APP-1", { status: "blocked" }), card("APP-2", { status: "blocked" })])).toEqual([
+      "blocked",
+    ]);
+  });
+
+  it("has no column when every card is cancelled", () => {
+    expect(keys([card("APP-1", { status: "cancelled" })])).toEqual([]);
   });
 });
