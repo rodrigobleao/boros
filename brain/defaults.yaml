@@ -105,6 +105,7 @@ notifications:
     eat.paused: passive
     eat.resumed: passive
     eat.finished: passive
+    lick.finished: passive
     feasting.started: passive
     feasting.finished: passive
     usage.50: passive

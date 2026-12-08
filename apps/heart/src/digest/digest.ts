@@ -98,6 +98,18 @@ export class DigestService {
     );
   }
 
+  /** Cards recorded as merged between two instants (ISO), oldest first: what a run summary lists (UI-35). */
+  mergedBetween(project: string, since: string, until: string): Array<{ card: string; title: string }> {
+    return this.d.db
+      .all<{ ref: string; title: string }>(
+        "SELECT ref, title FROM digest_items WHERE project = ? AND kind = 'merged' AND created_at >= ? AND created_at <= ? ORDER BY created_at, seq",
+        project,
+        since,
+        until,
+      )
+      .map((r) => ({ card: r.ref, title: r.title }));
+  }
+
   /** A token budget extended without asking: it stays in the inbox until the user acknowledges it. */
   recordExtension(project: string, card: Pick<Card, "id">, detail: string): void {
     this.d.db.run(

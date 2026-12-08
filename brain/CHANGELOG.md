@@ -14,6 +14,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
+- Defaults: the `lick.finished` event (passive): a `lick all` ended and its run summary is ready; `eat.finished` now
+  links to the eat's run summary too (UI-35).
 - Head rules: `close_card` closes an unfinished card as done when its fix is already on the default branch, naming
   the commit; the digest lists it and the user may undo it (FIX-47).
 - Head rules: `lick all [long-term]` and `lick stop` are commands the heart handles: a queue of backlog interviews,

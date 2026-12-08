@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BacklogLane, Card, type CardStatus, Project } from "./domain";
+import { BacklogLane, Card, type CardStatus, DigestItem, Project } from "./domain";
 import { type EventName, type NotificationLevel, Role, RuntimeId, Tier } from "./settings";
 
 export const COMMANDS = [
@@ -379,3 +379,83 @@ export const SwapDecisionRequest = z.strictObject({
   option: z.string().trim().min(1).max(2_000).optional(),
 });
 export type SwapDecisionRequest = z.infer<typeof SwapDecisionRequest>;
+
+// ---------- run summaries (UI-35) ----------
+
+/** What a run summary covers: an eat, or a `lick all`. */
+export const RUN_KINDS = ["eat", "lick_all"] as const;
+export const RunKind = z.enum(RUN_KINDS);
+export type RunKind = z.infer<typeof RunKind>;
+
+/** A card a run summary names, with the open digest item about it (null when there is none to act on). */
+const RunCard = z.object({ card: z.string(), title: z.string() });
+
+const WithItem = { item: DigestItem.nullable() };
+
+/** How a card interviewed by `lick all` ended. */
+export const INTERVIEW_OUTCOMES = ["promoted", "cancelled", "backlog", "gave_up", "other"] as const;
+export const InterviewOutcome = z.enum(INTERVIEW_OUTCOMES);
+export type InterviewOutcome = z.infer<typeof InterviewOutcome>;
+
+export const RunTokens = z.object({
+  input: z.number().int().nonnegative(),
+  output: z.number().int().nonnegative(),
+  cacheRead: z.number().int().nonnegative(),
+  cacheWrite: z.number().int().nonnegative(),
+  /** Every token counted: input, output and cache. */
+  total: z.number().int().nonnegative(),
+  /** Null when no call's cost is known. */
+  costUsd: z.number().nonnegative().nullable(),
+});
+export type RunTokens = z.infer<typeof RunTokens>;
+
+/** GET /api/projects/:slug/runs/:id/summary: what an eat or a lick all did, frozen when it ended. */
+export const RunSummary = z.object({
+  id: z.number().int().positive(),
+  project: z.string(),
+  kind: RunKind,
+  startedAt: z.string(),
+  endedAt: z.string(),
+  /** Whether the user has seen it: an unseen summary opens by itself on the next visit. */
+  seen: z.boolean(),
+  /** Eat: cards merged during the run. */
+  merged: z.array(RunCard),
+  /** Eat: cards that ran and are blocked, why, and what boros did about it. */
+  blocked: z.array(RunCard.extend({ cause: z.string(), action: z.string(), ...WithItem })),
+  /** Cards created during the run: fixes (FIX-N from fangs' findings) and other follow-ups. */
+  created: z.array(RunCard.extend({ kind: z.enum(["fix", "follow-up"]), status: z.string() })),
+  /** Provisional decisions taken during the run (lick all: the judge's), to audit. */
+  decisions: z.array(
+    z.object({
+      id: z.string(),
+      card: z.string(),
+      question: z.string(),
+      choice: z.string(),
+      confidence: z.string(),
+      door: z.string(),
+      ...WithItem,
+    }),
+  ),
+  /** Eat: cards waiting for the user when it ended. */
+  needsYou: z.array(RunCard.extend({ status: z.string(), why: z.string(), ...WithItem })),
+  /** Eat: the tokens the project used during the run. */
+  tokens: RunTokens,
+  /** Eat: what comes next, one line each. */
+  next: z.array(z.string()),
+  /** Lick all: each card it queued and how its interview ended. */
+  interviewed: z.array(RunCard.extend({ outcome: InterviewOutcome, status: z.string() })),
+  /** Lick all: interviews that failed, and why. */
+  failures: z.array(RunCard.extend({ why: z.string(), ...WithItem })),
+  /** Lick all: the Ready queue when it ended. */
+  ready: z.array(RunCard),
+});
+export type RunSummary = z.infer<typeof RunSummary>;
+
+/** GET /api/runs/unseen: ended runs the user has not seen yet, oldest first. */
+export const UnseenRun = z.object({
+  id: z.number().int().positive(),
+  project: z.string(),
+  kind: RunKind,
+  endedAt: z.string(),
+});
+export type UnseenRun = z.infer<typeof UnseenRun>;

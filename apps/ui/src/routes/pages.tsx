@@ -1,4 +1,4 @@
-import type { Card, SessionInfo } from "@boros/shared";
+import type { Card, InboxNotification, SessionInfo } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -11,6 +11,7 @@ import { Inbox } from "../components/Inbox";
 import { InterviewQueue } from "../components/InterviewQueue";
 import { NotificationModal } from "../components/NotificationModal";
 import { PendingActionItem } from "../components/PendingAction";
+import { RunSummaryModal } from "../components/RunSummary";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { boardColumns } from "../lib/backlog";
 import { approveMerge, biteCard } from "../lib/board-actions";
@@ -18,7 +19,9 @@ import { useBoardView, useOptimisticBoard } from "../lib/board-react";
 import { isEditable } from "../lib/card-edit";
 import { historyChats } from "../lib/chats";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
+import { notificationPath } from "../lib/notification";
 import { useCurrentProject } from "../lib/project";
+import { runOfUrl } from "../lib/run-summary";
 import { STATUS_DOT, STATUS_TEXT } from "../lib/status";
 
 function useHead(project: string | null) {
@@ -402,10 +405,56 @@ export function InboxPage() {
   );
 }
 
+/** A run's summary at its own address (a link to it); closing it goes to the project's chat. */
+export function RunSummaryPage() {
+  const { project, run } = useParams({ from: "/shell/p/$project/runs/$run" });
+  const navigate = useNavigate();
+  const id = Number(run);
+  if (!Number.isInteger(id) || id <= 0) return <p className="p-6 text-danger">No such run summary.</p>;
+  return (
+    <RunSummaryModal
+      key={`${project}/${id}`}
+      project={project}
+      id={id}
+      onClose={() => void navigate({ to: "/p/$project", params: { project }, replace: true })}
+    />
+  );
+}
+
+/** A notification that ends a run opens the run's summary (from a push or the Inbox); any other, its own modal. */
 export function NotificationRoute() {
   const { notification } = useParams({ from: "/shell/inbox/$notification" });
   const search = useSearch({ from: "/shell/inbox" });
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const n = useQuery({
+    queryKey: ["notification", notification],
+    queryFn: () => api<InboxNotification>("GET", notificationPath(notification)),
+  });
+  const run = runOfUrl(n.data?.url);
+  const isRun = run !== null;
+  const unread = n.data?.read === false;
+  // Opening it reads it, as NotificationModal does for the others.
+  useEffect(() => {
+    if (!isRun || !unread) return;
+    api("POST", `${notificationPath(notification)}/read`)
+      .then(() => qc.invalidateQueries({ queryKey: ["notifications"] }))
+      .catch((e: unknown) =>
+        console.warn(
+          `Could not mark notification ${notification} read: ${e instanceof Error ? e.message : String(e)}`,
+        ),
+      );
+  }, [isRun, unread, notification, qc]);
+  if (n.isPending) return null;
+  if (run)
+    return (
+      <RunSummaryModal
+        key={`${run.project}/${run.id}`}
+        project={run.project}
+        id={run.id}
+        onClose={() => void navigate({ to: "/inbox", search, replace: true })}
+      />
+    );
   return (
     <NotificationModal
       key={notification}
