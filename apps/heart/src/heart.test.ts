@@ -5756,9 +5756,34 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     });
     await h.recover();
     await h.idle();
+    // Nobody could ever approve it: it is blocked with its reason.
+    expect(t.status("BOR-1")).toBe("blocked");
+    expect(t.backend.comments.at(-1)?.body).toContain('unknown repo "boros"');
     expect(h.runner.activeCards()).toEqual([]);
     expect(h.leases()).toEqual([]);
     expect(h.runningCards()).toEqual([]);
+  });
+
+  it("blocks a card whose merge crashes after its approval; retried with the same files, it merges without asking again", async () => {
+    const t = await awaitingApproval();
+    const h = t.restart();
+    await h.recover();
+    const checks = t.backend.checks.bind(t.backend);
+    let crash = true;
+    t.backend.checks = async (...args: Parameters<typeof checks>) => {
+      if (crash) throw new Error("ENOSPC: no space left on device");
+      return checks(...args);
+    };
+    expect(h.runner.approve("boros", "BOR-1")).toBe(true);
+    await until(() => t.status("BOR-1") === "blocked");
+    expect(t.backend.prs[0]?.merged).toBe(false);
+
+    crash = false;
+    await h.retryCard("boros", "BOR-1", "Retried by the user.");
+    await h.command("boros", "bite", "BOR-1");
+    await until(() => t.status("BOR-1") === "done");
+    expect(t.backend.prs.at(-1)?.merged).toBe(true);
+    expect(h.runner.pendingApprovals()).toEqual([]);
   });
 
   it("updates itself when the only running cards await approval", async () => {

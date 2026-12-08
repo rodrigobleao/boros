@@ -822,7 +822,10 @@ export class CardRunner {
       const firstPass = !retry && rounds === 1 && !this.escalated.has(fang.id);
       this.escalated.delete(fang.id);
       // Approval for high risk (decision 23).
-      if (needsApproval(risk, s.quality.approvalRisks)) {
+      if (
+        needsApproval(risk, s.quality.approvalRisks) &&
+        !(await this.approvedBefore(project.slug, card.id, git, branch))
+      ) {
         await this.d.setCardStatus(project, card, "awaiting_approval");
         this.d.notify(
           "card.high_risk_approval",
@@ -831,8 +834,9 @@ export class CardRunner {
           `/p/${project.slug}/board`,
         );
         await this.waitForApproval(project.slug, card.id);
+        if (!this.cancelledWhy(project, card)) await this.keepApproval(project.slug, card.id, git, branch);
       }
-      return await this.swallow({
+      const outcome = await this.swallow({
         project,
         card,
         risk,
@@ -848,6 +852,9 @@ export class CardRunner {
         firstPass,
         windowStart,
       });
+      // The merge ran its course: an approval is only kept across a crash.
+      this.forgetApproval(project.slug, card.id);
+      return outcome;
     } finally {
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       await git.removeWorktree(worktree).catch(() => {});
@@ -902,16 +909,17 @@ export class CardRunner {
    * user approves, then it merges like any approved card. Check canResumeApproval first.
    */
   async resumeApproval(project: Project, card: Card): Promise<Outcome> {
-    const parked = this.parkedApproval(project.slug, card.id);
-    if (!parked) throw new Error(`${card.id} has no pull request or report to merge after its approval`);
-    const repo = project.repos.find((r) => r.name === card.repo);
-    if (!repo) throw new Error(`${card.id} awaits approval for unknown repo "${card.repo}"`);
     const key = `${project.slug}/${card.id}`;
-    const git = new Git(repo.path);
     const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    let git: Git | null = null;
     try {
+      const parked = this.parkedApproval(project.slug, card.id);
+      if (!parked) throw new Error(`${card.id} has no pull request or report to merge after its approval`);
       // Registered inside the try: whatever throws from here on, the finally removes them again.
       this.active.set(key, { card, fang: parked.fang, cancelled: null, research: null, extendedTo: null });
+      const repo = project.repos.find((r) => r.name === card.repo);
+      if (!repo) throw new Error(`${card.id} awaits approval for unknown repo "${card.repo}"`);
+      git = new Git(repo.path);
       this.d.db.run(
         "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
         project.slug,
@@ -919,17 +927,21 @@ export class CardRunner {
         JSON.stringify(card.writeScope.map((w) => parseScope(w, card.repo))),
         new Date().toISOString(),
       );
-      await this.waitForApproval(project.slug, card.id);
+      const branch = parked.pr.branch;
+      if (!(await this.approvedBefore(project.slug, card.id, git, branch))) {
+        await this.waitForApproval(project.slug, card.id);
+        if (!this.cancelledWhy(project, card)) await this.keepApproval(project.slug, card.id, git, branch);
+      }
       const current = this.current(project, card);
       const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
       if (hasRemote) await git.tryRun("fetch", "origin");
       const defaultBranch = await git.defaultBranch();
       const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
-      const branch = parked.pr.branch;
       // The worktree of the interrupted run may be left behind: its work is on the branch already.
       await git.removeWorktree(worktree).catch(() => {});
       const { ref } = await findCardBranch(git, branch);
       if (!ref) {
+        this.forgetApproval(project.slug, card.id);
         this.saveRetry(project.slug, card.id, null);
         await this.d.setCardStatus(project, current, "blocked");
         const why = `Branch \`${branch}\` no longer exists: it cannot be merged.`;
@@ -941,7 +953,7 @@ export class CardRunner {
       if (ref.startsWith("refs/remotes/")) await git.run("branch", "--no-track", "-f", branch, ref);
       mkdirSync(dirname(worktree), { recursive: true });
       await git.run("worktree", "add", worktree, branch);
-      return await this.swallow({
+      const outcome = await this.swallow({
         project,
         card: current,
         risk: effectiveRisk(current, project.slug),
@@ -958,11 +970,44 @@ export class CardRunner {
         firstPass: false,
         windowStart: "unknown",
       });
+      this.forgetApproval(project.slug, card.id);
+      return outcome;
+    } catch (e) {
+      // As in run(): a crash leaves nobody to move the card on, so it is blocked with the error as its reason. An
+      // approval already given stays recorded: the same files merge without asking again.
+      await this.blockCrashed(project, card, e);
+      throw e;
     } finally {
       this.active.delete(key);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
-      await git.removeWorktree(worktree).catch(() => {});
+      await git?.removeWorktree(worktree).catch(() => {});
     }
+  }
+
+  private approvalKey(project: string, cardId: string): string {
+    return `approved:${project}/${cardId}`;
+  }
+
+  /**
+   * Record that the user approved the files of the card's branch as they stand, so a crash before its merge does not
+   * lose the approval. The tree, not the commit: a retry adds commits that may change nothing.
+   */
+  private async keepApproval(project: string, cardId: string, git: Git, branch: string): Promise<void> {
+    const { ref } = await findCardBranch(git, branch);
+    if (!ref) return;
+    this.d.db.kvSet(this.approvalKey(project, cardId), await git.run("rev-parse", `${ref}^{tree}`));
+  }
+
+  /** Whether the user already approved exactly the files the card's branch holds now. */
+  private async approvedBefore(project: string, cardId: string, git: Git, branch: string): Promise<boolean> {
+    const approved = this.d.db.kvGet(this.approvalKey(project, cardId));
+    if (!approved) return false;
+    const { ref } = await findCardBranch(git, branch);
+    return ref !== null && (await git.run("rev-parse", `${ref}^{tree}`)) === approved;
+  }
+
+  private forgetApproval(project: string, cardId: string): void {
+    this.d.db.run("DELETE FROM kv WHERE key = ?", this.approvalKey(project, cardId));
   }
 
   /** Swallow: merge, one at a time, only with green (or absent) checks, then digest the card. */
