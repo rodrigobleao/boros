@@ -5746,6 +5746,21 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(h.leases()).toEqual([]);
   });
 
+  it("leaves no running card behind when a card awaiting approval names a repository the project lost", async () => {
+    const t = await awaitingApproval();
+    const h = t.restart();
+    h.projects.upsert({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "other", path: t.c.repo, github: "me/boros" }],
+    });
+    await h.recover();
+    await h.idle();
+    expect(h.runner.activeCards()).toEqual([]);
+    expect(h.leases()).toEqual([]);
+    expect(h.runningCards()).toEqual([]);
+  });
+
   it("updates itself when the only running cards await approval", async () => {
     const t = await awaitingApproval();
     t.c.merge("another merge");

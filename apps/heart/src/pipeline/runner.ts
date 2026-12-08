@@ -904,20 +904,21 @@ export class CardRunner {
   async resumeApproval(project: Project, card: Card): Promise<Outcome> {
     const parked = this.parkedApproval(project.slug, card.id);
     if (!parked) throw new Error(`${card.id} has no pull request or report to merge after its approval`);
-    const key = `${project.slug}/${card.id}`;
-    this.active.set(key, { card, fang: parked.fang, cancelled: null, research: null, extendedTo: null });
     const repo = project.repos.find((r) => r.name === card.repo);
-    if (!repo) throw new Error(`unknown repo ${card.repo}`);
+    if (!repo) throw new Error(`${card.id} awaits approval for unknown repo "${card.repo}"`);
+    const key = `${project.slug}/${card.id}`;
     const git = new Git(repo.path);
     const worktree = join(this.d.worktreesDir, project.slug, card.id);
-    this.d.db.run(
-      "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
-      project.slug,
-      card.id,
-      JSON.stringify(card.writeScope.map((w) => parseScope(w, card.repo))),
-      new Date().toISOString(),
-    );
     try {
+      // Registered inside the try: whatever throws from here on, the finally removes them again.
+      this.active.set(key, { card, fang: parked.fang, cancelled: null, research: null, extendedTo: null });
+      this.d.db.run(
+        "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
+        project.slug,
+        card.id,
+        JSON.stringify(card.writeScope.map((w) => parseScope(w, card.repo))),
+        new Date().toISOString(),
+      );
       await this.waitForApproval(project.slug, card.id);
       const current = this.current(project, card);
       const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
