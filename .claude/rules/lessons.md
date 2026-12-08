@@ -72,3 +72,5 @@ longer true.
 - Every run of a card continues on its branch when it exists on the remote (pipeline/recovery.ts cardStart); only a retry with from: "scratch" starts over, so tests that expect a fresh branch after a restart must delete the remote branch (FIX-63)
 - MemoryBackend.closePullRequests drops its comment: to assert it in heart.test.ts, wrap it with Object.assign and Parameters<CardsBackend["closePullRequests"]> (FIX-63)
 - Heart.runFacts (run summaries) takes blocked cards' reasons from digestSources.stuck: a blocked card the digest skips needs its reason filled in runFacts, or the summary says 'no reason recorded' (HEART-24)
+- In heart.test.ts, drive automatic retries (card_recovery due times) with setup's injected `now` clock, then heart.tick(): tick moves due cards to Ready but does not start them unless the project is eating, so call command('app','bite',id) next (HEART-24)
+- rebaseOnto (pipeline/recovery.ts) squashes the branch into one commit when a plain rebase conflicts: any check that finds the heart's commits by subject (e.g. lessonsCommit) must save what it needs before the rebase (HEART-24)
