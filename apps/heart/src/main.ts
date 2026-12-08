@@ -5,6 +5,7 @@ import { serve } from "@hono/node-server";
 import { execa } from "execa";
 import pino from "pino";
 import { Passkeys } from "./auth/passkeys";
+import { bootGuard } from "./boot";
 import { GitHubBackend, MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
 import { GitHub } from "./github/github";
@@ -18,6 +19,7 @@ import { ensureCliToken } from "./server/cli-token";
 import { SettingsStore, settingsPaths } from "./settings/store";
 import { SettingsAutoCommit } from "./settings/sync";
 import { deployGuard } from "./update/deploy-guard";
+import { notifyMac } from "./volume/notify";
 
 export function isolationResults(home: string): Partial<Record<RuntimeId, boolean>> {
   const file = join(home, "isolation.json");
@@ -27,6 +29,18 @@ export function isolationResults(home: string): Partial<Record<RuntimeId, boolea
 export async function startHeart(opts: { demo?: boolean } = {}) {
   const paths = borosPaths();
   const log = pino({ name: "heart" });
+  // Only ever start on its own state: never create an empty state folder where an unmounted volume should be.
+  if (!opts.demo) {
+    const guard = bootGuard(paths.home, {
+      expectedId: process.env.BOROS_HOME_ID,
+      log: { info: (m) => log.info(m), error: (m) => log.error(m) },
+      notify: (title, body) => {
+        const e = notifyMac(title, body);
+        if (e) log.error(`could not show the macOS notification: ${e.message}`);
+      },
+    });
+    if (!guard.ok) process.exit(1);
+  }
   // After a self-update that keeps failing at boot, go back to the previous version before anything else.
   if (!opts.demo && deployGuard(paths.home, paths.repo, (m) => log.error(m))) process.exit(1);
   const db = new Db(paths.db);

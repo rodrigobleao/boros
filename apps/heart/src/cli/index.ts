@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { execa } from "execa";
@@ -13,10 +13,20 @@ import { BOROS_SLUG, PREY_SLUG, Projects } from "../projects";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
 import { SettingsStore, settingsPaths } from "../settings/store";
+import { ensureIdentity, isMountPoint, resolveHome, volumeOf } from "../volume/home";
 import { CONTROL_USAGE, controlRequest, sendControl } from "./control";
+import { expectedHomeId, stateVolumeChecks } from "./doctor";
+import {
+  heartPlist,
+  imageForMount,
+  HEART_LABEL as LABEL,
+  MOUNT_SCRIPT,
+  PASSED_ENV,
+  VOLUME_LABEL,
+  volumePlist,
+} from "./install";
 import { runIsolationTest } from "./isolation";
 
-const LABEL = "dev.boros.heart";
 const paths = borosPaths();
 const say = (s: string) => process.stdout.write(`${s}\n`);
 const ok = (s: string) => say(`  [ok]   ${s}`);
@@ -27,12 +37,20 @@ async function has(cmd: string, args: string[] = ["--version"]): Promise<boolean
   return (await execa(cmd, args, { reject: false })).exitCode === 0;
 }
 
-function plistPath() {
-  return join(homedir(), "Library/LaunchAgents", `${LABEL}.plist`);
+function plistPath(label = LABEL) {
+  return join(homedir(), "Library/LaunchAgents", `${label}.plist`);
 }
 
 async function install() {
   say("Installing boros");
+  // Never create the state folder where an unmounted volume should be: it would hide the real state.
+  const realHome = resolveHome(paths.home);
+  const volume = volumeOf(realHome);
+  if (volume && !isMountPoint(volume)) {
+    fail(`the volume ${volume} that holds ${realHome} is not mounted: mount it, then run install again`);
+    process.exitCode = 1;
+    return;
+  }
   mkdirSync(paths.home, { recursive: true });
   for (const d of [
     paths.transcripts,
@@ -44,7 +62,8 @@ async function install() {
     paths.status,
   ])
     mkdirSync(d, { recursive: true });
-  ok(`state folder ${paths.home}`);
+  const identity = ensureIdentity(paths.home);
+  ok(`state folder ${realHome} (identity ${identity.id})`);
 
   // boros-settings: a private repo with your settings and project registry (decision 50).
   mkdirSync(paths.settingsRepo, { recursive: true });
@@ -116,26 +135,51 @@ async function install() {
   if (platform() === "darwin") {
     const node = process.execPath;
     const tsx = join(paths.repo, "apps/heart/node_modules/.bin/tsx");
-    mkdirSync(join(homedir(), "Library/LaunchAgents"), { recursive: true });
+    const agents = join(homedir(), "Library/LaunchAgents");
+    mkdirSync(agents, { recursive: true });
+    const env: Record<string, string> = {
+      PATH: `${process.env.PATH}:${join(node, "..")}`,
+      NODE_OPTIONS: "--disable-warning=ExperimentalWarning",
+    };
+    for (const key of PASSED_ENV) {
+      const value = process.env[key];
+      if (value) env[key] = value;
+    }
     writeFileSync(
       plistPath(),
-      `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>${LABEL}</string>
-  <key>ProgramArguments</key><array><string>${tsx}</string><string>${join(paths.repo, "apps/heart/src/main.ts")}</string></array>
-  <key>WorkingDirectory</key><string>${paths.repo}</string>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>${process.env.PATH}:${join(node, "..")}</string><key>NODE_OPTIONS</key><string>--disable-warning=ExperimentalWarning</string></dict>
-  <key>StandardOutPath</key><string>${join(paths.logs, "heart.log")}</string>
-  <key>StandardErrorPath</key><string>${join(paths.logs, "heart.err.log")}</string>
-</dict></plist>
-`,
+      heartPlist({
+        program: [tsx, join(paths.repo, "apps/heart/src/main.ts")],
+        repo: paths.repo,
+        stateDir: realHome,
+        homeId: identity.id,
+        logs: paths.logs,
+        env,
+      }),
     );
-    await execa("launchctl", ["bootout", `gui/${process.getuid?.()}/${LABEL}`], { reject: false });
-    await execa("launchctl", ["bootstrap", `gui/${process.getuid?.()}`, plistPath()], { reject: false });
-    ok("heart installed as a launchd service (starts at login, restarts if it stops)");
+    const domain = `gui/${process.getuid?.()}`;
+    await execa("launchctl", ["bootout", `${domain}/${LABEL}`], { reject: false });
+    await execa("launchctl", ["bootstrap", domain, plistPath()], { reject: false });
+    ok("heart installed as a launchd service (starts at login and when its state folder appears)");
+
+    if (volume) {
+      // The repository may live on the volume too: the agent's script and log stay outside it.
+      const info = await execa("hdiutil", ["info"], { reject: false });
+      const image = process.env.BOROS_VOLUME_IMAGE ?? imageForMount(info.stdout, volume);
+      const support = join(homedir(), "Library/Application Support/boros");
+      const script = join(support, "mount-volume.sh");
+      mkdirSync(support, { recursive: true });
+      copyFileSync(MOUNT_SCRIPT, script);
+      chmodSync(script, 0o755);
+      writeFileSync(
+        plistPath(VOLUME_LABEL),
+        volumePlist({ script, mount: volume, image, logs: join(homedir(), "Library/Logs") }),
+      );
+      await execa("launchctl", ["bootout", `${domain}/${VOLUME_LABEL}`], { reject: false });
+      await execa("launchctl", ["bootstrap", domain, plistPath(VOLUME_LABEL)], { reject: false });
+      image
+        ? ok(`volume agent mounts ${image} at ${volume} (at login and whenever a disk appears)`)
+        : warn(`no disk image found for ${volume}: the volume agent mounts it by name with diskutil`);
+    }
   } else {
     warn("not macOS: start the heart yourself with `pnpm boros start`");
   }
@@ -165,6 +209,8 @@ async function doctor(withIsolation: boolean) {
       problems++;
     }
   };
+  const volume = stateVolumeChecks(paths.home, { expectedId: expectedHomeId(process.env, plistPath()) });
+  for (const c of volume) check(c.status === "ok", c.text, c.text, c.status === "warn");
   check(await has("git"), "git", "git is not installed");
   check(await has("gh"), "GitHub CLI", "gh is not installed: brew install gh");
   check(await has("gh", ["auth", "status"]), "gh logged in", "gh is not logged in: gh auth login");
