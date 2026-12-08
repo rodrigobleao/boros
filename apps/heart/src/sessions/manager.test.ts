@@ -280,6 +280,21 @@ describe("session usage ledger", () => {
     );
   });
 
+  it("raises one heart problem when the provider's cost is far from the price table", async () => {
+    const { heart: h, db } = setup({
+      calls: () => [call],
+      models: () => [{ provider: "anthropic", model: call.responseModel, costUsd: 9, usage: call }],
+    });
+    const head = h.head("app");
+    await h.sessions.send(head.id, "hello");
+    await h.sessions.send(head.id, "again");
+
+    const problems = () =>
+      db.all<{ body: string }>("SELECT body FROM notifications WHERE event = 'heart.problem'");
+    await expect.poll(() => problems().length).toBe(1);
+    expect(problems()[0]?.body).toContain("claude-sonnet-5-5");
+  });
+
   it("counts a card's chat as its interview", async () => {
     const { heart: h, db } = setup({ calls: () => [call] });
     const head = h.head("app");
