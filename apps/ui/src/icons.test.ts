@@ -71,7 +71,8 @@ describe("referenced PNGs", () => {
     }
   });
 
-  it("are what the render script produces from the SVG sources", () => {
+  // Rendering every icon is CPU-bound and passes the default 5 s when `pnpm check` runs other suites in parallel.
+  it("are what the render script produces from the SVG sources", { timeout: 30_000 }, () => {
     for (const { source, size, out } of ICONS) {
       const expected = pixels(renderSvg(read(`scripts/icons/${source}`), size));
       expect(pixels(png(out)).equals(expected), out).toBe(true);
