@@ -79,6 +79,14 @@ describe("the board's actions", () => {
     expect(t.board.changes("demo")).toEqual([{ kind: "approve", cardId: "A-1" }]);
   });
 
+  it("shows no error when the same merge is approved twice", async () => {
+    const t = setup(async () => ({ ok: true }));
+    await approveMerge(t.deps, "demo", "A-1");
+    await approveMerge(t.deps, "demo", "A-1");
+    expect(t.notices()).toEqual([]);
+    expect(t.board.changes("demo")).toEqual([{ kind: "approve", cardId: "A-1" }]);
+  });
+
   it("rolls back an approval the heart was not waiting for", async () => {
     const t = setup(async () => ({ ok: false }));
     await approveMerge(t.deps, "demo", "A-1");

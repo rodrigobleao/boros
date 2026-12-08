@@ -300,6 +300,8 @@ interface ResearchContext {
 export class CardRunner {
   private replyWaiters = new Map<string, (text: string) => void>();
   private approvals = new Map<string, () => void>();
+  /** Cards the user approved whose merge has not ended yet (project/card). */
+  private merging = new Set<string>();
   private writes = new Map<string, PendingWrite>();
   /** Fang sessions that had to ask the user (not a first-pass card). */
   private escalated = new Set<string>();
@@ -507,10 +509,17 @@ export class CardRunner {
   approve(project: string, cardId: string): boolean {
     const k = `${project}/${cardId}`;
     const fn = this.approvals.get(k);
-    if (!fn) return false;
+    // A second approve (a double tap, another device, a retried request) finds the card merging: nothing to do.
+    if (!fn) return this.merging.has(k);
     this.approvals.delete(k);
+    this.merging.add(k);
     fn();
     return true;
+  }
+
+  /** Whether a running card was approved and is merging now (until its merge ends, either way). */
+  isMerging(project: string, cardId: string): boolean {
+    return this.merging.has(`${project}/${cardId}`);
   }
 
   pendingApprovals(): string[] {
@@ -1104,19 +1113,19 @@ export class CardRunner {
       const firstPass = !retry && rounds === 1 && !this.escalated.has(fang.id);
       this.escalated.delete(fang.id);
       // Approval for high risk (decision 23).
-      if (
-        needsApproval(risk, s.quality.approvalRisks) &&
-        !(await this.approvedBefore(project.slug, card.id, git, branch))
-      ) {
-        await this.d.setCardStatus(project, card, "awaiting_approval");
-        this.d.notify(
-          "card.high_risk_approval",
-          `${card.id} needs your approval`,
-          `High-risk change ready to merge: ${pr.url}`,
-          `/p/${project.slug}/board`,
-        );
-        await this.awaitApproval(project.slug, card.id);
-        if (!this.cancelledWhy(project, card)) await this.keepApproval(project.slug, card.id, git, branch);
+      if (needsApproval(risk, s.quality.approvalRisks)) {
+        if (!(await this.approvedBefore(project.slug, card.id, git, branch))) {
+          await this.d.setCardStatus(project, card, "awaiting_approval");
+          this.d.notify(
+            "card.high_risk_approval",
+            `${card.id} needs your approval`,
+            `High-risk change ready to merge: ${pr.url}`,
+            `/p/${project.slug}/board`,
+          );
+          await this.awaitApproval(project.slug, card.id);
+          if (!this.cancelledWhy(project, card)) await this.keepApproval(project.slug, card.id, git, branch);
+        }
+        if (!this.cancelledWhy(project, card)) await this.startMerging(project, card);
       }
       const outcome = await this.swallow({
         project,
@@ -1139,6 +1148,7 @@ export class CardRunner {
       this.forgetApproval(project.slug, card.id);
       return outcome;
     } finally {
+      this.merging.delete(`${project.slug}/${card.id}`);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       await git.removeWorktree(worktree).catch(() => {});
     }
@@ -1225,9 +1235,13 @@ export class CardRunner {
       );
       const branch = parked.pr.branch;
       if (!(await this.approvedBefore(project.slug, card.id, git, branch))) {
+        // Stopped between the tap and recording it, or the branch changed since: the approval is asked again.
+        if (card.status !== "awaiting_approval")
+          await this.d.setCardStatus(project, card, "awaiting_approval");
         await this.awaitApproval(project.slug, card.id);
         if (!this.cancelledWhy(project, card)) await this.keepApproval(project.slug, card.id, git, branch);
       }
+      if (!this.cancelledWhy(project, card)) await this.startMerging(project, this.current(project, card));
       const current = this.current(project, card);
       const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
       if (hasRemote) await git.tryRun("fetch", "origin");
@@ -1282,9 +1296,19 @@ export class CardRunner {
       throw e;
     } finally {
       this.active.delete(key);
+      this.merging.delete(key);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       await git?.removeWorktree(worktree).catch(() => {});
     }
+  }
+
+  /**
+   * The approved card is merging: the board shows it at once, without its Approve button, until the merge ends (done,
+   * or blocked with the reason it failed).
+   */
+  private async startMerging(project: Project, card: Card): Promise<void> {
+    this.merging.add(`${project.slug}/${card.id}`);
+    if (card.status !== "merging") await this.d.setCardStatus(project, card, "merging");
   }
 
   private approvalKey(project: string, cardId: string): string {

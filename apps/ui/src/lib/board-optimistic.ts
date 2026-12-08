@@ -78,7 +78,8 @@ function apply(change: Exclude<PendingChange, { kind: "cancel" }>, card: Card): 
     case "promote":
       return { ...card, status: "ready", backlog: undefined };
     case "approve":
-      return card;
+      // Merging at once, without the Approve button, until the heart reports the merge or its failure.
+      return { ...card, status: "merging" };
     case "edit": {
       const { lane, ...fields } = change.changes;
       const given = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));

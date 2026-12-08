@@ -301,6 +301,59 @@ describe("heart end to end (fake agents, real git)", () => {
     expect(backend.prs[0]?.merged).toBe(true);
   });
 
+  const highRisk = () =>
+    setup({
+      respond: (opts) =>
+        opts.level === "planner"
+          ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-4", { risk: "high" })] })}\n\`\`\``
+          : opts.level === "investigator"
+            ? approve
+            : report("done"),
+      writes: { "src/pay.ts": "1\n" },
+    });
+
+  it("shows an approved card merging until its merge ends, and takes a second approve as a no-op", async () => {
+    const { heart: h, backend } = highRisk();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const merge = backend.merge.bind(backend);
+    backend.merge = async (...args: Parameters<MemoryBackend["merge"]>) => {
+      await held;
+      await merge(...args);
+    };
+    await createCards(h, []);
+    await h.command("app", "bite");
+    await until(() => backend.cards.get("app/APP-4")?.status === "awaiting_approval");
+    expect(h.runner.approve("app", "APP-4")).toBe(true);
+    await until(() => backend.cards.get("app/APP-4")?.status === "merging");
+    expect(h.runner.isMerging("app", "APP-4")).toBe(true);
+    // A double tap, a second device or a retried request: ok, and nothing else happens.
+    expect(h.runner.approve("app", "APP-4")).toBe(true);
+    release();
+    await h.idle();
+    expect(backend.cards.get("app/APP-4")?.status).toBe("done");
+    expect(backend.prs.filter((p) => p.merged)).toHaveLength(1);
+    expect(h.runner.isMerging("app", "APP-4")).toBe(false);
+  });
+
+  it("moves an approved card out of merging with the reason when its merge fails", async () => {
+    const { heart: h, backend } = highRisk();
+    backend.checkStates = ["failure"];
+    await createCards(h, []);
+    await h.command("app", "bite");
+    await until(() => backend.cards.get("app/APP-4")?.status === "awaiting_approval");
+    h.runner.approve("app", "APP-4");
+    await h.idle();
+    expect(backend.cards.get("app/APP-4")?.status).toBe("blocked");
+    expect(backend.prs[0]?.merged).toBe(false);
+    expect(
+      backend.comments.some((c) => c.card === "APP-4" && c.body.includes("CI failed on the pull request.")),
+    ).toBe(true);
+    expect(h.runner.isMerging("app", "APP-4")).toBe(false);
+  });
+
   it("eats independent cards in parallel and stops when nothing is left", async () => {
     const { heart: h, backend } = setup({
       respond: (opts) =>

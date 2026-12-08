@@ -592,13 +592,23 @@ export function createApp(d: AppDeps) {
   });
 
   // Approvals: always biometric (decision 37).
-  app.post("/api/cards/:project/:id/approve", (c) => {
+  app.post("/api/cards/:project/:id/approve", async (c) => {
     const denied = requireElevation(c);
     if (denied) return denied;
     const { project, id } = c.req.param();
-    const ok = h.runner.approve(project, id);
-    if (ok) tapped(project, id, "approval");
-    return c.json({ ok });
+    if (h.runner.approve(project, id)) {
+      tapped(project, id, "approval");
+      return c.json({ ok: true });
+    }
+    // An approve that arrives late (a double tap, another device, a retry) finds the card merging or merged
+    // already: nothing to do, and nothing wrong.
+    let status: string | undefined;
+    try {
+      status = (await h.cardDetails(project, id))?.card.status;
+    } catch (e) {
+      console.error(`approve ${project}/${id}: reading the card failed`, e);
+    }
+    return c.json({ ok: status === "merging" || status === "done" });
   });
   // Retrying a blocked card is a card action: the passkey session's tap is enough, as in the chat.
   app.post("/api/cards/:project/:id/retry", async (c) => {

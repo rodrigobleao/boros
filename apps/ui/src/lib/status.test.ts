@@ -23,6 +23,13 @@ describe("agent state in the sidebar", () => {
     expect(agentState(fang("waiting_user"), "awaiting_approval").label).toBe("needs approval");
   });
 
+  it("says an approved card is merging, not waiting for the user", () => {
+    expect(agentState(fang("waiting_user"), "merging")).toEqual({
+      label: "merging",
+      className: "text-status-review",
+    });
+  });
+
   it("labels reviewers and rescues by what they are", () => {
     expect(agentState({ kind: "chew", state: "running" }, "review").label).toBe("reviewing");
     expect(agentState({ kind: "rescue", state: "waiting_user" }, undefined).label).toBe("your turn");

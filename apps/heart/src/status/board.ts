@@ -23,7 +23,7 @@ const CARDS_FILE = "cards.md";
 const CHATS_FILE = "chats.md";
 const FINISHED: CardStatus[] = ["done", "cancelled"];
 /** Cards with a live fang: they get a transcript file. */
-const ACTIVE: CardStatus[] = ["in_progress", "review", "needs_decision", "awaiting_approval"];
+const ACTIVE: CardStatus[] = ["in_progress", "review", "needs_decision", "awaiting_approval", "merging"];
 /** Cards that cannot move without someone: they go into the head's facts on every message. */
 const STUCK: CardStatus[] = ["needs_decision", "blocked", "awaiting_approval"];
 /** System messages that report a failure. */

@@ -264,11 +264,12 @@ describe("kill -9 of the heart, in every card state", () => {
     );
     await finishesOnItsBranch(world, before);
     expect((await after.agents()).fangs).toBe(0);
+    // Approved: merging at once, then merged.
     expect(
       github(world)
         .history.slice(statuses)
         .map((h) => h.status),
-    ).toEqual(["done"]);
+    ).toEqual(["merging", "done"]);
   });
 
   it("approved and merging: merges without asking again", async () => {

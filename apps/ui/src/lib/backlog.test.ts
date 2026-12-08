@@ -45,6 +45,7 @@ describe("board columns", () => {
       "Needs you",
       "Blocked",
       "Awaiting approval",
+      "Merging",
       "Long-term",
       "Done",
     ]);
