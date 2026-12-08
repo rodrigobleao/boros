@@ -23,6 +23,7 @@ import {
 import { z } from "zod";
 import type { CardsBackend } from "./core/backend";
 import { Hub } from "./core/hub";
+import { CardIds } from "./db/card-ids";
 import type { Db } from "./db/database";
 import { DecisionLedger } from "./decisions/ledger";
 import { DecisionService } from "./decisions/service";
@@ -75,6 +76,8 @@ import {
   parseFangReport,
   parseQuestions,
   type ReadyNewCard,
+  resolveActionRefs,
+  resolveCardRefs,
 } from "./sessions/protocol";
 import type { SettingsStore } from "./settings/store";
 import { StatusBoard, transcriptFile } from "./status/board";
@@ -192,6 +195,7 @@ export class Heart {
   readonly status: StatusBoard;
   readonly rescue: RescueService;
   readonly adopt: AdoptService;
+  private readonly cardIds: CardIds;
   /** Adoptions running in the background (ADR 0016). */
   private adoptions = new Set<Promise<unknown>>();
   /** Interviews told to continue after a restart, running in the background (ADR 0030). */
@@ -357,7 +361,9 @@ export class Heart {
       denials: new DenialTracker(d.db),
       agentTempDirs: this.agentTempDirs,
     });
+    this.cardIds = new CardIds(d.db);
     this.rescue = new RescueService({
+      cardIds: this.cardIds,
       db: d.db,
       backend: d.backend,
       sessions: this.sessions,
@@ -374,6 +380,7 @@ export class Heart {
       now: this.now,
     });
     this.adopt = new AdoptService({
+      cardIds: this.cardIds,
       db: d.db,
       backend: d.backend,
       runner: this.runner,
@@ -1291,7 +1298,11 @@ export class Heart {
     const autonomous =
       sessionId !== undefined && this.sessions.chatMode(sessionId) === "autonomous" ? sessionId : null;
     const failures: string[] = [];
-    for (const action of actions) {
+    // What the head called the cards it creates here → the ids the heart gave them.
+    const assigned = new Map<string, string>();
+    for (const requested of actions) {
+      // Later actions name this message's new cards by placeholder; create_cards resolves its own.
+      const action = resolveActionRefs(requested, assigned);
       if (needsTap(action)) {
         const id = randomUUID();
         const summary = describeAction(action) + this.unknownCards(projectSlug, action);
@@ -1342,10 +1353,10 @@ export class Heart {
         continue;
       }
       // Run at once (ADR 0026); a head that names cards the project does not have is told so.
-      const unknown = this.unknownCards(projectSlug, action);
+      const unknown = this.unknownCards(projectSlug, action, [...assigned.values()]);
       if (unknown) this.noteForHead(projectSlug, unknown.trim(), sessionId);
       try {
-        await this.execute(projectSlug, action, sessionId);
+        await this.execute(projectSlug, action, sessionId, assigned);
       } catch (e) {
         const ids = action.action === "create_cards" ? action.cards.map((c) => c.id) : [];
         const why = e instanceof Error ? e.message : String(e);
@@ -1482,13 +1493,18 @@ export class Heart {
   }
 
   /** Run a head action. Results go to `origin`, the chat that asked, or the Boros Head without one. */
-  private execute(projectSlug: string | null, action: HeadAction, origin?: string): Promise<void> {
-    // Two chats creating a card with the same new id: the second finds the id taken and is refused.
+  private execute(
+    projectSlug: string | null,
+    action: HeadAction,
+    origin?: string,
+    assigned = new Map<string, string>(),
+  ): Promise<void> {
+    // One batch at a time per project, so the issues of two chats are not interleaved.
     if (action.action === "create_cards")
       return this.serialized(`create:${action.project ?? projectSlug ?? ""}`, () =>
-        this.executeNow(projectSlug, action, origin),
+        this.executeNow(projectSlug, action, origin, assigned),
       );
-    return this.executeNow(projectSlug, action, origin);
+    return this.executeNow(projectSlug, action, origin, assigned);
   }
 
   private async serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -1505,7 +1521,12 @@ export class Heart {
     }
   }
 
-  private async executeNow(projectSlug: string | null, action: HeadAction, origin?: string): Promise<void> {
+  private async executeNow(
+    projectSlug: string | null,
+    action: HeadAction,
+    origin: string | undefined,
+    assigned: Map<string, string>,
+  ): Promise<void> {
     const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
     switch (action.action) {
       case "create_cards": {
@@ -1515,42 +1536,60 @@ export class Heart {
         if (target !== projectSlug && target !== PREY_SLUG)
           throw new Error(`a chat can only create cards in its own project or in ${PREY_SLUG}`);
         const project = this.projects.get(target);
-        // Ids are never reused, not even those of cancelled or done cards: two issues with one id mix up the board.
-        const existing = await this.d.backend.listCards(project);
-        const taken = new Set(existing.map((c) => c.id));
-        const repeated = action.cards
-          .map((c) => c.id)
-          .filter((id, i, all) => taken.has(id) || all.indexOf(id) !== i);
+        const sent = action.cards.map((c) => c.id);
+        const repeated = sent.filter((id, i) => sent.indexOf(id) !== i);
         if (repeated.length > 0)
           throw new Error(
-            `card id(s) already used in ${target}: ${[...new Set(repeated)].join(", ")}. Pick ids never used before, including cancelled and done cards.`,
+            `card id(s) repeated in one action: ${[...new Set(repeated)].join(", ")}. Give each new card its own placeholder.`,
           );
-        const batch = new Map(action.cards.map((c) => [c.id, "ready" as const]));
-        this.refuseDeadDependencies(
-          existing,
-          batch,
-          action.cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
+        // The heart assigns the ids: never one a card used before, nor one another chat is creating.
+        const existing = await this.d.backend.listCards(project);
+        const ids = this.cardIds.assign(
+          target,
+          existing.map((c) => c.id),
+          sent,
         );
-        this.refuseUnknownContracts(
-          existing,
-          action.cards.map((c) => ({
-            id: c.id,
-            consumes: "consumes" in c ? c.consumes : [],
-            produces: "produces" in c ? c.produces : [],
-          })),
-        );
+        const renamed = new Map(sent.map((id, i) => [id, ids[i] ?? id]));
+        const refs = new Map([...assigned, ...renamed]);
+        const cards = action.cards.map((c) => ({
+          ...resolveCardRefs(c, refs),
+          id: renamed.get(c.id) ?? c.id,
+        }));
+        try {
+          this.refuseDeadDependencies(
+            existing,
+            new Map(ids.map((id) => [id, "ready" as const])),
+            cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
+          );
+          this.refuseUnknownContracts(
+            existing,
+            cards.map((c) => ({
+              id: c.id,
+              consumes: "consumes" in c ? c.consumes : [],
+              produces: "produces" in c ? c.produces : [],
+            })),
+          );
+        } catch (e) {
+          this.cardIds.release(target, ids);
+          throw e;
+        }
         const created: string[] = [];
         const audited: string[] = [];
-        for (const c of action.cards) {
+        for (const [i, c] of cards.entries()) {
           const card = this.newCard(target, c);
           const withRisk = { ...card, risk: effectiveRisk(card, target) };
           const saved = await this.d.backend.createCard(project, withRisk).catch((e) => {
+            // The failed card may have left an issue behind, so its id stays reserved; the rest are free.
+            this.cardIds.release(target, ids.slice(i + 1));
             const before = created.length > 0 ? ` Created before the failure: ${created.join(", ")}.` : "";
             throw new Error(`creating ${c.id}: ${e instanceof Error ? e.message : String(e)}.${before}`, {
               cause: e,
             });
           });
+          const asked = sent[i] ?? saved.id;
+          assigned.set(asked, saved.id);
           const tags = [
+            asked !== saved.id ? `you sent ${asked}` : "",
             saved.issue ? `#${saved.issue.number}` : "",
             saved.backlog ? `backlog ${saved.backlog}` : "",
           ]
@@ -1955,7 +1994,6 @@ export class Heart {
     const ownScope = scopeMatcher(from);
     const all = await this.d.backend.listCards(project);
     const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
-    let n = Math.max(0, ...all.map((c) => Number(/^FIX-(\d+)$/.exec(c.id)?.[1] ?? 0)));
     const created: string[] = [];
     for (const f of findings) {
       const path = f.path.replace(/^\.\//, "");
@@ -1973,8 +2011,13 @@ export class Heart {
           .catch(() => {});
         continue;
       }
+      const [id = ""] = this.cardIds.assign(
+        project.slug,
+        all.map((c) => c.id),
+        ["FIX-?"],
+      );
       const draft: Card = {
-        id: `FIX-${++n}`,
+        id,
         title: f.title,
         project: project.slug,
         repo: from.repo,
@@ -2140,7 +2183,7 @@ export class Heart {
   }
 
   /** A warning when a card action names cards the project does not have (a head may believe stale facts). */
-  private unknownCards(projectSlug: string | null, action: HeadAction): string {
+  private unknownCards(projectSlug: string | null, action: HeadAction, justCreated: string[] = []): string {
     if (!projectSlug) return "";
     const text = JSON.stringify(action);
     // The ids a create_cards is about to make are not cards yet; the others are those of its target project.
@@ -2150,6 +2193,7 @@ export class Heart {
     const known = new Set([
       ...this.d.db.all<{ id: string }>("SELECT id FROM cards WHERE project = ?", target).map((r) => r.id),
       ...creating,
+      ...justCreated,
     ]);
     const unknown = [...named].filter((id) => !known.has(id));
     return unknown.length === 0
@@ -2869,9 +2913,13 @@ export class Heart {
       this.d.db.kvSet(key, "duplicate");
       return;
     }
-    const n = Math.max(0, ...all.map((c) => Number(/^FIX-(\d+)$/.exec(c.id)?.[1] ?? 0)));
+    const [id = ""] = this.cardIds.assign(
+      project.slug,
+      all.map((c) => c.id),
+      ["FIX-?"],
+    );
     const draft: Card = {
-      id: `FIX-${n + 1}`,
+      id,
       title,
       project: project.slug,
       repo: repo.name,
@@ -2994,7 +3042,7 @@ function describeRejection(block: string, error: string): string {
   } catch {
     // Not JSON (the error says so): pick the names out of the text.
     const action = /"action"\s*:\s*"(\w{1,40})"/.exec(body)?.[1] ?? "unknown";
-    const ids = [...body.matchAll(/"(?:id|card)"\s*:\s*"([\w-]{1,40})"/g)].map((m) => m[1] ?? "");
+    const ids = [...body.matchAll(/"(?:id|card)"\s*:\s*"([\w?-]{1,40})"/g)].map((m) => m[1] ?? "");
     return `${actionName(action, ids)} rejected: ${error}`;
   }
   const read = RefusedBlock.safeParse(json);

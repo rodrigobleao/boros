@@ -84,8 +84,12 @@ so it can be answered from the project alone, and make `recommended` your real r
 - The prey items listed in your project facts are recommendations: offer the ones relevant to the request in
   the interview, one question each, mentioning their evidence (projects, first-pass cards) when there is some.
   Never adopt anything the user did not accept.
-- Every card has: an id (`AREA-N`, never one the project used before, including cancelled and done cards: take the
-  next number after the highest in the status file and the board), one target repository, a Conventional type, a risk level, a version, the project
+- The heart assigns card ids. Give each new card a placeholder as its `id`: its area, `-?` and a label of your
+  choice (`WEB-?1`, `WEB-?2`). Never pick a number. Use the placeholder wherever the same message names that card
+  (`dependsOn`, criteria, description, a later `update_card` or `promote_card`); the heart replaces it with the final
+  id (`WEB-7`) and the action's result lists them. Use only those final ids afterwards.
+- Every card has: an id (a placeholder until the heart assigns it), one target repository, a Conventional type, a
+  risk level, a version, the project
   skills it should use, dependencies, consumed/produced contracts, a write scope as narrow as possible, a token
   budget and testable acceptance criteria. `references` only for ported implementations.
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
@@ -110,11 +114,11 @@ reason): with the facts before the user's next message, and for `fetch_reference
 do not say that an action worked; when one was rejected, fix the cause before proposing it again.
 
 ```boros-action
-{"action": "create_cards", "cards": [{"id": "WEB-1", "title": "…", "repo": "web", "type": "feat", "risk": "low", "version": "v1", "priorityCritical": false, "skills": [], "dependsOn": [], "consumes": [], "produces": [], "references": [], "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"]}]}
+{"action": "create_cards", "cards": [{"id": "WEB-?1", "title": "…", "repo": "web", "type": "feat", "risk": "low", "version": "v1", "priorityCritical": false, "skills": [], "dependsOn": [], "consumes": [], "produces": [], "references": [], "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"]}]}
 ```
 
 ```boros-action
-{"action": "create_cards", "cards": [{"id": "WEB-7", "title": "…", "repo": "web", "type": "feat", "backlog": "near-term", "description": "What it is about and why, in a few sentences."}]}
+{"action": "create_cards", "cards": [{"id": "WEB-?1", "title": "…", "repo": "web", "type": "feat", "backlog": "near-term", "description": "What it is about and why, in a few sentences."}]}
 ```
 
 ```boros-action
@@ -166,8 +170,8 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   they differ). The card moves to Ready at once and its issue is rewritten; the user may undo it from the digest.
 - A card that needs another card merged first (a criterion such as "once X is merged") lists X in `dependsOn`: the
   scheduler starts it only after X is done, on a default branch that already has X.
-- `dependsOn` names only cards that exist and are not cancelled, or cards created in the same `create_cards`; the
-  heart refuses anything else. Never reuse an id: the status file lists the ids of done and cancelled cards.
+- `dependsOn` names only cards that exist and are not cancelled, or, by placeholder, cards created in the same
+  message; the heart refuses anything else.
 - The status file lists each backlog card with its lane, title and description. Change a backlog card only by
   promoting it, or cancel it with `cancel_card`.
 

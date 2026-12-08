@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { Card, CardStatus, EventName, Project } from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
+import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import { parseScope } from "../scheduler/scope";
@@ -25,6 +26,7 @@ export interface ActiveRescue {
 export type ShipOutcome = "merged" | "changes_requested" | "ci_failed" | "conflict";
 
 export interface RescueDeps {
+  cardIds: CardIds;
   db: Db;
   backend: CardsBackend;
   sessions: SessionManager;
@@ -67,11 +69,14 @@ export class RescueService {
     if (!repo) throw new Error(`project ${project.slug} has no repository`);
 
     const cards = await this.d.cards(project);
-    const n =
-      1 + Math.max(0, ...cards.map((c) => /^RESCUE-(\d+)$/.exec(c.id)?.[1]).map((x) => Number(x ?? 0)));
+    const [id = ""] = this.d.cardIds.assign(
+      project.slug,
+      cards.map((c) => c.id),
+      ["RESCUE-?"],
+    );
     const firstLine = goal.trim().split("\n")[0]?.slice(0, 80) || "fix";
     const card = await this.d.backend.createCard(project, {
-      id: `RESCUE-${n}`,
+      id,
       title: `Rescue: ${firstLine}`,
       project: project.slug,
       repo: repo.name,
