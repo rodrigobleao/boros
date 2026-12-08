@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../test/temp";
 import { Git, unsafePush } from "./git";
+import { cardStart } from "./pipeline/recovery";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
@@ -54,6 +55,49 @@ describe("pushing", () => {
     git(r.code, "commit", "-q", "--amend", "--allow-empty", "-m", "rewritten");
     await expect(new Git(r.code).push("main", { rewritten: true })).rejects.toThrow();
     expect(git(r.remote, "rev-parse", "main")).toBe(theirs);
+  });
+});
+
+describe("a new run of a card whose branch was already pushed", () => {
+  const BRANCH = "feat/APP-1-card";
+
+  /** A card's earlier work, pushed to the remote, and a default branch that moved on since. */
+  function pushed() {
+    const r = repo();
+    git(r.code, "config", "user.name", "t");
+    git(r.code, "config", "user.email", "t@t");
+    git(r.code, "checkout", "-q", "-b", BRANCH);
+    git(r.code, "commit", "-q", "--allow-empty", "-m", "earlier work");
+    git(r.code, "push", "-q", "origin", BRANCH);
+    git(r.code, "checkout", "-q", "main");
+    git(r.code, "commit", "-q", "--allow-empty", "-m", "another card");
+    git(r.code, "push", "-q", "origin", "main");
+    const earlier = git(r.remote, "rev-parse", BRANCH).trim();
+    return { ...r, earlier, worktree: join(r.code, "..", "worktree") };
+  }
+
+  it("has its push rejected when the branch is recreated from the default branch", async () => {
+    const r = pushed();
+    await new Git(r.code).addWorktree(r.worktree, BRANCH, "origin/main");
+    git(r.worktree, "commit", "-q", "--allow-empty", "-m", "new work");
+
+    await expect(new Git(r.worktree).push(BRANCH)).rejects.toThrow(`git push -u origin ${BRANCH}`);
+
+    expect(git(r.remote, "rev-parse", BRANCH).trim()).toBe(r.earlier);
+  });
+
+  it("continues on the pushed branch, so its push is accepted", async () => {
+    const r = pushed();
+    const code = new Git(r.code);
+    // The local branch is gone, as on a run that only finds the work on the remote.
+    git(r.code, "branch", "-q", "-D", BRANCH);
+
+    const start = await cardStart(code, BRANCH, { retry: false, fresh: false });
+    await code.addWorktree(r.worktree, BRANCH, start.kind === "resume" ? start.ref : "origin/main");
+    git(r.worktree, "commit", "-q", "--allow-empty", "-m", "new work");
+    await new Git(r.worktree).push(BRANCH);
+
+    expect(git(r.remote, "rev-parse", `${BRANCH}~1`).trim()).toBe(r.earlier);
   });
 });
 
