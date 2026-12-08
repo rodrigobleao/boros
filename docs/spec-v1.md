@@ -33,7 +33,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | # | Decision |
 | --- | --- |
 | 6 | The **brain** = boros's own rules: a small Constitution (universal safety rules only), head and global head rules, fang and chew protocols, control skills, default settings. Versioned with boros (semver + `CHANGELOG.md`). It is never copied into projects. |
-| 7 | Projects do **not** pin a brain version. What a project adopts is prey items, each carrying its version in its own frontmatter (`metadata.boros-prey: <name>@<version>`). |
+| 7 | Projects do **not** pin a brain version. What a project adopts is prey items, whose files carry no boros metadata. boros recognises them by content: a project file counts only when it is byte-identical to one the prey shipped, now or in its git history, which also gives its version. |
 | 8 | `evolve` updates a project's adopted prey items to their latest versions and offers new items that fit its stack; each accepted change is a card and a pull request. |
 | 9 | `boros upgrade` updates the installation (heart, UI, brain, prey) and migrates `state.db` and settings formats. |
 | 10 | boros and its prey evolve as registered projects. Every card in `boros-prey`, and cards in `boros` touching the Constitution, defaults, sandbox policy, scheduler, merge rules or settings schema, are **automatically high risk** (your approval required), even if marked otherwise. |
