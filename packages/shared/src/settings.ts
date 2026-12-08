@@ -156,6 +156,11 @@ export const SettingsSchema = z.object({
     maxMergeQueue: z.number().int().min(1),
     /** Under this many free GB on the volumes of the worktrees and temp folders, no new card starts. */
     minFreeDiskGb: z.number().min(0),
+    /**
+     * With a self-update due, no new card or interview starts; running cards get this long to end before they are
+     * checkpointed and resumed after the restart.
+     */
+    updateDrainMinutes: z.number().min(0),
   }),
   quality: z.object({
     maxReviewRounds: z.number().int().min(1),
