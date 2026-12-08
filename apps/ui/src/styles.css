@@ -272,3 +272,11 @@ a.card-link:hover {
 .bg-accent a.card-link {
   color: inherit;
 }
+
+/* The card above its chat: on a phone, only its first lines until 'show more'. */
+@media (width < 40rem) {
+  .card-intro-clamped {
+    max-height: 7.5rem;
+    overflow: hidden;
+  }
+}
