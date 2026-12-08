@@ -118,7 +118,7 @@ const Retry = z.object({
   found: z.boolean(),
   /** The branch of the earlier work. Records saved before it was kept have none. */
   branch: z.string().optional(),
-  /** Why the card stopped, for an automatic retry (ADR 0039): its remedy runs first. */
+  /** Why the card stopped, for an automatic retry (ADR 0040): its remedy runs first. */
   cause: BlockCause.optional(),
 });
 type Retry = z.infer<typeof Retry>;
@@ -225,7 +225,7 @@ export interface RunnerDeps {
    */
   agentTempDirs?: string[];
   /**
-   * Blocked cards' causes and automatic retries (ADR 0039). Absent, a stop names its cause but nothing is retried.
+   * Blocked cards' causes and automatic retries (ADR 0040). Absent, a stop names its cause but nothing is retried.
    */
   recovery?: RecoveryStore;
   /** The conflict protocol a fang follows to resolve a rebase (brain/protocols/conflict.md). */
@@ -731,7 +731,7 @@ export class CardRunner {
 
       const windowStart = this.d.windowPct();
       const cause = start.resumed ? retry?.cause : undefined;
-      // A retry for a conflict or a failed CI starts on the current default branch (ADR 0039).
+      // A retry for a conflict or a failed CI starts on the current default branch (ADR 0040).
       let rebased = false;
       let resolution: FangReport | null = null;
       if (cause === "conflict" || cause === "ci_failed") {
@@ -1975,7 +1975,7 @@ export class CardRunner {
   }
 
   /**
-   * What follows a stop for `cause` (ADR 0039): an automatic retry with backoff while the cause has attempts left,
+   * What follows a stop for `cause` (ADR 0040): an automatic retry with backoff while the cause has attempts left,
    * otherwise the digest. Stored at once, so a pending retry survives a restart; null without a recovery store.
    */
   private planRecovery(project: Project, card: Card, cause: BlockCause, why: string): RecoveryPlan | null {
@@ -2030,7 +2030,7 @@ export class CardRunner {
         "",
         `Added: ${list}`,
         "",
-        "**Why:** the card's run changed these files outside the write scope; every one is inside the repository, matches no protected path and no running card's scope, so the card is retried with them (ADR 0039).",
+        "**Why:** the card's run changed these files outside the write scope; every one is inside the repository, matches no protected path and no running card's scope, so the card is retried with them (ADR 0040).",
       ],
     );
     store.record(project.slug, card.id, "out_of_scope", why, plan);

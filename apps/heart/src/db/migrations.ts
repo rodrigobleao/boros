@@ -317,7 +317,7 @@ export const MIGRATIONS: Array<{ version: number; sql: string }> = [
     sql: `CREATE TABLE card_ids (project TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (project, id));`,
   },
   {
-    // A blocked card's recovery (ADR 0039): its last cause, the automatic retries per cause (JSON), why it stopped,
+    // A blocked card's recovery (ADR 0040): its last cause, the automatic retries per cause (JSON), why it stopped,
     // when its next automatic retry is due (NULL: none pending) and, without one, why not.
     version: 11,
     sql: `

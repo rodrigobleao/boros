@@ -24,7 +24,7 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ### Added
 - Conflict protocol (`protocols/conflict.md`): a fang resolves the conflicts left when boros squashes a blocked
   card's branch and rebases it on the default branch, keeping both sides' intent and running the checks; boros
-  finishes the rebase and merges only after CI is green on the resolved commit (ADR 0039, HEART-24).
+  finishes the rebase and merges only after CI is green on the resolved commit (ADR 0040, HEART-24).
 - Head rules: `close_card` closes an unfinished card as done when its fix is already on the default branch, naming
   the commit; the digest lists it and the user may undo it (FIX-47).
 - Head rules: `lick all [long-term]` and `lick stop` are commands the heart handles: a queue of backlog interviews,

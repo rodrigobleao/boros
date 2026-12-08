@@ -5509,7 +5509,7 @@ describe("lick all across a quota pause (principle 5)", () => {
   });
 });
 
-describe("blocked-card recovery (ADR 0039)", () => {
+describe("blocked-card recovery (ADR 0040)", () => {
   /** A heart with a clock the test moves, and APP-1 ready. */
   async function recovering(
     script: FakeScript,

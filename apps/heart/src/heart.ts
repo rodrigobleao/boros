@@ -188,7 +188,7 @@ export class Heart {
   readonly digest: DigestService;
   /** `lick all`: backlog interviews, a few card chats at a time (ADR 0030). */
   readonly interviews: InterviewQueue;
-  /** Blocked cards' causes and their automatic retries, which the tick starts when due (ADR 0039). */
+  /** Blocked cards' causes and their automatic retries, which the tick starts when due (ADR 0040). */
   readonly recovery: RecoveryStore;
   private running = new Map<string, Promise<unknown>>(); // key project/card
   /** Project slug ("" = global) -> the current Boros Head's session id. */
@@ -655,7 +655,7 @@ export class Heart {
     this.interviews.cardChanged(project, c);
     // A card chat leaves the sidebar with its card; it stays readable in History.
     if (c.status === "done" || c.status === "cancelled") {
-      // A done or cancelled card is never retried automatically (ADR 0039).
+      // A done or cancelled card is never retried automatically (ADR 0040).
       this.recovery.drop(project, c.id);
       const chat = this.sessions.chats.forCard(project, c.id);
       if (chat) this.archiveChat(chat.sessionId);
@@ -2271,7 +2271,7 @@ export class Heart {
       throw new Error(`${cardId} is ${card.status}, not blocked: only blocked cards can be retried`);
     if (HEART_CARD.test(card.id))
       throw new Error(`${cardId} is run by the heart, not by a fang: it cannot be retried`);
-    // The user's retry replaces any automatic one, and its cause counts from zero again (ADR 0039).
+    // The user's retry replaces any automatic one, and its cause counts from zero again (ADR 0040).
     this.recovery.drop(project.slug, card.id);
     const retry = await this.runner.prepareRetry(project, card, reason);
     await this.setCardStatus(project, card, "ready");
@@ -3074,7 +3074,7 @@ export class Heart {
 
   /**
    * Blocked cards whose automatic retry is due go back to Ready and continue on their branch with the cause in their
-   * retry brief (ADR 0039). The tick polls the stored due times: no timer outlives a tick.
+   * retry brief (ADR 0040). The tick polls the stored due times: no timer outlives a tick.
    */
   private async startDueRetries(projects: Project[]): Promise<void> {
     for (const due of this.recovery.due()) {
@@ -3099,7 +3099,7 @@ export class Heart {
         await this.runner.prepareRetry(
           project,
           card,
-          `Automatic retry ${n} for cause \`${due.cause}\` (ADR 0039).`,
+          `Automatic retry ${n} for cause \`${due.cause}\` (ADR 0040).`,
           { cause: due.cause, blocked: due.reason },
         );
         await this.setCardStatus(project, card, "ready");
