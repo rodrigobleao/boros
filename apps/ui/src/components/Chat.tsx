@@ -30,6 +30,7 @@ import {
 } from "../lib/composer-command";
 import { type PendingAction, unread, useHeart, useMessages } from "../lib/hooks";
 import { startRescue } from "../lib/rescue";
+import { CardLinks } from "./CardLink";
 import { CommandChip, optionId, SlashMenu } from "./chat/ComposerCommand";
 import { CopyStatus } from "./chat/CopyButton";
 import { LocalMessage, StoredMessage, TypingBubble } from "./chat/Messages";
@@ -301,15 +302,22 @@ function ModelSelector({ session }: { session: SessionInfo }) {
   );
 }
 
-export function Chat({
-  session,
-  project,
-  commands,
-}: {
+interface ChatProps {
   session: SessionInfo | undefined;
   project: string | null;
   commands: boolean;
-}) {
+}
+
+/** A chat, where the ids of the project's cards open them over it. */
+export function Chat(props: ChatProps) {
+  return (
+    <CardLinks project={props.project}>
+      <ChatView {...props} />
+    </CardLinks>
+  );
+}
+
+function ChatView({ session, project, commands }: ChatProps) {
   const messages = useMessages(session?.id);
   const heart = useHeart();
   const [composer, setComposer] = useState<Composer>(EMPTY);

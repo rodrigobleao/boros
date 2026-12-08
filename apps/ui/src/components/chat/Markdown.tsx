@@ -1,5 +1,7 @@
 import { type ReactNode, useMemo } from "react";
+import { type LinkedInline, linkCardIds } from "../../lib/card-link";
 import { type Block, type Inline, parseMarkdown, parsePlain } from "../../lib/markdown";
+import { CardAnchor, type CardLinking, useCardLinking } from "../CardLink";
 import { CopyButton } from "./CopyButton";
 
 /*
@@ -7,23 +9,29 @@ import { CopyButton } from "./CopyButton";
  * static for one message, so positions are stable keys.
  */
 
-const inline = (nodes: Inline[]): ReactNode[] => nodes.map(inlineNode);
+const inline = (nodes: Inline[], linking: CardLinking | null): ReactNode[] =>
+  rendered(linking ? linkCardIds(nodes, linking.exists) : nodes, linking);
 
-function inlineNode(node: Inline, i: number): ReactNode {
+const rendered = (nodes: (Inline | LinkedInline)[], linking: CardLinking | null): ReactNode[] =>
+  nodes.map((node, i) => inlineNode(node, i, linking));
+
+function inlineNode(node: Inline | LinkedInline, i: number, linking: CardLinking | null): ReactNode {
   const key = `${i}-${node.type}`;
   switch (node.type) {
     case "text":
       return node.text;
+    case "card":
+      return linking ? <CardAnchor key={key} linking={linking} id={node.id} /> : node.id;
     case "code":
       return <code key={key}>{node.text}</code>;
     case "strong":
-      return <strong key={key}>{inline(node.children)}</strong>;
+      return <strong key={key}>{rendered(node.children, linking)}</strong>;
     case "em":
-      return <em key={key}>{inline(node.children)}</em>;
+      return <em key={key}>{rendered(node.children, linking)}</em>;
     case "link":
       return (
         <a key={key} href={node.href} target="_blank" rel="noopener noreferrer">
-          {inline(node.children)}
+          {rendered(node.children, null)}
         </a>
       );
   }
@@ -61,30 +69,31 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   );
 }
 
-const blocks = (nodes: Block[]): ReactNode[] => nodes.map(blockNode);
+const blocks = (nodes: Block[], linking: CardLinking | null): ReactNode[] =>
+  nodes.map((node, i) => blockNode(node, i, linking));
 
-function blockNode(node: Block, i: number): ReactNode {
+function blockNode(node: Block, i: number, linking: CardLinking | null): ReactNode {
   const key = `${i}-${node.type}`;
   switch (node.type) {
     case "paragraph":
-      return <p key={key}>{inline(node.children)}</p>;
+      return <p key={key}>{inline(node.children, linking)}</p>;
     case "heading": {
       // The page's own title is the h1: a message's headings start below it.
       const Tag = `h${Math.min(node.level + 1, 6)}` as "h2" | "h3" | "h4" | "h5" | "h6";
       return (
         <Tag key={key} data-level={node.level}>
-          {inline(node.children)}
+          {inline(node.children, linking)}
         </Tag>
       );
     }
     case "code":
       return <CodeBlock key={key} lang={node.lang} code={node.code} />;
     case "quote":
-      return <blockquote key={key}>{blocks(node.children)}</blockquote>;
+      return <blockquote key={key}>{blocks(node.children, linking)}</blockquote>;
     case "list": {
       const items = node.items.map((item, n) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: static parse of one message
-        <li key={n}>{blocks(item)}</li>
+        <li key={n}>{blocks(item, linking)}</li>
       ));
       return node.ordered ? (
         <ol key={key} start={node.start}>
@@ -100,5 +109,6 @@ function blockNode(node: Block, i: number): ReactNode {
 /** A message's text: markdown for replies, or exactly as typed (`plain`) apart from fenced blocks. */
 export function Markdown({ text, plain = false }: { text: string; plain?: boolean }) {
   const tree = useMemo(() => (plain ? parsePlain(text) : parseMarkdown(text)), [text, plain]);
-  return <div className="prose-chat">{blocks(tree)}</div>;
+  const linking = useCardLinking();
+  return <div className="prose-chat">{blocks(tree, linking)}</div>;
 }

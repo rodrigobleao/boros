@@ -3,6 +3,7 @@ import clsx from "clsx";
 import type { ReactNode } from "react";
 import { type OutboxEntry, sendMark } from "../../lib/chat-outbox";
 import { stripQuestionsBlocks } from "../../lib/questions";
+import { CardText } from "../CardLink";
 import { Questions } from "../QuestionsForm";
 import { Markdown } from "./Markdown";
 import { MessageMeta } from "./MessageMeta";
@@ -68,7 +69,9 @@ export function StoredMessage({ message: m, ended }: { message: ChatMessage; end
     case "system":
       return (
         <Message at={m.at} text={m.text}>
-          <p className="w-full whitespace-pre-wrap rounded-lg bg-accent-soft px-3 py-2 text-sm">{m.text}</p>
+          <p className="w-full whitespace-pre-wrap rounded-lg bg-accent-soft px-3 py-2 text-sm">
+            <CardText text={m.text} />
+          </p>
         </Message>
       );
     case "user":

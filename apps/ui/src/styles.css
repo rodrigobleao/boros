@@ -260,3 +260,15 @@ body {
 ::selection {
   background: var(--color-selection);
 }
+
+/* A card id in a text: a link that opens the card. On the user's own bubble it keeps the bubble's colour. */
+a.card-link {
+  color: var(--color-link);
+  text-decoration: underline;
+}
+a.card-link:hover {
+  color: var(--color-hover);
+}
+.bg-accent a.card-link {
+  color: inherit;
+}
