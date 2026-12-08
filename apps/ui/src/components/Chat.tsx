@@ -11,6 +11,7 @@ import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { introCardId } from "../lib/card-intro";
 import { groupTools } from "../lib/chat-groups";
 import { CHAT_MODE_HELP, chatModeOf, hasChatMode, otherMode, switchChatMode } from "../lib/chat-mode";
 import { awaitingReply } from "../lib/chat-view";
@@ -29,8 +30,9 @@ import {
   toggle,
   type,
 } from "../lib/composer-command";
-import { type PendingAction, unread, useHeart, useMessages } from "../lib/hooks";
+import { type PendingAction, unread, useCards, useHeart, useMessages } from "../lib/hooks";
 import { startRescue } from "../lib/rescue";
+import { CardIntro } from "./CardIntro";
 import { CardLinks } from "./CardLink";
 import { CommandChip, optionId, SlashMenu } from "./chat/ComposerCommand";
 import { CopyStatus } from "./chat/CopyButton";
@@ -334,9 +336,12 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
 
   const chat = useChatTimeline(session?.id, messages.data);
   const typing = awaitingReply(session?.state, chat.items);
+  const cardId = project ? introCardId(session) : null;
+  // The card sits above the messages: the chat opens at its end only once both are there.
+  const cards = useCards(project ?? "");
   const scroll = useStickyScroll({
     chat: session?.id,
-    loaded: messages.data !== undefined,
+    loaded: messages.data !== undefined && !(cardId && cards.isPending),
     items: chat.items,
     typing,
   });
@@ -441,29 +446,31 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
           onScroll={scroll.onScroll}
           className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
         >
-          <div
-            ref={scroll.content}
-            role="log"
-            aria-label="Messages"
-            className="mx-auto flex max-w-3xl flex-col gap-3"
-          >
-            {chat.items.length === 0 && (
-              <p className="mt-12 text-center text-muted">
-                {project
-                  ? "Tell boros what you want to build or change. It asks until nothing is open, then plans the cards."
-                  : "Ask about your projects, or start one with hatch or coil."}
-              </p>
-            )}
-            {groupTools(chat.items).map((row) => {
-              if (row.kind === "tools") return <ToolGroup key={row.key} calls={row.calls} />;
-              const { item } = row;
-              return item.kind === "stored" ? (
-                <StoredMessage key={row.key} message={item.message} ended={ended} />
-              ) : (
-                <LocalMessage key={row.key} entry={item.entry} onResend={() => chat.resend(item.entry.key)} />
-              );
-            })}
-            {typing && <TypingBubble />}
+          <div ref={scroll.content} className="mx-auto flex max-w-3xl flex-col gap-3">
+            {project && cardId && <CardIntro project={project} cardId={cardId} />}
+            <div role="log" aria-label="Messages" className="flex flex-col gap-3">
+              {chat.items.length === 0 && (
+                <p className="mt-12 text-center text-muted">
+                  {project
+                    ? "Tell boros what you want to build or change. It asks until nothing is open, then plans the cards."
+                    : "Ask about your projects, or start one with hatch or coil."}
+                </p>
+              )}
+              {groupTools(chat.items).map((row) => {
+                if (row.kind === "tools") return <ToolGroup key={row.key} calls={row.calls} />;
+                const { item } = row;
+                return item.kind === "stored" ? (
+                  <StoredMessage key={row.key} message={item.message} ended={ended} />
+                ) : (
+                  <LocalMessage
+                    key={row.key}
+                    entry={item.entry}
+                    onResend={() => chat.resend(item.entry.key)}
+                  />
+                );
+              })}
+              {typing && <TypingBubble />}
+            </div>
           </div>
         </div>
         {/* At the foot of the list, so it stays above the composer and, with it, the on-screen keyboard. */}
