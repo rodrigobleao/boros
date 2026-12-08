@@ -33,6 +33,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   extended once and then the card is blocked (FIX-35, FIX-41).
 - Fang protocol: adopting a prey item no longer asks to keep a `boros-prey` metadata line; prey files are copied
   unchanged and recognised by content (HEART-48, FIX-30).
+- Interview skill: the card that adopts an adapted prey item no longer asks for `boros-prey` metadata in the files
+  (HEART-48, FIX-32).
 - Evolve skill: finds an adopted copy at the item's paths, with the adopted version from the project facts, no longer
   by `boros-prey` metadata (HEART-48, FIX-31).
 - Head rules: a project has several head chats (Boros Head, card chats, free chats); action results come back in the
