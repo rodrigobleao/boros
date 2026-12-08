@@ -660,20 +660,31 @@ export class CardRunner {
   }
 
   /**
+   * Whether the card's last run was cut short (the heart was killed): it left its worktree, or the next run was
+   * killed too while reopening it (`interrupted:`). A run that ends removes its worktree itself.
+   */
+  private interrupted(project: string, cardId: string): boolean {
+    if (existsSync(join(this.d.worktreesDir, project, cardId))) return true;
+    return Boolean(this.d.db.kvGet(`interrupted:${project}/${cardId}`));
+  }
+
+  /**
    * The branch a run works on. A retry keeps the name of the earlier work; any other run also keeps it while that
-   * branch exists on the remote (it holds the card's pull request), and otherwise names its branch after the current
-   * title. Reads the refs last fetched.
+   * branch exists on the remote (it holds the card's pull request) or was left by an interrupted run, and otherwise
+   * names its branch after the current title. Reads the refs last fetched.
    */
   private async runBranch(project: string, card: Card, git: Git): Promise<string> {
     const earlier = this.branchOf(project, card);
     if (this.isRetry(project, card.id)) return earlier;
-    return (await findCardBranch(git, earlier)).remote !== null ? earlier : branchName(card);
+    const { ref, remote } = await findCardBranch(git, earlier);
+    const keep = remote !== null || (ref !== null && this.interrupted(project, card.id));
+    return keep ? earlier : branchName(card);
   }
 
   /**
    * The card's worktree. A run continues on the card's existing branch whenever that branch is on the remote (its
-   * pull request is never overwritten, FIX-63) or the card is retried; otherwise it starts the branch from the default
-   * branch. Only a restart from scratch (a retry `scratch`) starts over, on a new branch. A retry whose branch is
+   * pull request is never overwritten, FIX-63), the card is retried or its last run was interrupted (its branch may
+   * hold the only copy of its work); otherwise it starts the branch from the default branch. Only a restart from scratch (a retry `scratch`) starts over, on a new branch. A retry whose branch is
    * gone says so on the issue.
    */
   private async openWorktree(
@@ -686,17 +697,23 @@ export class CardRunner {
   ): Promise<{ resumed: boolean; remote: string | null; scratch: boolean }> {
     const retry = this.retryOf(project.slug, card.id);
     const scratch = retry?.scratch === true;
+    const interrupted = this.interrupted(project.slug, card.id);
+    // Recorded before the leftover worktree goes: a kill before the new one is added must not lose this.
+    const marker = `interrupted:${project.slug}/${card.id}`;
+    if (interrupted) this.d.db.kvSet(marker, "1");
     // A run cut short by a restart leaves its worktree behind: keep what is in it, on its branch.
     if (existsSync(worktree))
       await this.keepWork(worktree, `wip(${card.id}): kept before ${retry ? "a retry" : "a new run"}`);
     await git.removeWorktree(worktree);
     if ((await git.tryRun("remote", "get-url", "origin")).ok) await git.tryRun("fetch", "--prune", "origin");
-    const start = await cardStart(git, branch, { retry: retry !== null, fresh: scratch });
+    // An interrupted run keeps a branch that was never pushed, like a retry.
+    const start = await cardStart(git, branch, { retry: retry !== null || interrupted, fresh: scratch });
     if (start.kind === "resume") {
       if (start.ref.startsWith("refs/remotes/"))
         await git.run("branch", "--no-track", "-f", branch, start.ref);
       mkdirSync(dirname(worktree), { recursive: true });
       await git.run("worktree", "add", worktree, branch);
+      this.d.db.kvSet(marker, "");
       return { resumed: true, remote: start.remote, scratch: false };
     }
     if (retry?.found) {
@@ -708,6 +725,7 @@ export class CardRunner {
       this.saveRetry(project.slug, card.id, { ...retry, found: false });
     }
     await git.addWorktree(worktree, branch, base);
+    this.d.db.kvSet(marker, "");
     // The new branch exists now: a later restart continues on it.
     if (retry && scratch) this.saveRetry(project.slug, card.id, { ...retry, scratch: false });
     return { resumed: false, remote: null, scratch };
@@ -2735,7 +2753,7 @@ function retryBrief(
   ].join("\n");
 }
 
-/** A run that is not a retry but found the card's branch on the remote, with its pull request (a restart of boros). */
+/** A run that is not a retry but continues the card's branch: one on the remote, or an interrupted run's. */
 function resumeBrief(branch: string): string {
   return ["### Continuing earlier work", CONTINUE(branch)].join("\n");
 }
