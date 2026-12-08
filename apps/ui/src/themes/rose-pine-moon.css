@@ -70,6 +70,11 @@
   --info: var(--rp-pine);
   --on-info: var(--rp-text);
 
+  /* Card risk: three colours apart from each other; high is the warning colour */
+  --risk-high: var(--rp-gold);
+  --risk-medium: var(--rp-iris);
+  --risk-low: var(--rp-foam);
+
   /* Card and agent states */
   --status-ready: var(--rp-foam);
   --status-running: var(--rp-iris);

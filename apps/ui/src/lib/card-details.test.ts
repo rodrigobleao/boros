@@ -86,6 +86,10 @@ describe("a card's fields", () => {
     });
   });
 
+  it("marks the Risk field so the modal shows it as a chip", () => {
+    expect(field(card({ risk: "medium" }), "Risk")?.risk).toBe("medium");
+  });
+
   it("links the issue", () => {
     expect(field(card(), "Issue")?.href).toBe("https://github.com/me/app/issues/12");
   });

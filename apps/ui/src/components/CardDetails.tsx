@@ -18,6 +18,7 @@ import { checkEdit, editFields, editForm, isEditable, LANE_LABEL } from "../lib/
 import { cardChatLinks } from "../lib/chats";
 import { useLive } from "../lib/hooks";
 import { askHeadToEdit, lickCard } from "../lib/lick";
+import { RiskChip } from "./RiskChip";
 
 const PRIMARY =
   "relative rounded-lg bg-accent px-3 py-1 text-on-accent disabled:opacity-50 hover:bg-accent-hover transition-colors";
@@ -469,7 +470,9 @@ function Fields({ fields }: { fields: Field[] }) {
         <div key={f.label} className="contents">
           <dt className="text-muted">{f.label}</dt>
           <dd className="mb-1 min-w-0 whitespace-pre-wrap break-words sm:mb-0">
-            {f.href ? (
+            {f.risk ? (
+              <RiskChip risk={f.risk} />
+            ) : f.href ? (
               <a
                 href={f.href}
                 target="_blank"
