@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Card, CardStatus, Project } from "@boros/shared";
+import { Card, CardStatus, type Project } from "@boros/shared";
+import { z } from "zod";
 import { type CheckState, MemoryBackend } from "../../src/core/backend";
 import { GitHub } from "../../src/github/github";
-import { tempDir } from "../temp";
 
 const OWNER = "e2e";
 
@@ -19,6 +19,11 @@ export class FakeRepos {
   /** The bare repository behind `owner/name`. */
   path(fullName: string): string {
     return join(this.root, `${fullName}.git`);
+  }
+
+  /** A new folder next to the repositories, for work on a clone; the caller removes it. */
+  scratch(): string {
+    return mkdtempSync(join(this.root, "scratch-"));
   }
 
   /**
@@ -68,11 +73,120 @@ export class FakeGitHubBackend extends MemoryBackend {
     const open = this.prs.find((p) => p.number === pr);
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!open || !repo) throw new Error(`no pull request ${pr} for ${card.id}`);
-    const clone = join(tempDir("e2e-merge"), "clone");
-    git(this.repos.path(repo.github), "clone", "-q", ".", clone);
-    git(clone, "merge", "--squash", `origin/${open.branch}`);
-    git(clone, "commit", "-qm", title ?? card.title);
-    git(clone, "push", "-q", "origin", "main");
+    const scratch = this.repos.scratch();
+    try {
+      const clone = join(scratch, "clone");
+      git(this.repos.path(repo.github), "clone", "-q", ".", clone);
+      git(clone, "merge", "--squash", `origin/${open.branch}`);
+      git(clone, "commit", "-qm", title ?? card.title);
+      git(clone, "push", "-q", "origin", "main");
+    } finally {
+      rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+    }
     await super.merge(project, card, pr);
+  }
+}
+
+const GitHubState = z.object({
+  cards: z.array(z.tuple([z.string(), Card])),
+  prs: z.array(
+    z.object({
+      card: z.string(),
+      branch: z.string(),
+      number: z.number(),
+      merged: z.boolean(),
+      closed: z.boolean().optional(),
+    }),
+  ),
+  comments: z.array(z.object({ card: z.string(), body: z.string() })),
+  history: z.array(z.object({ card: z.string(), status: CardStatus })),
+  checked: z.number(),
+});
+export type GitHubState = z.infer<typeof GitHubState>;
+
+export function readGitHubState(file: string): GitHubState {
+  if (!existsSync(file)) return { cards: [], prs: [], comments: [], history: [], checked: 0 };
+  return GitHubState.parse(JSON.parse(readFileSync(file, "utf8")));
+}
+
+/**
+ * GitHub that outlives the process of the heart, as the real one does: every change is written to a file before the
+ * call answers, in one rename so that a process killed at any moment leaves a whole file behind.
+ */
+export class PersistedGitHubBackend extends FakeGitHubBackend {
+  constructor(
+    repos: FakeRepos,
+    private readonly file: string,
+    private readonly hold: {
+      /** CI never finishes: the merge that waits for it stays in flight. */
+      checks?: boolean;
+      /** A comment is posted and its call never answers. */
+      comments?: boolean;
+    } = {},
+  ) {
+    super(repos);
+    const state = readGitHubState(file);
+    this.cards = new Map(state.cards);
+    this.prs = state.prs;
+    this.comments = state.comments;
+    this.history.push(...state.history);
+    this.checked = state.checked;
+  }
+
+  private save(): void {
+    const state: GitHubState = {
+      cards: [...this.cards],
+      prs: this.prs,
+      comments: this.comments,
+      history: this.history,
+      checked: this.checked,
+    };
+    writeFileSync(`${this.file}.next`, JSON.stringify(state));
+    renameSync(`${this.file}.next`, this.file);
+  }
+
+  override async createCard(project: Project, card: Card): Promise<Card> {
+    const created = await super.createCard(project, card);
+    this.save();
+    return created;
+  }
+
+  override async setStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
+    await super.setStatus(project, card, status);
+    this.save();
+  }
+
+  override async updateCard(project: Project, card: Card): Promise<void> {
+    await super.updateCard(project, card);
+    this.save();
+  }
+
+  override async comment(project: Project, card: Card, body: string): Promise<void> {
+    await super.comment(project, card, body);
+    this.save();
+    if (this.hold.comments) await new Promise<never>(() => {});
+  }
+
+  override async openPullRequest(project: Project, card: Card, branch: string) {
+    const pr = await super.openPullRequest(project, card, branch);
+    this.save();
+    return pr;
+  }
+
+  override async checks(): Promise<CheckState> {
+    const state = await super.checks();
+    this.save();
+    return this.hold.checks ? "pending" : state;
+  }
+
+  override async merge(project: Project, card: Card, pr: number, title?: string): Promise<void> {
+    await super.merge(project, card, pr, title);
+    this.save();
+  }
+
+  override async closePullRequests(project: Project, card: Card): Promise<number[]> {
+    const closed = await super.closePullRequests(project, card);
+    this.save();
+    return closed;
   }
 }
