@@ -188,7 +188,9 @@ implement the other option, and becomes a preference for later research of the s
 
 When cards cannot fix something (boros itself is broken, or a fix cannot wait), a **rescue** is an agent you talk to
 directly from the project's chat, shipped through review and CI. After any merge into boros, the heart updates its
-checkout and restarts on its own once nothing is running, and rolls back a version that cannot stay up (ADR 0014).
+checkout and restarts on its own, and rolls back a version that cannot stay up (ADR 0014). While an update is due no
+new card or interview starts; once the running cards end it restarts, and past `scheduler.updateDrainMinutes` their
+work is checkpointed on their branches and they continue there after the restart (ADR 0038).
 
 ## Feast
 

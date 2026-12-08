@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Db } from "../db/database";
 import type { Git } from "../git";
 
-/** Why the runner stopped a card (ADR 0038). A closed union: every stop names exactly one. */
+/** Why the runner stopped a card (ADR 0039). A closed union: every stop names exactly one. */
 export const BLOCK_CAUSES = [
   "crash",
   "conflict",

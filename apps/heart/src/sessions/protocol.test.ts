@@ -1,6 +1,13 @@
 import type { ChatMessage } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { parseQuestions, withQuestions } from "./protocol";
+import {
+  needsTap,
+  parseActions,
+  parseQuestions,
+  resolveCardRefs,
+  typedCommand,
+  withQuestions,
+} from "./protocol";
 
 const question = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -97,5 +104,117 @@ describe("chat messages with questions", () => {
     ["of a fang", message(block(group())), "fang"],
   ] as const)("leaves a message %s as it is", (_name, sent, kind) => {
     expect(withQuestions(sent, kind)).toStrictEqual(sent);
+  });
+});
+
+describe("close_card", () => {
+  const block = (commit: string) =>
+    `\`\`\`boros-action\n${JSON.stringify({ action: "close_card", card: "APP-1", commit, reason: "landed" })}\n\`\`\``;
+
+  it("runs without the user's tap", () => {
+    const { actions, errors } = parseActions(block("3854baf"));
+    expect(errors).toEqual([]);
+    expect(actions.map((a) => [a.action, needsTap(a)])).toEqual([["close_card", false]]);
+  });
+
+  it.each(["main", "--all", "abc"])("rejects %s as a commit", (commit) => {
+    expect(parseActions(block(commit)).errors).toHaveLength(1);
+  });
+});
+
+describe("card id placeholders", () => {
+  const backlog = (id: string) => ({
+    id,
+    title: "Later",
+    repo: "web",
+    type: "feat",
+    backlog: "near-term",
+    description: "Some day",
+  });
+  const create = (id: string) =>
+    parseActions(
+      `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [backlog(id)] })}\n\`\`\``,
+    );
+
+  it("accepts a placeholder as the id of a new card", () => {
+    expect(create("WEB-?1").actions).toHaveLength(1);
+  });
+
+  it("rejects a placeholder without an area", () => {
+    expect(create("?1").actions).toHaveLength(0);
+  });
+
+  it("resolves dependencies and prose, leaving numbers in prose alone", () => {
+    const ids = new Map([
+      ["WEB-?1", "WEB-8"],
+      ["WEB-2", "WEB-9"],
+    ]);
+    expect(
+      resolveCardRefs({ dependsOn: ["WEB-?1", "WEB-2"], acceptance: ["After WEB-?1, unlike WEB-2"] }, ids),
+    ).toEqual({ dependsOn: ["WEB-8", "WEB-9"], acceptance: ["After WEB-8, unlike WEB-2"] });
+  });
+});
+
+describe("commands typed in a head's chat", () => {
+  it.each([
+    ["eat", "eat", undefined],
+    [" Bask ", "bask", undefined],
+    ["rattle", "rattle", undefined],
+    ["resume", "resume", undefined],
+    ["bite", "bite", undefined],
+    ["bite APP-3", "bite", "APP-3"],
+    ["bite #APP-3", "bite", "#APP-3"],
+    ["lick all", "lick", "all"],
+    ["lick all long-term", "lick", "all long-term"],
+    ["lick stop", "lick", "stop"],
+  ])("takes %j as the %s command", (text, command, arg) => {
+    expect(typedCommand(text)).toEqual({ command, arg });
+  });
+
+  it.each([
+    "eat funciona como?",
+    "eat?",
+    "eat os cards prontos, pode ser?",
+    "bask is what pauses it, right?",
+    "bite the login bug first",
+    "bite APP-3 and APP-4",
+    "rattle me the details",
+    "resume the discussion we had",
+    "lick all the cards about login",
+    "lick APP-1",
+    "pode rodar o eat?",
+    "eat\nand then tell me why it stopped",
+  ])("leaves %j to the head", (text) => {
+    expect(typedCommand(text)).toBeNull();
+  });
+});
+
+describe("run_command", () => {
+  const parse = (fields: object) =>
+    parseActions(`\`\`\`boros-action\n${JSON.stringify({ action: "run_command", ...fields })}\n\`\`\``);
+
+  it.each([
+    { command: "eat" },
+    { command: "bite", card: "APP-1" },
+    { command: "bask" },
+    { command: "resume" },
+    { command: "lick_all", lane: "long-term" },
+  ])("runs $command without the user's tap", (fields) => {
+    const { actions, errors } = parse(fields);
+    expect(errors).toEqual([]);
+    expect(actions.map(needsTap)).toEqual([false]);
+  });
+
+  it("waits for the user's tap when it only offers the command", () => {
+    expect(parse({ command: "eat", offer: true }).actions.map(needsTap)).toEqual([true]);
+  });
+
+  it.each([
+    { command: "shed" },
+    { command: "eat", card: "APP-1" },
+    { command: "bite", lane: "long-term" },
+    { command: "eat", force: true },
+  ])("rejects %o", (fields) => {
+    expect(parse(fields).errors).toHaveLength(1);
   });
 });

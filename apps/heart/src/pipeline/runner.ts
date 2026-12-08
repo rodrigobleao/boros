@@ -118,7 +118,7 @@ const Retry = z.object({
   found: z.boolean(),
   /** The branch of the earlier work. Records saved before it was kept have none. */
   branch: z.string().optional(),
-  /** Why the card stopped, for an automatic retry (ADR 0038): its remedy runs first. */
+  /** Why the card stopped, for an automatic retry (ADR 0039): its remedy runs first. */
   cause: BlockCause.optional(),
 });
 type Retry = z.infer<typeof Retry>;
@@ -225,7 +225,7 @@ export interface RunnerDeps {
    */
   agentTempDirs?: string[];
   /**
-   * Blocked cards' causes and automatic retries (ADR 0038). Absent, a stop names its cause but nothing is retried.
+   * Blocked cards' causes and automatic retries (ADR 0039). Absent, a stop names its cause but nothing is retried.
    */
   recovery?: RecoveryStore;
   /** The conflict protocol a fang follows to resolve a rebase (brain/protocols/conflict.md). */
@@ -461,6 +461,35 @@ export class CardRunner {
     );
     this.saveRetry(project.slug, card.id, { reason, blocked, found, branch, cause: auto?.cause });
     return { branch, found };
+  }
+
+  /**
+   * Before a restart that cannot wait for it (a self-update past its drain deadline): commit the card's work on its
+   * branch and record a retry, so after the restart it continues on that branch instead of starting over.
+   */
+  async checkpoint(project: Project, card: Card): Promise<void> {
+    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    if (existsSync(worktree)) await this.keepWork(worktree, `wip(${card.id}): kept for a restart`);
+    // A retry already continues on its branch, with the reason it was retried.
+    if (this.isRetry(project.slug, card.id)) return;
+    const repo = project.repos.find((r) => r.name === card.repo);
+    if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
+    const branch = this.branchOf(project.slug, card);
+    const found = (await findCardBranch(new Git(repo.path), branch)).ref !== null;
+    this.saveRetry(project.slug, card.id, {
+      reason: "boros restarted to update itself while this card ran; it continues where it stopped.",
+      blocked: "It was not blocked: its run was checkpointed for a restart of boros.",
+      found,
+      branch,
+    });
+  }
+
+  /** The cards running now, by project slug and card id. */
+  activeCards(): Array<{ project: string; card: Card }> {
+    return [...this.active.entries()].map(([key, entry]) => ({
+      project: key.slice(0, key.indexOf("/")),
+      card: entry.card,
+    }));
   }
 
   isRetry(project: string, cardId: string): boolean {
@@ -702,7 +731,7 @@ export class CardRunner {
 
       const windowStart = this.d.windowPct();
       const cause = start.resumed ? retry?.cause : undefined;
-      // A retry for a conflict or a failed CI starts on the current default branch (ADR 0038).
+      // A retry for a conflict or a failed CI starts on the current default branch (ADR 0039).
       let rebased = false;
       let resolution: FangReport | null = null;
       if (cause === "conflict" || cause === "ci_failed") {
@@ -1942,7 +1971,7 @@ export class CardRunner {
   }
 
   /**
-   * What follows a stop for `cause` (ADR 0038): an automatic retry with backoff while the cause has attempts left,
+   * What follows a stop for `cause` (ADR 0039): an automatic retry with backoff while the cause has attempts left,
    * otherwise the digest. Stored at once, so a pending retry survives a restart; null without a recovery store.
    */
   private planRecovery(project: Project, card: Card, cause: BlockCause, why: string): RecoveryPlan | null {
@@ -1997,7 +2026,7 @@ export class CardRunner {
         "",
         `Added: ${list}`,
         "",
-        "**Why:** the card's run changed these files outside the write scope; every one is inside the repository, matches no protected path and no running card's scope, so the card is retried with them (ADR 0038).",
+        "**Why:** the card's run changed these files outside the write scope; every one is inside the repository, matches no protected path and no running card's scope, so the card is retried with them (ADR 0039).",
       ],
     );
     store.record(project.slug, card.id, "out_of_scope", why, plan);

@@ -26,13 +26,23 @@ async function until(cond: () => boolean, timeoutMs = 25_000): Promise<void> {
   while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
 }
 
+type HeartUpdate = NonNullable<ConstructorParameters<typeof Heart>[0]["update"]>;
+
 let heart: Heart | null = null;
 afterEach(() => heart?.stop());
 
 function setup(
   script: FakeScript,
   referenceUrl?: (github: string) => string,
-  extra: { researchTokenCap?: number; freeDiskGb?: number; agentTempDirs?: string[]; now?: () => Date } = {},
+  extra: {
+    researchTokenCap?: number;
+    freeDiskGb?: number;
+    agentTempDirs?: string[];
+    now?: () => Date;
+    /** The boros checkout the heart runs from (default: this repository, never updated). */
+    repoDir?: string;
+    update?: HeartUpdate;
+  } = {},
 ) {
   const root = tempDir("e2e");
   const env = {
@@ -42,7 +52,8 @@ function setup(
     BOROS_REPO_DIR: join(import.meta.dirname, "../../.."),
     BOROS_PREY_DIR: join(import.meta.dirname, "../test/fixtures/prey"),
   };
-  const paths = borosPaths(env);
+  // The brain stays this repository's: only the checkout the heart updates is replaced.
+  const paths = { ...borosPaths(env), ...(extra.repoDir ? { repo: extra.repoDir } : {}) };
   const code = join(root, "Dev/app");
   mkdirSync(join(code, "src"), { recursive: true });
   writeFileSync(join(code, "README.md"), "# app\n");
@@ -88,7 +99,7 @@ function setup(
     }),
     quotaMarginMs: 0,
     // Never restart the test process, whatever this repository's checkout does.
-    update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
+    update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY, ...extra.update },
     referenceUrl,
     checksPollMs: 1,
     researchTokenCap: extra.researchTokenCap,
@@ -558,18 +569,14 @@ describe("results of immediate head actions", () => {
     return { ...env, head, say, chat, nextTurn };
   }
 
-  it("keeps a create_cards rejected for a used id in the chat and tells the head", async () => {
+  it("keeps a rejected create_cards in the chat and tells the head", async () => {
     const t = headSaying();
-    await t.say(block(createCard("APP-1")));
-    const first = t.backend.cards.get("app/APP-1") as Card;
-    await t.backend.setStatus(t.heart.projects.get("app"), first, "done");
+    await t.say(block({ action: "create_cards", cards: [newCard("APP-1"), newCard("APP-1")] }));
 
-    await t.say(block(createCard("APP-1")));
-
-    const reason = "failed: card id(s) already used in app: APP-1";
-    expect(t.chat().some((m) => m.startsWith("Action create_cards (APP-1)") && m.includes(reason))).toBe(
-      true,
-    );
+    const reason = "failed: card id(s) repeated in one action: APP-1";
+    expect(
+      t.chat().some((m) => m.startsWith("Action create_cards (APP-1, APP-1)") && m.includes(reason)),
+    ).toBe(true);
     expect(await t.nextTurn()).toContain(reason);
   });
 
@@ -882,6 +889,16 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     return { ...env, heard, headHeard, status, head, app, act, fang, say };
   }
 
+  function addReadyCard(t: Awaited<ReturnType<typeof waitingCard>>): void {
+    t.backend.cards.set("app/APP-2", {
+      ...(t.backend.cards.get("app/APP-1") as Card),
+      id: "APP-2",
+      title: "Card APP-2",
+      status: "ready",
+      writeScope: ["lib/**"],
+    });
+  }
+
   it("writes masked status files that only heads can read, and tells the head what is stuck", async () => {
     const t = await waitingCard();
     const project = t.heart.projects.get("app");
@@ -1042,6 +1059,68 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     await t.heart.idle();
   });
 
+  // The second stands for the message of 2026-12-08: a command written inside a sentence.
+  it.each(["eat funciona como?", "eat nos cards que estão prontos, pode ser?"])(
+    "runs nothing for %j: the head answers it",
+    async (text) => {
+      const t = await waitingCard();
+      addReadyCard(t);
+      await t.heart.chat(t.head.id, text);
+      expect(t.headHeard.at(-1)?.endsWith(text)).toBe(true);
+      expect(t.heart.runningCards()).not.toContain("app/APP-2");
+      expect(chatSays(t.heart, t.head.id, "Eating app")).toBe(false);
+      await t.heart.chat(t.fang(), "sqlite");
+      await t.heart.idle();
+    },
+  );
+
+  it.each([
+    [{ command: "eat" }, "eat: Eating app: running APP-1, APP-2."],
+    [{ command: "bite", card: "APP-2" }, "bite APP-2: Next: APP-2 Card APP-2"],
+    [{ command: "bite", card: "APP-9" }, "bite APP-9: APP-9 is not a card of app."],
+    [{ command: "bask" }, "bask: Paused: running cards finish, no new card starts."],
+    [{ command: "resume" }, "resume: Nothing of app is paused for quota."],
+    [{ command: "lick_all", lane: "long-term" }, "lick all long-term: No long-term backlog card"],
+  ])("runs %o asked in words and gives the head its result at once", async (fields, result) => {
+    const t = await waitingCard();
+    addReadyCard(t);
+    const heardBefore = t.headHeard.length;
+    await t.say({ action: "run_command", ...fields });
+    // The fake head repeats the action in its report: it must not run twice.
+    expect(t.headHeard).toHaveLength(heardBefore + 2);
+    expect(t.headHeard.at(-1)).toContain(result);
+    expect(chatSays(t.heart, t.head.id, result)).toBe(true);
+    expect(chatSays(t.heart, t.head.id, "run_command rejected")).toBe(true);
+    expect(t.heart.listPendingActions()).toEqual([]);
+    await t.heart.command("app", "bask");
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
+  it("tells the head why a command it ran failed", async () => {
+    const t = await waitingCard();
+    t.backend.cards.set("app/APP-2", { ...(t.backend.cards.get("app/APP-1") as Card), id: "APP-2" });
+    t.heart.command = async () => {
+      throw new Error("GitHub is unreachable");
+    };
+    await t.say({ action: "run_command", command: "eat" });
+    expect(t.headHeard.at(-1)).toContain("eat failed: GitHub is unreachable");
+  });
+
+  it("offers a run button when the intent is unclear, and runs only on the tap", async () => {
+    const t = await waitingCard();
+    addReadyCard(t);
+    const pending = await t.act({ action: "run_command", command: "eat", offer: true });
+    expect(pending).toMatchObject({ confirm: "tap", summary: "Run `eat`", sessionId: t.head.id });
+    expect(t.heart.runningCards()).not.toContain("app/APP-2");
+    await t.heart.approveAction(pending.id);
+    expect(t.heart.runningCards()).toContain("app/APP-2");
+    expect(chatSays(t.heart, t.head.id, "eat: Eating app: running APP-1, APP-2.")).toBe(true);
+    await t.heart.command("app", "bask");
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
   it("answers a waiting fang at once, listing the reply in the digest without undo", async () => {
     const t = await waitingCard();
     await t.say({ action: "reply_fang", card: "APP-1", text: "sqlite" });
@@ -1077,6 +1156,18 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     expect(git(t.code, "ls-tree", "-r", "--name-only", "feat/APP-1-card-app-1")).toContain("src/a.ts");
     expect(t.backend.prs).toHaveLength(0);
     expect(t.heart.undoLog.list("app").map((e) => e.action)).toEqual(["create_cards", "cancel_card"]);
+  });
+
+  it("closes a running card as done, stopping its fang and keeping its work on the branch", async () => {
+    const t = await waitingCard();
+    const commit = git(t.code, "rev-parse", "main").trim();
+    await t.say({ action: "close_card", card: "APP-1", commit, reason: "fixed by hand" });
+    await t.heart.idle();
+    expect(t.status()).toBe("done");
+    expect(t.heard).toHaveLength(1);
+    expect(git(t.code, "ls-tree", "-r", "--name-only", "feat/APP-1-card-app-1")).toContain("src/a.ts");
+    expect(t.backend.prs).toHaveLength(0);
+    expect(t.heart.undoLog.list("app").map((e) => e.action)).toEqual(["create_cards", "close_card"]);
   });
 
   it("updates a running card's budget and criteria, and the issue, at once", async () => {
@@ -1565,7 +1656,7 @@ describe("card ids", () => {
   it("are never reused, not even those of cancelled cards", async () => {
     const plan = (id: string) =>
       `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard(id)] })}\n\`\`\``;
-    let next = "APP-1";
+    const next = "APP-1";
     const t = setup({ respond: (opts) => (opts.level === "planner" ? plan(next) : "ok") });
     const said: string[] = [];
     t.heart.hub.subscribe("*", (m) => {
@@ -1577,12 +1668,78 @@ describe("card ids", () => {
     await t.backend.setStatus(t.heart.projects.get("app"), first, "cancelled");
 
     await t.heart.chat(head.id, "plan again");
-    expect(said.some((m) => m.includes("card id(s) already used in app: APP-1"))).toBe(true);
+    expect(said.some((m) => m.startsWith("Created 1 card(s): APP-2 (you sent APP-1, #2)"))).toBe(true);
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("cancelled");
-
-    next = "APP-2";
-    await t.heart.chat(head.id, "plan with a new id");
     expect(t.backend.cards.get("app/APP-2")?.status).toBe("ready");
+  });
+
+  const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+
+  /** A head that answers its first message with `answer`. */
+  async function headSays(answer: string, before?: (t: ReturnType<typeof setup>) => void) {
+    const heard: string[] = [];
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level !== "planner") return "ok";
+        heard.push(text);
+        return heard.length === 1 ? answer : "ok";
+      },
+    });
+    before?.(t);
+    const head = t.heart.head("app");
+    await t.heart.chat(head.id, "plan");
+    const nextTurn = async () => {
+      await t.heart.chat(head.id, "and then?");
+      return heard.at(-1) ?? "";
+    };
+    return { ...t, head, nextTurn };
+  }
+
+  const existing = (id: string) =>
+    Card.parse({ ...newCard(id), project: "app", status: "ready", createdAt: "2026-01-01T00:00:00Z" });
+
+  it("resolves placeholders between the cards of one action and tells the head the final ids", async () => {
+    const t = await headSays(
+      block({
+        action: "create_cards",
+        cards: [
+          newCard("APP-?1"),
+          newCard("APP-?2", { dependsOn: ["APP-?1"], acceptance: ["Works once APP-?1 is merged"] }),
+        ],
+      }),
+      (env) => env.backend.cards.set("app/APP-4", existing("APP-4")),
+    );
+    const second = t.backend.cards.get("app/APP-6");
+    expect(second?.dependsOn).toEqual(["APP-5"]);
+    expect(second?.acceptance).toEqual(["Works once APP-5 is merged"]);
+    expect(await t.nextTurn()).toMatch(
+      /Created 2 card\(s\): APP-5 \(you sent APP-\?1.*APP-6 \(you sent APP-\?2/,
+    );
+  });
+
+  it("resolves a placeholder in a later action of the same message", async () => {
+    const t = await headSays(
+      [
+        block({ action: "create_cards", cards: [newCard("APP-?1")] }),
+        block({
+          action: "update_card",
+          card: "APP-4",
+          reason: "needs it",
+          changes: { dependsOn: ["APP-?1"] },
+        }),
+      ].join("\n"),
+      (env) => env.backend.cards.set("app/APP-4", existing("APP-4")),
+    );
+    expect(t.backend.cards.get("app/APP-4")?.dependsOn).toEqual(["APP-5"]);
+    expect(chatSays(t.heart, t.head.id, "Not cards of this project")).toBe(false);
+  });
+
+  it("refuses a placeholder that no card of the message has, and keeps no id for the refused batch", async () => {
+    const t = await headSays(
+      block({ action: "create_cards", cards: [newCard("APP-?1", { dependsOn: ["APP-?9"] })] }),
+    );
+    expect(chatSays(t.heart, t.head.id, "APP-1 depends on APP-?9 (no such card)")).toBe(true);
+    expect(t.backend.cards.size).toBe(0);
   });
 });
 
@@ -3183,6 +3340,68 @@ describe("audit instead of approval (ADR 0026)", () => {
     expect(t.card("APP-1")?.status).toBe("cancelled");
   });
 
+  it("closes an unfinished card as done when its commit is on the default branch", async () => {
+    const t = planningHead();
+    await t.create(newCard("APP-1"));
+    const commit = git(t.code, "rev-parse", "main").trim();
+    await t.say({
+      action: "close_card",
+      card: "APP-1",
+      commit: commit.slice(0, 10),
+      reason: "landed in #12",
+    });
+    expect(t.heart.listPendingActions()).toEqual([]);
+    expect(t.card("APP-1")?.status).toBe("done");
+    expect(t.backend.comments.at(-1)?.body).toContain(commit);
+    expect(t.backend.comments.at(-1)?.body).toContain("landed in #12");
+    const digest = await t.heart.digestOf("app");
+    const entry = t.heart.undoLog.list("app").find((e) => e.action === "close_card");
+    expect(digest.items.find((i) => i.ref === entry?.id)?.verbs).toContain("undo");
+    expect(digest.items.filter((i) => i.kind === "merged")).toEqual([]);
+
+    await t.heart.undo(entry?.id ?? "");
+    expect(t.card("APP-1")?.status).toBe("ready");
+  });
+
+  it("reads the default branch from origin, fetching it first", async () => {
+    const t = planningHead();
+    await t.create(newCard("APP-1"));
+    const remote = join(t.root, "origin.git");
+    git(t.root, "init", "-q", "--bare", "-b", "main", remote);
+    git(t.code, "remote", "add", "origin", remote);
+    git(t.code, "push", "-q", "origin", "main");
+    const other = join(t.root, "other");
+    git(t.root, "clone", "-q", remote, other);
+    git(other, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "fix", "--allow-empty");
+    git(other, "push", "-q", "origin", "main");
+    const commit = git(other, "rev-parse", "HEAD").trim();
+    await t.say({ action: "close_card", card: "APP-1", commit, reason: "merged by hand" });
+    expect(t.card("APP-1")?.status).toBe("done");
+  });
+
+  it("rejects closing a card with a commit that is not on the default branch", async () => {
+    const t = planningHead();
+    await t.create(newCard("APP-1"));
+    git(t.code, "checkout", "-q", "-b", "side");
+    git(t.code, "commit", "-qm", "side work", "--allow-empty");
+    const commit = git(t.code, "rev-parse", "HEAD").trim();
+    git(t.code, "checkout", "-q", "main");
+    await t.say({ action: "close_card", card: "APP-1", commit, reason: "x" });
+    expect(
+      chatSays(t.heart, t.head.id, `Action close_card failed: commit ${commit} is not on the default branch`),
+    ).toBe(true);
+    expect(t.card("APP-1")?.status).toBe("ready");
+    expect(t.heart.undoLog.list("app").map((e) => e.action)).toEqual(["create_cards"]);
+  });
+
+  it("rejects closing a card with a commit its repository does not have", async () => {
+    const t = planningHead();
+    await t.create(newCard("APP-1"));
+    await t.say({ action: "close_card", card: "APP-1", commit: "0123456789", reason: "x" });
+    expect(chatSays(t.heart, t.head.id, "commit 0123456789 is not on the default branch")).toBe(true);
+    expect(t.card("APP-1")?.status).toBe("ready");
+  });
+
   it("restores an updated card's previous fields on GitHub", async () => {
     const t = planningHead();
     await t.create(newCard("APP-1"));
@@ -4005,18 +4224,18 @@ describe("several head chats per project (ADR 0027)", () => {
     expect(t.heart.head(null).id).toBe(t.heart.head(null).id);
   });
 
-  it("shows a refusal only in the chat that sent the action, also when two chats race", async () => {
+  it("creates both cards when two chats race for one id, each hearing only its own result", async () => {
     const t = heads();
     const a = t.heart.createChat("app");
     const b = t.heart.createChat("app");
     await Promise.all([t.heart.chat(a.id, "make APP-1"), t.heart.chat(b.id, "make APP-1")]);
 
-    const refused = [a, b].filter((c) => chatSays(t.heart, c.id, "card id(s) already used in app: APP-1"));
-    const created = [a, b].filter((c) => chatSays(t.heart, c.id, "Created 1 card(s): APP-1"));
-    expect(refused).toHaveLength(1);
-    expect(created).toHaveLength(1);
-    expect(refused[0]?.id).not.toBe(created[0]?.id);
-    expect(t.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    const first = [a, b].filter((c) => chatSays(t.heart, c.id, "Created 1 card(s): APP-1 (#1)"));
+    const second = [a, b].filter((c) => chatSays(t.heart, c.id, "Created 1 card(s): APP-2 (you sent APP-1"));
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(first[0]?.id).not.toBe(second[0]?.id);
+    expect(t.backend.cards.get("app/APP-2")?.status).toBe("ready");
     expect(chatSays(t.heart, t.heart.head("app").id, "APP-1")).toBe(false);
   });
 
@@ -4448,6 +4667,26 @@ describe("lick all: an interview queue over the backlog (ADR 0030)", () => {
     const chat = t.heart.sessions.chats.forCard("app", "APP-9");
     expect(chatSays(t.heart, chat?.sessionId ?? "", "lick APP-9: Card APP-9")).toBe(true);
     expect(t.heart.sessions.get(chat?.sessionId ?? "")?.chatMode).toBe("autonomous");
+  });
+
+  it("opens no next interview while a self-update is due (FIX-46)", async () => {
+    const t = lickSetup();
+    t.settings.update({ interview: { maxParallel: { autonomous: 1 } } });
+    t.backlog(1);
+    t.backlog(2);
+    await t.heart.command("app", "lick", "all");
+    await t.settle();
+    expect(t.states()).toEqual(["APP-1:open", "APP-2:queued"]);
+    // A merge into boros's own checkout makes an update due (never run here: no tick follows).
+    t.heart.updater.merged({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: t.paths.repo, github: "me/boros" }],
+    });
+    t.heart.interviews.drop("app", "APP-1");
+    await t.settle();
+    expect(t.states()).toEqual(["APP-2:queued"]);
+    expect(t.view()?.held).toBe("boros is updating itself");
   });
 
   it("queues the near-term lane by default and only the long-term lane when asked", async () => {
@@ -5035,7 +5274,7 @@ describe("lick all across a quota pause (principle 5)", () => {
   });
 });
 
-describe("blocked-card recovery (ADR 0038)", () => {
+describe("blocked-card recovery (ADR 0039)", () => {
   /** A heart with a clock the test moves, and APP-1 ready. */
   async function recovering(
     script: FakeScript,
@@ -5316,5 +5555,201 @@ describe("blocked-card recovery (ADR 0038)", () => {
     expect(t.stops().at(-1)).toContain("**Cause:** `conflict`");
     expect(t.stops().at(-1)).toContain("attempt 2 of 3");
     expect(t.backend.prs[0]?.merged).toBe(false);
+  });
+});
+
+describe("self-update while eat keeps starting cards (FIX-46)", () => {
+  /**
+   * boros's own checkout, cloned from a bare origin. Each squash merge of a boros card adds one commit to origin's
+   * main, as GitHub does; `latest` reads it.
+   */
+  function borosCheckout() {
+    const root = tempDir("self-update");
+    const origin = join(root, "origin.git");
+    const seed = join(root, "seed");
+    mkdirSync(seed);
+    git(root, "init", "-q", "--bare", "-b", "main", origin);
+    git(seed, "init", "-q", "-b", "main");
+    git(seed, "config", "user.name", "t");
+    git(seed, "config", "user.email", "t@t");
+    writeFileSync(join(seed, "README.md"), "# boros\n");
+    git(seed, "add", "-A");
+    git(seed, "commit", "-qm", "init");
+    git(seed, "remote", "add", "origin", origin);
+    git(seed, "push", "-q", "origin", "main");
+    const repo = join(root, "boros");
+    git(root, "clone", "-q", origin, repo);
+    git(repo, "config", "user.name", "t");
+    git(repo, "config", "user.email", "t@t");
+    const merge = (title: string) => {
+      writeFileSync(join(seed, "merged.txt"), `${title}\n`);
+      git(seed, "add", "-A");
+      git(seed, "commit", "-qm", title);
+      git(seed, "push", "-q", "origin", "main");
+    };
+    const latest = () => git(seed, "rev-parse", "HEAD").trim();
+    const head = () => git(repo, "rev-parse", "HEAD").trim();
+    return { repo, merge, latest, head };
+  }
+
+  /** A heart whose own project is `boros`, with a fake restart that records the commit it restarts on. */
+  function borosHeart(script: FakeScript) {
+    const c = borosCheckout();
+    const restartedOn: string[] = [];
+    const update: HeartUpdate = {
+      restart: () => restartedOn.push(c.head()),
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      settleEveryMs: 0,
+    };
+    const env = setup(script, undefined, { repoDir: c.repo, update });
+    env.heart.projects.upsert({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: c.repo, github: "me/boros" }],
+    });
+    const project = env.heart.projects.get("boros");
+    const merge = env.backend.merge.bind(env.backend);
+    // MemoryBackend.merge drops the title: the squash commit is named after it, as on GitHub.
+    Object.assign(env.backend, {
+      merge: async (...[p, card, pr, title]: Parameters<CardsBackend["merge"]>) => {
+        await merge(p, card, pr);
+        c.merge(title);
+      },
+    });
+    const add = (id: string) =>
+      env.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id, { repo: "boros", writeScope: ["notes/**"] }),
+          project: "boros",
+          createdAt: "2026-12-08T00:00:00Z",
+          status: "ready",
+        }),
+      );
+    const status = (id: string) => env.backend.cards.get(`boros/${id}`)?.status;
+    /** The heart that boots after a restart: same state, same checkout, its own fake restart. */
+    const restart = () => {
+      const again = new Heart({
+        paths: env.paths,
+        db: env.db,
+        settings: env.settings,
+        backend: env.backend,
+        adapters: { fake: env.fake },
+        signals: () => ({
+          cpu: 0.1,
+          memory: 0.1,
+          rateLimitedRecently: false,
+          mergeQueue: 0,
+          freeDiskGb: 100,
+        }),
+        quotaMarginMs: 0,
+        checksPollMs: 1,
+        agentTempDirs: [],
+        update: { ...update, checkEveryMs: Number.POSITIVE_INFINITY },
+      });
+      heart?.stop();
+      heart = again;
+      again.projects.upsert({ slug: "boros", name: "boros", repos: project.repos });
+      return again;
+    };
+    return { ...env, c, project, add, status, restart, restartedOn };
+  }
+
+  it("starts nothing new once a merge makes an update due, restarts on the latest commit and eat goes on", async () => {
+    const t = borosHeart({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "notes/a.md": `${Date.now()}\n` },
+    });
+    t.settings.update({ scheduler: { maxAgents: 1 } });
+    await t.add("BOR-1");
+    await t.add("BOR-2");
+    await t.add("BOR-3");
+
+    await t.heart.command("boros", "eat");
+    await until(() => t.restartedOn.length > 0);
+    // The merge of the first card made an update due: no other card started, the heart restarted on main's tip.
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+    expect([t.status("BOR-1"), t.status("BOR-2"), t.status("BOR-3")]).toEqual(["done", "ready", "ready"]);
+    expect(t.heart.runningCards()).toEqual([]);
+
+    // Each restart boots a new heart: eat resumes by itself and every merge brings the heart onto the latest commit.
+    for (const next of ["BOR-2", "BOR-3"]) {
+      const before = t.restartedOn.length;
+      const h = t.restart();
+      await h.recover();
+      await h.tick();
+      await until(() => t.restartedOn.length > before);
+      expect(t.status(next)).toBe("done");
+      expect(t.restartedOn.at(-1)).toBe(t.c.latest());
+    }
+  });
+
+  it("shows the pending update and the drain in boros status", async () => {
+    const t = borosHeart({
+      respond: (opts) =>
+        opts.level === "investigator"
+          ? approve
+          : report("needs_decision", {
+              question: "Which library?",
+              options: ["a", "b"],
+              recommendation: "a",
+              irreversible: true,
+            }),
+      writes: { "notes/a.md": "a\n" },
+    });
+    await t.add("BOR-1");
+    await t.add("BOR-2");
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => t.status("BOR-1") === "needs_decision");
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+    const status = await t.heart.command("boros", "rattle");
+    expect(status).toContain("Update pending: no new card or interview starts; draining 1 running card(s)");
+    expect(status).toContain("In 30 min any still running are checkpointed");
+    expect(await t.heart.command("boros", "bite", "BOR-2")).toContain("BOR-2 waits");
+    expect(t.status("BOR-2")).toBe("ready");
+  });
+
+  it("checkpoints a card still running past the drain deadline; it continues on its branch after the restart", async () => {
+    let turns = 0;
+    const t = borosHeart({
+      respond: (opts) => {
+        if (opts.level === "investigator") return approve;
+        turns++;
+        return turns === 1
+          ? report("needs_decision", {
+              question: "Which library?",
+              options: ["a", "b"],
+              recommendation: "a",
+              irreversible: true,
+            })
+          : report("done");
+      },
+      writes: { "notes/work.md": "half done\n" },
+    });
+    t.settings.update({ scheduler: { updateDrainMinutes: 0 } });
+    await t.add("BOR-1");
+    await t.heart.command("boros", "bite", "BOR-1");
+    // The card waits for the user: it would keep the update waiting forever.
+    await until(() => t.status("BOR-1") === "needs_decision");
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+    const branch = t.db.kvGet("branch:boros/BOR-1") ?? "";
+    expect(git(t.c.repo, "show", `${branch}:notes/work.md`)).toBe("half done\n");
+
+    const h = t.restart();
+    expect(await h.recover()).toEqual(["boros/BOR-1"]);
+    expect(t.status("BOR-1")).toBe("ready");
+    await h.command("boros", "bite", "BOR-1");
+    await h.idle();
+    expect(t.status("BOR-1")).toBe("done");
+    const fang = t.fake.sessions.filter((s) => s.level === "executor").at(-1);
+    expect(fang?.instructions).toContain(`Your worktree is on the card's existing branch \`${branch}\``);
   });
 });

@@ -4,9 +4,11 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { pendingTotal } from "../lib/chats";
 import { hoursLabel, timeUntil, unread, useCards, useHeart, useLive, useSessions } from "../lib/hooks";
+import { keepsScroll } from "../lib/inbox";
 import { useCurrentProject } from "../lib/project";
 import { agentState } from "../lib/status";
 import { ChatList } from "./ChatList";
+import { DigestNavLink } from "./DigestViews";
 import { ProjectSwitcher } from "./ProjectTabs";
 
 function Ring({ active }: { active: boolean }) {
@@ -122,6 +124,7 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
             <Link to="/p/$project/trail" params={{ project }} className={item}>
               Trail
             </Link>
+            <DigestNavLink project={project} className={item} />
             <Link to="/p/$project/board" params={{ project }} className={item}>
               Board
             </Link>
@@ -138,7 +141,7 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
         <Link to="/prey" className={item}>
           Prey
         </Link>
-        <Link to="/notifications" className={item}>
+        <Link to="/inbox" className={item}>
           Notifications
         </Link>
         <Link to="/settings" className={item}>
@@ -162,7 +165,8 @@ export function Shell() {
   useEffect(
     () =>
       router.subscribe("onRendered", (e) => {
-        if (e.pathChanged) main.current?.scrollTo(0, 0);
+        if (e.pathChanged && !keepsScroll(e.fromLocation?.pathname, e.toLocation.pathname))
+          main.current?.scrollTo(0, 0);
       }),
     [router],
   );
@@ -207,7 +211,7 @@ export function Shell() {
           )}
           <UsageChip />
           <Link
-            to="/notifications"
+            to="/inbox"
             className="relative rounded-full px-2 py-1 text-sm hover:bg-highlight hover:text-hover transition-colors"
             aria-label={`Notifications, ${unreadCount} unread`}
           >

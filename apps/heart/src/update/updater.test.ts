@@ -100,6 +100,85 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.from);
   });
 
+  /** An updater whose work and clock the test drives: `busy` cards, an `unsafe` merge, a drain of 10 ms of clock. */
+  function draining(c: ReturnType<typeof checkout>) {
+    const s = { busy: true, unsafe: false, now: 1_000, checkpoints: 0, restarts: 0 };
+    const u = new Updater({
+      repoDir: c.repo,
+      home: c.home,
+      busy: () => s.busy,
+      unsafe: () => s.unsafe,
+      checkpoint: async () => {
+        s.checkpoints++;
+      },
+      drainMs: () => 10,
+      now: () => s.now,
+      notify: () => {},
+      kvGet: () => null,
+      kvSet: () => {},
+      restart: () => {
+        s.restarts++;
+      },
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      checkEveryMs: 0,
+      fetchEveryMs: 0,
+      settleEveryMs: 0,
+    });
+    return { u, s };
+  }
+
+  it("holds new work from the merge on and drains until the running work ends", async () => {
+    const c = checkout();
+    const { u, s } = draining(c);
+    expect(u.holding()).toBe(false);
+    u.merged(boros(c.repo));
+    expect(u.holding()).toBe(true);
+    expect(await u.maybeUpdate()).toBe("waiting");
+    expect(u.drain()).toEqual({ since: 1_000, deadline: 1_010 });
+    s.busy = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.checkpoints).toBe(0);
+    expect(s.restarts).toBe(1);
+    expect(u.drain()).toBeNull();
+  });
+
+  it("checkpoints running cards past the drain deadline and restarts", async () => {
+    const c = checkout();
+    const { u, s } = draining(c);
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.now = 1_010;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.checkpoints).toBe(1);
+    expect(s.restarts).toBe(1);
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.to);
+  });
+
+  it("waits for a merge past the drain deadline: a merge is never checkpointed", async () => {
+    const c = checkout();
+    const { u, s } = draining(c);
+    u.merged(boros(c.repo));
+    s.unsafe = true;
+    await u.maybeUpdate();
+    s.now = 5_000;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.unsafe = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+  });
+
+  it("drains for a checkout moved by something else, without looking at it again", async () => {
+    const c = checkout();
+    const { u, s } = draining(c);
+    await u.maybeUpdate();
+    git(c.repo, "pull", "-q", "--ff-only");
+    expect(await u.maybeUpdate()).toBe("waiting");
+    expect(u.holding()).toBe(true);
+    s.busy = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+  });
+
   it("stays on the old version when the new one does not load, and does not retry it", async () => {
     const c = checkout();
     const t = updater(c, { smoke: false });

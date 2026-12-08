@@ -1,7 +1,7 @@
 # Conflict protocol
 
 The card's branch conflicted with the default branch, or CI failed and the card is retried on a fresh rebase. boros
-squashed the branch into one commit and is rebasing it onto the current default branch (ADR 0038). The files it
+squashed the branch into one commit and is rebasing it onto the current default branch (ADR 0039). The files it
 lists are left with conflict markers in your worktree. You resolve them; boros finishes the rebase, pushes, and merges
 only after CI is green on the resolved commit. A resolution that fails CI counts as an attempt: after 3 attempts the
 card waits for the user.

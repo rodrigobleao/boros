@@ -6,13 +6,23 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 
 ## [Unreleased]
 
+### Changed
+- Head rules: only a bare command, with its own options, is run by the heart as typed; a sentence that starts with a
+  command word reaches the head. Asked in words, the head runs `eat`, `bite`, `bask`, `resume` or `lick all` with
+  `run_command` and reports the result, offers a run button when unsure, and never says a command will run when
+  nothing was started (FIX-50).
+- Head rules, `plan-cards` and `milk` skills: the heart assigns card ids. New cards carry placeholders (`WEB-?1`),
+  which the heart resolves in dependencies and text, and the action result lists the final ids (FIX-26).
+
 ### Renamed
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
 - Conflict protocol (`protocols/conflict.md`): a fang resolves the conflicts left when boros squashes a blocked
   card's branch and rebases it on the default branch, keeping both sides' intent and running the checks; boros
-  finishes the rebase and merges only after CI is green on the resolved commit (ADR 0038, HEART-24).
+  finishes the rebase and merges only after CI is green on the resolved commit (ADR 0039, HEART-24).
+- Head rules: `close_card` closes an unfinished card as done when its fix is already on the default branch, naming
+  the commit; the digest lists it and the user may undo it (FIX-47).
 - Head rules: `lick all [long-term]` and `lick stop` are commands the heart handles: a queue of backlog interviews,
   a few card chats at a time, autonomous by default; a card chat opened by it ends with `promote_card` or
   `cancel_card` (ADR 0030, HEART-39).
@@ -23,6 +33,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Defaults: `interview.actionRetries` (2): a failed action in an autonomous `lick all` interview goes back to its head
   with the error in a new turn this many times in a row; then the interview leaves its slot, its chat stays open and
   the digest lists the card with why (FIX-25).
+- Defaults: `scheduler.updateDrainMinutes` (30): with a self-update due, no new card or interview starts; running
+  cards get this long to end, then their work is checkpointed and they continue on their branch after the restart
+  (FIX-46).
 - Research protocol (`protocols/research.md`): a research session answers a fang's question with a provisional
   decision in a `boros-decision` block, read-only, with the runtime's web tools only and its own token cap (ADR 0025).
 - Judge protocol (`protocols/judge.md`): the judge answers fangs' questions and the questions of a head chat in

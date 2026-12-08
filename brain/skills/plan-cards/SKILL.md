@@ -15,7 +15,8 @@ description: Use to close an interview (feature spec, architecture decision, bug
 - Order inside a version: contracts and data → walking skeleton (thinnest end-to-end flow with CI) → features →
   hardening. Records (ADRs, rules, prey adoptions) come first when later cards depend on them.
 - Versions: `v0` walking skeleton, `v1` MVP, then increments.
-- Ids: `<AREA>-<n>`, unique in the project.
+- Ids: the heart assigns them. Write placeholders, `<AREA>-?<label>` (`WEB-?1`), also in `dependsOn` between new
+  cards, and take the final ids from the action's result.
 - `skills`: names of the project's own skills (`.claude/skills/`) the card should use, if any.
 - `references`: only for ported implementations (strike), each `{github, sha, paths}`.
 
@@ -40,7 +41,7 @@ Write scopes that do not overlap do not make two cards independent.
 - When a new card is a prerequisite of an existing unfinished card, send `update_card` adding the new card to that
   card's `dependsOn`, together with the new cards. The list you send replaces the whole one: start from its current
   list in the status file. Put `create_cards` first in the message: the heart runs the actions in order and
-  refuses a dependency on a card that does not exist yet.
+  refuses a dependency on a card that does not exist yet. Name the new card by its placeholder.
 - When that existing card is already in progress, in review or done, do not only create the new card: tell the user
   and propose how to proceed (cancel it with `cancel_card`, replan it, or answer its fang with `reply_fang`). A done
   card cannot be changed: propose how to replan the work around what it merged.

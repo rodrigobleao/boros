@@ -1,4 +1,4 @@
-# 0038. Blocked-card recovery: a remedy per cause
+# 0039. Blocked-card recovery: a remedy per cause
 
 - Status: accepted
 - Date: 2026-12-08

@@ -17,12 +17,33 @@ export const DEPLOY_FILE = "deploy.json";
 /** A boot that stays up this long is healthy. */
 export const HEALTHY_AFTER_MS = 120_000;
 
+/** An update waiting for running work to end; no new card or interview starts meanwhile. */
+export interface Drain {
+  /** When the update became due (ms). */
+  since: number;
+  /** When running cards are checkpointed so the restart goes ahead (ms). */
+  deadline: number;
+}
+
 export interface UpdaterDeps {
   /** The boros checkout the heart runs from. */
   repoDir: string;
   home: string;
-  /** Nothing may be interrupted by the restart: no running card, rescue or merge. */
+  /** Work runs that a restart would interrupt: a card, a rescue, an adoption or a merge. */
   busy: () => boolean;
+  /**
+   * Work that cannot be checkpointed (a merge, a rescue, an adoption): the restart waits for it even past the drain
+   * deadline. Defaults to `busy`, so nothing is ever checkpointed.
+   */
+  unsafe?: () => boolean;
+  /** Keeps the work of every running card so it resumes after the restart; called right before it. */
+  checkpoint?: () => Promise<void>;
+  /** How long running work may keep the update waiting before it is checkpointed (ms). Defaults to 30 minutes. */
+  drainMs?: () => number;
+  /** The clock, in ms. Tests replace it. */
+  now?: () => number;
+  /** How long to wait between looks at unsafe work before the restart. Tests set 0. */
+  settleEveryMs?: number;
   notify: (event: EventName, title: string, body: string, url?: string) => void;
   kvGet: (key: string) => string | null;
   kvSet: (key: string, value: string) => void;
@@ -41,13 +62,22 @@ export interface UpdaterDeps {
 }
 
 /**
- * boros updates itself after its own merges (ADR 0014): when nothing is running it fast-forwards its checkout,
- * installs dependencies if they changed, proves the new code loads, and restarts. If the new version cannot load,
- * it stays on the old one; if it cannot stay up after the restart, the deploy guard rolls back.
+ * boros updates itself after its own merges (ADR 0014): it fast-forwards its checkout, installs dependencies if they
+ * changed, proves the new code loads, and restarts. If the new version cannot load, it stays on the old one; if it
+ * cannot stay up after the restart, the deploy guard rolls back.
+ *
+ * Once an update is due it drains: the heart starts no new card or interview (see `holding`), and the update runs
+ * as soon as nothing runs. Past the drain deadline, running cards are checkpointed and resume after the restart, so
+ * a continuous eat never keeps boros on old code.
  */
 export class Updater {
   private pending = false;
+  /** The commit something else moved the checkout to, found while work was running. */
+  private moved: string | null = null;
+  private drainSince: number | null = null;
   private updating = false;
+  /** The restart was asked for: nothing new starts in this process any more. */
+  private restarting = false;
   /** The commit this heart booted from: the code it runs, whatever the checkout says now. */
   private bootCommit: string | null = null;
   private lastCheck = 0;
@@ -66,6 +96,25 @@ export class Updater {
     return this.pending;
   }
 
+  /** Whether an update is due or under way: the heart starts no new card or interview meanwhile. */
+  holding(): boolean {
+    return this.pending || this.moved !== null || this.updating || this.restarting;
+  }
+
+  /** The drain of an update waiting for running work, or null when none waits. */
+  drain(): Drain | null {
+    if (this.drainSince === null) return null;
+    return { since: this.drainSince, deadline: this.drainSince + this.drainMs() };
+  }
+
+  private now(): number {
+    return (this.d.now ?? Date.now)();
+  }
+
+  private drainMs(): number {
+    return this.d.drainMs?.() ?? 30 * 60_000;
+  }
+
   /**
    * Called on every tick. After a merge into boros it pulls the new commit; and every `checkEveryMs` it also
    * notices when the checkout moved on its default branch by any other means (a merge with `gh`, a `git pull`),
@@ -75,25 +124,47 @@ export class Updater {
     if (this.updating) return "idle";
     const git = new Git(this.d.repoDir);
     if (this.bootCommit === null) this.bootCommit = await git.head();
-    let moved: string | null = null;
-    if (!this.pending) {
-      const now = Date.now();
+    if (!this.pending && this.moved === null) {
+      const now = this.now();
       if (now - this.lastCheck < (this.d.checkEveryMs ?? 60_000)) return "idle";
       this.lastCheck = now;
-      moved = await this.movedOnMain(git);
-      if (!moved) {
+      this.moved = await this.movedOnMain(git);
+      if (!this.moved) {
         await this.warnIfStuck(git);
         return "idle";
       }
     }
-    if (this.d.busy()) return "waiting";
+    // From here no new work starts (holding); running work keeps the update waiting until the drain deadline.
+    if (this.drainSince === null) this.drainSince = this.now();
+    const checkpoint = this.d.busy();
+    if (checkpoint && (this.now() < this.drainSince + this.drainMs() || this.unsafe())) return "waiting";
     this.updating = true;
+    const moved = this.moved;
     this.pending = false;
+    this.moved = null;
     try {
-      return moved ? await this.restartOnto(git, moved, moved) : await this.update(git);
+      if (moved === null) return await this.update(git);
+      // Something may have moved it again while work drained.
+      const to = await this.movedOnMain(git);
+      return to ? await this.restartOnto(git, to, to) : "current";
     } finally {
       this.updating = false;
+      this.drainSince = null;
     }
+  }
+
+  private unsafe(): boolean {
+    return (this.d.unsafe ?? this.d.busy)();
+  }
+
+  /**
+   * Right before the restart: wait for work a restart cannot checkpoint (a merge that started meanwhile), then keep
+   * the work of every card still running.
+   */
+  private async settle(): Promise<void> {
+    if (!this.d.busy()) return;
+    while (this.unsafe()) await new Promise((r) => setTimeout(r, this.d.settleEveryMs ?? 1_000));
+    if (this.d.busy()) await this.d.checkpoint?.();
   }
 
   /** The checkout's commit when it moved away from the boot commit, on the default branch and clean. */
@@ -197,9 +268,11 @@ export class Updater {
     const b = await (this.d.build ?? uiBuilder(this.d.home))(this.d.repoDir);
     if (!b.ok) return refuse(`the UI does not build: ${b.output.slice(-200)}`);
 
+    await this.settle();
     const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0 };
     writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
     this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${to.slice(0, 7)}.`);
+    this.restarting = true;
     this.d.restart();
     return "restarting";
   }

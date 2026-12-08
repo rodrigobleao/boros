@@ -16,7 +16,7 @@ description: Use when the user says "milk" or wants to turn an implementation th
    applies to.
 4. Show the draft and the recipe name, and send the action of step 5 in the same message: the user's tap on it is the
    approval.
-5. Request a card in the prey with `create_cards` and `"project": "boros-prey"`: id `CAT-<n>`, type `docs`,
+5. Request a card in the prey with `create_cards` and `"project": "boros-prey"`: id `CAT-?1` (the heart assigns the number), type `docs`,
    repo `boros-prey`, write scope `recipes/<name>/**` (plus `stacks.yaml` if a new stack tag is needed),
    references `[{github, sha, paths}]` of this project, and acceptance criteria saying that
    `recipes/<name>/item.yaml` (kind `recipe`, version `1.0.0`, applies, question, reference with the full SHA) and
