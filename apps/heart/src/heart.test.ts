@@ -26,13 +26,23 @@ async function until(cond: () => boolean, timeoutMs = 25_000): Promise<void> {
   while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
 }
 
+type HeartUpdate = NonNullable<ConstructorParameters<typeof Heart>[0]["update"]>;
+
 let heart: Heart | null = null;
 afterEach(() => heart?.stop());
 
 function setup(
   script: FakeScript,
   referenceUrl?: (github: string) => string,
-  extra: { researchTokenCap?: number; freeDiskGb?: number; agentTempDirs?: string[]; now?: () => Date } = {},
+  extra: {
+    researchTokenCap?: number;
+    freeDiskGb?: number;
+    agentTempDirs?: string[];
+    now?: () => Date;
+    /** The boros checkout the heart runs from (default: this repository, never updated). */
+    repoDir?: string;
+    update?: HeartUpdate;
+  } = {},
 ) {
   const root = tempDir("e2e");
   const env = {
@@ -42,7 +52,8 @@ function setup(
     BOROS_REPO_DIR: join(import.meta.dirname, "../../.."),
     BOROS_PREY_DIR: join(import.meta.dirname, "../test/fixtures/prey"),
   };
-  const paths = borosPaths(env);
+  // The brain stays this repository's: only the checkout the heart updates is replaced.
+  const paths = { ...borosPaths(env), ...(extra.repoDir ? { repo: extra.repoDir } : {}) };
   const code = join(root, "Dev/app");
   mkdirSync(join(code, "src"), { recursive: true });
   writeFileSync(join(code, "README.md"), "# app\n");
@@ -88,7 +99,7 @@ function setup(
     }),
     quotaMarginMs: 0,
     // Never restart the test process, whatever this repository's checkout does.
-    update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
+    update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY, ...extra.update },
     referenceUrl,
     checksPollMs: 1,
     researchTokenCap: extra.researchTokenCap,
@@ -4586,6 +4597,26 @@ describe("lick all: an interview queue over the backlog (ADR 0030)", () => {
     expect(t.heart.sessions.get(chat?.sessionId ?? "")?.chatMode).toBe("autonomous");
   });
 
+  it("opens no next interview while a self-update is due (FIX-46)", async () => {
+    const t = lickSetup();
+    t.settings.update({ interview: { maxParallel: { autonomous: 1 } } });
+    t.backlog(1);
+    t.backlog(2);
+    await t.heart.command("app", "lick", "all");
+    await t.settle();
+    expect(t.states()).toEqual(["APP-1:open", "APP-2:queued"]);
+    // A merge into boros's own checkout makes an update due (never run here: no tick follows).
+    t.heart.updater.merged({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: t.paths.repo, github: "me/boros" }],
+    });
+    t.heart.interviews.drop("app", "APP-1");
+    await t.settle();
+    expect(t.states()).toEqual(["APP-2:queued"]);
+    expect(t.view()?.held).toBe("boros is updating itself");
+  });
+
   it("queues the near-term lane by default and only the long-term lane when asked", async () => {
     const t = lickSetup();
     t.backlog(1);
@@ -5168,5 +5199,201 @@ describe("lick all across a quota pause (principle 5)", () => {
     await t.heart.tick();
     await until(() => t.status(1) === "ready");
     expect(t.status(1)).toBe("ready");
+  });
+});
+
+describe("self-update while eat keeps starting cards (FIX-46)", () => {
+  /**
+   * boros's own checkout, cloned from a bare origin. Each squash merge of a boros card adds one commit to origin's
+   * main, as GitHub does; `latest` reads it.
+   */
+  function borosCheckout() {
+    const root = tempDir("self-update");
+    const origin = join(root, "origin.git");
+    const seed = join(root, "seed");
+    mkdirSync(seed);
+    git(root, "init", "-q", "--bare", "-b", "main", origin);
+    git(seed, "init", "-q", "-b", "main");
+    git(seed, "config", "user.name", "t");
+    git(seed, "config", "user.email", "t@t");
+    writeFileSync(join(seed, "README.md"), "# boros\n");
+    git(seed, "add", "-A");
+    git(seed, "commit", "-qm", "init");
+    git(seed, "remote", "add", "origin", origin);
+    git(seed, "push", "-q", "origin", "main");
+    const repo = join(root, "boros");
+    git(root, "clone", "-q", origin, repo);
+    git(repo, "config", "user.name", "t");
+    git(repo, "config", "user.email", "t@t");
+    const merge = (title: string) => {
+      writeFileSync(join(seed, "merged.txt"), `${title}\n`);
+      git(seed, "add", "-A");
+      git(seed, "commit", "-qm", title);
+      git(seed, "push", "-q", "origin", "main");
+    };
+    const latest = () => git(seed, "rev-parse", "HEAD").trim();
+    const head = () => git(repo, "rev-parse", "HEAD").trim();
+    return { repo, merge, latest, head };
+  }
+
+  /** A heart whose own project is `boros`, with a fake restart that records the commit it restarts on. */
+  function borosHeart(script: FakeScript) {
+    const c = borosCheckout();
+    const restartedOn: string[] = [];
+    const update: HeartUpdate = {
+      restart: () => restartedOn.push(c.head()),
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      settleEveryMs: 0,
+    };
+    const env = setup(script, undefined, { repoDir: c.repo, update });
+    env.heart.projects.upsert({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: c.repo, github: "me/boros" }],
+    });
+    const project = env.heart.projects.get("boros");
+    const merge = env.backend.merge.bind(env.backend);
+    // MemoryBackend.merge drops the title: the squash commit is named after it, as on GitHub.
+    Object.assign(env.backend, {
+      merge: async (...[p, card, pr, title]: Parameters<CardsBackend["merge"]>) => {
+        await merge(p, card, pr);
+        c.merge(title);
+      },
+    });
+    const add = (id: string) =>
+      env.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id, { repo: "boros", writeScope: ["notes/**"] }),
+          project: "boros",
+          createdAt: "2026-12-08T00:00:00Z",
+          status: "ready",
+        }),
+      );
+    const status = (id: string) => env.backend.cards.get(`boros/${id}`)?.status;
+    /** The heart that boots after a restart: same state, same checkout, its own fake restart. */
+    const restart = () => {
+      const again = new Heart({
+        paths: env.paths,
+        db: env.db,
+        settings: env.settings,
+        backend: env.backend,
+        adapters: { fake: env.fake },
+        signals: () => ({
+          cpu: 0.1,
+          memory: 0.1,
+          rateLimitedRecently: false,
+          mergeQueue: 0,
+          freeDiskGb: 100,
+        }),
+        quotaMarginMs: 0,
+        checksPollMs: 1,
+        agentTempDirs: [],
+        update: { ...update, checkEveryMs: Number.POSITIVE_INFINITY },
+      });
+      heart?.stop();
+      heart = again;
+      again.projects.upsert({ slug: "boros", name: "boros", repos: project.repos });
+      return again;
+    };
+    return { ...env, c, project, add, status, restart, restartedOn };
+  }
+
+  it("starts nothing new once a merge makes an update due, restarts on the latest commit and eat goes on", async () => {
+    const t = borosHeart({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "notes/a.md": `${Date.now()}\n` },
+    });
+    t.settings.update({ scheduler: { maxAgents: 1 } });
+    await t.add("BOR-1");
+    await t.add("BOR-2");
+    await t.add("BOR-3");
+
+    await t.heart.command("boros", "eat");
+    await until(() => t.restartedOn.length > 0);
+    // The merge of the first card made an update due: no other card started, the heart restarted on main's tip.
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+    expect([t.status("BOR-1"), t.status("BOR-2"), t.status("BOR-3")]).toEqual(["done", "ready", "ready"]);
+    expect(t.heart.runningCards()).toEqual([]);
+
+    // Each restart boots a new heart: eat resumes by itself and every merge brings the heart onto the latest commit.
+    for (const next of ["BOR-2", "BOR-3"]) {
+      const before = t.restartedOn.length;
+      const h = t.restart();
+      await h.recover();
+      await h.tick();
+      await until(() => t.restartedOn.length > before);
+      expect(t.status(next)).toBe("done");
+      expect(t.restartedOn.at(-1)).toBe(t.c.latest());
+    }
+  });
+
+  it("shows the pending update and the drain in boros status", async () => {
+    const t = borosHeart({
+      respond: (opts) =>
+        opts.level === "investigator"
+          ? approve
+          : report("needs_decision", {
+              question: "Which library?",
+              options: ["a", "b"],
+              recommendation: "a",
+              irreversible: true,
+            }),
+      writes: { "notes/a.md": "a\n" },
+    });
+    await t.add("BOR-1");
+    await t.add("BOR-2");
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => t.status("BOR-1") === "needs_decision");
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+    const status = await t.heart.command("boros", "rattle");
+    expect(status).toContain("Update pending: no new card or interview starts; draining 1 running card(s)");
+    expect(status).toContain("In 30 min any still running are checkpointed");
+    expect(await t.heart.command("boros", "bite", "BOR-2")).toContain("BOR-2 waits");
+    expect(t.status("BOR-2")).toBe("ready");
+  });
+
+  it("checkpoints a card still running past the drain deadline; it continues on its branch after the restart", async () => {
+    let turns = 0;
+    const t = borosHeart({
+      respond: (opts) => {
+        if (opts.level === "investigator") return approve;
+        turns++;
+        return turns === 1
+          ? report("needs_decision", {
+              question: "Which library?",
+              options: ["a", "b"],
+              recommendation: "a",
+              irreversible: true,
+            })
+          : report("done");
+      },
+      writes: { "notes/work.md": "half done\n" },
+    });
+    t.settings.update({ scheduler: { updateDrainMinutes: 0 } });
+    await t.add("BOR-1");
+    await t.heart.command("boros", "bite", "BOR-1");
+    // The card waits for the user: it would keep the update waiting forever.
+    await until(() => t.status("BOR-1") === "needs_decision");
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+    const branch = t.db.kvGet("branch:boros/BOR-1") ?? "";
+    expect(git(t.c.repo, "show", `${branch}:notes/work.md`)).toBe("half done\n");
+
+    const h = t.restart();
+    expect(await h.recover()).toEqual(["boros/BOR-1"]);
+    expect(t.status("BOR-1")).toBe("ready");
+    await h.command("boros", "bite", "BOR-1");
+    await h.idle();
+    expect(t.status("BOR-1")).toBe("done");
+    const fang = t.fake.sessions.filter((s) => s.level === "executor").at(-1);
+    expect(fang?.instructions).toContain(`Your worktree is on the card's existing branch \`${branch}\``);
   });
 });

@@ -444,6 +444,35 @@ export class CardRunner {
     return { branch, found };
   }
 
+  /**
+   * Before a restart that cannot wait for it (a self-update past its drain deadline): commit the card's work on its
+   * branch and record a retry, so after the restart it continues on that branch instead of starting over.
+   */
+  async checkpoint(project: Project, card: Card): Promise<void> {
+    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    if (existsSync(worktree)) await this.keepWork(worktree, `wip(${card.id}): kept for a restart`);
+    // A retry already continues on its branch, with the reason it was retried.
+    if (this.isRetry(project.slug, card.id)) return;
+    const repo = project.repos.find((r) => r.name === card.repo);
+    if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
+    const branch = this.branchOf(project.slug, card);
+    const found = (await findCardBranch(new Git(repo.path), branch)).ref !== null;
+    this.saveRetry(project.slug, card.id, {
+      reason: "boros restarted to update itself while this card ran; it continues where it stopped.",
+      blocked: "It was not blocked: its run was checkpointed for a restart of boros.",
+      found,
+      branch,
+    });
+  }
+
+  /** The cards running now, by project slug and card id. */
+  activeCards(): Array<{ project: string; card: Card }> {
+    return [...this.active.entries()].map(([key, entry]) => ({
+      project: key.slice(0, key.indexOf("/")),
+      card: entry.card,
+    }));
+  }
+
   isRetry(project: string, cardId: string): boolean {
     return this.retryOf(project, cardId) !== null;
   }

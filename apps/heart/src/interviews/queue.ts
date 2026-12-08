@@ -17,6 +17,8 @@ export interface InterviewQueueDeps {
   settings: () => Settings;
   /** The session window's use in percent; null when unknown (never blocks). */
   windowPct: () => number | null;
+  /** Why the heart opens no new interview now (a self-update draining), or null. */
+  held?: () => string | null;
   /** The project's cards, fresh. */
   cards: (project: string) => Promise<Card[]>;
   /** Whether the card already has an open chat: the queue leaves it out. */
@@ -124,6 +126,8 @@ export class InterviewQueue {
 
   /** Why no interview opens now, or null. An unknown reading never holds them. */
   private held(): string | null {
+    const heart = this.d.held?.() ?? null;
+    if (heart) return heart;
     const pct = this.d.windowPct();
     const stop = this.d.settings().feast.stopAtUsage * 100;
     return pct !== null && pct >= stop

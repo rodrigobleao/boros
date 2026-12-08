@@ -1,6 +1,8 @@
 # 0014. boros repairs and updates itself
 
 - Status: accepted
+- Superseded in part by: [0038](0038-self-update-drains-and-checkpoints.md) (waiting until nothing runs: an update
+  due now drains new work and, past a deadline, checkpoints running cards)
 - Date: 2026-12-04
 
 ## Context
