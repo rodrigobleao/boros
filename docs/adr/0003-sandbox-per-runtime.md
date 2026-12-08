@@ -1,6 +1,6 @@
 # 0003. One sandbox policy, translated per runtime
 
-- Status: accepted
+- Status: accepted; isolating sessions in a card's worktree is partly superseded by [0044](0044-container-per-card.md)
 - Date: 2026-12-03
 
 ## Context

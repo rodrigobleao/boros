@@ -1,6 +1,6 @@
 # 0011. Protected writes through the heart and per-project package caches
 
-- Status: accepted
+- Status: accepted; how card sessions reach the package caches is partly superseded by [0044](0044-container-per-card.md)
 - Date: 2026-12-03
 
 ## Context
