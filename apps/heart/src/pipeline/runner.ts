@@ -522,6 +522,11 @@ export class CardRunner {
     return this.merging.has(`${project}/${cardId}`);
   }
 
+  /** The approved card's merge ended: for a merge run outside this runner (the lessons pull request). */
+  endMerging(project: string, cardId: string): void {
+    this.merging.delete(`${project}/${cardId}`);
+  }
+
   pendingApprovals(): string[] {
     return [...this.approvals.keys()];
   }

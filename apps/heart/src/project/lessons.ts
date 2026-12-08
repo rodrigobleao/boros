@@ -222,7 +222,7 @@ export interface LessonsDeps {
   store: LessonStore;
   backend: CardsBackend;
   cardIds: CardIds;
-  runner: Pick<CardRunner, "review" | "waitForChecks" | "awaitApproval" | "awaitingApproval">;
+  runner: Pick<CardRunner, "review" | "waitForChecks" | "awaitApproval" | "awaitingApproval" | "endMerging">;
   worktreesDir: string;
   projects: () => Project[];
   cards: (project: Project) => Promise<Card[]>;
@@ -357,6 +357,9 @@ export class LessonsService {
           `/p/${project.slug}/board`,
         );
         await this.d.runner.awaitApproval(project.slug, card.id);
+        // Approved: the board shows the merge at once, without its Approve button, until it ends (done or cancelled).
+        // A cancel wakes the wait too, and its status stays.
+        if (!this.isCancelled(project, card)) await this.d.setCardStatus(project, card, "merging");
       }
 
       const merged = await this.d.mergeLock(async () => {
@@ -393,6 +396,7 @@ export class LessonsService {
       );
       throw e;
     } finally {
+      this.d.runner.endMerging(project.slug, card.id);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       await git.removeWorktree(worktree);
     }
