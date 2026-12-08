@@ -54,6 +54,8 @@ import { PREY_SLUG, Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
 import { CachedBackend } from "./reconcile/cached-backend";
 import { Reconciler } from "./reconcile/reconciler";
+import { RunLog } from "./runs/runs";
+import { NO_TOKENS, type RunFacts, runSummaryLine } from "./runs/summary";
 import type { RuntimeAdapter } from "./runtimes/types";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
 import { isCriticalFix, pickPreemptable } from "./scheduler/express";
@@ -191,6 +193,8 @@ export class Heart {
   readonly digest: DigestService;
   /** `lick all`: backlog interviews, a few card chats at a time (ADR 0030). */
   readonly interviews: InterviewQueue;
+  /** Each eat and lick all, and the summary the user sees when it ends (UI-35). */
+  readonly runs: RunLog;
   private running = new Map<string, Promise<unknown>>(); // key project/card
   /** The card in the express slot (project/card): one critical fix that runs beside the full agent slots. */
   private express: string | null = null;
@@ -281,6 +285,7 @@ export class Heart {
       settings: d.settings,
       usage: this.usage,
       notify: (e, t, b, u) => this.notify(e, t, b, u),
+      finished: (project) => this.runEnded(project, "eat"),
       now: this.now,
     });
     this.provisioner = new Provisioner({
@@ -371,7 +376,18 @@ export class Heart {
         this.sessions.setChatMode(sessionId, mode);
       },
       publish: (project) => this.hub.publish({ type: "interviews.updated", project }, project),
+      started: (project, cards) => {
+        this.runs.start(project, "lick_all", cards);
+      },
+      failed: (project, card, why) => this.runs.fail(project, "lick_all", card, why),
+      finished: (project) => this.runEnded(project, "lick_all"),
       warn: (message) => this.d.log?.warn(message),
+      now: this.now,
+    });
+    this.runs = new RunLog({
+      db: d.db,
+      facts: (project, window) => this.runFacts(project, window),
+      items: async (project) => (await this.digest.view(project)).items,
       now: this.now,
     });
     this.judge = new Judge({
@@ -2204,6 +2220,84 @@ export class Heart {
   }
 
   /**
+   * A run ended: freeze its summary and send the notification that opens it (UI-35). Deferred, since the queue and
+   * the economy call in from inside database transactions; a run that was never recorded (started before an
+   * upgrade) gets the plain notification.
+   */
+  private runEnded(project: string, kind: "eat" | "lick_all"): void {
+    const title = kind === "eat" ? `Eat finished for ${project}` : `lick all finished for ${project}`;
+    const event = kind === "eat" ? "eat.finished" : "lick.finished";
+    void Promise.resolve()
+      .then(() => this.runs.end(project, kind))
+      .then((summary) => {
+        if (summary) this.notify(event, title, runSummaryLine(summary), `/p/${project}/runs/${summary.id}`);
+        else
+          this.notify(
+            event,
+            title,
+            kind === "eat" ? "No more ready cards" : "Its interviews ended",
+            `/p/${project}`,
+          );
+      })
+      .catch((e: unknown) => {
+        this.problem(e, `run summary of ${project}`);
+        this.notify(event, title, "Its summary could not be built: see the digest", `/p/${project}`);
+      });
+  }
+
+  /** What a run summary is built from: the project now, and the merges, sessions and tokens of its window. */
+  private async runFacts(project: string, window: { since: string; until: string }): Promise<RunFacts> {
+    const sources = await this.digestSources(project);
+    const cards = this.d.db
+      .all<{ json: string }>("SELECT json FROM cards WHERE project = ?", project)
+      .map((r) => JSON.parse(r.json) as Card);
+    const why: Record<string, string> = {};
+    for (const s of sources.stuck) why[s.card.id] ??= s.why;
+    // A card ran when a fang or a reviewer worked on it during the run.
+    const ran = this.d.db.all<{ card_id: string }>(
+      `SELECT DISTINCT card_id FROM sessions WHERE project = ? AND card_id IS NOT NULL AND kind IN ('fang', 'chew')
+         AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)`,
+      project,
+      window.until,
+      window.since,
+    );
+    const t = this.d.db.get<{
+      input: number;
+      output: number;
+      cache_read: number;
+      cache_write: number;
+      cost: number | null;
+    }>(
+      `SELECT COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output,
+         COALESCE(SUM(cache_read_input_tokens), 0) AS cache_read,
+         COALESCE(SUM(cache_creation_input_tokens), 0) AS cache_write, SUM(cost_usd) AS cost
+       FROM llm_calls WHERE project = ? AND at >= ? AND at <= ?`,
+      project,
+      window.since,
+      window.until,
+    );
+    const tokens = t
+      ? {
+          input: t.input,
+          output: t.output,
+          cacheRead: t.cache_read,
+          cacheWrite: t.cache_write,
+          total: t.input + t.output + t.cache_read + t.cache_write,
+          costUsd: t.cost,
+        }
+      : NO_TOKENS;
+    return {
+      cards,
+      decisions: this.decisions.list(project),
+      merged: this.digest.mergedBetween(project, window.since, window.until),
+      ran: ran.map((c) => c.card_id),
+      why,
+      tokens,
+      idle: sources.idle,
+    };
+  }
+
+  /**
    * A fang's widening was granted (by the heart, the judge or the user's tap): the card's write scope grows, on its
    * issue and in its lease, so the scheduler counts the new paths, and `comment` (with the fang's justification) is
    * posted on the issue.
@@ -2672,6 +2766,7 @@ export class Heart {
         // (principle 1), so eat never refuses the whole project.
         const check = describePreflight(preflight(await this.cards(project)));
         this.economy.setEat(project.slug, "eating", arg ?? null);
+        this.runs.start(project.slug, "eat");
         this.notify("eat.started", `Eating ${project.slug}`, "Executing ready cards", `/feast`);
         const reply = await this.eatReply(project, await this.tick());
         return [

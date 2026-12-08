@@ -508,6 +508,30 @@ export function createApp(d: AppDeps) {
     }
   });
 
+  // Run summaries (UI-35): what an eat or a lick all did, shown once when it ends.
+  const RunId = z.coerce.number().int().positive();
+  app.get("/api/runs/unseen", (c) => c.json(h.runs.unseen()));
+  app.get("/api/projects/:slug/runs/:id/summary", async (c) => {
+    const id = RunId.safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "a run id is a positive number" }, 400);
+    try {
+      const summary = await h.runs.summary(c.req.param("slug"), id.data);
+      return summary ? c.json(summary) : c.json({ error: "no such ended run" }, 404);
+    } catch (e) {
+      return c.json(
+        { error: `could not read the run summary: ${e instanceof Error ? e.message : String(e)}` },
+        500,
+      );
+    }
+  });
+  app.post("/api/projects/:slug/runs/:id/seen", (c) => {
+    const id = RunId.safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "a run id is a positive number" }, 400);
+    return h.runs.markSeen(c.req.param("slug"), id.data)
+      ? c.json({ ok: true })
+      : c.json({ error: "no such ended run" }, 404);
+  });
+
   // Decision ledger in the app: accepting and swapping are card actions, a tap is enough.
   app.get("/api/projects/:slug/decisions", (c) => {
     try {

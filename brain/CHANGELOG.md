@@ -22,6 +22,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
+- Defaults: the `lick.finished` event (passive): a `lick all` ended and its run summary is ready; `eat.finished` now
+  links to the eat's run summary too (UI-35).
 - Defaults: `github.reconcileSeconds` (60): the tick decides from the local card cache and never calls GitHub; each
   project's cards are reconciled with GitHub this often, and at once after boros changes one of its cards (HEART-54).
   Each reconcile first asks whether anything changed: a conditional request on the issues (ETag; a longer

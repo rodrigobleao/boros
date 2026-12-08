@@ -320,6 +320,47 @@ describe("heart end to end (fake agents, real git)", () => {
   });
 });
 
+describe("run summaries (UI-35)", () => {
+  it("sends an eat's summary when the eat ends: merged and blocked cards, with cause and boros's action", async () => {
+    const { heart: h, backend } = setup({
+      respond: (opts) =>
+        opts.level === "planner"
+          ? `\`\`\`boros-action\n${JSON.stringify({
+              action: "create_cards",
+              cards: [
+                newCard("APP-5", { writeScope: ["src/a/**"] }),
+                newCard("APP-6", { writeScope: ["src/b/**"] }),
+              ],
+            })}\n\`\`\``
+          : opts.level === "investigator"
+            ? approve
+            : report("done"),
+      writes: { "src/a/a.ts": "a\n", "src/b/b.ts": "b\n" },
+    });
+    await createCards(h, []);
+    await h.command("app", "eat");
+    await h.idle();
+    await h.tick();
+    await until(() => h.notifier.list().some((n) => n.event === "eat.finished"));
+    const url = h.notifier.list().find((n) => n.event === "eat.finished")?.url ?? "";
+    const id = Number(/^\/p\/app\/runs\/(\d+)$/.exec(url)?.[1]);
+    const summary = await h.runs.summary("app", id);
+    const cards = [...backend.cards.values()];
+    const ids = (status: string) =>
+      cards
+        .filter((c) => c.status === status)
+        .map((c) => c.id)
+        .sort();
+    expect(summary?.merged.map((m) => m.card).sort()).toEqual(ids("done"));
+    expect(summary?.blocked.map((b) => b.card).sort()).toEqual(ids("blocked"));
+    for (const b of summary?.blocked ?? []) {
+      expect(b.cause).not.toBe("no reason recorded");
+      expect(b.action).not.toBe("");
+    }
+    expect(h.runs.unseen().map((r) => r.id)).toEqual([id]);
+  });
+});
+
 describe("scheduling safety", () => {
   it("never runs two cards with overlapping scopes at once", async () => {
     const { heart: h } = setup({
@@ -5068,6 +5109,28 @@ describe("lick all: an interview queue over the backlog (ADR 0030)", () => {
     expect(t.openChats()).toEqual([]);
     expect(t.view()).toBeNull();
     expect(t.heart.notifier.list().map((n) => n.event)).not.toContain("head.question");
+  });
+
+  it("sends the lick all's summary when it ends: outcomes, judge decisions and the Ready queue (UI-35)", async () => {
+    const t = lickSetup("ask");
+    t.settings.update({ interview: { maxParallel: { autonomous: 1 } } });
+    t.backlog(1);
+    t.backlog(2);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.heart.notifier.list().some((n) => n.event === "lick.finished"));
+    const url = t.heart.notifier.list().find((n) => n.event === "lick.finished")?.url ?? "";
+    const id = Number(/^\/p\/app\/runs\/(\d+)$/.exec(url)?.[1]);
+    const summary = await t.heart.runs.summary("app", id);
+    expect(summary?.interviewed.map((i) => [i.card, i.outcome])).toEqual([
+      ["APP-1", "promoted"],
+      ["APP-2", "promoted"],
+    ]);
+    expect(summary?.decisions.map((d) => [d.choice, d.item?.kind])).toEqual([
+      ["SQLite", "decision"],
+      ["SQLite", "decision"],
+    ]);
+    expect(summary?.ready.map((c) => c.card)).toEqual(["APP-1", "APP-2"]);
+    expect(summary?.failures).toEqual([]);
   });
 
   it("opens the next card when an interview's card is cancelled or the user archives its chat", async () => {

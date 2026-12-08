@@ -28,6 +28,8 @@ export class Economy {
       settings: SettingsStore;
       usage: UsageTracker;
       notify: (event: EventName, title: string, body: string, url?: string) => void;
+      /** An eat ended: the heart sends `eat.finished` with its run summary. Without it, the economy sends it. */
+      finished?: (project: string) => void;
       now: () => Date;
     },
   ) {}
@@ -268,7 +270,8 @@ export class Economy {
       if (this.eatState(p).state !== "eating" || busy(p)) continue;
       if (states.find((x) => x.project === p)?.hasStartable) continue;
       this.setEat(p, "idle", null);
-      this.d.notify("eat.finished", `Eat finished for ${p}`, "No more ready cards", `/p/${p}/board`);
+      if (this.d.finished) this.d.finished(p);
+      else this.d.notify("eat.finished", `Eat finished for ${p}`, "No more ready cards", `/p/${p}/board`);
     }
   }
 
