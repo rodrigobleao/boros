@@ -371,4 +371,9 @@ export const MIGRATIONS: Array<{ version: number; sql: string }> = [
       );
     `,
   },
+  {
+    // The effort a session asked its model for (HEART-105); NULL when it set none or its runtime takes none.
+    version: 14,
+    sql: `ALTER TABLE llm_calls ADD COLUMN request_effort TEXT;`,
+  },
 ];

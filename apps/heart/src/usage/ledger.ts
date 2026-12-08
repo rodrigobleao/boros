@@ -1,4 +1,4 @@
-import type { RuntimeId } from "@boros/shared";
+import type { Effort, RuntimeId } from "@boros/shared";
 import { z } from "zod";
 import type { Db } from "../db/database";
 import type { LlmCall, ModelTurnUsage, TokenUsage } from "../runtimes/types";
@@ -16,6 +16,8 @@ export interface CallContext {
   sessionId: string;
   runtime: RuntimeId;
   requestModel: string;
+  /** The effort the session asked for; null when it set none. */
+  requestEffort: Effort | null;
   project: string | null;
   cardId: string | null;
   phase: Phase;
@@ -155,16 +157,18 @@ export class UsageLedger {
   private insert(context: CallContext, call: LlmCall, source: "call" | "turn_remainder"): number {
     const cost = tableCost(call.responseModel ?? context.requestModel, call);
     const row = this.d.db.get<{ seq: number }>(
-      `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, response_model, input_tokens,
+      `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, request_effort, response_model,
+         input_tokens,
          output_tokens, cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens,
          reasoning_output_tokens, web_search_requests, latency_ms, project, card_id, card_type, session_id, phase,
          attempt, source, cost_usd, cost_source, table_cost_usd, price_table_version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq`,
       OTEL_GENAI_SEMCONV_VERSION,
       (this.d.now ?? (() => new Date()))().toISOString(),
       call.provider,
       context.runtime,
       context.requestModel,
+      context.requestEffort,
       call.responseModel,
       call.inputTokens,
       call.outputTokens,

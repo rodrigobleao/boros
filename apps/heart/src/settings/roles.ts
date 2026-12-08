@@ -1,9 +1,18 @@
-import type { Risk, Role, RoleAssignment, Settings } from "@boros/shared";
+import {
+  type Effort,
+  type Risk,
+  type Role,
+  type RoleAssignment,
+  type Settings,
+  supportsEffort,
+} from "@boros/shared";
 
 export interface ResolvedRole {
   runtime: RoleAssignment["runtime"];
   tier: RoleAssignment["tier"];
   model: string;
+  /** Null when the role sets none or its runtime takes no effort level. */
+  effort: Effort | null;
 }
 
 /**
@@ -28,6 +37,7 @@ export function resolveRole(
   return {
     runtime: matching.runtime,
     tier: matching.tier,
-    model: settings.runtimes[matching.runtime].tiers[matching.tier],
+    model: matching.model ?? settings.runtimes[matching.runtime].tiers[matching.tier],
+    effort: matching.effort && supportsEffort(matching.runtime) ? matching.effort : null,
   };
 }

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type {
   ChatMessage,
   ChatMode,
+  Effort,
   Risk,
   Role,
   RuntimeId,
@@ -76,6 +77,7 @@ interface Live {
   /** The quota window that refused the current turn, if any (vendor-neutral, from the runtime's rate_limit). */
   quota: { window: "session" | "weekly"; resetsAt: string | null } | null;
   requestModel: string;
+  requestEffort: Effort | null;
   /** What the session cost before this runtime session, which counts its own total from zero. */
   priorCostUsd: number;
   /** Set when the work changed since the session started (a fang fixing review findings). */
@@ -154,11 +156,17 @@ export class SessionManager {
 
   start(spec: StartSession): SessionInfo {
     const settings = this.deps.settings.get();
-    const chosen = spec.override ?? resolveRole(settings, spec.role, spec.risk, this.deps.isolated);
-    const runtime = chosen.runtime;
+    // A switch to another runtime or tier picks that tier's model at the runtime's default effort.
+    const chosen = spec.override
+      ? {
+          ...spec.override,
+          model: settings.runtimes[spec.override.runtime].tiers[spec.override.tier],
+          effort: null,
+        }
+      : resolveRole(settings, spec.role, spec.risk, this.deps.isolated);
+    const { runtime, model, effort } = chosen;
     const adapter = this.deps.adapters[runtime];
     if (!adapter) throw new Error(`runtime "${runtime}" is not available`);
-    const model = settings.runtimes[runtime].tiers[chosen.tier];
 
     const info: SessionInfo = {
       id: spec.id ?? randomUUID(),
@@ -192,6 +200,7 @@ export class SessionManager {
     const agent = adapter.start({
       cwd: spec.cwd,
       model,
+      ...(effort ? { effort } : {}),
       level: spec.level,
       instructions: spec.instructions,
       readDirs: spec.readDirs,
@@ -213,6 +222,7 @@ export class SessionManager {
       swallowResult: false,
       quota: null,
       requestModel: model,
+      requestEffort: effort,
       priorCostUsd: 0,
       phase: null,
       calls: [],
@@ -521,7 +531,7 @@ export class SessionManager {
             live.info.project,
             live.info.cardId,
             live.info.runtime,
-            this.deps.settings.get().runtimes[live.info.runtime].tiers[live.info.tier],
+            live.requestModel,
             delta,
             e.usage.input,
             e.usage.output,
@@ -564,6 +574,7 @@ export class SessionManager {
       sessionId: id,
       runtime,
       requestModel: live.requestModel,
+      requestEffort: live.requestEffort,
       project,
       cardId: cardId ?? chatCard,
       phase: live.phase ?? (chatCard ? "interview" : PHASE_OF[kind]),

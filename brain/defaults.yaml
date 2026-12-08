@@ -6,6 +6,8 @@ runtimes:
   claude:
     enabled: true
     tiers: { reasoning: opus, standard: sonnet, fast: haiku }
+    # Models a role may pick instead of its tier's (Settings > Models per action).
+    models: [fable, opus, sonnet, haiku]
   codex:
     enabled: false # enable after `boros doctor` passes the isolation test
     tiers: { reasoning: default, standard: default, fast: default }
@@ -14,6 +16,8 @@ runtimes:
     tiers: { reasoning: fake, standard: fake, fast: fake }
 
 # Role matrix: who does what. The first enabled assignment matching the card's risk wins.
+# An assignment may also set `model` (instead of its tier's) and `effort` (low, medium, high, xhigh, max), e.g.
+# judge: [{ runtime: claude, tier: reasoning, model: fable, effort: high }]. Runtimes without effort ignore it.
 roles:
   head: [{ runtime: claude, tier: reasoning }]
   interview: [{ runtime: claude, tier: reasoning }]

@@ -20,6 +20,18 @@ export const RUNTIMES = ["claude", "codex", "fake"] as const;
 export const RuntimeId = z.enum(RUNTIMES);
 export type RuntimeId = z.infer<typeof RuntimeId>;
 
+/** How hard the model thinks before it answers, from cheapest to deepest. */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const Effort = z.enum(EFFORTS);
+export type Effort = z.infer<typeof Effort>;
+
+/** Runtimes whose adapter passes an effort level to the model; the others ignore a role's effort. */
+export const EFFORT_RUNTIMES: readonly RuntimeId[] = ["claude", "fake"];
+
+export function supportsEffort(runtime: RuntimeId): boolean {
+  return EFFORT_RUNTIMES.includes(runtime);
+}
+
 /** `judge` answers fangs' and autonomous interviews' questions instead of the user (brain/protocols/judge.md). */
 export const ROLES = [
   "head",
@@ -93,11 +105,17 @@ const ratio = z.number().min(0).max(1);
 export const RuntimeConfig = z.object({
   enabled: z.boolean(),
   tiers: z.object({ reasoning: z.string(), standard: z.string(), fast: z.string() }),
+  /** Models offered for a role besides the tiers' own (aliases or full ids the runtime accepts). */
+  models: z.array(z.string().trim().min(1)).optional(),
 });
 
 export const RoleAssignment = z.object({
   runtime: RuntimeId,
   tier: Tier,
+  /** A model chosen for this action; absent = the tier's model. */
+  model: z.string().trim().min(1).optional(),
+  /** The effort for this action; absent = the runtime's default. Ignored by runtimes without effort support. */
+  effort: Effort.optional(),
   /** Only for cards of these risk levels. Empty or absent = all. */
   risks: z.array(Risk).optional(),
 });

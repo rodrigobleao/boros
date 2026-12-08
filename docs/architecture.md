@@ -111,8 +111,14 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
 
 ### Roles and runtimes
 
-Sessions have a role; the role matrix in Settings decides which runtime and model tier play it. The first enabled
-entry that matches the card's risk wins.
+Sessions have a role; the role matrix in Settings (**Models per action**) decides which runtime, model and effort play
+it. The first enabled entry that matches the card's risk wins. An entry names a tier (its model by default) and may
+pick a `model` of its own (from the tiers' and the runtime's `models` list, e.g. `fable`) and an `effort` (low, medium,
+high, xhigh, max), so the judge can run on fable/high and high-risk reviews on fable while high-risk implementation
+stays on opus/high. An entry with only a tier uses the tier's model at the runtime's default effort. The effort reaches
+runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort` option); the others
+ignore it and Settings says so. Every row of `llm_calls` records the model and effort the session asked for
+(`request_model`, `request_effort`).
 
 | Role | Does | Permission level |
 | --- | --- | --- |

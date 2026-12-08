@@ -58,6 +58,7 @@ export function claudeOptions(opts: StartOptions, pluginPath: string | null): Op
   return {
     cwd: opts.cwd,
     model: opts.model,
+    ...(opts.effort ? { effort: opts.effort } : {}),
     additionalDirectories: opts.readDirs,
     // Load the repository's own CLAUDE.md, rules, skills and settings exactly like Claude Code does, but never
     // the user's personal ~/.claude: projects stay standard and work the same with or without boros.

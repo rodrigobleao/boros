@@ -40,6 +40,19 @@ describe("Claude adapter cache dirs", () => {
   });
 });
 
+describe("Claude adapter effort", () => {
+  it("passes the session's effort to the runtime", () => {
+    expect(claudeOptions({ ...options("planner"), model: "fable", effort: "high" }, null)).toMatchObject({
+      model: "fable",
+      effort: "high",
+    });
+  });
+
+  it("leaves the runtime's default effort when the session sets none", () => {
+    expect(claudeOptions(options("planner"), null)).not.toHaveProperty("effort");
+  });
+});
+
 describe("Codex adapter cache dirs", () => {
   it("adds them as writable roots and sets the variables, also when resuming", () => {
     for (const session of [null, "s1"]) {
