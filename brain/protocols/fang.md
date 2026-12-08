@@ -52,6 +52,20 @@ only with the block (`duplicateOf` is the open card's id, or `null` for a new pr
 
 A repeated finding becomes a comment on the open card instead of a new card.
 
+### A bug that stops you now (status `report_bug`)
+
+When a bug outside your scope keeps you from going on (a broken build, a failing shared helper), do not wait for
+the end of the card: end your turn with status `report_bug`, the bug in `findings`, and `"blocks"`: `"card"` when it
+stops this card, `"everything"` when it stops every card of the project (the default branch is broken), `"none"` when
+it stops nothing. The heart files it at once, deduplicated like any finding, and tells you which card tracks it. A bug
+that blocks is a critical fix based on the default branch. While it is fixed your work is kept on your branch and
+your slot goes to other cards; you are resumed in the same session with the default branch merged into yours. Do not
+restart the card then: check that the bug is gone and continue.
+
+```boros-report
+{"status": "report_bug", "summary": "the shared test setup fails", "blocks": "card", "findings": [{"title": "Test setup imports a removed module", "path": "test/setup.ts", "detail": "vitest: Cannot find module './db' from test/setup.ts on every test run."}]}
+```
+
 ## Protected paths (status `write_request`)
 
 You cannot write `.claude/skills/**`, `.claude/agents/**`, `.claude/commands/**` or `.claude/hooks/**`. When the
@@ -146,7 +160,8 @@ Report nothing rather than something vague.
 {"status": "done", "summary": "what changed, in two or three sentences", "decisions": ["decision — why"], "lessons": [{"text": "Run `docker compose up db` before the integration tests", "scope": "project"}, {"text": "Read screen size with useWindowDimensions, never Dimensions.get at module level", "scope": "general", "applies": ["react-native"]}], "commitMessage": "feat(WEB-12): password reset"}
 ```
 
-`status` is one of `done`, `blocked`, `needs_decision`, `research_request`, `write_request`. For `needs_decision`
+`status` is one of `done`, `blocked`, `needs_decision`, `research_request`, `write_request`, `report_bug`. For
+`report_bug` add `"findings"` and `"blocks"`. For `needs_decision`
 and `research_request` add `"question"`, `"options"`, `"recommendation"` and `"kind"` (and `"irreversible": true` for
 a one-way door's final step); for `write_request` add `"write"`. Any status may carry `"findings"`.
 

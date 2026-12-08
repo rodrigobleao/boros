@@ -1,9 +1,13 @@
 import type { ChatMessage } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import {
+  actionCards,
+  dependsOnFailed,
   needsTap,
   parseActions,
+  parseFangReport,
   parseQuestions,
+  resolveActionRefs,
   resolveCardRefs,
   typedCommand,
   withQuestions,
@@ -107,6 +111,20 @@ describe("chat messages with questions", () => {
   });
 });
 
+describe("parseFangReport with report_bug", () => {
+  const reportBlock = (body: Record<string, unknown>) =>
+    `Found it.\n\`\`\`boros-report\n${JSON.stringify({ summary: "x", ...body })}\n\`\`\``;
+
+  it("reads what a bug reported mid-run blocks", () => {
+    const report = parseFangReport(reportBlock({ status: "report_bug", blocks: "everything", findings: [] }));
+    expect(report).toMatchObject({ status: "report_bug", blocks: "everything" });
+  });
+
+  it("rejects an unknown blocks value", () => {
+    expect(parseFangReport(reportBlock({ status: "report_bug", blocks: "all" }))).toBeNull();
+  });
+});
+
 describe("close_card", () => {
   const block = (commit: string) =>
     `\`\`\`boros-action\n${JSON.stringify({ action: "close_card", card: "APP-1", commit, reason: "landed" })}\n\`\`\``;
@@ -152,6 +170,38 @@ describe("card id placeholders", () => {
     expect(
       resolveCardRefs({ dependsOn: ["WEB-?1", "WEB-2"], acceptance: ["After WEB-?1, unlike WEB-2"] }, ids),
     ).toEqual({ dependsOn: ["WEB-8", "WEB-9"], acceptance: ["After WEB-8, unlike WEB-2"] });
+  });
+});
+
+describe("actions that depend on a failed one", () => {
+  const failed = { changes: ["APP-77"], names: ["APP-77", "APP-31"] };
+  const cancel = (card: string, reason: string) => ({ action: "cancel_card", card, reason }) as const;
+  const depends = (action: ReturnType<typeof cancel>) => dependsOnFailed(action, actionCards(action), failed);
+
+  it("holds back an action that names a card the failed one was to change", () => {
+    expect(depends(cancel("APP-2", "folded into\nAPP-77"))).toBe(true);
+  });
+
+  it("holds back the cancellation of a card the failed one names", () => {
+    expect(depends(cancel("APP-31", "not wanted"))).toBe(true);
+  });
+
+  it("lets an unrelated action run, even with a longer id that starts alike", () => {
+    expect(depends(cancel("APP-2", "duplicate of APP-770"))).toBe(false);
+  });
+
+  it("names placeholders like ids", () => {
+    expect(actionCards(cancel("APP-2", "replaced by APP-?1")).names).toEqual(["APP-2", "APP-?1"]);
+  });
+
+  it("writes the assigned id in a cancellation's reason", () => {
+    const resolved = resolveActionRefs(cancel("APP-2", "replaced by APP-?1"), new Map([["APP-?1", "APP-9"]]));
+    expect(resolved).toMatchObject({ reason: "replaced by APP-9" });
+  });
+
+  it("counts the card a command names as needed, not as changed", () => {
+    const bite = { action: "run_command", command: "bite", card: "APP-77", offer: false } as const;
+    expect(actionCards(bite)).toEqual({ changes: [], names: ["APP-77"] });
   });
 });
 

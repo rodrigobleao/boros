@@ -7,6 +7,10 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ## [Unreleased]
 
 ### Changed
+- Head rules and `plan-cards` skill: `update_card` edits a backlog card in place (`title`, `description`, `acceptance`, `dependsOn`, `lane`,
+  `priorityCritical`) and takes `priorityCritical` on any unfinished card. A failed action holds back the actions of
+  the same message that depend on it; cancellations run after the other card actions, and commands after them
+  (ADR 0039, FIX-49).
 - Head rules: only a bare command, with its own options, is run by the heart as typed; a sentence that starts with a
   command word reaches the head. Asked in words, the head runs `eat`, `bite`, `bask`, `resume` or `lick all` with
   `run_command` and reports the result, offers a run button when unsure, and never says a command will run when
@@ -24,6 +28,10 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   `x-poll-interval` wins) plus a fingerprint of the board's items and the issue counts, so a card moved on the board
   or a deleted issue is seen within the interval. Only then are the cards listed; they are listed in full anyway
   every 10 intervals.
+- Fang protocol: status `report_bug` files a bug found mid-run at once, deduplicated; with `"blocks": "card"` or
+  `"everything"` it is a critical fix based on the default branch, and the fang keeps its work, yields its slot and is
+  resumed after the fix ends. With every slot taken, one critical fix runs in an express slot; a fix for a bug that
+  blocks everything pauses one low-priority fang at a turn boundary when the express slot is taken (HEART-65).
 - Head rules: `close_card` closes an unfinished card as done when its fix is already on the default branch, naming
   the commit; the digest lists it and the user may undo it (FIX-47).
 - Head rules: `lick all [long-term]` and `lick stop` are commands the heart handles: a queue of backlog interviews,

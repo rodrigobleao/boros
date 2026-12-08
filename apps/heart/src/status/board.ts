@@ -245,16 +245,18 @@ export class StatusBoard {
 
   private async section(project: Project, s: CardState, unproduced?: string[]): Promise<string> {
     const c = s.card;
-    // A backlog card has no scope, criteria or fang yet: what it is about is all the head needs to promote it.
-    if (c.status === "backlog")
-      return maskSecrets(
-        [
-          `## ${c.id} ${c.title}`,
-          `- status: backlog · lane: ${c.backlog ?? "near-term"}`,
-          `- repo: ${c.repo} · type: ${c.type}`,
-          `- description: ${oneLine(c.description ?? "(none)", MAX_ENTRY)}`,
-        ].join("\n"),
-      );
+    // A backlog card has no scope or fang yet: what it is about, and what update_card may have given it.
+    if (c.status === "backlog") {
+      const backlog = [
+        `## ${c.id} ${c.title}`,
+        `- status: backlog · lane: ${c.backlog ?? "near-term"}${c.priorityCritical ? " · priority: critical" : ""}`,
+        `- repo: ${c.repo} · type: ${c.type}`,
+        `- description: ${oneLine(c.description ?? "(none)", MAX_ENTRY)}`,
+      ];
+      if (c.dependsOn.length > 0) backlog.push(`- depends on: ${c.dependsOn.join(", ")}`);
+      if (c.acceptance.length > 0) backlog.push(acceptanceLines(c));
+      return maskSecrets(backlog.join("\n"));
+    }
     const lines = [
       `## ${c.id} ${c.title}`,
       `- status: ${c.status}`,
@@ -262,7 +264,7 @@ export class StatusBoard {
       // Whole lists: update_card replaces them, so the head needs every entry to add one.
       `- consumes: ${c.consumes.join(", ") || "none"} · produces: ${c.produces.join(", ") || "none"}`,
       `- write scope: ${c.writeScope.join(", ")}`,
-      `- acceptance:\n${c.acceptance.map((a) => `  - ${oneLine(a, MAX_ENTRY)}`).join("\n")}`,
+      acceptanceLines(c),
     ];
     if (unproduced) lines.push(`- skipped by the scheduler: ${unproducedReason(unproduced)}`);
     if (s.question) lines.push(`- waiting for an answer: ${oneLine(s.question, MAX_ENTRY)}`);
@@ -344,4 +346,9 @@ function entry(m: ChatMessage): string {
 function oneLine(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
+/** Every criterion: update_card replaces the whole list. */
+function acceptanceLines(card: Card): string {
+  return `- acceptance:\n${card.acceptance.map((a) => `  - ${oneLine(a, MAX_ENTRY)}`).join("\n")}`;
 }
