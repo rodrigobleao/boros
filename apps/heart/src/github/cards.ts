@@ -1,28 +1,62 @@
-import { BacklogLane, Card, type CardStatus } from "@boros/shared";
+import { BacklogLane, CARD_STATUSES, Card, type CardStatus, type CardType } from "@boros/shared";
 import YAML from "yaml";
 
 const FENCE = "boros-card";
 const DESCRIPTION = "## Description";
 const ACCEPTANCE = "## Acceptance criteria";
 
+/** The single-select fields of a project's board (ADR 0037) and their options. */
+export const BOARD_FIELDS = {
+  status: { name: "Card status", options: [...CARD_STATUSES] },
+  priority: { name: "Priority", options: ["critical", "normal"] },
+  lane: { name: "Lane", options: [...BacklogLane.options] },
+} as const;
+
+export type BoardFieldKey = keyof typeof BOARD_FIELDS;
+
+/** A card's values on the board; `null` clears the field. */
+export type BoardValues = Record<BoardFieldKey, string | null>;
+
+/** Label prefixes boros used before native fields (ADR 0037); `priority:critical` is the only priority label. */
+const LABEL_PREFIXES = ["status:", "type:", "risk:", "version:", "backlog:"];
+
+export function isBorosLabel(name: string): boolean {
+  return name === "priority:critical" || LABEL_PREFIXES.some((p) => name.startsWith(p));
+}
+
+/**
+ * How a card is stored. `labels`: the body holds every field and labels mirror them (projects not migrated, or a
+ * token without the project scope). `native`: status, priority and lane on the board, the version as the milestone,
+ * dependencies as GitHub issue dependencies; the body keeps only what has no native place.
+ */
+export type IssueMode = { kind: "labels" } | { kind: "native"; unresolvedDeps: string[] };
+
 /** Issue body = a machine-readable block + human-readable sections. GitHub stays the source of truth. */
-export function cardToIssue(card: Card): { title: string; body: string; labels: string[] } {
+export function cardToIssue(
+  card: Card,
+  mode: IssueMode = { kind: "labels" },
+): { title: string; body: string; labels: string[] } {
+  const native = mode.kind === "native";
   const meta = {
     id: card.id,
     project: card.project,
     repo: card.repo,
     type: card.type,
     risk: card.risk,
-    version: card.version,
-    priorityCritical: card.priorityCritical,
+    ...(native ? {} : { version: card.version, priorityCritical: card.priorityCritical }),
     skills: card.skills,
-    dependsOn: card.dependsOn,
+    // Native: only the dependencies that have no issue to point to yet.
+    ...(native
+      ? mode.unresolvedDeps.length > 0
+        ? { dependsOn: mode.unresolvedDeps }
+        : {}
+      : { dependsOn: card.dependsOn }),
     consumes: card.consumes,
     produces: card.produces,
     writeScope: card.writeScope,
     ...(card.references.length > 0 ? { references: card.references } : {}),
     tokenBudget: card.tokenBudget,
-    ...(card.backlog ? { backlog: card.backlog } : {}),
+    ...(card.backlog && !native ? { backlog: card.backlog } : {}),
     createdAt: card.createdAt,
   };
   const body = [
@@ -30,7 +64,7 @@ export function cardToIssue(card: Card): { title: string; body: string; labels: 
     ...(card.description ? [DESCRIPTION, card.description.trim(), ""] : []),
     ...(card.acceptance.length > 0 ? [ACCEPTANCE, ...card.acceptance.map((a) => `- ${a}`)] : []),
   ].join("\n");
-  return { title: `${card.id} ${card.title}`, body, labels: labelsFor(card) };
+  return { title: `${card.id} ${card.title}`, body, labels: native ? [] : labelsFor(card) };
 }
 
 export function labelsFor(
@@ -48,19 +82,67 @@ export function labelsFor(
   return labels;
 }
 
-export function issueToCard(issue: {
+/** The board values of a card: the lane only while it is in the backlog. */
+export function boardValuesFor(card: Pick<Card, "status" | "priorityCritical" | "backlog">): BoardValues {
+  return {
+    status: card.status,
+    priority: card.priorityCritical ? "critical" : "normal",
+    lane: card.status === "backlog" && card.backlog ? card.backlog : null,
+  };
+}
+
+/** Done closes as completed, cancelled as not planned; every other status keeps the issue open. */
+export function issueStateFor(status: CardStatus): {
+  state: "open" | "closed";
+  stateReason: "completed" | "not_planned" | null;
+} {
+  if (status === "done") return { state: "closed", stateReason: "completed" };
+  if (status === "cancelled") return { state: "closed", stateReason: "not_planned" };
+  return { state: "open", stateReason: null };
+}
+
+/** The organization issue type of a card type: fix → Bug, feat → Feature, anything else → Task. */
+export function issueTypeFor(type: CardType): "Bug" | "Feature" | "Task" {
+  if (type === "fix") return "Bug";
+  if (type === "feat") return "Feature";
+  return "Task";
+}
+
+/** The card id an issue title starts with (`WEB-12 Password reset` → `WEB-12`). */
+export function cardIdOfTitle(title: string): string | null {
+  const id = /^([A-Z][A-Z0-9]*-\d+)\s/.exec(title)?.[1];
+  return id ?? null;
+}
+
+export interface IssueInput {
   number: number;
   html_url: string;
   title: string;
   body?: string | null;
   state: string;
+  /** Why a closed issue was closed: `completed`, `not_planned`… */
+  state_reason?: string | null;
   labels: Array<string | { name?: string | null }>;
-}): Card | null {
+  /** The milestone's title. */
+  milestone?: string | null;
+  /** The card's values on the project's board, by field; absent when the board was not read. */
+  board?: Partial<Record<BoardFieldKey, string>>;
+  /** Ids of the cards this one is blocked by (native issue dependencies). */
+  blockedBy?: string[];
+}
+
+const PRIORITY = new Set(["critical", "normal"]);
+
+export function issueToCard(issue: IssueInput): Card | null {
   const match = new RegExp(`\`\`\`${FENCE}\\n([\\s\\S]*?)\\n\`\`\``).exec(issue.body ?? "");
   if (!match?.[1]) return null;
-  const meta = YAML.parse(match[1]) as Record<string, unknown>;
+  const parsedMeta: unknown = YAML.parse(match[1]);
+  if (typeof parsedMeta !== "object" || parsedMeta === null) return null;
+  const meta = parsedMeta as Record<string, unknown>;
   const labelNames = issue.labels.map((l) => (typeof l === "string" ? l : (l.name ?? "")));
-  const statusLabel = labelNames.find((l) => l.startsWith("status:"))?.slice(7) as CardStatus | undefined;
+  const label = (prefix: string) => labelNames.find((l) => l.startsWith(prefix))?.slice(prefix.length);
+  const boardStatus = asStatus(issue.board?.status);
+  const labelStatus = asStatus(label("status:"));
   const body = issue.body ?? "";
   const acceptance = body
     .split(ACCEPTANCE)[1]
@@ -71,18 +153,27 @@ export function issueToCard(issue: {
   const id = String(meta.id ?? "");
   const status: CardStatus =
     issue.state === "closed"
-      ? statusLabel === "cancelled"
+      ? issue.state_reason === "not_planned" || labelStatus === "cancelled" || boardStatus === "cancelled"
         ? "cancelled"
         : "done"
-      : (statusLabel ?? "ready");
+      : (openStatus(boardStatus) ?? openStatus(labelStatus) ?? "ready");
   const inBacklog = status === "backlog";
   // A closed card never runs again: a backlog card cancelled before promotion has no write scope, yet it must stay
   // listed so its id is never reused.
   const closed = status === "cancelled" || status === "done";
-  const laneLabel = labelNames.find((l) => l.startsWith("backlog:"))?.slice(8);
-  const lane = BacklogLane.safeParse(meta.backlog ?? laneLabel);
+  const lane = BacklogLane.safeParse(issue.board?.lane ?? meta.backlog ?? label("backlog:"));
+  const boardPriority = issue.board?.priority;
+  const priorityCritical =
+    boardPriority && PRIORITY.has(boardPriority)
+      ? boardPriority === "critical"
+      : labelNames.includes("priority:critical") || meta.priorityCritical === true;
+  const metaDeps = Array.isArray(meta.dependsOn) ? meta.dependsOn.map(String) : [];
+  const dependsOn = [...new Set([...(issue.blockedBy ?? []), ...metaDeps])];
   const parsed = Card.safeParse({
     ...meta,
+    version: issue.milestone ?? label("version:") ?? meta.version,
+    priorityCritical,
+    dependsOn,
     title: issue.title.startsWith(`${id} `) ? issue.title.slice(id.length + 1) : issue.title,
     status,
     acceptance: acceptance && acceptance.length > 0 ? acceptance : inBacklog || closed ? [] : ["(see issue)"],
@@ -94,4 +185,13 @@ export function issueToCard(issue: {
   // Only backlog and closed cards may lack a write scope: anything else could not be run.
   if (!inBacklog && !closed && parsed.data.writeScope.length === 0) return null;
   return parsed.data;
+}
+
+function asStatus(value: string | undefined): CardStatus | undefined {
+  return CARD_STATUSES.find((s) => s === value);
+}
+
+/** An open issue cannot be done or cancelled: a stale value is ignored. */
+function openStatus(s: CardStatus | undefined): CardStatus | undefined {
+  return s === "done" || s === "cancelled" ? undefined : s;
 }

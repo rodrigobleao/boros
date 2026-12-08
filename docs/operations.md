@@ -16,6 +16,21 @@ Setup is in the [README](../README.md). This page covers running, updating and f
 The service is `dev.boros.heart` (launchd). It listens on `127.0.0.1:7414`; `tailscale serve --bg 7414` publishes it
 to your tailnet over HTTPS.
 
+## GitHub token scope (one time)
+
+boros keeps each card's status, priority and backlog lane as fields on one private GitHub Projects board per
+project, its version as a milestone and its dependencies as GitHub issue dependencies (ADR 0037). That needs the
+`project` scope on the GitHub CLI's token, granted once on the Mac:
+
+```sh
+gh auth refresh -s project
+```
+
+Until then boros keeps working on its old labels for projects not migrated yet and sends one notification asking
+for the scope. Once the scope is there, the first time boros lists a project's cards it moves them to the board,
+milestones and dependencies, deletes its `status:*`, `type:*`, `risk:*`, `version:*`, `backlog:*` and
+`priority:critical` labels, and adds one entry to the project's digest.
+
 ## Updating
 
 - **boros itself:** `boros upgrade`. Best done when no card is running (`bask` first): cards that were running go

@@ -1,6 +1,6 @@
 import type { Card } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { cardToIssue, issueToCard } from "./cards";
+import { cardToIssue, isBorosLabel, issueStateFor, issueToCard, issueTypeFor } from "./cards";
 
 const card: Card = {
   id: "WEB-12",
@@ -123,5 +123,89 @@ describe("card <-> issue", () => {
   it("ignores a ready card without a write scope", () => {
     const { back } = asIssue({ ...backlogCard, status: "ready", backlog: undefined });
     expect(back).toBeNull();
+  });
+});
+
+describe("card <-> issue with native fields", () => {
+  const native = (c: Card, extra: Partial<Parameters<typeof issueToCard>[0]> = {}) => {
+    const issue = cardToIssue(c, { kind: "native", unresolvedDeps: [] });
+    return {
+      issue,
+      back: issueToCard({
+        number: 4,
+        html_url: "u",
+        title: issue.title,
+        body: issue.body,
+        state: "open",
+        labels: [],
+        milestone: c.version,
+        board: { status: c.status, priority: c.priorityCritical ? "critical" : "normal" },
+        blockedBy: c.dependsOn,
+        ...extra,
+      }),
+    };
+  };
+
+  it("keeps no label and no natively stored field in the body", () => {
+    const { issue } = native({ ...card, priorityCritical: true, backlog: "near-term" });
+    expect(issue.labels).toEqual([]);
+    expect(issue.body).not.toMatch(/version:|priorityCritical:|dependsOn:|backlog:/);
+  });
+
+  it("round-trips through board fields, milestone and dependencies", () => {
+    const { back } = native({ ...card, status: "in_progress", priorityCritical: true });
+    expect(back).toMatchObject({
+      ...card,
+      status: "in_progress",
+      priorityCritical: true,
+      issue: { number: 4 },
+    });
+  });
+
+  it("keeps dependencies without an issue in the body", () => {
+    const issue = cardToIssue(card, { kind: "native", unresolvedDeps: ["API-9"] });
+    const back = issueToCard({
+      number: 4,
+      html_url: "u",
+      ...issue,
+      state: "open",
+      labels: [],
+      milestone: "v1",
+    });
+    expect(back?.dependsOn).toEqual(["API-9"]);
+  });
+
+  it("reads closing reasons: not planned is cancelled, completed is done", () => {
+    expect(native(card, { state: "closed", state_reason: "not_planned" }).back?.status).toBe("cancelled");
+    expect(native(card, { state: "closed", state_reason: "completed" }).back?.status).toBe("done");
+  });
+
+  it("reads the lane from the board", () => {
+    const backlog: Card = { ...card, status: "backlog", writeScope: [], acceptance: [] };
+    const { back } = native(backlog, { board: { status: "backlog", lane: "long-term" } });
+    expect(back?.backlog).toBe("long-term");
+  });
+});
+
+describe("issue mapping helpers", () => {
+  it("maps card types to organization issue types", () => {
+    expect(issueTypeFor("fix")).toBe("Bug");
+    expect(issueTypeFor("feat")).toBe("Feature");
+    expect(issueTypeFor("chore")).toBe("Task");
+  });
+
+  it("closes done as completed and cancelled as not planned", () => {
+    expect(issueStateFor("done")).toEqual({ state: "closed", stateReason: "completed" });
+    expect(issueStateFor("cancelled")).toEqual({ state: "closed", stateReason: "not_planned" });
+    expect(issueStateFor("in_progress")).toEqual({ state: "open", stateReason: null });
+  });
+
+  it("recognises boros labels only", () => {
+    expect(
+      ["status:ready", "type:feat", "risk:low", "version:v1", "backlog:near-term", "priority:critical"].every(
+        isBorosLabel,
+      ),
+    ).toBe(true);
+    expect(["bug", "priority:low", "status"].some(isBorosLabel)).toBe(false);
   });
 });

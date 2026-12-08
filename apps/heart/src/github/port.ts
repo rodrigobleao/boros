@@ -1,0 +1,84 @@
+/**
+ * The GitHub operations card storage needs, as one boundary: Octokit in production (octokit-issues.ts), a fake in
+ * tests. Repositories are `owner/name`.
+ */
+
+export interface IssueRef {
+  repo: string;
+  number: number;
+  title: string;
+}
+
+export interface RawIssue {
+  /** GraphQL node id (the board adds items by it). */
+  nodeId: string;
+  /** REST id (issue dependencies point to it). */
+  databaseId: number;
+  number: number;
+  url: string;
+  title: string;
+  body: string;
+  state: "open" | "closed";
+  stateReason: string | null;
+  labels: string[];
+  milestone: string | null;
+  blockedBy: IssueRef[];
+  /** The issue's item on the board asked for, with its single-select values by field name. */
+  boardItem: { id: string; values: Record<string, string> } | null;
+}
+
+export interface BoardField {
+  id: string;
+  name: string;
+  options: Array<{ id: string; name: string }>;
+}
+
+export interface Board {
+  id: string;
+  title: string;
+  fields: BoardField[];
+}
+
+export interface IssueWrite {
+  title?: string;
+  body?: string;
+  /** Replaces the issue's labels. */
+  labels?: string[];
+  /** Milestone number; null removes it. */
+  milestone?: number | null;
+  state?: "open" | "closed";
+  stateReason?: "completed" | "not_planned" | null;
+}
+
+export interface GitHubIssues {
+  /** OAuth scopes of the token; null when GitHub does not say (fine-grained tokens). */
+  scopes(): Promise<string[] | null>;
+  /** Every issue of a repository (no pull requests); `boardId` also reads its item on that board. */
+  listIssues(repo: string, boardId: string | null): Promise<RawIssue[]>;
+  createIssue(
+    repo: string,
+    input: { title: string; body: string; labels: string[]; milestone: number | null; type: string | null },
+  ): Promise<{ nodeId: string; databaseId: number; number: number; url: string }>;
+  updateIssue(repo: string, number: number, input: IssueWrite): Promise<void>;
+  listLabels(repo: string): Promise<string[]>;
+  ensureLabel(repo: string, name: string): Promise<void>;
+  deleteLabel(repo: string, name: string): Promise<void>;
+  milestones(repo: string): Promise<Array<{ number: number; title: string }>>;
+  createMilestone(repo: string, title: string): Promise<number>;
+  /** REST ids of the issues blocking this one. */
+  blockedBy(repo: string, number: number): Promise<number[]>;
+  addBlockedBy(repo: string, number: number, blockerId: number): Promise<void>;
+  removeBlockedBy(repo: string, number: number, blockerId: number): Promise<void>;
+  /** The owner's issue types; empty for a personal account or an organization without them. */
+  issueTypes(owner: string): Promise<string[]>;
+  findBoard(owner: string, title: string): Promise<Board | null>;
+  /** A new private board owned by `owner`. */
+  createBoard(owner: string, title: string): Promise<Board>;
+  createField(boardId: string, name: string, options: string[]): Promise<BoardField>;
+  /** Replace a field's options with `options` (existing ones keep their values). */
+  setFieldOptions(boardId: string, field: BoardField, options: string[]): Promise<BoardField>;
+  /** The issue's item on the board, added if missing. */
+  addToBoard(boardId: string, issueNodeId: string): Promise<string>;
+  setFieldValue(boardId: string, itemId: string, fieldId: string, optionId: string): Promise<void>;
+  clearFieldValue(boardId: string, itemId: string, fieldId: string): Promise<void>;
+}

@@ -10,6 +10,7 @@ const HEADINGS: Record<DigestKind, string> = {
   action: "Actions to undo",
   failure: "Failures",
   parked: "Parked",
+  note: "Notes",
   merged: "Merged",
 };
 
@@ -21,7 +22,7 @@ export interface DigestSection {
 
 /** The digest's open items grouped in its order; merged cards are left to `mergedLine`. */
 export function digestSections(digest: Digest): DigestSection[] {
-  return (["decision", "action", "failure", "parked"] as const)
+  return (["decision", "action", "failure", "parked", "note"] as const)
     .map((kind) => ({ kind, heading: HEADINGS[kind], items: digest.items.filter((i) => i.kind === kind) }))
     .filter((s) => s.items.length > 0);
 }

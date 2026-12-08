@@ -1,0 +1,286 @@
+import type { Board, BoardField, GitHubIssues, IssueWrite, RawIssue } from "./port";
+
+interface FakeIssue {
+  repo: string;
+  nodeId: string;
+  databaseId: number;
+  number: number;
+  title: string;
+  body: string;
+  state: "open" | "closed";
+  stateReason: string | null;
+  labels: string[];
+  milestone: number | null;
+  type: string | null;
+  blockedBy: number[];
+}
+
+interface FakeBoard extends Board {
+  owner: string;
+  /** Item id → issue node id and its values by field id (option id). */
+  items: Map<string, { issue: string; values: Map<string, string> }>;
+}
+
+/** GitHub in memory, at the boundary card storage uses (tests only: no network). */
+export class FakeIssues implements GitHubIssues {
+  /** Token scopes; null when the token does not list them. */
+  tokenScopes: string[] | null = ["repo", "project"];
+  /** Owners that are organizations, with their issue types. */
+  orgTypes = new Map<string, string[]>();
+  issues: FakeIssue[] = [];
+  labels = new Map<string, Set<string>>();
+  milestoneList = new Map<string, Array<{ number: number; title: string }>>();
+  boards: FakeBoard[] = [];
+  /** Every call that changes something, in order: `method repo-or-board …`. */
+  writes: string[] = [];
+  private seq = 0;
+
+  private next(): number {
+    this.seq += 1;
+    return this.seq;
+  }
+
+  /** An issue as boros left it before native fields, labels and all. */
+  seedIssue(
+    repo: string,
+    input: { title: string; body: string; labels: string[]; state?: "open" | "closed" },
+  ): void {
+    const n = this.issues.filter((i) => i.repo === repo).length + 1;
+    const id = this.next();
+    const repoLabels = this.labels.get(repo) ?? new Set();
+    for (const l of input.labels) repoLabels.add(l);
+    this.labels.set(repo, repoLabels);
+    this.issues.push({
+      repo,
+      nodeId: `I_${id}`,
+      databaseId: 1000 + id,
+      number: n,
+      title: input.title,
+      body: input.body,
+      state: input.state ?? "open",
+      stateReason: input.state === "closed" ? "completed" : null,
+      labels: [...input.labels],
+      milestone: null,
+      type: null,
+      blockedBy: [],
+    });
+  }
+
+  issue(repo: string, number: number): FakeIssue {
+    const found = this.issues.find((i) => i.repo === repo && i.number === number);
+    if (!found) throw new Error(`no issue ${repo}#${number}`);
+    return found;
+  }
+
+  milestoneTitle(repo: string, number: number | null): string | null {
+    return this.milestoneList.get(repo)?.find((m) => m.number === number)?.title ?? null;
+  }
+
+  /** The values of an issue on a board, by field name and option name. */
+  boardValues(boardId: string, nodeId: string): Record<string, string> {
+    const board = this.boards.find((b) => b.id === boardId);
+    const item = [...(board?.items.values() ?? [])].find((i) => i.issue === nodeId);
+    const out: Record<string, string> = {};
+    for (const [fieldId, optionId] of item?.values ?? []) {
+      const field = board?.fields.find((f) => f.id === fieldId);
+      const option = field?.options.find((o) => o.id === optionId);
+      if (field && option) out[field.name] = option.name;
+    }
+    return out;
+  }
+
+  async scopes(): Promise<string[] | null> {
+    return this.tokenScopes;
+  }
+
+  async listIssues(repo: string, boardId: string | null): Promise<RawIssue[]> {
+    if (boardId !== null && !this.tokenScopes?.includes("project") && this.tokenScopes !== null)
+      throw new Error("INSUFFICIENT_SCOPES: project");
+    return this.issues
+      .filter((i) => i.repo === repo)
+      .map((i) => {
+        const board = this.boards.find((b) => b.id === boardId);
+        const item = [...(board?.items.entries() ?? [])].find(([, v]) => v.issue === i.nodeId);
+        return {
+          nodeId: i.nodeId,
+          databaseId: i.databaseId,
+          number: i.number,
+          url: `https://github.com/${repo}/issues/${i.number}`,
+          title: i.title,
+          body: i.body,
+          state: i.state,
+          stateReason: i.stateReason,
+          labels: [...i.labels],
+          milestone: this.milestoneTitle(repo, i.milestone),
+          blockedBy: i.blockedBy.flatMap((id) => {
+            const b = this.issues.find((x) => x.databaseId === id);
+            return b ? [{ repo: b.repo, number: b.number, title: b.title }] : [];
+          }),
+          boardItem: item && board ? { id: item[0], values: this.boardValues(board.id, i.nodeId) } : null,
+        };
+      });
+  }
+
+  async createIssue(
+    repo: string,
+    input: { title: string; body: string; labels: string[]; milestone: number | null; type: string | null },
+  ): Promise<{ nodeId: string; databaseId: number; number: number; url: string }> {
+    this.writes.push(`createIssue ${repo}`);
+    for (const l of input.labels)
+      if (!this.labels.get(repo)?.has(l)) throw new Error(`label ${l} does not exist in ${repo}`);
+    const id = this.next();
+    const number = this.issues.filter((i) => i.repo === repo).length + 1;
+    this.issues.push({
+      repo,
+      nodeId: `I_${id}`,
+      databaseId: 1000 + id,
+      number,
+      title: input.title,
+      body: input.body,
+      state: "open",
+      stateReason: null,
+      labels: [...input.labels],
+      milestone: input.milestone,
+      type: input.type,
+      blockedBy: [],
+    });
+    return {
+      nodeId: `I_${id}`,
+      databaseId: 1000 + id,
+      number,
+      url: `https://github.com/${repo}/issues/${number}`,
+    };
+  }
+
+  async updateIssue(repo: string, number: number, input: IssueWrite): Promise<void> {
+    this.writes.push(`updateIssue ${repo}#${number}`);
+    const i = this.issue(repo, number);
+    if (input.title !== undefined) i.title = input.title;
+    if (input.body !== undefined) i.body = input.body;
+    if (input.labels !== undefined) i.labels = [...input.labels];
+    if (input.milestone !== undefined) i.milestone = input.milestone;
+    if (input.state !== undefined) {
+      i.state = input.state;
+      i.stateReason = input.state === "closed" ? (input.stateReason ?? "completed") : null;
+    }
+  }
+
+  async listLabels(repo: string): Promise<string[]> {
+    return [...(this.labels.get(repo) ?? [])];
+  }
+
+  async ensureLabel(repo: string, name: string): Promise<void> {
+    const set = this.labels.get(repo) ?? new Set();
+    if (!set.has(name)) this.writes.push(`createLabel ${repo} ${name}`);
+    set.add(name);
+    this.labels.set(repo, set);
+  }
+
+  async deleteLabel(repo: string, name: string): Promise<void> {
+    this.writes.push(`deleteLabel ${repo} ${name}`);
+    this.labels.get(repo)?.delete(name);
+    for (const i of this.issues) if (i.repo === repo) i.labels = i.labels.filter((l) => l !== name);
+  }
+
+  async milestones(repo: string): Promise<Array<{ number: number; title: string }>> {
+    return [...(this.milestoneList.get(repo) ?? [])];
+  }
+
+  async createMilestone(repo: string, title: string): Promise<number> {
+    this.writes.push(`createMilestone ${repo} ${title}`);
+    const list = this.milestoneList.get(repo) ?? [];
+    const number = list.length + 1;
+    list.push({ number, title });
+    this.milestoneList.set(repo, list);
+    return number;
+  }
+
+  async blockedBy(repo: string, number: number): Promise<number[]> {
+    return [...this.issue(repo, number).blockedBy];
+  }
+
+  async addBlockedBy(repo: string, number: number, blockerId: number): Promise<void> {
+    this.writes.push(`addBlockedBy ${repo}#${number} ${blockerId}`);
+    this.issue(repo, number).blockedBy.push(blockerId);
+  }
+
+  async removeBlockedBy(repo: string, number: number, blockerId: number): Promise<void> {
+    this.writes.push(`removeBlockedBy ${repo}#${number} ${blockerId}`);
+    const i = this.issue(repo, number);
+    i.blockedBy = i.blockedBy.filter((x) => x !== blockerId);
+  }
+
+  async issueTypes(owner: string): Promise<string[]> {
+    return this.orgTypes.get(owner) ?? [];
+  }
+
+  private requireProjectScope(): void {
+    if (this.tokenScopes !== null && !this.tokenScopes.includes("project"))
+      throw new Error("INSUFFICIENT_SCOPES: project");
+  }
+
+  async findBoard(owner: string, title: string): Promise<Board | null> {
+    this.requireProjectScope();
+    return this.boards.find((b) => b.owner === owner && b.title === title) ?? null;
+  }
+
+  async createBoard(owner: string, title: string): Promise<Board> {
+    this.requireProjectScope();
+    this.writes.push(`createBoard ${owner} ${title}`);
+    const board: FakeBoard = { id: `PVT_${this.next()}`, title, owner, fields: [], items: new Map() };
+    this.boards.push(board);
+    return { id: board.id, title, fields: [] };
+  }
+
+  private board(id: string): FakeBoard {
+    const b = this.boards.find((x) => x.id === id);
+    if (!b) throw new Error(`no board ${id}`);
+    return b;
+  }
+
+  async createField(boardId: string, name: string, options: string[]): Promise<BoardField> {
+    this.writes.push(`createField ${boardId} ${name}`);
+    const field: BoardField = {
+      id: `F_${this.next()}`,
+      name,
+      options: options.map((o) => ({ id: `O_${this.next()}`, name: o })),
+    };
+    this.board(boardId).fields.push(field);
+    return field;
+  }
+
+  async setFieldOptions(boardId: string, field: BoardField, options: string[]): Promise<BoardField> {
+    this.writes.push(`setFieldOptions ${boardId} ${field.name}`);
+    const b = this.board(boardId);
+    const current = b.fields.find((f) => f.id === field.id);
+    if (!current) throw new Error(`no field ${field.id}`);
+    current.options = options.map(
+      (o) => current.options.find((x) => x.name === o) ?? { id: `O_${this.next()}`, name: o },
+    );
+    return { ...current, options: [...current.options] };
+  }
+
+  async addToBoard(boardId: string, issueNodeId: string): Promise<string> {
+    const b = this.board(boardId);
+    const existing = [...b.items.entries()].find(([, v]) => v.issue === issueNodeId);
+    if (existing) return existing[0];
+    this.writes.push(`addToBoard ${boardId} ${issueNodeId}`);
+    const id = `PVTI_${this.next()}`;
+    b.items.set(id, { issue: issueNodeId, values: new Map() });
+    return id;
+  }
+
+  async setFieldValue(boardId: string, itemId: string, fieldId: string, optionId: string): Promise<void> {
+    const item = this.board(boardId).items.get(itemId);
+    if (!item) throw new Error(`no item ${itemId}`);
+    if (item.values.get(fieldId) !== optionId) this.writes.push(`setFieldValue ${itemId} ${fieldId}`);
+    item.values.set(fieldId, optionId);
+  }
+
+  async clearFieldValue(boardId: string, itemId: string, fieldId: string): Promise<void> {
+    const item = this.board(boardId).items.get(itemId);
+    if (!item) throw new Error(`no item ${itemId}`);
+    if (item.values.has(fieldId)) this.writes.push(`clearFieldValue ${itemId} ${fieldId}`);
+    item.values.delete(fieldId);
+  }
+}
