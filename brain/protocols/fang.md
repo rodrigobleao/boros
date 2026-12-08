@@ -147,8 +147,10 @@ changes the card's scope, say it is a new request and ask them to send it to the
 ## Lessons
 
 Report what you learned that would have prevented a mistake, as specific, actionable one-liners:
-- `"scope": "project"` — true only for this project (a command, a quirk of its API). The heart adds it to the
-  project's `.claude/rules/lessons.md` in this card's pull request.
+- `"scope": "project"` — true only for this project (a command, a quirk of its API). The heart keeps it and
+  proposes it, with other cards' lessons, in a lessons pull request that adds them to the project's
+  `.claude/rules/lessons.md` (once 10 wait, or a day after the first). Never edit that file in your card unless
+  its write scope names it.
 - `"scope": "general"` — true for any project with a given stack; list the stack tags in `applies`. It becomes a
   proposal for the boros prey.
 

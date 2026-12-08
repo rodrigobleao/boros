@@ -210,10 +210,9 @@ describe("heart end to end (fake agents, real git)", () => {
     expect(backend.prs).toHaveLength(1);
     expect(backend.prs[0]?.merged).toBe(true);
     expect(backend.prs[0]?.branch).toBe("feat/APP-1-card-app-1");
-    // Project lessons travel in the card's own branch, in a standard Claude Code rules file.
-    const lessons = git(code, "show", "feat/APP-1-card-app-1:.claude/rules/lessons.md");
-    expect(lessons).toContain("- remember Y (APP-1)");
-    expect(lessons).not.toContain("general Z");
+    // The card's branch never touches the lessons file: the heart keeps the lesson for the lessons pull request.
+    const files = git(code, "diff", "--name-only", "main...feat/APP-1-card-app-1");
+    expect(files.trim()).toBe("src/feature.ts");
     // The card report goes to the issue; general lessons become a high-risk card in the prey.
     expect(backend.comments.some((c) => c.card === "APP-1" && c.body.includes("did it"))).toBe(true);
     const proposal = backend.cards.get("boros-prey/CAT-1");
@@ -1553,6 +1552,20 @@ describe("retrying a blocked card", () => {
   });
 
   const LESSONS = ".claude/rules/lessons.md";
+  /**
+   * APP-1's branch as an earlier boros left it: with the heart's own lessons commit on it, and the union attribute
+   * that boros set in the repository when it made that commit.
+   */
+  const withHeartLessons = (t: Awaited<ReturnType<typeof blockedCard>>) => {
+    const old = join(t.root, "old");
+    git(t.root, "clone", "-q", "-b", BRANCH, t.remote, old);
+    mkdirSync(join(old, ".claude/rules"), { recursive: true });
+    writeFileSync(join(old, LESSONS), "# Lessons learned\n\n- remember Y (APP-1)\n");
+    git(old, "add", "-A");
+    git(old, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "docs(APP-1): lessons learned");
+    git(old, "push", "-q", "origin", BRANCH);
+    writeFileSync(join(t.code, ".git/info/attributes"), `${LESSONS} merge=union\n`);
+  };
   /** Another card merges on the remote's main, adding its own lesson, while APP-1 is blocked. */
   const otherCardMerges = (t: Awaited<ReturnType<typeof blockedCard>>) => {
     const other = join(t.root, "other");
@@ -1573,6 +1586,7 @@ describe("retrying a blocked card", () => {
         git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "origin/main");
       },
     });
+    withHeartLessons(t);
     expect(git(t.remote, "show", `${BRANCH}:${LESSONS}`)).toContain("- remember Y (APP-1)");
     otherCardMerges(t);
     await t.retry();
@@ -1589,6 +1603,7 @@ describe("retrying a blocked card", () => {
         git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "rebase", "-q", "origin/main");
       },
     });
+    withHeartLessons(t);
     otherCardMerges(t);
     await t.retry();
     await t.rerun();
@@ -1601,6 +1616,7 @@ describe("retrying a blocked card", () => {
       origin: true,
       later: (wt) => writeFileSync(join(wt, LESSONS), "# Lessons learned\n\n- rewritten by the fang\n"),
     });
+    withHeartLessons(t);
     await t.retry();
     await t.rerun();
     expect(t.status()).toBe("blocked");
@@ -1616,6 +1632,7 @@ describe("retrying a blocked card", () => {
           readFileSync(join(wt, LESSONS), "utf8").replace("- remember Y (APP-1)\n", ""),
         ),
     });
+    withHeartLessons(t);
     await t.retry();
     await t.rerun();
     expect(t.status()).toBe("blocked");
@@ -1628,10 +1645,136 @@ describe("retrying a blocked card", () => {
       later: (wt) =>
         writeFileSync(join(wt, LESSONS), `${readFileSync(join(wt, LESSONS), "utf8")}- mine (APP-1)\n`),
     });
+    withHeartLessons(t);
     await t.retry();
     await t.rerun();
     expect(t.status()).toBe("blocked");
     expect(t.backend.comments.at(-1)?.body).toContain(`Changed files outside the write scope: ${LESSONS}`);
+  });
+});
+
+describe("the lessons pull request", () => {
+  const LESSONS = ".claude/rules/lessons.md";
+  const BRANCH = "docs/LESSONS-1-lessons";
+  const many = (n: number) => Array.from({ length: n }, (_, i) => `lesson ${i}`);
+  const changes = '```boros-verdict\n{"verdict":"changes","findings":["a line holds a secret"]}\n```';
+
+  /** One card, APP-1, ran and merged, reporting these lessons; the lessons card's review answers `verdict`. */
+  async function learned(lessons: string[], { verdict = approve } = {}) {
+    let now = new Date("2026-12-08T12:00:00Z");
+    const env = setup(
+      {
+        respond: (opts) => {
+          if (opts.level === "planner") return "ok";
+          if (opts.level === "investigator")
+            return opts.instructions.includes("# LESSONS-") ? verdict : approve;
+          mkdirSync(join(opts.cwd, "src"), { recursive: true });
+          writeFileSync(join(opts.cwd, "src/a.ts"), "a\n");
+          return report("done", { lessons });
+        },
+      },
+      undefined,
+      { now: () => now },
+    );
+    const card = Card.parse({
+      ...newCard("APP-1"),
+      project: "app",
+      status: "ready",
+      createdAt: now.toISOString(),
+    });
+    await env.backend.createCard(env.heart.projects.get("app"), card);
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+    const tick = async () => {
+      await env.heart.tick();
+      await env.heart.idle();
+    };
+    const later = (hours: number) => {
+      now = new Date(now.getTime() + hours * 3_600_000);
+    };
+    const status = () => env.backend.cards.get("app/LESSONS-1")?.status;
+    const lessonCards = () => [...env.backend.cards.values()].filter((c) => c.id.startsWith("LESSONS-"));
+    return { ...env, tick, later, status, lessonCards };
+  }
+
+  it("is made as soon as 10 lessons wait, reviewed and merged", async () => {
+    const t = await learned(many(10));
+    await t.tick();
+    expect(t.status()).toBe("done");
+    expect(t.backend.prs.at(-1)).toMatchObject({ card: "LESSONS-1", branch: BRANCH, merged: true });
+    expect(git(t.code, "diff", "--name-only", `main...${BRANCH}`).trim()).toBe(LESSONS);
+    const file = git(t.code, "show", `${BRANCH}:${LESSONS}`);
+    expect(file).toContain("- lesson 0 (APP-1)");
+    expect(file).toContain("- lesson 9 (APP-1)");
+    expect(t.fake.sessions.some((o) => o.instructions.includes("# LESSONS-1"))).toBe(true);
+    // Merged lessons are not proposed again.
+    t.later(48);
+    await t.tick();
+    expect(t.lessonCards()).toHaveLength(1);
+  });
+
+  it("waits a day when fewer than 10 lessons wait", async () => {
+    const t = await learned(["remember Y"]);
+    t.later(23);
+    await t.tick();
+    expect(t.lessonCards()).toHaveLength(0);
+    t.later(1);
+    await t.tick();
+    expect(t.status()).toBe("done");
+    expect(git(t.code, "show", `${BRANCH}:${LESSONS}`)).toContain("- remember Y (APP-1)");
+  });
+
+  it("is not made for lessons the file already holds", async () => {
+    const t = await learned(["remember Y"]);
+    mkdirSync(join(t.code, ".claude/rules"), { recursive: true });
+    writeFileSync(join(t.code, LESSONS), "# Lessons learned\n\n- Remember Y. (APP-9)\n");
+    git(t.code, "add", "-A");
+    git(t.code, "commit", "-qm", "lessons");
+    t.later(24);
+    await t.tick();
+    expect(t.lessonCards()).toHaveLength(0);
+  });
+
+  it("is closed when the review refuses it, and tried again a day later", async () => {
+    const t = await learned(many(10), { verdict: changes });
+    await t.tick();
+    expect(t.status()).toBe("cancelled");
+    expect(t.backend.prs.at(-1)).toMatchObject({ card: "LESSONS-1", closed: true, merged: false });
+    expect(t.backend.comments.some((c) => c.body.includes("a line holds a secret"))).toBe(true);
+    await t.tick();
+    expect(t.lessonCards()).toHaveLength(1);
+    t.later(24);
+    await t.tick();
+    expect(t.lessonCards()).toHaveLength(2);
+  });
+
+  it("merges only after the user's approval where its risk needs one", async () => {
+    // Not due yet when the setting changes, so APP-1 merged without it.
+    const t = await learned(["remember Y"]);
+    t.settings.update({ quality: { approvalRisks: ["low", "high"] } });
+    t.later(24);
+    await t.heart.tick();
+    await until(() => t.heart.runner.pendingApprovals().includes("app/LESSONS-1"));
+    expect(t.status()).toBe("awaiting_approval");
+    expect(t.backend.prs.at(-1)?.merged).toBe(false);
+    t.heart.runner.approve("app", "LESSONS-1");
+    await t.heart.idle();
+    expect(t.status()).toBe("done");
+    expect(t.backend.prs.at(-1)?.merged).toBe(true);
+  });
+
+  it("is cancelled by a restart that found it unfinished, keeping its lessons", async () => {
+    // Not due yet when the setting changes, so APP-1 merged without it.
+    const t = await learned(["remember Y"]);
+    t.settings.update({ quality: { approvalRisks: ["low", "high"] } });
+    t.later(24);
+    await t.heart.tick();
+    await until(() => t.heart.runner.pendingApprovals().includes("app/LESSONS-1"));
+    await t.heart.recover();
+    await t.heart.idle();
+    expect(t.status()).toBe("cancelled");
+    expect(t.backend.prs.at(-1)).toMatchObject({ card: "LESSONS-1", closed: true, merged: false });
+    expect(t.db.all("SELECT key FROM lessons")).toHaveLength(1);
   });
 });
 

@@ -21,7 +21,7 @@ import { Git } from "../git";
 import { type DenialTracker, SCOPE_DENIALS } from "../judge/denials";
 import type { Judge, JudgeQuestion } from "../judge/judge";
 import { cardBrief, type RelatedCard, relatedCardIds, relatedCardsBrief } from "../project/brief";
-import { appendLessons, LESSONS_FILE, lessonsCommit, onlyHeartLessons } from "../project/lessons";
+import { LESSONS_FILE, lessonsCommit, onlyHeartLessons } from "../project/lessons";
 import type { References } from "../project/references";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { parseScope, type Scope } from "../scheduler/scope";
@@ -163,6 +163,8 @@ export interface RunnerDeps {
   worktreesDir: string;
   references: References;
   preyDir: string;
+  /** Project lessons are kept by the heart for the next lessons pull request; no card branch carries them. */
+  recordLessons: (project: Project, card: Card, lessons: string[]) => void;
   /** General lessons become a proposal for the boros prey (decision: lessons in two levels). */
   proposeToPrey: (project: Project, card: Card, lessons: Lesson[]) => Promise<void>;
   /** Evidence for the prey: the card merged, with the items its repository had adopted. */
@@ -924,7 +926,7 @@ export class CardRunner {
       const wt = new Git(worktree);
       await wt.commitAll(report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`);
       const changed = await wt.changedFiles(base);
-      // Lessons the heart added in an earlier run of this branch are not the fang's changes.
+      // Lessons the heart committed to this branch, before they left card branches, are not the fang's changes.
       const heartLessons =
         start.resumed &&
         changed.includes(LESSONS_FILE) &&
@@ -945,13 +947,7 @@ export class CardRunner {
         return await this.stop(project, card, fang.id, worktree, "No changes were produced.", "no_changes");
       // Only a report whose work stands: a card stopped for its scope keeps no decisions.
       await this.recordDecisions(project, card, report, fang.id);
-
-      // Project lessons travel in the card's own PR, in a standard rules file (heart-owned, outside the scope).
-      const projectLessons = report.lessons.filter((l) => l.scope === "project").map((l) => l.text);
-      if (appendLessons(worktree, card.id, projectLessons)) {
-        await git.unionMerge(LESSONS_FILE);
-        await wt.commitAll(lessonsCommit(card.id));
-      }
+      this.keepLessons(project, card, report);
 
       // CI only runs again on a new commit, also when the retry changed nothing.
       if (start.resumed && (await wt.head()) === startSha)
@@ -1021,6 +1017,7 @@ export class CardRunner {
         if (report.status !== "done")
           return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
         await this.recordDecisions(project, card, report, fang.id);
+        this.keepLessons(project, card, report);
         await wt.commitAll(`fix(${card.id}): address review findings`);
         if (hasRemote) await wt.push(branch, { rewritten: true });
       }
@@ -1039,7 +1036,7 @@ export class CardRunner {
           `High-risk change ready to merge: ${pr.url}`,
           `/p/${project.slug}/board`,
         );
-        await this.waitForApproval(project.slug, card.id);
+        await this.awaitApproval(project.slug, card.id);
         if (!this.cancelledWhy(project, card)) await this.keepApproval(project.slug, card.id, git, branch);
       }
       const outcome = await this.swallow({
@@ -1068,8 +1065,13 @@ export class CardRunner {
     }
   }
 
+  private keepLessons(project: Project, card: Card, report: FangReport): void {
+    const lessons = report.lessons.filter((l) => l.scope === "project").map((l) => l.text);
+    this.d.recordLessons(project, card, lessons);
+  }
+
   /** Wait for the user's approval of a high-risk merge; the card's run holds nothing else meanwhile. */
-  private waitForApproval(project: string, cardId: string): Promise<void> {
+  awaitApproval(project: string, cardId: string): Promise<void> {
     return new Promise<void>((resolve) => this.approvals.set(`${project}/${cardId}`, resolve));
   }
 
@@ -1144,7 +1146,7 @@ export class CardRunner {
       );
       const branch = parked.pr.branch;
       if (!(await this.approvedBefore(project.slug, card.id, git, branch))) {
-        await this.waitForApproval(project.slug, card.id);
+        await this.awaitApproval(project.slug, card.id);
         if (!this.cancelledWhy(project, card)) await this.keepApproval(project.slug, card.id, git, branch);
       }
       const current = this.current(project, card);
@@ -1259,7 +1261,7 @@ export class CardRunner {
     const merged = await this.d.mergeLock(async () => {
       if (this.cancelledWhy(project, card)) return "cancelled" as const;
       if (hasRemote) {
-        // Another card may have merged meanwhile: bring the branch up to date (lessons merge as a union).
+        // Another card may have merged meanwhile: bring the branch up to date.
         await git.tryRun("fetch", "origin");
         if (!(await wt.rebase(base))) return "conflict" as const;
         await wt.run("push", "--force-with-lease", "origin", branch);
@@ -2807,7 +2809,7 @@ function prBody(
         ]
       : []),
     ...(lessons.length > 0
-      ? ["", "### Lessons (added to `.claude/rules/lessons.md`)", ...lessons.map((l) => `- ${l.text}`)]
+      ? ["", "### Lessons (for the next lessons pull request)", ...lessons.map((l) => `- ${l.text}`)]
       : []),
     ...(references.length > 0
       ? ["", "### Ported from", ...references.map((r) => `- ${r.github}@${r.sha.slice(0, 12)}`)]
