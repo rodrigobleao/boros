@@ -96,11 +96,18 @@ export class Git {
     writeFileSync(attributes, `${current}${current && !current.endsWith("\n") ? "\n" : ""}${line}\n`);
   }
 
-  /** Bring the branch up to date with its base. Returns false (and aborts) on a conflict. */
+  /**
+   * Bring the branch up to date with its base. Returns false (and aborts) on a conflict. A branch that holds merge
+   * commits gets the base merged into it instead of being rebased: a rebase drops those merges, and with them the
+   * conflicts they resolved.
+   */
   async rebase(base: string): Promise<boolean> {
     if ((await this.tryRun("merge-base", "--is-ancestor", base, "HEAD")).ok) return true;
-    const r = await this.tryRun("rebase", base);
-    if (!r.ok) await this.tryRun("rebase", "--abort");
+    const merged = (await this.run("rev-list", "--merges", "--max-count=1", `${base}..HEAD`)) !== "";
+    const r = merged
+      ? await this.tryRun("merge", "--no-ff", "--no-edit", base)
+      : await this.tryRun("rebase", base);
+    if (!r.ok) await this.tryRun(merged ? "merge" : "rebase", "--abort");
     return r.ok;
   }
 
