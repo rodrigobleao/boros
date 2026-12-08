@@ -18,7 +18,8 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
    Correcting a simple decision is a new card. (2026-12-05; ADR 0025, HEART-26)
 4. **Important decisions in projects open a decision branch;** dependent work continues there and everything else
    keeps merging into main; accepting merges the branch, swapping discards it. boros itself stays on its trunk (it
-   runs from main) and is conservative about its own control plane (the protected list). (2026-12-06; HEART-25)
+   develops on main and runs its latest release) and is conservative about its own control plane (the protected
+   list). (2026-12-06; HEART-25; releases 2026-12-08, ADR 0042, HEART-50, HEART-64)
 5. **boros starts work by itself** and resumes it by itself: nobody has to type `eat`, and a card interrupted by
    the quota, a restart or an update continues where it stopped once it can. Work paused for quota tries again
    every few minutes (a refused try costs nothing) and resumes at once when a provider reading shows the window

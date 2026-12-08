@@ -1,6 +1,6 @@
 # 0017. boros restarts onto its checkout whenever it moves
 
-- Status: accepted
+- Status: accepted; following the development checkout is superseded by [0042](0042-boros-runs-tagged-releases.md)
 - Superseded in part by: [0038](0038-self-update-drains-and-checkpoints.md) (waiting until nothing runs: an update
   due now drains new work and, past a deadline, checkpoints running cards)
 - Date: 2026-12-04
