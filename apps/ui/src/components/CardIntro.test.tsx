@@ -16,6 +16,7 @@ vi.mock("./chat/useChatTimeline", () => ({
     items: messages.map((message) => ({ kind: "stored", message })),
   }),
 }));
+vi.mock("./MicButton", () => ({ MicButton: () => null }));
 vi.mock("./chat/MessageMeta", () => ({ MessageMeta: () => null }));
 vi.mock("./chat/CopyButton", () => ({ CopyStatus: () => null, CopyButton: () => null }));
 vi.mock("../lib/board-react", () => ({
