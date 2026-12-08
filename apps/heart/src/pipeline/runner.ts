@@ -45,6 +45,16 @@ import {
   type WideningPath,
   wideningReason,
 } from "./scope-widening";
+import {
+  abortRebase,
+  BlockCause,
+  finishRebase,
+  REMEDY,
+  type RecoveryPlan,
+  type RecoveryStore,
+  rebaseOnto,
+  stopComment,
+} from "./recovery";
 import { applyWrite, type PreparedWrite, prepareWrite, scopeMatcher } from "./write-request";
 
 export type Outcome = "merged" | "awaiting_approval" | "blocked" | "needs_decision" | "cancelled";
@@ -108,6 +118,8 @@ const Retry = z.object({
   found: z.boolean(),
   /** The branch of the earlier work. Records saved before it was kept have none. */
   branch: z.string().optional(),
+  /** Why the card stopped, for an automatic retry (ADR 0038): its remedy runs first. */
+  cause: BlockCause.optional(),
 });
 type Retry = z.infer<typeof Retry>;
 
@@ -212,6 +224,12 @@ export interface RunnerDeps {
    * when the card ends (principle 9).
    */
   agentTempDirs?: string[];
+  /**
+   * Blocked cards' causes and automatic retries (ADR 0038). Absent, a stop names its cause but nothing is retried.
+   */
+  recovery?: RecoveryStore;
+  /** The conflict protocol a fang follows to resolve a rebase (brain/protocols/conflict.md). */
+  conflictProtocol?: () => string;
 }
 
 /** A card paused for quota: what it waits on, and how to wake it at once. */
@@ -424,6 +442,7 @@ export class CardRunner {
     project: Project,
     card: Card,
     reason: string,
+    auto?: { cause: BlockCause; blocked: string },
   ): Promise<{ branch: string; found: boolean }> {
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
@@ -431,16 +450,16 @@ export class CardRunner {
     if ((await git.tryRun("remote", "get-url", "origin")).ok) await git.tryRun("fetch", "--prune", "origin");
     const branch = this.branchOf(project.slug, card);
     const found = (await findCardBranch(git, branch)).ref !== null;
-    const blocked = this.blockedWhy(project.slug, card.id);
+    const blocked = auto?.blocked ?? this.blockedWhy(project.slug, card.id);
     const from = found
       ? `It continues on branch \`${branch}\`, keeping its work.`
       : `Branch \`${branch}\` no longer exists: it starts again from the default branch.`;
     await this.d.backend.comment(
       project,
       card,
-      `### boros retries this card\n\n${reason}\n\n${from}\n\n**It was blocked because:** ${blocked}`,
+      `### boros retries this card\n\n${reason}\n\n${from}\n\n**It was blocked because:** ${auto ? `(\`${auto.cause}\`) ` : ""}${blocked}`,
     );
-    this.saveRetry(project.slug, card.id, { reason, blocked, found, branch });
+    this.saveRetry(project.slug, card.id, { reason, blocked, found, branch, cause: auto?.cause });
     return { branch, found };
   }
 
@@ -585,9 +604,11 @@ export class CardRunner {
     try {
       const now = (await this.d.backend.listCards(project)).find((c) => c.id === card.id);
       if (now && (now.status === "done" || now.status === "cancelled")) return;
+      this.saveRetry(project.slug, card.id, null);
+      const plan = this.planRecovery(project, card, "crash", why);
       await this.d.setCardStatus(project, card, "blocked");
       // The comment is a courtesy: the status and the notification below matter more.
-      await this.d.backend.comment(project, card, `### boros stopped this card\n\n${why}`).catch(() => {});
+      await this.d.backend.comment(project, card, stopComment("crash", why, plan)).catch(() => {});
       if (fang) {
         this.d.tell(project.slug, fang, `${STOPPED}${why}`);
         this.d.sessions.end(fang);
@@ -661,6 +682,9 @@ export class CardRunner {
             brief,
             await this.relatedFacts(project, card, worktree),
             retry ? retryBrief(retry, start.resumed, branch, defaultBranch) : "",
+            retry?.cause === "conflict" || retry?.cause === "ci_failed"
+              ? (this.d.conflictProtocol?.() ?? "")
+              : "",
           ]
             .filter((x) => x !== "")
             .join("\n\n"),
@@ -677,17 +701,33 @@ export class CardRunner {
       const cancelled = () => this.cancelled(project, card, fang.id, worktree);
 
       const windowStart = this.d.windowPct();
-      let report = await this.converse(
-        project,
-        card,
-        fang.id,
-        worktree,
-        "Implement this card now. Finish with the boros-report block.",
-      );
+      const cause = start.resumed ? retry?.cause : undefined;
+      // A retry for a conflict or a failed CI starts on the current default branch (ADR 0038).
+      let rebased = false;
+      let resolution: FangReport | null = null;
+      if (cause === "conflict" || cause === "ci_failed") {
+        const step = await this.rebaseRetry(project, card, fang.id, worktree, base, defaultBranch);
+        if (step.kind === "cancelled") return await cancelled();
+        if (step.kind === "stopped")
+          return await this.stop(project, card, fang.id, worktree, step.why, "conflict");
+        rebased = step.moved;
+        resolution = step.report;
+      }
+      // A conflict or a cancelled CI says nothing against the change: it is not implemented again.
+      let report =
+        cause === "conflict" || cause === "ci_cancelled"
+          ? (resolution ?? unchangedReport(cause, defaultBranch))
+          : await this.converse(
+              project,
+              card,
+              fang.id,
+              worktree,
+              "Implement this card now. Finish with the boros-report block.",
+            );
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
       await this.followUp(project, card, report, fang.id, worktree, base);
       if (report.status === "blocked")
-        return await this.stop(project, card, fang.id, worktree, report.summary);
+        return await this.stop(project, card, fang.id, worktree, report.summary, "fang_blocked");
 
       // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
       card = this.current(project, card);
@@ -705,10 +745,12 @@ export class CardRunner {
           fang.id,
           worktree,
           `Changed files outside the write scope: ${outside.join(", ")}`,
+          "out_of_scope",
+          outside,
         );
       }
       if (changed.length === 0)
-        return await this.stop(project, card, fang.id, worktree, "No changes were produced.");
+        return await this.stop(project, card, fang.id, worktree, "No changes were produced.", "no_changes");
       // Only a report whose work stands: a card stopped for its scope keeps no decisions.
       await this.recordDecisions(project, card, report, fang.id);
 
@@ -723,7 +765,9 @@ export class CardRunner {
       if (start.resumed && (await wt.head()) === startSha)
         await wt.run("commit", "--allow-empty", "-m", `chore(${card.id}): retry`);
 
-      if (hasRemote) await wt.push(branch);
+      // A rebased branch no longer fast-forwards its pull request's head.
+      if (hasRemote && rebased) await wt.run("push", "--force-with-lease", "-u", "origin", branch);
+      else if (hasRemote) await wt.push(branch);
       const pr = await this.pullRequest(project, card, git, start, {
         branch,
         base: defaultBranch,
@@ -761,6 +805,7 @@ export class CardRunner {
             fang.id,
             worktree,
             `Review still requests changes after ${round} rounds:\n${verdict.findings.join("\n")}`,
+            "review_exhausted",
           );
         }
         this.d.notify(
@@ -783,7 +828,7 @@ export class CardRunner {
         if (!report || this.cancelledWhy(project, card)) return await cancelled();
         await this.followUp(project, card, report, fang.id, worktree, base);
         if (report.status !== "done")
-          return await this.stop(project, card, fang.id, worktree, report.summary);
+          return await this.stop(project, card, fang.id, worktree, report.summary, "fang_blocked");
         await this.recordDecisions(project, card, report, fang.id);
         await wt.commitAll(`fix(${card.id}): address review findings`);
         if (hasRemote) await wt.push(branch);
@@ -820,13 +865,17 @@ export class CardRunner {
       });
       if (merged === "cancelled") return await cancelled();
       if (merged !== "merged") {
+        // A conflict resolution that fails CI counts as an attempt of the conflict, which resolves it again.
+        const failedResolution = merged === "ci_failed" && resolution !== null;
         const why =
           merged === "conflict"
             ? `The branch conflicts with ${defaultBranch}; it needs a new run of this card.`
             : merged === "ci_cancelled"
               ? `CI was cancelled ${CI_RUNS} times on the pull request, likely before it ran (no runner available); the code itself did not fail.`
-              : "CI failed on the pull request.";
-        return await this.stop(project, card, fang.id, worktree, why);
+              : failedResolution
+                ? `CI failed on the commit that resolved the conflicts with ${defaultBranch}.`
+                : "CI failed on the pull request.";
+        return await this.stop(project, card, fang.id, worktree, why, failedResolution ? "conflict" : merged);
       }
 
       // Digest: evidence for the prey, the card report on the issue, general lessons as a prey proposal.
