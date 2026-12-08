@@ -107,14 +107,15 @@ export class Provisioner {
       consumes: [],
       produces: [],
       references: [],
-      writeScope: ["guidelines/**", "stacks.yaml"],
+      // `pnpm sync` regenerates the plugin marketplace, so the proposal must be able to commit it.
+      writeScope: ["guidelines/**", "stacks.yaml", ".claude-plugin/**"],
       tokenBudget: this.d.settings.get().cards.defaultTokenBudget,
       acceptance: [
         ...lessons.map(
           (l) =>
             `A guideline covers: "${l.text}" (applies to: ${l.applies.join(", ") || "all"}), as a new item or a new version of an existing one`,
         ),
-        "Each changed item has its version bumped",
+        "Each changed item has its version bumped in its `item.yaml`",
         "`pnpm sync` was run and `pnpm check` passes",
       ],
       createdAt: this.d.now().toISOString(),
