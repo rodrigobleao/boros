@@ -6,6 +6,7 @@ import {
   Command,
   CreateChatRequest,
   EditCardRequest,
+  InboxQuery,
   RenameChatRequest,
   RuntimeId,
   SetChatModeRequest,
@@ -688,6 +689,20 @@ export function createApp(d: AppDeps) {
     h.notifier.markRead();
     return c.json({ ok: true });
   });
+  app.get("/api/inbox", (c) => {
+    const query = InboxQuery.safeParse(c.req.query());
+    if (!query.success) return c.json({ error: "unknown inbox filter or page" }, 400);
+    return c.json(h.notifier.inbox(query.data));
+  });
+  app.get("/api/notifications/:id", (c) => {
+    const found = h.notifier.get(c.req.param("id"));
+    return found ? c.json(found) : c.json({ error: "no such notification" }, 404);
+  });
+  app.post("/api/notifications/:id/read", (c) =>
+    h.notifier.markOneRead(c.req.param("id"))
+      ? c.json({ ok: true })
+      : c.json({ error: "no such notification" }, 404),
+  );
   app.get("/api/push/key", (c) => c.json({ key: h.notifier.publicKey() }));
   app.post("/api/push/subscribe", async (c) => {
     h.notifier.subscribe(await c.req.json());

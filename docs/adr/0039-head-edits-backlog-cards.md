@@ -1,4 +1,4 @@
-# 0038. The head edits backlog cards in place
+# 0039. The head edits backlog cards in place
 
 - Status: accepted
 - Date: 2026-12-08
@@ -18,7 +18,8 @@ ran anyway.
 - When an action of a head's message fails or is rejected, the actions of that message that depend on it are not run,
   and the head's chat says why. An action depends on a failed one when it names a card that one was to create or
   change, or when it cancels a card that one names.
-- Cancellations run after the message's other actions, whatever order they were written in.
+- Cancellations run after the message's other card actions, and commands (`run_command`) after them, whatever order
+  they were written in.
 
 ## Consequences
 

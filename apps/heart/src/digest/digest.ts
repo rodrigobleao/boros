@@ -223,7 +223,14 @@ export class DigestService {
     const items = this.openRows(project)
       .map((r) => this.itemOf(r, decisions, actions))
       .sort((a, b) => DIGEST_KINDS.indexOf(a.kind) - DIGEST_KINDS.indexOf(b.kind) || a.id - b.id);
-    return { project, items, idle: sources.idle, quota: sources.quota, stats: this.stats(project) };
+    return {
+      project,
+      items,
+      idle: sources.idle,
+      quota: sources.quota,
+      stats: this.stats(project),
+      unopened: this.latest(project)?.opened_at === null,
+    };
   }
 
   /** One open item, or null. */
@@ -238,10 +245,7 @@ export class DigestService {
 
   /** The user opened the project's digest: its latest digest counts as opened. */
   open(project: string): void {
-    const latest = this.d.db.get<{ seq: number; opened_at: string | null }>(
-      "SELECT seq, opened_at FROM digests WHERE project = ? ORDER BY seq DESC LIMIT 1",
-      project,
-    );
+    const latest = this.latest(project);
     if (latest && latest.opened_at === null)
       this.d.db.run("UPDATE digests SET opened_at = ? WHERE seq = ?", this.d.now().toISOString(), latest.seq);
   }
@@ -340,7 +344,7 @@ export class DigestService {
         project,
         `${project}: your digest`,
         digestText(digest).slice(0, 300),
-        `/p/${project}/board`,
+        `/p/${project}/digest`,
       );
       sent.push(project);
     }
@@ -362,6 +366,14 @@ export class DigestService {
         : now.getHours() * 60 + now.getMinutes() >= minutes(n.digestAt);
     if (due) this.d.db.kvSet("digest.lastDay", today);
     return due;
+  }
+
+  /** The last digest sent for the project. */
+  private latest(project: string): { seq: number; opened_at: string | null } | undefined {
+    return this.d.db.get<{ seq: number; opened_at: string | null }>(
+      "SELECT seq, opened_at FROM digests WHERE project = ? ORDER BY seq DESC LIMIT 1",
+      project,
+    );
   }
 
   private openRows(project: string): ItemRow[] {

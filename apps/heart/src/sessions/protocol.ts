@@ -11,6 +11,7 @@ import {
   Reference,
   ReversalCost,
   Risk,
+  RunCommandAction,
   type SessionKind,
   WriteScope,
 } from "@boros/shared";
@@ -217,17 +218,43 @@ export const CardChanges = z
 export type CardChanges = z.infer<typeof CardChanges>;
 
 /**
- * Head actions that still wait for the user's tap: an adoption opens a pull request in the project. Every other card
+ * Head actions that always wait for the user's tap: an adoption opens a pull request in the project. Every card
  * action runs at once and is audited in the digest, where the user can undo it (ADR 0026).
  */
 export const TAP_ACTIONS = ["adopt_items"] as const;
 
-/** Whether a head action waits for the user's tap (ADR 0026). */
+/** Whether a head action waits for the user's tap (ADR 0026): a command the head only offers does too. */
 export function needsTap(action: HeadAction): boolean {
+  if (action.action === "run_command") return action.offer;
   return (TAP_ACTIONS as readonly string[]).includes(action.action);
 }
 
+/** The commands the heart runs, each with the only options it takes; anything else is a message for the head. */
+const TYPED_COMMANDS = [
+  /^(eat|bask|rattle|resume)$/i,
+  /^(bite)(?:[ \t]+(#?[a-z][a-z0-9]*-\d+))?$/i,
+  /^(lick)[ \t]+(all(?:[ \t]+(?:near-term|long-term))?|stop)$/i,
+];
+
+/**
+ * The command a chat message is, when it is nothing but the command (`lick <ID>` is an interview, for the head). A
+ * sentence that starts with a command word, such as a question about it, is not one.
+ */
+export function typedCommand(
+  text: string,
+): { command: "eat" | "bite" | "bask" | "rattle" | "resume" | "lick"; arg: string | undefined } | null {
+  for (const pattern of TYPED_COMMANDS) {
+    const m = pattern.exec(text.trim());
+    if (!m) continue;
+    const command = m[1]?.toLowerCase() as "eat" | "bite" | "bask" | "rattle" | "resume" | "lick";
+    return { command, arg: m[2] };
+  }
+  return null;
+}
+
 export const HeadAction = z.discriminatedUnion("action", [
+  /** Run a command the user asked for in words, or offer it with a run button. */
+  RunCommandAction,
   z.object({
     action: z.literal("create_cards"),
     /** Only "boros": proposals for the boros prey (milk, general lessons) from any project's chat. */
@@ -270,6 +297,13 @@ export const HeadAction = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("cancel_card"),
     card: CardId,
+    reason: z.string().min(1).max(2_000),
+  }),
+  /** Close an unfinished card as done: its fix is already on the default branch, in `commit`. */
+  z.object({
+    action: z.literal("close_card"),
+    card: CardId,
+    commit: z.string().regex(/^[0-9a-f]{7,40}$/, "a commit SHA (7 to 40 hex characters)"),
     reason: z.string().min(1).max(2_000),
   }),
   /** Run a blocked card again from its existing branch and pull request. Needs a tap. */
@@ -377,8 +411,13 @@ function strings(value: unknown): string[] {
 }
 
 export function actionCards(action: HeadAction): ActionCards {
+  // A command changes no card's fields: the card a bite names is only one it depends on.
   const changes =
-    action.action === "create_cards" ? action.cards.map((c) => c.id) : "card" in action ? [action.card] : [];
+    action.action === "create_cards"
+      ? action.cards.map((c) => c.id)
+      : action.action !== "run_command" && "card" in action
+        ? [action.card]
+        : [];
   return { changes, names: namedCards(strings(action).join("\n")) };
 }
 
