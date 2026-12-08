@@ -696,6 +696,45 @@ describe("scheduling safety", () => {
     await env.heart.idle();
   });
 
+  it("keeps a card a restart interrupted ahead of new cards when an eating project's list cannot be read", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: (opts) => ({ [`src/${opts.cwd.split("/").at(-1)}/a.ts`]: "a\n" }),
+    });
+    env.settings.update({ scheduler: { maxAgents: 1 } });
+    const project = env.heart.projects.get("app");
+    // APP-2 is new and first in Ready; APP-1 was running when the heart stopped.
+    for (const [id, status] of [
+      ["APP-2", "ready"],
+      ["APP-1", "in_progress"],
+    ] as const)
+      await env.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id, { writeScope: [`src/${id}/**`] }),
+          project: "app",
+          createdAt: "2026-12-08T00:00:00Z",
+          status,
+        }),
+      );
+    expect(await env.heart.recover()).toEqual(["app/APP-1"]);
+    env.heart.reportProblem = async () => {};
+    env.heart.economy.setEat("app", "eating", null);
+    const cards = env.heart.cards.bind(env.heart);
+    let failing = true;
+    env.heart.cards = async (p) => {
+      if (failing) throw new Error("the card cache cannot be read");
+      return cards(p);
+    };
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toEqual([]);
+    // Once the list reads again, the interrupted card still takes the only slot before the new one.
+    failing = false;
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toEqual(["app/APP-1"]);
+    await env.heart.idle();
+  });
+
   it("never starts again a card the user cancelled after the restart", async () => {
     const env = setup({ respond: (opts) => (opts.level === "investigator" ? approve : report("done")) });
     const project = env.heart.projects.get("app");

@@ -3697,9 +3697,14 @@ export class Heart {
     this.resumeMigrations(projects);
     const plan = this.economy.assess(slugs, this.running.size, (p) => this.runningIn(p).length > 0);
 
+    // A project whose cards cannot be read is left out, never read as empty: what waits on its cards (cards a
+    // restart interrupted, urgent fixes) is kept for a later tick, and resumeRecovered reads it again and reports.
     const cardsBy = new Map<string, Card[]>();
-    for (const p of projects)
-      if (this.economy.hungry(p.slug)) cardsBy.set(p.slug, await this.cards(p).catch(() => []));
+    for (const p of projects) {
+      if (!this.economy.hungry(p.slug)) continue;
+      const cards = await this.cards(p).catch(() => null);
+      if (cards) cardsBy.set(p.slug, cards);
+    }
     const startableIn = (slug: string) =>
       this.pick(cardsBy.get(slug) ?? [], this.economy.eligible(slug)) !== undefined;
     const states = this.economy.states(slugs, startableIn);
