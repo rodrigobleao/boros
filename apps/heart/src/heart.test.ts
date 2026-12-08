@@ -889,6 +889,16 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     return { ...env, heard, headHeard, status, head, app, act, fang, say };
   }
 
+  function addReadyCard(t: Awaited<ReturnType<typeof waitingCard>>): void {
+    t.backend.cards.set("app/APP-2", {
+      ...(t.backend.cards.get("app/APP-1") as Card),
+      id: "APP-2",
+      title: "Card APP-2",
+      status: "ready",
+      writeScope: ["lib/**"],
+    });
+  }
+
   it("writes masked status files that only heads can read, and tells the head what is stuck", async () => {
     const t = await waitingCard();
     const project = t.heart.projects.get("app");
@@ -1044,6 +1054,68 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     expect(texts).toContain("system: Eating app: running APP-1, APP-2. Each one has its tab under Fangs.");
     await t.heart.chat(t.head.id, "bite APP-9");
     expect(t.heart.sessions.messages(t.head.id).at(-1)?.text).toBe("APP-9 is not a card of app.");
+    await t.heart.command("app", "bask");
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
+  // The second stands for the message of 2026-12-08: a command written inside a sentence.
+  it.each(["eat funciona como?", "eat nos cards que estão prontos, pode ser?"])(
+    "runs nothing for %j: the head answers it",
+    async (text) => {
+      const t = await waitingCard();
+      addReadyCard(t);
+      await t.heart.chat(t.head.id, text);
+      expect(t.headHeard.at(-1)?.endsWith(text)).toBe(true);
+      expect(t.heart.runningCards()).not.toContain("app/APP-2");
+      expect(chatSays(t.heart, t.head.id, "Eating app")).toBe(false);
+      await t.heart.chat(t.fang(), "sqlite");
+      await t.heart.idle();
+    },
+  );
+
+  it.each([
+    [{ command: "eat" }, "eat: Eating app: running APP-1, APP-2."],
+    [{ command: "bite", card: "APP-2" }, "bite APP-2: Next: APP-2 Card APP-2"],
+    [{ command: "bite", card: "APP-9" }, "bite APP-9: APP-9 is not a card of app."],
+    [{ command: "bask" }, "bask: Paused: running cards finish, no new card starts."],
+    [{ command: "resume" }, "resume: Nothing of app is paused for quota."],
+    [{ command: "lick_all", lane: "long-term" }, "lick all long-term: No long-term backlog card"],
+  ])("runs %o asked in words and gives the head its result at once", async (fields, result) => {
+    const t = await waitingCard();
+    addReadyCard(t);
+    const heardBefore = t.headHeard.length;
+    await t.say({ action: "run_command", ...fields });
+    // The fake head repeats the action in its report: it must not run twice.
+    expect(t.headHeard).toHaveLength(heardBefore + 2);
+    expect(t.headHeard.at(-1)).toContain(result);
+    expect(chatSays(t.heart, t.head.id, result)).toBe(true);
+    expect(chatSays(t.heart, t.head.id, "run_command rejected")).toBe(true);
+    expect(t.heart.listPendingActions()).toEqual([]);
+    await t.heart.command("app", "bask");
+    await t.heart.chat(t.fang(), "sqlite");
+    await t.heart.idle();
+  });
+
+  it("tells the head why a command it ran failed", async () => {
+    const t = await waitingCard();
+    t.backend.cards.set("app/APP-2", { ...(t.backend.cards.get("app/APP-1") as Card), id: "APP-2" });
+    t.heart.command = async () => {
+      throw new Error("GitHub is unreachable");
+    };
+    await t.say({ action: "run_command", command: "eat" });
+    expect(t.headHeard.at(-1)).toContain("eat failed: GitHub is unreachable");
+  });
+
+  it("offers a run button when the intent is unclear, and runs only on the tap", async () => {
+    const t = await waitingCard();
+    addReadyCard(t);
+    const pending = await t.act({ action: "run_command", command: "eat", offer: true });
+    expect(pending).toMatchObject({ confirm: "tap", summary: "Run `eat`", sessionId: t.head.id });
+    expect(t.heart.runningCards()).not.toContain("app/APP-2");
+    await t.heart.approveAction(pending.id);
+    expect(t.heart.runningCards()).toContain("app/APP-2");
+    expect(chatSays(t.heart, t.head.id, "eat: Eating app: running APP-1, APP-2.")).toBe(true);
     await t.heart.command("app", "bask");
     await t.heart.chat(t.fang(), "sqlite");
     await t.heart.idle();
