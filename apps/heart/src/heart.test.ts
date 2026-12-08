@@ -4,8 +4,11 @@ import { join } from "node:path";
 import { Card, CardDetails } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { tempDir } from "../test/temp";
-import { type CardsBackend, MemoryBackend } from "./core/backend";
+import { type CardsBackend, GitHubBackend, MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
+import { cardToIssue } from "./github/cards";
+import { FakeIssues } from "./github/fake-issues";
+import { GitHub } from "./github/github";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
 import { cwdFolderName } from "./pipeline/runner";
@@ -42,6 +45,8 @@ function setup(
     /** The boros checkout the heart runs from (default: this repository, never updated). */
     repoDir?: string;
     update?: HeartUpdate;
+    /** Used by the heart instead of the in-memory backend. */
+    backend?: CardsBackend;
   } = {},
 ) {
   const root = tempDir("e2e");
@@ -90,7 +95,7 @@ function setup(
     paths,
     db,
     settings,
-    backend,
+    backend: extra.backend ?? backend,
     adapters: { fake },
     signals: () => ({
       cpu: 0.1,
@@ -7146,5 +7151,67 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
     await until(() => t.status("BOR-1") === "done");
     expect(t.backend.prs[0]?.merged).toBe(true);
+  });
+});
+
+describe("a card storage migration under way (FIX-48)", () => {
+  function onLabels() {
+    const issues = new FakeIssues();
+    for (let n = 1; n <= 30; n++) {
+      const issue = cardToIssue(
+        Card.parse({
+          ...newCard(`APP-${n}`),
+          project: "app",
+          status: "blocked",
+          createdAt: "2026-12-05T00:00:00Z",
+        }),
+      );
+      issues.seedIssue("me/app", { title: issue.title, body: issue.body, labels: issue.labels });
+    }
+    const gh: GitHub = Object.assign(Object.create(GitHub.prototype) as GitHub, { issues });
+    let now = new Date("2026-12-08T10:00:00Z");
+    const env = setup({ respond: () => "ok" }, undefined, {
+      backend: new GitHubBackend(async () => gh),
+      now: () => now,
+    });
+    return { ...env, issues, advance: (ms: number) => (now = new Date(now.getTime() + ms)) };
+  }
+
+  it("answers status and eat while it runs, and shows its progress", async () => {
+    const t = onLabels();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    t.issues.beforeBatch = () => gate;
+
+    expect(await t.heart.command("app", "rattle")).toContain(
+      "- moving cards to GitHub fields: 0/30 moved, 0 failed",
+    );
+    expect(await t.heart.command("app", "eat")).toContain("Eating app");
+    expect(await t.heart.command(null, "rattle")).toContain("0/30 moved");
+    expect(t.heart.cardMigrations()).toMatchObject([{ project: "app", total: 30, done: 0 }]);
+
+    release();
+    await expect.poll(() => t.heart.cardMigrations()).toEqual([]);
+    expect(await t.heart.command("app", "rattle")).not.toContain("moving cards");
+  });
+
+  it("shows why cards failed and retries them from the tick when due", async () => {
+    const t = onLabels();
+    t.issues.beforeBatch = async () => {
+      throw new Error("502 Bad Gateway");
+    };
+    await t.heart.command("app", "rattle");
+    await expect.poll(() => t.heart.cardMigrations()[0]?.retryAt).toBe("2026-12-08T10:01:00.000Z");
+    const status = await t.heart.command("app", "rattle");
+    expect(status).toContain("0/30 moved, 30 failed, retrying in 1 min");
+    expect(status).toContain("APP-1: 502 Bad Gateway");
+
+    t.issues.beforeBatch = null;
+    t.advance(2 * 60 * 1000);
+    await t.heart.tick();
+    await expect.poll(() => t.heart.cardMigrations()).toEqual([]);
+    expect(t.issues.labels.get("me/app")?.size).toBe(0);
   });
 });

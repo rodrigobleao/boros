@@ -1,7 +1,10 @@
 import type { Card, Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
+import { Db } from "../db/database";
+import { cardToIssue } from "../github/cards";
 import { FakeIssues } from "../github/fake-issues";
 import { GitHub } from "../github/github";
+import { MigrationStore } from "../github/migration-store";
 import { GitHubBackend, isCardBranch } from "./backend";
 
 const project: Project = {
@@ -36,6 +39,27 @@ function fakeGitHub(issues: FakeIssues): GitHub {
 }
 
 describe("GitHubBackend", () => {
+  it("keeps migration progress in the store given and resumes from it", async () => {
+    const issues = new FakeIssues();
+    const legacy = cardToIssue(card);
+    issues.seedIssue("acme/web", legacy);
+    issues.beforeBatch = async () => {
+      throw new Error("offline");
+    };
+    const store = new MigrationStore(new Db(":memory:"));
+    let now = new Date("2026-12-08T10:00:00Z");
+    const backend = new GitHubBackend(async () => gh);
+    const gh = fakeGitHub(issues);
+    backend.keepMigrations(store, () => now);
+    await backend.listCards(project);
+    await expect.poll(() => store.unfinished()[0]?.retryAt).toBe("2026-12-08T10:01:00.000Z");
+    issues.beforeBatch = null;
+    now = new Date("2026-12-08T10:02:00Z");
+    await backend.resumeMigration(project);
+    await expect.poll(() => store.unfinished()).toEqual([]);
+    expect(issues.labels.get("acme/web")?.size).toBe(0);
+  });
+
   it("stores cards on the project's board and reads them back", async () => {
     const issues = new FakeIssues();
     const backend = new GitHubBackend(async () => fakeGitHub(issues));

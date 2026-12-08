@@ -248,6 +248,21 @@ export type ProjectStatus = z.infer<typeof ProjectStatus>;
 export const ProjectInfo = Project.extend({ status: ProjectStatus });
 export type ProjectInfo = z.infer<typeof ProjectInfo>;
 
+/**
+ * GET /api/migrations lists these: a project's cards moving off boros labels to GitHub native fields, in the
+ * background (FIX-48). Finished migrations are not listed.
+ */
+export const CardMigration = z.object({
+  project: z.string(),
+  total: z.number().int().nonnegative(),
+  done: z.number().int().nonnegative(),
+  /** Cards that could not be moved yet, and why; boros retries them. */
+  failures: z.array(z.object({ card: z.string(), error: z.string() })),
+  /** When the next run is due; null while one runs or is about to. */
+  retryAt: z.string().nullable(),
+});
+export type CardMigration = z.infer<typeof CardMigration>;
+
 /** POST /api/projects/:slug/cards/:id/chat: the card's open chat, or the new one the heart started. */
 export const OpenCardChatResponse = z.object({ session: SessionInfo, created: z.boolean() });
 export type OpenCardChatResponse = z.infer<typeof OpenCardChatResponse>;

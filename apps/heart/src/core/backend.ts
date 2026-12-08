@@ -1,5 +1,6 @@
 import type { Card, CardStatus, Project } from "@boros/shared";
 import type { GitHub } from "../github/github";
+import type { MigrationStore } from "../github/migration-store";
 import { type CardChanges, type CardStoreHooks, GitHubCards } from "../github/native";
 
 export type { CardChanges } from "../github/native";
@@ -14,6 +15,10 @@ export interface CardsBackend {
    * rate limit) plus a fingerprint of board moves and deleted issues. Absent: every reconcile lists.
    */
   changes?(project: Project, etags: Record<string, string>): Promise<CardChanges>;
+  /** Keep the progress of card storage migrations in `store`, so a restart continues them (FIX-48). */
+  keepMigrations?(store: MigrationStore, now: () => Date): void;
+  /** Run an unfinished migration of the project again, if it is due; returns before the cards are moved. */
+  resumeMigration?(project: Project): Promise<void>;
   createCard(project: Project, card: Card): Promise<Card>;
   setStatus(project: Project, card: Card, status: CardStatus): Promise<void>;
   /** Rewrite a card's issue (title, body, board fields, milestone, dependencies) from the card. */
@@ -49,6 +54,7 @@ function repoOf(project: Project, card: Card): string {
 
 export class GitHubBackend implements CardsBackend {
   private store: { gh: GitHub; cards: GitHubCards } | null = null;
+  private migrations: { store: MigrationStore; now: () => Date } | null = null;
 
   /** `hooks` tell the heart about a missing token scope and a finished label migration (ADR 0037). */
   constructor(
@@ -58,8 +64,26 @@ export class GitHubBackend implements CardsBackend {
 
   private async cards(): Promise<GitHubCards> {
     const gh = await this.gh();
-    if (this.store?.gh !== gh) this.store = { gh, cards: new GitHubCards(gh.issues, this.hooks) };
+    if (this.store?.gh !== gh) {
+      const kept = this.migrations;
+      const cards = new GitHubCards(
+        gh.issues,
+        this.hooks,
+        kept ? () => kept.now().getTime() : undefined,
+        kept?.store,
+      );
+      this.store = { gh, cards };
+    }
     return this.store.cards;
+  }
+
+  /** Called once, before the first card operation. */
+  keepMigrations(store: MigrationStore, now: () => Date): void {
+    this.migrations = { store, now };
+  }
+
+  async resumeMigration(project: Project): Promise<void> {
+    await (await this.cards()).resumeMigration(project);
   }
 
   async listCards(project: Project): Promise<Card[]> {

@@ -1,7 +1,9 @@
 import type { Card, Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
+import { Db } from "../db/database";
 import { cardToIssue } from "./cards";
 import { FakeIssues } from "./fake-issues";
+import { MigrationStore } from "./migration-store";
 import { boardTitle, GitHubCards, ProjectScopeMissingError } from "./native";
 
 const project: Project = {
@@ -157,7 +159,7 @@ describe("GitHub native card fields", () => {
     const { gh, store } = setup();
     await store.createCard(project, card({ id: "WEB-1", version: "v2" }));
     await store.createCard(project, card({ id: "WEB-2", version: "v2" }));
-    expect(gh.milestoneList.get("acme/web")).toEqual([{ number: 1, title: "v2" }]);
+    expect(gh.milestoneList.get("acme/web")).toMatchObject([{ number: 1, title: "v2" }]);
     expect(gh.issue("acme/web", 1).milestone).toBe(1);
     expect(gh.issue("acme/web", 2).milestone).toBe(1);
     expect(gh.issue("acme/web", 1).body).not.toContain("version:");
@@ -255,6 +257,8 @@ describe("migration from boros labels", () => {
       Object.assign(new FakeIssues(), gh, { tokenScopes: ["repo"] }),
     ).listCards(project);
     const after = await store.listCards(project);
+    await store.migrationsSettled();
+    expect(await store.listCards(project)).toEqual(after);
     expect(after.map((c) => ({ ...c, issue: undefined })).sort((a, b) => a.id.localeCompare(b.id))).toEqual(
       before.map((c) => ({ ...c, issue: undefined })).sort((a, b) => a.id.localeCompare(b.id)),
     );
@@ -274,6 +278,7 @@ describe("migration from boros labels", () => {
   it("changes nothing when it runs again", async () => {
     const { gh, store, digest } = seeded();
     await store.listCards(project);
+    await store.migrationsSettled();
     const writes = gh.writes.length;
     const cards = await new GitHubCards(gh, {
       migrated: () => digest.push({ project: "x", summary: "" }),
@@ -294,6 +299,229 @@ describe("migration from boros labels", () => {
     });
     expect(gh.writes).toEqual([]);
     expect(digest).toEqual([]);
+  });
+});
+
+describe("a long migration", () => {
+  const id = (n: number) => `WEB-${n}`;
+
+  /** `count` cards on labels; `deps` maps a card number to the numbers it depends on. */
+  function world(count: number, deps: Record<number, number[]> = {}) {
+    const gh = new FakeIssues();
+    for (let n = 1; n <= count; n++) {
+      const issue = cardToIssue(card({ id: id(n), status: "blocked", dependsOn: (deps[n] ?? []).map(id) }));
+      gh.seedIssue("acme/web", { title: issue.title, body: issue.body, labels: issue.labels });
+    }
+    const progress = new MigrationStore(new Db(":memory:"));
+    const problems: string[] = [];
+    const digest: string[] = [];
+    let now = Date.parse("2026-12-08T10:00:00Z");
+    /** A heart process: its own card store over the same GitHub and the same progress. */
+    const boot = () =>
+      new GitHubCards(
+        gh,
+        { problem: (t) => problems.push(t), migrated: (_, summary) => digest.push(summary) },
+        () => now,
+        progress,
+      );
+    return { gh, progress, problems, digest, boot, advance: (ms: number) => (now += ms) };
+  }
+
+  /** Holds batched requests from the `from`th on, until released. */
+  function holdBatches(gh: FakeIssues, from = 1) {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = () => {};
+    const held = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const requests: number[] = [];
+    gh.beforeBatch = async (writes) => {
+      requests.push(writes.length);
+      if (requests.length < from) return;
+      reached();
+      await gate;
+    };
+    return { held, release, requests };
+  }
+
+  const statusOnBoard = (gh: FakeIssues, number: number) =>
+    gh.boardValues(gh.boards[0]?.id ?? "", gh.issue("acme/web", number).nodeId)["Card status"];
+
+  it("lists the cards without waiting for the migration", async () => {
+    const { gh, boot } = world(60);
+    const { held } = holdBatches(gh);
+    const store = boot();
+    const cards = await store.listCards(project);
+    await held;
+    expect(cards).toHaveLength(60);
+    expect(cards.every((c) => c.status === "blocked")).toBe(true);
+    expect(await store.listCards(project)).toHaveLength(60);
+  });
+
+  it("runs one migration at a time, however many listings ask", async () => {
+    const { gh, boot, digest } = world(60);
+    const { requests, held, release } = holdBatches(gh);
+    const store = boot();
+    await Promise.all([store.listCards(project), store.listCards(project), store.listCards(project)]);
+    await held;
+    await store.listCards(project);
+    await store.resumeMigration(project);
+    expect(requests).toHaveLength(1);
+    release();
+    await store.migrationsSettled();
+    expect(requests).toHaveLength(3);
+    expect(digest).toHaveLength(1);
+  });
+
+  it("writes a card boros moves while the migration holds another, and never moves it back", async () => {
+    const { gh, boot } = world(60);
+    const { held, release } = holdBatches(gh);
+    const store = boot();
+    const cards = await store.listCards(project);
+    await held;
+    const later = byId(cards, id(40));
+    if (!later) throw new Error("no card");
+    await store.setStatus(project, later, "in_progress");
+    expect(statusOnBoard(gh, 40)).toBe("in_progress");
+    release();
+    await store.migrationsSettled();
+    expect(statusOnBoard(gh, 40)).toBe("in_progress");
+    expect(byId(await store.listCards(project), id(40))?.status).toBe("in_progress");
+  });
+
+  it("makes a write of a card in the batch under way wait for that batch", async () => {
+    const { gh, boot } = world(30);
+    const { held, release } = holdBatches(gh);
+    const store = boot();
+    const cards = await store.listCards(project);
+    await held;
+    const first = byId(cards, id(1));
+    if (!first) throw new Error("no card");
+    const write = store.setStatus(project, first, "ready");
+    release();
+    await write;
+    await store.migrationsSettled();
+    expect(statusOnBoard(gh, 1)).toBe("ready");
+  });
+
+  it("migrates N cards in about N/25 write requests", async () => {
+    const { gh, boot } = world(200, { 3: [1], 90: [2], 200: [199] });
+    const store = boot();
+    await store.listCards(project);
+    await store.migrationsSettled();
+    // 2 requests add the 200 issues to the board; 8 carry the cards; 1 more may finish the last bodies.
+    expect(gh.batches.length).toBeLessThanOrEqual(200 / 25 + 3);
+    expect(gh.labels.get("acme/web")?.size).toBe(0);
+    expect(gh.issue("acme/web", 200).blockedBy).toEqual([gh.issue("acme/web", 199).databaseId]);
+    expect(gh.issue("acme/web", 200).body).not.toContain("dependsOn");
+  });
+
+  it("moves the other cards past a failing link, survives a restart and retries until it works", async () => {
+    const { gh, progress, boot, advance, problems, digest } = world(80, { 5: [4] });
+    gh.failingLinks.add("acme/web#5");
+    // The first process stops with its second batch in flight.
+    const { held } = holdBatches(gh, 2);
+    await boot().listCards(project);
+    await held;
+    const before = progress.unfinished()[0];
+    expect(before).toMatchObject({ project: "app", total: 80, done: 24 });
+    expect(before?.failures).toEqual([{ card: id(5), error: "Could not add the blocking issue" }]);
+
+    gh.beforeBatch = null;
+    const written = gh.writes.length;
+    const second = boot();
+    await second.listCards(project);
+    await second.migrationsSettled();
+    // Cards already moved are not written again.
+    expect(gh.writes.slice(written).filter((w) => w === "updateIssue acme/web#1")).toEqual([]);
+    expect(progress.unfinished()[0]).toMatchObject({ done: 79, failures: [{ card: id(5) }] });
+    expect(problems).toEqual(["Card migration of app: 1 card failed"]);
+    // Nothing is lost while it fails: the labels stay and the dependency is still read.
+    expect(gh.labels.get("acme/web")?.size).toBeGreaterThan(0);
+    const during = byId(await second.listCards(project), id(5));
+    expect(during).toMatchObject({ status: "blocked", dependsOn: [id(4)] });
+    expect(digest).toEqual([]);
+
+    // Not retried before its time.
+    const requests = gh.batches.length;
+    await second.resumeMigration(project);
+    await second.migrationsSettled();
+    expect(gh.batches).toHaveLength(requests);
+
+    gh.failingLinks.clear();
+    advance(2 * 60 * 1000);
+    await second.resumeMigration(project);
+    await second.migrationsSettled();
+    expect(progress.unfinished()).toEqual([]);
+    expect(gh.labels.get("acme/web")?.size).toBe(0);
+    expect(gh.issue("acme/web", 5).blockedBy).toEqual([gh.issue("acme/web", 4).databaseId]);
+    expect(digest).toHaveLength(1);
+    expect(digest[0]).toContain("80 cards");
+    expect(byId(await second.listCards(project), id(5))?.dependsOn).toEqual([id(4)]);
+  });
+
+  it("records a request that fails and goes on with the next batch", async () => {
+    const { gh, progress, boot } = world(60);
+    let requests = 0;
+    gh.beforeBatch = async () => {
+      requests += 1;
+      if (requests === 1) throw new Error("502 Bad Gateway");
+    };
+    const store = boot();
+    await store.listCards(project);
+    await store.migrationsSettled();
+    expect(progress.unfinished()[0]).toMatchObject({ done: 35, total: 60 });
+    expect(progress.unfinished()[0]?.failures).toHaveLength(25);
+    expect(progress.unfinished()[0]?.retryAt).toBe("2026-12-08T10:01:00.000Z");
+  });
+});
+
+describe("a migration GitHub stops answering", () => {
+  function legacyWorld(count: number) {
+    const gh = new FakeIssues();
+    for (let n = 1; n <= count; n++) {
+      const issue = cardToIssue(card({ id: `WEB-${n}` }));
+      gh.seedIssue("acme/web", { title: issue.title, body: issue.body, labels: issue.labels });
+    }
+    const progress = new MigrationStore(new Db(":memory:"));
+    let requests = 0;
+    gh.beforeBatch = async () => {
+      requests += 1;
+      throw new Error("API rate limit exceeded");
+    };
+    const store = new GitHubCards(gh, {}, () => Date.parse("2026-12-08T10:00:00Z"), progress);
+    return { gh, progress, store, requests: () => requests };
+  }
+
+  it("stops after three failed requests in a row and waits", async () => {
+    const { progress, store, requests } = legacyWorld(200);
+    await store.listCards(project);
+    await store.migrationsSettled();
+    expect(requests()).toBe(3);
+    expect(progress.unfinished()[0]).toMatchObject({ done: 0, retryAt: "2026-12-08T10:01:00.000Z" });
+  });
+
+  it("refuses to read stale labels if the token loses the project scope halfway", async () => {
+    const { gh, progress, store } = legacyWorld(3);
+    await store.listCards(project);
+    await store.migrationsSettled();
+    gh.tokenScopes = ["repo"];
+    const restarted = new GitHubCards(gh, {}, () => 0, progress);
+    await expect(restarted.listCards(project)).rejects.toBeInstanceOf(ProjectScopeMissingError);
+  });
+
+  it("backs off when a resume cannot reach GitHub", async () => {
+    const { gh, progress } = legacyWorld(3);
+    progress.begin("app", ["WEB-1"], "2026-12-08T09:00:00.000Z");
+    gh.findBoard = async () => {
+      throw new Error("offline");
+    };
+    const store = new GitHubCards(gh, {}, () => Date.parse("2026-12-08T10:00:00Z"), progress);
+    await expect(store.resumeMigration(project)).rejects.toThrow("offline");
+    expect(progress.unfinished()[0]?.retryAt).toBe("2026-12-08T10:01:00.000Z");
   });
 });
 
@@ -325,6 +553,7 @@ describe("without the project scope", () => {
     gh.tokenScopes = ["repo", "project"];
     advance(60 * 60 * 1000);
     const cards = await store.listCards(project);
+    await store.migrationsSettled();
     expect(gh.boards).toHaveLength(1);
     expect(gh.labels.get("acme/web")?.size).toBe(0);
     expect(byId(cards, "WEB-1")?.status).toBe("ready");

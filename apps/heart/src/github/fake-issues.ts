@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto";
-import type { Board, BoardField, GitHubIssues, IssuesVersion, IssueWrite, RawIssue } from "./port";
+import type {
+  Board,
+  BoardField,
+  CardWrite,
+  GitHubIssues,
+  IssuesVersion,
+  IssueWrite,
+  Milestone,
+  RawIssue,
+} from "./port";
 
 interface FakeIssue {
   repo: string;
@@ -30,7 +39,7 @@ export class FakeIssues implements GitHubIssues {
   orgTypes = new Map<string, string[]>();
   issues: FakeIssue[] = [];
   labels = new Map<string, Set<string>>();
-  milestoneList = new Map<string, Array<{ number: number; title: string }>>();
+  milestoneList = new Map<string, Milestone[]>();
   boards: FakeBoard[] = [];
   /** Every call that changes something, in order: `method repo-or-board …`. */
   writes: string[] = [];
@@ -207,17 +216,18 @@ export class FakeIssues implements GitHubIssues {
     for (const i of this.issues) if (i.repo === repo) i.labels = i.labels.filter((l) => l !== name);
   }
 
-  async milestones(repo: string): Promise<Array<{ number: number; title: string }>> {
+  async milestones(repo: string): Promise<Milestone[]> {
     return [...(this.milestoneList.get(repo) ?? [])];
   }
 
-  async createMilestone(repo: string, title: string): Promise<number> {
+  async createMilestone(repo: string, title: string): Promise<Milestone> {
     this.writes.push(`createMilestone ${repo} ${title}`);
     const list = this.milestoneList.get(repo) ?? [];
     const number = list.length + 1;
-    list.push({ number, title });
+    const milestone = { number, nodeId: `M_${repo}_${number}`, title };
+    list.push(milestone);
     this.milestoneList.set(repo, list);
-    return number;
+    return milestone;
   }
 
   /**
@@ -320,5 +330,62 @@ export class FakeIssues implements GitHubIssues {
     if (!item) throw new Error(`no item ${itemId}`);
     if (item.values.has(fieldId)) this.writes.push(`clearFieldValue ${itemId} ${fieldId}`);
     item.values.delete(fieldId);
+  }
+
+  /** Batched write requests, in order: how many writes each one carried. */
+  batches: number[] = [];
+  /** Issues (`repo#number`) whose "blocked by" links cannot be added in a batch. */
+  readonly failingLinks = new Set<string>();
+  /** Awaited before a batch is applied: a test holds a request in flight, or fails it, here. */
+  beforeBatch: ((writes: CardWrite[]) => Promise<void>) | null = null;
+
+  async addManyToBoard(
+    boardId: string,
+    issueNodeIds: string[],
+  ): Promise<Array<{ itemId: string } | { error: string }>> {
+    this.batches.push(issueNodeIds.length);
+    const out: Array<{ itemId: string }> = [];
+    for (const id of issueNodeIds) out.push({ itemId: await this.addToBoard(boardId, id) });
+    return out;
+  }
+
+  async writeBatch(writes: CardWrite[]): Promise<Array<string | null>> {
+    await this.beforeBatch?.(writes);
+    this.batches.push(writes.length);
+    const results: Array<string | null> = [];
+    for (const w of writes) results.push(await this.apply(w));
+    return results;
+  }
+
+  private byNodeId(nodeId: string): FakeIssue {
+    const found = this.issues.find((i) => i.nodeId === nodeId);
+    if (!found) throw new Error(`no issue ${nodeId}`);
+    return found;
+  }
+
+  private async apply(w: CardWrite): Promise<string | null> {
+    if (w.kind === "field") {
+      if (w.optionId === null) await this.clearFieldValue(w.boardId, w.itemId, w.fieldId);
+      else await this.setFieldValue(w.boardId, w.itemId, w.fieldId, w.optionId);
+      return null;
+    }
+    if (w.kind === "blockedBy") {
+      if (this.failingLinks.has(`${w.repo}#${w.number}`)) return "Could not add the blocking issue";
+      return this.addBlockedBy(w.repo, w.number, w.blockerDatabaseId).then(
+        () => null,
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      );
+    }
+    const issue = this.byNodeId(w.issueId);
+    if (w.kind === "closedAs") {
+      await this.updateIssue(issue.repo, issue.number, { state: "closed", stateReason: w.reason });
+      return null;
+    }
+    const milestone = this.milestoneList.get(issue.repo)?.find((m) => m.nodeId === w.milestoneId);
+    await this.updateIssue(issue.repo, issue.number, {
+      ...(w.body !== undefined ? { body: w.body } : {}),
+      ...(milestone ? { milestone: milestone.number } : {}),
+    });
+    return null;
   }
 }

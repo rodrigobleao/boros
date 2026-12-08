@@ -9,6 +9,7 @@ import { useCurrentProject } from "../lib/project";
 import { agentState } from "../lib/status";
 import { ChatList } from "./ChatList";
 import { DigestNavLink } from "./DigestViews";
+import { MigrationBanner } from "./MigrationBanner";
 import { ProjectSwitcher } from "./ProjectTabs";
 
 function Ring({ active }: { active: boolean }) {
@@ -222,6 +223,7 @@ export function Shell() {
           </Link>
         </div>
       </header>
+      <MigrationBanner />
 
       <div className="flex min-h-0 flex-1">
         <aside className="hidden w-64 shrink-0 overflow-y-auto border-r border-border bg-surface md:block">
