@@ -60,6 +60,8 @@ export const EVENTS = [
   "eat.paused",
   "eat.resumed",
   "eat.finished",
+  /** A `lick all` ended: its run summary is ready (UI-35). */
+  "lick.finished",
   "feasting.started",
   "feasting.finished",
   "usage.50",

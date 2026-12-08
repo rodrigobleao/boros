@@ -7,6 +7,10 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ## [Unreleased]
 
 ### Changed
+- Head rules: a card whose branch is on the remote always continues on it, after a restart, a recovery or a retry; its
+  open pull request is never overwritten and pushes only use `--force-with-lease`. `retry_card` with
+  `"from": "scratch"` is the only way to start a card over: it closes the open pull request with a comment and the
+  next run starts a new branch (FIX-63).
 - Head rules and `plan-cards` skill: `update_card` edits a backlog card in place (`title`, `description`, `acceptance`, `dependsOn`, `lane`,
   `priorityCritical`) and takes `priorityCritical` on any unfinished card. A failed action holds back the actions of
   the same message that depend on it; cancellations run after the other card actions, and commands after them
@@ -25,6 +29,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - Conflict protocol (`protocols/conflict.md`): a fang resolves the conflicts left when boros squashes a blocked
   card's branch and rebases it on the default branch, keeping both sides' intent and running the checks; boros
   finishes the rebase and merges only after CI is green on the resolved commit (ADR 0040, HEART-24).
+- Defaults: the `lick.finished` event (passive): a `lick all` ended and its run summary is ready; `eat.finished` now
+  links to the eat's run summary too (UI-35).
 - Defaults: `github.reconcileSeconds` (60): the tick decides from the local card cache and never calls GitHub; each
   project's cards are reconciled with GitHub this often, and at once after boros changes one of its cards (HEART-54).
   Each reconcile first asks whether anything changed: a conditional request on the issues (ETag; a longer

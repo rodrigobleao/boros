@@ -268,3 +268,26 @@ describe("run_command", () => {
     expect(parse(fields).errors).toHaveLength(1);
   });
 });
+
+describe("retrying a card", () => {
+  const retry = (extra: Record<string, unknown>) =>
+    parseActions(
+      `\`\`\`boros-action\n${JSON.stringify({ action: "retry_card", card: "APP-1", reason: "x", ...extra })}\n\`\`\``,
+    );
+
+  it("continues on the card's branch unless it says otherwise", () => {
+    expect(retry({}).actions).toEqual([{ action: "retry_card", card: "APP-1", reason: "x" }]);
+  });
+
+  it("restarts from scratch only when asked explicitly", () => {
+    expect(retry({ from: "scratch" }).actions).toEqual([
+      { action: "retry_card", card: "APP-1", reason: "x", from: "scratch" },
+    ]);
+  });
+
+  it("rejects any other start", () => {
+    const r = retry({ from: "main" });
+    expect(r.actions).toEqual([]);
+    expect(r.errors).toHaveLength(1);
+  });
+});

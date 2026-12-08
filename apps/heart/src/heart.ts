@@ -44,9 +44,9 @@ import { Notifier } from "./notifications/notifier";
 import type { BorosPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { sameProblem } from "./pipeline/duplicates";
-import { conflictProtocol, digestWhy, RecoveryStore } from "./pipeline/recovery";
+import { blockedWhy, conflictProtocol, digestWhy, RecoveryStore } from "./pipeline/recovery";
 import { RescueService } from "./pipeline/rescue";
-import { CardRunner } from "./pipeline/runner";
+import { CardRunner, type RetryFrom } from "./pipeline/runner";
 import { scopeMatcher } from "./pipeline/write-request";
 import { PreyService } from "./prey/service";
 import { projectContext } from "./project/context";
@@ -55,6 +55,8 @@ import { PREY_SLUG, Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
 import { CachedBackend } from "./reconcile/cached-backend";
 import { Reconciler } from "./reconcile/reconciler";
+import { RunLog } from "./runs/runs";
+import { NO_TOKENS, type RunFacts, runSummaryLine } from "./runs/summary";
 import type { RuntimeAdapter } from "./runtimes/types";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
 import { isCriticalFix, pickPreemptable } from "./scheduler/express";
@@ -194,6 +196,8 @@ export class Heart {
   readonly interviews: InterviewQueue;
   /** Blocked cards' causes and their automatic retries, which the tick starts when due (ADR 0040). */
   readonly recovery: RecoveryStore;
+  /** Each eat and lick all, and the summary the user sees when it ends (UI-35). */
+  readonly runs: RunLog;
   private running = new Map<string, Promise<unknown>>(); // key project/card
   /** The card in the express slot (project/card): one critical fix that runs beside the full agent slots. */
   private express: string | null = null;
@@ -284,6 +288,7 @@ export class Heart {
       settings: d.settings,
       usage: this.usage,
       notify: (e, t, b, u) => this.notify(e, t, b, u),
+      finished: (project) => this.runEnded(project, "eat"),
       now: this.now,
     });
     this.provisioner = new Provisioner({
@@ -374,7 +379,18 @@ export class Heart {
         this.sessions.setChatMode(sessionId, mode);
       },
       publish: (project) => this.hub.publish({ type: "interviews.updated", project }, project),
+      started: (project, cards) => {
+        this.runs.start(project, "lick_all", cards);
+      },
+      failed: (project, card, why) => this.runs.fail(project, "lick_all", card, why),
+      finished: (project) => this.runEnded(project, "lick_all"),
       warn: (message) => this.d.log?.warn(message),
+      now: this.now,
+    });
+    this.runs = new RunLog({
+      db: d.db,
+      facts: (project, window) => this.runFacts(project, window),
+      items: async (project) => (await this.digest.view(project)).items,
       now: this.now,
     });
     this.judge = new Judge({
@@ -576,8 +592,8 @@ export class Heart {
 
   /**
    * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions,
-   * release its leases and put its cards back in Ready so they run again from the default branch (a retried card,
-   * from its own branch).
+   * release its leases and put its cards back in Ready so they run again: on their branch when it is on the remote
+   * (its pull request is never overwritten) or they were retried, otherwise from the default branch.
    */
   async recover(): Promise<string[]> {
     const ended = this.now().toISOString();
@@ -624,9 +640,10 @@ export class Heart {
           .catch(() => {});
         continue;
       }
+      // Its next run continues on its branch whenever that branch is on the remote (FIX-63).
       const from = this.runner.isRetry(project.slug, card.id)
         ? "continues on its branch"
-        : "starts again from the default branch";
+        : "continues on its branch if it pushed one, otherwise starts from the default branch";
       await this.setCardStatus(project, card, "ready");
       restarted.push(`${project.slug}/${card.id}`);
       this.notify(
@@ -757,6 +774,7 @@ export class Heart {
           this.problem(e, `closing ${card.id}'s pull request`);
           return [] as number[];
         });
+      if (closed.length > 0) this.runner.forgetPullRequest(project.slug, card.id);
       if (closed.length > 0)
         await this.backend
           .comment(project, card, `Closed its pull request(s): ${closed.map((n) => `#${n}`).join(", ")}.`)
@@ -1856,12 +1874,21 @@ export class Heart {
       case "retry_card": {
         const project = this.ownProject(projectSlug);
         const before = await this.findCard(project, action.card);
-        const { branch, found } = await this.retryCard(project.slug, action.card, action.reason);
-        const entry = this.audit(project.slug, action.card, "retry_card", describeAction(action), before);
-        note(
-          projectSlug,
-          `${action.card} is back in Ready; it ${found ? `continues on branch ${branch}` : "starts from the default branch (its branch no longer exists)"}.${auditNote([entry.id])}`,
+        const from = action.from ?? "branch";
+        const { branch, found, closed } = await this.retryCard(
+          project.slug,
+          action.card,
+          action.reason,
+          from,
         );
+        const entry = this.audit(project.slug, action.card, "retry_card", describeAction(action), before);
+        const where =
+          from === "scratch"
+            ? `restarts from scratch on a new branch ${branch}${closed.length > 0 ? ` (closed ${closed.map((n) => `#${n}`).join(", ")})` : ""}`
+            : found
+              ? `continues on branch ${branch}`
+              : "starts from the default branch (its branch no longer exists)";
+        note(projectSlug, `${action.card} is back in Ready; it ${where}.${auditNote([entry.id])}`);
         return;
       }
       case "update_card": {
@@ -2220,6 +2247,89 @@ export class Heart {
   }
 
   /**
+   * A run ended: freeze its summary and send the notification that opens it (UI-35). Deferred, since the queue and
+   * the economy call in from inside database transactions; a run that was never recorded (started before an
+   * upgrade) gets the plain notification.
+   */
+  private runEnded(project: string, kind: "eat" | "lick_all"): void {
+    const title = kind === "eat" ? `Eat finished for ${project}` : `lick all finished for ${project}`;
+    const event = kind === "eat" ? "eat.finished" : "lick.finished";
+    void Promise.resolve()
+      .then(() => this.runs.end(project, kind))
+      .then((summary) => {
+        if (summary) this.notify(event, title, runSummaryLine(summary), `/p/${project}/runs/${summary.id}`);
+        else
+          this.notify(
+            event,
+            title,
+            kind === "eat" ? "No more ready cards" : "Its interviews ended",
+            `/p/${project}`,
+          );
+      })
+      .catch((e: unknown) => {
+        this.problem(e, `run summary of ${project}`);
+        this.notify(event, title, "Its summary could not be built: see the digest", `/p/${project}`);
+      });
+  }
+
+  /** What a run summary is built from: the project now, and the merges, sessions and tokens of its window. */
+  private async runFacts(project: string, window: { since: string; until: string }): Promise<RunFacts> {
+    const sources = await this.digestSources(project);
+    const cards = this.d.db
+      .all<{ json: string }>("SELECT json FROM cards WHERE project = ?", project)
+      .map((r) => JSON.parse(r.json) as Card);
+    const why: Record<string, string> = {};
+    for (const s of sources.stuck) why[s.card.id] ??= s.why;
+    // The digest leaves out a card waiting for its automatic retry; the run summary still says why it stopped.
+    for (const c of cards.filter((x) => x.status === "blocked" && !why[x.id])) {
+      const recovery = this.recovery.get(project, c.id);
+      if (recovery) why[c.id] = blockedWhy(recovery).replace(/\s+/g, " ").slice(0, 300);
+    }
+    // A card ran when a fang or a reviewer worked on it during the run.
+    const ran = this.d.db.all<{ card_id: string }>(
+      `SELECT DISTINCT card_id FROM sessions WHERE project = ? AND card_id IS NOT NULL AND kind IN ('fang', 'chew')
+         AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)`,
+      project,
+      window.until,
+      window.since,
+    );
+    const t = this.d.db.get<{
+      input: number;
+      output: number;
+      cache_read: number;
+      cache_write: number;
+      cost: number | null;
+    }>(
+      `SELECT COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output,
+         COALESCE(SUM(cache_read_input_tokens), 0) AS cache_read,
+         COALESCE(SUM(cache_creation_input_tokens), 0) AS cache_write, SUM(cost_usd) AS cost
+       FROM llm_calls WHERE project = ? AND at >= ? AND at <= ?`,
+      project,
+      window.since,
+      window.until,
+    );
+    const tokens = t
+      ? {
+          input: t.input,
+          output: t.output,
+          cacheRead: t.cache_read,
+          cacheWrite: t.cache_write,
+          total: t.input + t.output + t.cache_read + t.cache_write,
+          costUsd: t.cost,
+        }
+      : NO_TOKENS;
+    return {
+      cards,
+      decisions: this.decisions.list(project),
+      merged: this.digest.mergedBetween(project, window.since, window.until),
+      ran: ran.map((c) => c.card_id),
+      why,
+      tokens,
+      idle: sources.idle,
+    };
+  }
+
+  /**
    * A fang's widening was granted (by the heart, the judge or the user's tap): the card's write scope grows, on its
    * issue and in its lease, so the scheduler counts the new paths, and `comment` (with the fang's justification) is
    * posted on the issue.
@@ -2391,8 +2501,11 @@ export class Heart {
 
   // ---------- retry ----------
 
-  /** Put a blocked card back in Ready; its next run continues on its existing branch and pull request. */
-  async retryCard(projectSlug: string, cardId: string, reason: string) {
+  /**
+   * Put a blocked card back in Ready; its next run continues on its existing branch and pull request, or, with
+   * `from: "scratch"`, closes that pull request with a comment and starts a new branch.
+   */
+  async retryCard(projectSlug: string, cardId: string, reason: string, from: RetryFrom = "branch") {
     const project = this.projects.get(projectSlug);
     const card = await this.findCard(project, cardId);
     if (card.status !== "blocked")
@@ -2401,7 +2514,7 @@ export class Heart {
       throw new Error(`${cardId} is run by the heart, not by a fang: it cannot be retried`);
     // The user's retry replaces any automatic one, and its cause counts from zero again (ADR 0040).
     this.recovery.drop(project.slug, card.id);
-    const retry = await this.runner.prepareRetry(project, card, reason);
+    const retry = await this.runner.prepareRetry(project, card, reason, from);
     await this.setCardStatus(project, card, "ready");
     return retry;
   }
@@ -2690,6 +2803,7 @@ export class Heart {
         // (principle 1), so eat never refuses the whole project.
         const check = describePreflight(preflight(await this.cards(project)));
         this.economy.setEat(project.slug, "eating", arg ?? null);
+        this.runs.start(project.slug, "eat");
         this.notify("eat.started", `Eating ${project.slug}`, "Executing ready cards", `/feast`);
         const reply = await this.eatReply(project, await this.tick());
         return [
@@ -3347,6 +3461,7 @@ export class Heart {
           project,
           card,
           `Automatic retry ${n} for cause \`${due.cause}\` (ADR 0040).`,
+          "branch",
           { cause: due.cause, blocked: due.reason },
         );
         await this.setCardStatus(project, card, "ready");
@@ -3649,7 +3764,9 @@ export function describeAction(action: HeadAction): string {
     case "close_card":
       return `Close ${action.card} as done (already in ${action.commit}): ${action.reason}`;
     case "retry_card":
-      return `Retry ${action.card} from its existing branch: ${action.reason}`;
+      return action.from === "scratch"
+        ? `Restart ${action.card} from scratch, closing its pull request: ${action.reason}`
+        : `Retry ${action.card} from its existing branch: ${action.reason}`;
     case "update_card": {
       const c = action.changes;
       const parts = [

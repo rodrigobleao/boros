@@ -325,6 +325,7 @@ export const NOTIFICATION_KIND_OF: Record<EventName, NotificationKind> = {
   "eat.paused": "progress",
   "eat.resumed": "progress",
   "eat.finished": "progress",
+  "lick.finished": "progress",
   "feasting.started": "progress",
   "feasting.finished": "progress",
   "card.budget_alert": "system",

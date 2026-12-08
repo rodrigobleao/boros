@@ -315,11 +315,15 @@ export const HeadAction = z.discriminatedUnion("action", [
     commit: z.string().regex(/^[0-9a-f]{7,40}$/, "a commit SHA (7 to 40 hex characters)"),
     reason: z.string().min(1).max(2_000),
   }),
-  /** Run a blocked card again from its existing branch and pull request. Needs a tap. */
+  /**
+   * Run a blocked card again from its existing branch and pull request. `from: "scratch"` is the explicit restart
+   * from scratch: its pull request is closed with a comment and the next run starts a new branch.
+   */
   z.object({
     action: z.literal("retry_card"),
     card: CardId,
     reason: RetryReason,
+    from: z.enum(["branch", "scratch"]).optional(),
   }),
   /** Change a card that is not done; the issue is rewritten and a running card picks it up. Needs a tap. */
   z.object({

@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { PendingRunSummary } from "./components/RunSummary";
 import { Shell } from "./components/Shell";
 import { api } from "./lib/api";
 import { LiveContext } from "./lib/hooks";
@@ -29,13 +30,22 @@ import {
   NotificationRoute,
   ProjectChatPage,
   ProjectsPage,
+  RunSummaryPage,
   TrailPage,
 } from "./routes/pages";
 import { PreyPage } from "./routes/prey";
 import { SettingsPage } from "./routes/settings";
 import "./styles.css";
 
-const rootRoute = createRootRoute({ component: () => <Outlet /> });
+// An ended run's summary the user has not seen opens over any page (UI-35).
+const rootRoute = createRootRoute({
+  component: () => (
+    <>
+      <Outlet />
+      <PendingRunSummary />
+    </>
+  ),
+});
 const shell = createRoute({ getParentRoute: () => rootRoute, id: "shell", component: Shell });
 const home = createRoute({ getParentRoute: () => shell, path: "/", component: HomePage });
 const newProject = createRoute({ getParentRoute: () => shell, path: "/new", component: NewProjectPage });
@@ -59,6 +69,11 @@ const digest = createRoute({
   getParentRoute: () => shell,
   path: "/p/$project/digest",
   component: DigestPage,
+});
+const runSummary = createRoute({
+  getParentRoute: () => shell,
+  path: "/p/$project/runs/$run",
+  component: RunSummaryPage,
 });
 const board = createRoute({
   getParentRoute: () => shell,
@@ -100,6 +115,7 @@ const routeTree = rootRoute.addChildren([
     fang,
     trail,
     digest,
+    runSummary,
     board,
     feast,
     settings,

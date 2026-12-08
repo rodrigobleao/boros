@@ -320,6 +320,47 @@ describe("heart end to end (fake agents, real git)", () => {
   });
 });
 
+describe("run summaries (UI-35)", () => {
+  it("sends an eat's summary when the eat ends: merged and blocked cards, with cause and boros's action", async () => {
+    const { heart: h, backend } = setup({
+      respond: (opts) =>
+        opts.level === "planner"
+          ? `\`\`\`boros-action\n${JSON.stringify({
+              action: "create_cards",
+              cards: [
+                newCard("APP-5", { writeScope: ["src/a/**"] }),
+                newCard("APP-6", { writeScope: ["src/b/**"] }),
+              ],
+            })}\n\`\`\``
+          : opts.level === "investigator"
+            ? approve
+            : report("done"),
+      writes: { "src/a/a.ts": "a\n", "src/b/b.ts": "b\n" },
+    });
+    await createCards(h, []);
+    await h.command("app", "eat");
+    await h.idle();
+    await h.tick();
+    await until(() => h.notifier.list().some((n) => n.event === "eat.finished"));
+    const url = h.notifier.list().find((n) => n.event === "eat.finished")?.url ?? "";
+    const id = Number(/^\/p\/app\/runs\/(\d+)$/.exec(url)?.[1]);
+    const summary = await h.runs.summary("app", id);
+    const cards = [...backend.cards.values()];
+    const ids = (status: string) =>
+      cards
+        .filter((c) => c.status === status)
+        .map((c) => c.id)
+        .sort();
+    expect(summary?.merged.map((m) => m.card).sort()).toEqual(ids("done"));
+    expect(summary?.blocked.map((b) => b.card).sort()).toEqual(ids("blocked"));
+    for (const b of summary?.blocked ?? []) {
+      expect(b.cause).not.toBe("no reason recorded");
+      expect(b.action).not.toBe("");
+    }
+    expect(h.runs.unseen().map((r) => r.id)).toEqual([id]);
+  });
+});
+
 describe("scheduling safety", () => {
   it("never runs two cards with overlapping scopes at once", async () => {
     const { heart: h } = setup({
@@ -1414,6 +1455,101 @@ describe("retrying a blocked card", () => {
     await t.rerun();
     expect(t.status()).toBe("done");
     expect(t.files()).toContain("src/first.ts");
+  });
+
+  describe("whose branch is on the remote with an open pull request (FIX-63)", () => {
+    /** The card has pushed its branch and opened its pull request; the local branch is gone, so only the remote holds the work. */
+    const pushedCard = async () => {
+      const t = await blockedCard({ origin: true });
+      expect(t.backend.prs).toEqual([expect.objectContaining({ branch: BRANCH, merged: false })]);
+      git(t.code, "branch", "-D", BRANCH);
+      const pushed = git(t.remote, "rev-parse", BRANCH).trim();
+      return { ...t, pushed };
+    };
+    /** The remote branch kept the earlier work, gained the new run's, and the one pull request was merged. */
+    const continuedOnRemote = (t: Awaited<ReturnType<typeof pushedCard>>) => {
+      expect(t.status()).toBe("done");
+      expect(git(t.remote, "merge-base", "--is-ancestor", t.pushed, BRANCH)).toBe("");
+      const files = git(t.remote, "ls-tree", "-r", "--name-only", BRANCH);
+      expect(files).toContain("src/first.ts");
+      expect(files).toContain("src/second.ts");
+      expect(t.backend.prs).toEqual([expect.objectContaining({ branch: BRANCH, merged: true })]);
+    };
+    const backTo = async (t: Awaited<ReturnType<typeof pushedCard>>, status: "in_progress" | "review") => {
+      const card = t.backend.cards.get("app/APP-1");
+      if (!card) throw new Error("APP-1 is missing");
+      await t.backend.setStatus(t.heart.projects.get("app"), card, status);
+    };
+
+    it("continues on the remote branch after boros restarts while the card runs", async () => {
+      const t = await pushedCard();
+      await backTo(t, "in_progress");
+      t.db.run(
+        "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-1', '[]', '2026-01-01')",
+      );
+      expect(await t.heart.recover()).toEqual(["app/APP-1"]);
+      await t.rerun();
+      expect(t.brief()).toContain(`existing branch \`${BRANCH}\``);
+      continuedOnRemote(t);
+    });
+
+    it("continues on the remote branch when recovery finds the card orphaned in review", async () => {
+      const t = await pushedCard();
+      await backTo(t, "review");
+      expect(await t.heart.recover()).toEqual(["app/APP-1"]);
+      await t.rerun();
+      continuedOnRemote(t);
+    });
+
+    it("continues on the remote branch when retried", async () => {
+      const t = await pushedCard();
+      await t.retry({ reason: "CI is fixed" });
+      expect(t.backend.comments.at(-1)?.body).toContain(`continues on branch \`${BRANCH}\``);
+      await t.rerun();
+      continuedOnRemote(t);
+    });
+
+    it("continues on the remote branch, not the title's, when the card was renamed and restarted", async () => {
+      const t = await pushedCard();
+      rename(t);
+      await backTo(t, "review");
+      await t.heart.recover();
+      await t.rerun();
+      continuedOnRemote(t);
+    });
+
+    it("starts over only when restarted from scratch, closing the old pull request with a comment", async () => {
+      const t = await pushedCard();
+      const closing: string[] = [];
+      const close = t.backend.closePullRequests.bind(t.backend);
+      // MemoryBackend.closePullRequests drops the comment: record it on the way.
+      Object.assign(t.backend, {
+        closePullRequests: async (...args: Parameters<CardsBackend["closePullRequests"]>) => {
+          closing.push(args[2]);
+          return close(args[0], args[1]);
+        },
+      });
+      await t.say({ action: "retry_card", card: "APP-1", reason: "the approach was wrong", from: "scratch" });
+      expect(t.status()).toBe("ready");
+      expect(closing).toEqual([expect.stringContaining("restarts from scratch on branch")]);
+      expect(t.backend.prs[0]).toMatchObject({ branch: BRANCH, closed: true });
+      expect(t.backend.comments.at(-1)?.body).toContain("Closed its pull request(s) #1");
+      const entry = t.heart.undoLog.list("app").find((e) => e.action === "retry_card");
+      expect(entry?.summary).toBe(
+        "Restart APP-1 from scratch, closing its pull request: the approach was wrong",
+      );
+
+      await t.rerun();
+      expect(t.status()).toBe("done");
+      expect(t.brief()).toContain("restarted from scratch");
+      const fresh = `${BRANCH}-2`;
+      expect(t.backend.prs[1]).toMatchObject({ branch: fresh, merged: true });
+      const files = git(t.remote, "ls-tree", "-r", "--name-only", fresh);
+      expect(files).not.toContain("src/first.ts");
+      expect(files).toContain("src/second.ts");
+      // The old branch is kept, untouched.
+      expect(git(t.remote, "rev-parse", BRANCH).trim()).toBe(t.pushed);
+    });
   });
 
   const LESSONS = ".claude/rules/lessons.md";
@@ -5068,6 +5204,28 @@ describe("lick all: an interview queue over the backlog (ADR 0030)", () => {
     expect(t.openChats()).toEqual([]);
     expect(t.view()).toBeNull();
     expect(t.heart.notifier.list().map((n) => n.event)).not.toContain("head.question");
+  });
+
+  it("sends the lick all's summary when it ends: outcomes, judge decisions and the Ready queue (UI-35)", async () => {
+    const t = lickSetup("ask");
+    t.settings.update({ interview: { maxParallel: { autonomous: 1 } } });
+    t.backlog(1);
+    t.backlog(2);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.heart.notifier.list().some((n) => n.event === "lick.finished"));
+    const url = t.heart.notifier.list().find((n) => n.event === "lick.finished")?.url ?? "";
+    const id = Number(/^\/p\/app\/runs\/(\d+)$/.exec(url)?.[1]);
+    const summary = await t.heart.runs.summary("app", id);
+    expect(summary?.interviewed.map((i) => [i.card, i.outcome])).toEqual([
+      ["APP-1", "promoted"],
+      ["APP-2", "promoted"],
+    ]);
+    expect(summary?.decisions.map((d) => [d.choice, d.item?.kind])).toEqual([
+      ["SQLite", "decision"],
+      ["SQLite", "decision"],
+    ]);
+    expect(summary?.ready.map((c) => c.card)).toEqual(["APP-1", "APP-2"]);
+    expect(summary?.failures).toEqual([]);
   });
 
   it("opens the next card when an interview's card is cancelled or the user archives its chat", async () => {
