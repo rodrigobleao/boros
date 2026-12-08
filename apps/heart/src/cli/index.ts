@@ -16,6 +16,7 @@ import { pushHealth } from "../notifications/notifier";
 import { borosPaths } from "../paths";
 import { loadPrey } from "../prey/prey";
 import { BOROS_SLUG, PREY_SLUG, Projects } from "../projects";
+import { replicaChecks, replicaDir } from "../replica/replica";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
 import { FakeAdapter } from "../runtimes/fake";
@@ -263,6 +264,15 @@ async function doctor(withIsolation: boolean) {
     fail(`settings are invalid: ${e instanceof Error ? e.message : e}`);
     problems++;
   }
+
+  // The state replica (ADR 0047): read before this command opens the database itself.
+  const state = settings?.get().state;
+  if (state)
+    for (const c of replicaChecks(paths.db, replicaDir(state.replicaDir), {
+      intervalSeconds: state.replicaSeconds,
+      snapshotDays: state.snapshotDays,
+    }))
+      check(c.status === "ok", c.text, c.text, c.status === "warn");
 
   const claude = await new ClaudeAdapter(paths.mounts).status();
   check(claude.installed, `Claude Code ${claude.version ?? ""}`, claude.detail);

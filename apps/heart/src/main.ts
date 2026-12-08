@@ -11,6 +11,7 @@ import { Db } from "./db/database";
 import { GitHub } from "./github/github";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
+import { Replicator, replicaDir, restoreState } from "./replica/replica";
 import { ClaudeAdapter } from "./runtimes/claude";
 import { CodexAdapter } from "./runtimes/codex";
 import { FakeAdapter } from "./runtimes/fake";
@@ -43,12 +44,24 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   }
   // After a self-update that keeps failing at boot, go back to the previous version before anything else.
   if (!opts.demo && deployGuard(paths.home, paths.repo, (m) => log.error(m))) process.exit(1);
-  const db = new Db(paths.db);
   const sync = new SettingsAutoCommit(paths.settingsRepo, log);
   const settings = new SettingsStore({
     ...settingsPaths(paths.settingsRepo, paths.brain),
     onChange: () => sync.schedule(),
   });
+  // A lost state.db comes back from its replica on another disk before anything opens it (ADR 0047).
+  const stateSettings = settings.get().state;
+  const replica = replicaDir(stateSettings.replicaDir);
+  const replicaLog = { info: (m: string) => log.info(m), error: (m: string) => log.error(m) };
+  restoreState(paths.db, replica, replicaLog);
+  const db = new Db(paths.db);
+  const replicator = new Replicator(db, paths.db, {
+    dir: replica,
+    intervalSeconds: stateSettings.replicaSeconds,
+    snapshotDays: stateSettings.snapshotDays,
+    log: replicaLog,
+  });
+  replicator.start();
   const isolation = isolationResults(paths.home);
   let gh: GitHub | null = null;
   // The backend is built before the heart it reports to (ADR 0037).
@@ -139,14 +152,15 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
       log.info(`No device paired yet. Pairing code: ${passkeys.newPairingCode()} (valid 10 minutes)`);
   });
   injectWebSocket(server);
-  const shutdown = () => {
+  const shutdown = async () => {
     heart.stop();
     server.close();
+    await replicator.stop();
     db.close();
     process.exit(0);
   };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
   return heart;
 }
 

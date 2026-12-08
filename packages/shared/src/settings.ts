@@ -239,6 +239,15 @@ export const SettingsSchema = z.object({
     /** A heart log over this many MB is rotated (one previous copy is kept). */
     logMaxMb: z.number().positive(),
   }),
+  /** The state database's continuous replica on another disk and its daily snapshots (ADR 0047). */
+  state: z.object({
+    /** Folder of the replica and its snapshots: on another disk than the state folder (`~` is the home folder). */
+    replicaDir: z.string().trim().min(1),
+    /** Seconds between two replications of a changed database: the most a restore can lose. */
+    replicaSeconds: z.number().positive(),
+    /** Days a daily VACUUM INTO snapshot is kept. */
+    snapshotDays: z.number().int().min(1),
+  }),
   projects: z.object({ root: z.string().min(1) }),
   sandbox: z.object({
     allowedDomains: z.array(z.string()),

@@ -7,6 +7,9 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ## [Unreleased]
 
 ### Changed
+- Defaults: `state.replicaDir` (`~/Library/Application Support/boros/replica`), `state.replicaSeconds` (5) and
+  `state.snapshotDays` (7). The heart replicates state.db to that folder after each change, restores it from there at
+  boot when it is missing, and keeps one `VACUUM INTO` snapshot a day for 7 days (HEART-93, ADR 0047).
 - Defaults: optimistic concurrency (FIX-87). `scheduler.sharedFileConcurrency` (2): cards whose write scopes overlap
   run at once, up to that many per file, and conflicts are resolved at merge; `scheduler.mergeablePaths` and
   `scheduler.exclusivePaths` ([]) add to the built-in never-lock files (lockfiles, changelogs) and exclusive ones
