@@ -60,3 +60,5 @@ longer true.
 - A new audited head action needs AUDITED_ACTIONS in packages/shared/src/domain.ts (not protocol.ts) in the card's write scope (FIX-47)
 - NOTIFICATION_KIND_OF in packages/shared/src/domain.ts is keyed by every EventName: adding an event needs its kind there (UI-27)
 - To test the self-update in heart.test.ts, override only paths.repo with a temporary clone (`{ ...borosPaths(env), repo }`): paths.brain derives from BOROS_REPO_DIR, so changing that env var loses the brain (FIX-46)
+- Decisions taken in lick all interviews are filed under card `interview` (decisions.list(project, "interview")), not the interviewed card's id (UI-35)
+- The fake runtime in heart tests records no llm_calls with a card_id: detect which cards ran from the sessions table (kind fang/chew) instead (UI-35)
