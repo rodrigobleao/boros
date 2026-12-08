@@ -21,7 +21,7 @@ import { Git } from "../git";
 import { type DenialTracker, SCOPE_DENIALS } from "../judge/denials";
 import type { Judge, JudgeQuestion } from "../judge/judge";
 import { cardBrief, type RelatedCard, relatedCardIds, relatedCardsBrief } from "../project/brief";
-import { appendLessons, LESSONS_FILE } from "../project/lessons";
+import { appendLessons, LESSONS_FILE, lessonsCommit, onlyHeartLessons } from "../project/lessons";
 import type { References } from "../project/references";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { parseScope, type Scope } from "../scheduler/scope";
@@ -830,7 +830,10 @@ export class CardRunner {
       await wt.commitAll(report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`);
       const changed = await wt.changedFiles(base);
       // Lessons the heart added in an earlier run of this branch are not the fang's changes.
-      const heartLessons = start.resumed && (await onlyHeartLessons(wt, card.id, base, startSha));
+      const heartLessons =
+        start.resumed &&
+        changed.includes(LESSONS_FILE) &&
+        (await branchHasOnlyHeartLessons(wt, card.id, base));
       const outside = changed.filter((f) => !inScope(f) && !(heartLessons && f === LESSONS_FILE));
       if (outside.length > 0) {
         return await this.stop(
@@ -857,7 +860,8 @@ export class CardRunner {
       if (start.resumed && (await wt.head()) === startSha)
         await wt.run("commit", "--allow-empty", "-m", `chore(${card.id}): retry`);
 
-      if (hasRemote) await wt.push(branch);
+      // A fang may rebase the card's branch on the default branch (e.g. to resolve a conflict on a retry).
+      if (hasRemote) await wt.push(branch, { rewritten: true });
       const pr = await this.pullRequest(project, card, git, start, {
         branch,
         base: defaultBranch,
@@ -920,7 +924,7 @@ export class CardRunner {
           return await this.stop(project, card, fang.id, worktree, report.summary);
         await this.recordDecisions(project, card, report, fang.id);
         await wt.commitAll(`fix(${card.id}): address review findings`);
-        if (hasRemote) await wt.push(branch);
+        if (hasRemote) await wt.push(branch, { rewritten: true });
       }
 
       // Approval for high risk (decision 23).
@@ -2259,15 +2263,17 @@ function retryBrief(retry: Retry, resumed: boolean, branch: string, defaultBranc
   ].join("\n");
 }
 
-/** Whether every earlier change of the lessons file on this branch is the heart's, and the fang added none now. */
-async function onlyHeartLessons(wt: Git, cardId: string, base: string, startSha: string): Promise<boolean> {
-  const now = await wt.run("diff", "--name-only", startSha, "HEAD", "--", LESSONS_FILE);
-  if (now) return false;
-  const subjects = await wt.run("log", "--format=%s", `${base}..${startSha}`, "--", LESSONS_FILE);
-  return subjects.split("\n").every((s) => s === lessonsCommit(cardId));
+/**
+ * Whether the branch's change of the lessons file is only the lines the heart's own lessons commits added. Judged by
+ * content, not history: a fang that merges or rebases on the default branch brings other cards' lessons in, which
+ * are not the branch's change.
+ */
+async function branchHasOnlyHeartLessons(wt: Git, cardId: string, base: string): Promise<boolean> {
+  const commits = await wt.commitsWithSubject(base, lessonsCommit(cardId));
+  if (commits.length === 0) return false;
+  const heart = await Promise.all(commits.map((sha) => wt.commitDiff(sha, LESSONS_FILE)));
+  return onlyHeartLessons(await wt.fileDiff(base, LESSONS_FILE), heart);
 }
-
-const lessonsCommit = (cardId: string) => `docs(${cardId}): lessons learned`;
 
 function prBody(
   card: Card,

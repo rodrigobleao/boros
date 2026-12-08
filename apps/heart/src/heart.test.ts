@@ -1214,7 +1214,13 @@ describe("retrying a blocked card", () => {
    * One card whose first fang writes a file and reports blocked; later fangs add another file and finish. `origin`
    * adds a bare remote, so the card has a branch and a pull request there, and the first run is blocked by CI.
    */
-  async function blockedCard({ origin = false } = {}) {
+  async function blockedCard({
+    origin = false,
+    later,
+  }: {
+    origin?: boolean;
+    later?: (worktree: string) => void;
+  } = {}) {
     let fangs = 0;
     let headAction: unknown = null;
     const env = setup({
@@ -1226,7 +1232,10 @@ describe("retrying a blocked card", () => {
         const first = fangs === 1;
         mkdirSync(join(opts.cwd, "src"), { recursive: true });
         if (first) writeFileSync(join(opts.cwd, "src/first.ts"), "first\n");
-        else writeFileSync(join(opts.cwd, "src/second.ts"), "second\n");
+        else {
+          later?.(opts.cwd);
+          writeFileSync(join(opts.cwd, "src/second.ts"), "second\n");
+        }
         return first && !origin
           ? report("blocked", { summary: "the build tool is missing" })
           : report("done");
@@ -1403,6 +1412,73 @@ describe("retrying a blocked card", () => {
     await t.rerun();
     expect(t.status()).toBe("done");
     expect(t.files()).toContain("src/first.ts");
+  });
+
+  const LESSONS = ".claude/rules/lessons.md";
+  /** Another card merges on the remote's main, adding its own lesson, while APP-1 is blocked. */
+  const otherCardMerges = (t: Awaited<ReturnType<typeof blockedCard>>) => {
+    const other = join(t.root, "other");
+    git(t.root, "clone", "-q", t.remote, other);
+    mkdirSync(join(other, ".claude/rules"), { recursive: true });
+    writeFileSync(join(other, LESSONS), "# Lessons learned\n\n- remember Z (APP-2)\n");
+    writeFileSync(join(other, "other.ts"), "other\n");
+    git(other, "add", "-A");
+    git(other, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "feat(APP-2): other card");
+    git(other, "push", "-q", "origin", "main");
+  };
+
+  it("is not blocked by the heart's lessons commit when the fang merges main into the branch", async () => {
+    const t = await blockedCard({
+      origin: true,
+      later: (wt) => {
+        git(wt, "fetch", "-q", "origin");
+        git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "origin/main");
+      },
+    });
+    expect(git(t.remote, "show", `${BRANCH}:${LESSONS}`)).toContain("- remember Y (APP-1)");
+    otherCardMerges(t);
+    await t.retry();
+    await t.rerun();
+    expect(t.backend.comments.map((c) => c.body).join("\n")).not.toContain("outside the write scope");
+    expect(t.status()).toBe("done");
+  });
+
+  it("is not blocked by the heart's lessons commit when the fang rebases the branch on main", async () => {
+    const t = await blockedCard({
+      origin: true,
+      later: (wt) => {
+        git(wt, "fetch", "-q", "origin");
+        git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "rebase", "-q", "origin/main");
+      },
+    });
+    otherCardMerges(t);
+    await t.retry();
+    await t.rerun();
+    expect(t.backend.comments.map((c) => c.body).join("\n")).not.toContain("outside the write scope");
+    expect(t.status()).toBe("done");
+  });
+
+  it("still blocks a retried fang that changes the lessons file itself", async () => {
+    const t = await blockedCard({
+      origin: true,
+      later: (wt) => writeFileSync(join(wt, LESSONS), "# Lessons learned\n\n- rewritten by the fang\n"),
+    });
+    await t.retry();
+    await t.rerun();
+    expect(t.status()).toBe("blocked");
+    expect(t.backend.comments.at(-1)?.body).toContain(`Changed files outside the write scope: ${LESSONS}`);
+  });
+
+  it("still blocks a retried fang that adds its own line to the lessons file", async () => {
+    const t = await blockedCard({
+      origin: true,
+      later: (wt) =>
+        writeFileSync(join(wt, LESSONS), `${readFileSync(join(wt, LESSONS), "utf8")}- mine (APP-1)\n`),
+    });
+    await t.retry();
+    await t.rerun();
+    expect(t.status()).toBe("blocked");
+    expect(t.backend.comments.at(-1)?.body).toContain(`Changed files outside the write scope: ${LESSONS}`);
   });
 });
 
