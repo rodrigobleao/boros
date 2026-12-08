@@ -487,3 +487,109 @@ describe("models and efforts per action", () => {
     sessions.end(chew.id);
   });
 });
+
+describe("resumed runtime sessions (FIX-81)", () => {
+  /** Two heart processes in turn, on the same database and the same runtime, as across a restart. */
+  function restartable(script: FakeScript = {}) {
+    const home = tempDir("session-resume");
+    const settings = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(home, "settings.yaml"),
+      changelogFile: join(home, "changelog.jsonl"),
+    });
+    settings.update({ runtimes: { fake: { enabled: true } } });
+    const fake = new FakeAdapter(script);
+    const db = new Db(":memory:");
+    const manager = (adapter: FakeAdapter = fake) =>
+      new SessionManager({
+        db,
+        hub: new Hub(),
+        settings,
+        adapters: { fake: adapter },
+        transcriptsDir: join(home, "transcripts"),
+        usage: { onRateLimit: () => {} },
+        isolated: () => true,
+        brainVersion: "1.0.0",
+      });
+    const spec = {
+      project: "app",
+      kind: "fang" as const,
+      role: "fang" as const,
+      risk: null,
+      title: "t",
+      cardId: "APP-1",
+      cwd: home,
+      level: "executor" as const,
+      instructions: "",
+      readDirs: [],
+      skillDirs: [],
+      allowWebSearch: false,
+      override: { runtime: "fake" as const, tier: "standard" as const },
+    };
+    const runtimeId = (id: string) =>
+      db.get<{ runtime_session_id: string }>("SELECT runtime_session_id FROM sessions WHERE id = ?", id)
+        ?.runtime_session_id ?? "";
+    return { fake, db, manager, spec, runtimeId };
+  }
+
+  it("resumes the runtime session and counts the earlier turns' cost and tokens once", async () => {
+    const t = restartable();
+    const first = t.manager();
+    const info = first.start(t.spec);
+    await first.send(info.id, "work");
+    await new Promise((r) => setTimeout(r, 0));
+
+    const second = t.manager();
+    second.start({ ...t.spec, id: info.id, resume: t.runtimeId(info.id) });
+    const turn = await second.send(info.id, "go on");
+
+    expect(t.fake.sessions[1]?.resume).toBe("fake-1");
+    expect(turn.resumeRefused).toBeUndefined();
+    // Two turns of 0.01 each, the first one counted by the first process only.
+    expect(turn.costUsd).toBeCloseTo(0.02);
+    expect(second.get(info.id)?.costUsd).toBeCloseTo(0.02);
+    const runs = t.db.all<{ cost_usd: number }>("SELECT cost_usd FROM runs WHERE session_id = ?", info.id);
+    expect(runs.map((r) => r.cost_usd)).toEqual([expect.closeTo(0.01), expect.closeTo(0.01)]);
+    // The runtime's totals already hold the earlier turn: 100 + 50 per turn, two turns.
+    expect(turn.tokens).toBe(300);
+  });
+
+  it("says a refused resume was refused, and a fresh start under the same id carries the cost on", async () => {
+    const t = restartable({ refuseResume: () => true });
+    const first = t.manager();
+    const info = first.start(t.spec);
+    await first.send(info.id, "work");
+
+    const second = t.manager();
+    second.start({ ...t.spec, id: info.id, resume: t.runtimeId(info.id) });
+    await new Promise((r) => setTimeout(r, 0));
+    const refused = await second.send(info.id, "go on");
+    expect(refused).toMatchObject({ isError: true, resumeRefused: true });
+
+    second.end(info.id);
+    second.start({ ...t.spec, id: info.id });
+    const turn = await second.send(info.id, "start again");
+    expect(turn.resumeRefused).toBeUndefined();
+    expect(turn.isError).toBe(false);
+    expect(second.get(info.id)?.costUsd).toBeCloseTo(0.02);
+  });
+
+  it("says a resume was refused when the runtime fails the first turn before doing anything", async () => {
+    /** A runtime whose every turn fails without a word, as one that cannot find the session to resume. */
+    class FailingAdapter extends FakeAdapter {
+      override start(opts: StartOptions): AgentSession {
+        const session = super.start(opts);
+        async function* events(): AsyncGenerator<AgentEvent> {
+          for await (const e of session.events)
+            if (e.type === "result") yield { ...e, isError: true, text: "error: error_during_execution" };
+            else if (e.type !== "text") yield e;
+        }
+        return { ...session, events: events() };
+      }
+    }
+    const t = restartable();
+    const sessions = t.manager(new FailingAdapter());
+    const info = sessions.start({ ...t.spec, resume: "gone" });
+    expect(await sessions.send(info.id, "go on")).toMatchObject({ isError: true, resumeRefused: true });
+  });
+});

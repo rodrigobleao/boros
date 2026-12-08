@@ -59,6 +59,11 @@ export interface TurnResult {
   tokens: number;
   /** Set when the runtime refused the turn because one of its quota windows is used up. */
   quota?: { window: "session" | "weekly"; resetsAt: string | null } | null;
+  /**
+   * Set when the session was started to resume a runtime session and the runtime refused it (the session is gone,
+   * or belongs to another runtime): nothing of the turn ran. Start a fresh session instead.
+   */
+  resumeRefused?: boolean;
 }
 
 interface Live {
@@ -84,6 +89,11 @@ interface Live {
   phase: Phase | null;
   /** Ledger rows of the turn in progress. */
   calls: number[];
+  /**
+   * True while a session started with `resume` has not shown the runtime accepted it: a failure before its first
+   * text, tool call or answered turn is the runtime refusing the resume.
+   */
+  resuming: boolean;
 }
 
 /** What a session's work is, unless the heart says otherwise. A head's chat about a card is its interview. */
@@ -107,6 +117,8 @@ export interface UsageSink {
  */
 export class SessionManager {
   private live = new Map<string, Live>();
+  /** Sessions whose runtime refused to resume before anything was sent to them: their next send says so. */
+  private refused = new Set<string>();
   /** The project's head chats (ADR 0027). */
   readonly chats: ChatStore;
   /** Every model call of every session, with its cost. */
@@ -226,7 +238,9 @@ export class SessionManager {
       priorCostUsd: 0,
       phase: null,
       calls: [],
+      resuming: spec.resume !== undefined,
     };
+    this.refused.delete(info.id);
     this.live.set(info.id, live);
     const previous = spec.id ? this.load(spec.id) : undefined;
     if (previous) {
@@ -352,6 +366,9 @@ export class SessionManager {
     from: "user" | "heart" = "user",
     facts?: string,
   ): Promise<TurnResult> {
+    // Nothing reaches a runtime that refused to resume the session: the caller starts a fresh one.
+    if (this.refused.delete(sessionId))
+      return Promise.resolve({ text: "", isError: true, costUsd: 0, tokens: 0, resumeRefused: true });
     const live = this.live.get(sessionId);
     if (!live) throw new Error("session is not running");
     this.record(sessionId, from === "user" ? "user" : "system", text);
@@ -470,10 +487,12 @@ export class SessionManager {
           );
           break;
         case "text":
+          live.resuming = false;
           live.buffer += `${e.text}\n`;
           this.record(live.info.id, "assistant", e.text);
           break;
         case "tool": {
+          live.resuming = false;
           this.record(live.info.id, "tool", `${e.name} ${e.summary}`);
           const signature = `${e.name} ${e.summary}`;
           live.repeats = signature === live.lastTool ? live.repeats + 1 : 1;
@@ -507,6 +526,10 @@ export class SessionManager {
         case "error":
           this.record(live.info.id, "system", `error: ${e.message}`);
           this.settle(live, "error");
+          if (live.resuming) {
+            this.refuseResume(live);
+            break;
+          }
           this.resolve(live, {
             text: live.buffer,
             isError: true,
@@ -515,6 +538,13 @@ export class SessionManager {
           });
           break;
         case "result": {
+          // A resumed turn that failed before doing anything, and not for quota: the runtime refused the resume.
+          if (live.resuming && e.isError && !live.quota && !live.buffer.trim()) {
+            this.settle(live, "error");
+            this.refuseResume(live);
+            break;
+          }
+          if (!e.isError) live.resuming = false;
           const costUsd = live.priorCostUsd + e.costUsd;
           const delta = Math.max(0, costUsd - live.info.costUsd);
           live.info = { ...live.info, costUsd };
@@ -558,6 +588,8 @@ export class SessionManager {
     }
     // Calls of a turn that never ended: the session was closed or its runtime stopped.
     if (live.calls.length > 0) this.settle(live, "error");
+    // A resumed session whose runtime stopped before accepting it never resumed.
+    if (live.resuming) this.refuseResume(live);
     // The runtime closed the stream. A chat started again under the same id must not be ended by its old stream.
     this.resolve(live, { text: live.buffer, isError: true, costUsd: live.info.costUsd, tokens: live.tokens });
     if (this.live.get(live.info.id) === live) {
@@ -597,6 +629,21 @@ export class SessionManager {
       if (this.deps.problem) this.deps.problem(error);
       else this.deps.warn?.(error.message);
     }
+  }
+
+  /** The runtime refused to resume the session: the turn waiting for it, or else its next send, is told so. */
+  private refuseResume(live: Live): void {
+    live.resuming = false;
+    this.record(live.info.id, "system", "The runtime could not resume this session.");
+    if (live.waiters.length > 0)
+      this.resolve(live, {
+        text: "",
+        isError: true,
+        costUsd: live.info.costUsd,
+        tokens: 0,
+        resumeRefused: true,
+      });
+    else if (this.live.get(live.info.id) === live) this.refused.add(live.info.id);
   }
 
   private resolve(live: Live, r: TurnResult): void {

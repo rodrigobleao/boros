@@ -26,7 +26,7 @@ import type { References } from "../project/references";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { parseScope, type Scope } from "../scheduler/scope";
 import type { Instructions } from "../sessions/instructions";
-import type { SessionManager } from "../sessions/manager";
+import type { SessionManager, StartSession } from "../sessions/manager";
 import {
   type BugBlocks,
   type FangReport,
@@ -51,6 +51,16 @@ import {
   stopComment,
   unusedBranch,
 } from "./recovery";
+import {
+  CRASH_REASON,
+  chewRestartMessage,
+  DRAIN_REASON,
+  fangRestartMessage,
+  freshAfterRestartMessage,
+  freshSessionNote,
+  type RestartHead,
+  ResumableSessions,
+} from "./runner/resume";
 import {
   classifyWidening,
   isFree,
@@ -315,8 +325,19 @@ export class CardRunner {
   private pauses = new Map<string, QuotaPause>();
   /** Cards parked until other cards end (project/card -> what they wait for). Their agent slots are free. */
   private parked = new Map<string, Parked>();
+  /** The fang and reviewer sessions of running cards, kept so the next run resumes them after a restart. */
+  private readonly resumable: ResumableSessions;
+  /** Why the running card's run continues a restarted one (project/card -> reason), for its resumed reviewer. */
+  private restarts = new Map<string, string>();
+  /**
+   * Fang sessions resumed after a restart (session id -> how to start them fresh instead): used once, if the runtime
+   * refuses the resume.
+   */
+  private freshStarts = new Map<string, () => Promise<string>>();
 
-  constructor(private readonly d: RunnerDeps) {}
+  constructor(private readonly d: RunnerDeps) {
+    this.resumable = new ResumableSessions(d.db);
+  }
 
   /** The fang session of a running card, if it has one. */
   fangOf(project: string, cardId: string): string | null {
@@ -592,6 +613,8 @@ export class CardRunner {
    */
   async checkpoint(project: Project, card: Card): Promise<void> {
     const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    // Its agents resume after the restart, told why it happened.
+    this.resumable.setReason(project.slug, card.id, DRAIN_REASON);
     if (existsSync(worktree)) await this.keepWork(worktree, `wip(${card.id}): kept for a restart`);
     // A retry already continues on its branch, with the reason it was retried.
     if (this.isRetry(project.slug, card.id)) return;
@@ -694,7 +717,7 @@ export class CardRunner {
     worktree: string,
     branch: string,
     base: string,
-  ): Promise<{ resumed: boolean; remote: string | null; scratch: boolean }> {
+  ): Promise<{ resumed: boolean; remote: string | null; scratch: boolean; interrupted: boolean }> {
     const retry = this.retryOf(project.slug, card.id);
     const scratch = retry?.scratch === true;
     const interrupted = this.interrupted(project.slug, card.id);
@@ -714,7 +737,7 @@ export class CardRunner {
       mkdirSync(dirname(worktree), { recursive: true });
       await git.run("worktree", "add", worktree, branch);
       this.d.db.kvSet(marker, "");
-      return { resumed: true, remote: start.remote, scratch: false };
+      return { resumed: true, remote: start.remote, scratch: false, interrupted };
     }
     if (retry?.found) {
       await this.d.backend.comment(
@@ -728,7 +751,7 @@ export class CardRunner {
     this.d.db.kvSet(marker, "");
     // The new branch exists now: a later restart continues on it.
     if (retry && scratch) this.saveRetry(project.slug, card.id, { ...retry, scratch: false });
-    return { resumed: false, remote: null, scratch };
+    return { resumed: false, remote: null, scratch, interrupted };
   }
 
   /** The card's pull request: the one it already has when it continues on its branch, otherwise a new one. */
@@ -789,7 +812,13 @@ export class CardRunner {
       throw e;
     } finally {
       const fang = this.active.get(key)?.fang;
-      if (fang) this.questions.delete(fang);
+      if (fang) {
+        this.questions.delete(fang);
+        this.freshStarts.delete(fang);
+      }
+      // The run ended in this process: nothing of it is left for a restart to resume.
+      this.resumable.forget("fang", project.slug, card.id);
+      this.restarts.delete(key);
       this.active.delete(key);
       this.parked.delete(key);
       if (outcome && ENDED.has(outcome)) this.removeAgentTemp(project, card);
@@ -858,6 +887,16 @@ export class CardRunner {
       const start = await this.openWorktree(project, card, git, worktree, branch, base);
       const retry = this.retryOf(project.slug, card.id);
       const startSha = await new Git(worktree).head();
+      // Read in every run, so a reason recorded for a run that never restarted does not outlive it.
+      const restartReason = this.resumable.takeReason(project.slug, card.id);
+      if (start.interrupted) this.restarts.set(`${project.slug}/${card.id}`, restartReason);
+      const cause = start.resumed ? retry?.cause : undefined;
+      // A run the heart's restart cut short resumes its fang with its whole context. A retry for a cause the heart
+      // remedies first (a rebase) starts a fresh fang, as any retry does.
+      const previous =
+        start.interrupted && cause === undefined
+          ? this.resumable.interrupted("fang", project.slug, card.id, worktree)
+          : null;
       this.d.notify("card.started", `${card.id} started`, card.title, `/p/${project.slug}`);
 
       const references = await this.d.references.checkoutAll(card.references);
@@ -867,7 +906,7 @@ export class CardRunner {
         ...references.map((r) => r.dir),
         this.d.preyDir,
       ];
-      const fang = this.d.sessions.start({
+      const fangSpec: StartSession = {
         project: project.slug,
         kind: "fang",
         role: "fang",
@@ -895,7 +934,24 @@ export class CardRunner {
         readDirs,
         skillDirs: [],
         allowWebSearch: false,
-      });
+      };
+      // Resumed under its own id: its history, its cost and its chat in the apps carry on.
+      const fang = this.d.sessions.start(
+        previous ? { ...fangSpec, id: previous.session, resume: previous.runtimeSessionId } : fangSpec,
+      );
+      this.resumable.remember("fang", project.slug, card.id, fang.id, worktree);
+      const implement = "Implement this card now. Finish with the boros-report block.";
+      if (previous)
+        this.freshStarts.set(fang.id, async () => {
+          await this.d.backend
+            .comment(project, card, freshSessionNote("fang", restartReason))
+            .catch((e: unknown) =>
+              this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)),
+            );
+          this.d.sessions.end(fang.id);
+          this.d.sessions.start({ ...fangSpec, id: fang.id });
+          return freshAfterRestartMessage(restartReason, implement);
+        });
       const entry = this.active.get(`${project.slug}/${card.id}`);
       if (entry) {
         entry.fang = fang.id;
@@ -904,7 +960,6 @@ export class CardRunner {
       const cancelled = () => this.cancelled(project, card, fang.id, worktree);
 
       const windowStart = this.d.windowPct();
-      const cause = start.resumed ? retry?.cause : undefined;
       // A retry for a conflict or a failed CI starts on the current default branch (ADR 0040).
       let rebased = false;
       let resolution: FangReport | null = null;
@@ -931,7 +986,9 @@ export class CardRunner {
               card,
               fang.id,
               worktree,
-              "Implement this card now. Finish with the boros-report block.",
+              previous
+                ? fangRestartMessage(restartReason, await restartHead(worktree, branch, base))
+                : implement,
             );
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
       await this.followUp(project, card, report, fang.id, worktree, base);
@@ -1428,6 +1485,13 @@ export class CardRunner {
       }
       const turn = await this.d.sessions.send(sessionId, message, "heart");
       if (this.cancelledWhy(project, card)) return null;
+      // The runtime refused to resume the fang after a restart: the same session starts again, fresh.
+      const fresh = turn.resumeRefused ? this.freshStarts.get(sessionId) : undefined;
+      this.freshStarts.delete(sessionId);
+      if (fresh) {
+        message = await fresh();
+        continue;
+      }
       // A refusal for quota is not a failure of the agent: wait for the window to reset (or the next retry), then
       // send the same message. A refused retry costs no quota and just keeps the pause.
       if (turn.isError && turn.quota) {
@@ -1864,7 +1928,7 @@ export class CardRunner {
     // Fetched first: the reviewer cannot fetch, and judges the branch against what the default branch is now.
     const facts = await this.relatedFacts(project, card, worktree);
     const diff = await new Git(worktree).run("diff", `${base}...HEAD`);
-    const chew = this.d.sessions.start({
+    const spec: StartSession = {
       project: project.slug,
       kind: "chew",
       role: "chew",
@@ -1877,13 +1941,31 @@ export class CardRunner {
       readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
       skillDirs: [],
       allowWebSearch: false,
-    });
+    };
+    // A review the heart's restart cut short resumes, with what the reviewer had already read and found.
+    const previous = this.resumable.interrupted("chew", project.slug, card.id, worktree);
+    const chew = this.d.sessions.start(
+      previous ? { ...spec, id: previous.session, resume: previous.runtimeSessionId } : spec,
+    );
+    this.resumable.remember("chew", project.slug, card.id, chew.id, worktree);
     try {
+      const ask = "Review the change now. Finish with the boros-verdict block.";
+      const reason = this.restarts.get(`${project.slug}/${card.id}`) ?? CRASH_REASON;
       let turn = await this.d.sessions.send(
         chew.id,
-        "Review the change now. Finish with the boros-verdict block.",
+        previous ? chewRestartMessage(reason, await restartHead(worktree, null, base)) : ask,
         "heart",
       );
+      if (turn.resumeRefused) {
+        await this.d.backend
+          .comment(project, card, freshSessionNote("chew", reason))
+          .catch((e: unknown) =>
+            this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)),
+          );
+        this.d.sessions.end(chew.id);
+        this.d.sessions.start({ ...spec, id: chew.id });
+        turn = await this.d.sessions.send(chew.id, ask, "heart");
+      }
       const review = turn.text;
       let verdict = parseVerdict(review);
       if (!verdict) {
@@ -1903,6 +1985,7 @@ export class CardRunner {
       };
     } finally {
       this.d.sessions.end(chew.id);
+      this.resumable.forget("chew", project.slug, card.id);
     }
   }
 
@@ -2772,6 +2855,19 @@ function unchangedReport(cause: BlockCause, defaultBranch: string): FangReport {
     decisions: [],
     lessons: [],
     findings: [],
+  };
+}
+
+/** Where a card's branch stands after a restart; the branch is read from the worktree when not given. */
+async function restartHead(worktree: string, branch: string | null, base: string): Promise<RestartHead> {
+  const wt = new Git(worktree);
+  const baseHead = await wt.tryRun("rev-parse", base);
+  return {
+    branch: branch ?? (await wt.run("rev-parse", "--abbrev-ref", "HEAD")),
+    head: await wt.head(),
+    subject: await wt.run("log", "-1", "--format=%s"),
+    base,
+    baseHead: baseHead.ok ? baseHead.out : "unknown",
   };
 }
 

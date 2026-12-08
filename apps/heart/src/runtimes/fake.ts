@@ -26,6 +26,19 @@ export interface FakeScript {
   models?: (turn: number) => ModelTurnUsage[];
   costPerTurn?: number;
   utilizationPerTurn?: number;
+  /** A resume the runtime refuses (its session is gone): the session fails before any turn, as a real runtime does. */
+  refuseResume?: (opts: StartOptions) => boolean;
+  /** A turn that never answers, after its writes (a run the heart is killed in the middle of). */
+  hang?: (opts: StartOptions, text: string, turn: number) => boolean;
+}
+
+/** What a fake runtime session has done so far: a resumed session continues from it. */
+interface FakeRuntimeSession {
+  turn: number;
+  /** Cumulative, as real runtimes report it. */
+  cost: number;
+  /** Whether an executor already wrote its files. */
+  wrote: boolean;
 }
 
 /**
@@ -36,6 +49,10 @@ export class FakeAdapter implements RuntimeAdapter {
   readonly id = "fake" as const;
   utilization = 10;
   sessions: StartOptions[] = [];
+  /** Every message sent to a session, by the session's index in `sessions`. */
+  messages: Array<{ session: number; text: string }> = [];
+  /** The runtime's sessions by id, which outlive the heart's process like a real runtime's stored sessions. */
+  private runtimeSessions = new Map<string, FakeRuntimeSession>();
 
   constructor(private readonly script: FakeScript = {}) {}
 
@@ -45,18 +62,27 @@ export class FakeAdapter implements RuntimeAdapter {
 
   start(opts: StartOptions): AgentSession {
     this.sessions.push(opts);
+    const index = this.sessions.length - 1;
     const events = new Channel<AgentEvent>();
-    let turn = 0;
-    let wrote = false;
-    let cost = 0;
-    events.push({ type: "session", runtimeSessionId: `fake-${this.sessions.length}` });
+    if (opts.resume !== undefined && this.script.refuseResume?.(opts)) {
+      events.push({ type: "error", message: `No conversation found with session ID: ${opts.resume}` });
+      events.close();
+      return { events, send: () => {}, interrupt: async () => {}, close: () => events.close() };
+    }
+    const id = opts.resume ?? `fake-${this.sessions.length}`;
+    // A resumed session goes on counting its turns and cost, as a real runtime's totals do.
+    const state = this.runtimeSessions.get(id) ?? { turn: 0, cost: 0, wrote: false };
+    this.runtimeSessions.set(id, state);
+    events.push({ type: "session", runtimeSessionId: id });
     return {
       events,
       send: (text) => {
+        this.messages.push({ session: index, text });
         queueMicrotask(() => {
+          const turn = state.turn;
           const refused = this.script.quota?.(opts, text, turn);
           if (refused) {
-            turn++;
+            state.turn++;
             events.push({
               type: "rate_limit",
               window: "session",
@@ -69,15 +95,15 @@ export class FakeAdapter implements RuntimeAdapter {
               type: "result",
               isError: true,
               text: "Quota exhausted.",
-              costUsd: cost,
+              costUsd: state.cost,
               durationMs: 5,
               usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
             });
             return;
           }
           // The first answered turn does the work, as a refused turn changes nothing.
-          if (!wrote && opts.level === "executor") {
-            wrote = true;
+          if (!state.wrote && opts.level === "executor") {
+            state.wrote = true;
             const writes =
               typeof this.script.writes === "function"
                 ? this.script.writes(opts)
@@ -88,6 +114,8 @@ export class FakeAdapter implements RuntimeAdapter {
               writeFileSync(path, content);
             }
           }
+          // Killed mid-turn: what it wrote stays, nothing else happens.
+          if (this.script.hang?.(opts, text, turn)) return;
           const reply =
             this.script.respond?.(opts, text, turn) ??
             this.script.replies?.[turn] ??
@@ -95,8 +123,8 @@ export class FakeAdapter implements RuntimeAdapter {
           for (const call of this.script.calls?.(turn) ?? []) events.push({ type: "llm_call", call });
           for (const t of this.script.tools?.(turn) ?? []) events.push({ type: "tool", ...t });
           const models = this.script.models?.(turn);
-          turn++;
-          cost += this.script.costPerTurn ?? 0.01;
+          state.turn++;
+          state.cost += this.script.costPerTurn ?? 0.01;
           this.utilization = Math.min(100, this.utilization + (this.script.utilizationPerTurn ?? 1));
           events.push({ type: "text", text: reply });
           events.push({
@@ -111,9 +139,9 @@ export class FakeAdapter implements RuntimeAdapter {
             type: "result",
             isError: false,
             text: reply,
-            costUsd: cost,
+            costUsd: state.cost,
             durationMs: 5,
-            usage: { input: 100 * turn, output: 50 * turn, cacheRead: 0, cacheWrite: 0 },
+            usage: { input: 100 * state.turn, output: 50 * state.turn, cacheRead: 0, cacheWrite: 0 },
             ...(models ? { models } : {}),
           });
         });
