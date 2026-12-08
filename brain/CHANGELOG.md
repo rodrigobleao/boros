@@ -14,6 +14,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 - The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).
 
 ### Added
+- Head rules: `close_card` closes an unfinished card as done when its fix is already on the default branch, naming
+  the commit; the digest lists it and the user may undo it (FIX-47).
 - Head rules: `lick all [long-term]` and `lick stop` are commands the heart handles: a queue of backlog interviews,
   a few card chats at a time, autonomous by default; a card chat opened by it ends with `promote_card` or
   `cancel_card` (ADR 0030, HEART-39).

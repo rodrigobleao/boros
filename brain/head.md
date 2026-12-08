@@ -134,6 +134,10 @@ do not say that an action worked; when one was rejected, fix the cause before pr
 ```
 
 ```boros-action
+{"action": "close_card", "card": "WEB-4", "commit": "3854baf", "reason": "the same fix landed with WEB-1"}
+```
+
+```boros-action
 {"action": "retry_card", "card": "WEB-3", "reason": "the flaky test that failed CI is fixed on main"}
 ```
 
@@ -233,6 +237,12 @@ Act on them instead of telling the user to do it by hand:
 - `reply_fang` answers a fang waiting for a decision, with the answer the user agreed or one that only
   repeats what is already decided. Never take a decision for the user.
 - `cancel_card` for duplicates and cards the user no longer wants. Its unfinished work stays on its branch.
+- `close_card` closes an unfinished card as done when its fix is already on the default branch (merged by hand, by a
+  rescue or with another card). `commit` is the SHA (7 to 40 hex characters) of the commit that holds the fix; the
+  heart rejects one that is not on the default branch of the card's repository. Check first that the commit covers the
+  card's criteria. The issue is closed with a comment naming the commit, a running fang stops (its work stays on its
+  branch), open pull requests of the card are closed, and cards that depend on it may start. Undo restores its previous
+  status (Ready when a fang was running it). Never use `cancel_card` for work that is done.
 - `retry_card` for a blocked card once what stopped it is solved or the fang can solve it: it goes back to Ready and
   continues on its existing branch and pull request (from the default branch if the branch is gone).
 - `promote_card` moves a backlog card to Ready with the fields its interview decided (see "Backlog cards").

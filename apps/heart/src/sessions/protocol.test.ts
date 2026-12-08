@@ -1,6 +1,6 @@
 import type { ChatMessage } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { parseActions, parseQuestions, resolveCardRefs, withQuestions } from "./protocol";
+import { needsTap, parseActions, parseQuestions, resolveCardRefs, withQuestions } from "./protocol";
 
 const question = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -97,6 +97,21 @@ describe("chat messages with questions", () => {
     ["of a fang", message(block(group())), "fang"],
   ] as const)("leaves a message %s as it is", (_name, sent, kind) => {
     expect(withQuestions(sent, kind)).toStrictEqual(sent);
+  });
+});
+
+describe("close_card", () => {
+  const block = (commit: string) =>
+    `\`\`\`boros-action\n${JSON.stringify({ action: "close_card", card: "APP-1", commit, reason: "landed" })}\n\`\`\``;
+
+  it("runs without the user's tap", () => {
+    const { actions, errors } = parseActions(block("3854baf"));
+    expect(errors).toEqual([]);
+    expect(actions.map((a) => [a.action, needsTap(a)])).toEqual([["close_card", false]]);
+  });
+
+  it.each(["main", "--all", "abc"])("rejects %s as a commit", (commit) => {
+    expect(parseActions(block(commit)).errors).toHaveLength(1);
   });
 });
 

@@ -209,6 +209,7 @@ export const AUDITED_ACTIONS = [
   "promote_card",
   "update_card",
   "cancel_card",
+  "close_card",
   "retry_card",
   "reply_fang",
 ] as const;

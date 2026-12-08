@@ -269,6 +269,13 @@ export const HeadAction = z.discriminatedUnion("action", [
     card: CardId,
     reason: z.string().min(1).max(2_000),
   }),
+  /** Close an unfinished card as done: its fix is already on the default branch, in `commit`. */
+  z.object({
+    action: z.literal("close_card"),
+    card: CardId,
+    commit: z.string().regex(/^[0-9a-f]{7,40}$/, "a commit SHA (7 to 40 hex characters)"),
+    reason: z.string().min(1).max(2_000),
+  }),
   /** Run a blocked card again from its existing branch and pull request. Needs a tap. */
   z.object({
     action: z.literal("retry_card"),
