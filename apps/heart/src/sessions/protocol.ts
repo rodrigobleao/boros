@@ -252,7 +252,7 @@ export const HeadAction = z.discriminatedUnion("action", [
       )
       .min(1),
   }),
-  /** Answer a fang that waits for the user (needs_decision, research_request, budget). Needs a tap. */
+  /** Answer a fang that waits for the user (needs_decision, research_request). Needs a tap. */
   z.object({
     action: z.literal("reply_fang"),
     card: CardId,
