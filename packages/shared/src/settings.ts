@@ -60,6 +60,8 @@ export const EVENTS = [
   "eat.paused",
   "eat.resumed",
   "eat.finished",
+  /** A `lick all` ended: its run summary is ready (UI-35). */
+  "lick.finished",
   "feasting.started",
   "feasting.finished",
   "usage.50",
@@ -208,6 +210,14 @@ export const SettingsSchema = z.object({
     cacheDirs: z.record(toolName, CacheDir),
   }),
   web: z.object({ port: z.number().int().min(1024).max(65535) }),
+  /** How boros keeps its card cache in step with GitHub (the tick itself never calls GitHub). */
+  github: z.object({
+    /**
+     * Seconds between two reconciles of a project's cards with GitHub; a longer `x-poll-interval` from GitHub wins.
+     * 0 reconciles every time cards are read (tests).
+     */
+    reconcileSeconds: z.number().min(0),
+  }),
   /**
    * Widening a card's write scope. A path inside the repository that matches no protected pattern and no running
    * card's write scope is granted at once; anything else is decided by the judge.

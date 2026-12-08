@@ -5,6 +5,7 @@ import {
   dependsOnFailed,
   needsTap,
   parseActions,
+  parseFangReport,
   parseQuestions,
   resolveActionRefs,
   resolveCardRefs,
@@ -107,6 +108,20 @@ describe("chat messages with questions", () => {
     ["of a fang", message(block(group())), "fang"],
   ] as const)("leaves a message %s as it is", (_name, sent, kind) => {
     expect(withQuestions(sent, kind)).toStrictEqual(sent);
+  });
+});
+
+describe("parseFangReport with report_bug", () => {
+  const reportBlock = (body: Record<string, unknown>) =>
+    `Found it.\n\`\`\`boros-report\n${JSON.stringify({ summary: "x", ...body })}\n\`\`\``;
+
+  it("reads what a bug reported mid-run blocks", () => {
+    const report = parseFangReport(reportBlock({ status: "report_bug", blocks: "everything", findings: [] }));
+    expect(report).toMatchObject({ status: "report_bug", blocks: "everything" });
+  });
+
+  it("rejects an unknown blocks value", () => {
+    expect(parseFangReport(reportBlock({ status: "report_bug", blocks: "all" }))).toBeNull();
   });
 });
 
@@ -251,5 +266,28 @@ describe("run_command", () => {
     { command: "eat", force: true },
   ])("rejects %o", (fields) => {
     expect(parse(fields).errors).toHaveLength(1);
+  });
+});
+
+describe("retrying a card", () => {
+  const retry = (extra: Record<string, unknown>) =>
+    parseActions(
+      `\`\`\`boros-action\n${JSON.stringify({ action: "retry_card", card: "APP-1", reason: "x", ...extra })}\n\`\`\``,
+    );
+
+  it("continues on the card's branch unless it says otherwise", () => {
+    expect(retry({}).actions).toEqual([{ action: "retry_card", card: "APP-1", reason: "x" }]);
+  });
+
+  it("restarts from scratch only when asked explicitly", () => {
+    expect(retry({ from: "scratch" }).actions).toEqual([
+      { action: "retry_card", card: "APP-1", reason: "x", from: "scratch" },
+    ]);
+  });
+
+  it("rejects any other start", () => {
+    const r = retry({ from: "main" });
+    expect(r.actions).toEqual([]);
+    expect(r.errors).toHaveLength(1);
   });
 });

@@ -80,8 +80,15 @@ export const Finding = z.object({
 });
 export type Finding = z.infer<typeof Finding>;
 
+/**
+ * What a bug reported mid-run (status report_bug) stops: nothing ("none", a plain follow-up), the reporting card
+ * ("card") or every card ("everything"). A bug that stops anything is a critical fix, based on the default branch.
+ */
+export const BugBlocks = z.enum(["none", "card", "everything"]);
+export type BugBlocks = z.infer<typeof BugBlocks>;
+
 export const FangReport = z.object({
-  status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request"]),
+  status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request", "report_bug"]),
   summary: z.string(),
   decisions: z.array(z.string()).default([]),
   lessons: z.array(Lesson).default([]),
@@ -102,6 +109,8 @@ export const FangReport = z.object({
   irreversible: z.boolean().optional(),
   /** With needs_decision or research_request: a short kebab-case label of what the decision is about. */
   kind: z.string().optional(),
+  /** With report_bug: what the bugs in `findings` stop. Absent: nothing. */
+  blocks: BugBlocks.optional(),
 });
 export type FangReport = z.infer<typeof FangReport>;
 
@@ -306,11 +315,15 @@ export const HeadAction = z.discriminatedUnion("action", [
     commit: z.string().regex(/^[0-9a-f]{7,40}$/, "a commit SHA (7 to 40 hex characters)"),
     reason: z.string().min(1).max(2_000),
   }),
-  /** Run a blocked card again from its existing branch and pull request. Needs a tap. */
+  /**
+   * Run a blocked card again from its existing branch and pull request. `from: "scratch"` is the explicit restart
+   * from scratch: its pull request is closed with a comment and the next run starts a new branch.
+   */
   z.object({
     action: z.literal("retry_card"),
     card: CardId,
     reason: RetryReason,
+    from: z.enum(["branch", "scratch"]).optional(),
   }),
   /** Change a card that is not done; the issue is rewritten and a running card picks it up. Needs a tap. */
   z.object({

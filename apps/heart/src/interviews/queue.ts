@@ -30,6 +30,12 @@ export interface InterviewQueueDeps {
   /** Switch an open interview's chat to a mode. */
   setMode: (sessionId: string, mode: ChatMode) => void;
   publish: (project: string) => void;
+  /** A lick all started over these cards, in order (its run summary reports each one's outcome). */
+  started?: (project: string, cards: Array<{ card: string; title: string }>) => void;
+  /** An interview gave up after its retries. */
+  failed?: (project: string, card: string, why: string) => void;
+  /** The lick all ended (nothing queued or open is left). */
+  finished?: (project: string) => void;
   warn: (message: string) => void;
   now: () => Date;
 }
@@ -200,6 +206,10 @@ export class InterviewQueue {
           i,
         );
     });
+    this.d.started?.(
+      project,
+      cards.map((c) => ({ card: c.id, title: c.title })),
+    );
     this.d.publish(project);
     await this.pump(project);
     return `lick all over ${cards.length} ${lane} backlog card(s), ${this.maxParallel(mode)} at a time (${mode}): ${this.summary(project)}`;
@@ -358,6 +368,7 @@ export class InterviewQueue {
       e.project,
       e.card_id,
     );
+    this.d.failed?.(e.project, e.card_id, why);
     this.changed(e.project);
   }
 
@@ -529,6 +540,7 @@ export class InterviewQueue {
     if (!this.queue(project) || this.entries(project).length > 0) return;
     this.d.db.run("DELETE FROM interview_queues WHERE project = ?", project);
     this.d.publish(project);
+    this.d.finished?.(project);
   }
 
   private changed(project: string): void {
