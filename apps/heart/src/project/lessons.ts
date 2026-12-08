@@ -27,21 +27,26 @@ function diffLines(diff: string): { added: string[]; removed: string[] } {
   return { added, removed };
 }
 
+const counts = (lines: string[]): Map<string, number> => {
+  const map = new Map<string, number>();
+  for (const line of lines) map.set(line, (map.get(line) ?? 0) + 1);
+  return map;
+};
+
 /**
- * Whether a branch's change of the lessons file (`branchDiff`, against its merge base) is only what the heart
- * added in its own lessons commits (`heartDiffs`): no line removed, and every added line one the heart added.
+ * Whether a branch's change of the lessons file is only what the heart added in its own lessons commits
+ * (`heartDiffs`). `branchDiff` is the branch's diff of the file against its merge base and `content` the file on the
+ * branch now. The branch removes no line, adds no line the heart did not add, and still holds every line the heart
+ * added (a line the default branch also gained since, such as the file's header, need not be in `branchDiff`).
  */
-export function onlyHeartLessons(branchDiff: string, heartDiffs: string[]): boolean {
+export function onlyHeartLessons(branchDiff: string, heartDiffs: string[], content: string): boolean {
   const branch = diffLines(branchDiff);
   if (branch.removed.length > 0) return false;
-  const heart = new Map<string, number>();
-  for (const line of heartDiffs.flatMap((d) => diffLines(d).added))
-    heart.set(line, (heart.get(line) ?? 0) + 1);
-  for (const line of branch.added) {
-    const left = heart.get(line) ?? 0;
-    if (left === 0) return false;
-    heart.set(line, left - 1);
-  }
+  const heart = counts(heartDiffs.flatMap((d) => diffLines(d).added));
+  const added = counts(branch.added);
+  for (const [line, n] of added) if (n > (heart.get(line) ?? 0)) return false;
+  const present = counts(content.split("\n"));
+  for (const [line, n] of heart) if ((present.get(line) ?? 0) < n) return false;
   return true;
 }
 

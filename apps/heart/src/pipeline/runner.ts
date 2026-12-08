@@ -2272,7 +2272,9 @@ async function branchHasOnlyHeartLessons(wt: Git, cardId: string, base: string):
   const commits = await wt.commitsWithSubject(base, lessonsCommit(cardId));
   if (commits.length === 0) return false;
   const heart = await Promise.all(commits.map((sha) => wt.commitDiff(sha, LESSONS_FILE)));
-  return onlyHeartLessons(await wt.fileDiff(base, LESSONS_FILE), heart);
+  // A branch that deleted the file holds none of the heart's lines (and its diff removes lines).
+  const content = await wt.tryRun("show", `HEAD:${LESSONS_FILE}`);
+  return onlyHeartLessons(await wt.fileDiff(base, LESSONS_FILE), heart, content.ok ? content.out : "");
 }
 
 function prBody(

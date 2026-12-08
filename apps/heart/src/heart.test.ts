@@ -1469,6 +1469,21 @@ describe("retrying a blocked card", () => {
     expect(t.backend.comments.at(-1)?.body).toContain(`Changed files outside the write scope: ${LESSONS}`);
   });
 
+  it("still blocks a retried fang that removes a lesson the heart added", async () => {
+    const t = await blockedCard({
+      origin: true,
+      later: (wt) =>
+        writeFileSync(
+          join(wt, LESSONS),
+          readFileSync(join(wt, LESSONS), "utf8").replace("- remember Y (APP-1)\n", ""),
+        ),
+    });
+    await t.retry();
+    await t.rerun();
+    expect(t.status()).toBe("blocked");
+    expect(t.backend.comments.at(-1)?.body).toContain(`Changed files outside the write scope: ${LESSONS}`);
+  });
+
   it("still blocks a retried fang that adds its own line to the lessons file", async () => {
     const t = await blockedCard({
       origin: true,

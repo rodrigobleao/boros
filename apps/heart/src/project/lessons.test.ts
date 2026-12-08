@@ -11,29 +11,48 @@ const diff = (...lines: string[]) =>
   ].join("\n");
 
 describe("onlyHeartLessons", () => {
-  const heart = [diff("+- remember Y (APP-1)"), diff("+- remember W (APP-1)")];
+  const heart = [diff("+# Lessons", "+- remember Y (APP-1)"), diff("+- remember W (APP-1)")];
+  const file = (...lines: string[]) => `${lines.join("\n")}\n`;
+  const full = file("# Lessons", "- remember Z (APP-2)", "- remember Y (APP-1)", "- remember W (APP-1)");
 
   it("accepts a branch change made only of the heart's lines", () => {
-    expect(onlyHeartLessons(diff("+- remember Y (APP-1)", "+- remember W (APP-1)"), heart)).toBe(true);
+    expect(
+      onlyHeartLessons(diff("+# Lessons", "+- remember Y (APP-1)", "+- remember W (APP-1)"), heart, full),
+    ).toBe(true);
   });
 
-  it("accepts a branch that no longer changes the file", () => {
-    expect(onlyHeartLessons("", heart)).toBe(true);
+  it("accepts a heart line the default branch also gained, still in the file", () => {
+    expect(onlyHeartLessons(diff("+- remember Y (APP-1)", "+- remember W (APP-1)"), heart, full)).toBe(true);
   });
 
   it("rejects a line the heart did not add", () => {
-    expect(onlyHeartLessons(diff("+- remember Y (APP-1)", "+- mine (APP-1)"), heart)).toBe(false);
+    const mine = file("# Lessons", "- remember Y (APP-1)", "- remember W (APP-1)", "- mine (APP-1)");
+    expect(
+      onlyHeartLessons(
+        diff("+# Lessons", "+- remember Y (APP-1)", "+- remember W (APP-1)", "+- mine (APP-1)"),
+        heart,
+        mine,
+      ),
+    ).toBe(false);
   });
 
   it("rejects a removed line", () => {
-    expect(onlyHeartLessons(diff("-- remember Z (APP-2)", "+- remember Y (APP-1)"), heart)).toBe(false);
+    expect(onlyHeartLessons(diff("-- remember Z (APP-2)", "+- remember Y (APP-1)"), heart, full)).toBe(false);
+  });
+
+  it("rejects a branch that dropped a line the heart added", () => {
+    const dropped = file("# Lessons", "- remember W (APP-1)");
+    expect(onlyHeartLessons(diff("+# Lessons", "+- remember W (APP-1)"), heart, dropped)).toBe(false);
   });
 
   it("rejects a heart line added more times than the heart added it", () => {
-    expect(onlyHeartLessons(diff("+- remember Y (APP-1)", "+- remember Y (APP-1)"), heart)).toBe(false);
-  });
-
-  it("does not take the diff headers for changed lines", () => {
-    expect(onlyHeartLessons(diff("+- remember Y (APP-1)"), [diff("+- remember Y (APP-1)")])).toBe(true);
+    const twice = file("# Lessons", "- remember Y (APP-1)", "- remember Y (APP-1)", "- remember W (APP-1)");
+    expect(
+      onlyHeartLessons(
+        diff("+# Lessons", "+- remember Y (APP-1)", "+- remember Y (APP-1)", "+- remember W (APP-1)"),
+        heart,
+        twice,
+      ),
+    ).toBe(false);
   });
 });
