@@ -41,7 +41,7 @@ looks for it:
 | Procedures | `.claude/skills/<name>/SKILL.md` |
 | Decisions | `docs/adr/` (or the project's existing decision log) |
 | Contracts | In the code that owns them (OpenAPI, schemas, shared types) |
-| Lessons learned | `.claude/rules/lessons.md`, added in each card's PR |
+| Lessons learned | `.claude/rules/lessons.md`, added by a periodic lessons PR (`LESSONS-N`) |
 | Card reports and handoffs | Comments on the card's GitHub issue |
 | Related repositories | A section in each repository's `AGENTS.md` |
 
@@ -90,8 +90,14 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
   It keeps `interview.maxParallel` card chats open, opens the next when one ends (card promoted or cancelled, chat
   dropped) or waits for the user, holds while the session window is at `feast.stopAtUsage`, and survives restarts.
 - **Runner** (`pipeline/runner.ts`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
-  check, project lessons into `.claude/rules/lessons.md`, push, PR, chew review rounds, approval for high risk,
-  merge queue (rebase, wait for CI, squash merge), card report on the issue, general lessons to the prey.
+  check, project lessons kept for later, push, PR, chew review rounds, approval for high risk, merge queue (rebase,
+  wait for CI, squash merge), card report on the issue, general lessons to the prey.
+- **Lessons** (`project/lessons.ts`): card branches carry no lessons. The heart keeps each repository's project
+  lessons in `state.db`, deduplicated. When 10 wait, or the oldest has waited a day, and the economy allows the
+  project to start a card, it appends them to `.claude/rules/lessons.md` on a branch of its own, as a `LESSONS-N`
+  card (concurrent appends merge as a union). It merges like any card: chew review, approval where its risk needs
+  one, green CI, merge queue. If it does not merge, the card is cancelled and the lessons wait at least a day for
+  another; a lesson refused 3 times (by the review, or by cancelling the card) is dropped.
 - **Economy** (`feast/economy.ts`): pure policy over reported quota — eat stop and resume, Always Feasting, fair
   share of agent slots. It never starts an agent; the heart loop does.
 - **Provisioning** (`provisioning/`): creating repositories (hatch), registering existing ones (coil), reference
@@ -173,10 +179,11 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 7. A **chew** session reviews. Requested changes go back to the fang, up to the configured rounds.
 8. High-risk cards wait for your approval (Face ID / Touch ID). Paths that change boros's own safety (Constitution,
    defaults, migrations, sandbox, scheduler, merge rules, settings schema) are always high risk.
-9. The **merge queue** merges one PR at a time: it rebases the branch on the latest default branch (concurrent
-   lessons merge as a union), waits for CI and squash-merges.
+9. The **merge queue** merges one PR at a time: it rebases the branch on the latest default branch, waits for CI and
+   squash-merges.
 10. The heart comments the card report on the issue, turns general lessons into a prey card, and moves the card
-    to done. (Project lessons were already committed to the branch before the PR, so you saw them in review.)
+    to done. Project lessons are not in the card's PR: the report lists them, and they reach the repository in a
+    later lessons PR (see **Lessons** above).
 
 While cards run, the heart keeps masked status files in `~/.boros/status/<project>/` that only heads read, and the
 head can answer a fang, cancel, retry, promote or update a card (ADR 0012). These run at once and go in the undo log;
@@ -235,7 +242,7 @@ plan-cards, shed, evolve, hatch, coil, strike, milk) and the defaults. It is ver
 
 | Path | What |
 | --- | --- |
-| `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue, decision ledger, undo log, digest |
+| `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue, decision ledger, undo log, digest, pending lessons |
 | `~/.boros/transcripts/` | Masked full transcripts (30 days) |
 | `~/.boros/worktrees/` | One worktree per running card |
 | `~/.boros/references/` | Read-only checkouts of reference implementations, one per `repo@sha` |
