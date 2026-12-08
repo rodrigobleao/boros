@@ -1,3 +1,5 @@
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { CardStatus } from "@boros/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Db } from "../../src/db/database";
@@ -107,6 +109,32 @@ function published(world: World): { branch: string; head: string; pr: number } {
   return { ...branch, pr: pr.number };
 }
 
+/**
+ * Hangs every fetch of the project made while the card has no worktree: a run fetches once between removing the
+ * worktree an earlier run left and adding its own.
+ */
+function holdFetchWithoutWorktree(world: World): { held: () => boolean; release: () => void } {
+  const root = join(world.paths.home, "..");
+  const [hold, held, script] = ["hold", "held", "upload-pack.sh"].map((n) => join(root, n)) as [
+    string,
+    string,
+    string,
+  ];
+  const worktree = join(world.paths.worktrees, PROJECT, CARD);
+  writeFileSync(hold, "");
+  writeFileSync(
+    script,
+    `if [ ! -e '${worktree}' ] && [ -e '${hold}' ]; then
+  : > '${held}'
+  while [ -e '${hold}' ]; do sleep 0.1; done
+fi
+exec git-upload-pack "$@"
+`,
+  );
+  git(join(root, "Dev", PROJECT), "config", "remote.origin.uploadpack", `sh '${script}'`);
+  return { held: () => existsSync(held), release: () => rmSync(hold) };
+}
+
 function fileOnMain(world: World, file: string): string | undefined {
   const there = git(bare(world), "ls-tree", "--name-only", "main", "--", file);
   return there ? git(bare(world), "show", `main:${file}`) : undefined;
@@ -152,9 +180,7 @@ async function retriesWhenDue(world: World): Promise<void> {
 }
 
 describe("kill -9 of the heart, in every card state", () => {
-  // FAILS ON MAIN TODAY (it.fails), FIX-73 fixes it: openWorktree commits the leftover work to the branch, then
-  // addWorktree deletes that branch and the card starts over from the default branch.
-  it.fails("in_progress mid-session, nothing pushed yet: continues with its work (FIX-73)", async () => {
+  it("in_progress mid-session, nothing pushed yet: continues with its work", async () => {
     const { world, boros } = await eating({ agents: { holdFang: true, writes: partial } });
     await step("have a fang working", async () => {
       await reaches(world, "in_progress");
@@ -166,6 +192,27 @@ describe("kill -9 of the heart, in every card state", () => {
     await start(world);
     await step("run the card again by itself", () => reaches(world, "done"));
     expect(fileOnMain(world, CHANGED_FILE)).toBe(CHANGE);
+    expect(fileOnMain(world, PARTIAL_FILE)).toBe(PARTIAL);
+  });
+
+  it("killed again while the next run reopens the worktree: continues with its work", async () => {
+    const { world, boros } = await eating({ agents: { holdFang: true, writes: partial } });
+    await step("have a fang working", async () => {
+      await reaches(world, "in_progress");
+      await heldTurns(boros);
+    });
+    await boros.kill();
+
+    const fetch = holdFetchWithoutWorktree(world);
+    const second = await start(world);
+    await step("hang the fetch that follows the worktree's removal", () =>
+      eventually("a held fetch", async () => (fetch.held() ? true : undefined)),
+    );
+    await second.kill();
+    fetch.release();
+
+    await start(world);
+    await step("run the card again by itself", () => reaches(world, "done"));
     expect(fileOnMain(world, PARTIAL_FILE)).toBe(PARTIAL);
   });
 
@@ -264,7 +311,7 @@ describe("kill -9 of the heart, in every card state", () => {
 
   // FAILS ON MAIN TODAY (it.fails), FIX-74 fixes it: the card is blocked before its lease is released, with a call to
   // GitHub in between, and recover() takes every leased card that is not done or cancelled for a running one. It goes
-  // back to Ready without waiting for its retry and, never pushed, starts over from the default branch.
+  // back to Ready without waiting for its retry.
   it.fails("blocked, killed while posting why: retries when due, on its branch (FIX-74)", async () => {
     const { world, boros } = await eating({
       agents: { fangBlocks: true, writes: partial },
