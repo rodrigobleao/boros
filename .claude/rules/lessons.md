@@ -57,8 +57,6 @@ longer true.
 - The e2e suite is apps/heart/test/e2e/*.e2e.ts: run it with `pnpm --filter @boros/heart test:e2e`; wrap each part of a path in step() so a failure names it (HEART-51)
 - Card statuses are backlog, ready, in_progress, review, needs_decision, blocked, awaiting_approval, done, cancelled (packages/shared CARD_STATUSES): there is no 'running' status (HEART-46)
 - GitHubBackend keeps per-process state (board, index, scope check) keyed on the GitHub instance: tests must return the same fake GitHub from its factory on every call (HEART-46)
-- In heart.test.ts setup sets github.reconcileSeconds to 0 so direct MemoryBackend changes are seen at the next read; to test the card cache, set it back to 60 and pass an injected clock (setup's `now`) (HEART-54)
-- Heart events (card writes, answers, CI results) only start a tick after heart.start(): in heart.test.ts call start(largeMs) and wait for feast.updated to observe a woken tick (HEART-54)
 - A new audited head action needs AUDITED_ACTIONS in packages/shared/src/domain.ts (not protocol.ts) in the card's write scope (FIX-47)
 - NOTIFICATION_KIND_OF in packages/shared/src/domain.ts is keyed by every EventName: adding an event needs its kind there (UI-27)
 - To test the self-update in heart.test.ts, override only paths.repo with a temporary clone (`{ ...borosPaths(env), repo }`): paths.brain derives from BOROS_REPO_DIR, so changing that env var loses the brain (FIX-46)
