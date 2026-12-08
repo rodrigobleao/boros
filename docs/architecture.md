@@ -182,8 +182,8 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 9. The **merge queue** merges one PR at a time: it rebases the branch on the latest default branch, waits for CI and
    squash-merges.
 10. The heart comments the card report on the issue, turns general lessons into a prey card, and moves the card
-    to done. Project lessons are not in the card's PR: the report lists them, and they reach the repository in a
-    later lessons PR (see **Lessons** above).
+    to done. Project lessons are not in the card branch's diff: the PR description lists those the fang had reported
+    when the PR was opened, and they reach the repository in a later lessons PR (see **Lessons** above).
 
 While cards run, the heart keeps masked status files in `~/.boros/status/<project>/` that only heads read, and the
 head can answer a fang, cancel, retry, promote or update a card (ADR 0012). These run at once and go in the undo log;
