@@ -311,4 +311,9 @@ export const MIGRATIONS: Array<{ version: number; sql: string }> = [
       CREATE INDEX llm_calls_phase ON llm_calls(phase, card_type);
     `,
   },
+  {
+    // Card ids the heart assigned (FIX-26): reserved before the issue exists, so two writers never get the same one.
+    version: 10,
+    sql: `CREATE TABLE card_ids (project TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (project, id));`,
+  },
 ];
