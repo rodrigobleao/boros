@@ -61,5 +61,7 @@ longer true.
 - NOTIFICATION_KIND_OF in packages/shared/src/domain.ts is keyed by every EventName: adding an event needs its kind there (UI-27)
 - To test the self-update in heart.test.ts, override only paths.repo with a temporary clone (`{ ...borosPaths(env), repo }`): paths.brain derives from BOROS_REPO_DIR, so changing that env var loses the brain (FIX-46)
 - In heart.test.ts, waitingCard's fake head repeats the action set by `say` on heart-initiated turns too: expect the repeat to be handled (or refused) when an action triggers a follow-up turn (FIX-50)
-- In heart.test.ts, drive automatic retries (card_recovery due times) with setup's injected `now` clock, then heart.tick(): tick moves due cards to Ready but does not start them unless the project is eating, so call command('app','bite',id) next (HEART-24)
 - The full `pnpm check` can exceed the 10-minute command limit: run lint and typecheck, `pnpm --filter @boros/heart test --exclude src/heart.test.ts`, `pnpm --filter @boros/heart test src/heart.test.ts` and `pnpm test:e2e` as separate commands, plus the shared and ui tests (FIX-49)
+- When the heart blocks a retried card for .claude/rules/lessons.md, merge origin/main into the branch after restoring the file: main's own later lessons commits keep the file in the branch's three-dot diff otherwise (HEART-65)
+- On a retry the fang may merge or rebase on origin/main: any runner check comparing the branch with its own start commit (startSha) sees other cards' changes; compare against the merge base (`base...HEAD`) instead (FIX-55)
+- In heart.test.ts, blockedCard({ origin: true, later }) runs `later(worktree)` in every fang after the first; simulate another card merging by cloning t.remote, committing and pushing main (FIX-55)
