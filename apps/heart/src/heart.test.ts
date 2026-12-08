@@ -3504,6 +3504,36 @@ describe("backlog cards (ADR 0020)", () => {
     expect(t.card("APP-1")).toMatchObject({ status: "backlog", backlog: "near-term" });
   });
 
+  it.each([
+    { from: false, to: true, listed: "priority critical" },
+    { from: true, to: false, listed: "priority normal" },
+  ])("changes a Ready card to $listed with update_card, and undo restores it", async (c) => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1", { priorityCritical: c.from }));
+    await t.say(
+      block({ action: "update_card", card: "APP-1", reason: "x", changes: { priorityCritical: c.to } }),
+    );
+    expect(t.card("APP-1")).toMatchObject({ status: "ready", priorityCritical: c.to });
+    expect(t.backend.comments.at(-1)?.body).toContain("Changed: priorityCritical.");
+    const entry = t.heart.undoLog.list("app").find((e) => e.action === "update_card");
+    expect(entry).toMatchObject({ card: "APP-1", undoable: true });
+    expect(entry?.summary).toContain(c.listed);
+
+    await t.heart.undo(entry?.id ?? "");
+    expect(t.card("APP-1")).toMatchObject({ status: "ready", priorityCritical: c.from });
+  });
+
+  it("starts a Ready fix made critical with update_card before an older one", async () => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1", { type: "fix" }), newCard("APP-2", { type: "fix" }));
+    await t.say(
+      block({ action: "update_card", card: "APP-2", reason: "x", changes: { priorityCritical: true } }),
+    );
+    expect(await t.heart.command("app", "bite")).toContain("APP-2");
+    await t.heart.idle();
+    expect(t.card("APP-1")?.status).toBe("ready");
+  });
+
   it("decides a backlog card's write scope only by promoting it", async () => {
     const t = backlogHead();
     await t.say(block({ action: "create_cards", cards: [idea("APP-1", "near-term")] }));
