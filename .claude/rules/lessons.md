@@ -60,3 +60,4 @@ longer true.
 - A new audited head action needs AUDITED_ACTIONS in packages/shared/src/domain.ts (not protocol.ts) in the card's write scope (FIX-47)
 - NOTIFICATION_KIND_OF in packages/shared/src/domain.ts is keyed by every EventName: adding an event needs its kind there (UI-27)
 - To test the self-update in heart.test.ts, override only paths.repo with a temporary clone (`{ ...borosPaths(env), repo }`): paths.brain derives from BOROS_REPO_DIR, so changing that env var loses the brain (FIX-46)
+- In heart.test.ts, waitingCard's fake head repeats the action set by `say` on heart-initiated turns too: expect the repeat to be handled (or refused) when an action triggers a follow-up turn (FIX-50)
