@@ -1,7 +1,8 @@
-import type { EventName, RuntimeId, UsageSnapshot } from "@boros/shared";
+import type { EventName, RuntimeId, UsageForecast, UsageSnapshot } from "@boros/shared";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import type { AgentEvent, QuotaReading } from "../runtimes/types";
+import { WindowCapacity } from "./capacity";
 
 type RateLimitEvent = Extract<AgentEvent, { type: "rate_limit" }>;
 export type QuotaWindow = "session" | "weekly";
@@ -80,6 +81,8 @@ export class UsageTracker {
   private lastReadAt = new Map<RuntimeId, number>();
   private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow) => void> = [];
   private changeListeners: Array<(runtime: RuntimeId, why: string) => void> = [];
+  /** Learned window capacity and the cost boros consumed, from the usage ledger (HEART-53). */
+  readonly capacity: WindowCapacity;
 
   constructor(
     private readonly db: Db,
@@ -89,7 +92,9 @@ export class UsageTracker {
     private readonly now: () => Date = () => new Date(),
     /** The plan the user says each runtime is on (Settings); a change clears the runtime's readings. */
     private readonly plan: (runtime: RuntimeId) => string = () => "",
-  ) {}
+  ) {
+    this.capacity = new WindowCapacity(db, now);
+  }
 
   /**
    * The runtime's windows as they stand now. A window whose reading expired (reset time passed, or older than the
@@ -275,6 +280,7 @@ export class UsageTracker {
       this.lastRefusal = { runtime, window: e.window, resetsAt: e.resetsAt };
     }
     const stored = this.raw(runtime)?.[e.window] ?? EMPTY;
+    if (e.rejected) this.recordCapacity(runtime, e, stored);
     const reset = this.isReset(stored.resetsAt, e);
     if (!reset && this.dropped(stored, e)) {
       this.limitsChanged(
@@ -296,6 +302,120 @@ export class UsageTracker {
     const view = this.view(runtime, next);
     this.thresholds(runtime, view);
     if (reset) this.announceReset(runtime, e.window, reset, view);
+  }
+
+  /**
+   * A refusal says the window is used up: the cost boros consumed on the runtime since the window started is a sample
+   * of its capacity. A window refused again (a retry) counts once.
+   */
+  private recordCapacity(runtime: RuntimeId, e: RateLimitEvent, stored: Reading): void {
+    const resetsAt = e.resetsAt ?? stored.resetsAt;
+    const minutes = e.windowMinutes ?? stored.minutes;
+    const reset = resetsAt ? Date.parse(resetsAt) : Number.NaN;
+    if (!Number.isFinite(reset) || !minutes) return;
+    const start = reset - minutes * 60_000;
+    const key = `capacity.${runtime}.${e.window}.${Math.floor(start / RESET_DRIFT_MS)}`;
+    if (this.db.kvGet(key)) return;
+    if (this.capacity.record(runtime, e.window, new Date(start)) !== null) this.db.kvSet(key, "1");
+  }
+
+  /**
+   * Fire usage.reset for each window boros consumed whose stored reset time has passed, once per window, so work
+   * paused on it resumes without a model call to read quota. A window boros made no call on fires nothing.
+   */
+  checkResets(): void {
+    const now = this.now().getTime();
+    const runtimes = new Set<RuntimeId>(this.latest.keys());
+    for (const r of this.db.all<{ runtime: RuntimeId }>("SELECT DISTINCT runtime FROM usage")) {
+      runtimes.add(r.runtime);
+    }
+    for (const runtime of runtimes) {
+      const known = this.raw(runtime);
+      if (!known) continue;
+      for (const window of ["session", "weekly"] as const) {
+        const w = known[window];
+        const reset = w.resetsAt ? Date.parse(w.resetsAt) : Number.NaN;
+        if (!w.resetsAt || !Number.isFinite(reset) || reset > now) continue;
+        const length = (w.minutes ?? (window === "weekly" ? 7 * 1440 : 300)) * 60_000;
+        // A reading left from long ago says nothing about a reset happening now.
+        if (now - reset > length) continue;
+        if (!this.capacity.consumedSince(runtime, new Date(reset - length))) continue;
+        this.announceReset(runtime, window, w.resetsAt, this.view(runtime, known));
+      }
+    }
+  }
+
+  /**
+   * Per window: used %, reset time, forecast exhaustion time and its confidence. The forecast extrapolates the cost
+   * burned in the last 60 minutes against the learned capacity, or else the provider's own percentage over that hour.
+   * No reading, or one that expired, is null, never zero.
+   */
+  forecasts(runtime: RuntimeId): UsageForecast[] {
+    const snapshot = this.get(runtime);
+    const nowMs = this.now().getTime();
+    return (["session", "weekly"] as const).map((window): UsageForecast => {
+      const w = snapshot[window];
+      const base: UsageForecast = {
+        runtime,
+        window,
+        usedPct: w.usedPct,
+        resetsAt: w.resetsAt,
+        exhaustsAt: null,
+        confidence: null,
+        basis: null,
+        capacityUsd: null,
+        samples: 0,
+      };
+      const estimate = this.capacity.estimate(runtime, window);
+      if (estimate) {
+        base.capacityUsd = Math.round(estimate.costUsd * 1e4) / 1e4;
+        base.samples = estimate.samples;
+      }
+      const reset = w.resetsAt ? Date.parse(w.resetsAt) : Number.NaN;
+      if (w.usedPct === null || !Number.isFinite(reset) || reset <= nowMs) return { ...base, usedPct: null };
+      const left = Math.max(0, 1 - w.usedPct / 100);
+      const burn = this.capacity.burnPerHour(runtime);
+      if (estimate && burn > 0) {
+        const hours = (estimate.costUsd * left) / burn;
+        return {
+          ...base,
+          exhaustsAt: new Date(nowMs + hours * 3_600_000).toISOString(),
+          confidence: estimate.confidence,
+          basis: "capacity",
+        };
+      }
+      const rate = this.providerRate(runtime, window, w.resetsAt ?? "", w.usedPct / 100, nowMs);
+      if (rate !== null && rate > 0) {
+        return {
+          ...base,
+          exhaustsAt: new Date(nowMs + (left / rate) * 3_600_000).toISOString(),
+          confidence: "low",
+          basis: "provider",
+        };
+      }
+      return base;
+    });
+  }
+
+  /** The window's use per hour (fraction) between the oldest reading of this window in the last hour and now. */
+  private providerRate(
+    runtime: RuntimeId,
+    window: QuotaWindow,
+    resetsAt: string,
+    usedNow: number,
+    nowMs: number,
+  ): number | null {
+    const row = this.db.get<{ used: number | null; at: string | null }>(
+      `SELECT ${window}_used AS used, ${window}_at AS at FROM usage
+       WHERE runtime = ? AND ${window}_resets_at = ? AND ${window}_used IS NOT NULL AND ${window}_at >= ?
+       ORDER BY ${window}_at ASC, rowid ASC LIMIT 1`,
+      runtime,
+      resetsAt,
+      new Date(nowMs - 60 * 60_000).toISOString(),
+    );
+    const at = row?.at ? Date.parse(row.at) : Number.NaN;
+    if (!row || row.used === null || !Number.isFinite(at) || nowMs <= at) return null;
+    return (usedNow - row.used) / ((nowMs - at) / 3_600_000);
   }
 
   /**

@@ -409,6 +409,8 @@ export class HeartScheduling {
     // first reconciles leases nobody holds, and every tick resumes the quota wake-ups that came due (HEART-23).
     if (this.lateTick()) this.reconcileLeases();
     this.wakeDueQuota();
+    // A window boros consumed whose stored reset time passed: usage.reset, once (HEART-53).
+    this.usage.checkResets();
     // A plan changed in Settings clears that runtime's readings before anything plans on them.
     for (const runtime of RUNTIMES) this.usage.followPlan(runtime);
     const projects = this.projects.list();
