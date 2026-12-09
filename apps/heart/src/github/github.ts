@@ -1,5 +1,5 @@
 import { execa } from "execa";
-import { Octokit } from "octokit";
+import { Octokit, RequestError } from "octokit";
 import { OctokitIssues } from "./octokit-issues";
 import type { GitHubIssues } from "./port";
 
@@ -69,6 +69,25 @@ export class GitHub {
     const { owner, repo } = this.split(fullName);
     const { data } = await this.octokit.rest.pulls.create({ owner, repo, head, base, title, body });
     return { number: data.number, url: data.html_url };
+  }
+
+  async pullRequestState(fullName: string, number: number): Promise<"open" | "closed" | "merged"> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.pulls.get({ owner, repo, pull_number: number });
+    if (data.merged) return "merged";
+    return data.state === "open" ? "open" : "closed";
+  }
+
+  /** False when GitHub refuses (422): the head branch was deleted, recreated or force-pushed since it closed. */
+  async reopenPullRequest(fullName: string, number: number): Promise<boolean> {
+    const { owner, repo } = this.split(fullName);
+    try {
+      await this.octokit.rest.pulls.update({ owner, repo, pull_number: number, state: "open" });
+      return true;
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 422) return false;
+      throw e;
+    }
   }
 
   /** Close every open pull request whose head branch matches, with a comment first. Returns their numbers. */
