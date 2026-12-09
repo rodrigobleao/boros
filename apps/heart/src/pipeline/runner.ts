@@ -26,8 +26,9 @@ import { LESSONS_FILE, lessonsCommit, onlyHeartLessons } from "../project/lesson
 import type { References } from "../project/references";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { parseScope, type Scope } from "../scheduler/scope";
+import type { Unavailable } from "../sessions/availability";
 import type { Instructions } from "../sessions/instructions";
-import type { SessionManager, StartSession, TurnResult } from "../sessions/manager";
+import type { FailOver, SessionManager, StartSession, TurnResult } from "../sessions/manager";
 import {
   type BugBlocks,
   type ChewVerdict,
@@ -60,6 +61,7 @@ import {
   unusedBranch,
 } from "./recovery";
 import { confirmed, findingWithEvidence, followUpsOf, reviewComment, triage, verifierList } from "./review";
+import { sameFamilyComment, switchedComment, switchedNote } from "./runner/failover";
 import {
   CRASH_REASON,
   chewRestartMessage,
@@ -1608,6 +1610,15 @@ export class CardRunner {
         message = await fresh();
         continue;
       }
+      // An AI that could not do the work at all (quota, login, unreachable, overflowing context) rests, and the card
+      // goes on with the next eligible AI of the list (ADR 0031). With none awake, a quota refusal waits as before.
+      if (turn.isError && turn.unavailable) {
+        const switched = await this.failOver(project, card, sessionId, turn.unavailable);
+        if (switched) {
+          message = `${switchedNote(switched)} Then go on with this:\n\n${message}`;
+          continue;
+        }
+      }
       // A refusal for quota is not a failure of the agent: wait for the window to reset (or the next retry), then
       // send the same message. A refused retry costs no quota and just keeps the pause.
       if (turn.isError && turn.quota) {
@@ -2146,6 +2157,8 @@ export class CardRunner {
     worktree: string,
     base: string,
     brief: string,
+    /** The fang whose work is reviewed: the review goes to another family than its AI's when one is eligible. */
+    fangSession?: string,
   ): Promise<ChewReview> {
     // Fetched first: the reviewer cannot fetch, and judges the branch against what the default branch is now.
     const facts = await this.relatedFacts(project, card, worktree);
@@ -2163,6 +2176,7 @@ export class CardRunner {
       readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
       skillDirs: [],
       allowWebSearch: false,
+      avoidFamily: fangSession ? (this.d.sessions.route(fangSession)?.family ?? null) : null,
     };
     // A review the heart's restart cut short resumes, with what the reviewer had already read and found.
     const previous = this.resumable.interrupted("chew", project.slug, card.id, worktree);
@@ -2187,6 +2201,19 @@ export class CardRunner {
         this.d.sessions.end(chew.id);
         this.d.sessions.start({ ...spec, id: chew.id });
         turn = await this.d.sessions.send(chew.id, ask, "heart");
+      }
+      // A reviewer that could not review at all hands the review to the next eligible AI (ADR 0031).
+      while (turn.isError && turn.unavailable) {
+        if (!(await this.failOver(project, card, chew.id, turn.unavailable))) break;
+        turn = await this.d.sessions.send(chew.id, ask, "heart");
+      }
+      const reviewer = this.d.sessions.route(chew.id);
+      if (reviewer?.sameFamily) {
+        await this.d.backend
+          .comment(project, card, sameFamilyComment(reviewer))
+          .catch((e: unknown) =>
+            this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)),
+          );
       }
       const review = turn.text;
       let verdict = parseVerdict(review);
@@ -2225,7 +2252,7 @@ export class CardRunner {
     pr: number,
     fangId: string,
   ): Promise<string[]> {
-    const review = await this.chew(project, card, risk, worktree, base, brief);
+    const review = await this.chew(project, card, risk, worktree, base, brief, fangId);
     if (review.kind === "unread") return [review.text];
     const sorted = triage(review.verdict.verdict, review.verdict.findings);
     const verified =
@@ -2649,6 +2676,27 @@ export class CardRunner {
     this.d.tell(project.slug, sessionId, `Resumed: the runtime accepts work again.`);
     const runtime = this.d.sessions.get(sessionId)?.runtime;
     if (runtime) this.d.quotaRestored?.(runtime, paused.window, paused.since);
+  }
+
+  /**
+   * Move a card's session to the next eligible AI after an availability failure (ADR 0031), and say so on the card's
+   * issue and in the session's chat. Null when no other AI is awake: the caller handles the failure as before.
+   */
+  private async failOver(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    unavailable: Unavailable,
+  ): Promise<FailOver | null> {
+    const switched = this.d.sessions.failOver(sessionId, unavailable);
+    if (!switched) return null;
+    const kind = this.d.sessions.get(sessionId)?.kind === "chew" ? "chew" : "fang";
+    const comment = switchedComment(kind, switched);
+    this.d.tell(project.slug, sessionId, comment.replace(/^### /, ""));
+    await this.d.backend
+      .comment(project, card, comment)
+      .catch((e: unknown) => this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)));
+    return switched;
   }
 
   /**
