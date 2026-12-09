@@ -117,8 +117,9 @@ export function createApp(d: AppDeps) {
   // ---------- everything else requires a passkey session ----------
   app.use("/api/*", async (c, next) => {
     if (c.req.path.startsWith("/api/auth/")) return next();
-    // The local CLI (ADR 0022): its token, on a request made on this Mac, never through a proxy. Nothing else.
-    if (c.req.path.startsWith("/api/cli/")) {
+    // The local CLI (ADR 0022) and the watchdog's health check (ADR 0041): the CLI token, on a request made on
+    // this Mac, never through a proxy. Nothing else.
+    if (c.req.path.startsWith("/api/cli/") || c.req.path === "/api/health") {
       const proxied = c.req.header("x-forwarded-for") ?? c.req.header("x-forwarded-host");
       if (!d.cliToken || proxied || !bearerMatches(d.cliToken, c.req.header("authorization")))
         return c.json({ error: "unauthenticated" }, 401);
@@ -170,6 +171,9 @@ export function createApp(d: AppDeps) {
       console.error(`could not notify the chat failure: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
+
+  // The watchdog's health contract (packages/shared/src/health.ts).
+  app.get("/api/health", async (c) => c.json(await h.health()));
 
   app.get("/api/state", async (c) => {
     return c.json({
