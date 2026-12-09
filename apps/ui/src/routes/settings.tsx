@@ -1,16 +1,19 @@
 import {
+  type AiEntry,
+  AUTH_KINDS,
+  type AuthKind,
   EFFORTS,
   type Effort,
   EVENTS,
   NOTIFICATION_LEVELS,
   PERIODS,
   RISK_LEVELS,
+  type Risk,
   ROLES,
-  type RoleAssignment,
   RUNTIMES,
+  type RuntimeId,
   type ScheduleRule,
   type Settings,
-  TIERS,
   WEEKDAYS,
 } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,9 +21,13 @@ import { useId, useState } from "react";
 import { api } from "../lib/api";
 import {
   ACTION_LABELS,
-  describeAssignment,
+  CAPABILITY_LABELS,
+  describeEntry,
   effortNote,
   modelChoices,
+  moveEntry,
+  newEntry,
+  toggleRole,
   withEffort,
   withModel,
   withRuntime,
@@ -57,9 +64,14 @@ const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
     help: "Which AI tools are enabled, the model used at each tier, and the other models an action may pick.",
   },
   {
-    key: "roles",
-    title: "Models per action",
-    help: "Who does what, with which model and effort. The first enabled entry that matches the card's risk wins. Without a model of its own an entry uses its tier's; without an effort, the runtime's default. The judge answers fangs' and autonomous chats' questions instead of you: by default the runtime's strongest (reasoning) model.",
+    key: "ais",
+    title: "AI list",
+    help: "Who does what, in order. A role goes to the first AI that has it, is trusted with the card's risk, can do what the role needs (Implement and Handoff: tool use and the sandbox) and runs on an enabled runtime. An AI that fails for availability (quota, login, unreachable, context overflow) rests and the work goes on with the next one; a review goes to another family than the author's when it can. The judge answers fangs' and autonomous chats' questions instead of you.",
+  },
+  {
+    key: "routing",
+    title: "Routing",
+    help: "How long an AI that failed for availability rests when its runtime gives no reset time.",
   },
   { key: "sandbox", title: "Sandbox", help: "What agents may reach. Changes ask for Face ID." },
   {
@@ -250,146 +262,196 @@ function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: 
   );
 }
 
-function RolesEditor({
-  roles,
+function AiListEditor({
+  ais,
   runtimes,
   onSave,
 }: {
-  roles: Settings["roles"];
+  ais: AiEntry[];
   runtimes: Settings["runtimes"];
-  onSave: (r: Settings["roles"]) => void;
+  onSave: (list: AiEntry[]) => void;
 }) {
-  const set = (role: (typeof ROLES)[number], list: RoleAssignment[]) => onSave({ ...roles, [role]: list });
+  const [adding, setAdding] = useState<RuntimeId>("claude");
+  const replace = (i: number, next: AiEntry) => onSave(ais.map((x, j) => (j === i ? next : x)));
+  const small =
+    "text-muted underline hover:text-hover transition-colors disabled:no-underline disabled:opacity-50";
   return (
     <div className="flex flex-col divide-y divide-border">
-      {ROLES.map((role) => {
-        const list = roles[role] ?? [];
+      {ais.map((e, i) => {
+        const update = (patch: Partial<AiEntry>) => replace(i, { ...e, ...patch });
+        const note = e.effort ? effortNote(e.runtime) : null;
+        const models = modelChoices(runtimes, e.runtime);
         return (
-          <div key={role} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3">
-            <span className="w-28 pt-1 font-semibold" title={role}>
-              {ACTION_LABELS[role]}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              {list.map((a, i) => {
-                const replace = (next: RoleAssignment) =>
-                  set(
-                    role,
-                    list.map((x, j) => (j === i ? next : x)),
-                  );
-                const update = (patch: Partial<RoleAssignment>) => replace({ ...a, ...patch });
-                const note = a.effort ? effortNote(a.runtime) : null;
-                return (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: order is the priority
-                  <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="w-5 text-muted">{i + 1}.</span>
-                    <select
-                      value={a.runtime}
-                      onChange={(e) =>
-                        replace(withRuntime(a, runtimes, e.target.value as RoleAssignment["runtime"]))
-                      }
-                      className={field}
-                      aria-label={`${role} runtime`}
-                    >
-                      {RUNTIMES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                          {runtimes[r]?.enabled ? "" : " (off)"}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={a.tier}
-                      onChange={(e) => update({ tier: e.target.value as RoleAssignment["tier"] })}
-                      className={field}
-                      aria-label={`${role} tier`}
-                    >
-                      {TIERS.map((t) => (
-                        <option key={t} value={t}>
-                          {t} · {runtimes[a.runtime]?.tiers[t]}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={a.model ?? ""}
-                      onChange={(e) => replace(withModel(a, e.target.value))}
-                      className={field}
-                      aria-label={`${role} model`}
-                    >
-                      <option value="">tier's model</option>
-                      {modelChoices(runtimes, a.runtime).map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={a.effort ?? ""}
-                      onChange={(e) => replace(withEffort(a, e.target.value as Effort | ""))}
-                      className={field}
-                      aria-label={`${role} effort`}
-                    >
-                      <option value="">default effort</option>
-                      {EFFORTS.map((x) => (
-                        <option key={x} value={x}>
-                          {x}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-muted">= {describeAssignment(a, runtimes)}</span>
-                    <span className="text-muted">for</span>
-                    {RISK_LEVELS.map((r) => {
-                      const on = !a.risks || a.risks.length === 0 || a.risks.includes(r);
-                      return (
-                        <label key={r} className="flex items-center gap-1">
-                          <input
-                            type="checkbox"
-                            className="accent-accent"
-                            checked={on}
-                            onChange={() => {
-                              const cur = !a.risks || a.risks.length === 0 ? [...RISK_LEVELS] : a.risks;
-                              const next = on ? cur.filter((x) => x !== r) : [...cur, r];
-                              if (next.length === 0) return;
-                              update({
-                                risks:
-                                  next.length === RISK_LEVELS.length
-                                    ? undefined
-                                    : RISK_LEVELS.filter((x) => next.includes(x)),
-                              });
-                            }}
-                          />
-                          {r}
-                        </label>
-                      );
-                    })}
-                    {list.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          set(
-                            role,
-                            list.filter((_, j) => j !== i),
-                          )
-                        }
-                        className="text-muted underline hover:text-hover transition-colors"
-                      >
-                        Remove
-                      </button>
-                    )}
-                    {note && <p className="w-full pl-7 text-muted">{note}</p>}
-                  </div>
-                );
-              })}
+          <div key={e.id} className="flex flex-col gap-2 py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="w-5 text-muted">{i + 1}.</span>
+              <span className="font-semibold">{e.id}</span>
+              <span className="text-muted">= {describeEntry(e)}</span>
+              <span className="flex-1" />
               <button
                 type="button"
-                onClick={() => set(role, [...list, { runtime: "claude", tier: "standard" }])}
-                className="self-start text-sm text-link underline hover:text-hover transition-colors"
+                disabled={i === 0}
+                onClick={() => onSave(moveEntry(ais, i, -1))}
+                className={small}
               >
-                Add fallback
+                Up
+              </button>
+              <button
+                type="button"
+                disabled={i === ais.length - 1}
+                onClick={() => onSave(moveEntry(ais, i, 1))}
+                className={small}
+              >
+                Down
+              </button>
+              <button type="button" onClick={() => onSave(ais.filter((_, j) => j !== i))} className={small}>
+                Remove
               </button>
             </div>
+            <div className="flex flex-wrap items-center gap-2 pl-7">
+              <select
+                value={e.runtime}
+                onChange={(ev) => replace(i, withRuntime(e, runtimes, ev.target.value as RuntimeId))}
+                className={field}
+                aria-label={`${e.id} runtime`}
+              >
+                {RUNTIMES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                    {runtimes[r]?.enabled ? "" : " (off)"}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={e.model}
+                onChange={(ev) => replace(i, withModel(e, ev.target.value))}
+                className={field}
+                aria-label={`${e.id} model`}
+              >
+                {(models.includes(e.model) ? models : [e.model, ...models]).map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={e.effort ?? ""}
+                onChange={(ev) => replace(i, withEffort(e, ev.target.value as Effort | ""))}
+                className={field}
+                aria-label={`${e.id} effort`}
+              >
+                <option value="">default effort</option>
+                {EFFORTS.map((x) => (
+                  <option key={x} value={x}>
+                    {x}
+                  </option>
+                ))}
+              </select>
+              <input
+                defaultValue={e.family}
+                onBlur={(ev) => {
+                  const family = ev.target.value.trim();
+                  if (family && family !== e.family) update({ family });
+                }}
+                className={`${field} w-28`}
+                aria-label={`${e.id} family`}
+                title="Who made the model: a review goes to another family than the author's"
+              />
+              <select
+                value={e.authKind}
+                onChange={(ev) => update({ authKind: ev.target.value as AuthKind })}
+                className={field}
+                aria-label={`${e.id} auth`}
+              >
+                {AUTH_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {k}
+                  </option>
+                ))}
+              </select>
+              <span className="text-muted">up to</span>
+              <select
+                value={e.riskCeiling}
+                onChange={(ev) => update({ riskCeiling: ev.target.value as Risk })}
+                className={field}
+                aria-label={`${e.id} risk ceiling`}
+              >
+                {RISK_LEVELS.map((r) => (
+                  <option key={r} value={r}>
+                    {r} risk
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-7">
+              <span className="text-muted">Roles</span>
+              {ROLES.map((role) => (
+                <label key={role} className="flex items-center gap-1" title={role}>
+                  <input
+                    type="checkbox"
+                    className="accent-accent"
+                    checked={e.roles.includes(role)}
+                    onChange={() => replace(i, toggleRole(e, role))}
+                  />
+                  {ACTION_LABELS[role]}
+                </label>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-7">
+              <span className="text-muted">Can</span>
+              {(Object.keys(CAPABILITY_LABELS) as Array<keyof typeof CAPABILITY_LABELS>).map((c) => (
+                <label key={c} className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    className="accent-accent"
+                    checked={e.capabilities[c]}
+                    onChange={() => update({ capabilities: { ...e.capabilities, [c]: !e.capabilities[c] } })}
+                  />
+                  {CAPABILITY_LABELS[c]}
+                </label>
+              ))}
+              <label className="flex items-center gap-1">
+                context
+                <input
+                  type="number"
+                  min={1}
+                  defaultValue={e.capabilities.contextWindow}
+                  onBlur={(ev) => {
+                    const n = Number(ev.target.value);
+                    if (Number.isInteger(n) && n > 0 && n !== e.capabilities.contextWindow)
+                      update({ capabilities: { ...e.capabilities, contextWindow: n } });
+                  }}
+                  className={`${field} w-28`}
+                  aria-label={`${e.id} context window`}
+                />
+                tokens
+              </label>
+            </div>
+            {note && <p className="pl-7 text-muted">{note}</p>}
           </div>
         );
       })}
+      <div className="flex items-center gap-2 py-3 text-sm">
+        <select
+          value={adding}
+          onChange={(ev) => setAdding(ev.target.value as RuntimeId)}
+          className={field}
+          aria-label="new AI runtime"
+        >
+          {RUNTIMES.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => onSave([...ais, newEntry(ais, runtimes, adding)])}
+          className="text-link underline hover:text-hover transition-colors"
+        >
+          Add AI
+        </button>
+      </div>
     </div>
   );
 }
@@ -600,12 +662,8 @@ export function SettingsPage() {
 
       {SECTIONS.map((s) => (
         <CollapsibleSection key={s.key} title={s.title} help={s.help} {...collapsible(s.key)}>
-          {s.key === "roles" ? (
-            <RolesEditor
-              roles={values.roles}
-              runtimes={values.runtimes}
-              onSave={(roles) => void save({ roles })}
-            />
+          {s.key === "ais" ? (
+            <AiListEditor ais={values.ais} runtimes={values.runtimes} onSave={(ais) => void save({ ais })} />
           ) : (
             <div className="divide-y divide-border">
               {leaves(

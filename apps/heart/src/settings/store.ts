@@ -1,7 +1,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Settings, SettingsSchema } from "@boros/shared";
+import { missingCapabilities, ROLES, type Settings, SettingsSchema } from "@boros/shared";
 import YAML from "yaml";
+import { migrateRoles } from "./ai-list";
 import { deepMerge, diffOverride, flatten } from "./merge";
 import { migrateOverride } from "./migrate";
 
@@ -32,7 +33,10 @@ export class SettingsStore {
   private current: Settings;
 
   constructor(private readonly opts: SettingsStoreOptions) {
-    this.defaultsCache = SettingsSchema.parse(YAML.parse(readFileSync(opts.defaultsFile, "utf8")));
+    // A defaults file of the old shape (a `roles` matrix) is converted to the AI list like a user's settings.
+    this.defaultsCache = SettingsSchema.parse(
+      migrateRoles(YAML.parse(readFileSync(opts.defaultsFile, "utf8")), null),
+    );
     this.current = this.load();
   }
 
@@ -49,9 +53,12 @@ export class SettingsStore {
     return flatten(diffOverride(this.defaultsCache, this.current) ?? {});
   }
 
-  /** Apply a partial update. Validates the whole result before writing anything. */
+  /**
+   * Apply a partial update. Validates the whole result before writing anything. A patch of the old `roles` matrix
+   * replaces those roles' entries in the AI list.
+   */
   update(patch: unknown): Settings {
-    const next = SettingsSchema.parse(deepMerge(this.current, patch));
+    const next = SettingsSchema.parse(deepMerge(this.current, migrateRoles(patch, this.current)));
     this.assertInvariants(next);
     const before = flatten(this.current);
     const after = flatten(next);
@@ -80,7 +87,10 @@ export class SettingsStore {
 
   private load(): Settings {
     if (!existsSync(this.opts.userFile)) return this.defaultsCache;
-    const raw = migrateOverride(YAML.parse(readFileSync(this.opts.userFile, "utf8")) ?? {});
+    const raw = migrateRoles(
+      migrateOverride(YAML.parse(readFileSync(this.opts.userFile, "utf8")) ?? {}),
+      this.defaultsCache,
+    );
     const merged = SettingsSchema.parse(deepMerge(this.defaultsCache, raw));
     this.assertInvariants(merged);
     return merged;
@@ -96,10 +106,19 @@ export class SettingsStore {
   }
 
   private assertInvariants(s: Settings): void {
-    for (const [role, assignments] of Object.entries(s.roles)) {
-      if (!assignments.some((a) => s.runtimes[a.runtime].enabled)) {
-        throw new Error(`role "${role}" has no assignment on an enabled runtime`);
-      }
+    // Every role must have an AI for every risk: one on an enabled runtime, with what the role needs, up to high.
+    for (const role of ROLES) {
+      const playable = s.ais.some(
+        (e) =>
+          e.roles.includes(role) &&
+          e.riskCeiling === "high" &&
+          s.runtimes[e.runtime].enabled &&
+          missingCapabilities(e, role).length === 0,
+      );
+      if (!playable)
+        throw new Error(
+          `role "${role}" has no AI on an enabled runtime with the capabilities it needs and a high risk ceiling`,
+        );
     }
     const shareSum = Object.values(s.feast.shares).reduce((a, b) => a + b, 0);
     if (Object.keys(s.feast.shares).length > 0 && Math.round(shareSum) !== 100) {

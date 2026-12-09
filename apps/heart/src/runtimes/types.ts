@@ -54,6 +54,14 @@ export interface ModelTurnUsage {
   usage: TokenUsage;
 }
 
+/**
+ * Why a runtime could not do the work, as opposed to the work failing on its merits (ADR 0031): a used-up quota, a
+ * failed login, a runtime that is unreachable or not installed, or a context that overflowed. Such a failure moves
+ * the work to the next eligible AI of the list.
+ */
+export const AVAILABILITY_CAUSES = ["rate_limit", "auth", "unreachable", "context_overflow"] as const;
+export type AvailabilityCause = (typeof AVAILABILITY_CAUSES)[number];
+
 export type AgentEvent =
   | { type: "session"; runtimeSessionId: string }
   | { type: "text"; text: string }
@@ -68,6 +76,8 @@ export type AgentEvent =
       usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
       /** This turn's totals per model, from runtimes whose provider reports them. */
       models?: ModelTurnUsage[];
+      /** Set by an adapter that knows the turn failed for availability, not on its merits. */
+      unavailable?: AvailabilityCause;
     }
   | {
       type: "rate_limit";
@@ -78,7 +88,7 @@ export type AgentEvent =
       resetsAt: string | null;
       rejected: boolean;
     }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; unavailable?: AvailabilityCause };
 
 export interface AgentSession {
   /** Send a user message (first prompt or a mid-work message). */

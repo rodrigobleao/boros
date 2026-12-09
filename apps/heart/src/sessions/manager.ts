@@ -13,21 +13,24 @@ import type {
   SessionState,
   Tier,
 } from "@boros/shared";
+import { z } from "zod";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import { statusIn, storesIn } from "../paths";
 import type {
   AgentEvent,
   AgentSession,
+  AvailabilityCause,
   ModelTurnUsage,
   PermissionLevel,
   RuntimeAdapter,
 } from "../runtimes/types";
 import { buildPolicy } from "../sandbox/policy";
-import { resolveRole } from "../settings/roles";
+import { type ResolvedRole, resolveRole } from "../settings/roles";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
 import { type CallContext, type CallOutcome, type Phase, UsageLedger } from "../usage/ledger";
+import { availabilityCause, Cooldowns, type Unavailable } from "./availability";
 import { ChatStore } from "./chats";
 import { withQuestions } from "./protocol";
 
@@ -49,6 +52,8 @@ export interface StartSession {
   /** Folders this session must not read on top of the usual ones (an eval case's source repository, ADR 0034). */
   hiddenDirs?: string[];
   override?: { runtime: RuntimeId; tier: Tier };
+  /** A review: prefer an AI of another family than this one, the author's (ADR 0031). */
+  avoidFamily?: string | null;
   resume?: string;
   /** Start again an existing session (a head chat after a restart or a model switch): same id, same history. */
   id?: string;
@@ -66,6 +71,30 @@ export interface TurnResult {
    * or belongs to another runtime): nothing of the turn ran. Start a fresh session instead.
    */
   resumeRefused?: boolean;
+  /**
+   * Set when the turn failed for availability (a rate-limit rejection, a failed login, an unreachable runtime, an
+   * overflowing context), not on its merits: the work may move to the next AI of the list (failOver).
+   */
+  unavailable?: Unavailable | null;
+}
+
+/** Which AI of the list a session runs on, kept after it ends (a review avoids its author's family). */
+const SessionRoute = z.object({
+  ai: z.string(),
+  family: z.string(),
+  runtime: z.string(),
+  model: z.string(),
+  sameFamily: z.boolean(),
+});
+export type SessionRoute = z.infer<typeof SessionRoute>;
+
+/** A session moved to another AI after an availability failure. */
+export interface FailOver {
+  from: SessionRoute;
+  to: SessionRoute;
+  cause: AvailabilityCause;
+  /** Until when the AI that failed rests. */
+  until: Date;
 }
 
 interface Live {
@@ -100,6 +129,10 @@ interface Live {
   activeAt: number;
   /** Set while the runtime says the turn waits on a used-up quota window: such a wait is never a stall. */
   quotaWait: boolean;
+  /** The AI of the list the session runs on; null for a model chosen by hand (a head chat's model switch). */
+  route: ResolvedRole | null;
+  /** Why the current turn failed for availability, other than a rate-limit rejection (that is `quota`). */
+  unavailable: AvailabilityCause | null;
 }
 
 /** What a session's work is, unless the heart says otherwise. A head's chat about a card is its interview. */
@@ -129,6 +162,8 @@ export class SessionManager {
   readonly chats: ChatStore;
   /** Every model call of every session, with its cost. */
   readonly ledger: UsageLedger;
+  /** AIs of the list resting after an availability failure. */
+  readonly cooldowns: Cooldowns;
 
   constructor(
     private readonly deps: {
@@ -150,6 +185,7 @@ export class SessionManager {
     },
   ) {
     this.chats = new ChatStore(deps.db, () => this.now());
+    this.cooldowns = new Cooldowns(deps.db, () => this.clock());
     this.ledger = new UsageLedger({
       db: deps.db,
       problem: deps.problem,
@@ -168,12 +204,65 @@ export class SessionManager {
     return new Set(this.live.keys());
   }
 
+  private clock(): Date {
+    return (this.deps.now ?? (() => new Date()))();
+  }
+
   private now(): string {
-    return (this.deps.now ?? (() => new Date()))().toISOString();
+    return this.clock().toISOString();
+  }
+
+  /** The AI of the list for a session: the first eligible one that is not resting (ADR 0031). */
+  private routeFor(spec: StartSession): ResolvedRole {
+    return resolveRole(this.deps.settings.get(), spec.role, spec.risk, {
+      isolated: this.deps.isolated,
+      cooling: (e) => this.cooldowns.cooling(e.id),
+      avoidFamily: spec.avoidFamily ?? null,
+    });
+  }
+
+  /** Rest an AI that failed for availability, with every entry of the same model on the same runtime. */
+  private rest(route: Pick<ResolvedRole, "ai" | "runtime" | "model">, until: Date): void {
+    for (const e of this.deps.settings.get().ais)
+      if (e.id === route.ai || (e.runtime === route.runtime && e.model === route.model))
+        this.cooldowns.rest(e.id, until);
+  }
+
+  /** Until when an AI that failed rests: its provider's reset time, or the settings' default when unknown. */
+  private restUntil(resetsAt: string | null): Date {
+    const reset = resetsAt ? Date.parse(resetsAt) : Number.NaN;
+    if (Number.isFinite(reset) && reset > this.clock().getTime()) return new Date(reset);
+    return new Date(this.clock().getTime() + this.deps.settings.get().routing.cooldownMinutes * 60_000);
+  }
+
+  /** The AI a new session starts on. A runtime not installed here is unavailable: its AI rests, the next is tried. */
+  private startRoute(spec: StartSession): ResolvedRole {
+    for (;;) {
+      const route = this.routeFor(spec);
+      if (this.deps.adapters[route.runtime] || this.cooldowns.cooling(route.ai)) return route;
+      this.rest(route, this.restUntil(null));
+    }
+  }
+
+  /** The first eligible AI that is awake and installed here; null when every eligible one rests. */
+  private awakeRoute(spec: StartSession): ResolvedRole | null {
+    for (;;) {
+      let route: ResolvedRole;
+      try {
+        route = this.routeFor(spec);
+      } catch {
+        // No eligible AI at all (the settings changed meanwhile).
+        return null;
+      }
+      if (this.cooldowns.cooling(route.ai)) return null;
+      if (this.deps.adapters[route.runtime]) return route;
+      this.rest(route, this.restUntil(null));
+    }
   }
 
   start(spec: StartSession): SessionInfo {
     const settings = this.deps.settings.get();
+    const route = spec.override ? null : this.startRoute(spec);
     // A switch to another runtime or tier picks that tier's model at the runtime's default effort.
     const chosen = spec.override
       ? {
@@ -181,7 +270,8 @@ export class SessionManager {
           model: settings.runtimes[spec.override.runtime].tiers[spec.override.tier],
           effort: null,
         }
-      : resolveRole(settings, spec.role, spec.risk, this.deps.isolated);
+      : route;
+    if (!chosen) throw new Error(`no AI for role "${spec.role}"`);
     const { runtime, model, effort } = chosen;
     const adapter = this.deps.adapters[runtime];
     if (!adapter) throw new Error(`runtime "${runtime}" is not available`);
@@ -250,7 +340,10 @@ export class SessionManager {
       resuming: spec.resume !== undefined,
       activeAt: Date.now(),
       quotaWait: false,
+      route,
+      unavailable: null,
     };
+    if (route) this.keepRoute(info.id, route);
     this.refused.delete(info.id);
     this.live.set(info.id, live);
     const previous = spec.id ? this.load(spec.id) : undefined;
@@ -288,6 +381,57 @@ export class SessionManager {
     this.publishSession(info);
     void this.pump(live);
     return info;
+  }
+
+  private keepRoute(id: string, r: ResolvedRole): void {
+    const kept: SessionRoute = {
+      ai: r.ai,
+      family: r.family,
+      runtime: r.runtime,
+      model: r.model,
+      sameFamily: r.sameFamily,
+    };
+    this.deps.db.kvSet(`session-ai:${id}`, JSON.stringify(kept));
+  }
+
+  /** The AI of the list a session runs (or ran) on; null for a model chosen by hand or an unknown session. */
+  route(id: string): SessionRoute | null {
+    const value = this.deps.db.kvGet(`session-ai:${id}`);
+    if (!value) return null;
+    try {
+      const parsed = SessionRoute.safeParse(JSON.parse(value));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      // Unreadable: the session's AI is unknown, as for a session from before the AI list.
+      return null;
+    }
+  }
+
+  /**
+   * A turn failed for availability: the session's AI rests until `resetsAt` (or `routing.cooldownMinutes`), and when
+   * another eligible AI is awake the session starts again on it, under the same id (its history and chat carry on,
+   * its runtime session does not). Null when the work has nowhere else to go: the caller handles the failure as before.
+   */
+  failOver(sessionId: string, unavailable: Unavailable): FailOver | null {
+    const live = this.live.get(sessionId);
+    const from = live?.route;
+    if (!live || !from) return null;
+    const until = this.restUntil(unavailable.resetsAt);
+    this.rest(from, until);
+    const to = this.awakeRoute(live.spec);
+    if (!to || to.ai === from.ai) return null;
+    const { resume: _resume, ...spec } = live.spec;
+    this.record(
+      sessionId,
+      "system",
+      `${from.model} is unavailable (${unavailable.cause}): continuing on ${to.model}.`,
+    );
+    const before = this.route(sessionId);
+    this.end(sessionId);
+    this.start({ ...spec, id: sessionId });
+    const after = this.route(sessionId);
+    if (!before || !after) return null;
+    return { from: before, to: after, cause: unavailable.cause, until };
   }
 
   get(id: string): SessionInfo | undefined {
@@ -384,6 +528,7 @@ export class SessionManager {
     if (!live) throw new Error("session is not running");
     this.record(sessionId, from === "user" ? "user" : "system", text);
     live.quota = null;
+    live.unavailable = null;
     live.activeAt = Date.now();
     live.quotaWait = false;
     this.setState(live, "running");
@@ -551,6 +696,7 @@ export class SessionManager {
           if (e.rejected) live.quota = { window: e.window, resetsAt: e.resetsAt };
           break;
         case "error":
+          live.unavailable ??= e.unavailable ?? availabilityCause(e.message);
           this.record(live.info.id, "system", `error: ${e.message}`);
           this.settle(live, "error");
           if (live.resuming) {
@@ -572,6 +718,7 @@ export class SessionManager {
             break;
           }
           if (!e.isError) live.resuming = false;
+          if (e.isError && !live.quota) live.unavailable ??= e.unavailable ?? availabilityCause(e.text);
           const costUsd = live.priorCostUsd + e.costUsd;
           const delta = Math.max(0, costUsd - live.info.costUsd);
           live.info = { ...live.info, costUsd };
@@ -675,8 +822,18 @@ export class SessionManager {
 
   private resolve(live: Live, r: TurnResult): void {
     const w = live.waiters.shift();
-    if (w) w({ ...r, quota: r.isError ? live.quota : null });
+    if (w)
+      w({
+        ...r,
+        quota: r.isError ? live.quota : null,
+        unavailable: r.isError ? this.unavailable(live) : null,
+      });
     if (live.waiters.length === 0 && live.info.state === "running") this.setState(live, "waiting_user");
+  }
+
+  private unavailable(live: Live): Unavailable | null {
+    if (live.quota) return { cause: "rate_limit", resetsAt: live.quota.resetsAt };
+    return live.unavailable ? { cause: live.unavailable, resetsAt: null } : null;
   }
 
   private record(sessionId: string, role: ChatMessage["role"], text: string): void {

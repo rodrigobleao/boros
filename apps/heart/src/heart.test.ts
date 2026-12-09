@@ -8586,3 +8586,103 @@ describe("the board's cards never wait on GitHub (FIX-59)", () => {
     github.release();
   });
 });
+
+describe("routing on the AI list (ADR 0031)", () => {
+  const caps = {
+    toolUse: true,
+    contextWindow: 200_000,
+    reasoning: true,
+    sandbox: true,
+    web: true,
+    resume: true,
+  };
+  const fakeAi = (id: string, family: string, roles: Array<"fang" | "chew">) => ({
+    id,
+    runtime: "fake" as const,
+    model: id,
+    family,
+    authKind: "local" as const,
+    capabilities: caps,
+    roles,
+    riskCeiling: "high" as const,
+  });
+
+  function routed(script: FakeScript, ais: ReturnType<typeof fakeAi>[]) {
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        return script.respond?.(opts, text, 0) ?? report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+      ...(script.unavailable ? { unavailable: script.unavailable } : {}),
+      ...(script.fail ? { fail: script.fail } : {}),
+    });
+    t.settings.update({ ais: [...ais, ...t.settings.get().ais] });
+    return t;
+  }
+
+  it("moves the fang to the next AI when its AI's login fails, and says so on the card's issue", async () => {
+    const t = routed({ unavailable: (opts) => (opts.model === "fang-a" ? "auth" : undefined) }, [
+      fakeAi("fang-a", "fakes", ["fang"]),
+      fakeAi("fang-b", "fakes", ["fang"]),
+    ]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    const fangs = t.fake.sessions.filter((o) => o.level === "executor").map((o) => o.model);
+    expect(fangs).toEqual(["fang-a", "fang-b"]);
+    const switched = t.backend.comments.find((c) => c.body.includes("switched this card's agent"));
+    expect(switched?.body).toContain("`fang-a`");
+    expect(switched?.body).toContain("`fang-b`");
+    expect(t.heart.sessions.cooldowns.cooling("fang-a")).toBe(true);
+  });
+
+  it("keeps the fang's AI when a turn fails on its merits", async () => {
+    let failures = 1;
+    const t = routed(
+      { fail: (opts) => (opts.level === "executor" && failures-- > 0 ? "3 tests failed" : undefined) },
+      [fakeAi("fang-a", "fakes", ["fang"]), fakeAi("fang-b", "fakes", ["fang"])],
+    );
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.fake.sessions.filter((o) => o.level === "executor").map((o) => o.model)).toEqual(["fang-a"]);
+    expect(t.backend.comments.some((c) => c.body.includes("switched this card's"))).toBe(false);
+  });
+
+  it("gives the review to another family than the fang's", async () => {
+    const t = routed({}, [
+      fakeAi("fang-a", "fakes", ["fang"]),
+      fakeAi("chew-same", "fakes", ["chew"]),
+      fakeAi("chew-other", "others", ["chew"]),
+    ]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.fake.sessions.filter((o) => o.level === "investigator").map((o) => o.model)).toContain(
+      "chew-other",
+    );
+    expect(t.fake.sessions.some((o) => o.model === "chew-same")).toBe(false);
+    expect(t.backend.comments.some((c) => c.body.includes("same-family review"))).toBe(false);
+  });
+
+  it("reviews in the same family when no other is eligible, and the review comment says so", async () => {
+    // The family of the setup's own fake AIs too: no reviewer of another family is left.
+    const t = routed({}, [fakeAi("fang-a", "fake", ["fang"]), fakeAi("chew-same", "fake", ["chew"])]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.fake.sessions.filter((o) => o.level === "investigator").map((o) => o.model)).toContain(
+      "chew-same",
+    );
+    const comment = t.backend.comments.find(
+      (c) => c.card === "APP-1" && c.body.includes("same-family review"),
+    );
+    expect(comment?.body).toContain("`chew-same`");
+  });
+});

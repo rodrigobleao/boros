@@ -1,6 +1,17 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  type AiEntry,
+  RISK_LEVELS,
+  type Risk,
+  ROLES,
+  type Role,
+  type RoleAssignment,
+  type RuntimeId,
+  type Settings,
+} from "@boros/shared";
 import { describe, expect, it } from "vitest";
+import YAML from "yaml";
 import { tempDir } from "../../test/temp";
 import { resolveRole } from "./roles";
 import { SettingsStore } from "./store";
@@ -149,7 +160,9 @@ describe("SettingsStore", () => {
 
   it("rejects a role left without an enabled runtime", () => {
     const { s } = store();
-    expect(() => s.update({ runtimes: { claude: { enabled: false } } })).toThrow(/no assignment/);
+    expect(() => s.update({ runtimes: { claude: { enabled: false } } })).toThrow(
+      /no AI on an enabled runtime/,
+    );
   });
 
   it("requires feast shares to sum to 100", () => {
@@ -174,7 +187,7 @@ describe("resolveRole", () => {
 
   it("runs the judge on the runtime's strongest model by default", () => {
     const { s } = store();
-    expect(resolveRole(s.get(), "judge", null)).toEqual({
+    expect(resolveRole(s.get(), "judge", null)).toMatchObject({
       runtime: "claude",
       tier: "reasoning",
       model: "opus",
@@ -200,7 +213,7 @@ describe("resolveRole", () => {
       userFile: join(dir, "settings.yaml"),
       changelogFile: join(dir, "changelog.jsonl"),
     });
-    expect(resolveRole(s.get(), "judge", null)).toEqual({
+    expect(resolveRole(s.get(), "judge", null)).toMatchObject({
       runtime: "claude",
       tier: "standard",
       model: "sonnet",
@@ -252,5 +265,191 @@ describe("resolveRole", () => {
     const { s } = store();
     s.update({ runtimes: { codex: { enabled: true } } });
     expect(resolveRole(s.get(), "handoff", null, (r) => r !== "codex").runtime).toBe("claude");
+  });
+});
+
+/** The old matrix's resolution (before ADR 0031), kept as the reference the converted list must agree with. */
+function matrixResolve(
+  s: Settings,
+  matrix: Record<string, RoleAssignment[]>,
+  role: Role,
+  risk: Risk | null,
+  isolated: (r: RuntimeId) => boolean,
+): { runtime: RuntimeId; model: string; effort: string | null } | null {
+  const needsIsolation = role === "fang" || role === "handoff";
+  const usable = (matrix[role] ?? []).filter(
+    (a) => s.runtimes[a.runtime].enabled && (!needsIsolation || isolated(a.runtime)),
+  );
+  const matching =
+    usable.find((a) => a.risks && a.risks.length > 0 && risk !== null && a.risks.includes(risk)) ??
+    usable.find((a) => !a.risks || a.risks.length === 0);
+  if (!matching) return null;
+  return {
+    runtime: matching.runtime,
+    model: matching.model ?? s.runtimes[matching.runtime].tiers[matching.tier],
+    effort: matching.effort && matching.runtime === "claude" ? matching.effort : null,
+  };
+}
+
+function resolveOrNull(s: Settings, role: Role, risk: Risk | null, isolated: (r: RuntimeId) => boolean) {
+  try {
+    const r = resolveRole(s, role, risk, isolated);
+    return { runtime: r.runtime, model: r.model, effort: r.effort };
+  } catch {
+    return null;
+  }
+}
+
+const legacy = YAML.parse(readFileSync(join(import.meta.dirname, "legacy-defaults.yaml"), "utf8")) as {
+  runtimes: Settings["runtimes"];
+  roles: Record<string, RoleAssignment[]>;
+};
+
+/** A defaults file of the old shape: today's defaults with the old runtimes and roles matrix instead of the AI list. */
+function oldShapeStore(roles: Record<string, RoleAssignment[]>) {
+  const dir = tempDir("settings");
+  const current = YAML.parse(readFileSync(join(brain, "defaults.yaml"), "utf8")) as Record<string, unknown>;
+  const { ais: _ais, routing: _routing, ...rest } = current;
+  const defaultsFile = join(dir, "defaults.yaml");
+  writeFileSync(defaultsFile, YAML.stringify({ ...rest, runtimes: legacy.runtimes, roles }));
+  return new SettingsStore({
+    defaultsFile,
+    userFile: join(dir, "settings.yaml"),
+    changelogFile: join(dir, "changelog.jsonl"),
+  });
+}
+
+/**
+ * Every role and risk resolves as the matrix did, with Codex on or off and isolated or not. Work without a card
+ * (no risk) is compared for roles without risk filters: those only ever run for a card.
+ */
+function expectSameAsMatrix(s: SettingsStore, matrix: Record<string, RoleAssignment[]>) {
+  const filtered = (role: Role) => (matrix[role] ?? []).some((a) => (a.risks ?? []).length > 0);
+  for (const codex of [false, true]) {
+    s.update({ runtimes: { codex: { enabled: codex } } });
+    for (const isolatedCodex of [false, true]) {
+      const isolated = (r: RuntimeId) => r !== "codex" || isolatedCodex;
+      for (const role of ROLES)
+        for (const risk of filtered(role) ? RISK_LEVELS : [null, ...RISK_LEVELS]) {
+          const got = resolveOrNull(s.get(), role, risk, isolated);
+          const want = matrixResolve(s.get(), matrix, role, risk, isolated);
+          expect({ role, risk, codex, isolatedCodex, got }).toEqual({
+            role,
+            risk,
+            codex,
+            isolatedCodex,
+            got: want,
+          });
+        }
+    }
+  }
+}
+
+describe("the AI list", () => {
+  it("converts the old defaults' matrix to a list that resolves every role and risk the same", () => {
+    const s = oldShapeStore(legacy.roles);
+    expect(s.get().ais.length).toBeGreaterThan(0);
+    expect(s.get().routing.cooldownMinutes).toBeGreaterThan(0);
+    expectSameAsMatrix(s, legacy.roles);
+  });
+
+  it("writes defaults that resolve every role and risk as the old defaults' matrix did", () => {
+    const { s } = store();
+    expectSameAsMatrix(s, legacy.roles);
+  });
+
+  it("converts matrices with risk filters, chosen models and efforts the same way", () => {
+    const matrix: Record<string, RoleAssignment[]> = {
+      ...legacy.roles,
+      fang: [
+        { runtime: "claude", tier: "fast", risks: ["low"] },
+        { runtime: "codex", tier: "standard", risks: ["medium", "high"] },
+        { runtime: "claude", tier: "reasoning", model: "fable", effort: "high", risks: ["high"] },
+        { runtime: "claude", tier: "standard" },
+      ],
+      chew: [
+        { runtime: "claude", tier: "reasoning", model: "fable", risks: ["medium"] },
+        { runtime: "claude", tier: "reasoning" },
+      ],
+      judge: [{ runtime: "claude", tier: "reasoning", effort: "max" }],
+    };
+    expectSameAsMatrix(oldShapeStore(matrix), matrix);
+  });
+
+  it("rejects entries with duplicate ids, an unknown auth kind or no capabilities", () => {
+    const { s } = store();
+    const [first, ...others] = s.get().ais;
+    if (!first) throw new Error("no AI in the defaults");
+    expect(() => s.update({ ais: [first, ...others, first] })).toThrow(/unique/);
+    expect(() => s.update({ ais: [{ ...first, authKind: "password" }, ...others] })).toThrow();
+    const { capabilities: _c, ...bare } = first;
+    expect(() => s.update({ ais: [bare, ...others] })).toThrow();
+  });
+});
+
+describe("routing on the AI list", () => {
+  const caps = {
+    toolUse: true,
+    contextWindow: 200_000,
+    reasoning: true,
+    sandbox: true,
+    web: true,
+    resume: true,
+  };
+  const ai = (id: string, patch: Partial<AiEntry> = {}): AiEntry => ({
+    id,
+    runtime: "claude",
+    model: id,
+    family: "anthropic",
+    authKind: "subscription",
+    capabilities: caps,
+    roles: ["fang", "chew"],
+    riskCeiling: "high",
+    ...patch,
+  });
+  function withList(...ais: AiEntry[]) {
+    const { s } = store();
+    // Every role keeps a fallback at the end so the list stays valid.
+    s.update({ runtimes: { codex: { enabled: true } }, ais: [...ais, ai("last", { roles: [...ROLES] })] });
+    return s.get();
+  }
+
+  it("skips an entry whose risk ceiling is below the card's risk", () => {
+    const s = withList(ai("low-only", { riskCeiling: "low" }));
+    expect(resolveRole(s, "fang", "low").ai).toBe("low-only");
+    expect(resolveRole(s, "fang", "medium").ai).toBe("last");
+    expect(resolveRole(s, "fang", null).ai).toBe("low-only");
+  });
+
+  it("gives executor roles only to entries with tool use and the sandbox", () => {
+    const s = withList(
+      ai("no-sandbox", { capabilities: { ...caps, sandbox: false }, roles: ["fang", "chew"] }),
+      ai("no-tools", { capabilities: { ...caps, toolUse: false }, roles: ["fang", "handoff"] }),
+    );
+    expect(resolveRole(s, "fang", "low").ai).toBe("last");
+    expect(resolveRole(s, "handoff", "low").ai).toBe("last");
+    expect(resolveRole(s, "chew", "low").ai).toBe("no-sandbox");
+  });
+
+  it("skips entries on a disabled runtime and executors on a runtime that failed isolation", () => {
+    const s = withList(ai("codex", { runtime: "codex", roles: ["fang", "chew"] }));
+    expect(resolveRole(s, "fang", "high", (r) => r !== "codex").ai).toBe("last");
+    expect(resolveRole(s, "chew", "high", (r) => r !== "codex").ai).toBe("codex");
+    const off = { ...s, runtimes: { ...s.runtimes, codex: { ...s.runtimes.codex, enabled: false } } };
+    expect(resolveRole(off, "chew", "high").ai).toBe("last");
+  });
+
+  it("skips an entry that rests after an availability failure, unless every eligible entry rests", () => {
+    const s = withList(ai("first"));
+    expect(resolveRole(s, "fang", "low", { cooling: (e) => e.id === "first" }).ai).toBe("last");
+    expect(resolveRole(s, "fang", "low", { cooling: () => true }).ai).toBe("first");
+  });
+
+  it("gives a review to another family than the author's, and says when it cannot", () => {
+    const s = withList(ai("claude-a"), ai("gpt", { runtime: "codex", family: "openai" }));
+    const other = resolveRole(s, "chew", "high", { avoidFamily: "anthropic" });
+    expect(other).toMatchObject({ ai: "gpt", sameFamily: false });
+    const same = resolveRole(s, "chew", "high", { avoidFamily: "anthropic", cooling: (e) => e.id === "gpt" });
+    expect(same).toMatchObject({ ai: "claude-a", sameFamily: true });
   });
 });

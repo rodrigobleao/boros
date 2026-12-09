@@ -34,9 +34,11 @@ export class Economy {
     },
   ) {}
 
-  /** The runtime whose quota Feast plans around: the first one playing the fang role. */
+  /** The runtime whose quota Feast plans around: the first AI of the list playing the fang role. */
   runtime(): RuntimeId {
-    return this.d.settings.get().roles.fang[0]?.runtime ?? "claude";
+    const s = this.d.settings.get();
+    const fangs = s.ais.filter((e) => e.roles.includes("fang"));
+    return (fangs.find((e) => s.runtimes[e.runtime].enabled) ?? fangs[0])?.runtime ?? "claude";
   }
 
   snapshot(): UsageSnapshot {
