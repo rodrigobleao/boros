@@ -123,13 +123,16 @@ export type FangReport = z.infer<typeof FangReport>;
 export const FindingSeverity = z.enum(["blocking", "nit", "pre_existing"]);
 export type FindingSeverity = z.infer<typeof FindingSeverity>;
 
+/**
+ * A finding's text field: trimmed and cut to `max` characters. Too long or not text never rejects the verdict: a
+ * reviewer quoting long evidence must still reach the verifier (ADR 0048).
+ */
 const optionalText = (max: number) =>
   z
     .string()
-    .trim()
-    .max(max)
     .optional()
-    .transform((t) => (t ? t : undefined));
+    .catch(undefined)
+    .transform((t) => t?.trim().slice(0, max).trim() || undefined);
 
 /**
  * A finding as reviewers write it. A plain string is a legacy finding: read as a nit, it never starts a round.
@@ -149,12 +152,12 @@ const VerdictFinding = z.union([
     .string()
     .trim()
     .min(1)
-    .transform((summary): ReviewFinding => ({ severity: "nit", summary })),
+    .transform((summary): ReviewFinding => ({ severity: "nit", summary: summary.slice(0, 2_000) })),
   z
     .looseObject({
       severity: FindingSeverity.default("blocking").catch("blocking"),
       file: optionalText(300),
-      line: z.union([z.number(), z.string()]).optional(),
+      line: z.union([z.number(), z.string()]).optional().catch(undefined),
       rule: optionalText(1_000),
       summary: optionalText(2_000),
       evidence: optionalText(4_000),
@@ -163,7 +166,7 @@ const VerdictFinding = z.union([
       ({ severity, file, line, rule, summary, evidence, ...rest }): ReviewFinding => ({
         severity,
         // An object with no summary keeps what it said, read as JSON.
-        summary: summary ?? JSON.stringify(rest),
+        summary: summary ?? JSON.stringify(rest).slice(0, 2_000),
         ...(file ? { file } : {}),
         ...(line !== undefined && String(line).trim() ? { line: String(line).trim() } : {}),
         ...(rule ? { rule } : {}),
@@ -181,7 +184,16 @@ export function findingText(f: ReviewFinding): string {
 
 export const ChewVerdict = z.object({
   verdict: z.enum(["approve", "changes"]),
-  findings: z.array(VerdictFinding).default([]),
+  /** Read one by one: an empty or unreadable finding is dropped, never the whole verdict. */
+  findings: z
+    .array(z.unknown())
+    .default([])
+    .transform((items) =>
+      items.flatMap((item) => {
+        const read = VerdictFinding.safeParse(item);
+        return read.success ? [read.data] : [];
+      }),
+    ),
 });
 export type ChewVerdict = z.infer<typeof ChewVerdict>;
 

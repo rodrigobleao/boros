@@ -331,6 +331,27 @@ describe("review verdicts (ADR 0048)", () => {
     ).toEqual([{ severity: "blocking", summary: "a" }]);
   });
 
+  it("truncates over-long evidence, summary and rule instead of rejecting the verdict", () => {
+    const found = verdict({
+      verdict: "changes",
+      findings: [{ summary: "s".repeat(5_000), evidence: "e".repeat(10_000), rule: "r".repeat(3_000) }],
+    });
+    expect(found?.verdict).toBe("changes");
+    const [f] = found?.findings ?? [];
+    expect(f?.severity).toBe("blocking");
+    expect(f?.summary.length).toBe(2_000);
+    expect(f?.evidence?.length).toBe(4_000);
+    expect(f?.rule?.length).toBe(1_000);
+  });
+
+  it("drops empty or unreadable findings and keeps the rest of the verdict", () => {
+    const found = verdict({
+      verdict: "changes",
+      findings: ["", "  ", 42, null, { summary: "kept", evidence: "3: x", line: { at: 3 }, file: 7 }],
+    });
+    expect(found?.findings).toEqual([{ severity: "blocking", summary: "kept", evidence: "3: x" }]);
+  });
+
   it("writes a finding in one line with its place and rule", () => {
     expect(
       findingText({

@@ -1966,7 +1966,7 @@ describe("rescue sessions (ADR 0014)", () => {
 
   it("sends the review's own text to the agent when its verdict cannot be read", async () => {
     const unreadable =
-      'Cancelled cards vanish from the board.\n```boros-verdict\n{"verdict":"changes","findings":[42]}\n```';
+      'Cancelled cards vanish from the board.\n```boros-verdict\n{"verdict":"maybe","findings":[]}\n```';
     // The heart asks once more for the verdict, which is still unreadable.
     const t = rescueSetup([unreadable, unreadable, approve]);
     await t.heart.startRescue("app", "fix it");
