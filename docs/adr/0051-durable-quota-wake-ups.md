@@ -1,4 +1,4 @@
-# 0050. Durable quota wake-ups
+# 0051. Durable quota wake-ups
 
 - Status: accepted
 - Date: 2026-12-09

@@ -14,7 +14,7 @@ const BACKOFF_BASE_MS = 60_000;
 const BACKOFF_CAP_MS = 30 * 60_000;
 const JITTER_MS = 60_000;
 
-/** A card paused for quota, as stored (ADR 0050). Times are absolute UTC ISO strings. */
+/** A card paused for quota, as stored (ADR 0051). Times are absolute UTC ISO strings. */
 export interface QuotaWakeup {
   project: string;
   card: string;
