@@ -19,6 +19,7 @@ import { type BorosPaths, borosPaths } from "../paths";
 import { loadPrey } from "../prey/prey";
 import { Projects } from "../projects";
 import { replicaChecks, replicaDir } from "../replica/replica";
+import { AcpAdapter } from "../runtimes/acp";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
 import { FakeAdapter } from "../runtimes/fake";
@@ -29,7 +30,7 @@ import { CONTROL_USAGE, controlRequest, sendControl } from "./control";
 import { expectedHomeId, stateVolumeChecks } from "./doctor";
 import { EVAL_CASES_USAGE, type EvalCasesCommand, parseEvalCaseArgs, runEvalCases } from "./eval-cases";
 import { INSTALL_USAGE, install, HEART_LABEL as LABEL, migrateInstall, plistPath } from "./install";
-import { runIsolationTest } from "./isolation";
+import { type IsolatedRuntime, runIsolationTest } from "./isolation";
 
 const say = (s: string) => process.stdout.write(`${s}\n`);
 const ok = (s: string) => say(`  [ok]   ${s}`);
@@ -139,8 +140,25 @@ async function doctor(paths: BorosPaths, withIsolation: boolean) {
     !codexEnabled,
   );
 
+  // An ACP agent (OpenCode…) plays fang or handoff only after it passes the isolation test below.
+  const acpConfig = settings?.get().runtimes.acp;
+  const acpEnabled = acpConfig?.enabled ?? false;
+  if (acpConfig) {
+    const acp = await new AcpAdapter({ config: () => acpConfig }).status();
+    check(
+      acp.installed || !acpEnabled,
+      acp.installed ? `ACP agent ${acp.version}` : "ACP agent disabled",
+      acp.detail,
+      !acpEnabled,
+    );
+  }
+
   if (withIsolation && settings) {
-    const runtimes: Array<"claude" | "codex"> = codexEnabled ? ["claude", "codex"] : ["claude"];
+    const runtimes: IsolatedRuntime[] = [
+      "claude",
+      ...(codexEnabled ? (["codex"] as const) : []),
+      ...(acpEnabled ? (["acp"] as const) : []),
+    ];
     for (const runtime of runtimes) {
       const r = await runIsolationTest(runtime, paths, settings);
       check(
@@ -206,6 +224,7 @@ async function evals(paths: BorosPaths, args: string[]): Promise<number> {
         claude: new ClaudeAdapter(paths.mounts),
         codex: new CodexAdapter(),
         fake: new FakeAdapter(),
+        acp: new AcpAdapter({ config: () => settings.get().runtimes.acp }),
       },
       transcriptsDir: paths.transcripts,
       usage: { onRateLimit: () => {} },

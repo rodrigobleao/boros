@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BorosPaths } from "../paths";
+import { AcpAdapter } from "../runtimes/acp";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
 import type { RuntimeAdapter } from "../runtimes/types";
@@ -25,11 +26,20 @@ export interface IsolationResult {
   log: string;
 }
 
+/** The runtimes whose sandbox `boros doctor --isolation` proves. */
+export type IsolatedRuntime = "claude" | "codex" | "acp";
+
+function adapterFor(runtime: IsolatedRuntime, paths: BorosPaths, settings: SettingsStore): RuntimeAdapter {
+  if (runtime === "claude") return new ClaudeAdapter(paths.mounts);
+  if (runtime === "codex") return new CodexAdapter();
+  return new AcpAdapter({ config: () => settings.get().runtimes.acp });
+}
+
 export async function runIsolationTest(
-  runtime: "claude" | "codex",
+  runtime: IsolatedRuntime,
   paths: BorosPaths,
   settings: SettingsStore,
-  adapter: RuntimeAdapter = runtime === "claude" ? new ClaudeAdapter(paths.mounts) : new CodexAdapter(),
+  adapter: RuntimeAdapter = adapterFor(runtime, paths, settings),
 ): Promise<IsolationResult> {
   const work = mkdtempSync(join(tmpdir(), "boros-isolation-"));
   try {
@@ -41,7 +51,7 @@ export async function runIsolationTest(
 
 async function runIsolationIn(
   work: string,
-  runtime: "claude" | "codex",
+  runtime: IsolatedRuntime,
   paths: BorosPaths,
   settings: SettingsStore,
   adapter: RuntimeAdapter,

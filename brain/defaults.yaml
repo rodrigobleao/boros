@@ -14,6 +14,18 @@ runtimes:
   fake:
     enabled: false # test double used by the test suite and demos
     tiers: { reasoning: fake, standard: fake, fast: fake }
+  # Any agent that speaks the Agent Client Protocol over stdio; OpenCode by default. Its process and terminals run
+  # under macOS Seatbelt (writes only to the session's writable folders and the agent's stateDirs) and reach the
+  # network only through a local proxy limited to the session's domains plus `domains` (the agent's model provider).
+  acp:
+    enabled: false # enable after `boros doctor --isolation` passes for acp
+    tiers: { reasoning: default, standard: default, fast: default }
+    command: [opencode, acp]
+    stateDirs: [~/.local/share/opencode, ~/.local/state/opencode, ~/.cache/opencode]
+    domains: [opencode.ai, models.dev, api.anthropic.com, api.openai.com]
+    env:
+      # OpenCode asks before it edits, runs a command or fetches, so boros answers from the session's policy.
+      OPENCODE_CONFIG_CONTENT: '{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}'
 
 # The AI list (ADR 0031): one ordered list instead of a per-role matrix. A role goes to the first entry that lists it,
 # whose riskCeiling is at or above the card's risk, that has what the role needs (fang and handoff: toolUse and
@@ -76,6 +88,23 @@ ais:
     capabilities: *claude
     roles: [mechanical]
     riskCeiling: high
+  # OpenCode over ACP, off while the acp runtime is disabled. `default` keeps OpenCode's own model; when you name one
+  # (provider/model, e.g. anthropic/claude-sonnet-4-5), set family to its maker so reviews still cross families.
+  # Fang and handoff also need `boros doctor --isolation` to pass for acp.
+  - id: opencode
+    runtime: acp
+    model: default
+    family: opencode
+    authKind: subscription
+    capabilities:
+      toolUse: true
+      contextWindow: 200000
+      reasoning: true
+      sandbox: true
+      web: true
+      resume: true
+    roles: [fang, handoff, chew, mechanical]
+    riskCeiling: medium
 
 routing:
   # An AI that failed for availability rests until its runtime's reset time; this long when the runtime gives none.
