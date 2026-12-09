@@ -16,7 +16,8 @@ export const TIERS = ["reasoning", "standard", "fast"] as const;
 export const Tier = z.enum(TIERS);
 export type Tier = z.infer<typeof Tier>;
 
-export const RUNTIMES = ["claude", "codex", "fake"] as const;
+/** `acp`: any agent that speaks the Agent Client Protocol over stdio (OpenCode: `opencode acp`). */
+export const RUNTIMES = ["claude", "codex", "fake", "acp"] as const;
 export const RuntimeId = z.enum(RUNTIMES);
 export type RuntimeId = z.infer<typeof RuntimeId>;
 
@@ -108,6 +109,32 @@ export const RuntimeConfig = z.object({
   /** Models offered for a role besides the tiers' own (aliases or full ids the runtime accepts). */
   models: z.array(z.string().trim().min(1)).optional(),
 });
+
+/**
+ * The Agent Client Protocol runtime: the agent's command and what its own process needs besides the session's
+ * policy. Its commands run under boros's OS sandbox, like every other runtime's.
+ */
+export const AcpRuntimeConfig = RuntimeConfig.extend({
+  /** The agent's command and arguments (OpenCode: `[opencode, acp]`). */
+  command: z.array(z.string().trim().min(1)).min(1),
+  /** Folders the agent process writes for its own state (sessions, logs, caches); `~` is the home folder. */
+  stateDirs: z.array(z.string().trim().min(1)),
+  /** Domains the agent itself reaches (its model provider), besides the session's own allowed domains. */
+  domains: z.array(z.string().trim().min(1)),
+  /** Environment variables the agent process gets (OpenCode: OPENCODE_CONFIG_CONTENT to make it ask permission). */
+  env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "environment variable name"), z.string()),
+});
+export type AcpRuntimeConfig = z.infer<typeof AcpRuntimeConfig>;
+
+/** The ACP runtime when a settings file predates it: off, with OpenCode's command. */
+const ACP_DEFAULT: AcpRuntimeConfig = {
+  enabled: false,
+  tiers: { reasoning: "default", standard: "default", fast: "default" },
+  command: ["opencode", "acp"],
+  stateDirs: [],
+  domains: [],
+  env: {},
+};
 
 /** An entry of the old per-role matrix (before ADR 0031): still accepted in settings files and converted on load. */
 export const RoleAssignment = z.object({
@@ -220,7 +247,12 @@ export type CacheDir = z.infer<typeof CacheDir>;
 const toolName = z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, "tool name");
 
 export const SettingsSchema = z.object({
-  runtimes: z.object({ claude: RuntimeConfig, codex: RuntimeConfig, fake: RuntimeConfig }),
+  runtimes: z.object({
+    claude: RuntimeConfig,
+    codex: RuntimeConfig,
+    fake: RuntimeConfig,
+    acp: AcpRuntimeConfig.default(ACP_DEFAULT),
+  }),
   /**
    * The ordered AI list (ADR 0031): a role goes to the first entry that plays it, is trusted with the card's risk,
    * has what the role needs and is available. It replaces the old `roles` matrix, which is converted on load.
