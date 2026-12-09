@@ -43,4 +43,6 @@ words come from the snake.
 | **frozen contract** | An interface (API, schema, event) in code whose producing card is done; consumers may then run in parallel |
 | **risk** | low, medium or high; high needs your approval to merge |
 | **tier** | A runtime's reasoning, standard or fast model; an action uses its tier's model unless it picks one of its own |
+| **routing matrix** | Who plays each role at each card risk: an ordered chain of AIs per cell, the row default when a cell is empty |
+| **chain** | A cell's AIs in order: the first usable one plays the role, the next ones take over when it is unavailable |
 | **effort** | How hard the model thinks (low, medium, high, xhigh, max), chosen per action; runtimes without it ignore it |

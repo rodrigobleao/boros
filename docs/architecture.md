@@ -82,7 +82,7 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
 
 - **Server** (`server/app.ts`): REST for the UI, one WebSocket for live updates, static PWA. Binds to `127.0.0.1`;
   `tailscale serve` is the only way in from other devices.
-- **Sessions** (`sessions/manager.ts`): starts an agent session on the runtime chosen by the role matrix, persists
+- **Sessions** (`sessions/manager.ts`): starts an agent session on the AI the routing matrix picks (`routing/`), persists
   every message, masks secrets in transcripts, tracks cost and usage, stops loops (same tool call repeated), and
   lets the rest of the heart await each turn. A project has several head chats (Boros Head, card chats, free chats;
   `sessions/chats.ts`, ADR 0027); head action results and pending actions are routed to the session that sent them.
@@ -128,13 +128,14 @@ that do not overlap and run at once. [module-map.md](module-map.md) lists every 
 
 ### Roles and runtimes
 
-Sessions have a role; the role matrix in Settings (**Models per action**) decides which runtime, model and effort play
-it. The first enabled entry that matches the card's risk wins. An entry names a tier (its model by default) and may
-pick a `model` of its own (from the tiers' and the runtime's `models` list, e.g. `fable`) and an `effort` (low, medium,
-high, xhigh, max), so the judge can run on fable/high and high-risk reviews on fable while high-risk implementation
-stays on opus/high. An entry with only a tier uses the tier's model at the runtime's default effort. The effort reaches
-runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort` option); the others
-ignore it and Settings says so. Every row of `llm_calls` records the model and effort the session asked for
+Sessions have a role; the routing matrix in **Settings > AI > Routing** decides which AI of the catalogue
+(`settings.ais`: runtime, model, family, capabilities, effort) plays it (ADR 0051). Each role has a row: a default chain
+and a chain per card risk (empty: the row default), plus a family-alternation toggle. `routing/resolve.ts` takes the
+first link of the cell's chain that is on an enabled runtime, has what the role needs, is isolated (executor roles),
+installed and not resting; every link it skips carries the rule that skipped it, shown in the Settings cell, in "Who
+takes this?" (`POST /api/routing/explain`) and in the session's log. An AI may set an `effort` (low, medium, high,
+xhigh, max); it reaches runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort`
+option) and the others ignore it. Every row of `llm_calls` records the model and effort the session asked for
 (`request_model`, `request_effort`).
 
 | Role | Does | Permission level |

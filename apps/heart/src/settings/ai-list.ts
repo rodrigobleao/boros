@@ -1,15 +1,13 @@
 import {
-  type AiEntry,
+  type LegacyAiEntry as AiEntry,
   RISK_LEVELS,
   type Risk,
   ROLES,
   type Role,
-  RoleAssignment,
+  type RoleAssignment,
   type RuntimeId,
   type Settings,
 } from "@boros/shared";
-import { z } from "zod";
-import { deepMerge } from "./merge";
 
 /** What a runtime's models are, as far as the conversion of an old matrix can tell. */
 const RUNTIME_TRAITS: Record<RuntimeId, Pick<AiEntry, "family" | "authKind">> = {
@@ -32,8 +30,6 @@ const HARNESS_CAPABILITIES: AiEntry["capabilities"] = {
 
 type Runtimes = Settings["runtimes"];
 type Matrix = Partial<Record<Role, RoleAssignment[]>>;
-
-const Matrix = z.record(z.string(), z.array(RoleAssignment));
 
 /** One AI as the conversion keys it: entries with the same key are the same AI and share their roles. */
 interface Wanted {
@@ -140,6 +136,9 @@ function addRole(list: AiEntry[], role: Role, wanted: Wanted[]): AiEntry[] {
 }
 
 /**
+ * The old `roles` matrix (before ADR 0031) as the ordered AI list its conversion wrote; settings/matrix.ts turns that
+ * list into rows of the routing matrix (ADR 0051).
+ *
  * Replace the roles an old matrix sets with its assignments: those roles leave every entry (an entry left with no
  * role goes), then each role is given to the AIs its assignments name.
  */
@@ -152,33 +151,4 @@ export function applyMatrix(list: AiEntry[], matrix: Matrix, runtimes: Runtimes)
   });
   for (const role of roles) out = addRole(out, role, wantedFor(matrix[role] ?? [], runtimes));
   return out;
-}
-
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
-/**
- * Settings (or a patch, or a user's override) written for the old `roles` matrix, brought to the AI list (ADR 0031).
- * `base` is what the matrix applies to: the current settings for a patch or an override, nothing for a whole file.
- * Roles the matrix leaves out keep their entries. Anything without `roles` is returned unchanged.
- */
-export function migrateRoles(
-  raw: unknown,
-  base: Pick<Settings, "ais" | "runtimes"> | null,
-  cooldownMinutes = 30,
-): unknown {
-  if (!isObject(raw) || raw.roles === undefined) return raw;
-  const { roles, ...rest } = raw;
-  const matrix = Matrix.parse(roles) as Matrix;
-  const runtimes = mergeRuntimes(base?.runtimes, rest.runtimes);
-  const list = Array.isArray(rest.ais) ? (rest.ais as AiEntry[]) : (base?.ais ?? []);
-  const out: Record<string, unknown> = { ...rest, ais: applyMatrix(list, matrix, runtimes) };
-  // A whole file of the old shape has no routing either.
-  if (base === null && out.routing === undefined) out.routing = { cooldownMinutes };
-  return out;
-}
-
-/** The runtimes' tiers a matrix's assignments refer to: the base's, with the raw value's changes. */
-function mergeRuntimes(base: Runtimes | undefined, raw: unknown): Runtimes {
-  return deepMerge<Runtimes>(base ?? ({} as Runtimes), raw);
 }

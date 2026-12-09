@@ -1,8 +1,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { missingCapabilities, ROLES, type Settings, SettingsSchema } from "@boros/shared";
+import { chainFor, missingCapabilities, ROLES, type Settings, SettingsSchema } from "@boros/shared";
 import YAML from "yaml";
-import { migrateRoles } from "./ai-list";
+import { migrateRouting, ROW_RISKS } from "./matrix";
 import { deepMerge, diffOverride, flatten } from "./merge";
 import { migrateOverride } from "./migrate";
 
@@ -33,9 +33,9 @@ export class SettingsStore {
   private current: Settings;
 
   constructor(private readonly opts: SettingsStoreOptions) {
-    // A defaults file of the old shape (a `roles` matrix) is converted to the AI list like a user's settings.
+    // A defaults file of an older shape (the AI list, or a `roles` matrix) is converted like a user's settings.
     this.defaultsCache = SettingsSchema.parse(
-      migrateRoles(YAML.parse(readFileSync(opts.defaultsFile, "utf8")), null),
+      migrateRouting(YAML.parse(readFileSync(opts.defaultsFile, "utf8")), null),
     );
     this.current = this.load();
   }
@@ -54,11 +54,11 @@ export class SettingsStore {
   }
 
   /**
-   * Apply a partial update. Validates the whole result before writing anything. A patch of the old `roles` matrix
-   * replaces those roles' entries in the AI list.
+   * Apply a partial update. Validates the whole result before writing anything. A patch of an older shape (the AI
+   * list's entries with roles, or the `roles` matrix) is converted to the routing matrix (ADR 0051).
    */
   update(patch: unknown): Settings {
-    const next = SettingsSchema.parse(deepMerge(this.current, migrateRoles(patch, this.current)));
+    const next = SettingsSchema.parse(deepMerge(this.current, migrateRouting(patch, this.current)));
     this.assertInvariants(next);
     const before = flatten(this.current);
     const after = flatten(next);
@@ -87,7 +87,7 @@ export class SettingsStore {
 
   private load(): Settings {
     if (!existsSync(this.opts.userFile)) return this.defaultsCache;
-    const raw = migrateRoles(
+    const raw = migrateRouting(
       migrateOverride(YAML.parse(readFileSync(this.opts.userFile, "utf8")) ?? {}),
       this.defaultsCache,
     );
@@ -106,19 +106,26 @@ export class SettingsStore {
   }
 
   private assertInvariants(s: Settings): void {
-    // Every role must have an AI for every risk: one on an enabled runtime, with what the role needs, up to high.
+    // Every chain names AIs of the catalogue, and every role has, at every risk, an AI on an enabled runtime with
+    // what the role needs. Whether that AI is installed, isolated or awake is for the Settings page to warn about.
+    const byId = new Map(s.ais.map((e) => [e.id, e]));
     for (const role of ROLES) {
-      const playable = s.ais.some(
-        (e) =>
-          e.roles.includes(role) &&
-          e.riskCeiling === "high" &&
-          s.runtimes[e.runtime].enabled &&
-          missingCapabilities(e, role).length === 0,
-      );
-      if (!playable)
-        throw new Error(
-          `role "${role}" has no AI on an enabled runtime with the capabilities it needs and a high risk ceiling`,
-        );
+      const row = s.routing.matrix[role];
+      for (const risk of ROW_RISKS) {
+        const { chain } = chainFor(row, risk);
+        const where = `role "${role}"${risk ? ` at ${risk} risk` : ""}`;
+        const unknown = chain.find((id) => !byId.has(id));
+        if (unknown !== undefined)
+          throw new Error(`${where} names an AI that is not in the list: "${unknown}"`);
+        const playable = chain.some((id) => {
+          const e = byId.get(id);
+          return (
+            e !== undefined && s.runtimes[e.runtime].enabled && missingCapabilities(e, role).length === 0
+          );
+        });
+        if (!playable)
+          throw new Error(`${where} has no AI on an enabled runtime with the capabilities it needs`);
+      }
     }
     const shareSum = Object.values(s.feast.shares).reduce((a, b) => a + b, 0);
     if (Object.keys(s.feast.shares).length > 0 && Math.round(shareSum) !== 100) {

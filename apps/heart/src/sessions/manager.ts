@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
+  CellResolution,
   ChatMessage,
   ChatMode,
   Effort,
@@ -19,16 +20,17 @@ import type { Db } from "../db/database";
 import { inspects } from "../inspector/registry";
 import type { InspectorTool } from "../inspector/types";
 import { statusIn, storesIn } from "../paths";
-import type {
-  AgentEvent,
-  AgentSession,
-  AvailabilityCause,
-  ModelTurnUsage,
-  PermissionLevel,
-  RuntimeAdapter,
+import { type ResolvedRole, resolveCell, skippedText, toResolved } from "../routing/resolve";
+import {
+  type AgentEvent,
+  type AgentSession,
+  AVAILABILITY_CAUSES,
+  type AvailabilityCause,
+  type ModelTurnUsage,
+  type PermissionLevel,
+  type RuntimeAdapter,
 } from "../runtimes/types";
 import { buildPolicy } from "../sandbox/policy";
-import { type ResolvedRole, resolveRole } from "../settings/roles";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
 import { type CallContext, type CallOutcome, type Phase, UsageLedger } from "../usage/ledger";
@@ -54,7 +56,7 @@ export interface StartSession {
   /** Folders this session must not read on top of the usual ones (an eval case's source repository, ADR 0034). */
   hiddenDirs?: string[];
   override?: { runtime: RuntimeId; tier: Tier };
-  /** A review: prefer an AI of another family than this one, the author's (ADR 0031). */
+  /** A review: prefer an AI of another family than this one, the author's, when its row alternates (ADR 0051). */
   avoidFamily?: string | null;
   resume?: string;
   /** Start again an existing session (a head chat after a restart or a model switch): same id, same history. */
@@ -136,6 +138,9 @@ interface Live {
   /** Why the current turn failed for availability, other than a rate-limit rejection (that is `quota`). */
   unavailable: AvailabilityCause | null;
 }
+
+/** Why an AI rests (kv key prefix), next to its cooldown. */
+const REST_CAUSE = "ai-rest-cause:";
 
 /** What a session's work is, unless the heart says otherwise. A head's chat about a card is its interview. */
 const PHASE_OF: Record<SessionKind, Phase> = {
@@ -219,20 +224,40 @@ export class SessionManager {
     return this.clock().toISOString();
   }
 
-  /** The AI of the list for a session: the first eligible one that is not resting (ADR 0031). */
-  private routeFor(spec: StartSession): ResolvedRole {
-    return resolveRole(this.deps.settings.get(), spec.role, spec.risk, {
+  /** The routing matrix's cell for a session, resolved now (ADR 0051): its pick and why earlier links were skipped. */
+  private cellFor(spec: StartSession): CellResolution {
+    return resolveCell(this.deps.settings.get(), spec.role, spec.risk, {
       isolated: this.deps.isolated,
+      installed: (runtime) => this.deps.adapters[runtime] !== undefined,
       cooling: (e) => this.cooldowns.cooling(e.id),
+      restingUntil: (e) => this.cooldowns.until(e.id),
       avoidFamily: spec.avoidFamily ?? null,
     });
   }
 
+  /** The AI of the matrix for a session: the first usable link of its chain that is not resting. */
+  private routeFor(spec: StartSession): ResolvedRole {
+    return toResolved(this.deps.settings.get(), this.cellFor(spec));
+  }
+
   /** Rest an AI that failed for availability, with every entry of the same model on the same runtime. */
-  private rest(route: Pick<ResolvedRole, "ai" | "runtime" | "model">, until: Date): void {
+  private rest(
+    route: Pick<ResolvedRole, "ai" | "runtime" | "model">,
+    until: Date,
+    cause: AvailabilityCause,
+  ): void {
     for (const e of this.deps.settings.get().ais)
-      if (e.id === route.ai || (e.runtime === route.runtime && e.model === route.model))
+      if (e.id === route.ai || (e.runtime === route.runtime && e.model === route.model)) {
         this.cooldowns.rest(e.id, until);
+        this.deps.db.kvSet(`${REST_CAUSE}${e.id}`, cause);
+      }
+  }
+
+  /** Why an AI rests now (a failed login shows on its runtime in Settings); null when it does not rest. */
+  restCause(id: string): AvailabilityCause | null {
+    if (!this.cooldowns.cooling(id)) return null;
+    const cause = this.deps.db.kvGet(`${REST_CAUSE}${id}`);
+    return AVAILABILITY_CAUSES.find((c) => c === cause) ?? null;
   }
 
   /** Until when an AI that failed rests: its provider's reset time, or the settings' default when unknown. */
@@ -242,34 +267,49 @@ export class SessionManager {
     return new Date(this.clock().getTime() + this.deps.settings.get().routing.cooldownMinutes * 60_000);
   }
 
-  /** The AI a new session starts on. A runtime not installed here is unavailable: its AI rests, the next is tried. */
-  private startRoute(spec: StartSession): ResolvedRole {
-    for (;;) {
-      const route = this.routeFor(spec);
-      if (this.deps.adapters[route.runtime] || this.cooldowns.cooling(route.ai)) return route;
-      this.rest(route, this.restUntil(null));
+  /** The first usable AI that is awake and installed here; null when every usable one rests. */
+  private awakeRoute(spec: StartSession): ResolvedRole | null {
+    let route: ResolvedRole;
+    try {
+      route = this.routeFor(spec);
+    } catch {
+      // No usable AI at all (the settings changed meanwhile).
+      return null;
+    }
+    return this.cooldowns.cooling(route.ai) ? null : route;
+  }
+
+  /** AIs the cell passed over because their runtime is not installed here rest like any unreachable AI. */
+  private restUninstalled(cell: CellResolution): void {
+    const settings = this.deps.settings.get();
+    for (const link of cell.chain) {
+      if (link.state !== "skipped" || !link.rules.some((r) => r.rule === "not_installed")) continue;
+      const entry = settings.ais.find((e) => e.id === link.ai);
+      if (entry && !this.cooldowns.cooling(entry.id))
+        this.rest(
+          { ai: entry.id, runtime: entry.runtime, model: entry.model },
+          this.restUntil(null),
+          "unreachable",
+        );
     }
   }
 
-  /** The first eligible AI that is awake and installed here; null when every eligible one rests. */
-  private awakeRoute(spec: StartSession): ResolvedRole | null {
-    for (;;) {
-      let route: ResolvedRole;
-      try {
-        route = this.routeFor(spec);
-      } catch {
-        // No eligible AI at all (the settings changed meanwhile).
-        return null;
-      }
-      if (this.cooldowns.cooling(route.ai)) return null;
-      if (this.deps.adapters[route.runtime]) return route;
-      this.rest(route, this.restUntil(null));
-    }
+  /** The session's log line when its cell's first link did not take the work: who did, and why the others did not. */
+  private routingNote(cell: CellResolution): string | null {
+    const skipped = skippedText(cell);
+    if (skipped.length === 0 && !cell.waits) return null;
+    const where = `${cell.role}${cell.risk ? ` at ${cell.risk} risk` : ""} (${cell.source === "cell" ? "its cell" : "the row default"})`;
+    const parts = [`Routing ${where}: \`${cell.pick}\` takes this.`];
+    if (skipped.length > 0) parts.push(`Skipped: ${skipped.join(", ")}.`);
+    if (cell.waits) parts.push("Every usable AI rests: the work waits on this one.");
+    return parts.join(" ");
   }
 
   start(spec: StartSession): SessionInfo {
     const settings = this.deps.settings.get();
-    const route = spec.override ? null : this.startRoute(spec);
+    const cell = spec.override ? null : this.cellFor(spec);
+    if (cell) this.restUninstalled(cell);
+    const route = cell ? toResolved(settings, cell) : null;
     // A switch to another runtime or tier picks that tier's model at the runtime's default effort.
     const chosen = spec.override
       ? {
@@ -354,6 +394,7 @@ export class SessionManager {
     if (route) this.keepRoute(info.id, route);
     this.refused.delete(info.id);
     this.live.set(info.id, live);
+    const note = cell ? this.routingNote(cell) : null;
     const previous = spec.id ? this.load(spec.id) : undefined;
     if (previous) {
       // The same session again: its history stays, its cost and start carry on.
@@ -387,6 +428,8 @@ export class SessionManager {
       );
     }
     this.publishSession(info);
+    // Recorded after the session row exists: the card's log says why the work did not go to the first link.
+    if (note) this.record(info.id, "system", note);
     void this.pump(live);
     return info;
   }
@@ -425,14 +468,14 @@ export class SessionManager {
     const from = live?.route;
     if (!live || !from) return null;
     const until = this.restUntil(unavailable.resetsAt);
-    this.rest(from, until);
+    this.rest(from, until, unavailable.cause);
     const to = this.awakeRoute(live.spec);
     if (!to || to.ai === from.ai) return null;
     const { resume: _resume, ...spec } = live.spec;
     this.record(
       sessionId,
       "system",
-      `${from.model} is unavailable (${unavailable.cause}): continuing on ${to.model}.`,
+      `${from.model} is unavailable (${unavailable.cause}): continuing on ${to.model}, the next in the chain.`,
     );
     const before = this.route(sessionId);
     this.end(sessionId);

@@ -222,6 +222,15 @@ Every value is in **Settings** in the app. Only the values you change are stored
 committed automatically a few minutes after the last change. To go back to a default, use **Reset** next to the
 value. The change log is at the bottom of the page and in `changelog.jsonl`.
 
+**AI** has two tabs. **Tools** lists each runtime (enabled, installed, logged in, isolated, the models it offers) and
+the AIs of the catalogue with their health and quota; **Add AI** offers installed subscription or local runtimes only,
+and removing an AI names the cells that use it. **Routing** is the role × risk matrix: tap a cell to edit its chain; a
+cell says whether it is set here or inherited from the row default, and shows every rule that passed over its first
+choice (resting, not installed, not isolated, a missing capability, a runtime that is off, the author's family).
+Saving asks for Face ID and warns when a role is left with no usable AI. **Who takes this?** shows each role's chain
+for a card (`project/CARD-1`) or a risk. Settings files of the AI list or the older roles matrix still load: they are
+converted to the matrix with the same picks.
+
 ### Cards that share files
 
 Two Ready cards whose write scopes overlap may run at once: the later one to merge resolves the conflict in its
