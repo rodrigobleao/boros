@@ -45,8 +45,9 @@ the state folder (`supervisor.sock`, owner only), one JSON object per line.
 - **Self-update without a drain.** An update of the heart alone restarts it within one tick, with running cards: no
   session is paused or checkpointed, and the new heart attaches to all of them with no lost output. Only an update
   that **replaces the supervisor** drains, the drain before a supervisor update of ADR 0038: its code changed
-  (`apps/supervisor`, the runtime adapters in `apps/heart/src/runtimes` it hosts, `paths.ts`; a protocol change is
-  one of them), its dependencies changed (the update's `pnpm install` replaces `node_modules` under it, the runtimes'
+  (`apps/supervisor`, the runtime adapters in `apps/heart/src/runtimes` it hosts, `paths.ts`, and every module its
+  entry loads at run time, followed from its imports at both commits: `@boros/shared`, the sandbox policy, settings,
+  the inspector…; a protocol change is one of them), its dependencies changed (the update's `pnpm install` replaces `node_modules` under it, the runtimes'
   SDKs and CLIs included), or the new heart no longer speaks the running supervisor's protocol. No new card or interview starts;
   past `scheduler.updateDrainMinutes` (default 10) the cards still running are checkpointed and resume in their own
   runtime session after the restart (FIX-81). Right before that restart the heart ends every supervised session and

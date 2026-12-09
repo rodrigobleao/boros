@@ -224,7 +224,8 @@ directly from the project's chat, shipped through review and CI. After any merge
 checkout and restarts on its own, and rolls back a version that cannot stay up (ADR 0014). Agent sessions run in the
 session supervisor, a process of its own, so an update of the heart alone restarts it at once with no drain: no session
 is paused and the new heart attaches to every session again (ADR 0052). Only an update that replaces the supervisor
-(its code, the dependencies installed under it, or a protocol it can no longer speak) drains, the **drain before a supervisor update**: no new card or
+(any module it loads, found from its entry's imports, the dependencies installed under it, or a protocol it can no
+longer speak) drains, the **drain before a supervisor update**: no new card or
 interview starts; once the running cards end it restarts, and past `scheduler.updateDrainMinutes` (10) their work is
 checkpointed on their branches and they resume in their own runtime session after the restart (ADR 0038). The heart
 and the supervisor agree on a protocol version when the heart attaches; a newer heart speaks an older supervisor's.
