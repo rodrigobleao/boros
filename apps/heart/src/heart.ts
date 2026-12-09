@@ -30,6 +30,7 @@ import {
   type PendingHeadAction,
   type ResearchRun,
 } from "./heart/support";
+import { HeartUpdateDrain } from "./heart/update-drain";
 import { InterviewQueue } from "./interviews/queue";
 import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
@@ -51,6 +52,7 @@ import { Reconciler } from "./reconcile/reconciler";
 import { githubReleaseHost } from "./release/host";
 import { ReleaseService } from "./release/release";
 import { RunLog } from "./runs/runs";
+import { isCriticalFix } from "./scheduler/express";
 import { ConflictFeedback } from "./scheduler/feedback";
 import { RepoFiles } from "./scheduler/repo-files";
 import { parseScope } from "./scheduler/scope";
@@ -70,6 +72,7 @@ export interface HeartMethods
   extends HeartLifecycle,
     HeartCards,
     HeartScheduling,
+    HeartUpdateDrain,
     HeartCommands,
     HeartHeads,
     HeartInterviews,
@@ -90,6 +93,7 @@ export class Heart extends mixins<HeartMethods>(
   HeartLifecycle,
   HeartCards,
   HeartScheduling,
+  HeartUpdateDrain,
   HeartCommands,
   HeartHeads,
   HeartInterviews,
@@ -420,7 +424,9 @@ export class Heart extends mixins<HeartMethods>(
       mergeLock: (fn) => this.mergeLock(fn),
       windowPct: () => this.economy.windowPct(),
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
-      merged: (project) => this.updater.merged(project),
+      // A critical fix applies without waiting for the batch window (FIX-75).
+      merged: (project, card) =>
+        this.updater.merged(project, isCriticalFix(card) ? `${card.id} is a critical fix` : undefined),
       quotaMarginMs: d.quotaMarginMs,
       wakeups: this.wakeups,
       now: this.now,
@@ -458,7 +464,8 @@ export class Heart extends mixins<HeartMethods>(
       merged: (project) => {
         // A rescue merged into boros is released at once (ADR 0042).
         if (project.slug === BOROS_SLUG) this.releases?.patchDue();
-        this.updater.merged(project);
+        // A rescue fixes boros itself: it applies without waiting for the batch window (FIX-75).
+        this.updater.merged(project, "a rescue was merged");
       },
       now: this.now,
     });
@@ -505,8 +512,14 @@ export class Heart extends mixins<HeartMethods>(
         this.rescue.isActive() ||
         this.adopt.isActive() ||
         this.lessons.isBusy(),
-      unsafe: () => this.merging > 0 || this.rescue.isActive() || this.adopt.isActive(),
+      // A card in review or merging is never checkpointed (FIX-75): the restart waits for it.
+      unsafe: () =>
+        this.merging > 0 || this.rescue.isActive() || this.adopt.isActive() || this.inReview().length > 0,
+      // The drain waits only for work expected to end before its deadline; the rest is checkpointed at once.
+      endsBy: (deadline) =>
+        this.lessons.isBusy() || this.busyCards().some((key) => this.endsBefore(key, deadline)),
       checkpoint: () => this.checkpointRunning(),
+      batchMs: () => d.settings.get().scheduler.updateBatchMinutes * 60_000,
       drainMs: () => d.settings.get().scheduler.updateDrainMinutes * 60_000,
       now: () => this.now().getTime(),
       notify: (e, t, b, u) => this.notify(e, t, b, u),

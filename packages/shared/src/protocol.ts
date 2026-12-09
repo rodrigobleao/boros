@@ -399,11 +399,25 @@ export interface FeastProject {
   state: "eating" | "paused" | "idle";
 }
 
+/**
+ * A self-update of boros waiting to apply (FIX-75). `batched`: merges are collected and cards keep starting until
+ * `applyAt`; `draining`: no new card starts but backfill, and cards still running at `applyAt` are checkpointed.
+ */
+export interface FeastUpdate {
+  state: "batched" | "draining";
+  /** ISO time the batch window closes, or the drain deadline. */
+  applyAt: string;
+  /** Merges and checkout moves collected in the batch. */
+  merges: number;
+}
+
 export interface FeastState {
   projects: FeastProject[];
   agentsRunning: number;
   agentsAllowed: number;
   limitedBy: string | null;
+  /** The self-update waiting to apply, or null when none is due. */
+  update: FeastUpdate | null;
   alwaysFeasting: {
     enabled: boolean;
     todayWeAreFeasting: boolean;

@@ -4,6 +4,7 @@ import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
 import { freeDiskGb } from "../scheduler/environment";
+import type { RunSample } from "../scheduler/estimate";
 import { isCriticalFix, pickPreemptable } from "../scheduler/express";
 import { memoryInUse } from "../scheduler/machine";
 import { decideParallelism, diskLimit, type LoadSignals } from "../scheduler/parallel";
@@ -282,17 +283,6 @@ export class HeartScheduling {
     return lines.length > 0 ? lines.join("\n") : null;
   }
 
-  /** A pending self-update and its drain, or "" when none is due. */
-  updateStatus(this: Heart): string {
-    if (!this.updater.holding()) return "";
-    const running = this.busyCards().length;
-    const drain = this.updater.drain();
-    if (running === 0 || !drain)
-      return "Update: boros is updating itself; new cards and interviews start after it.";
-    const left = Math.max(0, Math.ceil((drain.deadline - this.now().getTime()) / 60_000));
-    return `Update pending: no new card or interview starts; draining ${running} running card(s). In ${left} min any still running are checkpointed and continue after the restart.`;
-  }
-
   /** Running cards that hold an agent slot: neither parked (their slot is free) nor in the express slot. */
   activeCount(this: Heart): number {
     const parked = new Set(this.runner.parkedCards().map((p) => `${p.project}/${p.card}`));
@@ -480,20 +470,33 @@ export class HeartScheduling {
 
     // A self-update is due: nothing new starts, so the running work drains and the heart restarts on the new code.
     const holding = offline || this.updater.holding();
+    // Free slots still take eating projects' cards expected to end before the drain's deadline and writing no file a
+    // running card writes (backfill, FIX-75).
+    const drain = holding && !offline && !diskLow ? this.updater.drain() : null;
+    const memo = new Map<string, RunSample[]>();
+    const fits = (c: Card) =>
+      drain === null || (!this.overlapsRunning(c) && this.fitsBefore(c, drain.deadline, memo));
     // Cards a restart interrupted take the free slots before anything new starts.
     const free = holding ? 0 : await this.resumeRecovered(projects, cardsBy, decision.allowed - active);
-    let slots = holding ? 0 : this.startUrgent(projects, cardsBy, free);
+    let slots = drain
+      ? Math.max(0, decision.allowed - active)
+      : holding
+        ? 0
+        : this.startUrgent(projects, cardsBy, free);
     while (slots > 0) {
       const slug = this.economy.next(states);
       if (!slug) break;
       const st = states.find((x) => x.project === slug);
-      const card = this.pick(cardsBy.get(slug) ?? [], this.economy.eligible(slug));
+      const eligible = this.economy.eligible(slug);
+      const card = this.pick(cardsBy.get(slug) ?? [], (c) => eligible(c) && fits(c));
       if (!st) break;
       if (!card) {
         st.hasStartable = false;
         continue;
       }
-      this.launch(projects.find((p) => p.slug === slug) as Project, card);
+      const project = projects.find((p) => p.slug === slug) as Project;
+      this.launch(project, card);
+      if (drain) this.noteBackfill(project, card, drain.deadline);
       this.markStarted(cardsBy, slug, card.id);
       // An eat paused for quota tries one card per interval.
       this.economy.probed(slug);
@@ -532,6 +535,7 @@ export class HeartScheduling {
       (p) => this.runningIn(p),
       { running: this.running.size, allowed: decision.allowed, limitedBy: decision.limitedBy },
       plan,
+      this.feastUpdate(),
     );
     this.hub.publish({ type: "feast.updated", feast });
     // Before the self-update, which may take minutes: the report says "updating" meanwhile.

@@ -142,6 +142,22 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
 4. boros tags it and publishes a GitHub release, whose notes include the `brain/CHANGELOG.md` section.
 5. The heart moves `~/.boros/release` to the tag and restarts, after draining running cards (ADR 0038).
 
+**Batched self-updates (FIX-75).** While the heart still follows `main`, merges into boros are collected for
+`scheduler.updateBatchMinutes` (default 45) before the update drains, so merges every few minutes cost one restart
+per window and eat keeps starting cards meanwhile. The board and the head show `update batched: applies at HH:MM
+(N merges)`. A `priority:critical` fix, a rescue, or a change to `apps/heart/src/update/**` or
+`apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead. During the drain:
+
+- the restart waits for running cards expected to end before the deadline (from their start and the p80 duration of
+  the project's past runs of the same type and risk, falling back to the same type, the whole project, then 60
+  minutes); the others are checkpointed at once;
+- a card in review or merging is never checkpointed: the restart waits for it, even past the deadline;
+- free slots take small Ready cards whose p80 fits before the deadline, never one whose write scope overlaps a running
+  card's; each says `backfill: fits before the update at HH:MM` on its issue;
+- after the restart, the checkpointed cards start again on the first tick, whether or not the project is eating.
+
+`updateBatchMinutes: 0` drains at once, as before.
+
 **A rollback** returns to the previous tag by itself: a release that does not load is never started, and one that
 does not become healthy after the restart is undone by the boot guard (ADR 0014). Neither is tried again. To correct
 a release that runs but misbehaves, merge a `FIX` card or ship a rescue: it is released at once.

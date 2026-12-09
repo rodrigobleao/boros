@@ -1,4 +1,4 @@
-import type { Card, EventName, FeastState, RuntimeId, UsageSnapshot } from "@boros/shared";
+import type { Card, EventName, FeastState, FeastUpdate, RuntimeId, UsageSnapshot } from "@boros/shared";
 import type { Db } from "../db/database";
 import { effectiveRisk } from "../scheduler/risk";
 import type { SettingsStore } from "../settings/store";
@@ -296,6 +296,7 @@ export class Economy {
     running: (project: string) => string[],
     agents: { running: number; allowed: number; limitedBy: string | null },
     plan: { startAt: Date | null; reason: string },
+    update: FeastUpdate | null = null,
   ): FeastState {
     const actual = actualShares(states);
     const s = this.d.settings.get();
@@ -311,6 +312,7 @@ export class Economy {
       agentsRunning: agents.running,
       agentsAllowed: agents.allowed,
       limitedBy: agents.limitedBy,
+      update,
       alwaysFeasting: {
         enabled: s.alwaysFeasting.enabled,
         todayWeAreFeasting: this.todayWeAreFeasting(),

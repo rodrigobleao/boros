@@ -327,3 +327,147 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     expect(stuck(t.notes)).toEqual([]);
   });
 });
+
+describe("batched self-updates (FIX-75)", { timeout: 30_000 }, () => {
+  const MINUTE = 60_000;
+
+  /** An updater with a 45-minute batch window and a 30-minute drain, whose work, estimate and clock the test drives. */
+  function batching(c: ReturnType<typeof checkout>) {
+    const s = { busy: false, unsafe: false, endsBy: true, now: 0, checkpoints: 0, restarts: 0 };
+    const u = new Updater({
+      repoDir: c.repo,
+      home: c.home,
+      busy: () => s.busy,
+      unsafe: () => s.unsafe,
+      endsBy: () => s.endsBy,
+      checkpoint: async () => {
+        s.checkpoints++;
+      },
+      batchMs: () => 45 * MINUTE,
+      drainMs: () => 30 * MINUTE,
+      now: () => s.now,
+      notify: () => {},
+      kvGet: () => null,
+      kvSet: () => {},
+      restart: () => {
+        s.restarts++;
+      },
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      checkEveryMs: Number.POSITIVE_INFINITY,
+      fetchEveryMs: 0,
+      settleEveryMs: 0,
+    });
+    return { u, s };
+  }
+
+  /** Push one more commit to origin's main, changing `file`. */
+  function push(c: ReturnType<typeof checkout>, file = "a.txt") {
+    mkdirSync(join(c.seed, file, ".."), { recursive: true });
+    writeFileSync(join(c.seed, file), `${Date.now()}-${Math.random()}\n`);
+    git(c.seed, "add", "-A");
+    git(c.seed, "commit", "-qm", `change ${file}`);
+    git(c.seed, "push", "-q", "origin", "main");
+  }
+
+  it("collects merges every few minutes and restarts once, when the window closes; work keeps starting meanwhile", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    s.now = 1_000;
+    await u.maybeUpdate();
+    for (let i = 0; i < 8; i++) {
+      u.merged(boros(c.repo));
+      expect(await u.maybeUpdate()).toBe("batched");
+      expect(u.holding()).toBe(false);
+      s.now += 5 * MINUTE;
+    }
+    expect(u.batch()).toEqual({ since: 1_000, applyAt: 1_000 + 45 * MINUTE, merges: 8 });
+    expect(s.restarts).toBe(0);
+
+    s.now = 1_000 + 45 * MINUTE;
+    expect(u.holding()).toBe(true);
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.restarts).toBe(1);
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.to);
+  });
+
+  it("applies a critical fix at the next safe point without waiting for the window", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("batched");
+    u.merged(boros(c.repo), "FIX-9 is a critical fix");
+    expect(u.urgency()).toBe("FIX-9 is a critical fix");
+    expect(u.holding()).toBe(true);
+    s.busy = true;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.busy = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.now).toBe(0);
+  });
+
+  for (const file of ["apps/heart/src/update/updater.ts", "apps/heart/src/pipeline/recovery.ts"])
+    it(`applies a change to ${file} without waiting for the window`, async () => {
+      const c = checkout();
+      const { u, s } = batching(c);
+      await u.maybeUpdate();
+      push(c, file);
+      u.merged(boros(c.repo));
+      expect(await u.maybeUpdate()).toBe("restarting");
+      expect(u.urgency()).toBeNull();
+      expect(s.restarts).toBe(1);
+    });
+
+  it("waits for the window when the change touches neither the update nor the recovery code", async () => {
+    const c = checkout();
+    const { u } = batching(c);
+    await u.maybeUpdate();
+    push(c, "apps/heart/src/pipeline/runner.ts");
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("batched");
+    expect(u.urgency()).toBeNull();
+  });
+
+  it("does not wait for cards that cannot end before the deadline: it checkpoints them at once", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo), "a rescue was merged");
+    s.busy = true;
+    s.endsBy = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.checkpoints).toBe(1);
+  });
+
+  it("waits for cards expected to end before the deadline, and checkpoints them once it passes", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo), "a rescue was merged");
+    s.busy = true;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    expect(u.drain()).toEqual({ since: 0, deadline: 30 * MINUTE });
+    s.now = 30 * MINUTE;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.checkpoints).toBe(1);
+  });
+
+  it("never checkpoints a card in review or merging, even past the deadline", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo), "a rescue was merged");
+    s.busy = true;
+    s.unsafe = true;
+    s.endsBy = false;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.now = 60 * MINUTE;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.unsafe = false;
+    s.busy = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.checkpoints).toBe(0);
+  });
+});

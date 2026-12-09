@@ -154,6 +154,10 @@ scheduler:
   # With a self-update due, no new card or interview starts; running cards get this long to end before their work
   # is checkpointed and they resume after the restart.
   updateDrainMinutes: 30
+  # Merges into boros are collected this long before the self-update drains: frequent merges restart the heart once
+  # per window while cards keep starting. A critical fix, a rescue or a change to the update or recovery code applies
+  # at the next safe point. 0 drains at once.
+  updateBatchMinutes: 45
   # Optimistic concurrency: up to this many cards may write the same file at once; conflicts are resolved when the
   # later card merges (1: any overlap waits). Lockfiles and changelogs never block; migrations always do.
   sharedFileConcurrency: 2

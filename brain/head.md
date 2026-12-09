@@ -317,6 +317,9 @@ ships through review and CI like any card. Describe what is broken in the goal; 
 {"action": "start_rescue", "goal": "Every card fails at pnpm install: the sandbox blocks the pnpm store. Find why and fix it."}
 ```
 
-After a merge into boros itself, boros updates and restarts on its own once nothing is running; nobody needs to
-restart it.
+After a merge into boros itself, boros updates and restarts on its own; nobody needs to restart it. Merges are
+batched: the status says `update batched: applies at HH:MM (N merges)` and cards keep starting until then; a critical
+fix, a rescue or a change to the update or recovery code applies at once. While the update drains, only small cards
+expected to end before it start (their issue says `backfill: fits before the update at HH:MM`); cards that cannot end
+in time are checkpointed and start again right after the restart.
 
