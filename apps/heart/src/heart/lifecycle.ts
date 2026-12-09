@@ -46,8 +46,11 @@ export class HeartLifecycle {
     // A heart that boots during an outage keeps probing until the connection returns.
     this.connectivity.start();
     void this.recover()
-      // Once, on the first boot with FIX-107: every planned card's write scope follows the code as it is now.
-      .then(() => this.refreshScopesOnce())
+      // Once, on the first boot with FIX-107: every planned card's write scope follows the code as it is now. In the
+      // background: reading the history may take minutes, and neither the boot nor the tick waits for it (FIX-117).
+      .then(() => {
+        void this.refreshScopesOnce();
+      })
       .then(() => this.readQuotas(true))
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
       // After a restart no session of the previous process runs: the first sweep removes their temp folders.
@@ -69,8 +72,16 @@ export class HeartLifecycle {
       const key = `${SCOPE_REFRESH_ONCE}:${project.slug}`;
       if (this.d.db.kvGet(key)) continue;
       try {
-        await this.refreshScopes(project, await this.cards(project), PLANNED);
-        this.d.db.kvSet(key, this.now().toISOString());
+        const cards = await this.cards(project);
+        // The project's refresh pass: the tick starts no other one for it meanwhile (FIX-117).
+        await this.scopePass(
+          project,
+          async () => {
+            await this.refreshScopes(project, cards, PLANNED);
+            this.d.db.kvSet(key, this.now().toISOString());
+          },
+          true,
+        );
       } catch (e) {
         this.problem(e, `refreshing the write scopes of ${project.slug} once`);
       }

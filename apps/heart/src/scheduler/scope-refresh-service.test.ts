@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { Db } from "../db/database";
 import type { JudgeAsk } from "../judge/judge";
 import type { JudgeAnswer } from "../sessions/protocol";
-import { ScopeRefresher } from "./scope-refresh-service";
+import type { PathFate } from "./scope-refresh";
+import { type ScopeRefreshDeps, ScopeRefresher } from "./scope-refresh-service";
 import { lines, tempRepo, text } from "./scope-refresh-testing";
 
 function card(p: Partial<Card> & { id: string }): Card {
@@ -30,7 +31,11 @@ function card(p: Partial<Card> & { id: string }): Card {
 }
 
 /** A refresher over a temporary repository, recording what it saves, posts, audits and asks. */
-function setup(repoPath: string, judge?: (ask: JudgeAsk) => Promise<JudgeAnswer[]>) {
+function setup(
+  repoPath: string,
+  judge?: (ask: JudgeAsk) => Promise<JudgeAnswer[]>,
+  extra: Partial<ScopeRefreshDeps> = {},
+) {
   const project: Project = {
     slug: "app",
     name: "App",
@@ -61,6 +66,7 @@ function setup(repoPath: string, judge?: (ask: JudgeAsk) => Promise<JudgeAnswer[
       : undefined,
     note: () => {},
     warn: () => {},
+    ...extra,
   });
   return { project, refresher, saved, comments, audits, statuses, asked };
 }
@@ -225,5 +231,62 @@ describe("write scopes follow the code (FIX-107)", () => {
 
     expect(t.saved).toEqual([]);
     expect(t.comments[0]?.body).toContain("left as it was");
+  });
+});
+
+describe("one refresh pass (FIX-117)", () => {
+  it("reads a path two cards share once", async () => {
+    const reads: string[] = [];
+    let opened = 0;
+    const t = setup("/nowhere", undefined, {
+      head: async () => ({ ref: "origin/main", sha: "a".repeat(40) }),
+      history: async () => {
+        opened++;
+        return {
+          assembled: () => false,
+          fate: async (path): Promise<PathFate> => {
+            reads.push(path);
+            return path === "src/shared.ts"
+              ? { kind: "moved", to: ["src/shared/a.ts"] }
+              : { kind: "unchanged" };
+          },
+        };
+      },
+    });
+    const cards = [
+      card({ id: "A-1", writeScope: ["src/shared.ts", "src/a.ts"] }),
+      card({ id: "A-2", writeScope: ["src/shared.ts", "src/b.ts"] }),
+    ];
+
+    const after = await t.refresher.refreshAll(t.project, cards, new Set(["ready"]));
+
+    expect(reads.filter((p) => p === "src/shared.ts")).toHaveLength(1);
+    expect(opened).toBe(1);
+    expect(after.map((c) => c.writeScope)).toEqual([
+      ["src/shared/a.ts", "src/a.ts"],
+      ["src/shared/a.ts", "src/b.ts"],
+    ]);
+  });
+
+  it("reads it again in the next pass", async () => {
+    const reads: string[] = [];
+    let sha = "a".repeat(40);
+    const t = setup("/nowhere", undefined, {
+      head: async () => ({ ref: "origin/main", sha }),
+      history: async () => ({
+        assembled: () => false,
+        fate: async (path): Promise<PathFate> => {
+          reads.push(path);
+          return { kind: "unchanged" };
+        },
+      }),
+    });
+    const cards = [card({ id: "A-1", writeScope: ["src/shared.ts"] })];
+
+    await t.refresher.refreshAll(t.project, cards, new Set(["ready"]));
+    sha = "b".repeat(40);
+    await t.refresher.refreshAll(t.project, cards, new Set(["ready"]));
+
+    expect(reads).toEqual(["src/shared.ts", "src/shared.ts"]);
   });
 });
