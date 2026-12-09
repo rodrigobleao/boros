@@ -38,6 +38,8 @@ import { Economy } from "./feast/economy";
 import { type QuotaWindow, UsageTracker } from "./feast/usage";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
+import { inspectorTools } from "./inspector/registry";
+import type { InspectorTool } from "./inspector/types";
 import { InterviewQueue, type PauseMatch, type QuotaPause } from "./interviews/queue";
 import { footprintLine } from "./janitor/footprint";
 import { Janitor } from "./janitor/janitor";
@@ -67,7 +69,7 @@ import { CachedBackend } from "./reconcile/cached-backend";
 import { Reconciler } from "./reconcile/reconciler";
 import { RunLog } from "./runs/runs";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "./runs/summary";
-import type { RuntimeAdapter } from "./runtimes/types";
+import type { QuotaReading, RuntimeAdapter } from "./runtimes/types";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "./scheduler/concurrency";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
 import { isCriticalFix, pickPreemptable } from "./scheduler/express";
@@ -120,6 +122,9 @@ import type { SettingsStore } from "./settings/store";
 import { StatusBoard, transcriptFile } from "./status/board";
 import { maskSecrets } from "./transcripts/mask";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS, Updater, type UpdaterDeps } from "./update/updater";
+
+/** An eat paused for quota reads the provider's quota again when the stored reading is older than this. */
+const QUOTA_READ_MAX_AGE_MS = 5 * 60_000;
 
 /** Where the heart reports what failed without anyone watching (the daemon's log). */
 export interface HeartLog {
@@ -354,6 +359,7 @@ export class Heart {
       tempRoot: tempIn(d.paths.home),
       warn: (m) => this.d.log?.warn(m),
       problem: (e) => this.problem(e, "usage ledger"),
+      inspector: (project) => this.inspectorTools(project),
       now: this.now,
     });
     this.janitor = new Janitor({
@@ -626,6 +632,7 @@ export class Heart {
 
   start(tickMs = 5_000): void {
     void this.recover()
+      .then(() => this.readQuotas(true))
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
       // After a restart no session of the previous process runs: the first sweep removes their temp folders.
       .then(() => this.sweepDisk())
@@ -636,9 +643,71 @@ export class Heart {
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
   }
 
+  /**
+   * Read the quota of every runtime that has a read-only reader (ADR 0049). At boot all of them; later, only when an
+   * eat is paused for quota and the stored reading is older than five minutes. Never starts a model turn; failures
+   * are logged and the tick goes on.
+   */
+  private async readQuotas(boot: boolean): Promise<void> {
+    if (!boot) {
+      const paused = this.projects.list().some((p) => {
+        const e = this.economy.eatState(p.slug);
+        return e.state === "paused" && e.reason === "usage";
+      });
+      if (!paused) return;
+    }
+    for (const [runtime, adapter] of Object.entries(this.d.adapters) as Array<[RuntimeId, RuntimeAdapter]>) {
+      if (!adapter.readQuota) continue;
+      await this.usage
+        .refresh(
+          runtime,
+          () => adapter.readQuota?.() as Promise<QuotaReading>,
+          (m) => this.d.log?.warn(m),
+          boot ? undefined : QUOTA_READ_MAX_AGE_MS,
+        )
+        .catch((e: unknown) => this.problem(e, "quota reader"));
+    }
+  }
+
   /** One janitor sweep (principle 9); its failures are reported, never thrown. */
   async sweepDisk(): Promise<void> {
     await this.janitor.sweep().catch((e: unknown) => this.problem(e, "janitor"));
+  }
+
+  /**
+   * The read-only inspector tools a session of this project gets (ADR 0049): a project's session reads its own
+   * project, a global one (null) every project. Every read goes through the database's reads or a service's.
+   */
+  inspectorTools(project: string | null): InspectorTool[] {
+    const db = this.d.db;
+    return inspectorTools({
+      project,
+      db: {
+        get: (sql, ...params) => db.get(sql, ...params),
+        all: (sql, ...params) => db.all(sql, ...params),
+        kvGet: (key) => db.kvGet(key),
+      },
+      cards: {
+        list: (slug) =>
+          db
+            .all<{ json: string; updated_at: string }>(
+              slug === null
+                ? "SELECT json, updated_at FROM cards ORDER BY project, rowid"
+                : "SELECT json, updated_at FROM cards WHERE project = ? ORDER BY rowid",
+              ...(slug === null ? [] : [slug]),
+            )
+            .map((r) => ({ card: JSON.parse(r.json) as Card, updatedAt: r.updated_at })),
+      },
+      sessions: this.sessions,
+      notifier: this.notifier,
+      digest: this.digest,
+      interviews: this.interviews,
+      usage: this.usage,
+      updater: this.updater,
+      settings: () => this.d.settings.get(),
+      paths: this.d.paths,
+      now: this.now,
+    });
   }
 
   /** The last status boros cached for a card, or null when it does not know it. */
@@ -3727,6 +3796,7 @@ export class Heart {
     const slugs = projects.map((p) => p.slug);
     await this.startDueRetries(projects);
     this.resumeMigrations(projects);
+    await this.readQuotas(false);
     const plan = this.economy.assess(slugs, this.running.size, (p) => this.runningIn(p).length > 0);
 
     // A project whose cards cannot be read is left out, never read as empty: what waits on its cards (cards a

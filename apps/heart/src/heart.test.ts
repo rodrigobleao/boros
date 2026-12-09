@@ -15,6 +15,7 @@ import type { LockfileExec } from "./pipeline/recovery";
 import { cwdFolderName } from "./pipeline/runner";
 import { CRASH_REASON, DRAIN_REASON } from "./pipeline/runner/resume";
 import { FakeAdapter, type FakeScript } from "./runtimes/fake";
+import type { QuotaReading } from "./runtimes/types";
 import { AGED_ROUNDS } from "./scheduler/select";
 import { createApp } from "./server/app";
 import { SettingsStore } from "./settings/store";
@@ -5293,6 +5294,56 @@ describe("the judge", () => {
     expect(prompt).not.toContain("implement-card");
   });
 
+  it("gives the inspector to heads, the judge and rescue, and never to fangs or reviewers (ADR 0049)", async () => {
+    const inspected: string[][] = [];
+    const env = setup({
+      inspect: (opts, text) =>
+        opts.level === "planner" && text.endsWith("Which cards are there?")
+          ? [{ tool: "inspect_card", input: { id: "APP-1" } }]
+          : undefined,
+      respond: (opts, text, _turn, outputs) => {
+        if (opts.level === "planner") {
+          if (outputs && outputs.length > 0) inspected.push(outputs);
+          return text.endsWith("plan")
+            ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``
+            : "Noted.";
+        }
+        if (isJudge(opts)) return judgement(decide("q", "sqlite"));
+        if (opts.level === "investigator") return approve;
+        return text.includes("Which database?") || text.includes("D-1")
+          ? report("done", { lessons: [] })
+          : report("needs_decision", { lessons: [], ...dbQuestion });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    await env.heart.idle();
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("done");
+    const rescue = await env.heart.startRescue("app", "pnpm fails in every card");
+    const head = env.heart.head("app");
+    await env.heart.chat(head.id, "Which cards are there?");
+
+    const names = (o: { inspector?: Array<{ name: string }> }) => o.inspector?.map((t) => t.name) ?? [];
+    const all = ["inspect_cards", "inspect_card", "inspect_session_messages", "inspect_card_sessions"];
+    const heads = env.fake.sessions.filter((o) => o.level === "planner");
+    const judges = env.fake.sessions.filter(isJudge);
+    const rescues = env.fake.sessions.filter((o) => o.cwd === rescue.worktree);
+    const fangs = env.fake.sessions.filter((o) => o.level === "executor" && o.cwd !== rescue.worktree);
+    const chews = env.fake.sessions.filter((o) => o.level === "investigator" && !isJudge(o));
+    for (const group of [heads, judges, rescues, fangs, chews]) expect(group.length).toBeGreaterThan(0);
+    for (const o of [...heads, ...judges, ...rescues]) expect(names(o)).toEqual(expect.arrayContaining(all));
+    for (const o of [...fangs, ...chews]) expect(o.inspector).toBeUndefined();
+
+    // The head's call reached the heart's card cache and the answer reached the head.
+    expect(env.fake.inspections.at(-1)).toMatchObject({ tool: "inspect_card", input: { id: "APP-1" } });
+    expect(JSON.parse(inspected.at(-1)?.[0] ?? "{}")).toMatchObject({
+      id: "APP-1",
+      status: "done",
+      attempts: 1,
+    });
+  });
+
   it("runs read-only, without network, on the model set for its role", async () => {
     const env = judgeSetup(dbQuestion, () => judgement(decide("q", "sqlite")));
     env.settings.update({ roles: { judge: [{ runtime: "fake", tier: "fast" }] } });
@@ -8745,5 +8796,96 @@ describe("routing on the AI list (ADR 0031)", () => {
       (c) => c.card === "APP-1" && c.body.includes("same-family review"),
     );
     expect(comment?.body).toContain("`chew-same`");
+  });
+});
+
+describe("quota without probes (HEART-14)", () => {
+  const T0 = Date.parse("2026-12-09T10:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  function readerSetup(reading: FakeScript["quotaReading"]) {
+    let clock = T0;
+    const t = setup({ quotaReading: reading }, undefined, { now: () => new Date(clock) });
+    // A used-up session window, read at T0, and an eat paused for it.
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilizationPct: 100,
+      resetsAt: iso(T0 + 3 * 3_600_000),
+      rejected: false,
+    });
+    t.heart.economy.setEat("app", "paused", "usage");
+    return {
+      ...t,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  }
+
+  const laterWindow = (): QuotaReading => ({
+    session: { usedPct: 5, windowMinutes: 300, resetsAt: iso(T0 + 8 * 3_600_000) },
+    weekly: null,
+  });
+
+  it("updates the usage and fires usage.reset from the reader when the stored reading is older than 5 minutes", async () => {
+    const t = readerSetup(laterWindow);
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(1);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(1);
+    expect(t.fake.sessions).toHaveLength(0);
+  });
+
+  it("does not read again while the stored reading is younger than 5 minutes", async () => {
+    const t = readerSetup(laterWindow);
+    t.advance(2 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(0);
+  });
+
+  it("does not read when no eat is paused for quota", async () => {
+    const t = readerSetup(laterWindow);
+    t.heart.economy.setEat("app", "idle", null);
+    t.advance(10 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(0);
+  });
+
+  it("keeps the reading, logs the runtime and the cause, and goes on when the reader fails", async () => {
+    const t = readerSetup(() => {
+      throw new Error("codex: command not found");
+    });
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(100);
+    expect(t.logged.some((l) => l.includes("fake") && l.includes("codex: command not found"))).toBe(true);
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(0);
+  });
+
+  it("tries a failing reader once per 5 minutes, not on every tick", async () => {
+    const t = readerSetup(() => {
+      throw new Error("codex: command not found");
+    });
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    t.advance(10_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(1);
+    t.advance(5 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(2);
+  });
+
+  it("reads once when the heart boots, without starting a turn", async () => {
+    const t = readerSetup(laterWindow);
+    t.heart.start(1_000_000);
+    for (let i = 0; i < 200 && t.fake.quotaReads === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    t.heart.stop();
+    expect(t.fake.quotaReads).toBeGreaterThanOrEqual(1);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
+    expect(t.fake.sessions).toHaveLength(0);
   });
 });
