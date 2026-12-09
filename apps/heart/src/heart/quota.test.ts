@@ -117,28 +117,50 @@ describe("a runtime quota exhausted while a card's question is researched", () =
 });
 
 describe("a runtime quota exhausted while a card runs", () => {
-  function quotaSetup(refusals: number, resetsAt: () => string | null) {
+  /** With `clock`, the heart runs on that injected clock and a test moves it with `advance`. */
+  function quotaSetup(refusals: number, resetsAt: () => string | null, clock?: { at: number }) {
     let left = refusals;
     const heard: string[] = [];
-    const t = setup({
-      respond: (opts, text) => {
-        if (opts.level === "planner")
-          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
-        if (opts.level === "investigator") return approve;
-        heard.push(text);
-        return report("done", { lessons: [] });
+    const t = setup(
+      {
+        respond: (opts, text) => {
+          if (opts.level === "planner")
+            return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+          if (opts.level === "investigator") return approve;
+          heard.push(text);
+          return report("done", { lessons: [] });
+        },
+        quota: (opts) => (opts.level === "executor" && left-- > 0 ? { resetsAt: resetsAt() } : undefined),
+        writes: { "src/a.ts": "a\n" },
       },
-      quota: (opts) => (opts.level === "executor" && left-- > 0 ? { resetsAt: resetsAt() } : undefined),
-      writes: { "src/a.ts": "a\n" },
-    });
-    return { ...t, heard };
+      undefined,
+      clock ? { now: () => new Date(clock.at) } : {},
+    );
+    /**
+     * Wait for the card's stored quota wake-up to be pending, then move the clock past any backoff and tick: the
+     * resumed card resends its message (HEART-23).
+     */
+    const resume = async () => {
+      // A wake-up due at once may be taken by the card's own check first: the card may be done already.
+      await until(
+        () =>
+          t.heart.wakeups.get("app", "APP-1")?.consumedAt === null ||
+          t.backend.cards.get("app/APP-1")?.status === "done",
+      );
+      if (clock) clock.at += 4 * 60_000;
+      await t.heart.tick();
+    };
+    return { ...t, heard, resume };
   }
 
   it("pauses the card until the quota resets and resends the same message, never blocking it", async () => {
     // More refusals than quality.cardFailureLimit (2): a quota is not a failure of the agent.
-    const t = quotaSetup(3, () => new Date(Date.now() - 1_000).toISOString());
+    const clock = { at: Date.now() };
+    const t = quotaSetup(3, () => new Date(clock.at - 1_000).toISOString(), clock);
     await createCards(t.heart, []);
     await t.heart.command("app", "bite");
+    // The first resend is due at once; each resend refused at once backs off (HEART-23).
+    for (let n = 0; n < 3; n++) await t.resume();
     await t.heart.idle();
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
     expect(t.heard).toEqual(["Implement this card now. Finish with the boros-report block."]);
@@ -162,10 +184,13 @@ describe("a runtime quota exhausted while a card runs", () => {
   const later = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
 
   it("tries again every quotaRetryMinutes, long before the stored reset, and notifies the pause once", async () => {
-    const t = quotaSetup(2, () => later(3.5));
+    const clock = { at: Date.now() };
+    const t = quotaSetup(2, () => new Date(clock.at + 3.5 * 3_600_000).toISOString(), clock);
     t.settings.update({ feast: { quotaRetryMinutes: 0.001 } });
     await createCards(t.heart, []);
     await t.heart.command("app", "bite");
+    // The retry comes long before the stored reset; the resend refused at once backs off (HEART-23).
+    for (let n = 0; n < 2; n++) await t.resume();
     await t.heart.idle();
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
     expect(t.heard).toEqual(["Implement this card now. Finish with the boros-report block."]);

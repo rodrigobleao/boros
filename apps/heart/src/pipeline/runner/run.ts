@@ -21,6 +21,7 @@ import {
   lessonDiffs,
   type Outcome,
   prBody,
+  QuotaParked,
   restartHead,
   resumeBrief,
   retryBrief,
@@ -62,7 +63,11 @@ export class RunnerRun {
         this.freshStarts.delete(fang);
       }
       // The run ended in this process: nothing of it is left for a restart to resume, unless it is held.
-      if (outcome !== "held") this.resumable.forget("fang", project.slug, card.id);
+      if (outcome !== "held") {
+        this.resumable.forget("fang", project.slug, card.id);
+        // Nor any quota wake-up: a parked card's stays until it is due.
+        this.d.wakeups?.clear(project.slug, card.id);
+      }
       this.restarts.delete(key);
       this.active.delete(key);
       this.parked.delete(key);
@@ -389,7 +394,9 @@ export class RunnerRun {
       this.forgetApproval(project.slug, card.id);
       return outcome;
     } catch (e) {
-      if (await this.holdOffline(project, card, e)) this.heldRuns.add(`${project.slug}/${card.id}`);
+      // Parked for a quota reset more than a day away, or offline: the run ends held, keeping its worktree.
+      if (e instanceof QuotaParked || (await this.holdOffline(project, card, e)))
+        this.heldRuns.add(`${project.slug}/${card.id}`);
       throw e;
     } finally {
       this.merging.delete(`${project.slug}/${card.id}`);

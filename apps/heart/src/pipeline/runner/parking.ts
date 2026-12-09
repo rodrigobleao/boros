@@ -1,27 +1,59 @@
 import type { Card, Project } from "@boros/shared";
 import type { QuotaWindow } from "../../feast/usage";
+import { nextWakeup } from "../../feast/wakeups";
 import { Git } from "../../git";
 import type { CardRunner } from "../runner";
-import { baseOf, type QuotaPauseMatch } from "./support";
+import { baseOf, QuotaParked, type QuotaPauseMatch } from "./support";
 
 /** Pausing cards for quota and parking them for other cards, and waking them again. */
 export class RunnerParking {
   /**
-   * Wake cards paused for quota now: each resends its message in the same session, on the same branch (never a
-   * cancel). A refusal just pauses it again. Returns the ids of the cards woken.
+   * Wake cards paused for quota now: their stored wake-ups become due and each resends its message in the same
+   * session, on the same branch (never a cancel). A refusal just pauses it again. Returns the ids of the cards woken,
+   * including parked ones the next tick starts.
    */
   wakeQuota(this: CardRunner, match: QuotaPauseMatch): string[] {
-    const woken: string[] = [];
+    const woken = new Set<string>();
+    for (const w of this.d.wakeups?.makeDue(match, this.clock()) ?? []) woken.add(`${w.project}/${w.card}`);
     for (const [key, pause] of this.pauses) {
       const hit =
         "project" in match
           ? pause.project === match.project
           : pause.runtime === match.runtime && pause.window === match.window;
       if (!hit) continue;
+      const card = key.slice(pause.project.length + 1);
+      // A stored pause resumes only through its wake-up, so no other heart resumes it too.
+      if (
+        this.d.wakeups?.get(pause.project, card) &&
+        !this.d.wakeups.consume(pause.project, card, this.clock())
+      )
+        continue;
       pause.wake();
-      woken.push(key.slice(pause.project.length + 1));
+      woken.add(key);
+    }
+    return [...woken].map((key) => key.slice(key.indexOf("/") + 1));
+  }
+
+  /**
+   * Resume the cards waiting in this process whose stored wake-up is due, each consumed first (compare-and-set).
+   * Returns the keys (project/card) woken.
+   */
+  wakeDueQuota(this: CardRunner): string[] {
+    const woken: string[] = [];
+    const wakeups = this.d.wakeups;
+    if (!wakeups) return woken;
+    for (const [key, pause] of this.pauses) {
+      const card = key.slice(pause.project.length + 1);
+      if (!wakeups.consume(pause.project, card, this.clock())) continue;
+      pause.wake();
+      woken.push(key);
     }
     return woken;
+  }
+
+  /** The clock quota pauses are compared with. */
+  clock(this: CardRunner): Date {
+    return this.d.now?.() ?? new Date();
   }
 
   /** Cards parked until other cards end, with what they wait for: their agent slots are free. */
@@ -99,28 +131,51 @@ export class RunnerParking {
   /**
    * Pause the card until the runtime's quota resets, or until the next retry (`feast.quotaRetryMinutes`) in case the
    * provider reset it early, whichever comes first; a reset seen in a provider reading or the user's resume wakes it
-   * sooner. Only the first pause of a refusal is notified. Returns false if it was cancelled meanwhile.
+   * sooner. The pause is stored with an absolute wake time (HEART-23): it survives a restart, the heart's tick resumes
+   * it, and no timer here waits longer than one tick interval. A resumed turn refused at once backs off; resumes
+   * refused again within a minute LOOP_CAP times in a row return "loop"; a reset more than a day away parks the card
+   * (throws QuotaParked). Only the first pause of a refusal is notified.
    */
   async waitForQuota(
     this: CardRunner,
     project: Project,
     card: Card,
     sessionId: string,
+    worktree: string,
     quota: { window: "session" | "weekly"; resetsAt: string | null },
-    first: boolean,
-  ): Promise<boolean> {
-    const retry = this.d.settings.get().feast.quotaRetryMinutes * 60_000;
-    const resets = quota.resetsAt ? Date.parse(quota.resetsAt) : Number.NaN;
-    const untilReset = Number.isFinite(resets)
-      ? Math.max(0, resets - Date.now()) + (this.d.quotaMarginMs ?? 60_000)
-      : retry;
-    const wait = Math.min(untilReset, retry);
+    refused: { first: boolean; turnMs: number; tokens: number },
+  ): Promise<"resumed" | "cancelled" | "loop"> {
+    const minutes = this.d.settings.get().feast.quotaRetryMinutes;
     const window: QuotaWindow = quota.window === "weekly" ? "weekly" : "session";
-    if (first) {
-      const time = (ms: number) =>
-        new Date(Date.now() + ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-      const at = time(untilReset);
-      const every = `boros tries again every ${this.d.settings.get().feast.quotaRetryMinutes} minutes in case it resets early`;
+    const runtime = this.d.sessions.get(sessionId)?.runtime ?? null;
+    const now = this.clock();
+    const next = nextWakeup({
+      now,
+      previous: this.d.wakeups?.get(project.slug, card.id) ?? null,
+      resetsAt: quota.resetsAt,
+      retryMs: minutes * 60_000,
+      marginMs: this.d.quotaMarginMs ?? 60_000,
+      turnMs: refused.turnMs,
+      tokens: refused.tokens,
+    });
+    if (next.kind === "loop") return "loop";
+    const stored = this.d.wakeups?.schedule({
+      project: project.slug,
+      card: card.id,
+      runtime,
+      window,
+      wakeAt: next.wakeAt.toISOString(),
+      parked: next.parked,
+      attempts: next.attempts,
+      loops: next.loops,
+    });
+    const at = next.wakeAt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    if (next.parked) {
+      await this.parkForQuota(project, card, sessionId, worktree, window, next.wakeAt);
+      throw new QuotaParked(next.wakeAt.toISOString());
+    }
+    if (refused.first) {
+      const every = `boros tries again every ${minutes} minutes in case it resets early`;
       this.d.notify(
         "card.handoff",
         `${card.id} paused until ${at}`,
@@ -134,22 +189,69 @@ export class RunnerParking {
       );
     }
     const key = `${project.slug}/${card.id}`;
-    const runtime = this.d.sessions.get(sessionId)?.runtime ?? null;
+    const wakeAt = next.wakeAt.getTime();
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, wait);
-      timer.unref?.();
-      this.pauses.set(key, {
-        project: project.slug,
-        runtime,
-        window,
-        wake: () => {
-          clearTimeout(timer);
-          resolve();
-        },
-      });
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const done = () => {
+        if (timer) clearTimeout(timer);
+        resolve();
+      };
+      // Never longer than one tick: the clock is compared, not the timer trusted.
+      const arm = () => {
+        const left = Math.max(0, wakeAt - this.clock().getTime());
+        timer = setTimeout(check, Math.min(left, this.d.tickMs?.() ?? 5_000));
+        timer.unref?.();
+      };
+      const check = () => {
+        const due = this.clock().getTime() >= wakeAt;
+        if (due && (!stored || this.d.wakeups?.consume(project.slug, card.id, this.clock()))) done();
+        else arm();
+      };
+      this.pauses.set(key, { project: project.slug, runtime, window, wake: done });
+      arm();
     });
     this.pauses.delete(key);
-    return !this.cancelledWhy(project, card);
+    return this.cancelledWhy(project, card) ? "cancelled" : "resumed";
+  }
+
+  /**
+   * Park a card whose quota resets more than a day from now: its work is kept in its worktree and on its branch, its
+   * session ends, and it goes back to Ready, held there until its wake-up is due. The run then ends held, releasing
+   * its lease and its slot.
+   */
+  async parkForQuota(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    window: QuotaWindow,
+    wakeAt: Date,
+  ): Promise<void> {
+    const when = wakeAt.toISOString();
+    await this.keepWork(worktree, `wip(${card.id}): kept while waiting for the quota reset`).catch((e) =>
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `Uncommitted work could not be kept: ${e instanceof Error ? e.message : String(e)}`,
+      ),
+    );
+    const why = `The runtime's ${window} quota is used up until ${when}, more than a day away.`;
+    this.d.tell(
+      project.slug,
+      sessionId,
+      `Parked: ${why} Its work is kept on its branch, its lease and slot are free, and it continues by itself then.`,
+    );
+    await this.d.backend
+      .comment(
+        project,
+        card,
+        `### boros parked this card for quota\n\n${why} It waits in Ready and continues on its branch by itself at ${when}, or sooner when the window resets early or you run \`boros resume\`.`,
+      )
+      .catch(() => {});
+    this.d.notify("card.handoff", `${card.id} parked until ${when}`, why, `/p/${project.slug}/board`);
+    this.d.sessions.end(sessionId);
+    await this.d.setCardStatus(project, card, "ready");
   }
 
   /** Take the pause a critical fix asked of this card, if any. */

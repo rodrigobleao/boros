@@ -9,6 +9,7 @@ import { DigestService } from "./digest/digest";
 import { UndoLog } from "./digest/undo-log";
 import { Economy } from "./feast/economy";
 import { UsageTracker } from "./feast/usage";
+import { QuotaWakeups } from "./feast/wakeups";
 import { MigrationStore } from "./github/migration-store";
 import { HeartActions } from "./heart/actions";
 import { HeartCardChanges } from "./heart/card-changes";
@@ -121,6 +122,10 @@ export class Heart extends mixins<HeartMethods>(
   readonly interviews: InterviewQueue;
   /** Blocked cards' causes and their automatic retries, which the tick starts when due (ADR 0040). */
   readonly recovery: RecoveryStore;
+  /** Cards paused for quota, with when each continues: kept across restarts, resumed by the tick (HEART-23). */
+  readonly wakeups: QuotaWakeups;
+  /** The loop's tick interval, set by start(): no quota pause holds a timer longer, and a later tick is late. */
+  tickMs = 5_000;
   /** How long Ready cards have waited for a write scope, and why (FIX-87). */
   readonly scopeWaits = new ScopeWaits();
   /** The conflict-share feedback on each project's shared-file limit (FIX-87). */
@@ -380,6 +385,7 @@ export class Heart extends mixins<HeartMethods>(
       warn: (message) => this.d.log?.warn(message),
     });
     this.recovery = new RecoveryStore(d.db, this.now);
+    this.wakeups = new QuotaWakeups(d.db, this.now);
     this.conflictFeedback = new ConflictFeedback(d.db, this.now);
     this.repoFiles = new RepoFiles(this.now, (m) => d.log?.warn(m));
     const lessons = new LessonStore(d.db, this.now);
@@ -415,6 +421,9 @@ export class Heart extends mixins<HeartMethods>(
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
       merged: (project) => this.updater.merged(project),
       quotaMarginMs: d.quotaMarginMs,
+      wakeups: this.wakeups,
+      now: this.now,
+      tickMs: () => this.tickMs,
       quotaRestored: (runtime, window, since) => this.quotaRestored(runtime, window, since),
       widenScope: (project, card, paths, comment) => this.widenScope(project, card, paths, comment),
       followUps: (project, card, findings, sessionId, blocks) =>
