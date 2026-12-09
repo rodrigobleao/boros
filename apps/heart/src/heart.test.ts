@@ -15,6 +15,7 @@ import type { LockfileExec } from "./pipeline/recovery";
 import { cwdFolderName } from "./pipeline/runner";
 import { CRASH_REASON, DRAIN_REASON } from "./pipeline/runner/resume";
 import { FakeAdapter, type FakeScript } from "./runtimes/fake";
+import type { QuotaReading } from "./runtimes/types";
 import { AGED_ROUNDS } from "./scheduler/select";
 import { createApp } from "./server/app";
 import { SettingsStore } from "./settings/store";
@@ -8795,5 +8796,82 @@ describe("routing on the AI list (ADR 0031)", () => {
       (c) => c.card === "APP-1" && c.body.includes("same-family review"),
     );
     expect(comment?.body).toContain("`chew-same`");
+  });
+});
+
+describe("quota without probes (HEART-14)", () => {
+  const T0 = Date.parse("2026-12-09T10:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  function readerSetup(reading: FakeScript["quotaReading"]) {
+    let clock = T0;
+    const t = setup({ quotaReading: reading }, undefined, { now: () => new Date(clock) });
+    // A used-up session window, read at T0, and an eat paused for it.
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilizationPct: 100,
+      resetsAt: iso(T0 + 3 * 3_600_000),
+      rejected: false,
+    });
+    t.heart.economy.setEat("app", "paused", "usage");
+    return {
+      ...t,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  }
+
+  const laterWindow = (): QuotaReading => ({
+    session: { usedPct: 5, windowMinutes: 300, resetsAt: iso(T0 + 8 * 3_600_000) },
+    weekly: null,
+  });
+
+  it("updates the usage and fires usage.reset from the reader when the stored reading is older than 5 minutes", async () => {
+    const t = readerSetup(laterWindow);
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(1);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(1);
+    expect(t.fake.sessions).toHaveLength(0);
+  });
+
+  it("does not read again while the stored reading is younger than 5 minutes", async () => {
+    const t = readerSetup(laterWindow);
+    t.advance(2 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(0);
+  });
+
+  it("does not read when no eat is paused for quota", async () => {
+    const t = readerSetup(laterWindow);
+    t.heart.economy.setEat("app", "idle", null);
+    t.advance(10 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(0);
+  });
+
+  it("keeps the reading, logs the runtime and the cause, and goes on when the reader fails", async () => {
+    const t = readerSetup(() => {
+      throw new Error("codex: command not found");
+    });
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(100);
+    expect(t.logged.some((l) => l.includes("fake") && l.includes("codex: command not found"))).toBe(true);
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(0);
+  });
+
+  it("reads once when the heart boots, without starting a turn", async () => {
+    const t = readerSetup(laterWindow);
+    t.heart.start(1_000_000);
+    for (let i = 0; i < 200 && t.fake.quotaReads === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    t.heart.stop();
+    expect(t.fake.quotaReads).toBeGreaterThanOrEqual(1);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
+    expect(t.fake.sessions).toHaveLength(0);
   });
 });

@@ -69,7 +69,7 @@ import { CachedBackend } from "./reconcile/cached-backend";
 import { Reconciler } from "./reconcile/reconciler";
 import { RunLog } from "./runs/runs";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "./runs/summary";
-import type { RuntimeAdapter } from "./runtimes/types";
+import type { QuotaReading, RuntimeAdapter } from "./runtimes/types";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "./scheduler/concurrency";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
 import { isCriticalFix, pickPreemptable } from "./scheduler/express";
@@ -122,6 +122,9 @@ import type { SettingsStore } from "./settings/store";
 import { StatusBoard, transcriptFile } from "./status/board";
 import { maskSecrets } from "./transcripts/mask";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS, Updater, type UpdaterDeps } from "./update/updater";
+
+/** An eat paused for quota reads the provider's quota again when the stored reading is older than this. */
+const QUOTA_READ_MAX_AGE_MS = 5 * 60_000;
 
 /** Where the heart reports what failed without anyone watching (the daemon's log). */
 export interface HeartLog {
@@ -626,6 +629,7 @@ export class Heart {
 
   start(tickMs = 5_000): void {
     void this.recover()
+      .then(() => this.readQuotas(true))
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
       // After a restart no session of the previous process runs: the first sweep removes their temp folders.
       .then(() => this.sweepDisk())
@@ -634,6 +638,32 @@ export class Heart {
       .catch((e) => this.problem(e));
     this.timer = setInterval(() => this.wake(), tickMs);
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
+  }
+
+  /**
+   * Read the quota of every runtime that has a read-only reader (ADR 0049). At boot all of them; later, only when an
+   * eat is paused for quota and the stored reading is older than five minutes. Never starts a model turn; failures
+   * are logged and the tick goes on.
+   */
+  private async readQuotas(boot: boolean): Promise<void> {
+    if (!boot) {
+      const paused = this.projects.list().some((p) => {
+        const e = this.economy.eatState(p.slug);
+        return e.state === "paused" && e.reason === "usage";
+      });
+      if (!paused) return;
+    }
+    for (const [runtime, adapter] of Object.entries(this.d.adapters) as Array<[RuntimeId, RuntimeAdapter]>) {
+      if (!adapter.readQuota) continue;
+      await this.usage
+        .refresh(
+          runtime,
+          () => adapter.readQuota?.() as Promise<QuotaReading>,
+          (m) => this.d.log?.warn(m),
+          boot ? undefined : QUOTA_READ_MAX_AGE_MS,
+        )
+        .catch((e: unknown) => this.problem(e, "quota reader"));
+    }
   }
 
   /** One janitor sweep (principle 9); its failures are reported, never thrown. */
@@ -3763,6 +3793,7 @@ export class Heart {
     const slugs = projects.map((p) => p.slug);
     await this.startDueRetries(projects);
     this.resumeMigrations(projects);
+    await this.readQuotas(false);
     const plan = this.economy.assess(slugs, this.running.size, (p) => this.runningIn(p).length > 0);
 
     // A project whose cards cannot be read is left out, never read as empty: what waits on its cards (cards a

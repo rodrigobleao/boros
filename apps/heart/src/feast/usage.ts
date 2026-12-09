@@ -1,7 +1,7 @@
 import type { EventName, RuntimeId, UsageSnapshot } from "@boros/shared";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
-import type { AgentEvent } from "../runtimes/types";
+import type { AgentEvent, QuotaReading } from "../runtimes/types";
 
 type RateLimitEvent = Extract<AgentEvent, { type: "rate_limit" }>;
 export type QuotaWindow = "session" | "weekly";
@@ -104,6 +104,42 @@ export class UsageTracker {
   currentSessionPct(runtime: RuntimeId): number | null {
     const { usedPct, resetsAt } = this.get(runtime).session;
     return resetsAt && Date.parse(resetsAt) <= this.now().getTime() ? null : usedPct;
+  }
+
+  /**
+   * Update from a runtime's read-only quota reader (ADR 0049), starting no model turn. With `maxAgeMs` a reading
+   * younger than that is kept. A failing reader leaves the reading as it was and is reported with its cause.
+   */
+  async refresh(
+    runtime: RuntimeId,
+    reader: () => Promise<QuotaReading>,
+    warn: (message: string) => void,
+    maxAgeMs?: number,
+  ): Promise<boolean> {
+    const known = this.get(runtime);
+    if (maxAgeMs !== undefined && known.source !== "unknown") {
+      if (this.now().getTime() - Date.parse(known.at) <= maxAgeMs) return false;
+    }
+    let reading: QuotaReading;
+    try {
+      reading = await reader();
+    } catch (err) {
+      warn(`quota reader of ${runtime} failed: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+    for (const window of ["session", "weekly"] as const) {
+      const w = reading[window];
+      if (!w) continue;
+      this.onRateLimit(runtime, {
+        type: "rate_limit",
+        window,
+        windowMinutes: w.windowMinutes,
+        utilizationPct: w.usedPct,
+        resetsAt: w.resetsAt,
+        rejected: false,
+      });
+    }
+    return true;
   }
 
   /** Called when a reading shows that a window reset (on time or early): paused work may resume. */
