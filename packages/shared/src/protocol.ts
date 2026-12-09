@@ -298,6 +298,28 @@ export const UsageSnapshot = z.object({
 });
 export type UsageSnapshot = z.infer<typeof UsageSnapshot>;
 
+/**
+ * One window's use and when boros forecasts it runs out. Everything unknown is null, never zero. Use outside boros is
+ * visible only through the provider's percentages: the forecast from boros's own cost cannot see it.
+ */
+export const UsageForecast = z.object({
+  runtime: RuntimeId,
+  window: z.enum(["session", "weekly"]),
+  usedPct: z.number().nullable(),
+  resetsAt: z.string().nullable(),
+  /** When the window is forecast to be used up at the last hour's burn; null when unknown or nothing burns. */
+  exhaustsAt: z.string().nullable(),
+  confidence: z.enum(["low", "medium", "high"]).nullable(),
+  /** What the forecast rests on: the learned capacity, or the provider's percentage over the last hour. */
+  basis: z.enum(["capacity", "provider"]).nullable(),
+  /** The learned capacity, API-equivalent USD; null before the first sample. */
+  capacityUsd: z.number().nullable(),
+  samples: z.number(),
+});
+export type UsageForecast = z.infer<typeof UsageForecast>;
+export const USAGE_FORECAST_NOTE =
+  "Use outside boros is visible only through the provider's percentages, not through the cost boros recorded.";
+
 /** Headings that structure a card's issue body: inside a description they would rewrite other sections. */
 const ISSUE_HEADINGS = ["## Description", "## Acceptance criteria"];
 
