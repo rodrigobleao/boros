@@ -67,6 +67,11 @@ export interface FakeScript {
   quotaReading?: QuotaReading | (() => QuotaReading);
   costPerTurn?: number;
   utilizationPerTurn?: number;
+  /**
+   * A turn that fails because the network is down: the runtime answers with a connection error and does nothing, and
+   * its session stays open (as a real runtime's does).
+   */
+  network?: (opts: StartOptions, text: string, turn: number) => boolean;
   /** A resume the runtime refuses (its session is gone): the session fails before any turn, as a real runtime does. */
   refuseResume?: (opts: StartOptions) => boolean;
 }
@@ -152,6 +157,17 @@ export class FakeAdapter implements RuntimeAdapter {
           waitMs === undefined ? queueMicrotask(fn) : void setTimeout(fn, waitMs);
         answer(() => {
           const turn = state.turn;
+          if (this.script.network?.(opts, text, turn)) {
+            events.push({
+              type: "result",
+              isError: true,
+              text: "API Error: Connection error. (getaddrinfo ENOTFOUND api.example.com)",
+              costUsd: state.cost,
+              durationMs: 5,
+              usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            });
+            return;
+          }
           const refused = this.script.quota?.(opts, text, turn);
           if (refused) {
             state.turn++;
