@@ -659,9 +659,9 @@ export class Heart {
 
   /**
    * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions,
-   * release its leases and put its cards back in Ready so they run again: on their branch when it is on the remote
-   * (its pull request is never overwritten) or they were retried, otherwise from the default branch. A card awaiting
-   * approval was not running: it waits for the approval again.
+   * release its leases and put its cards back in Ready so they run again: on their branch when they have one (pushed
+   * or not: an interrupted run's local branch is kept), otherwise from the default branch. A card awaiting approval
+   * was not running: it waits for the approval again.
    */
   async recover(): Promise<string[]> {
     const ended = this.now().toISOString();
@@ -723,10 +723,10 @@ export class Heart {
           .catch(() => {});
         continue;
       }
-      // Its next run continues on its branch whenever that branch is on the remote (FIX-63).
+      // Its next run continues on its branch, even one the interrupted run never pushed (FIX-73).
       const from = this.runner.isRetry(project.slug, card.id)
         ? "continues on its branch"
-        : "continues on its branch if it pushed one, otherwise starts from the default branch";
+        : "continues on its branch if it has one, otherwise starts from the default branch";
       await this.setCardStatus(project, card, "ready");
       restarted.push(`${project.slug}/${card.id}`);
       this.notify(
