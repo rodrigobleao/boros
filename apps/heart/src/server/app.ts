@@ -46,9 +46,9 @@ export interface AppDeps {
   cliToken?: string;
   /** First-run checklist (decision G7): what is still missing on this Mac. */
   setup?: () => Promise<SetupItem[]>;
-  /** Runtimes installed on this Mac. Absent: the enabled ones. */
+  /** Runtimes installed on this Mac. Absent: none is known to be installed. */
   installedRuntimes?: () => Promise<RuntimeId[]>;
-  /** Runtimes that passed the isolation test. Absent: all of them. */
+  /** Runtimes that passed the isolation test. Absent: isolation is not checked (unknown). */
   isolated?: (runtime: RuntimeId) => boolean;
 }
 
@@ -752,15 +752,7 @@ export function createApp(d: AppDeps) {
     c.json({ values: d.settings.get(), defaults: d.settings.defaults(), overrides: d.settings.overrides() }),
   );
   // The AI list as the Settings page shows it (UI-17): health and quota per AI, and what can be added.
-  const installed = async () => {
-    const list = await (d.installedRuntimes?.() ??
-      Promise.resolve(
-        (Object.keys(d.settings.get().runtimes) as RuntimeId[]).filter(
-          (r) => d.settings.get().runtimes[r].enabled,
-        ),
-      ));
-    return new Set(list);
-  };
+  const installed = async () => new Set(await (d.installedRuntimes?.() ?? Promise.resolve([])));
   app.get("/api/ai-list", async (c) =>
     c.json(
       aiListView({

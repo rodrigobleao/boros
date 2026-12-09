@@ -115,6 +115,24 @@ describe("GET /api/ai-list", () => {
     expect(view.addable).toEqual([]);
   });
 
+  it("knows no installed runtime when none is reported", async () => {
+    const t = setup();
+    const { app } = createApp({
+      heart: {
+        sessions: { cooldowns: { until: () => null } },
+        usage: { get: () => ({ session: unknownWindow, weekly: unknownWindow }) },
+      } as unknown as Heart,
+      settings: { get: () => t.settings } as never,
+      passkeys: {} as never,
+      uiDist: "x",
+      settingsRepo: "x",
+      authDisabled: true,
+    });
+    const view = (await (await app.request("/api/ai-list")).json()) as AiListView;
+    expect(view.addable).toEqual([]);
+    expect(view.entries.every((e) => e.health.state === "notInstalled")).toBe(true);
+  });
+
   it("offers only installed runtimes, with their tiers' models and extra ones once each", async () => {
     const t = setup({ installed: ["claude"] });
     const view = (await (await t.app.request("/api/ai-list")).json()) as AiListView;
