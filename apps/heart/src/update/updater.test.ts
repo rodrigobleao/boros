@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { deployGuard, MAX_BOOT_ATTEMPTS } from "./deploy-guard";
-import { DEPLOY_FILE, Updater } from "./updater";
+import { DEPLOY_FILE, keepEnding, Updater } from "./updater";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
@@ -325,5 +325,27 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     git(c.repo, "switch", "-q", "-c", "feature");
     await t.u.maybeUpdate();
     expect(stuck(t.notes)).toEqual([]);
+  });
+});
+
+describe("keepEnding", () => {
+  it("keeps a short note whole", () => {
+    expect(keepEnding("tries again in an hour.", 300)).toBe("tries again in an hour.");
+  });
+
+  it("drops the middle of a long note, never its conclusion", () => {
+    const path = `/var/folders/${"x".repeat(300)}/home/release`;
+    const note = keepEnding(
+      `it cannot prepare ${path}: ${path} exists and is not a git checkout. It keeps running from main and tries again in an hour.`,
+      300,
+    );
+    expect(note).toHaveLength(300);
+    expect(note.startsWith("it cannot prepare /var/folders/")).toBe(true);
+    expect(note).toContain("…");
+    expect(
+      note.endsWith(
+        "exists and is not a git checkout. It keeps running from main and tries again in an hour.",
+      ),
+    ).toBe(true);
   });
 });
