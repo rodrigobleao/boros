@@ -3059,9 +3059,10 @@ describe("a runtime quota exhausted while a card's question is researched", () =
       type: "rate_limit",
       window: "session",
       windowMinutes: 300,
-      utilizationPct: null,
+      utilization: null,
       resetsAt: later(5),
       rejected: false,
+      source: "test",
     });
     await t.heart.idle();
     expectResearched(t);
@@ -3162,9 +3163,10 @@ describe("a runtime quota exhausted while a card runs", () => {
       type: "rate_limit",
       window: "session",
       windowMinutes: 300,
-      utilizationPct: null,
+      utilization: null,
       resetsAt: later(5),
       rejected: false,
+      source: "test",
     });
     await t.heart.idle();
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
@@ -6258,16 +6260,17 @@ describe("lick all: an interview queue over the backlog (ADR 0030)", () => {
   it("opens no interview while the session window is at the stop, and opens it when it drops", async () => {
     const t = lickSetup();
     t.backlog(1);
-    const reading = (utilizationPct: number | null) =>
+    const reading = (utilization: number | null) =>
       t.heart.usage.onRateLimit("fake", {
         type: "rate_limit",
         window: "session",
         windowMinutes: 300,
-        utilizationPct,
+        utilization,
         resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
         rejected: false,
+        source: "test",
       });
-    reading(95);
+    reading(0.95);
     await t.heart.command("app", "lick", "all");
     await t.settle();
     expect(t.states()).toEqual(["APP-1:queued"]);
@@ -6643,9 +6646,10 @@ describe("lick all across a quota pause (principle 5)", () => {
       type: "rate_limit",
       window: "session",
       windowMinutes: 300,
-      utilizationPct: 95,
+      utilization: 0.95,
       resetsAt: new Date(t.now() + HOUR).toISOString(),
       rejected: false,
+      source: "test",
     });
     await t.heart.command("app", "lick", "all");
     expect(t.states()).toEqual(["APP-1:queued"]);
@@ -9024,9 +9028,10 @@ describe("losing the internet (FIX-77)", () => {
       type: "rate_limit",
       window: "session",
       windowMinutes: 300,
-      utilizationPct: 42,
+      utilization: 0.42,
       resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
       rejected: false,
+      source: "test",
     });
     const before = JSON.stringify(t.heart.usage.all());
     t.net.up = false;
@@ -9151,9 +9156,10 @@ describe("quota without probes (HEART-14)", () => {
       type: "rate_limit",
       window: "session",
       windowMinutes: 300,
-      utilizationPct: 100,
+      utilization: 1,
       resetsAt: iso(T0 + 3 * 3_600_000),
       rejected: false,
+      source: "test",
     });
     t.heart.economy.setEat("app", "paused", "usage");
     return {
@@ -9227,5 +9233,44 @@ describe("quota without probes (HEART-14)", () => {
     expect(t.fake.quotaReads).toBeGreaterThanOrEqual(1);
     expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
     expect(t.fake.sessions).toHaveLength(0);
+  });
+});
+
+describe("quota readings that expire or belong to an old plan (FIX-90)", () => {
+  const sessionReading = (utilization: number, resetsAt: string) => ({
+    type: "rate_limit" as const,
+    window: "session" as const,
+    windowMinutes: 300,
+    utilization,
+    resetsAt,
+    rejected: false,
+    source: "test",
+  });
+
+  it("clears the runtime's readings and notes it in the digest when the plan changes in Settings", async () => {
+    const t = setup({});
+    t.heart.usage.onRateLimit("fake", sessionReading(0.6, new Date(Date.now() + 3_600_000).toISOString()));
+    await t.heart.tick();
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(60);
+
+    t.settings.update({ runtimes: { fake: { plan: "team" } } });
+    await t.heart.tick();
+    expect(t.heart.usage.get("fake").session.usedPct).toBeNull();
+    const note = (await t.heart.digest.view("app")).items.find((i) => i.kind === "note");
+    expect(note?.title).toBe("fake: plan or limits changed");
+    expect(note?.detail).toContain("the plan changed in Settings from unset to team");
+  });
+
+  it("shows a window whose reading expired as unknown since its reset, in the head's status file and the digest", async () => {
+    let now = Date.parse("2026-12-05T13:30:00Z");
+    const t = setup({}, undefined, { now: () => new Date(now) });
+    t.heart.usage.onRateLimit("fake", sessionReading(0.6, "2026-12-05T14:00:00.000Z"));
+    now += 31 * 60_000;
+    await t.heart.status.write(t.heart.projects.get("app"));
+    const cards = readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8");
+    expect(cards).toContain("Quota: fake session unknown since 2026-12-05T14:00:00.000Z, weekly unknown");
+    expect((await t.heart.digest.view("app")).quota[0]).toBe(
+      "fake session unknown since 2026-12-05T14:00:00.000Z, weekly unknown",
+    );
   });
 });

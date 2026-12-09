@@ -16,6 +16,7 @@ import { hoursLabel, timeUntil, unread, useCards, useHeart, useLive, useSessions
 import { keepsScroll } from "../lib/inbox";
 import { useCurrentProject } from "../lib/project";
 import { agentState } from "../lib/status";
+import { usageShort, usageText } from "../lib/usage";
 import { ChatList } from "./ChatList";
 import { DigestNavLink } from "./DigestViews";
 import { MigrationBanner } from "./MigrationBanner";
@@ -74,7 +75,7 @@ function UsageChip() {
         )}
         aria-expanded={open}
       >
-        {pct === null || pct === undefined ? `${label}: –` : `${label}: ${Math.round(pct)}%`}
+        {`${label}: ${usageShort(main?.session)}`}
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-2 w-64 rounded-xl border border-border bg-surface p-4 text-sm shadow-lg">
@@ -87,13 +88,11 @@ function UsageChip() {
             <div key={u.runtime} className="mb-3 last:mb-0">
               <p className="font-semibold capitalize">{u.runtime}</p>
               <p>
-                {hoursLabel(u.session.minutes)} window:{" "}
-                {u.session.usedPct === null ? "unknown" : `${Math.round(u.session.usedPct)}% used`}, resets in{" "}
+                {hoursLabel(u.session.minutes)} window: {usageText(u.session)}, resets in{" "}
                 {timeUntil(u.session.resetsAt)}
               </p>
               <p>
-                Week: {u.weekly.usedPct === null ? "unknown" : `${Math.round(u.weekly.usedPct)}% used`},
-                resets in {timeUntil(u.weekly.resetsAt)}
+                Week: {usageText(u.weekly)}, resets in {timeUntil(u.weekly.resetsAt)}
               </p>
             </div>
           ))}

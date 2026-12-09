@@ -20,6 +20,7 @@ import {
   type HealthReport,
   type Project,
   type QuestionGroup,
+  RUNTIMES,
   type RunCommandAction,
   type RuntimeId,
   type SessionInfo,
@@ -38,7 +39,7 @@ import { DigestService, type DigestSources } from "./digest/digest";
 import { undoAction } from "./digest/undo";
 import { UndoLog } from "./digest/undo-log";
 import { Economy } from "./feast/economy";
-import { type QuotaWindow, UsageTracker } from "./feast/usage";
+import { type QuotaWindow, UsageTracker, windowText } from "./feast/usage";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
 import { inspectorTools } from "./inspector/registry";
@@ -366,6 +367,7 @@ export class Heart {
       (e, t, b) => this.notify(e, t, b),
       () => d.settings.get().alwaysFeasting.weeklyReserve,
       this.now,
+      (runtime) => d.settings.get().runtimes[runtime]?.plan ?? "",
     );
     this.economy = new Economy({
       db: d.db,
@@ -626,6 +628,8 @@ export class Heart {
     });
     // A provider reading from a later window (an early reset): everything paused on it resumes (principle 5).
     this.usage.onReset((runtime, window) => this.quotaReset(runtime, window));
+    // A plan or limits change cleared a runtime's readings: every project's digest says so.
+    this.usage.onLimitsChanged((runtime, why) => this.limitsChanged(runtime, why));
     // Every card or session event refreshes the project's status files (heads' chats do not).
     this.hub.subscribe("*", (msg) => {
       const slug =
@@ -2623,10 +2627,9 @@ export class Heart {
         if (scope) return `${c.id} waits for a write scope: ${scope}`;
         return `${c.id}: no free agent or quota`;
       });
-    const quota = this.usage.all().map((u) => {
-      const pct = (w: { usedPct: number | null }) => (w.usedPct === null ? "?" : `${Math.round(w.usedPct)}%`);
-      return `${u.runtime} session ${pct(u.session)}, weekly ${pct(u.weekly)}`;
-    });
+    const quota = this.usage
+      .all()
+      .map((u) => `${u.runtime} session ${windowText(u.session)}, weekly ${windowText(u.weekly)}`);
     // The digest has no disk section: its last line (quota) carries the footprint too.
     return { decisions, actions, stuck, idle, quota: [...quota, this.diskStatus()] };
   }
@@ -3630,13 +3633,27 @@ export class Heart {
    * reading said. Everything else waiting on it resumes, and a reading older than the pause stops counting.
    */
   private quotaRestored(runtime: RuntimeId, window: QuotaWindow, since: Date): void {
-    this.usage.forget(runtime, window, since);
+    this.usage.restored(runtime, window, since);
     this.runner.wakeQuota({ runtime, window });
     this.wakeResearch({ runtime, window });
     this.wakeInterviews({ runtime, window });
     const why = `${runtime} accepts work again`;
     const projects = this.projects.list().map((p) => p.slug);
     if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
+  }
+
+  /**
+   * A runtime's plan or limits changed (the user changed the plan in Settings, or its readings contradicted the
+   * stored ones): its readings were cleared, and every project's digest notes it once.
+   */
+  private limitsChanged(runtime: RuntimeId, why: string): void {
+    const at = this.now().toISOString();
+    for (const p of this.projects.list())
+      this.digest.recordNote(p.slug, {
+        ref: `quota-limits:${runtime}:${at}`,
+        title: `${runtime}: plan or limits changed`,
+        detail: `boros saw that ${why} (${at}). Its quota readings were cleared; the next reading tells.`,
+      });
   }
 
   /** End matching interview pauses now; returns their cards. */
@@ -3701,6 +3718,20 @@ export class Heart {
     };
   }
 
+  /**
+   * Quota windows whose last reading expired with no new one: their use is unknown since then, and boros plans on
+   * them with its conservative defaults. One line per runtime, for the status and the head's status file.
+   */
+  private staleQuota(): string[] {
+    return this.usage
+      .all()
+      .filter((u) => u.session.unknownSince || u.weekly.unknownSince)
+      .map(
+        (u) =>
+          `Quota: ${u.runtime} session ${windowText(u.session)}, weekly ${windowText(u.weekly)} (no reading since; boros plans on it conservatively).`,
+      );
+  }
+
   /** boros's disk footprint by category (as of the janitor's last sweep) and the machine's free space. */
   private diskStatus(): string {
     return footprintLine(
@@ -3715,6 +3746,7 @@ export class Heart {
     const offline = this.connectivity.statusLine();
     const lines = [
       ...(offline ? [offline] : []),
+      ...this.staleQuota(),
       ...(this.diskLow
         ? [`Machine: no new card starts while the ${this.diskLow}; running cards continue.`]
         : []),
@@ -3856,6 +3888,8 @@ export class Heart {
   async tick(): Promise<FeastState> {
     if (this.recovering) await this.recovering;
     const s = this.d.settings.get();
+    // A plan changed in Settings clears that runtime's readings before anything plans on them.
+    for (const runtime of RUNTIMES) this.usage.followPlan(runtime);
     const projects = this.projects.list();
     const slugs = projects.map((p) => p.slug);
     // Offline (FIX-77): nothing new starts; held cards resume first once the connection is back.

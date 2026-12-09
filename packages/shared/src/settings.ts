@@ -108,6 +108,11 @@ export const RuntimeConfig = z.object({
   tiers: z.object({ reasoning: z.string(), standard: z.string(), fast: z.string() }),
   /** Models offered for a role besides the tiers' own (aliases or full ids the runtime accepts). */
   models: z.array(z.string().trim().min(1)).optional(),
+  /**
+   * The subscription plan, as the user names it (e.g. `max-20x`); empty = not said. Changing it tells boros the
+   * limits changed: the runtime's quota readings are cleared until the next one.
+   */
+  plan: z.string().trim().optional(),
 });
 
 /**

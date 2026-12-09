@@ -272,11 +272,22 @@ export type OpenCardChatResponse = z.infer<typeof OpenCardChatResponse>;
  * and secondary limits, or any other runtime's, as long as the runtime reports them.
  */
 export const UsageWindow = z.object({
+  /** Percent used (0..100), from the runtime's fraction; null when unknown or the reading expired. */
   usedPct: z.number().nullable(),
   resetsAt: z.string().nullable(),
   /** Length of the window, when the runtime says it (e.g. 300 for a 5-hour window). */
   minutes: z.number().nullable(),
+  /** When the window was last read; null when never. */
+  readAt: z.string().nullable().optional(),
+  /** Where the last reading came from (e.g. `rate_limit_event`, `refusal`, `rate_limits`). */
+  source: z.string().nullable().optional(),
+  /**
+   * Set when the last reading expired (its reset time passed, or it is older than the window) and none came since:
+   * the use is unknown since then.
+   */
+  unknownSince: z.string().nullable().optional(),
 });
+export type UsageWindow = z.infer<typeof UsageWindow>;
 export const UsageSnapshot = z.object({
   runtime: RuntimeId,
   /** The short rolling window Feast plans around. */

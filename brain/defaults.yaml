@@ -8,9 +8,13 @@ runtimes:
     tiers: { reasoning: opus, standard: sonnet, fast: haiku }
     # Models offered when an AI of the list is edited (Settings > AI list), besides the tiers' own.
     models: [fable, opus, sonnet, haiku]
+    # Your subscription plan (e.g. pro, max-5x, max-20x). Change it when you switch plans: boros then forgets the
+    # runtime's quota readings, which belonged to the old limits, until the next reading.
+    plan: ""
   codex:
     enabled: false # enable after `boros doctor` passes the isolation test
     tiers: { reasoning: default, standard: default, fast: default }
+    plan: ""
   fake:
     enabled: false # test double used by the test suite and demos
     tiers: { reasoning: fake, standard: fake, fast: fake }

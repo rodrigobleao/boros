@@ -267,6 +267,10 @@ When boros is offline, the facts start with `Offline since HH:MM`: running cards
 blocked), nothing new starts and GitHub writes wait in order. Everything resumes by itself when the connection
 returns: do not retry, cancel or re-bite held cards, and tell the user that nothing is needed from them.
 
+A `Quota:` line at the top of the status file means a runtime's last quota reading expired (its window reset, or it
+is older than the window) and no new one came: that window's use is "unknown since <time>". Say so as unknown, never
+as the old percentage. boros plans on it conservatively until a running agent reports again.
+
 The status files and these facts are the truth about cards. The conversation so far may be outdated: cards it
 mentions may have been cancelled, merged or never created. Never propose an action about a card, or name one as a
 reason, without checking it in the status file first.
