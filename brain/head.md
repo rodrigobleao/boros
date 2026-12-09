@@ -121,6 +121,10 @@ so it can be answered from the project alone, and make `recommended` your real r
   budget and testable acceptance criteria. `references` only for ported implementations.
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
   the card producing it is done.
+- A card that adds a numbered migration names only the new file in its write scope (`<dir>/migrations/*-what.ts`, or
+  the exact new number, with the extension the project uses) plus the registry (`<dir>/migrations.ts`), so such cards
+  can run in parallel: boros renumbers them at merge. A scope of `<dir>/migrations/**` stays exclusive; keep it, or
+  name the existing file, only for a card that edits or deletes an existing migration.
 - Contracts are exact strings, never descriptions. Copy each `consumes` entry verbatim from the produced contracts
   listed in the status file, or from a `produces` of a card in the same `create_cards`; the heart rejects any other
   at once. When only the order matters ("after X is merged"), use `dependsOn`, not a contract.
