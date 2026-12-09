@@ -1,17 +1,20 @@
 import type { Card, Project } from "@boros/shared";
 import { Git } from "../../git";
+import { cardBrief } from "../../project/brief";
 import type { StartSession } from "../../sessions/manager";
 import {
+  type FangReport,
   parseVerdict,
   parseVerification,
   type ReviewFinding,
   type Verification,
 } from "../../sessions/protocol";
+import type { CheckedOutReferences } from "../ci-heal";
 import { confirmed, findingWithEvidence, followUpsOf, reviewComment, triage, verifierList } from "../review";
 import type { CardRunner } from "../runner";
 import { sameFamilyComment } from "./failover";
 import { CRASH_REASON, chewRestartMessage, freshSessionNote } from "./resume";
-import { type ChewReview, errorText, restartHead } from "./support";
+import { type ChewReview, errorText, type Outcome, restartHead, withFacts } from "./support";
 
 /** The reviewer (chew), the review round of a card run and the verifier of its findings (ADR 0048). */
 export class RunnerReviewing {
@@ -101,6 +104,96 @@ export class RunnerReviewing {
     } finally {
       this.d.sessions.end(chew.id);
       this.resumable.forget("chew", project.slug, card.id);
+    }
+  }
+
+  /**
+   * The review of a card run: while the reviewer's findings send the card back, the fang addresses them, up to
+   * `quality.maxReviewRounds` rounds. Each round's fix is committed, and pushed when `push` is set.
+   */
+  async reviewRounds(
+    this: CardRunner,
+    r: {
+      project: Project;
+      card: Card;
+      risk: Card["risk"];
+      worktree: string;
+      base: string;
+      branch: string;
+      hasRemote: boolean;
+      fang: string;
+      references: CheckedOutReferences;
+      pr: number;
+      push: boolean;
+    },
+  ): Promise<
+    { kind: "approved"; rounds: number; report: FangReport | null } | { kind: "stopped"; outcome: Outcome }
+  > {
+    const { project, card, risk, worktree, base, fang } = r;
+    const wt = new Git(worktree);
+    const stopped = (outcome: Outcome) => ({ kind: "stopped" as const, outcome });
+    let report: FangReport | null = null;
+    for (let round = 1; ; round++) {
+      if (this.cancelledWhy(project, card))
+        return stopped(await this.cancelled(project, card, fang, worktree));
+      // The card may have changed while the fang worked (a widened scope, new criteria): review the current one.
+      const reviewBrief = cardBrief(
+        project,
+        { ...this.current(project, card), risk },
+        { references: r.references, preyDir: this.d.preyDir },
+      );
+      const widened = await this.widenedFiles(project, this.current(project, card), worktree, base);
+      const findings = await this.reviewRound(
+        project,
+        card,
+        risk,
+        worktree,
+        base,
+        widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
+        r.pr,
+        fang,
+      );
+      if (findings.length === 0) return { kind: "approved", rounds: round, report };
+      if (round >= this.d.settings.get().quality.maxReviewRounds) {
+        return stopped(
+          await this.stop(
+            project,
+            card,
+            fang,
+            worktree,
+            `Review still requests changes after ${round} rounds:\n${findings.join("\n")}`,
+            "review_exhausted",
+          ),
+        );
+      }
+      this.d.notify(
+        "card.review_changes",
+        `${card.id}: review asked for changes`,
+        findings.slice(0, 3).join("; "),
+        `/p/${project.slug}`,
+      );
+      this.d.sessions.setPhase(fang, "fix");
+      report = await this.converse(
+        project,
+        card,
+        fang,
+        worktree,
+        withFacts(
+          `The review requested changes. Address every finding, then finish with the boros-report block:\n${findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
+          await this.relatedFacts(project, card, worktree),
+        ),
+      );
+      if (!report || this.cancelledWhy(project, card))
+        return stopped(await this.cancelled(project, card, fang, worktree));
+      await this.followUp(project, card, report.findings, fang, worktree, base);
+      if (report.status !== "done")
+        return stopped(
+          await this.stop(project, card, fang, worktree, report.summary, this.blockCause(report)),
+        );
+      await this.recordDecisions(project, card, report, fang);
+      this.keepLessons(project, card, report);
+      await wt.commitAll(`fix(${card.id}): address review findings`);
+      if (r.hasRemote && r.push) await wt.push(r.branch, { rewritten: true });
     }
   }
 

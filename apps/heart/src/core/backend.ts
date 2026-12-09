@@ -8,6 +8,13 @@ export type { CardChanges } from "../github/native";
 
 export type CheckState = "success" | "pending" | "failure" | "cancelled" | "none";
 
+/** One check run (a CI job) on a commit, as the latest run of each job reports it. `conclusion` is null while it runs. */
+export interface CheckRun {
+  id: number;
+  name: string;
+  sha: string;
+  conclusion: string | null;
+}
 /** `closed` is closed without a merge. */
 export type PullRequestState = "open" | "closed" | "merged";
 
@@ -50,6 +57,12 @@ export interface CardsBackend {
   failedJobs?(project: Project, card: Card, branch: string): Promise<FailedJob[]>;
   /** Run the branch's cancelled CI again. */
   rerunChecks(project: Project, card: Card, branch: string): Promise<void>;
+  /** Each job of CI on a branch's latest commit; null when the backend cannot tell jobs apart. */
+  checkRuns(project: Project, card: Card, branch: string): Promise<CheckRun[] | null>;
+  /** The log of one check run ("" when it has none). */
+  checkLog(project: Project, card: Card, runId: number): Promise<string>;
+  /** Run these check runs (jobs) again on the same commit. */
+  rerunCheckRuns(project: Project, card: Card, runIds: number[]): Promise<void>;
   merge(project: Project, card: Card, pr: number, title: string): Promise<void>;
   /** Close the open pull requests of a card's branch, with a comment. Returns their numbers; branches are kept. */
   closePullRequests(project: Project, card: Card, comment: string): Promise<number[]>;
@@ -160,6 +173,19 @@ export class GitHubBackend implements CardsBackend {
     await (await this.gh()).rerunCancelled(repoOf(project, card), branch);
   }
 
+  async checkRuns(project: Project, card: Card, branch: string): Promise<CheckRun[]> {
+    return (await this.gh()).checkRuns(repoOf(project, card), branch);
+  }
+
+  async checkLog(project: Project, card: Card, runId: number): Promise<string> {
+    return (await this.gh()).jobLog(repoOf(project, card), runId);
+  }
+
+  async rerunCheckRuns(project: Project, card: Card, runIds: number[]): Promise<void> {
+    const gh = await this.gh();
+    for (const id of runIds) await gh.rerunJob(repoOf(project, card), id);
+  }
+
   async merge(project: Project, card: Card, pr: number, title: string): Promise<void> {
     await (await this.gh()).squashMerge(repoOf(project, card), pr, title);
   }
@@ -190,6 +216,11 @@ export class MemoryBackend implements CardsBackend {
   /** CI states returned one per call, then `none`; branches whose CI was run again. */
   checkStates: CheckState[] = [];
   reruns: string[] = [];
+  /** Jobs returned one list per call; none left: the backend cannot tell jobs apart (null). */
+  jobRuns: CheckRun[][] = [];
+  /** Logs of check runs by id; check runs run again, by id. */
+  logs = new Map<number, string>();
+  rerunRuns: number[] = [];
   /** What reading the failed jobs gives: their logs, or the error the read fails with. */
   failedJobLogs: FailedJob[] | Error = [];
 
@@ -259,6 +290,18 @@ export class MemoryBackend implements CardsBackend {
 
   async rerunChecks(_project: Project, _card: Card, branch: string): Promise<void> {
     this.reruns.push(branch);
+  }
+
+  async checkRuns(_project: Project, _card: Card, _branch: string): Promise<CheckRun[] | null> {
+    return this.jobRuns.shift() ?? null;
+  }
+
+  async checkLog(_project: Project, _card: Card, runId: number): Promise<string> {
+    return this.logs.get(runId) ?? "";
+  }
+
+  async rerunCheckRuns(_project: Project, _card: Card, runIds: number[]): Promise<void> {
+    this.rerunRuns.push(...runIds);
   }
 
   async merge(_project: Project, _card: Card, pr: number): Promise<void> {

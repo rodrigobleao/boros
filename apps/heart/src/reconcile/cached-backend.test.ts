@@ -81,6 +81,18 @@ describe("CachedBackend", () => {
     expect(t.heard).toEqual(["checked APP-1 success"]);
   });
 
+  it("passes each CI job, its log and a rerun of failed jobs through to its backend", async () => {
+    const t = setup();
+    const run = { id: 7, name: "test", sha: "abc", conclusion: "failure" };
+    t.inner.jobRuns = [[run]];
+    t.inner.logs.set(7, "FAIL x");
+    expect(await t.backend.checkRuns(project, card, "feat/APP-1-x")).toEqual([run]);
+    expect(await t.backend.checkLog(project, card, 7)).toBe("FAIL x");
+    await t.backend.rerunCheckRuns(project, card, [7]);
+    expect(t.inner.rerunRuns).toEqual([7]);
+    expect(t.heard).toEqual([]);
+  });
+
   it("offers conditional requests only when its backend has them", () => {
     expect(setup().backend.changes).toBeUndefined();
   });

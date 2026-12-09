@@ -27,7 +27,6 @@ import {
   retryBrief,
   STOPPED,
   unchangedReport,
-  withFacts,
 } from "./support";
 
 /** Running a card from start to its outcome, and stopping it. */
@@ -296,65 +295,22 @@ export class RunnerRun {
       this.d.notify("card.pr_opened", `${card.id}: PR opened`, pr.url, `/p/${project.slug}`);
       await this.d.setCardStatus(project, card, "review");
 
-      // Review loop.
-      let rounds = 0;
-      for (let round = 1; ; round++) {
-        rounds = round;
-        if (this.cancelledWhy(project, card)) return await cancelled();
-        // The card may have changed while the fang worked (a widened scope, new criteria): review the current one.
-        const reviewBrief = cardBrief(
-          project,
-          { ...this.current(project, card), risk },
-          { references, preyDir: this.d.preyDir },
-        );
-        const widened = await this.widenedFiles(project, this.current(project, card), worktree, base);
-        const findings = await this.reviewRound(
-          project,
-          card,
-          risk,
-          worktree,
-          base,
-          widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
-          pr.number,
-          fang.id,
-        );
-        if (findings.length === 0) break;
-        if (round >= s.quality.maxReviewRounds) {
-          return await this.stop(
-            project,
-            card,
-            fang.id,
-            worktree,
-            `Review still requests changes after ${round} rounds:\n${findings.join("\n")}`,
-            "review_exhausted",
-          );
-        }
-        this.d.notify(
-          "card.review_changes",
-          `${card.id}: review asked for changes`,
-          findings.slice(0, 3).join("; "),
-          `/p/${project.slug}`,
-        );
-        this.d.sessions.setPhase(fang.id, "fix");
-        report = await this.converse(
-          project,
-          card,
-          fang.id,
-          worktree,
-          withFacts(
-            `The review requested changes. Address every finding, then finish with the boros-report block:\n${findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
-            await this.relatedFacts(project, card, worktree),
-          ),
-        );
-        if (!report || this.cancelledWhy(project, card)) return await cancelled();
-        await this.followUp(project, card, report.findings, fang.id, worktree, base);
-        if (report.status !== "done")
-          return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
-        await this.recordDecisions(project, card, report, fang.id);
-        this.keepLessons(project, card, report);
-        await wt.commitAll(`fix(${card.id}): address review findings`);
-        if (hasRemote) await wt.push(branch, { rewritten: true });
-      }
+      const reviewed = await this.reviewRounds({
+        project,
+        card,
+        risk,
+        worktree,
+        base,
+        branch,
+        hasRemote,
+        fang: fang.id,
+        references,
+        pr: pr.number,
+        push: true,
+      });
+      if (reviewed.kind === "stopped") return reviewed.outcome;
+      const rounds = reviewed.rounds;
+      report = reviewed.report ?? report;
 
       const firstPass = !retry && rounds === 1 && !this.escalated.has(fang.id);
       this.escalated.delete(fang.id);
@@ -389,6 +345,7 @@ export class RunnerRun {
         firstPass,
         windowStart,
         cause,
+        fix: { references },
       });
       // The merge ran its course: an approval is only kept across a crash.
       this.forgetApproval(project.slug, card.id);
@@ -447,6 +404,8 @@ export class RunnerRun {
     outside: string[] = [],
     /** More for the issue comment only, such as a log: too long for the reason. */
     appendix = "",
+    /** Why the card goes to the digest at once, without the automatic retry its cause may have left. */
+    digest?: string,
   ): Promise<Outcome> {
     // Keep the fang's work on its branch for a retry: the worktree is removed next.
     await this.keepWork(worktree, `wip(${card.id}): blocked`).catch((e) =>
@@ -459,9 +418,11 @@ export class RunnerRun {
     // Before the status changes: from then on a new retry may be recorded.
     this.saveRetry(project.slug, card.id, null);
     const plan =
-      cause === "out_of_scope"
-        ? await this.planScopeRecovery(project, card, outside, why)
-        : this.planRecovery(project, card, cause, why);
+      digest !== undefined
+        ? this.digestRecovery(project, card, cause, why, digest)
+        : cause === "out_of_scope"
+          ? await this.planScopeRecovery(project, card, outside, why)
+          : this.planRecovery(project, card, cause, why);
     await this.d.setCardStatus(project, card, "blocked");
     // The handoff lives on the issue, where the next run (or a person) will look.
     const comment = stopComment(cause, why, plan);

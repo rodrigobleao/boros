@@ -1,6 +1,8 @@
 import type { Card, Project } from "@boros/shared";
 import { mixins } from "../heart/mixins";
 import { type FangReport, findingText } from "../sessions/protocol";
+import { RunnerCi } from "./ci-heal";
+import { CiRecord } from "./ci-record";
 import type { BlockCause } from "./recovery";
 import { RunnerApproval } from "./runner/approval";
 import { RunnerBranches } from "./runner/branches";
@@ -45,7 +47,8 @@ export interface RunnerMethods
     RunnerParking,
     RunnerApproval,
     RunnerReviewing,
-    RunnerTurns {}
+    RunnerTurns,
+    RunnerCi {}
 
 /**
  * Runs one card end to end: worktree → fang (implement) → scope check → PR → chew (review) → merge or
@@ -67,6 +70,7 @@ export class CardRunner extends mixins<RunnerMethods>(
   RunnerApproval,
   RunnerReviewing,
   RunnerTurns,
+  RunnerCi,
 ) {
   replyWaiters = new Map<string, (text: string) => void>();
   approvals = new Map<string, () => void>();
@@ -113,9 +117,13 @@ export class CardRunner extends mixins<RunnerMethods>(
    */
   freshStarts = new Map<string, () => Promise<string>>();
 
+  /** Every check run of the cards' pull requests, and the jobs and tests found flaky (HEART-29). */
+  readonly ci: CiRecord;
+
   constructor(readonly d: RunnerDeps) {
     super();
     this.resumable = new ResumableSessions(d.db);
+    this.ci = new CiRecord(d.db);
   }
 
   /** Wait for the user's approval of a high-risk merge; the card's run holds nothing else meanwhile. */

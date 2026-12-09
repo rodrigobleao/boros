@@ -6,6 +6,7 @@ import { type CiFailure, ciBrief, ciComment, readCiFailure } from "../../github/
 import { effectiveRisk } from "../../scheduler/risk";
 import { parseScope } from "../../scheduler/scope";
 import { type FangReport, parseFangReport } from "../../sessions/protocol";
+import type { CheckedOutReferences } from "../ci-heal";
 import { type BlockCause, findCardBranch, type RecoveryPlan, stopComment } from "../recovery";
 import type { CardRunner } from "../runner";
 import { CI_RUNS, ciLogKey, type Outcome, SavedPullRequest, STOPPED } from "./support";
@@ -195,7 +196,10 @@ export class RunnerApproval {
     this.d.db.run("DELETE FROM kv WHERE key = ?", this.approvalKey(project, cardId));
   }
 
-  /** Swallow: merge, one at a time, only with green (or absent) checks, then digest the card. */
+  /**
+   * Swallow: merge, one at a time, only with green (or absent) checks, then digest the card. A red pull request is
+   * healed first when the card's fang is live (HEART-29, mergeHealing).
+   */
   async swallow(
     this: CardRunner,
     m: {
@@ -216,54 +220,37 @@ export class RunnerApproval {
       windowStart: number | null | "unknown";
       /** The cause this run recovers from, if it is an automatic retry (ADR 0040). */
       cause?: BlockCause;
+      /** Set when the card's fang is live and may fix a red pull request; absent, a red one stops the card. */
+      fix?: { references: CheckedOutReferences };
     },
   ): Promise<Outcome> {
-    const { project, card, risk, git, worktree, branch, base, defaultBranch, hasRemote, pr, report } = m;
-    const wt = new Git(worktree);
-    const cancelled = () => this.cancelled(project, card, m.fang, worktree);
-    if (this.cancelledWhy(project, card)) return await cancelled();
-    const merged = await this.d.mergeLock(async () => {
-      if (this.cancelledWhy(project, card)) return "cancelled" as const;
-      if (hasRemote) {
-        // Another card may have merged meanwhile: bring the branch up to date.
-        await git.tryRun("fetch", "origin");
-        if (!(await wt.rebase(base))) return "conflict" as const;
-        await wt.run("push", "--force-with-lease", "origin", branch);
-      }
-      const state = await this.waitForChecks(project, card, branch);
-      if (state === "failure") return "ci_failed" as const;
-      if (state === "cancelled") return "ci_cancelled" as const;
-      // CI passed: an earlier failure's log no longer says anything about the work.
-      this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
-      if (this.cancelledWhy(project, card)) return "cancelled" as const;
-      await this.d.backend.merge(project, card, pr.number, `${card.type}(${card.id}): ${card.title}`);
-      return "merged" as const;
-    });
-    if (merged === "cancelled") return await cancelled();
-    if (merged !== "merged") {
+    const { project, card, risk, worktree, branch, defaultBranch, pr, report } = m;
+    const merged = await this.mergeHealing(m);
+    if (merged.kind === "ended") return merged.outcome;
+    if (merged.kind === "unmerged") {
       // A conflict resolution that fails CI counts as an attempt of the conflict, which resolves it again.
-      const failedResolution = merged === "ci_failed" && m.cause === "conflict";
+      const failedResolution = merged.why === "ci_failed" && m.cause === "conflict";
       // Read outside the merge lock: other cards' merges do not wait for a log.
       let ci: CiFailure | null = null;
-      if (merged === "ci_failed") {
+      if (merged.why === "ci_failed") {
         const read = this.d.failedJobs;
         ci = await readCiFailure(read && (() => read(project, card, branch)));
         this.d.db.kvSet(ciLogKey(project.slug, card.id), ciBrief(ci));
       }
       const why =
-        merged === "conflict"
+        merged.why === "conflict"
           ? `The branch conflicts with ${defaultBranch}; it needs a new run of this card.`
-          : merged === "ci_cancelled"
+          : merged.why === "ci_cancelled"
             ? `CI was cancelled ${CI_RUNS} times on the pull request, likely before it ran (no runner available); the code itself did not fail.`
             : failedResolution
               ? `CI failed on the commit that resolved the conflicts with ${defaultBranch}. ${ci?.summary}`
               : `CI failed on the pull request. ${ci?.summary}`;
-      const cause = failedResolution ? "conflict" : merged;
+      const cause = failedResolution ? "conflict" : merged.why;
       return await this.stop(project, card, m.fang, worktree, why, cause, [], ci ? ciComment(ci) : "");
     }
 
     // Digest: evidence for the prey, the card report on the issue, general lessons as a prey proposal.
-    this.d.recordMerge(project, card, worktree, m.firstPass);
+    this.d.recordMerge(project, card, worktree, merged.firstPass);
     this.saveRetry(project.slug, card.id, null);
     await this.d.backend.comment(
       project,
