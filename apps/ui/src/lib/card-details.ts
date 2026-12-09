@@ -1,5 +1,6 @@
-import type { Card, CardDetails, ServerMessage } from "@boros/shared";
+import type { Card, CardCost, CardDetails, ServerMessage } from "@boros/shared";
 import { COLUMN_LABEL } from "./backlog";
+import { cardCostLines } from "./usage";
 
 export interface Field {
   label: string;
@@ -67,11 +68,13 @@ export function cardSections(card: Card): Section[] {
 }
 
 /** The live part of the modal. */
-export function liveFields(d: CardDetails): Field[] {
-  if (!d.fang) return [field("Fang", [], "not started")];
+export function liveFields(d: CardDetails, cost?: CardCost): Field[] {
+  const spent = field("Cost", cardCostLines(cost));
+  if (!d.fang) return [field("Fang", [], "not started"), spent];
   const tokens = d.tokens === null ? "none reported" : d.tokens.toLocaleString("en");
   return [
-    field("Tokens", [`${tokens} of ${d.card.tokenBudget.toLocaleString("en")} budget`]),
+    field("Tokens", [tokens]),
+    spent,
     field("Waiting for an answer", [d.question ?? undefined]),
     field("Last error", [d.error ?? undefined]),
     field("Last report", [d.report ?? undefined]),
