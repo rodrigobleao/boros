@@ -12,9 +12,10 @@ import { GitHub } from "./github/github";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
 import type { LockfileExec } from "./pipeline/recovery";
-import { cwdFolderName } from "./pipeline/runner";
+import { cwdFolderName, OFFLINE_REASON } from "./pipeline/runner";
 import { CRASH_REASON, DRAIN_REASON } from "./pipeline/runner/resume";
 import { FakeAdapter, type FakeScript } from "./runtimes/fake";
+import type { QuotaReading } from "./runtimes/types";
 import { AGED_ROUNDS } from "./scheduler/select";
 import { createApp } from "./server/app";
 import { SettingsStore } from "./settings/store";
@@ -51,6 +52,8 @@ function setup(
     /** Used by the heart instead of the in-memory backend. */
     backend?: CardsBackend;
     lockfileExec?: LockfileExec;
+    /** How the heart probes the internet (FIX-77). */
+    connectivity?: { probe: () => Promise<boolean>; probeEveryMs?: number };
   } = {},
 ) {
   const root = tempDir("e2e");
@@ -118,6 +121,7 @@ function setup(
     // Never the runtime's real temporary folders.
     agentTempDirs: extra.agentTempDirs ?? [],
     now: extra.now,
+    ...(extra.connectivity ? { connectivity: extra.connectivity } : {}),
   });
   heart.projects.upsert({
     slug: "app",
@@ -5293,6 +5297,56 @@ describe("the judge", () => {
     expect(prompt).not.toContain("implement-card");
   });
 
+  it("gives the inspector to heads, the judge and rescue, and never to fangs or reviewers (ADR 0049)", async () => {
+    const inspected: string[][] = [];
+    const env = setup({
+      inspect: (opts, text) =>
+        opts.level === "planner" && text.endsWith("Which cards are there?")
+          ? [{ tool: "inspect_card", input: { id: "APP-1" } }]
+          : undefined,
+      respond: (opts, text, _turn, outputs) => {
+        if (opts.level === "planner") {
+          if (outputs && outputs.length > 0) inspected.push(outputs);
+          return text.endsWith("plan")
+            ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``
+            : "Noted.";
+        }
+        if (isJudge(opts)) return judgement(decide("q", "sqlite"));
+        if (opts.level === "investigator") return approve;
+        return text.includes("Which database?") || text.includes("D-1")
+          ? report("done", { lessons: [] })
+          : report("needs_decision", { lessons: [], ...dbQuestion });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    await env.heart.idle();
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("done");
+    const rescue = await env.heart.startRescue("app", "pnpm fails in every card");
+    const head = env.heart.head("app");
+    await env.heart.chat(head.id, "Which cards are there?");
+
+    const names = (o: { inspector?: Array<{ name: string }> }) => o.inspector?.map((t) => t.name) ?? [];
+    const all = ["inspect_cards", "inspect_card", "inspect_session_messages", "inspect_card_sessions"];
+    const heads = env.fake.sessions.filter((o) => o.level === "planner");
+    const judges = env.fake.sessions.filter(isJudge);
+    const rescues = env.fake.sessions.filter((o) => o.cwd === rescue.worktree);
+    const fangs = env.fake.sessions.filter((o) => o.level === "executor" && o.cwd !== rescue.worktree);
+    const chews = env.fake.sessions.filter((o) => o.level === "investigator" && !isJudge(o));
+    for (const group of [heads, judges, rescues, fangs, chews]) expect(group.length).toBeGreaterThan(0);
+    for (const o of [...heads, ...judges, ...rescues]) expect(names(o)).toEqual(expect.arrayContaining(all));
+    for (const o of [...fangs, ...chews]) expect(o.inspector).toBeUndefined();
+
+    // The head's call reached the heart's card cache and the answer reached the head.
+    expect(env.fake.inspections.at(-1)).toMatchObject({ tool: "inspect_card", input: { id: "APP-1" } });
+    expect(JSON.parse(inspected.at(-1)?.[0] ?? "{}")).toMatchObject({
+      id: "APP-1",
+      status: "done",
+      attempts: 1,
+    });
+  });
+
   it("runs read-only, without network, on the model set for its role", async () => {
     const env = judgeSetup(dbQuestion, () => judgement(decide("q", "sqlite")));
     env.settings.update({ roles: { judge: [{ runtime: "fake", tier: "fast" }] } });
@@ -7825,8 +7879,9 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       );
     const status = (id: string) => env.backend.cards.get(`boros/${id}`)?.status;
     /** The heart that boots after a restart: same state, same checkout, its own fake restart. */
-    const restart = () => {
+    const restart = (connectivity?: { probe: () => Promise<boolean>; probeEveryMs?: number }) => {
       const again = new Heart({
+        ...(connectivity ? { connectivity } : {}),
         paths: env.paths,
         db: env.db,
         settings: env.settings,
@@ -8246,6 +8301,31 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(h.runner.pendingApprovals()).toEqual([]);
   });
 
+  it("holds an approved card whose merge meets the network down after a restart, and merges it once online", async () => {
+    const t = await awaitingApproval();
+    let up = false;
+    const h = t.restart({ probe: async () => up, probeEveryMs: 60_000 });
+    await h.recover();
+    const checks = t.backend.checks.bind(t.backend);
+    t.backend.checks = async (...args: Parameters<typeof checks>) => {
+      if (!up) throw Object.assign(new Error("getaddrinfo ENOTFOUND api.github.com"), { code: "ENOTFOUND" });
+      return checks(...args);
+    };
+    expect(h.runner.approve("boros", "BOR-1")).toBe(true);
+    await until(() => h.connectivity.isHeld("boros", "BOR-1"));
+    expect(h.connectivity.isOffline()).toBe(true);
+    expect(t.status("BOR-1")).not.toBe("blocked");
+    expect(t.backend.prs[0]?.merged).toBe(false);
+
+    up = true;
+    await h.connectivity.check();
+    await until(() => t.status("BOR-1") === "done");
+    expect(t.backend.prs[0]?.merged).toBe(true);
+    // Approved once: the merge never asks again.
+    expect(h.runner.pendingApprovals()).toEqual([]);
+    expect(h.connectivity.held()).toEqual([]);
+  });
+
   it("updates itself when the only running cards await approval", async () => {
     const t = await awaitingApproval();
     t.c.merge("another merge");
@@ -8648,6 +8728,317 @@ describe("the board's cards never wait on GitHub (FIX-59)", () => {
   });
 });
 
+describe("losing the internet (FIX-77)", () => {
+  const down = () => Object.assign(new Error("getaddrinfo ENOTFOUND api.github.com"), { code: "ENOTFOUND" });
+  const GITHUB_CALLS = [
+    "listCards",
+    "setStatus",
+    "updateCard",
+    "comment",
+    "openPullRequest",
+    "checks",
+    "merge",
+  ] as const;
+
+  /**
+   * A heart whose fake runtime and fake GitHub both fail with network errors while `net.up` is false. With
+   * `cutOnFirstTurn`, the network drops during the first turn of that level's agent (fang or reviewer).
+   */
+  function offlineHeart(opts: { cutOnFirstTurn?: "executor" | "investigator" } = {}) {
+    const net = { up: true, cut: false };
+    const probe = { up: () => net.up };
+    const env = setup(
+      {
+        respond: (o) => (o.level === "investigator" ? approve : report("done")),
+        writes: { "src/a.ts": "a\n" },
+        network: (o) => {
+          if (o.level === opts.cutOnFirstTurn && !net.cut) {
+            net.cut = true;
+            net.up = false;
+          }
+          return !net.up;
+        },
+      },
+      undefined,
+      { connectivity: { probe: async () => probe.up(), probeEveryMs: 60_000 } },
+    );
+    for (const name of GITHUB_CALLS) {
+      const real = (env.backend[name] as unknown as (...a: unknown[]) => Promise<unknown>).bind(env.backend);
+      Object.assign(env.backend, {
+        [name]: async (...a: unknown[]) => {
+          if (!net.up) throw down();
+          return real(...a);
+        },
+      });
+    }
+    const project = env.heart.projects.get("app");
+    const add = (id: string, extra: Partial<Card> = {}) =>
+      env.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id),
+          project: "app",
+          createdAt: "2026-12-08T00:00:00Z",
+          status: "ready",
+          ...extra,
+        }),
+      );
+    const status = (id: string) => env.backend.cards.get(`app/${id}`)?.status;
+    const events = (event: string) => env.heart.notifier.list().filter((n) => n.event === event);
+    const executors = () => env.fake.sessions.filter((o) => o.level === "executor");
+    return { ...env, net, project, add, status, events, executors };
+  }
+
+  it("holds a running card while offline, starts nothing new and notifies once", async () => {
+    const t = offlineHeart({ cutOnFirstTurn: "executor" });
+    await t.add("APP-1");
+    await t.add("APP-2", { writeScope: ["lib/**"] });
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.connectivity.isHeld("app", "APP-1"));
+
+    expect(t.heart.connectivity.isOffline()).toBe(true);
+    expect(await t.heart.command("app", "bite", "APP-2")).toContain("Offline since");
+    await t.heart.command("app", "eat");
+    await t.heart.tick();
+    await t.heart.tick();
+    expect(t.executors()).toHaveLength(1);
+    expect(t.heart.runningCards()).toEqual(["app/APP-1"]);
+    expect(t.heart.connectivity.held()).toEqual([{ project: "app", card: "APP-1" }]);
+    expect(t.status("APP-1")).toBe("in_progress");
+    expect(t.status("APP-2")).toBe("ready");
+    const offline = t.events("machine.problem");
+    expect(offline).toHaveLength(1);
+    expect(offline[0]?.title).toMatch(/^boros is offline since \d\d:\d\d$/);
+    expect(t.events("card.blocked")).toEqual([]);
+    expect(t.events("heart.problem")).toEqual([]);
+  });
+
+  it("resumes the held card in its session when the network returns, with one back-online notification", async () => {
+    const t = offlineHeart({ cutOnFirstTurn: "executor" });
+    await t.add("APP-1");
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.connectivity.isHeld("app", "APP-1"));
+    const fang = t.db.get<{ id: string }>(
+      "SELECT id FROM sessions WHERE card_id = 'APP-1' AND kind = 'fang'",
+    );
+    expect(chatSays(t.heart, fang?.id ?? "", "Held: boros is offline")).toBe(true);
+
+    t.net.up = true;
+    expect(await t.heart.connectivity.check()).toBe(true);
+    await t.heart.idle();
+
+    expect(t.status("APP-1")).toBe("done");
+    // The same fang session, sent the same message again: never a fresh one.
+    expect(t.executors()).toHaveLength(1);
+    const sent = t.fake.messages.filter(
+      (m) => m.session === t.fake.sessions.indexOf(t.executors()[0] as never),
+    );
+    expect(sent.map((m) => m.text.startsWith("Implement this card now"))).toEqual([true, true]);
+    expect(t.heart.connectivity.held()).toEqual([]);
+    // One offline and one back-online notification. Both may share a millisecond, so their order is not asserted.
+    const notes = t.events("machine.problem");
+    expect(notes.filter((n) => /offline since/.test(n.title))).toHaveLength(1);
+    const back = notes.filter((n) => n.title === "boros is back online");
+    expect(back).toHaveLength(1);
+    expect(notes).toHaveLength(2);
+    expect(back[0]?.body).toMatch(/^Offline for /);
+  });
+
+  it("queues GitHub writes made while offline and applies them in order once online", async () => {
+    const t = offlineHeart();
+    await t.add("APP-1");
+    await t.heart.cards(t.project);
+    const comments = t.backend.comments.length;
+    t.net.up = false;
+    // The first failed GitHub call finds boros offline.
+    await t.heart.reportProblem(down(), "card reconcile of app");
+    await t.heart.editCard("app", "APP-1", { title: "Renamed offline" });
+    expect(t.backend.cards.get("app/APP-1")?.title).toBe("Card APP-1");
+    expect((await t.heart.cards(t.project)).find((c) => c.id === "APP-1")?.title).toBe("Renamed offline");
+    expect(t.heart.connectivity.queued().map((w) => w.kind)).toEqual(["updateCard", "comment"]);
+
+    t.net.up = true;
+    await t.heart.connectivity.check();
+    expect(t.backend.cards.get("app/APP-1")?.title).toBe("Renamed offline");
+    expect(t.backend.comments.slice(comments).map((c) => c.body)).toEqual(["edited by the user: title"]);
+    expect(t.heart.connectivity.queued()).toEqual([]);
+    expect(t.events("machine.problem").find((n) => n.title === "boros is back online")?.body).toContain(
+      "2 queued GitHub write(s) applied in order",
+    );
+  });
+
+  it("sends no problem notification for each failed reconcile while offline", async () => {
+    const t = offlineHeart();
+    await t.add("APP-1");
+    await t.heart.cards(t.project);
+    t.net.up = false;
+    for (let i = 0; i < 5; i++) {
+      await t.heart.boardCards(t.project);
+      await t.heart.tick();
+      await t.heart.reportProblem(down(), "card reconcile of app");
+    }
+    expect(t.events("heart.problem")).toEqual([]);
+    expect(t.events("machine.problem")).toHaveLength(1);
+    expect([...t.backend.cards.values()].filter((c) => c.id.startsWith("FIX-"))).toEqual([]);
+  });
+
+  it("keeps the held cards across a restart during the outage and resumes them once online", async () => {
+    const t = offlineHeart({ cutOnFirstTurn: "executor" });
+    await t.add("APP-1");
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.connectivity.isHeld("app", "APP-1"));
+
+    // The heart restarts while still offline.
+    const again = new Heart({
+      paths: t.paths,
+      db: t.db,
+      settings: t.settings,
+      backend: t.backend,
+      adapters: { fake: t.fake },
+      signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0, freeDiskGb: 100 }),
+      quotaMarginMs: 0,
+      checksPollMs: 1,
+      agentTempDirs: [],
+      update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
+      connectivity: { probe: async () => t.net.up, probeEveryMs: 60_000 },
+    });
+    heart?.stop();
+    heart = again;
+    again.projects.upsert({ slug: "app", name: "App", repos: t.project.repos });
+    expect(await again.recover()).toEqual([]);
+    expect(again.connectivity.isOffline()).toBe(true);
+    expect(again.connectivity.held()).toEqual([{ project: "app", card: "APP-1" }]);
+    expect(t.status("APP-1")).toBe("in_progress");
+    await again.tick();
+    expect(again.runningCards()).toEqual([]);
+    expect(t.events("card.handoff")).toEqual([]);
+
+    t.net.up = true;
+    await again.connectivity.check();
+    await until(() => again.runningCards().length === 0 && t.status("APP-1") === "done");
+    await again.idle();
+    expect(t.status("APP-1")).toBe("done");
+    const [before, after, ...more] = t.executors();
+    expect(more).toEqual([]);
+    expect(after?.resume).toBeDefined();
+    expect(after?.cwd).toBe(before?.cwd);
+    expect(again.connectivity.held()).toEqual([]);
+  });
+
+  it("holds a card whose run step fails offline, keeps its worktree, and resumes its fang session once online", async () => {
+    const t = offlineHeart();
+    // The fang finishes its turn, then the network drops before the pull request is opened.
+    const open = t.backend.openPullRequest.bind(t.backend);
+    let dropped = false;
+    t.backend.openPullRequest = async (...args: Parameters<typeof open>) => {
+      if (!dropped) {
+        dropped = true;
+        t.net.up = false;
+      }
+      return open(...args);
+    };
+    await t.add("APP-1");
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.connectivity.isHeld("app", "APP-1") && t.heart.runningCards().length === 0);
+
+    expect(t.heart.connectivity.isOffline()).toBe(true);
+    expect(t.status("APP-1")).toBe("in_progress");
+    expect(t.events("card.blocked")).toEqual([]);
+    const worktree = t.executors()[0]?.cwd ?? "";
+    expect(existsSync(join(worktree, "src/a.ts"))).toBe(true);
+    expect(t.db.kvGet("interrupted:app/APP-1")).toBe("1");
+    const fang = t.db.get<{ id: string; state: string }>(
+      "SELECT id, state FROM sessions WHERE card_id = 'APP-1' AND kind = 'fang'",
+    );
+    expect(fang?.state).toBe("ended");
+    expect(chatSays(t.heart, fang?.id ?? "", "Held: boros is offline")).toBe(true);
+    // Still held while offline: a tick starts nothing.
+    await t.heart.tick();
+    expect(t.heart.runningCards()).toEqual([]);
+
+    t.net.up = true;
+    await t.heart.connectivity.check();
+    await until(() => t.status("APP-1") === "done");
+    await t.heart.idle();
+    expect(t.status("APP-1")).toBe("done");
+    const [before, after, ...more] = t.executors();
+    expect(more).toEqual([]);
+    expect(after?.cwd).toBe(before?.cwd);
+    expect(after?.resume).toBeDefined();
+    expect(
+      t.fake.messages.find((m) => m.session === t.fake.sessions.indexOf(after as never))?.text,
+    ).toContain(OFFLINE_REASON);
+    expect(t.db.all("SELECT id FROM sessions WHERE card_id = 'APP-1' AND kind = 'fang'")).toHaveLength(1);
+    expect(t.heart.connectivity.held()).toEqual([]);
+  });
+
+  it("holds a review whose turn fails offline instead of counting it as a verdict, and resumes it once online", async () => {
+    // The network drops during the reviewer's first turn.
+    const t = offlineHeart({ cutOnFirstTurn: "investigator" });
+    await t.add("APP-1");
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.connectivity.isHeld("app", "APP-1"));
+    expect(t.status("APP-1")).not.toBe("blocked");
+    const chew = t.db.get<{ id: string }>(
+      "SELECT id FROM sessions WHERE card_id = 'APP-1' AND kind = 'chew'",
+    );
+    expect(chatSays(t.heart, chew?.id ?? "", "Held: boros is offline")).toBe(true);
+
+    t.net.up = true;
+    await t.heart.connectivity.check();
+    await t.heart.idle();
+    expect(t.status("APP-1")).toBe("done");
+    // One reviewer, one review round: the failed turn was sent again, never taken as a "changes" verdict.
+    const reviewers = t.fake.sessions.filter((o) => o.level === "investigator");
+    expect(reviewers).toHaveLength(1);
+    expect(t.executors()).toHaveLength(1);
+    expect(chatSays(t.heart, chew?.id ?? "", "did not produce a verdict")).toBe(false);
+  });
+
+  it("shows offline since HH:MM in the status, the head's facts and the apps", async () => {
+    const t = offlineHeart();
+    t.net.up = false;
+    await t.heart.reportProblem(down(), "github");
+    expect(await t.heart.command("app", "rattle")).toMatch(/Offline since \d\d:\d\d/);
+    const res = await createApp({
+      heart: t.heart,
+      settings: t.settings,
+      passkeys: {} as never,
+      uiDist: join(t.root, "no-ui"),
+      settingsRepo: t.paths.settingsRepo,
+      authDisabled: true,
+    }).app.request("/api/connectivity");
+    const body = (await res.json()) as { offlineSince: string | null; offlineSinceClock: string | null };
+    expect(body.offlineSince).not.toBeNull();
+    expect(body.offlineSinceClock).toMatch(/^\d\d:\d\d$/);
+    const head = t.heart.head("app");
+    await t.heart.chat(head.id, "status?");
+    await until(() => t.fake.messages.length > 0);
+    const input = t.fake.messages.at(-1)?.text ?? "";
+    expect(input).toMatch(/Offline since \d\d:\d\d/);
+  });
+
+  it("keeps the quota windows across an outage", async () => {
+    const t = offlineHeart();
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilizationPct: 42,
+      resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
+      rejected: false,
+    });
+    const before = JSON.stringify(t.heart.usage.all());
+    t.net.up = false;
+    await t.heart.reportProblem(down(), "github");
+    await t.heart.tick();
+    t.net.up = true;
+    await t.heart.connectivity.check();
+    await t.heart.tick();
+    expect(JSON.stringify(t.heart.usage.all())).toBe(before);
+  });
+});
+
 describe("routing on the AI list (ADR 0031)", () => {
   const caps = {
     toolUse: true,
@@ -8745,5 +9136,96 @@ describe("routing on the AI list (ADR 0031)", () => {
       (c) => c.card === "APP-1" && c.body.includes("same-family review"),
     );
     expect(comment?.body).toContain("`chew-same`");
+  });
+});
+
+describe("quota without probes (HEART-14)", () => {
+  const T0 = Date.parse("2026-12-09T10:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  function readerSetup(reading: FakeScript["quotaReading"]) {
+    let clock = T0;
+    const t = setup({ quotaReading: reading }, undefined, { now: () => new Date(clock) });
+    // A used-up session window, read at T0, and an eat paused for it.
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilizationPct: 100,
+      resetsAt: iso(T0 + 3 * 3_600_000),
+      rejected: false,
+    });
+    t.heart.economy.setEat("app", "paused", "usage");
+    return {
+      ...t,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  }
+
+  const laterWindow = (): QuotaReading => ({
+    session: { usedPct: 5, windowMinutes: 300, resetsAt: iso(T0 + 8 * 3_600_000) },
+    weekly: null,
+  });
+
+  it("updates the usage and fires usage.reset from the reader when the stored reading is older than 5 minutes", async () => {
+    const t = readerSetup(laterWindow);
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(1);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(1);
+    expect(t.fake.sessions).toHaveLength(0);
+  });
+
+  it("does not read again while the stored reading is younger than 5 minutes", async () => {
+    const t = readerSetup(laterWindow);
+    t.advance(2 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(0);
+  });
+
+  it("does not read when no eat is paused for quota", async () => {
+    const t = readerSetup(laterWindow);
+    t.heart.economy.setEat("app", "idle", null);
+    t.advance(10 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(0);
+  });
+
+  it("keeps the reading, logs the runtime and the cause, and goes on when the reader fails", async () => {
+    const t = readerSetup(() => {
+      throw new Error("codex: command not found");
+    });
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(100);
+    expect(t.logged.some((l) => l.includes("fake") && l.includes("codex: command not found"))).toBe(true);
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(0);
+  });
+
+  it("tries a failing reader once per 5 minutes, not on every tick", async () => {
+    const t = readerSetup(() => {
+      throw new Error("codex: command not found");
+    });
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    t.advance(10_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(1);
+    t.advance(5 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(2);
+  });
+
+  it("reads once when the heart boots, without starting a turn", async () => {
+    const t = readerSetup(laterWindow);
+    t.heart.start(1_000_000);
+    for (let i = 0; i < 200 && t.fake.quotaReads === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    t.heart.stop();
+    expect(t.fake.quotaReads).toBeGreaterThanOrEqual(1);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
+    expect(t.fake.sessions).toHaveLength(0);
   });
 });

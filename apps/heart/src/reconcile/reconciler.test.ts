@@ -51,7 +51,7 @@ class ConditionalBackend extends MemoryBackend {
   }
 }
 
-function setup(intervalSeconds = 60) {
+function setup(intervalSeconds = 60, paused?: () => boolean) {
   const backend = new ConditionalBackend();
   let now = new Date("2026-12-08T10:00:00Z").getTime();
   const cache: { cards: string[]; replaced: number } = { cards: [], replaced: 0 };
@@ -65,6 +65,7 @@ function setup(intervalSeconds = 60) {
     },
     problem: (e, where) => problems.push(`${where}: ${e instanceof Error ? e.message : String(e)}`),
     now: () => new Date(now),
+    paused,
   });
   return {
     backend,
@@ -215,5 +216,19 @@ describe("Reconciler", () => {
       await t.reconciler.refresh(project);
     }
     expect(t.backend.listed).toBe(2);
+  });
+
+  it("asks GitHub nothing while boros is offline or writes wait in its outbox, and reconciles after", async () => {
+    let offline = true;
+    const t = setup(60, () => offline);
+    await t.backend.createCard(project, card("APP-1"));
+    await t.reconciler.refresh(project);
+    t.advance(120);
+    await t.reconciler.refresh(project);
+    expect(t.backend.listed).toBe(0);
+    expect(t.problems).toEqual([]);
+    offline = false;
+    await t.reconciler.refresh(project);
+    expect(t.backend.listed).toBe(1);
   });
 });

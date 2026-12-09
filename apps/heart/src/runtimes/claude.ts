@@ -1,14 +1,19 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
+  createSdkMcpServer,
   type ModelUsage,
   type Options,
   query,
   type SDKMessage,
   type SDKPartialAssistantMessage,
   type SDKUserMessage,
+  type SdkMcpToolDefinition,
+  tool,
 } from "@anthropic-ai/claude-agent-sdk";
 import { execa } from "execa";
+import type { ZodRawShape } from "zod";
+import type { InspectorTool } from "../inspector/types";
 import {
   type AgentEvent,
   type AgentSession,
@@ -52,9 +57,32 @@ export function mountSkills(mountRoot: string, sessionId: string, skillDirs: str
   return root;
 }
 
+/** The in-process MCP server that carries boros's inspector tools (ADR 0049). */
+export const INSPECTOR_SERVER = "inspector";
+
+/** The name Claude knows an inspector tool by. */
+export function inspectorToolName(name: string): string {
+  return `mcp__${INSPECTOR_SERVER}__${name}`;
+}
+
+/** The inspector tools as the SDK's in-process MCP tools: read-only, answering with their text. */
+export function inspectorDefinitions(tools: InspectorTool[]): Array<SdkMcpToolDefinition<ZodRawShape>> {
+  return tools.map((t) =>
+    tool(
+      t.name,
+      t.description,
+      t.input.shape,
+      async (args) => ({ content: [{ type: "text", text: await t.handler(args) }] }),
+      { annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+    ),
+  );
+}
+
 export function claudeOptions(opts: StartOptions, pluginPath: string | null): Options {
   const allowed: string[] = [...TOOLS[opts.level]];
   if (opts.allowWebSearch) allowed.push("WebSearch", "WebFetch");
+  const inspector = opts.inspector ?? [];
+  allowed.push(...inspector.map((t) => inspectorToolName(t.name)));
   return {
     cwd: opts.cwd,
     model: opts.model,
@@ -68,6 +96,17 @@ export function claudeOptions(opts: StartOptions, pluginPath: string | null): Op
     disallowedTools: opts.allowWebSearch ? [] : ["WebSearch", "WebFetch"],
     permissionMode: "dontAsk",
     plugins: pluginPath ? [{ type: "local", path: pluginPath }] : [],
+    ...(inspector.length > 0
+      ? {
+          mcpServers: {
+            [INSPECTOR_SERVER]: createSdkMcpServer({
+              name: INSPECTOR_SERVER,
+              version: "1.0.0",
+              tools: inspectorDefinitions(inspector),
+            }),
+          },
+        }
+      : {}),
     skills: "all",
     includePartialMessages: true,
     ...(opts.resume ? { resume: opts.resume } : {}),

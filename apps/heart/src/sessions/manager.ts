@@ -16,6 +16,8 @@ import type {
 import { z } from "zod";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
+import { inspects } from "../inspector/registry";
+import type { InspectorTool } from "../inspector/types";
 import { statusIn, storesIn } from "../paths";
 import type {
   AgentEvent,
@@ -181,6 +183,11 @@ export class SessionManager {
       warn?: (message: string) => void;
       /** Problems of the heart itself (a price table the provider disagrees with). */
       problem?: (error: Error) => void;
+      /**
+       * The read-only inspector tools for a session of this project (ADR 0049); only heads, the judge and rescue get
+       * them.
+       */
+      inspector?: (project: string | null) => InspectorTool[];
       now?: () => Date;
     },
   ) {
@@ -319,6 +326,7 @@ export class SessionManager {
       sandbox,
       resume: spec.resume,
       allowWebSearch: spec.allowWebSearch,
+      ...(inspects(spec.kind) && this.deps.inspector ? { inspector: this.deps.inspector(spec.project) } : {}),
     });
     const live: Live = {
       info,
