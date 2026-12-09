@@ -368,7 +368,7 @@ export class Updater {
   }
 
   private fail(why: string): "failed" {
-    this.d.notify("heart.problem", "boros did not update itself", why.slice(0, 300));
+    this.d.notify("heart.problem", "boros did not update itself", keepEnding(why, 300));
     return "failed";
   }
 
@@ -453,6 +453,16 @@ export async function pnpmInstall(repoDir: string): Promise<{ ok: boolean; outpu
  * Builds the UI into a folder outside the checkout, then swaps it in: a failed build never leaves the heart without
  * screens, and the checkout stays clean (an untracked folder would stop later updates).
  */
+/**
+ * `text` cut to at most `max` characters by dropping its middle, never its end: a note's conclusion (what boros does
+ * next) comes last, and long paths in the middle must not push it out.
+ */
+export function keepEnding(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const tail = Math.floor((max - 1) / 2);
+  return `${text.slice(0, max - 1 - tail)}…${text.slice(text.length - tail)}`;
+}
+
 export function uiBuilder(home: string): (repoDir: string) => Promise<{ ok: boolean; output: string }> {
   return async (repoDir: string) => {
     const next = join(home, "ui-next");
