@@ -666,8 +666,9 @@ export class Heart {
    * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions,
    * release its leases and put its cards back in Ready so they run again: on their branch when it is on the remote
    * (its pull request is never overwritten) or they were retried, otherwise from the default branch. A card awaiting
-   * approval was not running: it waits for the approval again. The next tick starts the Ready ones again by itself,
-   * ahead of new cards and whether or not their project eats (see resumeRecovered).
+   * approval was not running: it waits for the approval again. A blocked card's run had ended, even if its lease was
+   * not released yet: it stays blocked, for its automatic retry or the user. The next tick starts the Ready ones again
+   * by itself, ahead of new cards and whether or not their project eats (see resumeRecovered).
    */
   async recover(): Promise<string[]> {
     const run = this.recoverCards();
@@ -702,7 +703,8 @@ export class Heart {
       const project = this.projects.list().find((p) => p.slug === l.project);
       if (!project) continue;
       const card = (await this.cards(project)).find((c) => c.id === l.card_id);
-      if (!card || card.status === "done" || card.status === "cancelled") continue;
+      if (!card || card.status === "done" || card.status === "cancelled" || card.status === "blocked")
+        continue;
       if (
         // Approved and merging when it stopped: the approval was recorded, so it merges without asking again.
         (card.status === "awaiting_approval" || card.status === "merging") &&
