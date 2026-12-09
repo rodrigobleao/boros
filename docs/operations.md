@@ -59,8 +59,16 @@ external disk (`/Volumes/<name>/…`). The heart then never starts without it:
   mounted (a stray folder left under `/Volumes` does not count), that it is writable and that its identity is the
   pinned one. Otherwise it logs the reason to `heart.err.log`, shows a macOS notification (once an hour for the same
   problem) and exits: it never creates empty state elsewhere.
-- **`dev.boros.heart`** has `KeepAlive` → `PathState` on the state folder: launchd starts the heart when the folder
-  appears and does not restart it while it is missing.
+- **Waiting for the volume.** The heart's launchd agent (`dev.boros.heart`, always kept alive) runs the boot step,
+  `apps/heart/src/boot.ts`. When the data folder or the projects folder lies on a volume (`/Volumes/<name>`) that is
+  not mounted, the boot step creates no folder and opens no database: it logs the wait to
+  `~/Library/Logs/boros/heart.log`, shows one macOS notification naming the missing volume, writes
+  `~/Library/Application Support/boros/volume-wait.json` (the volume, the folder and since when) and checks again
+  every 10 seconds. Once the volume is mounted it removes that file and starts the heart in the same process: no
+  restart of the service is needed. On the local disk the heart starts at once. While it waits, `boros status`
+  prints that boros is waiting for the volume, its path and since when, instead of a connection error. The boot
+  step's own code must be readable: the repository the agent runs (`ProgramArguments`) cannot be on that volume.
+  `boros install` (and `boros upgrade`, for an older plist) sets the boot step as the entry point.
 - **`dev.boros.volume`** (installed when the state folder is under `/Volumes`) runs
   `~/Library/Application Support/boros/mount-volume.sh` at login and whenever a disk mounts (`StartOnMount`). It
   attaches the disk image (found with `hdiutil info` at install, or `BOROS_VOLUME_IMAGE`); when a plain attach
@@ -260,6 +268,7 @@ GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs fo
 | GitHub errors | `gh auth status`; the token needs the `project` scope (`gh auth refresh -s project`) |
 | Cloning a private repository fails (new project, strike) | `gh auth setup-git` (done by `boros install`) |
 | The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays` |
+| A notification says boros is waiting for its volume; `boros status` says so too | Mount the volume it names (the `dev.boros.volume` agent retries by itself): the heart starts within 10 seconds |
 | The heart does not start, a notification says boros heart is stopped | The state volume is missing or not the right one: `boros doctor`, then mount it or run `boros install` |
 | Anything else | `~/Library/Logs/boros/heart.err.log` and `heart.log` |
 | The heart or `boros` stops with `invalid boros config …` | Fix the file it names (`~/.config/boros/config.yaml`) or delete it and run `boros install` |

@@ -26,7 +26,8 @@ import { FakeAdapter } from "../runtimes/fake";
 import { Instructions } from "../sessions/instructions";
 import { SessionManager } from "../sessions/manager";
 import { SettingsStore, settingsPaths } from "../settings/store";
-import { CONTROL_USAGE, controlRequest, sendControl } from "./control";
+import { readWaitStatus, waitingMessage, waitStatusFile } from "../volume/wait";
+import { CONTROL_USAGE, controlRequest, runControl, sendControl } from "./control";
 import { expectedHomeId, stateVolumeChecks } from "./doctor";
 import { EVAL_CASES_USAGE, type EvalCasesCommand, parseEvalCaseArgs, runEvalCases } from "./eval-cases";
 import { INSTALL_USAGE, install, HEART_LABEL as LABEL, migrateInstall, plistPath } from "./install";
@@ -350,6 +351,10 @@ async function main() {
       return;
     default: {
       const request = controlRequest([cmd ?? "", ...rest]);
+      const waiting = () => readWaitStatus(waitStatusFile());
+      // `boros status` alone, while the boot step waits for its volume: say so rather than the usage.
+      const waitingNow = !request && cmd === "status" ? waiting() : null;
+      if (waitingNow) return say(waitingMessage(waitingNow));
       if (!request) {
         say("usage: boros <install | start [--demo] | stop | pair | doctor [--isolation] | upgrade>");
         say(`       ${EVAL_USAGE}`);
@@ -358,21 +363,22 @@ async function main() {
         say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);
         return;
       }
-      if (!existsSync(paths.cliToken)) {
-        fail(`no CLI token at ${paths.cliToken}: start the heart once (it creates it)`);
-        process.exitCode = 1;
-        return;
-      }
-      const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
-      try {
-        say(
-          await sendControl(
+      // The token and the settings may be on a volume that is not mounted: runControl reports the wait then.
+      const outcome = await runControl(cmd ?? "", {
+        waiting,
+        send: async () => {
+          if (!existsSync(paths.cliToken))
+            throw new Error(`no CLI token at ${paths.cliToken}: start the heart once (it creates it)`);
+          const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
+          return sendControl(
             { token: readFileSync(paths.cliToken, "utf8").trim(), port: settings.get().web.port, fetch },
             request,
-          ),
-        );
-      } catch (e) {
-        fail(e instanceof Error ? e.message : String(e));
+          );
+        },
+      });
+      if (outcome.ok) say(outcome.text);
+      else {
+        fail(outcome.text);
         process.exitCode = 1;
       }
     }

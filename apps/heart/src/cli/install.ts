@@ -46,8 +46,11 @@ export interface HeartPlistOptions {
   /** The tsx binary and the heart's entry point. */
   program: string[];
   repo: string;
-  /** The real state folder: launchd only keeps the heart alive while it exists. */
-  stateDir: string;
+  /**
+   * The real state folder. No longer part of the plist: the boot step waits for its volume (HEART-73), so launchd
+   * keeps the agent alive at all times.
+   */
+  stateDir?: string;
   /** The state folder's identity, which the heart checks at boot (BOROS_HOME_ID). */
   homeId: string;
   /** Folder of heart.log and heart.err.log (~/Library/Logs/boros). */
@@ -55,9 +58,15 @@ export interface HeartPlistOptions {
   env: Record<string, string>;
 }
 
+/** The heart's entry point in the repository: the boot step, which waits for an unmounted volume (HEART-73). */
+export function heartEntry(repo: string): string {
+  return join(repo, "apps/heart/src/boot.ts");
+}
+
 /**
- * The heart's agent. KeepAlive is a PathState on the state folder: launchd starts the heart when the folder appears
- * (its volume mounted) and does not restart it while it is missing; the heart's boot guard refuses anything else.
+ * The heart's agent. It runs the boot step and is always kept alive: while the data or projects folder's volume is
+ * not mounted, the boot step waits for it and reports the wait, then starts the heart; the heart's boot guard
+ * refuses anything else.
  */
 export function heartPlist(o: HeartPlistOptions): string {
   const env: Record<string, string> = { ...o.env, BOROS_HOME_ID: o.homeId };
@@ -66,7 +75,7 @@ export function heartPlist(o: HeartPlistOptions): string {
   <key>ProgramArguments</key><array>${o.program.map((a) => `<string>${xml(a)}</string>`).join("")}</array>
   <key>WorkingDirectory</key><string>${xml(o.repo)}</string>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><dict><key>PathState</key><dict><key>${xml(o.stateDir)}</key><true/></dict></dict>
+  <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>
   <key>EnvironmentVariables</key><dict>${envDict(env)}</dict>
   <key>StandardOutPath</key><string>${xml(join(o.logs, "heart.log"))}</string>
@@ -130,11 +139,17 @@ export function withoutPlistEnv(plistXml: string, keys: readonly string[]): stri
 }
 
 /**
- * The heart's plist from an older install, brought up to date: no location variables (the config file holds them)
- * and the logs in `logs` (~/Library/Logs/boros). Returns the same text when nothing needs to change.
+ * The heart's plist from an older install, brought up to date: no location variables (the config file holds them),
+ * the logs in `logs` (~/Library/Logs/boros), the boot step as entry point and no PathState on the state folder (the
+ * boot step waits for its volume). Returns the same text when nothing needs to change.
  */
 export function upgradeHeartPlist(plistXml: string, logs: string): string {
   return withoutPlistEnv(plistXml, LOCATION_ENV)
+    .replace(/(<string>[^<]*\/apps\/heart\/src\/)main\.ts(<\/string>)/, "$1boot.ts$2")
+    .replace(
+      /<key>KeepAlive<\/key>\s*<dict>\s*<key>PathState<\/key>\s*<dict>[\s\S]*?<\/dict>\s*<\/dict>/,
+      "<key>KeepAlive</key><true/>",
+    )
     .replace(
       /(<key>StandardOutPath<\/key>\s*<string>)[^<]*(<\/string>)/,
       `$1${xml(join(logs, "heart.log"))}$2`,
@@ -429,12 +444,8 @@ export async function install(argv: string[], deps: InstallDeps): Promise<Instal
   writeFileSync(
     heartPlistFile,
     heartPlist({
-      program: [
-        join(paths.repo, "apps/heart/node_modules/.bin/tsx"),
-        join(paths.repo, "apps/heart/src/main.ts"),
-      ],
+      program: [join(paths.repo, "apps/heart/node_modules/.bin/tsx"), heartEntry(paths.repo)],
       repo: paths.repo,
-      stateDir: realHome,
       homeId: identity.id,
       logs,
       env,
@@ -444,7 +455,7 @@ export async function install(argv: string[], deps: InstallDeps): Promise<Instal
   await deps.run("launchctl", ["bootout", `${domain}/${HEART_LABEL}`]);
   await deps.run("launchctl", ["bootstrap", domain, heartPlistFile]);
   ok(
-    `heart installed as a launchd service (starts at login and when its state folder appears; logs in ${logs})`,
+    `heart installed as a launchd service (starts at login, waits for an unmounted volume; logs in ${logs})`,
   );
 
   if (volume) {

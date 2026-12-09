@@ -30,11 +30,9 @@ describe("heartPlist", () => {
     env: { PATH: "/usr/bin:/bin", BOROS_DEV_ROOT: "/Volumes/borosEnv/Dev & more" },
   });
 
-  it("keeps the heart alive only while the state folder exists", () => {
-    expect(flat(xml)).toContain(
-      "<key>KeepAlive</key><dict><key>PathState</key><dict><key>/Volumes/borosEnv/boros-home</key><true/></dict></dict>",
-    );
-    expect(flat(xml)).not.toContain("<key>KeepAlive</key><true/>");
+  it("keeps the heart alive always: the boot step waits for an unmounted volume", () => {
+    expect(flat(xml)).toContain("<key>KeepAlive</key><true/>");
+    expect(flat(xml)).not.toContain("PathState");
   });
 
   it("passes the state folder's identity to the heart, and escapes values", () => {
@@ -284,6 +282,14 @@ describe("install", () => {
     expect(t.commands).toContainEqual(["launchctl", "bootstrap", "gui/501", plistPath(t.userHome)]);
   });
 
+  it("writes the plist with the boot step as the heart's entry point", async () => {
+    const t = run();
+    await t.install(["--data-dir", join(t.root, "data"), "--dev-root", join(t.root, "dev")]);
+    const xml = readFileSync(plistPath(t.userHome), "utf8");
+    expect(xml).toContain("/apps/heart/src/boot.ts</string>");
+    expect(xml).not.toContain("main.ts");
+  });
+
   it("keeps the chosen locations on a reinstall", async () => {
     const t = run();
     const data = join(t.root, "data");
@@ -341,6 +347,23 @@ describe("migrateInstall", () => {
     expect(plistEnv(xml, "PATH")).toBe("/usr/bin");
     expect(xml).toContain(`<string>${join(userHome, "Library/Logs/boros/heart.log")}</string>`);
     expect(xml).toContain(`<string>${join(userHome, "Library/Logs/boros/heart.err.log")}</string>`);
+  });
+
+  it("moves an older plist to the boot step, kept alive always", () => {
+    const { configFile, userHome } = folders();
+    mkdirSync(join(userHome, "Library/LaunchAgents"), { recursive: true });
+    writeFileSync(
+      plistPath(userHome),
+      oldPlist(join(userHome, "Library/Logs/boros")).replace(
+        "<dict>\n",
+        "<dict>\n  <key>ProgramArguments</key><array><string>/r/apps/heart/node_modules/.bin/tsx</string><string>/r/apps/heart/src/main.ts</string></array>\n  <key>KeepAlive</key><dict><key>PathState</key><dict><key>/Volumes/Env/boros-home</key><true/></dict></dict>\n",
+      ),
+    );
+    expect(migrateInstall({ userHome, configFile })).toEqual({ status: "migrated" });
+    const xml = flat(readFileSync(plistPath(userHome), "utf8"));
+    expect(xml).toContain("<string>/r/apps/heart/src/boot.ts</string></array>");
+    expect(xml).toContain("<key>KeepAlive</key><true/>");
+    expect(xml).not.toContain("PathState");
   });
 
   it("refuses to drop a prey folder outside the projects folder, changing nothing", () => {
