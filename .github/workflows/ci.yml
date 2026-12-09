@@ -10,6 +10,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+        # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
+        with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
@@ -26,6 +28,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+        # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
+        with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
@@ -38,6 +42,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+        # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
+        with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
