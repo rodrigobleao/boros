@@ -9,7 +9,7 @@ import { type FangReport, parseFangReport } from "../../sessions/protocol";
 import type { CheckedOutReferences } from "../ci-heal";
 import { type BlockCause, findCardBranch, type RecoveryPlan, stopComment } from "../recovery";
 import type { CardRunner } from "../runner";
-import { CI_RUNS, ciLogKey, type Outcome, SavedPullRequest, STOPPED } from "./support";
+import { CI_RUNS, ciLogKey, MAIN_RED_WAIT, type Outcome, SavedPullRequest, STOPPED } from "./support";
 
 /** Review, CI, the user's approval and the merge. */
 export class RunnerApproval {
@@ -225,7 +225,29 @@ export class RunnerApproval {
     },
   ): Promise<Outcome> {
     const { project, card, risk, worktree, branch, defaultBranch, pr, report } = m;
-    const merged = await this.mergeHealing(m);
+    const cancelled = () => this.cancelled(project, card, m.fang, worktree);
+    // A red main fails every card's CI: the card is never blamed for it (FIX-110). While main is red its fang is not
+    // asked to fix the failure, and a failed CI waits for main to be green, outside the merge lock (the fix merges
+    // meanwhile), then runs again on the fixed main.
+    const healing = async () =>
+      await this.mergeHealing(this.d.mainHealth?.known(project, card) ? { ...m, fix: undefined } : m);
+    let told = false;
+    let merged = await healing();
+    while (
+      merged.kind === "unmerged" &&
+      merged.why === "ci_failed" &&
+      (await this.d.mainHealth?.red(project, card))
+    ) {
+      if (!told) {
+        told = true;
+        this.d.tell(project.slug, m.fang, MAIN_RED_WAIT);
+        await this.d.backend
+          .comment(project, card, `### Waiting for main\n\n${MAIN_RED_WAIT}`)
+          .catch(() => {});
+      }
+      if (!(await this.waitForMain(project, card))) return await cancelled();
+      merged = await healing();
+    }
     if (merged.kind === "ended") return merged.outcome;
     if (merged.kind === "unmerged") {
       // A conflict resolution that fails CI counts as an attempt of the conflict, which resolves it again.
@@ -273,5 +295,23 @@ export class RunnerApproval {
     this.d.notify("card.finished", `${card.id} merged`, card.title, `/p/${project.slug}`);
     this.d.merged?.(project, card);
     return "merged";
+  }
+
+  /**
+   * Wait for the card's main to be green, looking at the card's cancellation every tick interval. False when the card
+   * was cancelled meanwhile.
+   */
+  async waitForMain(this: CardRunner, project: Project, card: Card): Promise<boolean> {
+    const health = this.d.mainHealth;
+    if (!health) return true;
+    let green = false;
+    const done = health.green(project, card).then(() => {
+      green = true;
+    });
+    while (!green) {
+      if (this.cancelledWhy(project, card)) return false;
+      await Promise.race([done, new Promise((r) => setTimeout(r, this.d.tickMs?.() ?? 5_000))]);
+    }
+    return !this.cancelledWhy(project, card);
   }
 }

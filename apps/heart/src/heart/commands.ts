@@ -4,6 +4,23 @@ import { describePreflight, preflight, unproducedContracts, unproducedReason } f
 import { blockers, frozenContracts } from "../scheduler/select";
 import { HEART_CARD, type HeartCommand } from "./support";
 
+/** What to do about a card that is not Ready, for a refused bite. */
+function notReadyNext(id: string, status: CardStatus): string {
+  switch (status) {
+    case "blocked":
+      return `Retry it (\`boros retry ${id}\`), then bite it again.`;
+    case "needs_decision":
+      return `Answer its question (\`boros reply ${id} …\`); it continues by itself.`;
+    case "backlog":
+      return `Lick it to make it Ready (\`lick ${id}\` in a chat), then bite it again.`;
+    case "done":
+    case "cancelled":
+      return "Nothing is left to run: create a new card for more work.";
+    default:
+      return "It is already under way: follow it on the board.";
+  }
+}
+
 /** Commands the user and the heads send: eat, bite, bask, rattle and the rest. */
 export class HeartCommands {
   // ---------- commands ----------
@@ -20,23 +37,48 @@ export class HeartCommands {
       case "bite": {
         if (!project) throw new Error("bite needs a project");
         const cards = await this.cards(project);
-        const target = arg ? cards.find((c) => c.id === arg.replace(/^#/, "")) : this.pick(cards, () => true);
-        if (!target && arg) return `${arg} is not a card of ${project.slug}.`;
+        // With main red, its fix is the next card (FIX-110).
+        const fix = cards.find((c) => c.status === "ready" && this.mainFixes(project.slug).includes(c.id));
+        const target = arg
+          ? cards.find((c) => c.id === arg.replace(/^#/, ""))
+          : (fix ?? this.pick(cards, () => true));
+        if (!target && arg)
+          return `${arg} is not a card of ${project.slug}. Check the id on the board or with rattle, then bite it again.`;
+        if (!target) {
+          // Ready cards that only main's incident holds: say so rather than "no card is ready" (FIX-110).
+          const heldBy = cards
+            .filter((c) => c.status === "ready")
+            .map((c) => this.mainHold(project.slug, c))
+            .find((h) => h !== null);
+          if (heldBy)
+            return `No card can start yet: ${heldBy}. Follow the fix on the board, or eat ${project.slug}: the other cards start once main is green.`;
+        }
         if (!target)
-          return "No card is ready: they are all blocked, waiting on decisions or the board is empty.";
-        if (target.status !== "ready") return `${target.id} is ${target.status}, not ready.`;
+          return "No card is ready: they are all blocked, waiting on decisions or the board is empty. Rattle says why for each; retry a blocked card or answer the decisions, then bite again.";
+        if (target.status !== "ready")
+          return `${target.id} is ${target.status}, not ready. ${notReadyNext(target.id, target.status)}`;
         const unproduced = unproducedContracts(cards).get(target.id);
-        if (unproduced) return `${target.id} cannot start: ${unproducedReason(unproduced)}.`;
+        if (unproduced)
+          return `${target.id} cannot start: ${unproducedReason(unproduced)}. Add a card that produces it, or remove it from what ${target.id} consumes, then bite it again.`;
         // A card named by id waits for the same things as one the scheduler picks.
         const waits = blockers(target, new Map(cards.map((c) => [c.id, c])), frozenContracts(cards));
-        if (waits.length > 0) return `${target.id} cannot start yet: it waits for ${waits.join(", ")}.`;
+        if (waits.length > 0)
+          return `${target.id} cannot start yet: it waits for ${waits.join(", ")}. Bite those first, or eat ${project.slug}: it starts once they are done.`;
         if (this.editing.has(`${project.slug}/${target.id}`))
           return `${target.id} is being edited: try again in a moment.`;
-        // Files reserved for a card that waited longer are not taken by a bite either (FIX-99).
+        // Main is red: nothing but its fix starts (FIX-110).
+        const held = this.mainHold(project.slug, target);
+        if (held) {
+          const next = fix ? `Bite ${fix.id} to fix main now, or eat ${project.slug}` : `Eat ${project.slug}`;
+          return `${target.id} cannot start yet: ${held}. ${next}: ${target.id} starts once main is green.`;
+        }
+        // Files reserved for a card that waited longer are not taken by a bite either (FIX-99); a red main's fix takes
+        // them anyway, since every card waits on it (FIX-110).
         const eligible = this.economy.eligible(project.slug);
-        const reserved = arg
-          ? this.reservedReason(cards, target.id, (c) => c.id === target.id || eligible(c))
-          : null;
+        const reserved =
+          arg && !this.mainFixes(project.slug).includes(target.id)
+            ? this.reservedReason(cards, target.id, (c) => c.id === target.id || eligible(c))
+            : null;
         if (reserved)
           return `${target.id} cannot start yet: ${reserved}. Bite it again once they are free, or eat ${project.slug} to start it then.`;
         if (this.updater.holding())

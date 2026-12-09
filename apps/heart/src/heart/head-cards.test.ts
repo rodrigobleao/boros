@@ -240,7 +240,9 @@ describe("the head sees and acts on cards (ADR 0012)", () => {
     expect(texts).toContain("user: eat");
     expect(texts).toContain("system: Eating app: running APP-1, APP-2. Each one has its tab under Fangs.");
     await t.heart.chat(t.head.id, "bite APP-9");
-    expect(t.heart.sessions.messages(t.head.id).at(-1)?.text).toBe("APP-9 is not a card of app.");
+    expect(t.heart.sessions.messages(t.head.id).at(-1)?.text).toBe(
+      "APP-9 is not a card of app. Check the id on the board or with rattle, then bite it again.",
+    );
     await t.heart.command("app", "bask");
     await t.heart.chat(t.fang(), "sqlite");
     await t.heart.idle();
@@ -486,7 +488,9 @@ describe("backlog cards (ADR 0020)", () => {
     await t.say(block({ action: "create_cards", cards: [idea("APP-1", "near-term")] }));
     expect(await t.heart.command("app", "eat")).toContain("nothing started");
     expect(await t.heart.command("app", "bite")).toContain("No card is ready");
-    expect(await t.heart.command("app", "bite", "APP-1")).toBe("APP-1 is backlog, not ready.");
+    expect(await t.heart.command("app", "bite", "APP-1")).toBe(
+      "APP-1 is backlog, not ready. Lick it to make it Ready (`lick APP-1` in a chat), then bite it again.",
+    );
     await t.heart.idle();
     expect(t.heart.runningCards()).toEqual([]);
     expect(t.fangHeard).toEqual([]);
@@ -529,7 +533,7 @@ describe("backlog cards (ADR 0020)", () => {
     const t = backlogHead();
     await t.create(newCard("APP-1"), newCard("APP-2", { dependsOn: ["APP-1"] }));
     expect(await t.heart.command("app", "bite", "APP-2")).toBe(
-      "APP-2 cannot start yet: it waits for APP-1 (ready).",
+      "APP-2 cannot start yet: it waits for APP-1 (ready). Bite those first, or eat app: it starts once they are done.",
     );
     await t.heart.idle();
     expect(t.fangHeard).toEqual([]);

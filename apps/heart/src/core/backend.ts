@@ -63,6 +63,15 @@ export interface CardsBackend {
   checkLog(project: Project, card: Card, runId: number): Promise<string>;
   /** Run these check runs (jobs) again on the same commit. */
   rerunCheckRuns(project: Project, card: Card, runIds: number[]): Promise<void>;
+  /**
+   * CI on a ref (a branch or a commit) of one of the project's repositories, by repository name: how boros watches
+   * main (FIX-110). Absent: main is never watched. A read only: wrappers that cache writes need not forward it.
+   */
+  refChecks?(project: Project, repo: string, ref: string): Promise<CheckState>;
+  /** The failed CI jobs of a repository's ref, with their raw logs (see failedJobs). */
+  refFailedJobs?(project: Project, repo: string, ref: string): Promise<FailedJob[]>;
+  /** Run the failed jobs of a repository's ref again: a failure that passes then is a flaky test (FIX-110). */
+  rerunFailedJobs?(project: Project, repo: string, ref: string): Promise<void>;
   merge(project: Project, card: Card, pr: number, title: string): Promise<void>;
   /** Close the open pull requests of a card's branch, with a comment. Returns their numbers; branches are kept. */
   closePullRequests(project: Project, card: Card, comment: string): Promise<number[]>;
@@ -76,6 +85,12 @@ export function isCardBranch(branch: string, cardId: string): boolean {
 function repoOf(project: Project, card: Card): string {
   const repo = project.repos.find((r) => r.name === card.repo);
   if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
+  return repo.github;
+}
+
+function repoNamed(project: Project, name: string): string {
+  const repo = project.repos.find((r) => r.name === name);
+  if (!repo) throw new Error(`project ${project.slug} has no repo "${name}"`);
   return repo.github;
 }
 
@@ -184,6 +199,18 @@ export class GitHubBackend implements CardsBackend {
   async rerunCheckRuns(project: Project, card: Card, runIds: number[]): Promise<void> {
     const gh = await this.gh();
     for (const id of runIds) await gh.rerunJob(repoOf(project, card), id);
+  }
+
+  async refChecks(project: Project, repo: string, ref: string): Promise<CheckState> {
+    return (await this.gh()).checks(repoNamed(project, repo), ref);
+  }
+
+  async refFailedJobs(project: Project, repo: string, ref: string): Promise<FailedJob[]> {
+    return (await this.gh()).failedJobs(repoNamed(project, repo), ref);
+  }
+
+  async rerunFailedJobs(project: Project, repo: string, ref: string): Promise<void> {
+    await (await this.gh()).rerunFailed(repoNamed(project, repo), ref);
   }
 
   async merge(project: Project, card: Card, pr: number, title: string): Promise<void> {
@@ -302,6 +329,24 @@ export class MemoryBackend implements CardsBackend {
 
   async rerunCheckRuns(_project: Project, _card: Card, runIds: number[]): Promise<void> {
     this.rerunRuns.push(...runIds);
+  }
+
+  /** CI on a repository's ref (main's health): `none` unless a test sets it. */
+  refCheck: (repo: string, ref: string) => CheckState = () => "none";
+  /** The failed jobs of a repository's ref, and the refs whose failed jobs ran again. */
+  refFailedJobLogs: FailedJob[] = [];
+  refReruns: string[] = [];
+
+  async refChecks(_project: Project, repo: string, ref: string): Promise<CheckState> {
+    return this.refCheck(repo, ref);
+  }
+
+  async refFailedJobs(): Promise<FailedJob[]> {
+    return this.refFailedJobLogs;
+  }
+
+  async rerunFailedJobs(_project: Project, repo: string, ref: string): Promise<void> {
+    this.refReruns.push(`${repo}@${ref}`);
   }
 
   async merge(_project: Project, _card: Card, pr: number): Promise<void> {

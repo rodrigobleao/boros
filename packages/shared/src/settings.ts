@@ -92,7 +92,7 @@ export const EVENTS = [
   "disk.low",
   /** The janitor deleted boros's oldest leftovers because its disk footprint went over the budget. */
   "disk.cleaned",
-  /** A project's default branch is red and no revert can fix it. */
+  /** A repository's default branch is red: no new card starts on it until it is green again (FIX-110). */
   "main.red",
   /** A project's daily digest (ADR 0026). */
   "digest.ready",

@@ -63,6 +63,9 @@ export const REMEDY: Record<BlockCause, string> = {
     "The run made no progress for too long, even after a nudge, so boros stopped it and kept its work on the branch. Check what is there and continue from it; avoid whatever hung (a command that never ends, a watcher, a prompt waiting for input).",
 };
 
+/** The note of a retry given back because main was red when the card stopped (FIX-110). */
+export const FREE_RETRY = "main was red when it stopped: retried without spending an attempt";
+
 /** The wait before the n-th automatic retry of a cause (n from 1): 10 s doubled each time, at most 5 minutes. */
 export function backoffMs(n: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** (Math.max(1, n) - 1), BACKOFF_CAP_MS);
@@ -186,6 +189,27 @@ export class RecoveryStore {
       project,
       card,
     );
+  }
+
+  /**
+   * Retry at once, without spending an attempt, a card stopped for one of `causes` at or after `since`: a stop main's
+   * red CI caused, not the card (FIX-110). The attempt its pending retry was charged is given back. Returns whether
+   * the card was retried.
+   */
+  retryFree(project: string, card: string, causes: readonly BlockCause[], since: string): boolean {
+    const record = this.get(project, card);
+    if (!record || !causes.includes(record.cause) || record.stoppedAt < since) return false;
+    const attempts: Attempts = { ...record.attempts };
+    if (record.dueAt !== null) attempts[record.cause] = Math.max(0, (attempts[record.cause] ?? 1) - 1);
+    this.db.run(
+      "UPDATE card_recovery SET attempts = ?, due_at = ?, note = ? WHERE project = ? AND card_id = ?",
+      JSON.stringify(attempts),
+      this.now().toISOString(),
+      FREE_RETRY,
+      project,
+      card,
+    );
+    return true;
   }
 
   /** Forget the card's recovery: it is done or cancelled, or the user retried it. */

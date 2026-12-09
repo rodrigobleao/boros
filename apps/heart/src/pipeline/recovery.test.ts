@@ -389,3 +389,28 @@ describe("the branch of a card restarted from scratch", () => {
     expect(await unusedBranch(new Git(r.code), BRANCH)).toBe(`${BRANCH}-3`);
   });
 });
+
+describe("a free retry after a red main (FIX-110)", () => {
+  it("retries at once a card main's red CI stopped, giving back the attempt its pending retry was charged", () => {
+    const { recovery } = store();
+    block(recovery, "ci_failed");
+    expect(recovery.get("app", "APP-1")?.attempts).toEqual({ ci_failed: 1 });
+    expect(recovery.retryFree("app", "APP-1", ["ci_failed", "conflict"], "2026-12-08T09:00:00.000Z")).toBe(
+      true,
+    );
+    const record = recovery.get("app", "APP-1");
+    expect(record?.attempts).toEqual({ ci_failed: 0 });
+    expect(record?.dueAt).toBe("2026-12-08T10:00:00.000Z");
+    expect(recovery.due().map((d) => d.card)).toEqual(["APP-1"]);
+  });
+
+  it("leaves a card stopped before the incident or for another cause", () => {
+    const { recovery } = store();
+    block(recovery, "ci_failed");
+    expect(recovery.retryFree("app", "APP-1", ["ci_failed"], "2026-12-08T11:00:00.000Z")).toBe(false);
+    block(recovery, "crash");
+    expect(recovery.retryFree("app", "APP-1", ["ci_failed", "conflict"], "2026-12-08T09:00:00.000Z")).toBe(
+      false,
+    );
+  });
+});

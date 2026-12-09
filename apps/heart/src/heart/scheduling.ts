@@ -2,6 +2,7 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import { type Card, type FeastState, type Project, RUNTIMES } from "@boros/shared";
 import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
+import { FREE_RETRY } from "../pipeline/recovery";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
 import { freeDiskGb } from "../scheduler/environment";
 import type { RunSample } from "../scheduler/estimate";
@@ -11,10 +12,12 @@ import { decideParallelism, diskLimit, type LoadSignals } from "../scheduler/par
 import { unproducedContracts } from "../scheduler/preflight";
 import { parseScope, type Scope } from "../scheduler/scope";
 import {
+  type BatchPlan,
   frozenContracts,
   holder,
   pickBatch,
   planBatch,
+  RESERVATION_MAX_MS,
   type SchedulingInput,
   type Want,
 } from "../scheduler/select";
@@ -55,19 +58,75 @@ export class HeartScheduling {
       this.conflictFeedback.limit(slug, s.sharedFileConcurrency),
       exclusiveFiles,
     );
+    const now = this.now().getTime();
+    const released = new Set(
+      [...this.reservedSince]
+        .filter(([key, since]) => key.startsWith(`${slug}/`) && now - since > RESERVATION_MAX_MS)
+        .map(([key]) => key.slice(slug.length + 1)),
+    );
     return {
       cards,
       frozenContracts: frozenContracts(cards),
       leased,
       rules,
       waited: this.scopeWaits.waited(slug),
+      released,
+      waitsOn: this.runningWaits(),
     };
+  }
+
+  /**
+   * After a scheduling round of a project: note since when each aged card holds its reservation, log one released
+   * for being older than an hour, and log each reservation cycle the plan broke (FIX-110).
+   */
+  reservationRound(this: Heart, slug: string, plan: BatchPlan): void {
+    const now = this.now().getTime();
+    const prefix = `${slug}/`;
+    for (const key of [...this.reservedSince.keys()])
+      if (
+        key.startsWith(prefix) &&
+        !plan.reserving.has(key.slice(prefix.length)) &&
+        !this.releasedNow(slug, key, now)
+      )
+        this.reservedSince.delete(key);
+    for (const id of plan.reserving)
+      if (!this.reservedSince.has(`${prefix}${id}`)) this.reservedSince.set(`${prefix}${id}`, now);
+    for (const [key, since] of this.reservedSince) {
+      if (!key.startsWith(prefix) || now - since <= RESERVATION_MAX_MS) continue;
+      const log = `released:${key}:${since}`;
+      if (this.reservationLogs.has(log)) continue;
+      this.reservationLogs.add(log);
+      this.d.log?.warn(
+        `scheduler: released the reservation of ${key.slice(prefix.length)} in ${slug}, held more than an hour; other cards may take its files`,
+      );
+    }
+    for (const b of plan.broken) {
+      const log = `cycle:${slug}/${b.by}:${b.card}`;
+      if (this.reservationLogs.has(log)) continue;
+      this.reservationLogs.add(log);
+      this.d.log?.warn(
+        `scheduler: broke a reservation cycle in ${slug}: ${b.by} waits for ${b.until}, which waits on ${b.card}; ${b.card} takes the reserved files`,
+      );
+    }
+  }
+
+  /** Whether a card's reservation is released (held over an hour) and it still waits: its age stays to keep it so. */
+  releasedNow(this: Heart, slug: string, key: string, now: number): boolean {
+    const since = this.reservedSince.get(key);
+    return (
+      since !== undefined &&
+      now - since > RESERVATION_MAX_MS &&
+      this.scopeWaits.reason(slug, key.slice(slug.length + 1)) !== null
+    );
   }
 
   /** A card merged: record whether it needed conflict rework, and move the shared-file limit when due (FIX-87). */
   mergeOutcome(this: Heart, project: string, card: string): void {
     // The merge may have added a migration.
     this.repoFiles.invalidate();
+    // Main moved: the next tick reads its CI again (FIX-110).
+    for (const key of [...this.mainCheckedAt.keys()])
+      if (key.startsWith(`${project}/`)) this.mainCheckedAt.delete(key);
     const conflict = (this.recovery.get(project, card)?.attempts.conflict ?? 0) > 0;
     const s = this.d.settings.get().scheduler;
     const change = this.conflictFeedback.recordMerge(
@@ -107,6 +166,8 @@ export class HeartScheduling {
       !this.scopePending(c.project, c.id) &&
       // Paused for quota: it stays in Ready, held until its stored wake-up is due (HEART-23).
       !this.wakeups.holding(c.project, c.id, now) &&
+      // Main is red: only the incident's fix starts (FIX-110).
+      this.mainHold(c.project, c) === null &&
       filter(c);
   }
 
@@ -430,6 +491,8 @@ export class HeartScheduling {
     } else {
       this.offlineTicked = false;
       await this.resumeHeld();
+      // Main's health first: a red main holds every new card, retries included (FIX-110).
+      await this.watchMain(projects);
       await this.startDueRetries(projects);
     }
     this.resumeMigrations(projects);
@@ -490,6 +553,8 @@ export class HeartScheduling {
     const memo = new Map<string, RunSample[]>();
     const fits = (c: Card) =>
       drain === null || (!this.overlapsRunning(c) && this.fitsBefore(c, drain.deadline, memo));
+    // A red main's fix starts before anything else, whatever the slots and the write-scope rules (FIX-110).
+    if (!holding && !diskLow) this.startMainFixes(projects, cardsBy);
     // Cards a restart interrupted take the free slots before anything new starts.
     const free = holding ? 0 : await this.resumeRecovered(projects, cardsBy, decision.allowed - active);
     let slots = drain
@@ -530,6 +595,7 @@ export class HeartScheduling {
           runnableIn(st.project, cards),
         );
         this.scopeWaits.round(st.project, plan.waiting);
+        this.reservationRound(st.project, plan);
       }
     if (!holding) {
       this.startExpress(projects, cardsBy);
@@ -581,13 +647,17 @@ export class HeartScheduling {
           else this.recovery.clearPending(project.slug, due.card);
           continue;
         }
+        // Main is red: the retry waits for it to be green, its due time kept (FIX-110).
+        if (this.mainHold(project.slug, card)) continue;
         const n = due.attempts[due.cause] ?? 1;
         // Cleared first: a failure below must not retry it on every tick.
         this.recovery.clearPending(project.slug, card.id);
         await this.runner.prepareRetry(
           project,
           card,
-          `Automatic retry ${n} for cause \`${due.cause}\` (ADR 0040).`,
+          due.note === FREE_RETRY
+            ? `Retried without spending an attempt: main was red when it stopped for \`${due.cause}\`, and is green again (FIX-110).`
+            : `Automatic retry ${n} for cause \`${due.cause}\` (ADR 0040).`,
           "branch",
           { cause: due.cause, blocked: due.reason },
         );

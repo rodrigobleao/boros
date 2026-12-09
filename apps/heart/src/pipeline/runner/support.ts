@@ -252,7 +252,23 @@ export interface RunnerDeps {
    * lost connection fails it as any error does.
    */
   connectivity?: RunnerConnectivity;
+  /**
+   * Main's health (FIX-110): a card whose CI fails while its repository's default branch is red is not blamed; it
+   * waits for main to be green, then CI runs again on its branch rebased. Absent, a failed CI stops the card.
+   */
+  mainHealth?: {
+    /** Whether main is red (or its failure is being re-run) for this card, read again now. */
+    red: (project: Project, card: Card) => Promise<boolean>;
+    /** Whether main was red (or re-running its failure) at its last reading, without reading it again. */
+    known: (project: Project, card: Card) => boolean;
+    /** Resolves once the card's main is green again. */
+    green: (project: Project, card: Card) => Promise<void>;
+  };
 }
+
+/** What a card's fang and issue hear when its CI failed because main is red (FIX-110). */
+export const MAIN_RED_WAIT =
+  "CI failed while the default branch is red: the failure is main's, not this card's. The card is not blocked and no attempt is charged: it waits for main to be green, then CI runs again on its branch rebased.";
 
 /** A card paused for quota: what it waits on, and how to wake it at once. */
 export interface QuotaPause {

@@ -230,6 +230,23 @@ export class GitHub {
     }
   }
 
+  /** Run again the failed jobs of the workflow runs behind a ref's failed checks (a flaky test passes then). */
+  async rerunFailed(fullName: string, ref: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.checks.listForRef({ owner, repo, ref, per_page: 100 });
+    const suites = new Set(
+      data.check_runs
+        .filter((r) => r.conclusion === "failure" || r.conclusion === "timed_out")
+        .flatMap((r) => (r.check_suite ? [r.check_suite.id] : [])),
+    );
+    for (const check_suite_id of suites) {
+      const runs = await this.octokit.rest.actions.listWorkflowRunsForRepo({ owner, repo, check_suite_id });
+      for (const run of runs.data.workflow_runs)
+        if (run.conclusion === "failure" || run.conclusion === "timed_out")
+          await this.octokit.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
+    }
+  }
+
   /**
    * Squash-merge a pull request. A refusal is not the last word: GitHub answers "Merge already in progress" for a
    * merge that then lands, and refuses to merge twice. So a pull request that is merged counts as success.
