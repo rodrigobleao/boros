@@ -107,10 +107,12 @@ export class Economy {
   ): AlwaysFeastingPlan {
     const s = this.d.settings.get();
     const u = this.snapshot();
-    // Readings come only from running agents: once the window's reset has passed, the last one says nothing about
-    // the new window. Without this an eat paused at 100% would wait forever, since nothing runs to report again.
+    // Readings come only from running agents: once the window's reset has passed, or the reading is older than the
+    // window, the last one says nothing about the new window (the tracker reads it as unknown). Without this an eat
+    // paused at 100% would wait forever, since nothing runs to report again.
     const reset =
-      u.session.resetsAt !== null && new Date(u.session.resetsAt).getTime() <= this.d.now().getTime();
+      (u.session.resetsAt !== null && new Date(u.session.resetsAt).getTime() <= this.d.now().getTime()) ||
+      (u.session.unknownSince ?? null) !== null;
     const used = reset ? null : u.session.usedPct;
     const label = windowLabel(u.session.minutes);
 
@@ -143,24 +145,36 @@ export class Economy {
       this.feastingStart && nowMs - this.feastingStart.at < af.recomputeMinutes * 60_000
         ? this.feastingStart.startAt
         : undefined;
-    const plan = planAlwaysFeasting({
-      now: this.d.now(),
-      fixedStartAt: fresh,
-      enabled: af.enabled,
-      todayWeAreFeasting: this.todayWeAreFeasting(),
-      lastUserActivity: lastActivity ? new Date(lastActivity) : null,
-      windowUsedPct: used,
-      windowResetsAt: u.session.resetsAt ? new Date(u.session.resetsAt) : null,
-      weeklyUsedPct: u.weekly.usedPct,
-      burnSamples: this.d.usage.burnSamples(),
-      expectedAgents: Math.max(1, s.scheduler.maxAgents - runningAgents),
-      safetyMarginMinutes: af.safetyMarginMinutes,
-      idleMinutes: af.idleMinutes,
-      minSamples: af.minSamples,
-      coldStartHours: af.coldStartHours,
-      weeklyReserve: af.weeklyReserve,
-      stopAtUsage: s.feast.stopAtUsage,
-    });
+    // Always Feasting spends what is left of the week too: once the weekly reading expired it cannot know the
+    // reserve is safe, so it does not run (the conservative default). A runtime that never reports a weekly window
+    // is planned on its session window alone, as before.
+    const weeklyExpired = u.weekly.unknownSince ?? null;
+    const plan: AlwaysFeastingPlan =
+      af.enabled && weeklyExpired !== null
+        ? {
+            shouldRun: false,
+            startAt: null,
+            expectedLeftoverPct: null,
+            reason: `weekly usage unknown since ${weeklyExpired}: cannot keep the weekly reserve safely`,
+          }
+        : planAlwaysFeasting({
+            now: this.d.now(),
+            fixedStartAt: fresh,
+            enabled: af.enabled,
+            todayWeAreFeasting: this.todayWeAreFeasting(),
+            lastUserActivity: lastActivity ? new Date(lastActivity) : null,
+            windowUsedPct: used,
+            windowResetsAt: u.session.resetsAt ? new Date(u.session.resetsAt) : null,
+            weeklyUsedPct: u.weekly.usedPct,
+            burnSamples: this.d.usage.burnSamples(),
+            expectedAgents: Math.max(1, s.scheduler.maxAgents - runningAgents),
+            safetyMarginMinutes: af.safetyMarginMinutes,
+            idleMinutes: af.idleMinutes,
+            minSamples: af.minSamples,
+            coldStartHours: af.coldStartHours,
+            weeklyReserve: af.weeklyReserve,
+            stopAtUsage: s.feast.stopAtUsage,
+          });
     if (!fresh) this.feastingStart = plan.startAt ? { at: nowMs, startAt: plan.startAt } : null;
     if (plan.shouldRun !== this.feastingActive) {
       this.feastingActive = plan.shouldRun;

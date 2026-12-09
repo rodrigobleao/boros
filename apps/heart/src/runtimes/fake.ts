@@ -66,6 +66,7 @@ export interface FakeScript {
   /** What the read-only quota reader returns (a function may throw to fail); absent = the fake has no reader. */
   quotaReading?: QuotaReading | (() => QuotaReading);
   costPerTurn?: number;
+  /** How much of the session window each answered turn uses, as a fraction (default 0.01). */
   utilizationPerTurn?: number;
   /**
    * A turn that fails because the network is down: the runtime answers with a connection error and does nothing, and
@@ -91,7 +92,8 @@ interface FakeRuntimeSession {
  */
 export class FakeAdapter implements RuntimeAdapter {
   readonly id = "fake" as const;
-  utilization = 10;
+  /** The session window's use, a fraction 0..1. */
+  utilization = 0.1;
   sessions: StartOptions[] = [];
   /** Every message sent to a session, by the session's index in `sessions`. */
   messages: Array<{ session: number; text: string }> = [];
@@ -148,9 +150,10 @@ export class FakeAdapter implements RuntimeAdapter {
             type: "rate_limit",
             window: "session",
             windowMinutes: 300,
-            utilizationPct: 100,
+            utilization: 1,
             resetsAt: new Date(Date.now() + waitMs).toISOString(),
             rejected: false,
+            source: "fake",
           });
         }
         const answer = (fn: () => void) =>
@@ -175,9 +178,10 @@ export class FakeAdapter implements RuntimeAdapter {
               type: "rate_limit",
               window: "session",
               windowMinutes: 300,
-              utilizationPct: 100,
+              utilization: 1,
               resetsAt: refused.resetsAt,
               rejected: true,
+              source: "fake",
             });
             events.push({
               type: "result",
@@ -291,15 +295,16 @@ export class FakeAdapter implements RuntimeAdapter {
     const models = this.script.models?.(turn);
     state.turn++;
     state.cost += this.script.costPerTurn ?? 0.01;
-    this.utilization = Math.min(100, this.utilization + (this.script.utilizationPerTurn ?? 1));
+    this.utilization = Math.min(1, this.utilization + (this.script.utilizationPerTurn ?? 0.01));
     events.push({ type: "text", text: reply });
     events.push({
       type: "rate_limit",
       window: "session",
       windowMinutes: 300,
-      utilizationPct: this.utilization,
+      utilization: this.utilization,
       resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
       rejected: false,
+      source: "fake",
     });
     events.push({
       type: "result",

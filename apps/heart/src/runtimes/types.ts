@@ -90,9 +90,12 @@ export type AgentEvent =
       /** "session" = the runtime's short rolling window; "weekly" = its long one. */
       window: "session" | "weekly";
       windowMinutes: number | null;
-      utilizationPct: number | null;
+      /** How much of the window is used, as a fraction 0..1 whatever scale the vendor reports in. */
+      utilization: number | null;
       resetsAt: string | null;
       rejected: boolean;
+      /** Where the reading came from, e.g. `rate_limit_event`, `refusal`, `rate_limits` (kept with the reading). */
+      source: string;
     }
   | { type: "error"; message: string; unavailable?: AvailabilityCause };
 

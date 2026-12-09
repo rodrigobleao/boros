@@ -1,0 +1,225 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { RuntimeId } from "@boros/shared";
+import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
+import { Hub } from "../core/hub";
+import { Db } from "../db/database";
+import { MIGRATIONS } from "../db/migrations";
+import { rateLimitEvent } from "../runtimes/claude";
+import { rateLimits } from "../runtimes/codex";
+import type { AgentEvent } from "../runtimes/types";
+import { UsageTracker, windowText } from "./usage";
+
+type RateLimit = Extract<AgentEvent, { type: "rate_limit" }>;
+
+const NOW = Date.parse("2026-12-05T13:30:00Z");
+const MIN = 60_000;
+
+/** A tracker on a clock the test moves, with the plan the user set and the limit changes it reported. */
+function setup(db = new Db(":memory:")) {
+  let at = NOW;
+  let plan = "max-5x";
+  const changes: string[] = [];
+  const usage = new UsageTracker(
+    db,
+    new Hub(),
+    () => {},
+    () => 0,
+    () => new Date(at),
+    () => plan,
+  );
+  usage.onLimitsChanged((runtime, why) => changes.push(`${runtime}: ${why}`));
+  return {
+    db,
+    usage,
+    changes,
+    advance: (minutes: number) => {
+      at += minutes * MIN;
+    },
+    setPlan: (p: string) => {
+      plan = p;
+    },
+  };
+}
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+function reading(over: Partial<RateLimit> = {}): RateLimit {
+  return {
+    type: "rate_limit",
+    window: "session",
+    windowMinutes: 300,
+    utilization: 0.42,
+    resetsAt: iso(NOW + 120 * MIN),
+    rejected: false,
+    source: "rate_limit_event",
+    ...over,
+  };
+}
+
+describe("utilisation from every source", () => {
+  it("is the same fraction whether the runtime reports a fraction or a percentage", () => {
+    const resetsAt = Math.floor((NOW + 120 * MIN) / 1000);
+    const recorded: Array<[RuntimeId, RateLimit | undefined]> = [
+      [
+        "claude",
+        rateLimitEvent({ status: "allowed", rateLimitType: "five_hour", resetsAt, utilization: 0.42 })[0],
+      ],
+      [
+        "fake",
+        rateLimitEvent({ status: "allowed", rateLimitType: "five_hour", resetsAt, utilization: 42 })[0],
+      ],
+      [
+        "codex",
+        rateLimits(
+          { rate_limits: { primary: { used_percent: 42, window_minutes: 300, resets_at: resetsAt } } },
+          NOW,
+        )[0],
+      ],
+    ];
+    const t = setup();
+    for (const [runtime, e] of recorded) {
+      expect(e?.utilization).toBe(0.42);
+      if (e) t.usage.onRateLimit(runtime, e);
+      expect(t.usage.get(runtime).session.usedPct).toBe(42);
+    }
+  });
+
+  it("records where each window's reading came from", () => {
+    const t = setup();
+    t.usage.onRateLimit("claude", reading({ source: "rate_limit_event" }));
+    t.usage.onRateLimit("claude", reading({ window: "weekly", windowMinutes: 10080, source: "refusal" }));
+    expect(t.usage.get("claude").session.source).toBe("rate_limit_event");
+    expect(t.usage.get("claude").weekly.source).toBe("refusal");
+    expect(t.db.get("SELECT session_source, weekly_source FROM usage ORDER BY rowid DESC LIMIT 1")).toEqual({
+      session_source: "rate_limit_event",
+      weekly_source: "refusal",
+    });
+  });
+
+  it("migrates stored rows above 1 as percentages and keeps fractions", () => {
+    const file = join(tempDir("usage-migration"), "state.db");
+    const old = new DatabaseSync(file);
+    old.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+    for (const m of MIGRATIONS.filter((m) => m.version < 17)) {
+      old.exec(m.sql);
+      old.prepare("INSERT INTO schema_migrations VALUES (?, '')").run(m.version);
+    }
+    const insert = old.prepare(
+      "INSERT INTO usage (at, runtime, session_pct, session_resets_at, weekly_pct, weekly_resets_at, source) VALUES (?, ?, ?, ?, ?, ?, 'runtime')",
+    );
+    insert.run(iso(NOW - 2 * MIN), "claude", 0.42, iso(NOW + 60 * MIN), 0.1, iso(NOW + 3 * 24 * 60 * MIN));
+    insert.run(iso(NOW - MIN), "codex", 95, iso(NOW + 60 * MIN), 30, iso(NOW + 3 * 24 * 60 * MIN));
+    old.close();
+
+    const t = setup(new Db(file));
+    expect(t.usage.get("claude").session.usedPct).toBe(42);
+    expect(t.usage.get("claude").weekly.usedPct).toBe(10);
+    expect(t.usage.get("codex").session.usedPct).toBe(95);
+    expect(t.usage.get("codex").weekly.usedPct).toBe(30);
+    expect(t.usage.get("codex").session.readAt).toBe(iso(NOW - MIN));
+    t.db.close();
+  });
+});
+
+describe("a reading with no newer one", () => {
+  it("is unknown since its reset time once that passed", () => {
+    const t = setup();
+    t.usage.onRateLimit("claude", reading({ resetsAt: iso(NOW + 30 * MIN) }));
+    t.advance(29);
+    expect(t.usage.get("claude").session.usedPct).toBe(42);
+    t.advance(1);
+    const w = t.usage.get("claude").session;
+    expect(w).toMatchObject({ usedPct: null, unknownSince: iso(NOW + 30 * MIN) });
+    expect(windowText(w)).toBe(`unknown since ${iso(NOW + 30 * MIN)}`);
+  });
+
+  it("is unknown once it is older than its window, for the weekly window too", () => {
+    const t = setup();
+    // No reset time it could expire at: only its age tells.
+    t.usage.onRateLimit("claude", reading({ window: "weekly", windowMinutes: 10080, resetsAt: null }));
+    t.advance(10079);
+    expect(t.usage.get("claude").weekly.usedPct).toBe(42);
+    t.advance(1);
+    expect(t.usage.get("claude").weekly).toMatchObject({
+      usedPct: null,
+      unknownSince: iso(NOW + 10080 * MIN),
+    });
+  });
+
+  it("is known again with the next reading", () => {
+    const t = setup();
+    t.usage.onRateLimit("claude", reading({ resetsAt: iso(NOW + 30 * MIN) }));
+    t.advance(40);
+    t.usage.onRateLimit("claude", reading({ utilization: 0.05, resetsAt: iso(NOW + 300 * MIN) }));
+    expect(t.usage.get("claude").session).toMatchObject({ usedPct: 5, unknownSince: null });
+    expect(t.changes).toEqual([]);
+  });
+
+  it("stays expired across a restart of the heart", () => {
+    const t = setup();
+    t.usage.onRateLimit("claude", reading({ resetsAt: iso(NOW + 30 * MIN) }));
+    const after = new UsageTracker(
+      t.db,
+      new Hub(),
+      () => {},
+      () => 0,
+      () => new Date(NOW + 31 * MIN),
+      () => "max-5x",
+    );
+    expect(after.get("claude").session).toMatchObject({ usedPct: null, unknownSince: iso(NOW + 30 * MIN) });
+  });
+});
+
+describe("a change of plan or limits", () => {
+  it("clears the runtime's readings when use drops without a reset", () => {
+    const t = setup();
+    t.usage.onRateLimit("claude", reading({ utilization: 0.8 }));
+    t.usage.onRateLimit("claude", reading({ window: "weekly", windowMinutes: 10080, utilization: 0.5 }));
+    t.usage.onRateLimit("claude", reading({ utilization: 0.2 }));
+    expect(t.changes).toEqual(["claude: the session window read 80% then 20% without a reset"]);
+    // The new reading counts; the weekly one, from the old limits, is gone.
+    expect(t.usage.get("claude").session.usedPct).toBe(20);
+    expect(t.usage.get("claude").weekly.usedPct).toBeNull();
+  });
+
+  it("is not a drop when the window reset, or use only grows", () => {
+    const t = setup();
+    t.usage.onRateLimit("claude", reading({ utilization: 0.8 }));
+    t.usage.onRateLimit("claude", reading({ utilization: 0.9 }));
+    t.usage.onRateLimit("claude", reading({ utilization: 0.1, resetsAt: iso(NOW + 420 * MIN) }));
+    expect(t.changes).toEqual([]);
+  });
+
+  it("clears the readings when the runtime accepts work while stored as used up", () => {
+    const t = setup();
+    t.usage.onRateLimit("claude", reading({ utilization: 1, rejected: true, source: "refusal" }));
+    t.advance(5);
+    t.usage.restored("claude", "session", new Date(NOW + MIN));
+    expect(t.changes).toEqual([
+      "claude: claude accepted work while its session window was stored as used up",
+    ]);
+    expect(t.usage.get("claude").session.usedPct).toBeNull();
+  });
+
+  it("only forgets the old reading when it is not used up", () => {
+    const t = setup();
+    t.usage.onRateLimit("claude", reading({ utilization: 0.97 }));
+    t.advance(5);
+    t.usage.restored("claude", "session", new Date(NOW + MIN));
+    expect(t.changes).toEqual([]);
+    expect(t.usage.get("claude").session.usedPct).toBeNull();
+  });
+
+  it("clears the readings when the plan changes in Settings, and only remembers the first plan", () => {
+    const t = setup();
+    t.usage.onRateLimit("claude", reading());
+    expect(t.changes).toEqual([]);
+    t.setPlan("max-20x");
+    expect(t.usage.get("claude").session.usedPct).toBeNull();
+    expect(t.changes).toEqual(["claude: the plan changed in Settings from max-5x to max-20x"]);
+    t.usage.followPlan("claude");
+    expect(t.changes).toHaveLength(1);
+  });
+});

@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { hoursLabel, useFeast, useHeart } from "../lib/hooks";
+import { usageText } from "../lib/usage";
 
 /** A mixer channel: the slider is the target share, the fill behind it is what the project actually used. */
 function Channel(props: {
@@ -121,7 +122,7 @@ export function FeastPage() {
         </p>
         <p className="text-muted">
           {hoursLabel(main?.session.minutes ?? null)} window ({main?.runtime ?? "no runtime yet"}):{" "}
-          {main?.session.usedPct == null ? "unknown" : `${Math.round(main.session.usedPct)}% used`}
+          {usageText(main?.session)}
         </p>
       </div>
 

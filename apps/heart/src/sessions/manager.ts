@@ -655,7 +655,7 @@ export class SessionManager {
     for await (const e of live.agent.events) {
       live.activeAt = Date.now();
       // A runtime waiting on a used-up window emits nothing until it resets: that silence is not a stall.
-      if (e.type === "rate_limit") live.quotaWait = e.rejected || (e.utilizationPct ?? 0) >= 100;
+      if (e.type === "rate_limit") live.quotaWait = e.rejected || (e.utilization ?? 0) >= 1;
       else if (e.type !== "result" && e.type !== "error") live.quotaWait = false;
       switch (e.type) {
         case "session":

@@ -217,6 +217,19 @@ starts a card respects reservations: eat, Self-consumption, a resumed card, an u
 `bite <id>`, which answers with the reservation instead of starting the card. Cards that touch no reserved file keep
 filling free slots, and two aged cards on the same files start in their priority order.
 
+### Quota readings
+
+boros never calls a model only to read quota. It reads the quota from the work agents already do: Claude's rate limit
+events and its refusals, and Codex's rate limits. Each reading is stored as a fraction of the window (0..1), with its
+time and its source.
+
+- A window's reading expires at its reset time, or once it is older than the window. With no newer reading, the
+  window shows "unknown since <time>" in the app, the digest and the head's status file. Eats then resume as after
+  a reset, and Always Feasting does not run while the weekly window is unknown that way.
+- `runtimes.<runtime>.plan`: your subscription plan, e.g. `max-20x`. Change it when you switch plans: boros
+  clears that runtime's readings and notes "plan or limits changed" in every project's digest. boros does the same
+  when the runtime's use drops without a reset, or when it accepts work while its window is stored as used up.
+
 ## Disk
 
 boros keeps everything it creates in its own folders and cleans them deterministically (principle 9, HEART-42):
