@@ -562,3 +562,78 @@ describe("keepEnding", () => {
     ).toBe(true);
   });
 });
+
+describe("a due update the tick never reaches (FIX-119)", () => {
+  const MINUTE = 60_000;
+
+  /** A due update whose `maybeUpdate` the test may never call, as when every tick fails before it. */
+  function stalled(c: ReturnType<typeof checkout>, drainMinutes = 30) {
+    const s = { now: 0, offline: false };
+    const notes: Array<{ event: string; title: string; body: string }> = [];
+    const u = new Updater({
+      repoDir: c.repo,
+      home: c.home,
+      busy: () => true,
+      drainMs: () => drainMinutes * MINUTE,
+      now: () => s.now,
+      notify: (event, title, body) => notes.push({ event, title, body }),
+      kvGet: () => null,
+      kvSet: () => {},
+      restart: () => {},
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      checkEveryMs: Number.POSITIVE_INFINITY,
+    });
+    u.watchConnection(() => s.offline);
+    u.merged(boros(c.repo), "FIX-9 is a critical fix");
+    return { u, s, notes };
+  }
+
+  it("stops holding new work after the drain deadline and reports why, once", () => {
+    const t = stalled(checkout());
+    expect(t.u.holding()).toBe(true);
+    t.s.now = 30 * MINUTE - 1;
+    expect(t.u.holding()).toBe(true);
+    expect(t.notes).toEqual([]);
+
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+    expect(t.u.holding()).toBe(false);
+    expect(t.notes).toHaveLength(1);
+    expect(t.notes[0]?.event).toBe("heart.problem");
+    expect(t.notes[0]?.body).toContain("FIX-9 is a critical fix");
+    expect(t.notes[0]?.body).toContain("no scheduling tick");
+  });
+
+  it("holds again once the tick reaches the update", { timeout: 30_000 }, async () => {
+    const t = stalled(checkout());
+    t.u.holding();
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+    // A card in the way: the update waits, as it did before.
+    expect(await t.u.maybeUpdate()).toBe("waiting");
+    expect(t.u.holding()).toBe(true);
+  });
+
+  it("does not count the time spent offline, when the tick skips the update on purpose", () => {
+    const t = stalled(checkout());
+    t.u.holding();
+    t.s.offline = true;
+    t.s.now = 10 * MINUTE;
+    t.u.drain();
+    t.s.offline = false;
+    t.s.now = 120 * MINUTE;
+    expect(t.u.holding()).toBe(true);
+    expect(t.notes).toEqual([]);
+  });
+
+  it("gives the tick a minute even with no drain time", () => {
+    const t = stalled(checkout(), 0);
+    expect(t.u.holding()).toBe(true);
+    t.s.now = MINUTE - 1;
+    expect(t.u.holding()).toBe(true);
+    t.s.now = MINUTE;
+    expect(t.u.holding()).toBe(false);
+  });
+});

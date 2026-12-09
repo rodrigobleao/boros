@@ -1,4 +1,12 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { type BorosConfig, readConfig, writeConfig } from "../config/config";
@@ -160,6 +168,36 @@ export function upgradeHeartPlist(plistXml: string, logs: string): string {
       /(<key>StandardErrorPath<\/key>\s*<string>)[^<]*(<\/string>)/,
       `$1${xml(join(logs, "heart.err.log"))}$2`,
     );
+}
+
+/**
+ * Brings the installed heart's plist up to date at boot with the settings a self-update cannot reach (only `boros
+ * install` writes the whole file): AbandonProcessGroup (ADR 0052). Only the file changes: launchd reads it when it
+ * next loads the agent, and the running heart is never unloaded. True when the file changed; throws for a file it
+ * cannot read as a property list.
+ */
+export function refreshHeartPlist(o: {
+  plist: string;
+  notify: (title: string, body: string) => void;
+}): boolean {
+  if (!existsSync(o.plist)) return false;
+  const before = readFileSync(o.plist, "utf8");
+  if (before.includes("<key>AbandonProcessGroup</key>")) return false;
+  const after = before.replace(
+    /<\/dict>\s*<\/plist>\s*$/,
+    "  <key>AbandonProcessGroup</key><true/>\n</dict></plist>\n",
+  );
+  if (after === before)
+    throw new Error(`${o.plist} is not a property list boros can update: run \`boros install\``);
+  // Swapped in whole: a half-written plist would keep the heart from ever loading again.
+  const next = `${o.plist}.next`;
+  writeFileSync(next, after);
+  renameSync(next, o.plist);
+  o.notify(
+    "boros updated its launchd agent",
+    "Added AbandonProcessGroup to the heart's plist, so launchd leaves the session supervisor running when the heart exits. The running heart was not unloaded: launchd reads the change when it next loads the agent (login or reboot).",
+  );
+  return true;
 }
 
 /** Where boros keeps its data and the projects, as absolute paths. */
