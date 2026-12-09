@@ -147,7 +147,12 @@ package manager before the fang sees what is left.
 
 `rattle` lists each Ready card that waits for a file (`- waits: …`) with why and how many rounds it waited, and the
 digest's "Did not run" says the same. A card that waited more than 2 rounds goes ahead of later cards that would take
-the same file.
+the same file, and its whole write scope (except lockfiles, changelogs and `scheduler.mergeablePaths`) is reserved for
+it until it starts: no later card takes any of those files, so cards that keep taking its other files cannot starve
+it (FIX-99). The cards held back say so: `src/heart.ts is reserved for HEART-106 until FIX-23 ends`. Every path that
+starts a card respects reservations: eat, Self-consumption, a resumed card, an urgent or critical fix, and
+`bite <id>`, which answers with the reservation instead of starting the card. Cards that touch no reserved file keep
+filling free slots, and two aged cards on the same files start in their priority order.
 
 ## Disk
 

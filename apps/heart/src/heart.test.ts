@@ -15,6 +15,7 @@ import type { LockfileExec } from "./pipeline/recovery";
 import { cwdFolderName } from "./pipeline/runner";
 import { CRASH_REASON, DRAIN_REASON } from "./pipeline/runner/resume";
 import { FakeAdapter, type FakeScript } from "./runtimes/fake";
+import { AGED_ROUNDS } from "./scheduler/select";
 import { createApp } from "./server/app";
 import { SettingsStore } from "./settings/store";
 
@@ -471,6 +472,66 @@ describe("scheduling safety", () => {
       "- waits: APP-10: it must not share db/migrations/0002.sql with APP-9: exclusive path (waited 1 round)",
     );
     await h.idle();
+  });
+
+  it("keeps the files of a card that waits for exclusive files for it, on every path that starts a card (FIX-99)", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      // Inside every card's write scope.
+      writes: { "src/heart.test.ts": "x\n" },
+    });
+    const project = env.heart.projects.get("app");
+    const seed = (id: string, status: Card["status"], extra: Partial<Card>, createdAt: string) =>
+      env.backend.createCard(
+        project,
+        Card.parse({ ...newCard(id, { type: "fix", ...extra }), project: "app", createdAt, status }),
+      );
+    const lease = (id: string, globs: string[]) =>
+      env.db.run(
+        "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', ?, ?, '2026-12-09')",
+        id,
+        JSON.stringify(globs.map((glob) => ({ repo: "web", glob }))),
+      );
+    // FIX-80 was running when the heart restarted: it is resumed by the next tick, if it may start.
+    await seed("FIX-80", "in_progress", { writeScope: ["src/heart.test.ts"] }, "2026-12-07T00:00:00Z");
+    lease("FIX-80", ["src/heart.test.ts"]);
+    expect(await env.heart.recover()).toEqual(["app/FIX-80"]);
+    // FIX-23 holds heart.ts; the refactor HEART-106 waits for it and has aged; FIX-69 would take heart.test.ts.
+    await seed("FIX-23", "in_progress", { writeScope: ["src/heart.ts"] }, "2026-12-04T00:00:00Z");
+    lease("FIX-23", ["src/heart.ts"]);
+    await seed(
+      "HEART-106",
+      "ready",
+      { type: "refactor", writeScope: ["src/heart.ts", "src/heart.test.ts"] },
+      "2026-12-05T00:00:00Z",
+    );
+    await seed("FIX-69", "ready", { writeScope: ["src/heart.test.ts"] }, "2026-12-06T00:00:00Z");
+    for (let round = 0; round <= AGED_ROUNDS; round++)
+      env.heart.scopeWaits.round("app", new Map([["HEART-106", "waits for FIX-23"]]));
+
+    // bite <id> does not take a reserved file.
+    expect(await env.heart.command("app", "bite", "FIX-69")).toContain(
+      "FIX-69 cannot start yet: src/heart.test.ts is reserved for HEART-106 until FIX-23 ends",
+    );
+    // Neither eat nor the resume of FIX-80 does, and the status says why.
+    await env.heart.command("app", "eat");
+    expect(env.heart.runningCards()).toEqual([]);
+    const rattle = await env.heart.command("app", "rattle");
+    for (const id of ["FIX-69", "FIX-80"])
+      expect(rattle).toContain(
+        `- waits: ${id}: src/heart.test.ts is reserved for HEART-106 until FIX-23 ends (HEART-106 waited 3 rounds)`,
+      );
+
+    // FIX-23 ends: HEART-106 starts first, before the cards that waited behind it.
+    env.db.run("DELETE FROM leases WHERE card_id = 'FIX-23'");
+    const fix23 = env.backend.cards.get("app/FIX-23");
+    if (!fix23) throw new Error("FIX-23 not seeded");
+    await env.backend.setStatus(project, fix23, "done");
+    // The seeded FIX-23 was only a lease, so the eat ended with nothing running: eat again.
+    await env.heart.command("app", "eat");
+    expect(env.heart.runningCards()).toEqual(["app/HEART-106"]);
+    await env.heart.idle();
+    expect(env.backend.cards.get("app/HEART-106")?.status).toBe("done");
   });
 
   it("stops an agent that repeats the same tool call", async () => {
