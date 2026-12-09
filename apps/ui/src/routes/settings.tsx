@@ -1,37 +1,15 @@
 import {
-  type AiEntry,
-  AUTH_KINDS,
-  type AuthKind,
-  EFFORTS,
-  type Effort,
   EVENTS,
   NOTIFICATION_LEVELS,
   PERIODS,
-  RISK_LEVELS,
-  type Risk,
-  ROLES,
-  RUNTIMES,
-  type RuntimeId,
   type ScheduleRule,
   type Settings,
   WEEKDAYS,
 } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { AiListPanel } from "../components/ai-list/AiListPanel";
 import { api } from "../lib/api";
-import {
-  ACTION_LABELS,
-  CAPABILITY_LABELS,
-  describeEntry,
-  effortNote,
-  modelChoices,
-  moveEntry,
-  newEntry,
-  toggleRole,
-  withEffort,
-  withModel,
-  withRuntime,
-} from "../lib/models";
 import { loadOpenSections, toggleSection } from "../lib/settings-sections";
 
 interface SettingsResponse {
@@ -58,11 +36,6 @@ const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
   { key: "commands", title: "Commands", help: "Confirmations for command buttons." },
   { key: "transcripts", title: "Transcripts", help: "How long full agent transcripts are kept." },
   { key: "projects", title: "Projects", help: "Where new projects are created." },
-  {
-    key: "runtimes",
-    title: "Models",
-    help: "Which AI tools are enabled, the model used at each tier, and the other models an action may pick.",
-  },
   {
     key: "ais",
     title: "AI list",
@@ -258,200 +231,6 @@ function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: 
       >
         Add hours
       </button>
-    </div>
-  );
-}
-
-function AiListEditor({
-  ais,
-  runtimes,
-  onSave,
-}: {
-  ais: AiEntry[];
-  runtimes: Settings["runtimes"];
-  onSave: (list: AiEntry[]) => void;
-}) {
-  const [adding, setAdding] = useState<RuntimeId>("claude");
-  const replace = (i: number, next: AiEntry) => onSave(ais.map((x, j) => (j === i ? next : x)));
-  const small =
-    "text-muted underline hover:text-hover transition-colors disabled:no-underline disabled:opacity-50";
-  return (
-    <div className="flex flex-col divide-y divide-border">
-      {ais.map((e, i) => {
-        const update = (patch: Partial<AiEntry>) => replace(i, { ...e, ...patch });
-        const note = e.effort ? effortNote(e.runtime) : null;
-        const models = modelChoices(runtimes, e.runtime);
-        return (
-          <div key={e.id} className="flex flex-col gap-2 py-3 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="w-5 text-muted">{i + 1}.</span>
-              <span className="font-semibold">{e.id}</span>
-              <span className="text-muted">= {describeEntry(e)}</span>
-              <span className="flex-1" />
-              <button
-                type="button"
-                disabled={i === 0}
-                onClick={() => onSave(moveEntry(ais, i, -1))}
-                className={small}
-              >
-                Up
-              </button>
-              <button
-                type="button"
-                disabled={i === ais.length - 1}
-                onClick={() => onSave(moveEntry(ais, i, 1))}
-                className={small}
-              >
-                Down
-              </button>
-              <button type="button" onClick={() => onSave(ais.filter((_, j) => j !== i))} className={small}>
-                Remove
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 pl-7">
-              <select
-                value={e.runtime}
-                onChange={(ev) => replace(i, withRuntime(e, runtimes, ev.target.value as RuntimeId))}
-                className={field}
-                aria-label={`${e.id} runtime`}
-              >
-                {RUNTIMES.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                    {runtimes[r]?.enabled ? "" : " (off)"}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={e.model}
-                onChange={(ev) => replace(i, withModel(e, ev.target.value))}
-                className={field}
-                aria-label={`${e.id} model`}
-              >
-                {(models.includes(e.model) ? models : [e.model, ...models]).map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={e.effort ?? ""}
-                onChange={(ev) => replace(i, withEffort(e, ev.target.value as Effort | ""))}
-                className={field}
-                aria-label={`${e.id} effort`}
-              >
-                <option value="">default effort</option>
-                {EFFORTS.map((x) => (
-                  <option key={x} value={x}>
-                    {x}
-                  </option>
-                ))}
-              </select>
-              <input
-                defaultValue={e.family}
-                onBlur={(ev) => {
-                  const family = ev.target.value.trim();
-                  if (family && family !== e.family) update({ family });
-                }}
-                className={`${field} w-28`}
-                aria-label={`${e.id} family`}
-                title="Who made the model: a review goes to another family than the author's"
-              />
-              <select
-                value={e.authKind}
-                onChange={(ev) => update({ authKind: ev.target.value as AuthKind })}
-                className={field}
-                aria-label={`${e.id} auth`}
-              >
-                {AUTH_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {k}
-                  </option>
-                ))}
-              </select>
-              <span className="text-muted">up to</span>
-              <select
-                value={e.riskCeiling}
-                onChange={(ev) => update({ riskCeiling: ev.target.value as Risk })}
-                className={field}
-                aria-label={`${e.id} risk ceiling`}
-              >
-                {RISK_LEVELS.map((r) => (
-                  <option key={r} value={r}>
-                    {r} risk
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-7">
-              <span className="text-muted">Roles</span>
-              {ROLES.map((role) => (
-                <label key={role} className="flex items-center gap-1" title={role}>
-                  <input
-                    type="checkbox"
-                    className="accent-accent"
-                    checked={e.roles.includes(role)}
-                    onChange={() => replace(i, toggleRole(e, role))}
-                  />
-                  {ACTION_LABELS[role]}
-                </label>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-7">
-              <span className="text-muted">Can</span>
-              {(Object.keys(CAPABILITY_LABELS) as Array<keyof typeof CAPABILITY_LABELS>).map((c) => (
-                <label key={c} className="flex items-center gap-1">
-                  <input
-                    type="checkbox"
-                    className="accent-accent"
-                    checked={e.capabilities[c]}
-                    onChange={() => update({ capabilities: { ...e.capabilities, [c]: !e.capabilities[c] } })}
-                  />
-                  {CAPABILITY_LABELS[c]}
-                </label>
-              ))}
-              <label className="flex items-center gap-1">
-                context
-                <input
-                  type="number"
-                  min={1}
-                  defaultValue={e.capabilities.contextWindow}
-                  onBlur={(ev) => {
-                    const n = Number(ev.target.value);
-                    if (Number.isInteger(n) && n > 0 && n !== e.capabilities.contextWindow)
-                      update({ capabilities: { ...e.capabilities, contextWindow: n } });
-                  }}
-                  className={`${field} w-28`}
-                  aria-label={`${e.id} context window`}
-                />
-                tokens
-              </label>
-            </div>
-            {note && <p className="pl-7 text-muted">{note}</p>}
-          </div>
-        );
-      })}
-      <div className="flex items-center gap-2 py-3 text-sm">
-        <select
-          value={adding}
-          onChange={(ev) => setAdding(ev.target.value as RuntimeId)}
-          className={field}
-          aria-label="new AI runtime"
-        >
-          {RUNTIMES.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={() => onSave([...ais, newEntry(ais, runtimes, adding)])}
-          className="text-link underline hover:text-hover transition-colors"
-        >
-          Add AI
-        </button>
-      </div>
     </div>
   );
 }
@@ -663,7 +442,22 @@ export function SettingsPage() {
       {SECTIONS.map((s) => (
         <CollapsibleSection key={s.key} title={s.title} help={s.help} {...collapsible(s.key)}>
           {s.key === "ais" ? (
-            <AiListEditor ais={values.ais} runtimes={values.runtimes} onSave={(ais) => void save({ ais })} />
+            <div className="flex flex-col gap-6">
+              <AiListPanel ais={values.ais} runtimes={values.runtimes} onError={setError} />
+              <div>
+                <h3 className="mb-1 font-semibold">Runtimes</h3>
+                <p className="mb-2 text-sm text-muted">
+                  Which AI tools are enabled, the model of each tier, and the other models an AI may pick.
+                </p>
+                <div className="divide-y divide-border">
+                  {leaves(
+                    { runtimes: values.runtimes } as Record<string, unknown>,
+                    { runtimes: defaults.runtimes } as Record<string, unknown>,
+                    [],
+                  )}
+                </div>
+              </div>
+            </div>
           ) : (
             <div className="divide-y divide-border">
               {leaves(

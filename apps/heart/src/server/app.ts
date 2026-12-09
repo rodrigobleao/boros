@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AcknowledgeDigestRequest,
+  AiPreviewRequest,
   ClientMessage,
   Command,
   CreateChatRequest,
@@ -27,6 +28,7 @@ import type { UserTap } from "../metrics/flow";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
+import { aiListView, previewAiList } from "./ai-list";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
 
@@ -44,6 +46,10 @@ export interface AppDeps {
   cliToken?: string;
   /** First-run checklist (decision G7): what is still missing on this Mac. */
   setup?: () => Promise<SetupItem[]>;
+  /** Runtimes installed on this Mac. Absent: the enabled ones. */
+  installedRuntimes?: () => Promise<RuntimeId[]>;
+  /** Runtimes that passed the isolation test. Absent: all of them. */
+  isolated?: (runtime: RuntimeId) => boolean;
 }
 
 export interface SetupItem {
@@ -745,6 +751,36 @@ export function createApp(d: AppDeps) {
   app.get("/api/settings", (c) =>
     c.json({ values: d.settings.get(), defaults: d.settings.defaults(), overrides: d.settings.overrides() }),
   );
+  // The AI list as the Settings page shows it (UI-17): health and quota per AI, and what can be added.
+  const installed = async () => {
+    const list = await (d.installedRuntimes?.() ??
+      Promise.resolve(
+        (Object.keys(d.settings.get().runtimes) as RuntimeId[]).filter(
+          (r) => d.settings.get().runtimes[r].enabled,
+        ),
+      ));
+    return new Set(list);
+  };
+  app.get("/api/ai-list", async (c) =>
+    c.json(
+      aiListView({
+        settings: d.settings.get(),
+        restingUntil: (id) => h.sessions.cooldowns.until(id),
+        usage: (r) => h.usage.get(r),
+        installed: await installed(),
+        isolated: d.isolated ?? (() => true),
+      }),
+    ),
+  );
+  app.post("/api/ai-list/preview", async (c) => {
+    const body = AiPreviewRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) {
+      const issue = body.error.issues[0];
+      const field = issue?.path.join(".") || "body";
+      return c.json({ error: `${field}: ${issue?.message ?? "invalid"}` }, 400);
+    }
+    return c.json(previewAiList(d.settings.get(), body.data.ais, d.isolated ?? (() => true)));
+  });
   app.put("/api/settings", async (c) => {
     const patch = await c.req.json();
     const touchesSecurity = JSON.stringify(patch).match(
