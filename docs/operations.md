@@ -259,8 +259,13 @@ package manager before the fang sees what is left.
   overlap wait, as before.
 - `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles and changelogs (`CHANGELOG.md`,
   `changelog.d/`, `.changeset/`).
-- `scheduler.exclusivePaths`: globs two cards never write at once, besides migrations (`migrations/`,
-  `migrations.*`). Two folder scopes overlap on an exclusive path when the repository tracks a matching file under
+- `scheduler.exclusivePaths`: globs two cards never write at once, besides existing migrations (`migrations/`,
+  `migrations.*`). Adding a numbered migration never waits (ADR 0052): a scope naming a file that does not exist yet
+  (`db/migrations/0020-what.ts`, or `db/migrations/*-what.ts` for whichever number is free) and the registry next to
+  the folder (`db/migrations.ts`) are shared by any number of cards. When a card merges, the heart renumbers its new
+  migrations after the highest on the default branch (in merge order, their `version` and every reference with
+  them) and merges the registry keeping both sides' lines; a scope over the whole migrations folder, or one that
+  names an existing migration, still waits. Two folder scopes overlap on an exclusive path when the repository tracks a matching file under
   the shared folder (read with `git ls-files`, every 5 minutes and after each merge; if it cannot be read, every
   folder overlap waits). Two cards whose plans name the same code symbol in backticks, and refactor cards, also wait.
 - `scheduler.maxConflictShare` (default 0.3): when more than this share of the project's last 20 merges needed
