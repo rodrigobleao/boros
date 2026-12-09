@@ -103,8 +103,8 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
 - **Provisioning** (`provisioning/`): creating repositories (hatch), registering existing ones (coil), reference
   checkouts and prey proposals. Called only when a head asks.
 - **Prey service** (`prey/`): what fits a project, what it adopted, and the evidence for each item.
-- **Scheduler** (`scheduler/`): ready cards (dependencies done, contracts frozen), ordering (critical bugs → critical
-  path → lowest version → oldest), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
+- **Scheduler** (`scheduler/`): ready cards (dependencies done, contracts frozen), ordering (critical cards of any
+  type, a critical fix first → critical path → lowest version → oldest; ADR 0052), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
   `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs and `scheduler.mergeablePaths` never block; any other
   shared file takes up to `scheduler.sharedFileConcurrency` cards, and the conflict is resolved when the later card
   merges. Migrations, `scheduler.exclusivePaths`, a code symbol two cards' plans both name and refactors still lock. A

@@ -1,6 +1,6 @@
 import { Card, CardStatus, type Project } from "@boros/shared";
 import { z } from "zod";
-import type { CardChanges, CardsBackend, CheckState, PullRequestState } from "../core/backend";
+import type { CardChanges, CardsBackend, CheckRun, CheckState, PullRequestState } from "../core/backend";
 
 /** A card write that waits in the outbox while boros is offline (FIX-77), applied in order when it is back. */
 export const QueuedWrite = z.discriminatedUnion("kind", [
@@ -140,6 +140,18 @@ export class CachedBackend implements CardsBackend {
 
   rerunChecks(project: Project, card: Card, branch: string): Promise<void> {
     return this.inner.rerunChecks(project, card, branch);
+  }
+
+  checkRuns(project: Project, card: Card, branch: string): Promise<CheckRun[] | null> {
+    return this.inner.checkRuns(project, card, branch);
+  }
+
+  checkLog(project: Project, card: Card, runId: number): Promise<string> {
+    return this.inner.checkLog(project, card, runId);
+  }
+
+  rerunCheckRuns(project: Project, card: Card, runIds: number[]): Promise<void> {
+    return this.inner.rerunCheckRuns(project, card, runIds);
   }
 
   async merge(project: Project, card: Card, pr: number, title: string): Promise<void> {

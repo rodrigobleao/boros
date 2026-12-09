@@ -4,7 +4,7 @@ import { decideParallelism } from "./parallel";
 import { producedContracts, unknownContracts, unproducedContracts } from "./preflight";
 import { effectiveRisk } from "./risk";
 import { parseScope, scopesOverlap } from "./scope";
-import { blockers, frozenContracts, holder, pickBatch, readyQueue } from "./select";
+import { blockers, frozenContracts, holder, pickBatch, planBatch, readyQueue } from "./select";
 
 let n = 0;
 function card(p: Partial<Card> & { id: string }): Card {
@@ -77,6 +77,51 @@ describe("readyQueue", () => {
     ];
     const order = readyQueue({ ...base, cards }).map((c) => c.id);
     expect(order).toEqual(["B-5", "B-3", "B-2", "B-1"]);
+  });
+
+  it("starts a critical feat before a non-critical fix", () => {
+    const cards = [
+      card({ id: "F-1", type: "fix", createdAt: "2026-01-01T00:00:00Z" }),
+      card({ id: "F-2", priorityCritical: true, version: "v3", createdAt: "2026-01-09T00:00:00Z" }),
+    ];
+    expect(readyQueue({ ...base, cards }).map((c) => c.id)).toEqual(["F-2", "F-1"]);
+    expect(pickBatch({ ...base, cards }, 1).map((c) => c.id)).toEqual(["F-2"]);
+  });
+
+  it("starts a critical fix before a critical feat", () => {
+    const cards = [
+      card({ id: "G-1", priorityCritical: true, createdAt: "2026-01-01T00:00:00Z" }),
+      card({
+        id: "G-2",
+        type: "fix",
+        priorityCritical: true,
+        version: "v3",
+        createdAt: "2026-01-09T00:00:00Z",
+      }),
+    ];
+    expect(pickBatch({ ...base, cards }, 1).map((c) => c.id)).toEqual(["G-2"]);
+  });
+
+  it("ranks a critical card of any type ahead of the critical path", () => {
+    const cards = [
+      card({ id: "H-1" }),
+      card({ id: "H-2", status: "backlog", backlog: "near-term", dependsOn: ["H-1"] }),
+      card({ id: "H-3", type: "chore", priorityCritical: true }),
+    ];
+    expect(readyQueue({ ...base, cards }).map((c) => c.id)).toEqual(["H-3", "H-1"]);
+  });
+});
+
+describe("planBatch with critical cards", () => {
+  it("still lets an aged card go first and hold its files (FIX-99)", () => {
+    const cards = [
+      card({ id: "K-1", writeScope: ["src/shared/**"], createdAt: "2026-01-09T00:00:00Z" }),
+      card({ id: "K-2", writeScope: ["src/shared/**"], createdAt: "2026-01-01T00:00:00Z" }),
+    ];
+    const waited = new Map([["K-1", 3]]);
+    const plan = planBatch({ ...base, cards, waited }, 2);
+    expect(plan.picked.map((c) => c.id)).toEqual(["K-1"]);
+    expect(plan.waiting.has("K-2")).toBe(true);
   });
 });
 

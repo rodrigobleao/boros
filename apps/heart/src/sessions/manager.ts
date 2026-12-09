@@ -30,7 +30,8 @@ import {
   type PermissionLevel,
   type RuntimeAdapter,
 } from "../runtimes/types";
-import { buildPolicy } from "../sandbox/policy";
+import { buildPolicy, type SandboxPolicy } from "../sandbox/policy";
+import type { ApiKeyGate } from "../secrets/proxy";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
 import { type CallContext, type CallOutcome, type Phase, UsageLedger } from "../usage/ledger";
@@ -137,6 +138,11 @@ interface Live {
   route: ResolvedRole | null;
   /** Why the current turn failed for availability, other than a rate-limit rejection (that is `quota`). */
   unavailable: AvailabilityCause | null;
+  /**
+   * On an `apiKey` AI, until its key is known to be stored: resolves with why it cannot be used (no key, no proxy), or
+   * null. Messages wait for it, so a missing key fails the turn for availability before the runtime runs.
+   */
+  keyCheck: Promise<string | null> | null;
 }
 
 /** Why an AI rests (kv key prefix), next to its cooldown. */
@@ -193,6 +199,8 @@ export class SessionManager {
        * them.
        */
       inspector?: (project: string | null) => InspectorTool[];
+      /** The heart's API-key proxy (HEART-57): sessions on `apiKey` AIs get its URL and a token of their own. */
+      apiKeys?: ApiKeyGate;
       now?: () => Date;
     },
   ) {
@@ -355,6 +363,7 @@ export class SessionManager {
       allowWebSearch: spec.allowWebSearch,
       tempDir: join(this.tempRoot, info.id),
     });
+    const keyCheck = route ? this.grantKey(info.id, route.ai, sandbox) : null;
     const agent = adapter.start({
       cwd: spec.cwd,
       model,
@@ -390,6 +399,7 @@ export class SessionManager {
       quotaWait: false,
       route,
       unavailable: null,
+      keyCheck,
     };
     if (route) this.keepRoute(info.id, route);
     this.refused.delete(info.id);
@@ -432,6 +442,35 @@ export class SessionManager {
     if (note) this.record(info.id, "system", note);
     void this.pump(live);
     return info;
+  }
+
+  /**
+   * A session on an `apiKey` AI: its runtime gets the key proxy's URL and a token of its own in the variables its
+   * endpoint names, never the key. Returns the check its messages wait for; null for other AIs.
+   */
+  private grantKey(sessionId: string, aiId: string, sandbox: SandboxPolicy): Promise<string | null> | null {
+    const entry = this.deps.settings.get().ais.find((e) => e.id === aiId);
+    if (entry?.authKind !== "apiKey") return null;
+    const { endpoint } = entry;
+    const proxy = this.deps.apiKeys;
+    if (!endpoint) return Promise.resolve(`${aiId} is an apiKey AI without an endpoint`);
+    if (!proxy) return Promise.resolve("this heart has no API key proxy");
+    try {
+      const grant = proxy.issue(sessionId, entry.id, endpoint);
+      sandbox.env[endpoint.urlEnv] = grant.url;
+      sandbox.env[endpoint.tokenEnv] = grant.token;
+    } catch (e) {
+      return Promise.resolve(e instanceof Error ? e.message : String(e));
+    }
+    return proxy.hasKey(entry.id).then(
+      (has) => (has ? null : `no API key for ${entry.id} in the Keychain: run \`boros key set ${entry.id}\``),
+      (e: unknown) => `the Keychain could not be read: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+
+  /** Whether the provider refused the session's key (or it was missing) since the last turn ended. */
+  private keyRejected(live: Live): boolean {
+    return this.deps.apiKeys?.takeRejected(live.info.id) ?? false;
   }
 
   private keepRoute(id: string, r: ResolvedRole): void {
@@ -582,9 +621,26 @@ export class SessionManager {
     live.unavailable = null;
     live.activeAt = Date.now();
     live.quotaWait = false;
+    this.deps.apiKeys?.takeRejected(sessionId);
     this.setState(live, "running");
     const done = new Promise<TurnResult>((resolve) => live.waiters.push(resolve));
-    live.agent.send(facts ? `${facts}\n\n---\n\n${text}` : text);
+    const message = facts ? `${facts}\n\n---\n\n${text}` : text;
+    const check = live.keyCheck;
+    if (!check) live.agent.send(message);
+    // Chained on the same check, messages keep their order.
+    else
+      void check.then((problem) => {
+        if (this.live.get(sessionId) !== live) return;
+        if (problem === null) {
+          live.keyCheck = null;
+          live.agent.send(message);
+          return;
+        }
+        // The runtime is never asked: the AI is unavailable (auth) and the work may move to the next one.
+        live.unavailable = "auth";
+        this.record(sessionId, "system", `error: ${problem}`);
+        this.resolve(live, { text: "", isError: true, costUsd: live.info.costUsd, tokens: live.tokens });
+      });
     return done;
   }
 
@@ -635,6 +691,7 @@ export class SessionManager {
     this.setState(live, "ended");
     live.agent.close();
     this.live.delete(sessionId);
+    this.deps.apiKeys?.revoke(sessionId);
     this.removeTemp(sessionId);
   }
 
@@ -747,6 +804,7 @@ export class SessionManager {
           if (e.rejected) live.quota = { window: e.window, resetsAt: e.resetsAt };
           break;
         case "error":
+          if (this.keyRejected(live)) live.unavailable = "auth";
           live.unavailable ??= e.unavailable ?? availabilityCause(e.message);
           this.record(live.info.id, "system", `error: ${e.message}`);
           this.settle(live, "error");
@@ -762,14 +820,19 @@ export class SessionManager {
           });
           break;
         case "result": {
+          // A key the provider refused (or a missing one) makes the turn an availability failure, whatever the agent
+          // made of the refusal.
+          const keyRefused = this.keyRejected(live);
+          if (keyRefused) live.unavailable = "auth";
+          const isError = e.isError || keyRefused;
           // A resumed turn that failed before doing anything, and not for quota: the runtime refused the resume.
-          if (live.resuming && e.isError && !live.quota && !live.buffer.trim()) {
+          if (live.resuming && isError && !live.quota && !live.buffer.trim()) {
             this.settle(live, "error");
             this.refuseResume(live);
             break;
           }
-          if (!e.isError) live.resuming = false;
-          if (e.isError && !live.quota) live.unavailable ??= e.unavailable ?? availabilityCause(e.text);
+          if (!isError) live.resuming = false;
+          if (isError && !live.quota) live.unavailable ??= e.unavailable ?? availabilityCause(e.text);
           const costUsd = live.priorCostUsd + e.costUsd;
           const delta = Math.max(0, costUsd - live.info.costUsd);
           live.info = { ...live.info, costUsd };
@@ -797,7 +860,7 @@ export class SessionManager {
             this.now(),
             this.now(),
           );
-          const outcome = live.swallowResult ? "loop" : !e.isError ? "ok" : live.quota ? "quota" : "error";
+          const outcome = live.swallowResult ? "loop" : !isError ? "ok" : live.quota ? "quota" : "error";
           this.settle(live, outcome, e.models);
           this.publishSession(live.info);
           const text = e.text || live.buffer;
@@ -806,7 +869,7 @@ export class SessionManager {
             live.swallowResult = false;
             break;
           }
-          this.resolve(live, { text, isError: e.isError, costUsd, tokens: live.tokens });
+          this.resolve(live, { text, isError, costUsd, tokens: live.tokens });
           break;
         }
       }
@@ -820,6 +883,7 @@ export class SessionManager {
     if (this.live.get(live.info.id) === live) {
       this.setState(live, "ended");
       this.live.delete(live.info.id);
+      this.deps.apiKeys?.revoke(live.info.id);
       this.removeTemp(live.info.id);
     }
   }

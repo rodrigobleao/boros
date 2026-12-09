@@ -194,6 +194,32 @@ export const EXECUTOR_ROLES: readonly Role[] = ["fang", "handoff"];
 
 const aiId = z.string().regex(/^[a-z0-9][a-z0-9._-]*$/, "lower-case id: letters, digits, . _ -");
 
+const envName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "environment variable name");
+
+/** An HTTPS base URL with no credentials, query or fragment: the only place an API key is ever sent. */
+const httpsBase = z
+  .string()
+  .trim()
+  .regex(
+    /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~!$&'()*+,;=:%/-]*)?$/,
+    "an https:// base URL without credentials, query or fragment",
+  );
+
+/**
+ * Where an `apiKey` entry's model is served (HEART-57). The runtime never gets the key: it gets the heart's loopback
+ * proxy URL in `urlEnv` and a per-session token in `tokenEnv`, and the proxy swaps the token for the key from the
+ * macOS Keychain (`boros key set <id>`) and forwards to `baseUrl` only.
+ */
+export const ApiEndpoint = z.object({
+  /** The provider's base URL (`https://api.anthropic.com`); request paths are appended to it. */
+  baseUrl: httpsBase,
+  /** The variable the runtime reads its base URL from (`ANTHROPIC_BASE_URL`). */
+  urlEnv: envName,
+  /** The variable the runtime reads its API key from (`ANTHROPIC_API_KEY`): it holds the session's token. */
+  tokenEnv: envName,
+});
+export type ApiEndpoint = z.infer<typeof ApiEndpoint>;
+
 /**
  * One AI of the catalogue (ADR 0051): a model on a runtime and what it can do. Which roles it plays, for which
  * risks and in which order, is the routing matrix's (`routing.matrix`).
@@ -211,6 +237,8 @@ export const AiEntry = z.object({
   effort: Effort.optional(),
   /** The runtime's tier this model stands for, as sessions show it; absent = the tier that names the model. */
   tier: Tier.optional(),
+  /** Required for `apiKey` entries: the endpoint the heart's key proxy forwards to. */
+  endpoint: ApiEndpoint.optional(),
 });
 export type AiEntry = z.infer<typeof AiEntry>;
 
@@ -304,7 +332,11 @@ export const SettingsSchema = z.object({
   ais: z
     .array(AiEntry)
     .min(1)
-    .refine((list) => new Set(list.map((e) => e.id)).size === list.length, "AI ids must be unique"),
+    .refine((list) => new Set(list.map((e) => e.id)).size === list.length, "AI ids must be unique")
+    .refine(
+      (list) => list.every((e) => e.authKind !== "apiKey" || e.endpoint !== undefined),
+      "an apiKey AI needs an endpoint (baseUrl, urlEnv, tokenEnv)",
+    ),
   routing: z.object({
     /** How long an AI that failed for availability rests when its runtime gives no reset time. */
     cooldownMinutes: z.number().positive(),

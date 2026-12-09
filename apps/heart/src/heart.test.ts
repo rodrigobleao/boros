@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import {
   createCards,
   git,
   newCard,
+  replaceHeart,
   report,
   setup,
   stopHeart,
@@ -15,8 +16,13 @@ import {
 } from "../test/heart-setup";
 import { tempDir } from "../test/temp";
 import type { CardsBackend, MemoryBackend } from "./core/backend";
+import { Heart } from "./heart";
 import type { ReleaseHost } from "./release/host";
+import { FakeAdapter } from "./runtimes/fake";
+import type { AgentSession, StartOptions } from "./runtimes/types";
 import { AGED_ROUNDS } from "./scheduler/select";
+import { MemoryKeyStore } from "./secrets/keys";
+import { KeyProxy } from "./secrets/proxy";
 import { createApp } from "./server/app";
 
 afterEach(stopHeart);
@@ -1299,5 +1305,110 @@ describe("boros's own releases (HEART-64)", () => {
     await t.heart.tick();
     await t.settled();
     expect(t.prs).toEqual([]);
+  });
+});
+
+describe("API keys through the heart's proxy (HEART-57)", () => {
+  const KEY = "sk-known-fake-key-0a1b2c3d4e5f60718293a4b5";
+  const endpoint = {
+    baseUrl: "https://api.example.com",
+    urlEnv: "REMOTE_BASE_URL",
+    tokenEnv: "REMOTE_API_KEY",
+  };
+
+  /** A runtime that calls its model through the proxy URL and token of its environment before each turn. */
+  class ProxyCallingAdapter extends FakeAdapter {
+    constructor(private readonly proxy: KeyProxy) {
+      super({ respond: () => "hello from the remote model" });
+    }
+
+    override start(opts: StartOptions): AgentSession {
+      const inner = super.start(opts);
+      let chain = Promise.resolve();
+      return {
+        ...inner,
+        send: (text) => {
+          chain = chain.then(async () => {
+            const url = opts.sandbox.env[endpoint.urlEnv];
+            const token = opts.sandbox.env[endpoint.tokenEnv] ?? "";
+            await (
+              await this.proxy.handle(
+                new Request(`${url}/v1/messages`, {
+                  method: "POST",
+                  headers: { "x-api-key": token },
+                  body: text,
+                }),
+              )
+            ).text();
+            inner.send(text);
+          });
+        },
+      };
+    }
+  }
+
+  function filesText(dir: string): string {
+    let text = "";
+    for (const name of readdirSync(dir)) {
+      if (name === ".git") continue;
+      const path = join(dir, name);
+      text += statSync(path).isDirectory() ? filesText(path) : readFileSync(path, "utf8");
+    }
+    return text;
+  }
+
+  it("runs a head chat on an API key AI and writes the key into no environment, transcript or log", async () => {
+    const t = setup({});
+    const upstream: string[] = [];
+    const proxy = new KeyProxy({
+      keys: new MemoryKeyStore({ "remote-a": KEY }),
+      forward: async (url, init) => {
+        upstream.push(`${url} ${new Headers(init.headers).get("x-api-key")}`);
+        return new Response("{}");
+      },
+      serve: async () => ({ url: "http://127.0.0.1:7999", close: () => {} }),
+    });
+    await proxy.listen();
+    const adapter = new ProxyCallingAdapter(proxy);
+    stopHeart();
+    const h = new Heart({ ...t.heart.d, adapters: { fake: adapter }, apiKeys: proxy });
+    replaceHeart(h);
+    t.settings.update({
+      ais: [
+        {
+          id: "remote-a",
+          runtime: "fake",
+          model: "remote-model",
+          family: "remotes",
+          authKind: "apiKey",
+          capabilities: {
+            toolUse: true,
+            contextWindow: 200_000,
+            reasoning: true,
+            sandbox: true,
+            web: false,
+            resume: true,
+          },
+          endpoint,
+          roles: ["head"],
+          riskCeiling: "high",
+        },
+        ...t.settings.get().ais,
+      ],
+    });
+    const head = h.head("app");
+    const turn = await h.sessions.send(head.id, "hello");
+    expect(turn).toMatchObject({ isError: false, text: "hello from the remote model" });
+    h.sessions.end(head.id);
+    // The provider got the key: the checks below are not vacuous.
+    expect(upstream).toEqual([`https://api.example.com/v1/messages ${KEY}`]);
+    expect(adapter.sessions[0]?.sandbox.env[endpoint.urlEnv]).toBe("http://127.0.0.1:7999");
+    expect(JSON.stringify(adapter.sessions)).not.toContain(KEY);
+    expect(Object.values(process.env).join("\n")).not.toContain(KEY);
+    expect(filesText(t.paths.home)).not.toContain(KEY);
+    expect(filesText(t.code)).not.toContain(KEY);
+    for (const { name } of t.db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'"))
+      expect(JSON.stringify(t.db.all(`SELECT * FROM "${name}"`))).not.toContain(KEY);
+    expect(t.logged.join("\n")).not.toContain(KEY);
   });
 });
