@@ -45,3 +45,31 @@ describe("the migration registry", () => {
     db.close();
   });
 });
+
+describe("indexes for the heart's hot queries", () => {
+  const plan = (db: Db, sql: string) =>
+    db
+      .all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
+      .map((r) => r.detail)
+      .join("\n");
+
+  it("reads the window capacity's ledger cost by runtime and time through an index", () => {
+    const db = new Db(":memory:");
+    const detail = plan(
+      db,
+      "SELECT SUM(cost_usd) FROM llm_calls WHERE runtime = 'claude' AND at >= '2026' AND at <= '2027'",
+    );
+    expect(detail).toContain("llm_calls_runtime_at");
+    db.close();
+  });
+
+  it("reads a session's last run through an index", () => {
+    const db = new Db(":memory:");
+    const detail = plan(
+      db,
+      "SELECT input_tokens FROM runs WHERE session_id = 's' ORDER BY rowid DESC LIMIT 1",
+    );
+    expect(detail).toContain("runs_session");
+    db.close();
+  });
+});

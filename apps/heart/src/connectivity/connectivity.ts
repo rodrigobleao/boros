@@ -333,13 +333,36 @@ export class Connectivity<W> {
   }
 }
 
-/** Whether something answers on the internet: GitHub's API, with a timeout. */
-export async function probeInternet(url = "https://api.github.com", timeoutMs = 5_000): Promise<boolean> {
-  try {
-    await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(timeoutMs) });
-    return true;
-  } catch {
-    // Any failure to get an answer means no connection for boros's purposes.
-    return false;
+/** What probeInternet uses to reach the network and read the clock: injected in tests. */
+export interface ProbeDeps {
+  fetch: (url: string, init: { method: string; signal: AbortSignal }) => Promise<unknown>;
+  now: () => number;
+}
+
+const realProbe: ProbeDeps = { fetch: (url, init) => fetch(url, init), now: () => Date.now() };
+
+/** How many probes in a row may end late before the heart's own stall, not the network, is taken as the cause. */
+const STALLED_PROBES = 3;
+
+/**
+ * Whether something answers on the internet: GitHub's API, with a timeout. A failure that ends well past the timeout
+ * means the heart's own event loop was held (synchronous work kept the answer from being read), not that the network
+ * is gone: the probe tries again, and a heart that stays stalled is not called offline for it.
+ */
+export async function probeInternet(
+  url = "https://api.github.com",
+  timeoutMs = 5_000,
+  deps: ProbeDeps = realProbe,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < STALLED_PROBES; attempt++) {
+    const start = deps.now();
+    try {
+      await deps.fetch(url, { method: "HEAD", signal: AbortSignal.timeout(timeoutMs) });
+      return true;
+    } catch {
+      // On time: no answer means no connection for boros's purposes.
+      if (deps.now() - start < timeoutMs * 2) return false;
+    }
   }
+  return true;
 }
