@@ -103,6 +103,8 @@ export class HeartScheduling {
       !HEART_CARD.test(c.id) &&
       !unproduced.has(c.id) &&
       !this.editing.has(`${c.project}/${c.id}`) &&
+      // The judge decides its refreshed write scope first (FIX-107).
+      !this.scopePending(c.project, c.id) &&
       // Paused for quota: it stays in Ready, held until its stored wake-up is due (HEART-23).
       !this.wakeups.holding(c.project, c.id, now) &&
       filter(c);
@@ -143,10 +145,12 @@ export class HeartScheduling {
       }
       const cards =
         cardsBy.get(slug) ??
-        (await this.cards(project).catch((e: unknown) => {
-          this.problem(e, `card list of ${slug} to resume ${id} after a restart`);
-          return null;
-        }));
+        (await this.cards(project)
+          .then((cards) => this.refreshScopes(project, cards))
+          .catch((e: unknown) => {
+            this.problem(e, `card list of ${slug} to resume ${id} after a restart`);
+            return null;
+          }));
       if (!cards) {
         left.push(key);
         continue;
@@ -215,8 +219,9 @@ export class HeartScheduling {
       JSON.stringify(card.writeScope.map((w) => parseScope(w, card.repo))),
       this.now().toISOString(),
     );
-    const p = this.runner
-      .run(project, card)
+    // Every way a card starts (tick, bite, resume, express) refreshes its write scope first (FIX-107).
+    const p = this.freshScope(project, card)
+      .then((fresh) => (fresh ? this.runner.run(project, fresh) : undefined))
       .catch((e) => this.problem(e, `${card.id}`))
       .finally(() => {
         this.running.delete(key);
@@ -438,7 +443,8 @@ export class HeartScheduling {
     for (const p of projects) {
       if (!this.economy.hungry(p.slug)) continue;
       const cards = await this.cards(p).catch(() => null);
-      if (cards) cardsBy.set(p.slug, cards);
+      // Write scopes follow the code: the scheduler plans from the files as they are on the default branch now.
+      if (cards) cardsBy.set(p.slug, await this.refreshScopes(p, cards));
     }
     const startableIn = (slug: string) =>
       this.pick(cardsBy.get(slug) ?? [], this.economy.eligible(slug)) !== undefined;
@@ -447,7 +453,8 @@ export class HeartScheduling {
     const runnableIn = (slug: string, cards: Card[]) => {
       const eligible = this.economy.eligible(slug);
       const unproduced = unproducedContracts(cards);
-      return (c: Card) => !HEART_CARD.test(c.id) && !unproduced.has(c.id) && eligible(c);
+      return (c: Card) =>
+        !HEART_CARD.test(c.id) && !unproduced.has(c.id) && !this.scopePending(c.project, c.id) && eligible(c);
     };
     const startable = states
       .filter((x) => x.eating)

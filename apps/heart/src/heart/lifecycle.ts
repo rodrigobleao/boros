@@ -1,6 +1,6 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Card, ConnectivityState, EventName, HealthReport } from "@boros/shared";
+import type { Card, CardStatus, ConnectivityState, EventName, HealthReport } from "@boros/shared";
 import { clock } from "../connectivity/connectivity";
 import { Git } from "../git";
 import type { Heart } from "../heart";
@@ -8,6 +8,12 @@ import { healthReport } from "../server/health";
 import { parseFangReport } from "../sessions/protocol";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
 import { ADOPT, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } from "./support";
+
+/** Set per project once the one-off scope refresh of FIX-107 ran. */
+export const SCOPE_REFRESH_ONCE = "scope-refresh.once";
+
+/** The cards the one-off refreshes: every planned card nobody works on. */
+const PLANNED: ReadonlySet<CardStatus> = new Set<CardStatus>(["backlog", "ready"]);
 
 /** Starting, recovering after a restart, stopping and draining the heart. */
 export class HeartLifecycle {
@@ -40,6 +46,8 @@ export class HeartLifecycle {
     // A heart that boots during an outage keeps probing until the connection returns.
     this.connectivity.start();
     void this.recover()
+      // Once, on the first boot with FIX-107: every planned card's write scope follows the code as it is now.
+      .then(() => this.refreshScopesOnce())
       .then(() => this.readQuotas(true))
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
       // After a restart no session of the previous process runs: the first sweep removes their temp folders.
@@ -49,6 +57,24 @@ export class HeartLifecycle {
       .catch((e) => this.problem(e));
     this.timer = setInterval(() => this.wake(), tickMs);
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
+  }
+
+  /**
+   * The one-off of FIX-107, once per project: the write scopes of its backlog and Ready cards follow the default
+   * branch (paths split, moved or deleted by merges, files a release assembles). Each change is posted on its card
+   * and goes in the undo log. A project whose cards cannot be read is tried again at the next boot.
+   */
+  async refreshScopesOnce(this: Heart): Promise<void> {
+    for (const project of this.projects.list()) {
+      const key = `${SCOPE_REFRESH_ONCE}:${project.slug}`;
+      if (this.d.db.kvGet(key)) continue;
+      try {
+        await this.refreshScopes(project, await this.cards(project), PLANNED);
+        this.d.db.kvSet(key, this.now().toISOString());
+      } catch (e) {
+        this.problem(e, `refreshing the write scopes of ${project.slug} once`);
+      }
+    }
   }
 
   /** One janitor sweep (principle 9); its failures are reported, never thrown. */

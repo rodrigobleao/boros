@@ -281,6 +281,22 @@ starts a card respects reservations: eat, Self-consumption, a resumed card, an u
 `bite <id>`, which answers with the reservation instead of starting the card. Cards that touch no reserved file keep
 filling free slots, and two aged cards on the same files start in their priority order.
 
+Write scopes follow the code (FIX-107). Before each tick plans, and again whenever a card starts (eat, `bite <id>`
+on a project that is not eating, a resume after a restart, an express fix), a Ready card's plain paths (never globs, never other repositories' paths) are read against the project's default
+branch, counting only merges since the card was planned or last refreshed:
+
+- a file a merge split into modules, keeping the file, adds the modules; a file a merge renamed or split and deleted
+  is replaced by where its content went (git's rename, or new files holding at least half of its lines);
+- a changelog a release assembles from `changelog.d/` fragments (such as `brain/CHANGELOG.md`) is dropped;
+- a file deleted with no successor is dropped; a path never on the default branch is a file the card creates and stays.
+
+Each change is a comment on the card ("Write scope refreshed") and an `update_card` entry in the undo log. When a
+deleted file's content went nowhere clearly, or the refresh would leave the card with no path, boros's judge decides
+(replace, drop or keep the path; keep the old scope or block the card) and the card does not start until it has;
+nothing is added to a scope without that decision. On the first boot with FIX-107, every backlog and Ready card of
+each project is refreshed once (kv `scope-refresh.once:<project>`); a backlog card's unclear paths are dropped
+instead of asked about, since it is planned again when promoted.
+
 ### Quota readings
 
 boros never calls a model only to read quota. It reads the quota from the work agents already do: Claude's rate limit
