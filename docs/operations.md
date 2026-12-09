@@ -390,6 +390,8 @@ GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs fo
 - Update: the runner updates itself; to reinstall, `./svc.sh uninstall`, `./config.sh remove`, then configure again
   with a token from `gh api -X POST repos/rodrigobleao/boros/actions/runners/registration-token`.
 - The runners need the state volume mounted; while it is not, jobs wait in the queue.
+- The runners share the Mac with each other and with card sessions, so a test's wall-clock time can be many times its
+  time alone. `apps/ui` runs its tests with two workers (`--maxWorkers=2`) for that reason.
 
 ## Troubleshooting
 
