@@ -1895,6 +1895,49 @@ describe("retrying a blocked card", () => {
     });
   });
 
+  describe("whose saved pull request is no longer open (FIX-23)", () => {
+    const savedNumber = (t: Awaited<ReturnType<typeof blockedCard>>) =>
+      (JSON.parse(t.db.kvGet("pr:app/APP-1") ?? "{}") as { number?: number }).number;
+
+    it("merges through the reopened pull request after its cancel is undone (HEART-40)", async () => {
+      const t = await blockedCard({ origin: true });
+      await t.say({ action: "cancel_card", card: "APP-1", reason: "not needed" });
+      expect(t.backend.prs).toEqual([expect.objectContaining({ closed: true, merged: false })]);
+      const cancel = t.heart.undoLog.list("app").find((e) => e.action === "cancel_card");
+      await t.heart.undo(cancel?.id ?? "");
+      await t.rerun();
+      expect(t.status()).toBe("done");
+      expect(t.backend.prs).toEqual([expect.objectContaining({ closed: false, merged: true })]);
+    });
+
+    it("reopens a pull request closed by hand and merges it", async () => {
+      const t = await blockedCard({ origin: true });
+      await t.backend.closePullRequests(
+        t.heart.projects.get("app"),
+        Card.parse(t.backend.cards.get("app/APP-1")),
+      );
+      await t.retry();
+      await t.rerun();
+      expect(t.status()).toBe("done");
+      expect(t.backend.prs).toEqual([expect.objectContaining({ closed: false, merged: true })]);
+    });
+
+    it.each([
+      { gone: "cannot be reopened", left: { closed: true, reopenRefused: true } },
+      { gone: "was already merged", left: { merged: true } },
+    ])("opens a new pull request when the saved one $gone, naming both on the issue", async ({ left }) => {
+      const t = await blockedCard({ origin: true });
+      Object.assign(t.backend.prs[0] ?? {}, left);
+      await t.retry();
+      await t.rerun();
+      expect(t.status()).toBe("done");
+      expect(t.backend.prs).toHaveLength(2);
+      expect(t.backend.prs[1]).toMatchObject({ branch: BRANCH, merged: true });
+      expect(savedNumber(t)).toBe(2);
+      expect(t.backend.comments.map((c) => c.body)).toContainEqual(expect.stringMatching(/#1\b[\s\S]*#2\b/));
+    });
+  });
+
   const LESSONS = ".claude/rules/lessons.md";
   /**
    * APP-1's branch as an earlier boros left it: with the heart's own lessons commit on it, and the union attribute
