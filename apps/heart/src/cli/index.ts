@@ -4,6 +4,7 @@ import { homedir, platform } from "node:os";
 import { execa } from "execa";
 import { Passkeys } from "../auth/passkeys";
 import { ConfigError, configFile } from "../config/config";
+import { GitHubBackend } from "../core/backend";
 import { Hub } from "../core/hub";
 import { Db } from "../db/database";
 import { EVAL_USAGE, formatSuite, parseEvalArgs } from "../evals/cli";
@@ -12,9 +13,11 @@ import { runEval } from "../evals/run";
 import { EvalStore } from "../evals/store";
 import { evalTempRoot } from "../evals/temp";
 import { Git } from "../git";
+import { GitHub } from "../github/github";
 import { pushHealth } from "../notifications/notifier";
 import { type BorosPaths, borosPaths } from "../paths";
 import { loadPrey } from "../prey/prey";
+import { Projects } from "../projects";
 import { replicaChecks, replicaDir } from "../replica/replica";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
@@ -24,6 +27,7 @@ import { SessionManager } from "../sessions/manager";
 import { SettingsStore, settingsPaths } from "../settings/store";
 import { CONTROL_USAGE, controlRequest, sendControl } from "./control";
 import { expectedHomeId, stateVolumeChecks } from "./doctor";
+import { EVAL_CASES_USAGE, type EvalCasesCommand, parseEvalCaseArgs, runEvalCases } from "./eval-cases";
 import { INSTALL_USAGE, install, HEART_LABEL as LABEL, migrateInstall, plistPath } from "./install";
 import { runIsolationTest } from "./isolation";
 
@@ -152,14 +156,38 @@ async function doctor(paths: BorosPaths, withIsolation: boolean) {
   return problems;
 }
 
+/** `boros eval extract|seed …` (ADR 0034): cases made from the project's merged cards, read from GitHub. */
+async function evalCases(paths: BorosPaths, command: EvalCasesCommand): Promise<number> {
+  try {
+    const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
+    const projects = new Projects(paths.projectsFile);
+    say(
+      await runEvalCases(
+        {
+          project: (slug) => projects.get(slug),
+          backend: new GitHubBackend(() => GitHub.fromGhCli()),
+          evalsDir: settings.get().evals.dir,
+        },
+        command,
+      ),
+    );
+    return 0;
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
+}
+
 /**
  * `boros eval run …` (ADR 0034): runs the selection on this Mac with the current brain, with no GitHub backend, and
  * stores the results in the heart's database.
  */
 async function evals(paths: BorosPaths, args: string[]): Promise<number> {
+  const command = parseEvalCaseArgs(args);
+  if (command) return evalCases(paths, command);
   const parsed = parseEvalArgs(args);
   if (!parsed) {
-    say(`usage: ${EVAL_USAGE}`);
+    say(`usage: ${EVAL_USAGE}\n${EVAL_CASES_USAGE}`);
     return 1;
   }
   const { isolationResults } = await import("../main");
@@ -306,6 +334,7 @@ async function main() {
       if (!request) {
         say("usage: boros <install | start [--demo] | stop | pair | doctor [--isolation] | upgrade>");
         say(`       ${EVAL_USAGE}`);
+        say(`       ${EVAL_CASES_USAGE.replaceAll("\n", "\n       ")}`);
         say(`       ${INSTALL_USAGE}`);
         say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);
         return;
