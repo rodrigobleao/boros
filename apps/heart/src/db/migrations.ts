@@ -16,6 +16,7 @@ import { migration as m15 } from "./migrations/0015-card-migrations";
 import { migration as m16 } from "./migrations/0016-merge-outcomes";
 import { migration as m17 } from "./migrations/0017-quota-fractions";
 import { migration as m18 } from "./migrations/0018-quota-wakeups";
+import { migration as m19 } from "./migrations/0019-window-capacity";
 import type { Migration } from "./migrations/migration";
 
 export type { Migration } from "./migrations/migration";
@@ -43,4 +44,5 @@ export const MIGRATIONS: Migration[] = [
   m16,
   m17,
   m18,
+  m19,
 ];

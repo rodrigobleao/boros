@@ -13,6 +13,7 @@ import {
   StartInterviewsRequest,
   SwapDecisionRequest,
   Tier,
+  USAGE_FORECAST_NOTE,
 } from "@boros/shared";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
@@ -189,6 +190,8 @@ export function createApp(d: AppDeps) {
         status: projectStatus({ cards: h.cardStatuses(p.slug), sessions: h.sessions.list(p.slug) }),
       })),
       usage: h.usage.all(),
+      usageForecast: h.usage.all().flatMap((u) => h.usage.forecasts(u.runtime)),
+      usageForecastNote: USAGE_FORECAST_NOTE,
       feastRuntime: h.economy.runtime(),
       unread: h.notifier.unread(),
       approvals: h.runner.pendingApprovals(),
