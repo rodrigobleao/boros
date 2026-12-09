@@ -484,6 +484,8 @@ export class Heart {
       agentTempDirs: this.agentTempDirs,
       recovery: this.recovery,
       conflictProtocol: () => conflictProtocol(d.paths.brain),
+      // Read from the backend itself: nothing of it is cached.
+      ...(d.backend.failedJobs ? { failedJobs: d.backend.failedJobs.bind(d.backend) } : {}),
       ...(d.lockfileExec ? { lockfileExec: d.lockfileExec } : {}),
     });
     this.cardIds = new CardIds(d.db);

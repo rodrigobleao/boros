@@ -84,3 +84,69 @@ describe("squashMerge", () => {
     expect(String(error)).toMatch(/Merge already in progress.*#7.*bad gateway/);
   });
 });
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+const run = (id: number, name: string, conclusion: string, app = "github-actions") => ({
+  id,
+  name,
+  conclusion,
+  status: "completed",
+  app: { slug: app },
+  html_url: `https://github.com/o/r/runs/${id}`,
+});
+
+/** A GitHub that answers from memory: no network. */
+function github(runs: unknown[], logs: () => Response) {
+  const fetch = async (input: string | URL | Request): Promise<Response> => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/check-runs")) return json({ total_count: runs.length, check_runs: runs });
+    if (url.endsWith("/logs")) return logs();
+    return json({
+      steps: [
+        { name: "Install", conclusion: "success", started_at: null, completed_at: null },
+        {
+          name: "Test",
+          conclusion: "failure",
+          started_at: "2026-12-08T10:00:00Z",
+          completed_at: "2026-12-08T10:00:09Z",
+        },
+      ],
+    });
+  };
+  return GitHub.withToken("test", fetch);
+}
+
+const text = () => new Response("boom", { headers: { "content-type": "text/plain" } });
+
+describe("the failed jobs of a ref", () => {
+  it("returns each failed job with its failing steps and log", async () => {
+    const gh = github([run(1, "check", "failure"), run(2, "docs", "success")], text);
+    expect(await gh.failedJobs("o/r", "branch")).toEqual([
+      {
+        job: "check",
+        steps: [{ name: "Test", startedAt: "2026-12-08T10:00:00Z", completedAt: "2026-12-08T10:00:09Z" }],
+        log: "boom",
+      },
+    ]);
+  });
+
+  it("keeps the step and says why when the log cannot be downloaded", async () => {
+    const gh = github([run(1, "check", "failure")], () => json({ message: "Gone" }, 410));
+    const [job] = await gh.failedJobs("o/r", "branch");
+    expect(job).toMatchObject({ job: "check", steps: [{ name: "Test" }] });
+    expect(job && "unavailable" in job ? job.unavailable : "").toContain("Gone");
+  });
+
+  it("points at a check that is not a GitHub Actions job", async () => {
+    const gh = github([run(3, "external", "timed_out", "circleci")], text);
+    expect(await gh.failedJobs("o/r", "branch")).toEqual([
+      {
+        job: "external",
+        steps: [],
+        unavailable: "not a GitHub Actions job, see https://github.com/o/r/runs/3",
+      },
+    ]);
+  });
+});

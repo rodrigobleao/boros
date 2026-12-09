@@ -6774,6 +6774,69 @@ describe("blocked-card recovery (ADR 0040)", () => {
     expect(t.heart.recovery.get("app", "APP-1")?.attempts).toEqual({ ci_failed: 1 });
   });
 
+  const failingCi = async () => {
+    const t = await recovering({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/a.ts": "a\n" },
+    });
+    t.backend.checks = async () => "failure";
+    return t;
+  };
+  const secret = `ghp_${"a".repeat(36)}`;
+  const failedJob = {
+    job: "check",
+    steps: [{ name: "Run pnpm check", startedAt: null, completedAt: null }],
+    log: [
+      "2026-12-08T10:00:00.0000000Z \u001b[31mAssertionError: expected 1 to be 2\u001b[0m",
+      `2026-12-08T10:00:01.0000000Z using ${secret}`,
+      "2026-12-08T10:00:02.0000000Z ##[error]Process completed with exit code 1.",
+    ].join("\n"),
+  };
+
+  it("names the failing job and step and carries its masked log to the issue and the retry brief", async () => {
+    const t = await failingCi();
+    t.backend.failedJobLogs = [failedJob];
+    await t.bite();
+    const stop = t.stops().at(-1) ?? "";
+    expect(stop).toContain("CI failed on the pull request. Failing: `check` at step `Run pnpm check`.");
+    expect(stop).toContain("<details>");
+    expect(stop).toContain("AssertionError: expected 1 to be 2");
+    expect(stop).toContain("[REDACTED GITHUB TOKEN]");
+    expect(stop).not.toContain(secret);
+    expect(stop).not.toContain("\u001b");
+    expect(t.heart.recovery.get("app", "APP-1")?.reason).toContain("`Run pnpm check`");
+
+    await t.later(10_000);
+    await t.bite();
+    const brief = t.fangs().at(-1)?.instructions ?? "";
+    expect(brief).toContain("### Failing CI log");
+    expect(brief).toContain("AssertionError: expected 1 to be 2");
+    expect(brief).not.toContain(secret);
+  });
+
+  it("states on the issue and in the brief why the log could not be fetched", async () => {
+    const t = await failingCi();
+    t.backend.failedJobLogs = new Error("HTTP 410: logs expired");
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("could not be fetched: HTTP 410: logs expired");
+    await t.later(10_000);
+    await t.bite();
+    expect(t.fangs().at(-1)?.instructions).toContain("could not be fetched: HTTP 410: logs expired");
+  });
+
+  it("drops the failing log once CI passes", async () => {
+    const t = await failingCi();
+    t.backend.failedJobLogs = [failedJob];
+    await t.bite();
+    expect(t.db.kvGet("ci-log:app/APP-1")).toContain("AssertionError");
+    t.backend.checks = async () => "success";
+    await t.later(10_000);
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(t.db.kvGet("ci-log:app/APP-1")).toBe("");
+  });
+
   it("keeps a ci_failed retry's rebase and fixes when that retry stops before pushing", async () => {
     let code = "";
     let runs = 0;

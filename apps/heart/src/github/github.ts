@@ -1,11 +1,21 @@
 import { execa } from "execa";
 import { Octokit, RequestError } from "octokit";
+import type { FailedJob } from "./ci-log";
 import { OctokitIssues } from "./octokit-issues";
 import type { GitHubIssues } from "./port";
 
 /** How long a merge GitHub is already doing may take to land: checks of the pull request, and the gap between them. */
 const MERGE_CHECKS = 30;
 const MERGE_CHECK_MS = 2_000;
+
+const MAX_FAILED_JOBS = 5;
+
+/** A downloaded log: text, or bytes when the server did not call it text. */
+function logText(data: unknown): string {
+  if (typeof data === "string") return data;
+  if (data instanceof ArrayBuffer) return new TextDecoder().decode(data);
+  throw new Error("GitHub returned no log text");
+}
 
 /**
  * Every GitHub operation goes through the heart, never through an agent: agents hold no GitHub credentials
@@ -24,8 +34,9 @@ export class GitHub {
     return new GitHub(new Octokit({ auth: stdout.trim() }));
   }
 
-  static withToken(token: string): GitHub {
-    return new GitHub(new Octokit({ auth: token }));
+  /** `fetch` replaces the network (tests). */
+  static withToken(token: string, fetch?: typeof globalThis.fetch): GitHub {
+    return new GitHub(new Octokit({ auth: token, ...(fetch ? { request: { fetch } } : {}) }));
   }
 
   private split(fullName: string): { owner: string; repo: string } {
@@ -125,6 +136,39 @@ export class GitHub {
     if (data.check_runs.some((r) => r.conclusion === "cancelled")) return "cancelled";
     if (data.check_runs.some((r) => r.status !== "completed")) return "pending";
     return "success";
+  }
+
+  /** The failed checks of a ref, with the log of each GitHub Actions job: why a log is missing, otherwise. */
+  async failedJobs(fullName: string, ref: string): Promise<FailedJob[]> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.checks.listForRef({ owner, repo, ref, per_page: 100 });
+    const failed = data.check_runs
+      .filter((r) => r.conclusion === "failure" || r.conclusion === "timed_out")
+      .slice(0, MAX_FAILED_JOBS);
+    return Promise.all(
+      failed.map(async (r): Promise<FailedJob> => {
+        const job = r.name;
+        if (r.app?.slug !== "github-actions")
+          return { job, steps: [], unavailable: `not a GitHub Actions job, see ${r.html_url}` };
+        let steps: FailedJob["steps"] = [];
+        try {
+          // An Actions check run and its job share their id.
+          const target = { owner, repo, job_id: Number(r.id) };
+          const { data: details } = await this.octokit.rest.actions.getJobForWorkflowRun(target);
+          steps = (details.steps ?? [])
+            .filter((s) => s.conclusion === "failure" || s.conclusion === "timed_out")
+            .map((s) => ({
+              name: s.name,
+              startedAt: s.started_at ?? null,
+              completedAt: s.completed_at ?? null,
+            }));
+          const { data: log } = await this.octokit.rest.actions.downloadJobLogsForWorkflowRun(target);
+          return { job, steps, log: logText(log) };
+        } catch (e) {
+          return { job, steps, unavailable: e instanceof Error ? e.message : String(e) };
+        }
+      }),
+    );
   }
 
   /** Run again the workflow runs behind a ref's cancelled checks. */
