@@ -59,6 +59,7 @@ import { type Build, readBuild } from "./server/health";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
 import { StatusBoard } from "./status/board";
+import { heartService } from "./update/heart-service";
 import { Updater } from "./update/updater";
 
 export type { HeartCommand, HeartDeps, HeartLog, PendingAction } from "./heart/support";
@@ -512,6 +513,11 @@ export class Heart extends mixins<HeartMethods>(
       kvGet: (k) => d.db.kvGet(k),
       kvSet: (k, v) => d.db.kvSet(k, v),
       restart: () => process.exit(0),
+      // The heart runs releases from this checkout (ADR 0042); only this machine's own heart moves its agent there.
+      releaseDir: d.paths.release,
+      ...(resolve(d.paths.home) === resolve(processPaths().home)
+        ? { service: heartService() ?? undefined }
+        : {}),
       ...d.update,
     });
     const releaseHost = d.release?.host ?? (d.github ? githubReleaseHost(d.github) : null);
