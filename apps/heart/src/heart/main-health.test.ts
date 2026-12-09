@@ -133,12 +133,22 @@ describe("a red main stops the line (FIX-110)", () => {
     await t.heart.command("app", "bask");
     await until(() => t.status("FIX-1") === "blocked");
 
-    // The fix failed once: a revert of the culprit merge opens and goes through CI, then merges.
+    // The fix failed once: a revert of the culprit merge opens and goes through CI, then waits for the user's approval.
     await t.later(5_000);
+    await until(() => t.heart.mainHealth.incident("app", "web")?.revert?.state === "approving");
+    const pending = t.backend.prs.find((p) => p.branch.startsWith("fix/FIX-1-revert-"));
+    expect(pending?.branch).toBe(`fix/FIX-1-revert-${broken.slice(0, 7)}`);
+    expect(pending?.merged).toBeFalsy();
+    expect(t.status("FIX-1")).toBe("awaiting_approval");
+    expect(t.notified).toContain("card.high_risk_approval");
+    expect(t.heart.runner.pendingApprovals()).toContain("app/FIX-1");
+
+    // Approved, it merges.
+    expect(t.heart.runner.approve("app", "FIX-1")).toBe(true);
     await Promise.all(t.heart.reverting.values());
     const revert = t.backend.prs.find((p) => p.branch.startsWith("fix/FIX-1-revert-"));
-    expect(revert?.branch).toBe(`fix/FIX-1-revert-${broken.slice(0, 7)}`);
     expect(revert?.merged).toBe(true);
+    expect(t.status("FIX-1")).toBe("blocked");
     expect(t.heart.mainHealth.incident("app", "web")?.revert?.state).toBe("merged");
 
     // GitHub lands the revert on main, whose CI passes: the incident closes.
@@ -211,7 +221,50 @@ describe("a red main stops the line (FIX-110)", () => {
     expect(await t.heart.command("app", "bite")).toContain("Next: FIX-1");
     await until(() => t.status("FIX-1") === "blocked");
     await t.heart.idle();
+  });
+
+  it("lets a fix card bitten by id take files reserved for an aged card", async () => {
+    const t = await redMainBoard();
+    await t.heart.tick();
+    t.breakMain();
+    await t.later();
+    await t.later(16 * 60_000);
+    // OLD-1, of another repository, also writes the fix's file; it waits for APP-7 and has aged: it reserves its files.
+    await t.create("OLD-1", { repo: "api", writeScope: ["lib/a.ts", "web:src/broken.ts"] });
+    t.db.run(
+      "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-7', ?, ?)",
+      JSON.stringify([{ repo: "api", glob: "lib/**" }]),
+      new Date().toISOString(),
+    );
+    for (let i = 0; i < 3; i++) t.heart.scopeWaits.round("app", new Map([["OLD-1", "waits for APP-7"]]));
+    const cards = [...t.backend.cards.values()].filter((c) => c.project === "app");
+    expect(t.heart.reservedReason(cards, "FIX-1", () => true)).toContain("reserved for OLD-1");
+
+    expect(await t.heart.command("app", "bite", "FIX-1")).toContain("Next: FIX-1");
+    await until(() => t.status("FIX-1") === "blocked");
+    await t.heart.idle();
+  });
+
+  it("never merges a revert the user has not approved", async () => {
+    const t = await redMainBoard();
+    await t.heart.tick();
+    t.breakMain();
+    await t.later();
+    await t.later(16 * 60_000);
+    expect(await t.heart.command("app", "bite", "FIX-1")).toContain("Next: FIX-1");
+    await until(() => t.status("FIX-1") === "blocked");
+    await t.heart.idle();
     await t.later(5_000);
+    await until(() => t.heart.mainHealth.incident("app", "web")?.revert?.state === "approving");
+
+    // Main turns green by other means before the user approves: the revert stays open and unmerged.
+    t.ci.clear();
+    for (let i = 0; i < 3 && t.heart.mainHealth.incident("app", "web"); i++) await t.later();
+    expect(t.heart.mainHealth.incident("app", "web")).toBeNull();
     await Promise.all(t.heart.reverting.values());
+    const revert = t.backend.prs.find((p) => p.branch.startsWith("fix/FIX-1-revert-"));
+    expect(revert?.merged).toBeFalsy();
+    expect(t.heart.runner.pendingApprovals()).not.toContain("app/FIX-1");
+    expect(t.status("FIX-1")).toBe("cancelled");
   });
 });

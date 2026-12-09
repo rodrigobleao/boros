@@ -501,6 +501,7 @@ export class Heart extends mixins<HeartMethods>(
       conflictProtocol: () => conflictProtocol(d.paths.brain),
       mainHealth: {
         red: (project, card) => this.mainRedFor(project, card),
+        known: (project, card) => this.mainKnownRedFor(project, card),
         green: (project, card) => this.mainGreenFor(project, card),
       },
       // Read from the backend itself: nothing of it is cached.

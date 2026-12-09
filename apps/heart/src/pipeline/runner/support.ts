@@ -259,6 +259,8 @@ export interface RunnerDeps {
   mainHealth?: {
     /** Whether main is red (or its failure is being re-run) for this card, read again now. */
     red: (project: Project, card: Card) => Promise<boolean>;
+    /** Whether main was red (or re-running its failure) at its last reading, without reading it again. */
+    known: (project: Project, card: Card) => boolean;
     /** Resolves once the card's main is green again. */
     green: (project: Project, card: Card) => Promise<void>;
   };

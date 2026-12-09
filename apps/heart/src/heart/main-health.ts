@@ -329,7 +329,7 @@ export class HeartMainHealth {
       if (this.recovery.retryFree(project.slug, c.id, MAIN_CAUSES, closed.since)) retried.push(c.id);
     }
     const fix = closed.fixCard ? cards.find((c) => c.id === closed.fixCard) : undefined;
-    if (fix && (fix.status === "ready" || fix.status === "blocked")) {
+    if (fix && (fix.status === "ready" || fix.status === "blocked" || fix.status === "awaiting_approval")) {
       this.recovery.drop(project.slug, fix.id);
       await this.setCardStatus(project, fix, "cancelled").catch((e) => this.problem(e, `closing ${fix.id}`));
       await this.backend
@@ -373,13 +373,19 @@ export class HeartMainHealth {
           .catch((e) => this.problem(e, `reverting the culprit of ${name}'s red main`))
           .finally(() => this.reverting.delete(key));
         this.reverting.set(key, work);
+      } else if (fix && state.revert?.state === "approving" && !this.reverting.has(key)) {
+        // A revert waiting for the user's approval when the heart restarted waits for it again.
+        const work = this.mergeRevert(project, repo, fix)
+          .catch((e) => this.problem(e, `merging the revert of ${name}'s red main`))
+          .finally(() => this.reverting.delete(key));
+        this.reverting.set(key, work);
       }
     }
   }
 
   /**
    * The fix failed: revert the culprit merge (the first commit since the last green main whose CI failed) in a pull
-   * request, which merges once its CI passes.
+   * request, which merges once its CI passes and the user approves it.
    */
   async revertCulprit(this: Heart, project: Project, repo: Repo, fix: Card): Promise<void> {
     const incident = this.mainHealth.incident(project.slug, repo.name);
@@ -424,7 +430,7 @@ export class HeartMainHealth {
         branch,
         defaultBranch,
         title,
-        `Main of ${repo.name} is red since ${incident.since} and the critical fix ${fix.id} failed: this reverts ${culprit.sha.slice(0, 12)} (${culprit.subject}), the first commit since the last green main whose CI failed. It merges once its CI passes.`,
+        `Main of ${repo.name} is red since ${incident.since} and the critical fix ${fix.id} failed: this reverts ${culprit.sha.slice(0, 12)} (${culprit.subject}), the first commit since the last green main whose CI failed. It merges once its CI passes and the user approves it.`,
       );
       const checking: Revert = { ...base, branch, pr: pr.number, state: "checking" };
       setRevert(checking);
@@ -432,34 +438,99 @@ export class HeartMainHealth {
         .comment(
           project,
           fix,
-          `### Reverting the culprit\n\n${pr.url} reverts ${culprit.sha.slice(0, 12)} ${culprit.subject}; it merges once its CI passes.`,
+          `### Reverting the culprit\n\n${pr.url} reverts ${culprit.sha.slice(0, 12)} ${culprit.subject}; it merges once its CI passes and you approve it.`,
         )
         .catch(() => {});
       const ci = await this.runner.waitForChecks(project, fix, branch);
       if (ci === "failure" || ci === "cancelled")
         return await fail(checking, `CI failed on the revert pull request ${pr.url}`);
-      await this.mergeLock(() => this.backend.merge(project, fix, pr.number, title));
-      setRevert({ ...checking, state: "merged" });
-      this.updater.merged(project);
-      this.d.log?.warn(
-        `main of ${project.slug}/${repo.name}: reverted ${culprit.sha.slice(0, 12)} in #${pr.number}`,
-      );
-      const culpritCard = cardOfSubject(culprit.subject);
-      const owner = culpritCard ? this.cachedCard(project.slug, culpritCard) : undefined;
-      if (owner)
-        await this.backend
-          .comment(
-            project,
-            owner,
-            `### Reverted\n\nMain went red after this card merged and ${fix.id} could not fix it: ${pr.url} reverted it.`,
-          )
-          .catch(() => {});
-      // Main moved: read it again at the next tick.
-      this.mainCheckedAt.delete(repoKey(project.slug, repo.name));
-      this.tickSoon();
+      // A revert changes main like any merge: it waits for the user's review and approval (Face ID, ADR 0026).
+      setRevert({ ...checking, state: "approving" });
+      await this.mergeRevert(project, repo, fix);
     } finally {
       await git.removeWorktree(path).catch(() => {});
     }
+  }
+
+  /**
+   * Merge a revert whose CI passed, once the user approved it (ADR 0026): the revert waits in the approvals panel as
+   * the fix card's high-risk merge. Nothing merges when the incident closed or changed meanwhile.
+   */
+  async mergeRevert(this: Heart, project: Project, repo: Repo, fix: Card): Promise<void> {
+    const revert = this.mainHealth.incident(project.slug, repo.name)?.revert;
+    if (revert?.state !== "approving" || revert.pr === null) return;
+    const pr = revert.pr;
+    if (!(await this.revertApproved(project, repo, fix, pr, revert.subject))) return;
+    const key = `${project.slug}/${fix.id}`;
+    try {
+      await this.mergeLock(() =>
+        this.backend.merge(project, fix, pr, `revert: ${revert.subject}`.slice(0, 120)),
+      );
+    } finally {
+      this.runner.merging.delete(key);
+    }
+    const current = this.cachedCard(project.slug, fix.id) ?? fix;
+    // Back to where the failed fix left it: the incident closing cancels it.
+    if (current.status === "awaiting_approval") await this.setCardStatus(project, current, "blocked");
+    this.mainHealth.update(project.slug, repo.name, (s) => ({
+      ...s,
+      revert: { ...revert, state: "merged" },
+    }));
+    this.updater.merged(project);
+    this.d.log?.warn(
+      `main of ${project.slug}/${repo.name}: reverted ${revert.culprit.slice(0, 12)} in #${pr} after the user approved it`,
+    );
+    const culpritCard = cardOfSubject(revert.subject);
+    const owner = culpritCard ? this.cachedCard(project.slug, culpritCard) : undefined;
+    if (owner)
+      await this.backend
+        .comment(
+          project,
+          owner,
+          `### Reverted\n\nMain went red after this card merged and ${fix.id} could not fix it: pull request #${pr} reverted it.`,
+        )
+        .catch(() => {});
+    // Main moved: read it again at the next tick.
+    this.mainCheckedAt.delete(repoKey(project.slug, repo.name));
+    this.tickSoon();
+  }
+
+  /**
+   * Ask the user to review and approve a revert whose CI passed, as a high-risk merge. False when the incident closed
+   * or the revert changed meanwhile: the revert is not merged then, and its pull request stays open.
+   */
+  async revertApproved(
+    this: Heart,
+    project: Project,
+    repo: Repo,
+    fix: Card,
+    pr: number,
+    subject: string,
+  ): Promise<boolean> {
+    const current = this.cachedCard(project.slug, fix.id) ?? fix;
+    // A fix card that runs again (after a restart) keeps its status: the approval waits in the panel all the same.
+    if (current.status === "blocked") await this.setCardStatus(project, current, "awaiting_approval");
+    this.notify(
+      "card.high_risk_approval",
+      `${fix.id}: approve the revert of red main`,
+      `Main of ${repo.name} is still red: review pull request #${pr} (reverts ${subject}) and approve it to merge.`,
+      `/p/${project.slug}/board`,
+    );
+    let approved = false;
+    const done = this.runner.awaitApproval(project.slug, fix.id).then(() => {
+      approved = true;
+    });
+    while (!approved) {
+      if (this.mainHealth.incident(project.slug, repo.name)?.revert?.state !== "approving") {
+        this.runner.approvals.delete(`${project.slug}/${fix.id}`);
+        this.d.log?.warn(
+          `main of ${project.slug}/${repo.name}: the revert #${pr} was not approved before the incident closed; left open`,
+        );
+        return false;
+      }
+      await Promise.race([done, new Promise((r) => setTimeout(r, this.tickMs))]);
+    }
+    return true;
   }
 
   /** The first commit whose CI failed, oldest first; the oldest when none is known to fail. */
@@ -521,6 +592,12 @@ export class HeartMainHealth {
     if (!repo || this.mainFixes(project.slug).includes(card.id)) return false;
     const state = (await this.observeMain(project, repo)) ?? this.mainHealth.get(project.slug, repo.name);
     return state.phase !== "green";
+  }
+
+  /** For the runner: whether the card's main was red at its last reading (no new reading); never for its own fix. */
+  mainKnownRedFor(this: Heart, project: Project, card: Card): boolean {
+    if (this.mainFixes(project.slug).includes(card.id)) return false;
+    return this.mainHealth.get(project.slug, card.repo).phase !== "green";
   }
 
   /** For the runner: resolves once the card's main is green again; meanwhile the card waits on the incident's fix. */

@@ -367,7 +367,9 @@ minutes, after each merge and whenever a card's CI fails.
 - A card whose CI fails while main is red is not blocked and is charged no attempt: it waits, then CI runs again on its
   branch rebased on the fixed main.
 - If the fix card ends blocked or cancelled, boros reverts the culprit merge (the first commit since the last green
-  main whose CI failed) in a pull request `fix/<FIX>-revert-<sha>`, which merges once its CI passes.
+  main whose CI failed) in a pull request `fix/<FIX>-revert-<sha>`. Once its CI passes it waits in the approvals
+  panel as the fix card's high-risk merge (`card.high_risk_approval`): it merges only after the user reviews and
+  approves it (Face ID), and stays open if main turns green first.
 - When main is green again the incident closes: cards blocked during it for `ci_failed` or `conflict` are retried at
   once without spending an attempt, a fix card that had not finished is cancelled, and the digest notes the incident.
 - The incident is kept in the state database (`kv` keys `main-health:<project>/<repo>`): it survives a restart.

@@ -21,8 +21,11 @@ const Revert = z.object({
   subject: z.string(),
   branch: z.string().nullable(),
   pr: z.number().int().nullable(),
-  /** `failed`: the revert could not be made or its CI failed; the user was told why on the fix card. */
-  state: z.enum(["opening", "checking", "merged", "failed"]),
+  /**
+   * `approving`: its CI passed and it waits for the user's approval (Face ID) before it merges. `failed`: the revert
+   * could not be made or its CI failed; the user was told why on the fix card.
+   */
+  state: z.enum(["opening", "checking", "approving", "merged", "failed"]),
   why: z.string().nullable(),
 });
 export type Revert = z.infer<typeof Revert>;

@@ -230,7 +230,7 @@ export class RunnerApproval {
     // asked to fix the failure, and a failed CI waits for main to be green, outside the merge lock (the fix merges
     // meanwhile), then runs again on the fixed main.
     const healing = async () =>
-      await this.mergeHealing((await this.d.mainHealth?.red(project, card)) ? { ...m, fix: undefined } : m);
+      await this.mergeHealing(this.d.mainHealth?.known(project, card) ? { ...m, fix: undefined } : m);
     let told = false;
     let merged = await healing();
     while (
