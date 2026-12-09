@@ -143,14 +143,13 @@ export class HeartScheduling {
         left.push(key);
         continue;
       }
+      // Its write scope is refreshed as it starts (launch): the refresh never holds up the tick (FIX-117).
       const cards =
         cardsBy.get(slug) ??
-        (await this.cards(project)
-          .then((cards) => this.refreshScopes(project, cards))
-          .catch((e: unknown) => {
-            this.problem(e, `card list of ${slug} to resume ${id} after a restart`);
-            return null;
-          }));
+        (await this.cards(project).catch((e: unknown) => {
+          this.problem(e, `card list of ${slug} to resume ${id} after a restart`);
+          return null;
+        }));
       if (!cards) {
         left.push(key);
         continue;
@@ -443,8 +442,11 @@ export class HeartScheduling {
     for (const p of projects) {
       if (!this.economy.hungry(p.slug)) continue;
       const cards = await this.cards(p).catch(() => null);
-      // Write scopes follow the code: the scheduler plans from the files as they are on the default branch now.
-      if (cards) cardsBy.set(p.slug, await this.refreshScopes(p, cards));
+      if (!cards) continue;
+      cardsBy.set(p.slug, cards);
+      // Write scopes follow the code (FIX-107), in the background: a refresh that reads a long history never holds
+      // up the tick (FIX-117). A changed scope wakes the loop; a starting card is refreshed first (launch).
+      this.refreshScopesInBackground(p, cards);
     }
     const startableIn = (slug: string) =>
       this.pick(cardsBy.get(slug) ?? [], this.economy.eligible(slug)) !== undefined;

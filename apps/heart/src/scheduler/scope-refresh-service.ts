@@ -4,8 +4,14 @@ import type { Db } from "../db/database";
 import { Git } from "../git";
 import type { JudgeAsk, JudgeQuestion } from "../judge/judge";
 import type { JudgeAnswer } from "../sessions/protocol";
-import { describeChanges, refreshScope, type ScopeHistory, type ScopeRefresh } from "./scope-refresh";
-import { GitScopeHistory, type HistoryRange } from "./scope-refresh-git";
+import {
+  describeChanges,
+  type PathFate,
+  refreshScope,
+  type ScopeHistory,
+  type ScopeRefresh,
+} from "./scope-refresh";
+import { type GitReads, GitScopeHistory, type HistoryRange } from "./scope-refresh-git";
 
 /** What the refresh needs from the heart. */
 export interface ScopeRefreshDeps {
@@ -47,6 +53,35 @@ const DROP = "Drop it";
 const KEEP_ALL = "Keep the card's previous write scope";
 const BLOCK = "Block the card until the head or the user gives it a new write scope";
 
+/**
+ * What one refresh pass read from the default branches, shared by its cards (FIX-117): a history per repository and
+ * range, the fate of each path in it, and every git read (a commit's files do not depend on the range).
+ */
+export interface RefreshPass {
+  histories: Map<string, Promise<ScopeHistory>>;
+  reads: Map<string, GitReads>;
+}
+
+export function newPass(): RefreshPass {
+  return { histories: new Map(), reads: new Map() };
+}
+
+/** A history that reads each path's fate once. */
+function readOnce(history: ScopeHistory): ScopeHistory {
+  const fates = new Map<string, Promise<PathFate>>();
+  return {
+    assembled: (path) => history.assembled(path),
+    fate: (path) => {
+      let fate = fates.get(path);
+      if (!fate) {
+        fate = history.fate(path);
+        fates.set(path, fate);
+      }
+      return fate;
+    },
+  };
+}
+
 /** The default branch of a checkout as the runner bases cards on it: origin's when there is a remote. */
 async function defaultHead(repoPath: string): Promise<{ ref: string; sha: string }> {
   const git = new Git(repoPath);
@@ -77,6 +112,7 @@ export class ScopeRefresher {
 
   /** Refresh the cards of `statuses` among `cards`; resolves with the list, refreshed cards replaced. */
   async refreshAll(project: Project, cards: Card[], statuses: ReadonlySet<CardStatus>): Promise<Card[]> {
+    const pass = newPass();
     const heads = new Map<string, Promise<{ ref: string; sha: string } | null>>();
     const out: Card[] = [];
     for (const card of cards) {
@@ -100,7 +136,7 @@ export class ScopeRefresher {
         heads.set(repo.path, head);
       }
       const at = await head;
-      out.push(at ? await this.refresh(project, card, repo.path, at) : card);
+      out.push(at ? await this.refresh(project, card, repo.path, at, pass) : card);
     }
     return out;
   }
@@ -111,13 +147,33 @@ export class ScopeRefresher {
     card: Card,
     repoPath: string,
     at: { ref: string; sha: string },
+    pass: RefreshPass = newPass(),
   ): Promise<Card> {
     const key = `${project.slug}/${card.id}`;
     const busy = this.running.get(key);
     if (busy) return busy;
-    const run = this.refreshOnce(project, card, repoPath, at).finally(() => this.running.delete(key));
+    const run = this.refreshOnce(project, card, repoPath, at, pass).finally(() => this.running.delete(key));
     this.running.set(key, run);
     return run;
+  }
+
+  /** The pass's history of a repository over a range: opened once, each path's fate read once. */
+  private history(pass: RefreshPass, repoPath: string, range: HistoryRange): Promise<ScopeHistory> {
+    const key = JSON.stringify([repoPath, range.ref, range.sinceSha, range.sinceDate]);
+    let history = pass.histories.get(key);
+    if (!history) {
+      let reads = pass.reads.get(repoPath);
+      if (!reads) {
+        reads = new Map();
+        pass.reads.set(repoPath, reads);
+      }
+      const shared = reads;
+      const open =
+        this.d.history ?? ((path: string, r: HistoryRange) => GitScopeHistory.open(path, r, shared));
+      history = open(repoPath, range).then(readOnce);
+      pass.histories.set(key, history);
+    }
+    return history;
   }
 
   private last(project: string, card: string): Refreshed | null {
@@ -141,6 +197,7 @@ export class ScopeRefresher {
     card: Card,
     repoPath: string,
     at: { ref: string; sha: string },
+    pass: RefreshPass,
   ): Promise<Card> {
     const last = this.last(project.slug, card.id);
     const same = last !== null && JSON.stringify(last.scope) === JSON.stringify(card.writeScope);
@@ -152,7 +209,7 @@ export class ScopeRefresher {
       sinceDate: card.createdAt,
     };
     const keep = new Set(same ? last.keep : []);
-    const history = await (this.d.history ?? GitScopeHistory.open)(repoPath, range);
+    const history = await this.history(pass, repoPath, range);
     const result = await refreshScope(card.writeScope, card.repo, history, keep);
     const needsJudge = card.status !== "backlog" && (result.ambiguous.length > 0 || result.emptied);
     if (needsJudge) {

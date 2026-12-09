@@ -40,6 +40,9 @@ export interface HistoryRange {
   sinceDate: string;
 }
 
+/** Git reads of one repository, by their arguments: a refresh pass shares them between its cards (FIX-117). */
+export type GitReads = Map<string, Promise<{ ok: boolean; out: string }>>;
+
 /**
  * A repository's default branch read with git, for the scope refresh (FIX-107). Only merges after the card was
  * planned count: a path deleted before is a file the card creates, a path split before was planned as it is now.
@@ -51,14 +54,20 @@ export class GitScopeHistory implements ScopeHistory {
     private readonly path: string,
     private readonly range: HistoryRange,
     private readonly tracked: ReadonlySet<string>,
+    private readonly reads: GitReads,
   ) {
     this.git = new Git(path);
   }
 
-  /** The history of the checkout at `path` on `range.ref`. */
-  static async open(path: string, range: HistoryRange): Promise<GitScopeHistory> {
-    const files = await new Git(path).run("ls-tree", "-r", "-z", "--name-only", range.ref);
-    return new GitScopeHistory(path, range, new Set(files.split("\0").filter((f) => f !== "")));
+  /** The history of the checkout at `path` on `range.ref`; `reads` shares git reads with other histories. */
+  static async open(
+    path: string,
+    range: HistoryRange,
+    reads: GitReads = new Map(),
+  ): Promise<GitScopeHistory> {
+    const files = await read(new Git(path), reads, ["ls-tree", "-r", "-z", "--name-only", range.ref]);
+    if (!files.ok) throw new Error(`Cannot list the files of ${range.ref} in ${path}: ${files.out}`);
+    return new GitScopeHistory(path, range, new Set(files.out.split("\0").filter((f) => f !== "")), reads);
   }
 
   /** The commit `ref` points at in the checkout at `path`. */
@@ -107,13 +116,15 @@ export class GitScopeHistory implements ScopeHistory {
     const since = this.range.sinceSha
       ? [`${this.range.sinceSha}..${this.range.ref}`]
       : [`--since=${this.range.sinceDate}`, this.range.ref];
-    const r = await this.git.tryRun("log", "--first-parent", "--format=%H", ...extra, ...since, "--", path);
+    const r = await this.run("log", "--first-parent", "--format=%H", ...extra, ...since, "--", path);
     // A refresh point the branch no longer has (rewritten history) falls back to the card's date.
     if (!r.ok && this.range.sinceSha)
-      return new GitScopeHistory(this.path, { ...this.range, sinceSha: null }, this.tracked).commits(
-        path,
-        extra,
-      );
+      return new GitScopeHistory(
+        this.path,
+        { ...this.range, sinceSha: null },
+        this.tracked,
+        this.reads,
+      ).commits(path, extra);
     if (!r.ok) return [];
     return r.out
       .split("\n")
@@ -153,7 +164,7 @@ export class GitScopeHistory implements ScopeHistory {
     const strong: string[] = [];
     const weak: string[] = [];
     // A rename is a successor; a split git also sees as a rename has others, found by content below.
-    const renames = await this.git.tryRun("diff", "-M", "--name-status", "--diff-filter=R", `${sha}^`, sha);
+    const renames = await this.run("diff", "-M", "--name-status", "--diff-filter=R", `${sha}^`, sha);
     if (renames.ok)
       for (const line of renames.out.split("\n")) {
         const [status, from, to] = line.split("\t");
@@ -175,12 +186,27 @@ export class GitScopeHistory implements ScopeHistory {
 
   /** The files a commit added (renames count as added: their content is what matters). */
   private async added(sha: string): Promise<string[]> {
-    const r = await this.git.tryRun("diff", "--no-renames", "--name-only", "--diff-filter=A", `${sha}^`, sha);
+    const r = await this.run("diff", "--no-renames", "--name-only", "--diff-filter=A", `${sha}^`, sha);
     return r.ok ? r.out.split("\n").filter((f) => f.trim() !== "") : [];
   }
 
   private async show(rev: string, path: string): Promise<string | null> {
-    const r = await this.git.tryRun("show", `${rev}:${path}`);
+    const r = await this.run("show", `${rev}:${path}`);
     return r.ok ? r.out : null;
   }
+
+  private run(...args: string[]): Promise<{ ok: boolean; out: string }> {
+    return read(this.git, this.reads, args);
+  }
+}
+
+/** A git read, done once per set of arguments in `reads`. */
+function read(git: Git, reads: GitReads, args: string[]): Promise<{ ok: boolean; out: string }> {
+  const key = args.join("\0");
+  let r = reads.get(key);
+  if (!r) {
+    r = git.tryRun(...args);
+    reads.set(key, r);
+  }
+  return r;
 }

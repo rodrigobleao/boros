@@ -6,12 +6,36 @@ import { scopeMatcher } from "../pipeline/write-request";
 import { unknownContracts } from "../scheduler/preflight";
 import { effectiveRisk } from "../scheduler/risk";
 import { parseScope } from "../scheduler/scope";
+import type { ScopeHistory } from "../scheduler/scope-refresh";
+import type { HistoryRange } from "../scheduler/scope-refresh-git";
 import { ScopeRefresher } from "../scheduler/scope-refresh-service";
 import type { BacklogNewCard, BugBlocks, FollowUp, HeadAction, ReadyNewCard } from "../sessions/protocol";
 import { EDITABLE, HEART_CARD, RUNS_BY_ITSELF } from "./support";
 
 /** Each heart's scope refresher (FIX-107): kept here so the heart's state is unchanged. */
 const refreshers = new WeakMap<Heart, ScopeRefresher>();
+/** Each heart's refresh passes running in the background, by project (FIX-117). */
+const passes = new WeakMap<Heart, Map<string, Promise<unknown>>>();
+/** How a heart reads a repository's default branch, when a test replaces git. */
+const histories = new WeakMap<Heart, (repoPath: string, range: HistoryRange) => Promise<ScopeHistory>>();
+
+/** Tests: the heart reads its repositories' default branches with `history` instead of git. */
+export function useScopeHistory(
+  heart: Heart,
+  history: (repoPath: string, range: HistoryRange) => Promise<ScopeHistory>,
+): void {
+  histories.set(heart, history);
+  refreshers.delete(heart);
+}
+
+function passesOf(heart: Heart): Map<string, Promise<unknown>> {
+  let map = passes.get(heart);
+  if (!map) {
+    map = new Map();
+    passes.set(heart, map);
+  }
+  return map;
+}
 
 /** The cards the tick refreshes before it plans: those that may start. */
 export const READY_ONLY: ReadonlySet<CardStatus> = new Set<CardStatus>(["ready"]);
@@ -86,6 +110,7 @@ export class HeartCardChanges {
           this.decisions.recordJudged(project, card, question, answer),
         note: (project, text) => this.noteForHead(project, text),
         warn: (message) => this.d.log?.warn(message),
+        history: histories.get(this),
       });
       refreshers.set(this, refresher);
     }
@@ -112,6 +137,43 @@ export class HeartCardChanges {
       });
     const byId = new Map(refreshed.map((c) => [c.id, c]));
     return cards.map((c) => byId.get(c.id) ?? c);
+  }
+
+  /**
+   * Refresh a project's write scopes without waiting for it (FIX-117): reading a long history can take minutes, and
+   * the tick must keep its interval meanwhile. It plans from the cards as they are; a refresh that changes a scope
+   * saves the card and wakes the loop, so the next tick plans from it, and every card is refreshed again as it starts
+   * (freshScope). A project whose pass still runs starts no second one.
+   */
+  refreshScopesInBackground(
+    this: Heart,
+    project: Project,
+    cards: Card[],
+    statuses: ReadonlySet<CardStatus> = READY_ONLY,
+  ): void {
+    void this.scopePass(project, async () => {
+      const refreshed = await this.refreshScopes(project, cards, statuses);
+      if (refreshed.some((c, i) => c.writeScope !== cards[i]?.writeScope)) this.wake();
+    });
+  }
+
+  /**
+   * Run `pass` as the project's refresh pass; resolves when it ends, never throws. While one runs, another is skipped,
+   * or with `wait` runs after it.
+   */
+  async scopePass(this: Heart, project: Project, pass: () => Promise<void>, wait = false): Promise<void> {
+    const running = passesOf(this);
+    for (let busy = running.get(project.slug); busy; busy = running.get(project.slug)) {
+      if (!wait) return;
+      await busy;
+    }
+    const run = pass()
+      .catch((e: unknown) => this.problem(e, `refreshing the write scopes of ${project.slug}`))
+      .finally(() => {
+        if (running.get(project.slug) === run) running.delete(project.slug);
+      });
+    running.set(project.slug, run);
+    await run;
   }
 
   /**
