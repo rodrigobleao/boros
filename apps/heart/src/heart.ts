@@ -38,6 +38,8 @@ import { Economy } from "./feast/economy";
 import { type QuotaWindow, UsageTracker } from "./feast/usage";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
+import { inspectorTools } from "./inspector/registry";
+import type { InspectorTool } from "./inspector/types";
 import { InterviewQueue, type PauseMatch, type QuotaPause } from "./interviews/queue";
 import { footprintLine } from "./janitor/footprint";
 import { Janitor } from "./janitor/janitor";
@@ -354,6 +356,7 @@ export class Heart {
       tempRoot: tempIn(d.paths.home),
       warn: (m) => this.d.log?.warn(m),
       problem: (e) => this.problem(e, "usage ledger"),
+      inspector: (project) => this.inspectorTools(project),
       now: this.now,
     });
     this.janitor = new Janitor({
@@ -636,6 +639,42 @@ export class Heart {
   /** One janitor sweep (principle 9); its failures are reported, never thrown. */
   async sweepDisk(): Promise<void> {
     await this.janitor.sweep().catch((e: unknown) => this.problem(e, "janitor"));
+  }
+
+  /**
+   * The read-only inspector tools a session of this project gets (ADR 0049): a project's session reads its own
+   * project, a global one (null) every project. Every read goes through the database's reads or a service's.
+   */
+  inspectorTools(project: string | null): InspectorTool[] {
+    const db = this.d.db;
+    return inspectorTools({
+      project,
+      db: {
+        get: (sql, ...params) => db.get(sql, ...params),
+        all: (sql, ...params) => db.all(sql, ...params),
+        kvGet: (key) => db.kvGet(key),
+      },
+      cards: {
+        list: (slug) =>
+          db
+            .all<{ json: string; updated_at: string }>(
+              slug === null
+                ? "SELECT json, updated_at FROM cards ORDER BY project, rowid"
+                : "SELECT json, updated_at FROM cards WHERE project = ? ORDER BY rowid",
+              ...(slug === null ? [] : [slug]),
+            )
+            .map((r) => ({ card: JSON.parse(r.json) as Card, updatedAt: r.updated_at })),
+      },
+      sessions: this.sessions,
+      notifier: this.notifier,
+      digest: this.digest,
+      interviews: this.interviews,
+      usage: this.usage,
+      updater: this.updater,
+      settings: () => this.d.settings.get(),
+      paths: this.d.paths,
+      now: this.now,
+    });
   }
 
   /** The last status boros cached for a card, or null when it does not know it. */

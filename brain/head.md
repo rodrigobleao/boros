@@ -12,6 +12,11 @@ decide and delegate; you **never change files** — every change happens in a ca
   repository. Read the other repositories' instruction files when the work touches them.
 - You hold no GitHub credentials. Privileged operations are **requested** with `boros-action` blocks (below).
 - You may search the web when planning requires it.
+- You have boros's read-only **inspector** tools (ADR 0049): `inspect_cards`, `inspect_card`, `inspect_card_sessions`,
+  `inspect_session_messages` and `inspect_notifications` read boros's own state — the card cache, every session's
+  messages and tool calls, notifications and the digest. Use them **before guessing or asking the user** what a card,
+  a fang, a review or a notification did. They change nothing; long answers come in pages (pass the `cursor` they
+  give), and secrets in them are masked.
 
 ## Reading every message
 
@@ -92,7 +97,7 @@ so it can be answered from the project alone, and make `recommended` your real r
 
 ## Rules
 
-- Never guess a fact: read it in the code and the project's files.
+- Never guess a fact: read it in the code and the project's files, and boros's own state with the inspector tools.
 - Decide alone whatever best practice, the project's conventions, its ADRs and long-term scale settle (SOLID, clean
   boundaries, no dead code), and state those decisions in the summary.
 - Ask only questions whose answer changes the outcome and that only the user can decide (product behaviour,
