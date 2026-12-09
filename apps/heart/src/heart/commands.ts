@@ -44,6 +44,15 @@ export class HeartCommands {
           : (fix ?? this.pick(cards, () => true));
         if (!target && arg)
           return `${arg} is not a card of ${project.slug}. Check the id on the board or with rattle, then bite it again.`;
+        if (!target) {
+          // Ready cards that only main's incident holds: say so rather than "no card is ready" (FIX-110).
+          const heldBy = cards
+            .filter((c) => c.status === "ready")
+            .map((c) => this.mainHold(project.slug, c))
+            .find((h) => h !== null);
+          if (heldBy)
+            return `No card can start yet: ${heldBy}. Follow the fix on the board, or eat ${project.slug}: the other cards start once main is green.`;
+        }
         if (!target)
           return "No card is ready: they are all blocked, waiting on decisions or the board is empty. Rattle says why for each; retry a blocked card or answer the decisions, then bite again.";
         if (target.status !== "ready")

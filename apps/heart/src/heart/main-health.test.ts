@@ -206,6 +206,38 @@ describe("a red main stops the line (FIX-110)", () => {
     expect(t.heart.mainHealth.incident("app", "web")?.fixCard).toBe(fixes[0]?.id);
   });
 
+  it("says main is red when a bite finds no card because the fix is being filed", async () => {
+    const t = await redMainBoard();
+    await t.heart.tick();
+    await t.create("APP-2", { writeScope: ["docs/**"] });
+    t.backend.createCard = async () => {
+      throw new Error("GitHub is down");
+    };
+    t.breakMain();
+    await t.later();
+    await t.later(16 * 60_000);
+    expect(t.heart.mainHealth.incident("app", "web")?.fixCard).toBeNull();
+    const refused = await t.heart.command("app", "bite");
+    expect(refused).toContain("main of web is red");
+    expect(refused).toContain("its critical fix is being filed");
+    expect(refused).not.toContain("No card is ready");
+  });
+
+  it("says main is red when a bite finds no card because the fix is already running", async () => {
+    const t = await redMainBoard();
+    await t.heart.tick();
+    await t.create("APP-2", { writeScope: ["docs/**"] });
+    t.breakMain();
+    await t.later();
+    await t.later(16 * 60_000);
+    const fix = t.backend.cards.get("app/FIX-1") as Card;
+    t.backend.cards.set("app/FIX-1", { ...fix, status: "in_progress" });
+    const refused = await t.heart.command("app", "bite");
+    expect(refused).toContain("main of web is red");
+    expect(refused).toContain("its critical fix FIX-1 runs first");
+    expect(refused).not.toContain("No card is ready");
+  });
+
   it("lets a fix card's bite take files reserved or at the shared-file limit", async () => {
     const t = await redMainBoard();
     await t.heart.tick();
