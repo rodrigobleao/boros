@@ -1,13 +1,14 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Card, CardStatus, ConnectivityState, EventName, HealthReport } from "@boros/shared";
+import type { Card, CardStatus, ConnectivityState, EventName, HealthReport, Project } from "@boros/shared";
 import { clock } from "../connectivity/connectivity";
 import { Git } from "../git";
 import type { Heart } from "../heart";
 import { healthReport } from "../server/health";
+import type { Reattached } from "../sessions/manager";
 import { parseFangReport } from "../sessions/protocol";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
-import { ADOPT, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } from "./support";
+import { ADOPT, DRAIN_TURN_MS, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } from "./support";
 
 /** Set per project once the one-off scope refresh of FIX-107 ran. */
 export const SCOPE_REFRESH_ONCE = "scope-refresh.once";
@@ -53,7 +54,8 @@ export class HeartLifecycle {
       })
       .then(() => this.readQuotas(true))
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
-      // After a restart no session of the previous process runs: the first sweep removes their temp folders.
+      // The first sweep removes the temp folders of sessions that did not outlive the restart; those reattached to
+      // under the supervisor are live, and their cards' folders are kept (ADR 0052).
       .then(() => this.sweepDisk())
       // Agent turns never hold up recovery: lick all resumes last, its interviews in the background.
       .then(() => this.resumeInterviews())
@@ -117,6 +119,9 @@ export class HeartLifecycle {
    * approval was not running: it waits for the approval again. A blocked card's run had ended, even if its lease was
    * not released yet: it stays blocked, for its automatic retry or the user. The next tick starts the Ready ones again
    * by itself, ahead of new cards and whether or not their project eats (see resumeRecovered).
+   *
+   * Sessions the session supervisor kept running are attached to again, with all their output (ADR 0052): chats go
+   * on; a card's fang finishes its turn first, and only then does its card go back to Ready. Every other session ends.
    */
   async recover(this: Heart): Promise<string[]> {
     const run = this.recoverCards();
@@ -126,9 +131,24 @@ export class HeartLifecycle {
 
   async recoverCards(this: Heart): Promise<string[]> {
     const ended = this.now().toISOString();
-    this.d.db.run("UPDATE sessions SET state = 'ended', ended_at = ? WHERE state != 'ended'", ended);
+    const reattached = await this.sessions.reattach();
+    const kept = reattached.map((r) => r.info.id);
+    this.d.db.run(
+      `UPDATE sessions SET state = 'ended', ended_at = ? WHERE state != 'ended'${kept.length > 0 ? ` AND id NOT IN (${kept.map(() => "?").join(", ")})` : ""}`,
+      ended,
+      ...kept,
+    );
+    const fangs = new Map<string, Reattached>();
+    for (const r of reattached) {
+      if (r.info.kind === "fang" && r.info.project && r.info.cardId)
+        fangs.set(`${r.info.project}/${r.info.cardId}`, r);
+      else this.carryOn(r);
+    }
     const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
-    this.d.db.run("DELETE FROM leases");
+    // A card whose fang is still working keeps its lease while the fang finishes its turn.
+    for (const l of leases)
+      if (!fangs.has(`${l.project}/${l.card_id}`))
+        this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", l.project, l.card_id);
     const restarted: string[] = [];
     // A card whose run ended without releasing its status holds no lease either: nothing runs it after a restart.
     const orphans: Array<{ project: string; card_id: string }> = [];
@@ -187,6 +207,12 @@ export class HeartLifecycle {
           .catch(() => {});
         continue;
       }
+      const fang = fangs.get(`${project.slug}/${card.id}`);
+      if (fang) {
+        fangs.delete(`${project.slug}/${card.id}`);
+        this.inBackground(this.drainFang(project, card, fang), `the fang of ${card.id} after the restart`);
+        continue;
+      }
       // Its next run continues on its branch whenever that branch is on the remote (FIX-63).
       const from = this.runner.isRetry(project.slug, card.id)
         ? "continues on its branch"
@@ -201,7 +227,83 @@ export class HeartLifecycle {
         `/p/${project.slug}/board`,
       );
     }
+    // Fangs whose card does not run again (done, cancelled, blocked, awaiting approval) only finish their turn.
+    for (const r of fangs.values()) {
+      this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", r.info.project, r.info.cardId);
+      this.carryOn(r);
+    }
     return restarted;
+  }
+
+  /**
+   * A session that outlived the restart: a chat goes on, and a turn it was taking is handled like any head turn when
+   * it ends. Any other session's owner did not survive the restart: it finishes its turn, then ends.
+   */
+  carryOn(this: Heart, r: Reattached): void {
+    const { info, turn } = r;
+    if (info.kind === "head" || info.kind === "global") {
+      if (info.kind === "global") this.heads.set("", info.id);
+      if (turn)
+        this.inBackground(
+          turn.then(async (t) => {
+            if (!t.isError) await this.handleHeadOutput(info.project, t.text, info.id);
+          }),
+          `the head turn of chat ${info.id} after the restart`,
+        );
+      return;
+    }
+    this.inBackground(
+      this.finishTurn(info.id, turn).then(() => {}),
+      `session ${info.id} after the restart`,
+    );
+  }
+
+  /** Wait for a reattached session's running turn (at most drainTurnMs), then end the session. */
+  async finishTurn(
+    this: Heart,
+    sessionId: string,
+    turn: Promise<unknown> | null,
+  ): Promise<"finished" | "stopped"> {
+    let outcome: "finished" | "stopped" = "finished";
+    if (turn) {
+      let timer: NodeJS.Timeout | undefined;
+      const limit = new Promise<"stopped">((resolve) => {
+        timer = setTimeout(() => resolve("stopped"), this.d.drainTurnMs ?? DRAIN_TURN_MS);
+      });
+      outcome = await Promise.race([turn.then(() => "finished" as const), limit]);
+      clearTimeout(timer);
+      if (outcome === "stopped")
+        await this.sessions
+          .interrupt(sessionId)
+          .catch((e: unknown) =>
+            this.d.log?.warn(
+              `session ${sessionId}: could not interrupt its turn after the restart; ending it anyway (${String(e)})`,
+            ),
+          );
+    }
+    this.sessions.end(sessionId);
+    return outcome;
+  }
+
+  /**
+   * A card whose fang outlived the restart: its turn ends first, so no work is cut; then the card goes back to Ready
+   * and continues on its branch, keeping what the fang wrote (the next run keeps a leftover worktree's changes).
+   */
+  async drainFang(this: Heart, project: Project, card: Card, fang: Reattached): Promise<void> {
+    const outcome = await this.finishTurn(fang.info.id, fang.turn);
+    this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
+    const current = this.cachedCard(project.slug, card.id) ?? card;
+    if (current.status !== "in_progress" && current.status !== "review") return;
+    await this.setCardStatus(project, current, "ready");
+    this.rememberResume(`${project.slug}/${card.id}`);
+    this.notify(
+      "card.handoff",
+      `${card.id} will start again`,
+      outcome === "finished"
+        ? "boros restarted while this card was running. Its fang finished its turn first; the card starts again by itself and continues on its branch."
+        : "boros restarted while this card was running. Its fang's turn did not finish in time and was stopped; the card starts again by itself and continues on its branch.",
+      `/p/${project.slug}/board`,
+    );
   }
 
   /** Cards a restart interrupted (project/card): the tick starts them again first. Kept across restarts. */

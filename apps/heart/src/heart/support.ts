@@ -8,7 +8,7 @@ import type { QuotaWindow } from "../feast/usage";
 import type { BorosPaths } from "../paths";
 import type { LockfileExec } from "../pipeline/recovery";
 import type { ReleaseHost } from "../release/host";
-import type { RuntimeAdapter } from "../runtimes/types";
+import type { RuntimeAdapter, SessionSupervisor } from "../runtimes/types";
 import type { LoadSignals } from "../scheduler/parallel";
 import {
   type ActionCards,
@@ -34,6 +34,16 @@ export interface HeartDeps {
   settings: SettingsStore;
   backend: CardsBackend;
   adapters: Partial<Record<RuntimeId, RuntimeAdapter>>;
+  /**
+   * Runs agent sessions outside the heart (ADR 0052), so a restart never stops them. Absent (tests, demo), sessions run
+   * in the heart's process and end with it.
+   */
+  supervisor?: SessionSupervisor;
+  /**
+   * How long, after a restart, a card's fang that outlived the heart may take to finish its turn before it is
+   * stopped and the card runs again (default 30 minutes).
+   */
+  drainTurnMs?: number;
   /** GitHub access for provisioning new projects (hatch). Absent in tests. */
   github?: () => Promise<import("../github/github").GitHub>;
   /** Runtimes that passed `boros doctor`'s isolation test. */
@@ -75,6 +85,8 @@ export interface HeartDeps {
 }
 
 export const JANITOR_EVERY_MS = 60 * 60 * 1000;
+/** How long a fang that outlived a restart may take to finish its turn (ADR 0052). */
+export const DRAIN_TURN_MS = 30 * 60 * 1000;
 
 /** An eat paused for quota reads the provider's quota again when the stored reading is older than this. */
 export const QUOTA_READ_MAX_AGE_MS = 5 * 60_000;

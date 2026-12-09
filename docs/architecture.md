@@ -78,13 +78,19 @@ plain files to copy).
 
 ## The heart
 
-The heart is one Node process (`apps/heart`), started by launchd at login and restarted if it exits.
+The heart is one Node process (`apps/heart`), started by launchd at login and restarted if it exits. Agent sessions
+run outside it, in the session supervisor (`apps/supervisor`, ADR 0052): a process the heart starts detached and talks
+to over `supervisor.sock` in the state folder. It journals each session's output until the heart has stored it, so a
+heart that restarts attaches to its sessions again and loses none of their output; if the supervisor itself dies, its
+sessions are marked lost. Heads, the judge and rescue run there too: their inspector tools stay in the heart, which
+answers the calls the supervisor relays to it (a call waiting during a restart is answered by the next heart).
 
 - **Server** (`server/app.ts`): REST for the UI, one WebSocket for live updates, static PWA. Binds to `127.0.0.1`;
   `tailscale serve` is the only way in from other devices.
 - **Sessions** (`sessions/manager.ts`): starts an agent session on the AI the routing matrix picks (`routing/`), persists
   every message, masks secrets in transcripts, tracks cost and usage, stops loops (same tool call repeated), and
-  lets the rest of the heart await each turn. A project has several head chats (Boros Head, card chats, free chats;
+  lets the rest of the heart await each turn. With the supervisor, it attaches again after a restart (`reattach`) and
+  marks sessions lost when the supervisor goes away. A project has several head chats (Boros Head, card chats, free chats;
   `sessions/chats.ts`, ADR 0027); head action results and pending actions are routed to the session that sent them.
 - **Interviews** (`interviews/queue.ts`): `lick all`, a persistent queue of backlog interviews per project (ADR 0030).
   It keeps `interview.maxParallel` card chats open, opens the next when one ends (card promoted or cancelled, chat
@@ -215,9 +221,14 @@ implement the other option, and becomes a preference for later research of the s
 
 When cards cannot fix something (boros itself is broken, or a fix cannot wait), a **rescue** is an agent you talk to
 directly from the project's chat, shipped through review and CI. After any merge into boros, the heart updates its
-checkout and restarts on its own, and rolls back a version that cannot stay up (ADR 0014). While an update is due no
-new card or interview starts; once the running cards end it restarts, and past `scheduler.updateDrainMinutes` their
-work is checkpointed on their branches and they continue there after the restart (ADR 0038).
+checkout and restarts on its own, and rolls back a version that cannot stay up (ADR 0014). Agent sessions run in the
+session supervisor, a process of its own, so an update of the heart alone restarts it at once with no drain: no session
+is paused and the new heart attaches to every session again (ADR 0052). Only an update that replaces the supervisor
+(any module it loads, found from its entry's imports, the dependencies installed under it, or a protocol it can no
+longer speak) drains, the **drain before a supervisor update**: no new card or
+interview starts; once the running cards end it restarts, and past `scheduler.updateDrainMinutes` (10) their work is
+checkpointed on their branches and they resume in their own runtime session after the restart (ADR 0038). The heart
+and the supervisor agree on a protocol version when the heart attaches; a newer heart speaks an older supervisor's.
 
 ## Feast
 
@@ -262,7 +273,8 @@ into projects.
 | `~/.boros/worktrees/` | One worktree per running card |
 | `~/.boros/references/` | Read-only checkouts of reference implementations, one per `repo@sha` |
 | `~/.boros/mounts/` | boros's control skills mounted into heads |
-| `~/.boros/logs/` | Heart logs |
+| `~/.boros/logs/` | Heart logs; `supervisor.log`, the session supervisor's |
+| `~/.boros/supervisor.sock` | The session supervisor's socket (owner only) |
 | `~/.boros/vapid.json` | Web Push keys |
 | `~/.boros/isolation.json` | Results of `boros doctor --isolation` |
 

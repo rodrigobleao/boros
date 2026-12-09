@@ -100,9 +100,13 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.from);
   });
 
-  /** An updater whose work and clock the test drives: `busy` cards, an `unsafe` merge, a drain of 10 ms of clock. */
-  function draining(c: ReturnType<typeof checkout>) {
-    const s = { busy: true, unsafe: false, now: 1_000, checkpoints: 0, restarts: 0 };
+  /**
+   * An updater whose work and clock the test drives: `busy` cards, an `unsafe` merge, a drain of 10 ms of clock. With
+   * `replaces`, it runs under a session supervisor and the update replaces it or not (ADR 0052); `steps` records the
+   * checkpoint, the supervisor's stop and the restart in order.
+   */
+  function draining(c: ReturnType<typeof checkout>, replaces?: boolean | "fails") {
+    const s = { busy: true, unsafe: false, now: 1_000, checkpoints: 0, restarts: 0, steps: [] as string[] };
     const u = new Updater({
       repoDir: c.repo,
       home: c.home,
@@ -110,14 +114,28 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
       unsafe: () => s.unsafe,
       checkpoint: async () => {
         s.checkpoints++;
+        s.steps.push("checkpoint");
       },
       drainMs: () => 10,
+      ...(replaces === undefined
+        ? {}
+        : {
+            replacesSupervisor: async (from: string, to: string) => {
+              s.steps.push(`decide ${from === c.from && to === c.to}`);
+              if (replaces === "fails") throw new Error("git failed");
+              return replaces;
+            },
+            stopSupervisor: async () => {
+              s.steps.push("stop supervisor");
+            },
+          }),
       now: () => s.now,
       notify: () => {},
       kvGet: () => null,
       kvSet: () => {},
       restart: () => {
         s.restarts++;
+        s.steps.push("restart");
       },
       smoke: async () => ({ ok: true, output: "" }),
       install: async () => ({ ok: true, output: "" }),
@@ -128,6 +146,57 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     });
     return { u, s };
   }
+
+  it("restarts a heart-only update at once with cards running: no drain, no checkpoint, the supervisor stays", async () => {
+    const c = checkout();
+    const { u, s } = draining(c, false);
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(u.drain()).toBeNull();
+    expect(s.steps).toEqual(["decide true", "restart"]);
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.to);
+  });
+
+  it("still waits for a merge under way before a heart-only update: a merge runs in the heart", async () => {
+    const c = checkout();
+    const { u, s } = draining(c, false);
+    s.unsafe = true;
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("waiting");
+    // Not a drain: no checkpoint deadline is shown.
+    expect(u.drain()).toBeNull();
+    s.unsafe = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.checkpoints).toBe(0);
+  });
+
+  it("drains an update that replaces the supervisor, then checkpoints and stops the supervisor before restarting", async () => {
+    const c = checkout();
+    const { u, s } = draining(c, true);
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("waiting");
+    expect(u.drain()).toEqual({ since: 1_000, deadline: 1_010 });
+    s.now = 1_011;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.steps).toEqual(["decide true", "checkpoint", "stop supervisor", "restart"]);
+  });
+
+  it("stops the supervisor it replaces even when nothing runs", async () => {
+    const c = checkout();
+    const { u, s } = draining(c, true);
+    s.busy = false;
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.steps).toEqual(["decide true", "stop supervisor", "restart"]);
+  });
+
+  it("drains when it cannot tell whether the update replaces the supervisor", async () => {
+    const c = checkout();
+    const { u } = draining(c, "fails");
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("waiting");
+    expect(u.drain()).toEqual({ since: 1_000, deadline: 1_010 });
+  });
 
   it("holds new work from the merge on and drains until the running work ends", async () => {
     const c = checkout();

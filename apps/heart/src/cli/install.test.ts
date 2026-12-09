@@ -35,6 +35,10 @@ describe("heartPlist", () => {
     expect(flat(xml)).not.toContain("PathState");
   });
 
+  it("leaves the session supervisor running when the heart exits", () => {
+    expect(flat(xml)).toContain("<key>AbandonProcessGroup</key><true/>");
+  });
+
   it("passes the state folder's identity to the heart, and escapes values", () => {
     expect(plistEnv(xml, "BOROS_HOME_ID")).toBe("abc-123");
     expect(plistEnv(xml, "PATH")).toBe("/usr/bin:/bin");

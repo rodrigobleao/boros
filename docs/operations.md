@@ -140,15 +140,20 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
    `pnpm changelog release <x.y.z>`, which turns the fragments in `brain/changelog.d/` into the brain's version
    section of `brain/CHANGELOG.md` and removes them.
 4. boros tags it and publishes a GitHub release, whose notes include the `brain/CHANGELOG.md` section.
-5. The heart moves `~/.boros/release` to the tag and restarts, after draining running cards (ADR 0038).
+5. The heart moves `~/.boros/release` to the tag and restarts. A release that changes only the heart restarts at once:
+   agent sessions keep running in the session supervisor and the new heart attaches to them (ADR 0052). A release
+   that replaces the supervisor first drains, the **drain before a supervisor update**: no new card starts, and cards
+   still running after `scheduler.updateDrainMinutes` (default 10) are checkpointed and resume in their own runtime
+   session after the restart (ADR 0038).
 
 **Batched self-updates (FIX-75).** While the heart still follows `main`, merges into boros are collected for
-`scheduler.updateBatchMinutes` (default 45) before the update drains, so merges every few minutes cost one restart
-per window and eat keeps starting cards meanwhile. The board and the head show `update batched: applies at HH:MM
+`scheduler.updateBatchMinutes` (default 45) before the update applies, so merges every few minutes cost one restart
+per window and eat keeps starting cards meanwhile. Once the window closes, a heart-only update restarts at once; only
+one that replaces the supervisor drains (ADR 0052). The board and the head show `update batched: applies at HH:MM
 (N merges)`. A `priority:critical` fix, a rescue, or a change to `apps/heart/src/update/**` or
 `apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead. A heart running releases is not
 batched: a new tag (already a batch, or a patch release for a critical fix or a rescue) applies at the next safe
-point. During the drain:
+point. During the drain before a supervisor update:
 
 - the restart waits for running cards expected to end before the deadline (from their start and the p80 duration of
   the project's past runs of the same type and risk, falling back to the same type, the whole project, then 60
@@ -158,7 +163,7 @@ point. During the drain:
   card's; each says `backfill: fits before the update at HH:MM` on its issue;
 - after the restart, the checkpointed cards start again on the first tick, whether or not the project is eating.
 
-`updateBatchMinutes: 0` drains at once, as before.
+`updateBatchMinutes: 0` applies the update at once.
 
 **A rollback** returns to the previous tag by itself: a release that does not load is never started, and one that
 does not become healthy after the restart is undone by the boot guard (ADR 0014). Neither is tried again. To correct
@@ -180,13 +185,25 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 
 | Killed while | After the restart |
 | --- | --- |
-| a fang or a reviewer works | the card goes back to Ready and runs again, on its branch with the work it had, and on its pull request when it had one |
+| a fang works | the fang keeps running in the session supervisor and finishes its turn (at most 30 minutes); then the card goes back to Ready and runs again, on its branch with the work it had, and on its pull request when it had one |
+| a reviewer works | the card goes back to Ready and runs again, as above |
+| a chat's head answers | the same head keeps answering in the session supervisor; an inspector call it made is answered by the new heart, and its answer reaches the chat and its actions run |
 | a card waits for the runtime's quota | the same; if the quota is still used up, it pauses again |
 | a card is held because boros is offline | it stays In progress and resumes in its own session once the internet answers |
 | a card awaits your approval | it still waits, with the same pull request; no agent runs |
 | an approved card merges | it merges without asking again |
 | a card is blocked, even if its run has not let go of it yet | it stays blocked; an automatic retry still happens at the stored time |
 | a `lick all` interview runs | the same chat and queue; an autonomous interview is told to continue |
+
+Agent sessions run in the **session supervisor** (ADR 0052), not in the heart, which is why they outlive it. If the
+supervisor itself dies (its log is `logs/supervisor.log`), the sessions it ran are **lost**: each one's chat says so, a
+`heart.problem` notification tells you, a card whose fang was lost stops its run with that error (its work stays
+on its branch), and the next session starts a new supervisor. A self-update that changes the supervisor's code
+(`apps/supervisor`, the runtime adapters in `apps/heart/src/runtimes`) or the dependencies (`pnpm-lock.yaml`, a
+`package.json`) replaces it by itself after the drain before a
+supervisor update (see [releases](#releases-and-rollback)): its sessions end cleanly, never lost, and the next heart
+starts the new supervisor. When the heart attaches, both agree on a protocol version: a heart one version ahead speaks
+the older supervisor's, and a heart that cannot speak it refuses it with the reason in its log.
 
 **The crash-only suite** (`pnpm test:crash`, part of `pnpm check` and a CI job on every pull request) proves this:
 each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,

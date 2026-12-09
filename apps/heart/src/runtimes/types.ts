@@ -166,3 +166,26 @@ export class Channel<T> implements AsyncIterable<T> {
     };
   }
 }
+
+/**
+ * Runs agent sessions outside the heart (the session supervisor, ADR 0052): they outlive a heart restart, and the next
+ * heart attaches to them by the heart's own session id.
+ */
+export interface SessionSupervisor {
+  start(sessionId: string, runtime: RuntimeId, opts: StartOptions): AgentSession;
+  /**
+   * The session again, from the first output the heart has not handled. `inspector` answers its tool calls, those
+   * the previous heart left unanswered included.
+   */
+  attach(sessionId: string, inspector?: InspectorTool[]): AgentSession;
+  /** The sessions the supervisor holds. */
+  hosted(): Promise<Array<{ sessionId: string; ended: boolean }>>;
+  /** End a session the heart no longer wants. */
+  discard(sessionId: string): Promise<void>;
+  /** The supervisor went away: the sessions attached to it are lost. */
+  onLost(listener: (sessionIds: string[]) => void): void;
+  /** The protocol version agreed with the running supervisor at attach (ADR 0052). */
+  protocol(): Promise<number>;
+  /** Stop the supervisor and every session it runs: a release replaces it. The next session starts a new one. */
+  shutdown(): Promise<void>;
+}

@@ -67,6 +67,7 @@ export function heartEntry(repo: string): string {
  * The heart's agent. It runs the boot step and is always kept alive: while the data or projects folder's volume is
  * not mounted, the boot step waits for it and reports the wait, then starts the heart; the heart's boot guard
  * refuses anything else.
+ * AbandonProcessGroup: when the heart exits, launchd leaves the session supervisor it started running (ADR 0052).
  */
 export function heartPlist(o: HeartPlistOptions): string {
   const env: Record<string, string> = { ...o.env, BOROS_HOME_ID: o.homeId };
@@ -77,6 +78,7 @@ export function heartPlist(o: HeartPlistOptions): string {
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>
+  <key>AbandonProcessGroup</key><true/>
   <key>EnvironmentVariables</key><dict>${envDict(env)}</dict>
   <key>StandardOutPath</key><string>${xml(join(o.logs, "heart.log"))}</string>
   <key>StandardErrorPath</key><string>${xml(join(o.logs, "heart.err.log"))}</string>`);

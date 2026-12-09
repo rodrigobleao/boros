@@ -17,6 +17,8 @@ import { AcpAdapter } from "./runtimes/acp";
 import { ClaudeAdapter } from "./runtimes/claude";
 import { CodexAdapter } from "./runtimes/codex";
 import { FakeAdapter } from "./runtimes/fake";
+import { SupervisedSessions } from "./runtimes/supervised";
+import { ensureSupervisor } from "./runtimes/supervisor-process";
 import type { RuntimeAdapter, RuntimeStatus } from "./runtimes/types";
 import { MacKeychain, MemoryKeyStore } from "./secrets/keys";
 import { KeyProxy } from "./secrets/proxy";
@@ -118,8 +120,16 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     return gh;
   };
 
+  // Agent sessions run in the session supervisor, so this process can restart at any time (ADR 0052). The demo
+  // keeps them in process.
+  const supervisor = opts.demo
+    ? undefined
+    : new SupervisedSessions(() =>
+        ensureSupervisor({ home: paths.home, logs: paths.logs, log: (m) => log.info(m) }),
+      );
   const heart = new Heart({
     log,
+    supervisor,
     paths,
     db,
     settings,
@@ -204,6 +214,9 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   injectWebSocket(server);
   const shutdown = async () => {
     heart.stop();
+    // The sessions keep running in the supervisor for the next heart.
+    heart.sessions.detach();
+    void supervisor?.disconnect();
     apiKeys.close();
     server.close();
     await replicator.stop();

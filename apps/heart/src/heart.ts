@@ -10,6 +10,7 @@ import { UndoLog } from "./digest/undo-log";
 import { Economy } from "./feast/economy";
 import { UsageTracker } from "./feast/usage";
 import { QuotaWakeups } from "./feast/wakeups";
+import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
 import { HeartActions } from "./heart/actions";
 import { HeartCardChanges } from "./heart/card-changes";
@@ -64,6 +65,7 @@ import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
 import { StatusBoard } from "./status/board";
 import { heartService } from "./update/heart-service";
+import { replacesSupervisor } from "./update/supervisor-change";
 import { Updater } from "./update/updater";
 import { recordReady, UsageMetricsReader } from "./usage-metrics";
 
@@ -323,6 +325,14 @@ export class Heart extends mixins<HeartMethods>(
       problem: (e) => this.problem(e, "usage ledger"),
       inspector: (project) => this.inspectorTools(project),
       apiKeys: this.apiKeys,
+      supervisor: d.supervisor,
+      lost: (info, why) =>
+        this.notify(
+          "heart.problem",
+          `Session lost: ${info.title}`,
+          `${why}. Its output until then is kept in its transcript.`,
+          info.project ? `/p/${info.project}` : undefined,
+        ),
       now: this.now,
     });
     this.janitor = new Janitor({
@@ -339,7 +349,8 @@ export class Heart extends mixins<HeartMethods>(
         agentTemp: this.agentTempDirs,
       },
       liveSessions: () => this.sessions.liveIds(),
-      runningCards: () => new Set(this.running.keys()),
+      // A session that outlived a restart (ADR 0052) still works in its card's folders, though the card is not running.
+      runningCards: () => new Set([...this.running.keys(), ...this.sessions.liveCards()]),
       cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
       removeWorktree: (project, card, path) => this.removeEndedWorktree(project, card, path),
       pruneTranscripts: () => this.sessions.pruneTranscripts(),
@@ -544,7 +555,19 @@ export class Heart extends mixins<HeartMethods>(
         this.lessons.isBusy() || this.busyCards().some((key) => this.endsBefore(key, deadline)),
       checkpoint: () => this.checkpointRunning(),
       batchMs: () => d.settings.get().scheduler.updateBatchMinutes * 60_000,
+      // The drain happens only before an update that replaces the session supervisor (ADR 0052).
       drainMs: () => d.settings.get().scheduler.updateDrainMinutes * 60_000,
+      replacesSupervisor: async (from, to) => {
+        const supervisor = d.supervisor;
+        // Without a supervisor the sessions run in this process: every restart ends them.
+        if (!supervisor) return true;
+        return replacesSupervisor(new Git(d.paths.repo), from, to, () => supervisor.protocol());
+      },
+      stopSupervisor: async () => {
+        if (!d.supervisor) return;
+        this.sessions.endSupervised();
+        await d.supervisor.shutdown();
+      },
       now: () => this.now().getTime(),
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       kvGet: (k) => d.db.kvGet(k),
