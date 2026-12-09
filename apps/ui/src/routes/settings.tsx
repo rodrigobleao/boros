@@ -27,7 +27,7 @@ const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
     help: "Parallel agents adapt to your Mac and the queue; the ceiling is a safety stop.",
   },
   { key: "quality", title: "Quality", help: "Review rounds, failures, and which risks need your approval." },
-  { key: "cards", title: "Cards", help: "Budgets per card." },
+  { key: "cards", title: "Cards", help: "How long a card's agent may go without progress." },
   {
     key: "interview",
     title: "Interview",
@@ -46,6 +46,9 @@ const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
 ];
 
 const RATIO_KEYS = new Set(["stopAtUsage", "weeklyReserve", "cpuLimit", "memoryLimit", "budgetAlert"]);
+
+/** Settings of a card that are token budgets: kept in the settings schema, never shown. */
+const HIDDEN_CARD_KEYS = new Set(["defaultTokenBudget", "budgetAlert"]);
 
 function setAt(path: string[], value: unknown): Record<string, unknown> {
   return path.reduceRight<unknown>((acc, k) => ({ [k]: acc }), value) as Record<string, unknown>;
@@ -409,6 +412,8 @@ export function SettingsPage() {
       if (v && typeof v === "object" && !Array.isArray(v) && path[0] !== "feast")
         return leaves(v as Record<string, unknown>, (def?.[k] ?? {}) as Record<string, unknown>, p);
       if (path[0] === "feast" && k === "shares") return [];
+      // Cards run on what they cost, never on a token budget: the UI shows none.
+      if (path[0] === "cards" && HIDDEN_CARD_KEYS.has(k)) return [];
       return [
         <Leaf
           key={`${p.join(".")}:${JSON.stringify(v)}`}
