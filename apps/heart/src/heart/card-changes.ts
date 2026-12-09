@@ -6,8 +6,15 @@ import { scopeMatcher } from "../pipeline/write-request";
 import { unknownContracts } from "../scheduler/preflight";
 import { effectiveRisk } from "../scheduler/risk";
 import { parseScope } from "../scheduler/scope";
+import { ScopeRefresher } from "../scheduler/scope-refresh-service";
 import type { BacklogNewCard, BugBlocks, FollowUp, HeadAction, ReadyNewCard } from "../sessions/protocol";
 import { EDITABLE, HEART_CARD, RUNS_BY_ITSELF } from "./support";
+
+/** Each heart's scope refresher (FIX-107): kept here so the heart's state is unchanged. */
+const refreshers = new WeakMap<Heart, ScopeRefresher>();
+
+/** The cards the tick refreshes before it plans: those that may start. */
+export const READY_ONLY: ReadonlySet<CardStatus> = new Set<CardStatus>(["ready"]);
 
 /** Changing cards: scope widening, follow-ups, retries, edits, rescue, and the checks head actions share. */
 export class HeartCardChanges {
@@ -51,6 +58,96 @@ export class HeartCardChanges {
       );
     this.hub.publish({ type: "actions.updated" }, project.slug);
     return updated;
+  }
+
+  // ---------- write scopes follow the code (FIX-107) ----------
+
+  /** The heart's scope refresher, made on first use. */
+  scopeRefresher(this: Heart): ScopeRefresher {
+    let refresher = refreshers.get(this);
+    if (!refresher) {
+      refresher = new ScopeRefresher({
+        db: this.d.db,
+        save: async (project, card) => {
+          await this.backend.updateCard(project, card);
+          this.cacheCard(project.slug, card);
+          this.hub.publish(
+            { type: "card.updated", project: project.slug, cardId: card.id, status: card.status },
+            project.slug,
+          );
+        },
+        comment: (project, card, body) => this.backend.comment(project, card, body),
+        audit: (project, card, summary, before) => {
+          this.audit(project.slug, card, "update_card", summary, before);
+        },
+        setStatus: (project, card, status) => this.setCardStatus(project, card, status),
+        judge: (ask) => this.judge.judge(ask),
+        recordJudged: (project, card, question, answer) =>
+          this.decisions.recordJudged(project, card, question, answer),
+        note: (project, text) => this.noteForHead(project, text),
+        warn: (message) => this.d.log?.warn(message),
+      });
+      refreshers.set(this, refresher);
+    }
+    return refresher;
+  }
+
+  /**
+   * Bring the write scopes of a project's cards in `statuses` up to date with its default branch, so the scheduler
+   * plans from the files as they are now; resolves with the list, refreshed cards replaced. Never throws: a project
+   * whose scopes cannot be refreshed is planned from the cards as they are.
+   */
+  async refreshScopes(
+    this: Heart,
+    project: Project,
+    cards: Card[],
+    statuses: ReadonlySet<CardStatus> = READY_ONLY,
+  ): Promise<Card[]> {
+    const open = cards.filter((c) => !HEART_CARD.test(c.id) && !this.running.has(`${project.slug}/${c.id}`));
+    const refreshed = await this.scopeRefresher()
+      .refreshAll(project, open, statuses)
+      .catch((e: unknown) => {
+        this.problem(e, `refreshing the write scopes of ${project.slug}`);
+        return open;
+      });
+    const byId = new Map(refreshed.map((c) => [c.id, c]));
+    return cards.map((c) => byId.get(c.id) ?? c);
+  }
+
+  /**
+   * A Ready card about to start, its write scope refreshed and its lease updated to match; null when the judge must
+   * decide its scope first: its lease is released and it starts at a later tick or bite, once decided. A refresh that
+   * fails starts the card as it is (principle 1).
+   */
+  async freshScope(this: Heart, project: Project, card: Card): Promise<Card | null> {
+    if (HEART_CARD.test(card.id)) return card;
+    const [fresh = card] = await this.scopeRefresher()
+      .refreshAll(project, [card], READY_ONLY)
+      .catch((e: unknown) => {
+        this.problem(e, `refreshing the write scope of ${card.id} before it starts`);
+        return [card];
+      });
+    if (this.scopePending(project.slug, card.id)) {
+      this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
+      this.noteForHead(
+        project.slug,
+        `${card.id} waits: boros's judge is deciding its refreshed write scope.`,
+      );
+      return null;
+    }
+    if (fresh.writeScope !== card.writeScope)
+      this.d.db.run(
+        "UPDATE leases SET scopes = ? WHERE project = ? AND card_id = ?",
+        JSON.stringify(fresh.writeScope.map((w) => parseScope(w, fresh.repo))),
+        project.slug,
+        card.id,
+      );
+    return fresh;
+  }
+
+  /** Whether the judge is deciding a card's refreshed write scope: it does not start meanwhile. */
+  scopePending(this: Heart, project: string, card: string): boolean {
+    return refreshers.get(this)?.pending(project, card) ?? false;
   }
 
   // ---------- follow-ups ----------

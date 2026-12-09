@@ -4,6 +4,8 @@ import { decideParallelism } from "./parallel";
 import { producedContracts, unknownContracts, unproducedContracts } from "./preflight";
 import { effectiveRisk } from "./risk";
 import { parseScope, scopesOverlap } from "./scope";
+import { refreshScope } from "./scope-refresh";
+import { fakeHistory } from "./scope-refresh-testing";
 import { blockers, frozenContracts, holder, pickBatch, planBatch, readyQueue } from "./select";
 
 let n = 0;
@@ -145,6 +147,34 @@ describe("pickBatch", () => {
     expect(
       pickBatch({ ...base, cards, leased: [holder("X-1", [parseScope("src/**", "web")])] }, 3),
     ).toHaveLength(0);
+  });
+});
+
+describe("refreshed write scopes (FIX-107)", () => {
+  it("starts two Ready cards together once their refreshed scopes no longer overlap", async () => {
+    const history = fakeHistory(
+      {
+        "src/shared.ts": { kind: "deleted" },
+        "src/split.ts": { kind: "moved", to: ["src/split/a.ts", "src/split/b.ts"] },
+      },
+      ["brain/CHANGELOG.md"],
+    );
+    const cards = [
+      card({ id: "E-1", writeScope: ["src/a/**", "brain/CHANGELOG.md", "src/shared.ts"] }),
+      card({ id: "E-2", writeScope: ["src/b/**", "brain/CHANGELOG.md", "src/shared.ts"] }),
+    ];
+    expect(pickBatch({ ...base, cards }, 4)).toHaveLength(1);
+    const refreshed = await Promise.all(
+      cards.map(async (c) => ({
+        ...c,
+        writeScope: (await refreshScope(c.writeScope, c.repo, history)).scope,
+      })),
+    );
+    expect(
+      pickBatch({ ...base, cards: refreshed }, 4)
+        .map((c) => c.id)
+        .sort(),
+    ).toEqual(["E-1", "E-2"]);
   });
 });
 
