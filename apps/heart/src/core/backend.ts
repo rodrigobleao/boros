@@ -1,4 +1,5 @@
 import type { Card, CardStatus, Project } from "@boros/shared";
+import type { FailedJob } from "../github/ci-log";
 import type { GitHub } from "../github/github";
 import type { MigrationStore } from "../github/migration-store";
 import { type CardChanges, type CardStoreHooks, GitHubCards } from "../github/native";
@@ -42,6 +43,11 @@ export interface CardsBackend {
   reopenPullRequest(project: Project, card: Card, pr: number): Promise<boolean>;
   /** CI on a branch's latest commit. `cancelled`: a check was cancelled, often before it ran (no runner). */
   checks(project: Project, card: Card, branch: string): Promise<CheckState>;
+  /**
+   * The failed CI jobs of a branch's latest commit, with their raw logs. Absent: no log can be read. A read only:
+   * wrappers that cache writes need not forward it.
+   */
+  failedJobs?(project: Project, card: Card, branch: string): Promise<FailedJob[]>;
   /** Run the branch's cancelled CI again. */
   rerunChecks(project: Project, card: Card, branch: string): Promise<void>;
   merge(project: Project, card: Card, pr: number, title: string): Promise<void>;
@@ -146,6 +152,10 @@ export class GitHubBackend implements CardsBackend {
     return (await this.gh()).checks(repoOf(project, card), branch);
   }
 
+  async failedJobs(project: Project, card: Card, branch: string): Promise<FailedJob[]> {
+    return (await this.gh()).failedJobs(repoOf(project, card), branch);
+  }
+
   async rerunChecks(project: Project, card: Card, branch: string): Promise<void> {
     await (await this.gh()).rerunCancelled(repoOf(project, card), branch);
   }
@@ -180,6 +190,8 @@ export class MemoryBackend implements CardsBackend {
   /** CI states returned one per call, then `none`; branches whose CI was run again. */
   checkStates: CheckState[] = [];
   reruns: string[] = [];
+  /** What reading the failed jobs gives: their logs, or the error the read fails with. */
+  failedJobLogs: FailedJob[] | Error = [];
 
   private key(project: string, id: string) {
     return `${project}/${id}`;
@@ -238,6 +250,11 @@ export class MemoryBackend implements CardsBackend {
 
   async checks(): Promise<CheckState> {
     return this.checkStates.shift() ?? "none";
+  }
+
+  async failedJobs(): Promise<FailedJob[]> {
+    if (this.failedJobLogs instanceof Error) throw this.failedJobLogs;
+    return this.failedJobLogs;
   }
 
   async rerunChecks(_project: Project, _card: Card, branch: string): Promise<void> {

@@ -18,6 +18,7 @@ import { assumptionLines, deniedMessage, judgedMessage, splitMessage } from "../
 import type { DecisionService } from "../decisions/service";
 import type { QuotaWindow } from "../feast/usage";
 import { Git } from "../git";
+import { type CiFailure, ciBrief, ciComment, readCiFailure } from "../github/ci-log";
 import { type DenialTracker, SCOPE_DENIALS } from "../judge/denials";
 import type { Judge, JudgeQuestion } from "../judge/judge";
 import { cardBrief, type RelatedCard, relatedCardIds, relatedCardsBrief } from "../project/brief";
@@ -131,6 +132,9 @@ type WriteStep =
   | { next: "cancel" };
 
 const MAX_DIFF = 50_000;
+/** The excerpt of a card's last failed CI (kv), for the briefs of its later runs. */
+const ciLogKey = (project: string, card: string) => `ci-log:${project}/${card}`;
+
 /** How a fang's stop is recorded in its chat; a retry reads the reason back from there. */
 const STOPPED = "boros stopped this card: ";
 
@@ -190,6 +194,8 @@ export interface RunnerDeps {
   proposeToPrey: (project: Project, card: Card, lessons: Lesson[]) => Promise<void>;
   /** Evidence for the prey: the card merged, with the items its repository had adopted. */
   recordMerge: (project: Project, card: Card, repoPath: string, firstPass: boolean) => void;
+  /** The failed CI jobs of a card's branch with their logs; absent, a failed CI says no log can be read. */
+  failedJobs?: CardsBackend["failedJobs"];
   /** How long to wait for CI before merging. */
   checksTimeoutMs?: number;
   /** How often to look at CI while waiting (tests shorten it). */
@@ -618,6 +624,8 @@ export class CardRunner {
       `Closed: card ${card.id} restarts from scratch on branch \`${branch}\`, as asked: ${reason}\n\nThis branch is kept with its work.`,
     );
     this.d.db.kvSet(`pr:${project.slug}/${card.id}`, "");
+    // The discarded work's failing CI log says nothing about the new branch.
+    this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
     const prs =
       closed.length > 0 ? `Closed its pull request(s) ${closed.map((n) => `#${n}`).join(", ")}; ` : "";
     await this.d.backend.comment(
@@ -993,6 +1001,7 @@ export class CardRunner {
               : start.resumed
                 ? resumeBrief(branch)
                 : "",
+            this.d.db.kvGet(ciLogKey(project.slug, card.id)) ?? "",
             retry?.cause === "conflict" || retry?.cause === "ci_failed"
               ? (this.d.conflictProtocol?.() ?? "")
               : "",
@@ -1430,6 +1439,8 @@ export class CardRunner {
       const state = await this.waitForChecks(project, card, branch);
       if (state === "failure") return "ci_failed" as const;
       if (state === "cancelled") return "ci_cancelled" as const;
+      // CI passed: an earlier failure's log no longer says anything about the work.
+      this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
       if (this.cancelledWhy(project, card)) return "cancelled" as const;
       await this.d.backend.merge(project, card, pr.number, `${card.type}(${card.id}): ${card.title}`);
       return "merged" as const;
@@ -1438,15 +1449,23 @@ export class CardRunner {
     if (merged !== "merged") {
       // A conflict resolution that fails CI counts as an attempt of the conflict, which resolves it again.
       const failedResolution = merged === "ci_failed" && m.cause === "conflict";
+      // Read outside the merge lock: other cards' merges do not wait for a log.
+      let ci: CiFailure | null = null;
+      if (merged === "ci_failed") {
+        const read = this.d.failedJobs;
+        ci = await readCiFailure(read && (() => read(project, card, branch)));
+        this.d.db.kvSet(ciLogKey(project.slug, card.id), ciBrief(ci));
+      }
       const why =
         merged === "conflict"
           ? `The branch conflicts with ${defaultBranch}; it needs a new run of this card.`
           : merged === "ci_cancelled"
             ? `CI was cancelled ${CI_RUNS} times on the pull request, likely before it ran (no runner available); the code itself did not fail.`
             : failedResolution
-              ? `CI failed on the commit that resolved the conflicts with ${defaultBranch}.`
-              : "CI failed on the pull request.";
-      return await this.stop(project, card, m.fang, worktree, why, failedResolution ? "conflict" : merged);
+              ? `CI failed on the commit that resolved the conflicts with ${defaultBranch}. ${ci?.summary}`
+              : `CI failed on the pull request. ${ci?.summary}`;
+      const cause = failedResolution ? "conflict" : merged;
+      return await this.stop(project, card, m.fang, worktree, why, cause, [], ci ? ciComment(ci) : "");
     }
 
     // Digest: evidence for the prey, the card report on the issue, general lessons as a prey proposal.
@@ -2917,6 +2936,7 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
     // Keep the fang's work on its branch: the worktree is removed next.
     const kept = await new Git(worktree).commitAll(`wip(${card.id}): cancelled`).catch(() => false);
     this.saveRetry(project.slug, card.id, null);
+    this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
     await this.d.setCardStatus(project, card, "cancelled");
     await this.d.backend.comment(
       project,
@@ -3089,6 +3109,8 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
     why: string,
     cause: BlockCause,
     outside: string[] = [],
+    /** More for the issue comment only, such as a log: too long for the reason. */
+    appendix = "",
   ): Promise<Outcome> {
     // Keep the fang's work on its branch for a retry: the worktree is removed next.
     await this.keepWork(worktree, `wip(${card.id}): blocked`).catch((e) =>
@@ -3106,7 +3128,8 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
         : this.planRecovery(project, card, cause, why);
     await this.d.setCardStatus(project, card, "blocked");
     // The handoff lives on the issue, where the next run (or a person) will look.
-    await this.d.backend.comment(project, card, stopComment(cause, why, plan));
+    const comment = stopComment(cause, why, plan);
+    await this.d.backend.comment(project, card, appendix ? `${comment}\n\n${appendix}` : comment);
     // Kept in the chat too, so the head's status file shows why the card stopped.
     this.d.tell(project.slug, sessionId, `${STOPPED}${why}`);
     this.d.sessions.end(sessionId);

@@ -7,6 +7,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ## [Unreleased]
 
 ### Changed
+- Fang protocol: a card stopped by a failing CI carries the failing jobs' and steps' last log lines (masked) into its
+  later runs, and the stop comment and block reason name the job and step (FIX-94).
 - Chew protocol: verdict findings are objects with `severity` (`blocking`, `nit`, `pre_existing`), `file`, `line`,
   `summary`, `evidence` and `rule`. Only blocking findings with evidence or a rule, confirmed by the new verifier
   (`protocols/verify.md`), send a card back to its fang; nits are posted as one comment on the pull request,
