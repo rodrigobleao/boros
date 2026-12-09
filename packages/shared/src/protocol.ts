@@ -320,6 +320,84 @@ export type UsageForecast = z.infer<typeof UsageForecast>;
 export const USAGE_FORECAST_NOTE =
   "Use outside boros is visible only through the provider's percentages, not through the cost boros recorded.";
 
+/** The periods the usage screen reads (GET /api/usage?range=). */
+export const USAGE_RANGES = ["24h", "7d", "30d"] as const;
+export const UsageRange = z.enum(USAGE_RANGES);
+export type UsageRange = z.infer<typeof UsageRange>;
+export const DEFAULT_USAGE_RANGE: UsageRange = "7d";
+
+/** API-equivalent cost in USD; null when any call it covers has no known price: never a partial sum, never zero. */
+const UsageCost = z.number().nullable();
+
+/** What merged cards cost, for one group (a project, a model or a phase): per merged card and in total. */
+export const UsageCostGroup = z.object({
+  key: z.string(),
+  /** Merged cards of the period the group covers. */
+  cards: z.number(),
+  totalUsd: UsageCost,
+  perCardUsd: UsageCost,
+});
+export type UsageCostGroup = z.infer<typeof UsageCostGroup>;
+
+export const UsageQuotaUtilization = z.object({
+  runtime: RuntimeId,
+  window: z.enum(["session", "weekly"]),
+  /** Windows of the period that reached their reset, and that boros has a reading of. */
+  windows: z.number(),
+  /** Mean share of those windows used before they reset, in percent; null without a reading. */
+  usedPct: z.number().nullable(),
+  /** The rest, which expired unused, in percent. */
+  expiredUnusedPct: z.number().nullable(),
+});
+export type UsageQuotaUtilization = z.infer<typeof UsageQuotaUtilization>;
+
+/** GET /api/usage: the usage ledger and the quota readings over a period. Everything unknown is null, never zero. */
+export const UsageMetrics = z.object({
+  range: UsageRange,
+  since: z.string(),
+  until: z.string(),
+  /** Per runtime and window: used %, resetsAt, forecast exhaustion time and its confidence. */
+  quota: z.array(UsageForecast),
+  utilization: z.array(UsageQuotaUtilization),
+  /** API-equivalent cost per UTC day that has a call. */
+  costPerDay: z.array(z.object({ day: z.string(), costUsd: UsageCost, calls: z.number() })),
+  mergedCards: z.number(),
+  costPerCard: z.object({
+    overall: UsageCostGroup,
+    byProject: z.array(UsageCostGroup),
+    byModel: z.array(UsageCostGroup),
+    byPhase: z.array(UsageCostGroup),
+  }),
+  waste: z.object({
+    cancelledUsd: UsageCost,
+    failedAttemptsUsd: UsageCost,
+    totalUsd: UsageCost,
+  }),
+  /** Review, fix and retry cost over the implement cost of first attempts; null when that is zero or unknown. */
+  reworkRatio: z.number().nullable(),
+  /** Cache-read input tokens over all input tokens; null without input. */
+  cacheHitRatio: z.number().nullable(),
+  throughput: z.object({ merged: z.number(), perDay: z.number() }),
+  leadTime: z.object({ medianMs: z.number().nullable(), samples: z.number() }),
+});
+export type UsageMetrics = z.infer<typeof UsageMetrics>;
+
+/** GET /api/usage/cards/:project/:card: what a card actually cost so far, per phase. Never an estimate or a budget. */
+export const CardCost = z.object({
+  project: z.string(),
+  card: z.string(),
+  phases: z.array(
+    z.object({
+      phase: z.string(),
+      /** Null when the cost of any call of the phase is unknown. */
+      costUsd: z.number().nullable(),
+      calls: z.number(),
+      unknownCostCalls: z.number(),
+    }),
+  ),
+});
+export type CardCost = z.infer<typeof CardCost>;
+
 /** Headings that structure a card's issue body: inside a description they would rewrite other sections. */
 const ISSUE_HEADINGS = ["## Description", "## Acceptance criteria"];
 

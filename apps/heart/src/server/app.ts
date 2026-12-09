@@ -5,6 +5,7 @@ import {
   ClientMessage,
   Command,
   CreateChatRequest,
+  DEFAULT_USAGE_RANGE,
   EditCardRequest,
   InboxQuery,
   RenameChatRequest,
@@ -14,6 +15,8 @@ import {
   SwapDecisionRequest,
   Tier,
   USAGE_FORECAST_NOTE,
+  USAGE_RANGES,
+  UsageRange,
 } from "@boros/shared";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
@@ -29,6 +32,7 @@ import type { RuntimeStatus } from "../runtimes/types";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
+import { PHASES } from "../usage/ledger";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
 import { routingRoutes } from "./routing";
@@ -547,6 +551,27 @@ export function createApp(d: AppDeps) {
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }
+  });
+
+  // The usage screen (UI-13): the ledger, the quota forecast and what merged cards cost over a period.
+  app.get("/api/usage", (c) => {
+    const range = UsageRange.safeParse(c.req.query("range") ?? DEFAULT_USAGE_RANGE);
+    if (!range.success) return c.json({ error: `range must be one of ${USAGE_RANGES.join(", ")}` }, 400);
+    return c.json(h.usageMetrics.read(range.data));
+  });
+
+  app.get("/api/usage/cards/:project/:card", (c) => {
+    const project = c.req.param("project");
+    const card = c.req.param("card");
+    const found = h.sessions.ledger.cardCost(project, card);
+    return c.json({
+      project,
+      card,
+      phases: PHASES.flatMap((phase) => {
+        const cost = found[phase];
+        return cost ? [{ phase, ...cost }] : [];
+      }),
+    });
   });
 
   // Flow metrics (HEART-101): the same numbers the digest shows.

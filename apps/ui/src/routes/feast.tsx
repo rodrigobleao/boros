@@ -1,5 +1,6 @@
 import { type FeastState, rebalanceShares } from "@boros/shared";
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
@@ -116,6 +117,9 @@ export function FeastPage() {
     <div className="mx-auto max-w-5xl p-4">
       <div className="mb-6 flex flex-wrap items-baseline gap-x-6 gap-y-2">
         <h1 className="text-2xl font-semibold">Feast</h1>
+        <Link to="/usage" className="text-link underline hover:text-hover">
+          Usage
+        </Link>
         <p className="text-muted">
           {data ? `${data.agentsRunning} of ${data.agentsAllowed} agents running` : "Loading…"}
           {data?.limitedBy && ` · limited by ${data.limitedBy}`}

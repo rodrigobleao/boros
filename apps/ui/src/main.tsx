@@ -37,6 +37,7 @@ import {
 } from "./routes/pages";
 import { PreyPage } from "./routes/prey";
 import { SettingsPage } from "./routes/settings";
+import { UsagePage } from "./routes/usage";
 import "./styles.css";
 
 // An ended run's summary the user has not seen opens over any page (UI-35).
@@ -85,6 +86,7 @@ const board = createRoute({
   component: BoardPage,
 });
 const feast = createRoute({ getParentRoute: () => shell, path: "/feast", component: FeastPage });
+const usage = createRoute({ getParentRoute: () => shell, path: "/usage", component: UsagePage });
 const settings = createRoute({ getParentRoute: () => shell, path: "/settings", component: SettingsPage });
 const inbox = createRoute({
   getParentRoute: () => shell,
@@ -121,6 +123,7 @@ const routeTree = rootRoute.addChildren([
     runSummary,
     board,
     feast,
+    usage,
     settings,
     inbox.addChildren([notification]),
     notifications,

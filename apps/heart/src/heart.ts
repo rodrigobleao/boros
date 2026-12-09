@@ -65,6 +65,7 @@ import { SessionManager, tempIn } from "./sessions/manager";
 import { StatusBoard } from "./status/board";
 import { heartService } from "./update/heart-service";
 import { Updater } from "./update/updater";
+import { recordReady, UsageMetricsReader } from "./usage-metrics";
 
 export type { HeartCommand, HeartDeps, HeartLog, PendingAction } from "./heart/support";
 
@@ -118,6 +119,8 @@ export class Heart extends mixins<HeartMethods>(
   /** Swaps sessions' tokens for API keys on the loopback (HEART-57). */
   readonly apiKeys: KeyProxy;
   readonly usage: UsageTracker;
+  /** The usage screen's numbers (GET /api/usage). */
+  readonly usageMetrics: UsageMetricsReader;
   readonly notifier: Notifier;
   readonly runner: CardRunner;
   readonly instructions: Instructions;
@@ -279,6 +282,15 @@ export class Heart extends mixins<HeartMethods>(
       this.now,
       (runtime) => d.settings.get().runtimes[runtime]?.plan ?? "",
     );
+    this.usageMetrics = new UsageMetricsReader({
+      db: d.db,
+      forecasts: () => this.usage.all().flatMap((u) => this.usage.forecasts(u.runtime)),
+      now: this.now,
+    });
+    // The lead time of a card runs from when it first became Ready.
+    this.hub.subscribe("*", (msg) => {
+      if (msg.type === "card.updated") recordReady(d.db, msg.project, msg.cardId, msg.status, this.now());
+    });
     this.economy = new Economy({
       db: d.db,
       settings: d.settings,
