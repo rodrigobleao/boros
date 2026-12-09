@@ -16,6 +16,7 @@ import {
 import { failedConclusion, failedTests } from "./ci-record";
 import type { BlockCause, RecoveryPlan } from "./recovery";
 import type { CardRunner } from "./runner";
+import { bringUpToDate } from "./runner/merging";
 import { ciLogKey, errorText, type Outcome, withFacts } from "./runner/support";
 import { scopeMatcher } from "./write-request";
 
@@ -94,7 +95,9 @@ export class RunnerCi {
           if (hasRemote) {
             // Another card may have merged meanwhile: bring the branch up to date.
             await m.git.tryRun("fetch", "origin");
-            if (!(await wt.rebase(base))) return { kind: "conflict" };
+            // New migrations take their numbers now, after those already merged (FIX-108, ADR 0052).
+            const title = `${card.type}(${card.id}): ${card.title}`;
+            if (!(await bringUpToDate(wt, worktree, base, title)).ok) return { kind: "conflict" };
             await wt.run("push", "--force-with-lease", "origin", branch);
           }
           const finished = await this.finishedCi(project, card, branch, stale);

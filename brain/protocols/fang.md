@@ -29,6 +29,10 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 - Whether another card is merged comes from the "Related cards" section boros gives you. Cards merge by squash, so
   a card's branch commits never reach the default branch, and your sandbox cannot fetch: never judge a merge from
   commit ancestry or from local refs.
+- To add a numbered migration (`<dir>/migrations/NNNN-what.<ext>`), take the next number free on your branch, set
+  it as the migration's version, and append it at the end of the registry (`<dir>/migrations.<ext>`); never edit or
+  delete an existing migration unless the card says so. Another card may take the same number meanwhile: boros
+  renumbers your migration when the card merges, so never renumber it yourself and never escalate a taken number.
 
 ## After a failed CI
 
