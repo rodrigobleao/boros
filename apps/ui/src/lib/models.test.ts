@@ -1,6 +1,15 @@
 import type { RoleAssignment, Settings } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { describeAssignment, effortNote, modelChoices, withEffort, withModel, withRuntime } from "./models";
+import {
+  describeAssignment,
+  effortNote,
+  inForce,
+  modelChoices,
+  pickableModels,
+  withEffort,
+  withModel,
+  withRuntime,
+} from "./models";
 
 const runtimes: Settings["runtimes"] = {
   claude: {
@@ -58,5 +67,53 @@ describe("models per action", () => {
     expect(describeAssignment({ runtime: "codex", tier: "reasoning", effort: "high" }, runtimes)).toBe(
       "default",
     );
+  });
+});
+
+describe("the model in force", () => {
+  const review: RoleAssignment[] = [
+    { runtime: "codex", tier: "reasoning", risks: ["high"] },
+    { runtime: "claude", tier: "reasoning", effort: "high" },
+  ];
+  const withCodex = { ...runtimes, codex: { ...runtimes.codex, enabled: true } };
+
+  it("resolves an entry that names only a tier", () => {
+    expect(inForce("head", [{ runtime: "claude", tier: "standard" }], runtimes)).toEqual([
+      { risks: null, runs: { runtime: "claude", label: "sonnet" } },
+    ]);
+  });
+
+  it("skips a tool that is off", () => {
+    expect(inForce("chew", review, runtimes)).toEqual([
+      { risks: null, runs: { runtime: "claude", label: "opus/high" } },
+    ]);
+  });
+
+  it("splits by risk when a filtered entry applies", () => {
+    expect(inForce("chew", review, withCodex)).toEqual([
+      { risks: ["low", "medium"], runs: { runtime: "claude", label: "opus/high" } },
+      { risks: ["high"], runs: { runtime: "codex", label: "default" } },
+    ]);
+  });
+
+  it("skips a tool without a proven sandbox for implementing, not for reviewing", () => {
+    const list: RoleAssignment[] = [
+      { runtime: "codex", tier: "standard" },
+      { runtime: "claude", tier: "standard" },
+    ];
+    const isolated = (r: string) => r !== "codex";
+    expect(inForce("fang", list, withCodex, isolated)[0]?.runs?.runtime).toBe("claude");
+    expect(inForce("chew", list, withCodex, isolated)[0]?.runs?.runtime).toBe("codex");
+  });
+
+  it("says when no enabled tool can take the action", () => {
+    expect(inForce("head", [{ runtime: "codex", tier: "fast" }], runtimes)).toEqual([
+      { risks: null, runs: null },
+    ]);
+  });
+
+  it("offers what the tool reports besides the configured models, keeping the current one", () => {
+    const a: RoleAssignment = { runtime: "codex", tier: "fast", model: "pinned" };
+    expect(pickableModels(a, runtimes, ["gpt-x", "default"])).toEqual(["default", "gpt-x", "pinned"]);
   });
 });

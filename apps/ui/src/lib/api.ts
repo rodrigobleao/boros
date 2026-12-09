@@ -1,3 +1,4 @@
+import { type RuntimeHealth, RuntimeHealthResponse } from "@boros/shared";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 
 export class ApiError extends Error {
@@ -49,6 +50,11 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     }
     throw e;
   }
+}
+
+/** The AI tools: logged in, healthy, and the models each offers. */
+export async function runtimeHealth(): Promise<RuntimeHealth[]> {
+  return RuntimeHealthResponse.parse(await api<unknown>("GET", "/api/runtimes/health")).tools;
 }
 
 export async function confirmWithPasskey(): Promise<void> {

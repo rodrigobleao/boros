@@ -1,31 +1,23 @@
 import {
-  EFFORTS,
-  type Effort,
   EVENTS,
   NOTIFICATION_LEVELS,
   PERIODS,
-  RISK_LEVELS,
-  ROLES,
-  type RoleAssignment,
-  RUNTIMES,
   type ScheduleRule,
   type Settings,
-  TIERS,
   WEEKDAYS,
 } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
-import { api } from "../lib/api";
+import { useRouterState } from "@tanstack/react-router";
+import { useEffect, useId, useState } from "react";
+import { SettingsAi } from "../components/SettingsAi";
+import { api, runtimeHealth } from "../lib/api";
 import {
-  ACTION_LABELS,
-  describeAssignment,
-  effortNote,
-  modelChoices,
-  withEffort,
-  withModel,
-  withRuntime,
-} from "../lib/models";
-import { loadOpenSections, toggleSection } from "../lib/settings-sections";
+  AI_SECTION,
+  linkedSection,
+  loadOpenSections,
+  openSection,
+  toggleSection,
+} from "../lib/settings-sections";
 
 interface SettingsResponse {
   values: Settings;
@@ -33,7 +25,7 @@ interface SettingsResponse {
   overrides: Record<string, unknown>;
 }
 
-const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
+const SECTIONS: Array<{ key: keyof Settings | typeof AI_SECTION; title: string; help: string }> = [
   { key: "feast", title: "Feast", help: "When eating stops and resumes." },
   { key: "alwaysFeasting", title: "Always Feasting", help: "Using leftover quota before each reset." },
   {
@@ -52,14 +44,9 @@ const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
   { key: "transcripts", title: "Transcripts", help: "How long full agent transcripts are kept." },
   { key: "projects", title: "Projects", help: "Where new projects are created." },
   {
-    key: "runtimes",
-    title: "Models",
-    help: "Which AI tools are enabled, the model used at each tier, and the other models an action may pick.",
-  },
-  {
-    key: "roles",
-    title: "Models per action",
-    help: "Who does what, with which model and effort. The first enabled entry that matches the card's risk wins. Without a model of its own an entry uses its tier's; without an effort, the runtime's default. The judge answers fangs' and autonomous chats' questions instead of you: by default the runtime's strongest (reasoning) model.",
+    key: AI_SECTION,
+    title: "AI",
+    help: "The AI tools available, and the model and effort of each action.",
   },
   { key: "sandbox", title: "Sandbox", help: "What agents may reach. Changes ask for Face ID." },
   {
@@ -83,7 +70,10 @@ function Leaf({
   overridden,
   onSave,
   onReset,
+  name,
 }: {
+  /** Shown instead of the key's own words. */
+  name?: string;
   path: string[];
   value: unknown;
   fallback: unknown;
@@ -95,7 +85,7 @@ function Leaf({
   const [draft, setDraft] = useState<string>(
     Array.isArray(value) ? (value as unknown[]).join(", ") : String(value),
   );
-  const label = key.replace(/([A-Z])/g, " $1").toLowerCase();
+  const label = name ?? key.replace(/([A-Z])/g, " $1").toLowerCase();
   let input: React.ReactNode;
   if (typeof value === "boolean") {
     input = (
@@ -127,6 +117,7 @@ function Leaf({
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() =>
+          draft !== value.join(", ") &&
           onSave(
             draft
               .split(",")
@@ -250,150 +241,6 @@ function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: 
   );
 }
 
-function RolesEditor({
-  roles,
-  runtimes,
-  onSave,
-}: {
-  roles: Settings["roles"];
-  runtimes: Settings["runtimes"];
-  onSave: (r: Settings["roles"]) => void;
-}) {
-  const set = (role: (typeof ROLES)[number], list: RoleAssignment[]) => onSave({ ...roles, [role]: list });
-  return (
-    <div className="flex flex-col divide-y divide-border">
-      {ROLES.map((role) => {
-        const list = roles[role] ?? [];
-        return (
-          <div key={role} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3">
-            <span className="w-28 pt-1 font-semibold" title={role}>
-              {ACTION_LABELS[role]}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              {list.map((a, i) => {
-                const replace = (next: RoleAssignment) =>
-                  set(
-                    role,
-                    list.map((x, j) => (j === i ? next : x)),
-                  );
-                const update = (patch: Partial<RoleAssignment>) => replace({ ...a, ...patch });
-                const note = a.effort ? effortNote(a.runtime) : null;
-                return (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: order is the priority
-                  <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="w-5 text-muted">{i + 1}.</span>
-                    <select
-                      value={a.runtime}
-                      onChange={(e) =>
-                        replace(withRuntime(a, runtimes, e.target.value as RoleAssignment["runtime"]))
-                      }
-                      className={field}
-                      aria-label={`${role} runtime`}
-                    >
-                      {RUNTIMES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                          {runtimes[r]?.enabled ? "" : " (off)"}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={a.tier}
-                      onChange={(e) => update({ tier: e.target.value as RoleAssignment["tier"] })}
-                      className={field}
-                      aria-label={`${role} tier`}
-                    >
-                      {TIERS.map((t) => (
-                        <option key={t} value={t}>
-                          {t} · {runtimes[a.runtime]?.tiers[t]}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={a.model ?? ""}
-                      onChange={(e) => replace(withModel(a, e.target.value))}
-                      className={field}
-                      aria-label={`${role} model`}
-                    >
-                      <option value="">tier's model</option>
-                      {modelChoices(runtimes, a.runtime).map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={a.effort ?? ""}
-                      onChange={(e) => replace(withEffort(a, e.target.value as Effort | ""))}
-                      className={field}
-                      aria-label={`${role} effort`}
-                    >
-                      <option value="">default effort</option>
-                      {EFFORTS.map((x) => (
-                        <option key={x} value={x}>
-                          {x}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-muted">= {describeAssignment(a, runtimes)}</span>
-                    <span className="text-muted">for</span>
-                    {RISK_LEVELS.map((r) => {
-                      const on = !a.risks || a.risks.length === 0 || a.risks.includes(r);
-                      return (
-                        <label key={r} className="flex items-center gap-1">
-                          <input
-                            type="checkbox"
-                            className="accent-accent"
-                            checked={on}
-                            onChange={() => {
-                              const cur = !a.risks || a.risks.length === 0 ? [...RISK_LEVELS] : a.risks;
-                              const next = on ? cur.filter((x) => x !== r) : [...cur, r];
-                              if (next.length === 0) return;
-                              update({
-                                risks:
-                                  next.length === RISK_LEVELS.length
-                                    ? undefined
-                                    : RISK_LEVELS.filter((x) => next.includes(x)),
-                              });
-                            }}
-                          />
-                          {r}
-                        </label>
-                      );
-                    })}
-                    {list.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          set(
-                            role,
-                            list.filter((_, j) => j !== i),
-                          )
-                        }
-                        className="text-muted underline hover:text-hover transition-colors"
-                      >
-                        Remove
-                      </button>
-                    )}
-                    {note && <p className="w-full pl-7 text-muted">{note}</p>}
-                  </div>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => set(role, [...list, { runtime: "claude", tier: "standard" }])}
-                className="self-start text-sm text-link underline hover:text-hover transition-colors"
-              >
-                Add fallback
-              </button>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /** What each level does (ADR 0026). */
 const LEVEL_HELP = {
   passive: "never pushes: the notification center and the digest only",
@@ -467,12 +314,15 @@ function Notifications({ n, onSave }: { n: Settings["notifications"]; onSave: (p
 }
 
 function CollapsibleSection({
+  anchor,
   title,
   help,
   open,
   onToggle,
   children,
 }: {
+  /** The element id a link scrolls to. */
+  anchor?: string;
   title: string;
   help: string;
   open: boolean;
@@ -481,7 +331,7 @@ function CollapsibleSection({
 }) {
   const id = useId();
   return (
-    <section className="mb-4 rounded-2xl bg-surface">
+    <section id={anchor} className="mb-4 rounded-2xl bg-surface">
       <h2>
         <button
           type="button"
@@ -527,12 +377,23 @@ export function SettingsPage() {
     queryFn: () =>
       api<Array<{ at: string; path: string; from: unknown; to: unknown }>>("GET", "/api/settings/changelog"),
   });
+  const health = useQuery({ queryKey: ["runtime-health"], queryFn: runtimeHealth });
   const [error, setError] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState(() => loadOpenSections());
   const collapsible = (id: string) => ({
     open: openSections.has(id),
     onToggle: () => setOpenSections(toggleSection(openSections, id)),
   });
+
+  // A link to the AI tab, or to the sections it replaced, opens it once the page is there to scroll.
+  const hash = useRouterState({ select: (s) => s.location.hash });
+  const loaded = q.data !== undefined;
+  useEffect(() => {
+    const target = linkedSection(hash);
+    if (!loaded || !target) return;
+    setOpenSections((open) => openSection(open, target));
+    document.getElementById(`settings-${target}`)?.scrollIntoView();
+  }, [hash, loaded]);
 
   async function save(patch: unknown) {
     try {
@@ -544,6 +405,7 @@ export function SettingsPage() {
     await qc.invalidateQueries({ queryKey: ["settings"] });
     await qc.invalidateQueries({ queryKey: ["settings-log"] });
     await qc.invalidateQueries({ queryKey: ["state"] });
+    await qc.invalidateQueries({ queryKey: ["runtime-health"] });
   }
   async function reset(path: string) {
     await api("POST", "/api/settings/reset", { path });
@@ -554,6 +416,8 @@ export function SettingsPage() {
   if (!q.data) return <p className="p-6 text-muted">Loading…</p>;
   const { values, defaults, overrides } = q.data;
 
+  const changed = (path: string) =>
+    Object.keys(overrides).some((o) => o === path || o.startsWith(`${path}.`));
   const leaves = (
     obj: Record<string, unknown>,
     def: Record<string, unknown>,
@@ -570,14 +434,41 @@ export function SettingsPage() {
           path={p}
           value={v}
           fallback={def?.[k]}
-          overridden={Object.keys(overrides).some(
-            (o) => o === p.join(".") || o.startsWith(`${p.join(".")}.`),
-          )}
+          overridden={changed(p.join("."))}
           onSave={(nv) => void save(setAt(p, nv))}
           onReset={() => void reset(p.join("."))}
         />,
       ];
     });
+
+  const ai = (
+    <SettingsAi
+      runtimes={values.runtimes}
+      roles={values.roles}
+      health={health.data}
+      healthError={health.error ? health.error.message : null}
+      overridden={(role) => changed(`roles.${role}`)}
+      onEnable={(runtime, enabled) => void save({ runtimes: { [runtime]: { enabled } } })}
+      onRoles={(roles) => void save({ roles })}
+      onReset={(role) => void reset(`roles.${role}`)}
+      extraModels={(runtime) => {
+        const models = values.runtimes[runtime].models ?? [];
+        const path = ["runtimes", runtime, "models"];
+        return (
+          <Leaf
+            key={JSON.stringify(models)}
+            name="extra models"
+            path={path}
+            value={models}
+            fallback={defaults.runtimes[runtime].models ?? []}
+            overridden={changed(path.join("."))}
+            onSave={(v) => void save(setAt(path, v))}
+            onReset={() => void reset(path.join("."))}
+          />
+        );
+      }}
+    />
+  );
 
   return (
     <div className="mx-auto max-w-4xl p-4">
@@ -599,13 +490,15 @@ export function SettingsPage() {
       </CollapsibleSection>
 
       {SECTIONS.map((s) => (
-        <CollapsibleSection key={s.key} title={s.title} help={s.help} {...collapsible(s.key)}>
-          {s.key === "roles" ? (
-            <RolesEditor
-              roles={values.roles}
-              runtimes={values.runtimes}
-              onSave={(roles) => void save({ roles })}
-            />
+        <CollapsibleSection
+          key={s.key}
+          anchor={`settings-${s.key}`}
+          title={s.title}
+          help={s.help}
+          {...collapsible(s.key)}
+        >
+          {s.key === AI_SECTION ? (
+            ai
           ) : (
             <div className="divide-y divide-border">
               {leaves(

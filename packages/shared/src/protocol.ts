@@ -549,3 +549,25 @@ export const FlowMetrics = z.object({
   changeFail: FlowShare,
 });
 export type FlowMetrics = z.infer<typeof FlowMetrics>;
+
+/** How an AI tool is: usable, installed but not logged in, missing, or not able to tell. */
+export const RUNTIME_STATES = ["ready", "logged_out", "not_installed", "unknown"] as const;
+
+/** One AI tool as GET /api/runtimes/health reports it, read from its runtime adapter. */
+export const RuntimeHealth = z.object({
+  runtime: RuntimeId,
+  enabled: z.boolean(),
+  state: z.enum(RUNTIME_STATES),
+  /** Null when the tool is missing or cannot tell. */
+  loggedIn: z.boolean().nullable(),
+  /** Whether its sandbox is proven: without that it never implements cards or takes a handoff. */
+  isolated: z.boolean(),
+  version: z.string().nullable(),
+  detail: z.string(),
+  /** The models it offers: its own, then those the settings add. */
+  models: z.array(z.string()),
+});
+export type RuntimeHealth = z.infer<typeof RuntimeHealth>;
+
+export const RuntimeHealthResponse = z.object({ tools: z.array(RuntimeHealth) });
+export type RuntimeHealthResponse = z.infer<typeof RuntimeHealthResponse>;

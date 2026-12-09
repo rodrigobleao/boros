@@ -8,6 +8,7 @@ import {
   EditCardRequest,
   InboxQuery,
   RenameChatRequest,
+  type RuntimeHealthResponse,
   RuntimeId,
   SetChatModeRequest,
   StartInterviewsRequest,
@@ -728,6 +729,11 @@ export function createApp(d: AppDeps) {
     h.setTodayWeAreFeasting(on);
     return c.json(await h.tick());
   });
+
+  // The AI tools: logged in, healthy, and the models each offers (UI-38).
+  app.get("/api/runtimes/health", async (c) =>
+    c.json({ tools: await h.runtimeHealth() } satisfies RuntimeHealthResponse),
+  );
 
   // Settings: every tunable value, with defaults, overrides and a change log (decision 43).
   app.get("/api/settings", (c) =>

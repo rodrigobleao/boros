@@ -19,6 +19,7 @@ import {
   type Project,
   type QuestionGroup,
   type RunCommandAction,
+  type RuntimeHealth,
   type RuntimeId,
   type SessionInfo,
   type Tier,
@@ -67,6 +68,7 @@ import { CachedBackend } from "./reconcile/cached-backend";
 import { Reconciler } from "./reconcile/reconciler";
 import { RunLog } from "./runs/runs";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "./runs/summary";
+import { runtimeHealth } from "./runtimes/health";
 import type { RuntimeAdapter } from "./runtimes/types";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "./scheduler/concurrency";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
@@ -3891,6 +3893,11 @@ export class Heart {
           (x) => `${x.repo}:${x.glob}`,
         ),
       }));
+  }
+
+  /** The AI tools as their adapters see them now (GET /api/runtimes/health). */
+  runtimeHealth(): Promise<RuntimeHealth[]> {
+    return runtimeHealth(this.d.adapters, this.d.settings.get().runtimes, this.d.isolated ?? (() => true));
   }
 
   /** Model switch from the chat selector (decision 34). */

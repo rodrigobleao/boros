@@ -97,6 +97,10 @@ export interface RuntimeStatus {
 export interface RuntimeAdapter {
   id: RuntimeId;
   status(): Promise<RuntimeStatus>;
+  /** The models the tool offers by itself, as names it accepts; settings may add more. */
+  readonly models?: readonly string[];
+  /** Whether the user's account is logged in; null when the tool cannot tell. */
+  loggedIn?(): Promise<boolean | null>;
   start(opts: StartOptions): AgentSession;
 }
 

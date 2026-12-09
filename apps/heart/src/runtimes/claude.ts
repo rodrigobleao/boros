@@ -9,6 +9,7 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { execa } from "execa";
+import { z } from "zod";
 import {
   type AgentEvent,
   type AgentSession,
@@ -368,8 +369,21 @@ export class ClaudeStream {
   }
 }
 
+const AuthStatus = z.object({ loggedIn: z.boolean() });
+
+/** Reads only whether there is a login from `claude auth status`: the rest names the account. */
+export function claudeLoggedIn(stdout: string): boolean | null {
+  try {
+    const parsed = AuthStatus.safeParse(JSON.parse(stdout));
+    return parsed.success ? parsed.data.loggedIn : null;
+  } catch {
+    return null; // not JSON: an older Claude Code without this command
+  }
+}
+
 export class ClaudeAdapter implements RuntimeAdapter {
   readonly id = "claude" as const;
+  readonly models = ["fable", "opus", "sonnet", "haiku"] as const;
 
   constructor(private readonly mountRoot: string) {}
 
@@ -384,6 +398,12 @@ export class ClaudeAdapter implements RuntimeAdapter {
         detail: "Claude Code not found: install it and run `claude` once to log in",
       };
     }
+  }
+
+  async loggedIn(): Promise<boolean | null> {
+    // The exit code is 1 when logged out, with the same JSON: read the output either way.
+    const r = await execa("claude", ["auth", "status", "--json"], { timeout: 15_000, reject: false });
+    return claudeLoggedIn(String(r.stdout ?? ""));
   }
 
   start(opts: StartOptions): AgentSession {

@@ -56,6 +56,7 @@ interface FakeRuntimeSession {
  */
 export class FakeAdapter implements RuntimeAdapter {
   readonly id = "fake" as const;
+  readonly models = ["fake"] as const;
   utilization = 10;
   sessions: StartOptions[] = [];
   /** Every message sent to a session, by the session's index in `sessions`. */
@@ -69,6 +70,10 @@ export class FakeAdapter implements RuntimeAdapter {
 
   async status() {
     return { installed: true, version: "fake-1.0.0", detail: "test double" };
+  }
+
+  async loggedIn(): Promise<boolean | null> {
+    return true;
   }
 
   start(opts: StartOptions): AgentSession {

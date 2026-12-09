@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CardStatus } from "@boros/shared";
+import { type CardStatus, RuntimeHealthResponse } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import type { Heart } from "../heart";
 import { createApp } from "./app";
@@ -39,5 +39,37 @@ describe("approving a merge", () => {
 
   it("refuses an approve of an unknown card", async () => {
     expect((await setup(null)()).body).toEqual({ ok: false });
+  });
+});
+
+describe("GET /api/runtimes/health", () => {
+  const tool = {
+    runtime: "claude",
+    enabled: true,
+    state: "ready",
+    loggedIn: true,
+    isolated: true,
+    version: "1.0.0",
+    detail: "found",
+    models: ["opus"],
+  };
+  const app = (authDisabled: boolean) =>
+    createApp({
+      heart: { runtimeHealth: async () => [tool] } as unknown as Heart,
+      settings: {} as never,
+      passkeys: { valid: () => false } as never,
+      uiDist: join(tmpdir(), "no-ui"),
+      settingsRepo: tmpdir(),
+      authDisabled,
+    }).app;
+
+  it("answers every tool's health", async () => {
+    const r = await app(true).request("/api/runtimes/health");
+    expect(r.status).toBe(200);
+    expect(RuntimeHealthResponse.parse(await r.json())).toEqual({ tools: [tool] });
+  });
+
+  it("is closed without a passkey session", async () => {
+    expect((await app(false).request("/api/runtimes/health")).status).toBe(401);
   });
 });

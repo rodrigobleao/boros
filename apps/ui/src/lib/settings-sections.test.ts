@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadOpenSections, type SectionStorage, toggleSection } from "./settings-sections";
+import {
+  linkedSection,
+  loadOpenSections,
+  openSection,
+  type SectionStorage,
+  toggleSection,
+} from "./settings-sections";
 
 function fakeStorage(initial: Record<string, string> = {}): () => SectionStorage {
   const data = new Map(Object.entries(initial));
@@ -70,5 +76,29 @@ describe("settings sections", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect([...toggleSection(new Set(), "feast", unavailable)]).toEqual(["feast"]);
     expect(warn).toHaveBeenCalledOnce();
+  });
+});
+
+describe("links to the former Models and Roles sections", () => {
+  it.each(["#runtimes", "roles", "#models", "#models-per-action", "#ai"])(
+    "opens the AI tab for %s",
+    (hash) => {
+      expect(linkedSection(hash)).toBe("ai");
+    },
+  );
+
+  it.each(["", "#feast"])("leaves %j alone", (hash) => {
+    expect(linkedSection(hash)).toBeNull();
+  });
+
+  it("opens the AI tab once on a device that had a former section open", () => {
+    const storage = fakeStorage({ "boros:settings-open-sections": '["runtimes","feast","roles"]' });
+    expect([...loadOpenSections(storage)]).toEqual(["ai", "feast"]);
+  });
+
+  it("keeps an open section open and remembers it", () => {
+    const storage = fakeStorage();
+    openSection(openSection(new Set(), "ai", storage), "ai", storage);
+    expect([...loadOpenSections(storage)]).toEqual(["ai"]);
   });
 });

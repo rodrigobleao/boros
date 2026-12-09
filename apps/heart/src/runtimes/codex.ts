@@ -25,6 +25,12 @@ export function codexArgs(opts: StartOptions, session: string | null, prompt: st
   return session ? [...args, "resume", session, prompt] : [...args, prompt];
 }
 
+/** `codex login status` exits 0 when logged in and says "Not logged in" otherwise; any other failure is unknown. */
+export function codexLoggedIn(exitCode: number | undefined, output: string): boolean | null {
+  if (/not logged in/i.test(output)) return false;
+  return exitCode === 0 ? true : null;
+}
+
 /**
  * Codex CLI adapter (spike S4). Each user message runs one non-interactive `codex exec` turn with JSON
  * events, resuming the same Codex session afterwards. Codex enforces the boros policy through its own
@@ -34,6 +40,8 @@ export function codexArgs(opts: StartOptions, session: string | null, prompt: st
  */
 export class CodexAdapter implements RuntimeAdapter {
   readonly id = "codex" as const;
+  /** "default" is the model of the user's own Codex configuration. */
+  readonly models = ["default"] as const;
 
   async status() {
     try {
@@ -46,6 +54,11 @@ export class CodexAdapter implements RuntimeAdapter {
         detail: "Codex CLI not found: `brew install codex`, then `codex login`",
       };
     }
+  }
+
+  async loggedIn(): Promise<boolean | null> {
+    const r = await execa("codex", ["login", "status"], { timeout: 15_000, reject: false, all: true });
+    return codexLoggedIn(r.exitCode, String(r.all ?? ""));
   }
 
   start(opts: StartOptions): AgentSession {
