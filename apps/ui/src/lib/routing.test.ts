@@ -1,0 +1,174 @@
+import type { AiEntry, CellResolution, RoutingMatrix, RoutingRow } from "@boros/shared";
+import { describe, expect, it } from "vitest";
+import {
+  addChoices,
+  cellChain,
+  cellRules,
+  cellsUsing,
+  moveLink,
+  newAi,
+  removalQuestion,
+  removeAi,
+  setCell,
+  sourceLabel,
+  toggleAlternation,
+  unusableWarning,
+} from "./routing";
+
+const row = (patch: Partial<RoutingRow> = {}): RoutingRow => ({
+  default: ["opus"],
+  low: null,
+  medium: null,
+  high: null,
+  alternateFamily: false,
+  ...patch,
+});
+const matrix: RoutingMatrix = {
+  head: row(),
+  interview: row(),
+  planning: row(),
+  fang: row({ default: ["sonnet", "codex"], high: ["sonnet"] }),
+  chew: row({ default: ["opus", "codex"], high: ["fable"], low: ["codex"], alternateFamily: true }),
+  handoff: row({ default: ["codex", "sonnet"] }),
+  mechanical: row({ default: ["haiku"] }),
+  judge: row(),
+};
+const ai = (id: string, runtime: AiEntry["runtime"] = "claude"): AiEntry => ({
+  id,
+  runtime,
+  model: id,
+  family: "anthropic",
+  authKind: "subscription",
+  capabilities: { toolUse: true, contextWindow: 1, reasoning: true, sandbox: true, web: true, resume: true },
+});
+const ais = ["opus", "sonnet", "haiku", "fable"].map((id) => ai(id)).concat(ai("codex", "codex"));
+
+describe("the routing matrix editor", () => {
+  it("says whether a cell is set here or inherited from the row default", () => {
+    expect(cellChain(matrix, "chew", "high")).toEqual({ chain: ["fable"], source: "cell" });
+    expect(cellChain(matrix, "chew", "medium")).toEqual({ chain: ["opus", "codex"], source: "row" });
+    expect(sourceLabel("high", "cell")).toBe("set here");
+    expect(sourceLabel("medium", "row")).toBe("inherited from the row default");
+  });
+
+  it("sets a cell, and an empty chain makes it inherit again", () => {
+    const set = setCell(matrix, "judge", "high", ["fable", "fable", "opus"]);
+    expect(set.judge.high).toEqual(["fable", "opus"]);
+    expect(setCell(set, "judge", "high", []).judge.high).toBeNull();
+  });
+
+  it("never empties a row default", () => {
+    expect(setCell(matrix, "judge", null, []).judge.default).toEqual(["opus"]);
+  });
+
+  it("switches a row's family alternation", () => {
+    expect(toggleAlternation(matrix, "chew").chew.alternateFamily).toBe(false);
+    expect(toggleAlternation(matrix, "fang").fang.alternateFamily).toBe(true);
+  });
+
+  it("moves links within their chain, never past its ends", () => {
+    expect(moveLink(["a", "b"], 1, -1)).toEqual(["b", "a"]);
+    expect(moveLink(["a", "b"], 0, -1)).toEqual(["a", "b"]);
+  });
+
+  it("names the cells that use an AI before removing it", () => {
+    const cells = cellsUsing(matrix, "codex");
+    expect(cells).toEqual([
+      { role: "fang", risk: null },
+      { role: "chew", risk: null },
+      { role: "chew", risk: "low" },
+      { role: "handoff", risk: null },
+    ]);
+    expect(removalQuestion("codex", cells)).toBe(
+      "Remove codex? It leaves these cells: Implement · row default, Review · row default, Review · low risk, Handoff · row default.",
+    );
+  });
+
+  it("removes an AI from the catalogue and every chain, a cell left empty inheriting the row default", () => {
+    const r = removeAi(ais, matrix, "codex");
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.ais.map((e) => e.id)).not.toContain("codex");
+    expect(r.matrix.chew.low).toBeNull();
+    expect(r.matrix.chew.default).toEqual(["opus"]);
+    expect(r.matrix.handoff.default).toEqual(["sonnet"]);
+  });
+
+  it("refuses to remove the only AI of a row default", () => {
+    const r = removeAi(ais, matrix, "haiku");
+    expect(r).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/only AI of Mechanical tasks · row default/),
+    });
+  });
+
+  it("adds an AI under an unused id, offering only subscription or local models not in the list yet", () => {
+    const added = newAi(ais, { runtime: "codex", model: "codex", authKind: "subscription" });
+    expect(added).toMatchObject({ id: "codex-codex", family: "openai", runtime: "codex" });
+    expect(newAi([...ais, added], { runtime: "codex", model: "codex", authKind: "subscription" }).id).toBe(
+      "codex-codex-2",
+    );
+    const offered = addChoices(
+      [
+        { runtime: "claude", model: "opus", authKind: "subscription" },
+        { runtime: "claude", model: "fable-2", authKind: "subscription" },
+        { runtime: "acp", model: "x", authKind: "apiKey" },
+      ],
+      ais,
+    );
+    expect(offered).toEqual([{ runtime: "claude", model: "fable-2", authKind: "subscription" }]);
+  });
+
+  it("warns before saving a matrix that leaves a role with no usable AI", () => {
+    expect(unusableWarning([])).toBeNull();
+    expect(unusableWarning([{ role: "chew", risk: "high" }])).toMatch(
+      /^No usable AI for: Review · high risk\./,
+    );
+  });
+
+  it("shows every rule that changed a cell's pick, once each, never a fallback's", () => {
+    const cell: CellResolution = {
+      role: "chew",
+      risk: "high",
+      source: "cell",
+      alternateFamily: true,
+      avoidFamily: "anthropic",
+      pick: "codex",
+      waits: false,
+      sameFamily: false,
+      chain: [
+        {
+          ai: "a",
+          runtime: "claude",
+          model: "a",
+          family: "x",
+          effort: null,
+          state: "skipped",
+          rules: [
+            { rule: "resting", detail: "" },
+            { rule: "family", detail: "" },
+          ],
+        },
+        {
+          ai: "b",
+          runtime: "claude",
+          model: "b",
+          family: "x",
+          effort: null,
+          state: "skipped",
+          rules: [{ rule: "resting", detail: "" }],
+        },
+        { ai: "codex", runtime: "codex", model: "d", family: "y", effort: null, state: "picked", rules: [] },
+        {
+          ai: "c",
+          runtime: "acp",
+          model: "c",
+          family: "z",
+          effort: null,
+          state: "fallback",
+          rules: [{ rule: "not_installed", detail: "" }],
+        },
+      ],
+    };
+    expect(cellRules(cell)).toEqual(["resting", "family"]);
+  });
+});

@@ -1,4 +1,5 @@
 import type { Effort, RuntimeId } from "@boros/shared";
+import type { InspectorTool } from "../inspector/types";
 import type { SandboxPolicy } from "../sandbox/policy";
 
 export type PermissionLevel = "planner" | "investigator" | "executor";
@@ -21,6 +22,11 @@ export interface StartOptions {
   /** Resume a previous runtime session (same model) instead of starting fresh. */
   resume?: string;
   allowWebSearch: boolean;
+  /**
+   * boros's read-only inspector tools (ADR 0049), given to heads, the judge and rescue. A runtime that cannot expose
+   * in-process tools yet ignores them.
+   */
+  inspector?: InspectorTool[];
 }
 
 /** Token counts as the OpenTelemetry GenAI conventions define them, for any vendor. */
@@ -54,6 +60,14 @@ export interface ModelTurnUsage {
   usage: TokenUsage;
 }
 
+/**
+ * Why a runtime could not do the work, as opposed to the work failing on its merits (ADR 0031): a used-up quota, a
+ * failed login, a runtime that is unreachable or not installed, or a context that overflowed. Such a failure moves
+ * the work to the next eligible AI of the list.
+ */
+export const AVAILABILITY_CAUSES = ["rate_limit", "auth", "unreachable", "context_overflow"] as const;
+export type AvailabilityCause = (typeof AVAILABILITY_CAUSES)[number];
+
 export type AgentEvent =
   | { type: "session"; runtimeSessionId: string }
   | { type: "text"; text: string }
@@ -68,17 +82,22 @@ export type AgentEvent =
       usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
       /** This turn's totals per model, from runtimes whose provider reports them. */
       models?: ModelTurnUsage[];
+      /** Set by an adapter that knows the turn failed for availability, not on its merits. */
+      unavailable?: AvailabilityCause;
     }
   | {
       type: "rate_limit";
       /** "session" = the runtime's short rolling window; "weekly" = its long one. */
       window: "session" | "weekly";
       windowMinutes: number | null;
-      utilizationPct: number | null;
+      /** How much of the window is used, as a fraction 0..1 whatever scale the vendor reports in. */
+      utilization: number | null;
       resetsAt: string | null;
       rejected: boolean;
+      /** Where the reading came from, e.g. `rate_limit_event`, `refusal`, `rate_limits` (kept with the reading). */
+      source: string;
     }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; unavailable?: AvailabilityCause };
 
 export interface AgentSession {
   /** Send a user message (first prompt or a mid-work message). */
@@ -94,10 +113,28 @@ export interface RuntimeStatus {
   detail: string;
 }
 
+/** One quota window as a runtime reports it, in the vendor-neutral shape; null = the runtime did not say. */
+export interface QuotaWindowReading {
+  usedPct: number | null;
+  windowMinutes: number | null;
+  resetsAt: string | null;
+}
+
+/** What a read-only quota reader returns: either window may be absent when the runtime has no such window. */
+export interface QuotaReading {
+  session: QuotaWindowReading | null;
+  weekly: QuotaWindowReading | null;
+}
+
 export interface RuntimeAdapter {
   id: RuntimeId;
   status(): Promise<RuntimeStatus>;
   start(opts: StartOptions): AgentSession;
+  /**
+   * Optional read-only quota reader (ADR 0049): reads the plan's windows without starting a model turn. It throws
+   * when it cannot read (binary missing, timeout, unknown shape); a runtime with no such source leaves it out.
+   */
+  readQuota?(): Promise<QuotaReading>;
 }
 
 /** A tiny async queue used to feed streaming input and to expose events as an async iterable. */

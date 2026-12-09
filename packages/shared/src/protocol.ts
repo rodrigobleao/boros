@@ -272,11 +272,22 @@ export type OpenCardChatResponse = z.infer<typeof OpenCardChatResponse>;
  * and secondary limits, or any other runtime's, as long as the runtime reports them.
  */
 export const UsageWindow = z.object({
+  /** Percent used (0..100), from the runtime's fraction; null when unknown or the reading expired. */
   usedPct: z.number().nullable(),
   resetsAt: z.string().nullable(),
   /** Length of the window, when the runtime says it (e.g. 300 for a 5-hour window). */
   minutes: z.number().nullable(),
+  /** When the window was last read; null when never. */
+  readAt: z.string().nullable().optional(),
+  /** Where the last reading came from (e.g. `rate_limit_event`, `refusal`, `rate_limits`). */
+  source: z.string().nullable().optional(),
+  /**
+   * Set when the last reading expired (its reset time passed, or it is older than the window) and none came since:
+   * the use is unknown since then.
+   */
+  unknownSince: z.string().nullable().optional(),
 });
+export type UsageWindow = z.infer<typeof UsageWindow>;
 export const UsageSnapshot = z.object({
   runtime: RuntimeId,
   /** The short rolling window Feast plans around. */
@@ -286,6 +297,28 @@ export const UsageSnapshot = z.object({
   at: z.string(),
 });
 export type UsageSnapshot = z.infer<typeof UsageSnapshot>;
+
+/**
+ * One window's use and when boros forecasts it runs out. Everything unknown is null, never zero. Use outside boros is
+ * visible only through the provider's percentages: the forecast from boros's own cost cannot see it.
+ */
+export const UsageForecast = z.object({
+  runtime: RuntimeId,
+  window: z.enum(["session", "weekly"]),
+  usedPct: z.number().nullable(),
+  resetsAt: z.string().nullable(),
+  /** When the window is forecast to be used up at the last hour's burn; null when unknown or nothing burns. */
+  exhaustsAt: z.string().nullable(),
+  confidence: z.enum(["low", "medium", "high"]).nullable(),
+  /** What the forecast rests on: the learned capacity, or the provider's percentage over the last hour. */
+  basis: z.enum(["capacity", "provider"]).nullable(),
+  /** The learned capacity, API-equivalent USD; null before the first sample. */
+  capacityUsd: z.number().nullable(),
+  samples: z.number(),
+});
+export type UsageForecast = z.infer<typeof UsageForecast>;
+export const USAGE_FORECAST_NOTE =
+  "Use outside boros is visible only through the provider's percentages, not through the cost boros recorded.";
 
 /** Headings that structure a card's issue body: inside a description they would rewrite other sections. */
 const ISSUE_HEADINGS = ["## Description", "## Acceptance criteria"];
@@ -355,6 +388,8 @@ export type ServerMessage =
   | { type: "interviews.updated"; project: string }
   | { type: "usage.updated"; usage: UsageSnapshot }
   | { type: "feast.updated"; feast: FeastState }
+  /** boros went offline or came back (FIX-77). */
+  | { type: "connectivity.updated"; connectivity: ConnectivityState }
   | {
       type: "notification";
       event: EventName;
@@ -364,6 +399,18 @@ export type ServerMessage =
       url?: string;
     }
   | { type: "error"; message: string };
+
+/** Whether boros reaches the internet (FIX-77): offline, running cards are held and nothing new starts. */
+export interface ConnectivityState {
+  /** When boros went offline (ISO); null while online. */
+  offlineSince: string | null;
+  /** The same moment as the heart's local HH:MM, for status lines. */
+  offlineSinceClock: string | null;
+  /** Cards held until the connection returns. */
+  heldCards: number;
+  /** GitHub writes waiting to be applied in order. */
+  queuedWrites: number;
+}
 
 export interface FeastProject {
   project: string;

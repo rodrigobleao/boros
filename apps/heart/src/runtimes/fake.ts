@@ -3,9 +3,11 @@ import { dirname, join } from "node:path";
 import {
   type AgentEvent,
   type AgentSession,
+  type AvailabilityCause,
   Channel,
   type LlmCall,
   type ModelTurnUsage,
+  type QuotaReading,
   type RuntimeAdapter,
   type StartOptions,
 } from "./types";
@@ -13,14 +15,40 @@ import {
 export interface FakeScript {
   /** Reply text for each user message, by order. Falls back to an echo. */
   replies?: string[];
-  /** Full control: compute the reply from the session options, the message and the turn number. */
-  respond?: (opts: StartOptions, text: string, turn: number) => string;
+  /**
+   * Full control: compute the reply from the session options, the message and the turn number; `inspected` holds the
+   * answers of the inspector tools this turn called (see `inspect`), in order.
+   */
+  respond?: (opts: StartOptions, text: string, turn: number, inspected?: string[]) => string;
+  /**
+   * Inspector tools the agent calls on a turn before answering, by name with their input (ADR 0049). A name the
+   * session was not given answers as an unknown tool, as a runtime would refuse it.
+   */
+  inspect?: (
+    opts: StartOptions,
+    text: string,
+    turn: number,
+  ) => Array<{ tool: string; input: unknown }> | undefined;
   /** Files an executor "writes" in its worktree on the first message; a function gives each session its own. */
   writes?: Record<string, string> | ((opts: StartOptions) => Record<string, string>);
   /** Tool calls the agent "makes" on each turn before answering. */
   tools?: (turn: number) => Array<{ name: string; summary: string }>;
   /** A turn the runtime refuses because its quota is exhausted (when this returns a reset time or null). */
   quota?: (opts: StartOptions, text: string, turn: number) => { resetsAt: string | null } | undefined;
+  /**
+   * A turn the runtime cannot serve for another availability reason (a failed login, an unreachable service, a context
+   * that overflowed): it ends as an error that says so.
+   */
+  unavailable?: (
+    opts: StartOptions,
+    text: string,
+    turn: number,
+  ) => Exclude<AvailabilityCause, "rate_limit"> | undefined;
+  /**
+   * A turn that ends as an error result with this text and no availability flag, as a runtime reports a failed turn
+   * (its adapter may still read an availability cause from the text).
+   */
+  fail?: (opts: StartOptions, text: string, turn: number) => string | undefined;
   /** Model calls the agent reports on each turn, and the provider's totals per model for it. */
   calls?: (turn: number) => LlmCall[];
   models?: (turn: number) => ModelTurnUsage[];
@@ -35,8 +63,16 @@ export interface FakeScript {
    * and emits nothing meanwhile), then answers as usual.
    */
   quotaWait?: (opts: StartOptions, text: string, turn: number) => number | undefined;
+  /** What the read-only quota reader returns (a function may throw to fail); absent = the fake has no reader. */
+  quotaReading?: QuotaReading | (() => QuotaReading);
   costPerTurn?: number;
+  /** How much of the session window each answered turn uses, as a fraction (default 0.01). */
   utilizationPerTurn?: number;
+  /**
+   * A turn that fails because the network is down: the runtime answers with a connection error and does nothing, and
+   * its session stays open (as a real runtime's does).
+   */
+  network?: (opts: StartOptions, text: string, turn: number) => boolean;
   /** A resume the runtime refuses (its session is gone): the session fails before any turn, as a real runtime does. */
   refuseResume?: (opts: StartOptions) => boolean;
 }
@@ -56,16 +92,32 @@ interface FakeRuntimeSession {
  */
 export class FakeAdapter implements RuntimeAdapter {
   readonly id = "fake" as const;
-  utilization = 10;
+  /** The session window's use, a fraction 0..1. */
+  utilization = 0.1;
   sessions: StartOptions[] = [];
   /** Every message sent to a session, by the session's index in `sessions`. */
   messages: Array<{ session: number; text: string }> = [];
+  /** Every inspector tool call a session made, with its answer, by the session's index in `sessions`. */
+  inspections: Array<{ session: number; tool: string; input: unknown; output: string }> = [];
   /** How many times each session (by its index in `sessions`) was interrupted. */
   interrupts: number[] = [];
   /** The runtime's sessions by id, which outlive the heart's process like a real runtime's stored sessions. */
   private runtimeSessions = new Map<string, FakeRuntimeSession>();
 
-  constructor(private readonly script: FakeScript = {}) {}
+  /** How many times the read-only quota reader ran. */
+  quotaReads = 0;
+
+  constructor(private readonly script: FakeScript = {}) {
+    if (script.quotaReading !== undefined) {
+      const reading = script.quotaReading;
+      this.readQuota = async () => {
+        this.quotaReads++;
+        return typeof reading === "function" ? reading() : reading;
+      };
+    }
+  }
+
+  readQuota?: () => Promise<QuotaReading>;
 
   async status() {
     return { installed: true, version: "fake-1.0.0", detail: "test double" };
@@ -98,15 +150,27 @@ export class FakeAdapter implements RuntimeAdapter {
             type: "rate_limit",
             window: "session",
             windowMinutes: 300,
-            utilizationPct: 100,
+            utilization: 1,
             resetsAt: new Date(Date.now() + waitMs).toISOString(),
             rejected: false,
+            source: "fake",
           });
         }
         const answer = (fn: () => void) =>
           waitMs === undefined ? queueMicrotask(fn) : void setTimeout(fn, waitMs);
         answer(() => {
           const turn = state.turn;
+          if (this.script.network?.(opts, text, turn)) {
+            events.push({
+              type: "result",
+              isError: true,
+              text: "API Error: Connection error. (getaddrinfo ENOTFOUND api.example.com)",
+              costUsd: state.cost,
+              durationMs: 5,
+              usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            });
+            return;
+          }
           const refused = this.script.quota?.(opts, text, turn);
           if (refused) {
             state.turn++;
@@ -114,14 +178,42 @@ export class FakeAdapter implements RuntimeAdapter {
               type: "rate_limit",
               window: "session",
               windowMinutes: 300,
-              utilizationPct: 100,
+              utilization: 1,
               resetsAt: refused.resetsAt,
               rejected: true,
+              source: "fake",
             });
             events.push({
               type: "result",
               isError: true,
               text: "Quota exhausted.",
+              costUsd: state.cost,
+              durationMs: 5,
+              usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            });
+            return;
+          }
+          const unavailable = this.script.unavailable?.(opts, text, turn);
+          if (unavailable) {
+            state.turn++;
+            events.push({
+              type: "result",
+              isError: true,
+              text: `Unavailable: ${unavailable}.`,
+              costUsd: state.cost,
+              durationMs: 5,
+              usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              unavailable,
+            });
+            return;
+          }
+          const failure = this.script.fail?.(opts, text, turn);
+          if (failure !== undefined) {
+            state.turn++;
+            events.push({
+              type: "result",
+              isError: true,
+              text: failure,
               costUsd: state.cost,
               durationMs: 5,
               usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -157,34 +249,22 @@ export class FakeAdapter implements RuntimeAdapter {
                 });
             return;
           }
-          const reply =
-            this.script.respond?.(opts, text, turn) ??
-            this.script.replies?.[turn] ??
-            `ack: ${text.slice(0, 80)}`;
-          for (const call of this.script.calls?.(turn) ?? []) events.push({ type: "llm_call", call });
-          for (const t of this.script.tools?.(turn) ?? []) events.push({ type: "tool", ...t });
-          const models = this.script.models?.(turn);
-          state.turn++;
-          state.cost += this.script.costPerTurn ?? 0.01;
-          this.utilization = Math.min(100, this.utilization + (this.script.utilizationPerTurn ?? 1));
-          events.push({ type: "text", text: reply });
-          events.push({
-            type: "rate_limit",
-            window: "session",
-            windowMinutes: 300,
-            utilizationPct: this.utilization,
-            resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
-            rejected: false,
-          });
-          events.push({
-            type: "result",
-            isError: false,
-            text: reply,
-            costUsd: state.cost,
-            durationMs: 5,
-            usage: { input: 100 * state.turn, output: 50 * state.turn, cacheRead: 0, cacheWrite: 0 },
-            ...(models ? { models } : {}),
-          });
+          const calls = this.script.inspect?.(opts, text, turn) ?? [];
+          if (calls.length === 0) {
+            this.answerTurn(opts, text, turn, [], state, events);
+            return;
+          }
+          void (async () => {
+            const outputs: string[] = [];
+            for (const call of calls) {
+              const found = opts.inspector?.find((t) => t.name === call.tool);
+              events.push({ type: "tool", name: call.tool, summary: JSON.stringify(call.input ?? {}) });
+              const output = found ? await found.handler(call.input) : `Unknown tool ${call.tool}.`;
+              this.inspections.push({ session: index, tool: call.tool, input: call.input, output });
+              outputs.push(output);
+            }
+            this.answerTurn(opts, text, turn, outputs, state, events);
+          })();
         });
       },
       interrupt: async () => {
@@ -195,5 +275,45 @@ export class FakeAdapter implements RuntimeAdapter {
       },
       close: () => events.close(),
     };
+  }
+
+  /** The end of an answered turn: the reply, its tool calls and model calls, its usage. */
+  private answerTurn(
+    opts: StartOptions,
+    text: string,
+    turn: number,
+    inspected: string[],
+    state: FakeRuntimeSession,
+    events: Channel<AgentEvent>,
+  ): void {
+    const reply =
+      this.script.respond?.(opts, text, turn, inspected) ??
+      this.script.replies?.[turn] ??
+      `ack: ${text.slice(0, 80)}`;
+    for (const call of this.script.calls?.(turn) ?? []) events.push({ type: "llm_call", call });
+    for (const t of this.script.tools?.(turn) ?? []) events.push({ type: "tool", ...t });
+    const models = this.script.models?.(turn);
+    state.turn++;
+    state.cost += this.script.costPerTurn ?? 0.01;
+    this.utilization = Math.min(1, this.utilization + (this.script.utilizationPerTurn ?? 0.01));
+    events.push({ type: "text", text: reply });
+    events.push({
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilization: this.utilization,
+      resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
+      rejected: false,
+      source: "fake",
+    });
+    events.push({
+      type: "result",
+      isError: false,
+      text: reply,
+      costUsd: state.cost,
+      durationMs: 5,
+      usage: { input: 100 * state.turn, output: 50 * state.turn, cacheRead: 0, cacheWrite: 0 },
+      ...(models ? { models } : {}),
+    });
   }
 }

@@ -1,7 +1,21 @@
 import { execa } from "execa";
-import { Octokit } from "octokit";
+import { Octokit, RequestError } from "octokit";
+import type { FailedJob } from "./ci-log";
 import { OctokitIssues } from "./octokit-issues";
 import type { GitHubIssues } from "./port";
+
+/** How long a merge GitHub is already doing may take to land: checks of the pull request, and the gap between them. */
+const MERGE_CHECKS = 30;
+const MERGE_CHECK_MS = 2_000;
+
+const MAX_FAILED_JOBS = 5;
+
+/** A downloaded log: text, or bytes when the server did not call it text. */
+function logText(data: unknown): string {
+  if (typeof data === "string") return data;
+  if (data instanceof ArrayBuffer) return new TextDecoder().decode(data);
+  throw new Error("GitHub returned no log text");
+}
 
 /**
  * Every GitHub operation goes through the heart, never through an agent: agents hold no GitHub credentials
@@ -20,8 +34,9 @@ export class GitHub {
     return new GitHub(new Octokit({ auth: stdout.trim() }));
   }
 
-  static withToken(token: string): GitHub {
-    return new GitHub(new Octokit({ auth: token }));
+  /** `fetch` replaces the network (tests). */
+  static withToken(token: string, fetch?: typeof globalThis.fetch): GitHub {
+    return new GitHub(new Octokit({ auth: token, ...(fetch ? { request: { fetch } } : {}) }));
   }
 
   private split(fullName: string): { owner: string; repo: string } {
@@ -65,6 +80,25 @@ export class GitHub {
     const { owner, repo } = this.split(fullName);
     const { data } = await this.octokit.rest.pulls.create({ owner, repo, head, base, title, body });
     return { number: data.number, url: data.html_url };
+  }
+
+  async pullRequestState(fullName: string, number: number): Promise<"open" | "closed" | "merged"> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.pulls.get({ owner, repo, pull_number: number });
+    if (data.merged) return "merged";
+    return data.state === "open" ? "open" : "closed";
+  }
+
+  /** False when GitHub refuses (422): the head branch was deleted, recreated or force-pushed since it closed. */
+  async reopenPullRequest(fullName: string, number: number): Promise<boolean> {
+    const { owner, repo } = this.split(fullName);
+    try {
+      await this.octokit.rest.pulls.update({ owner, repo, pull_number: number, state: "open" });
+      return true;
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 422) return false;
+      throw e;
+    }
   }
 
   /** Close every open pull request whose head branch matches, with a comment first. Returns their numbers. */
@@ -146,6 +180,39 @@ export class GitHub {
     await this.octokit.rest.actions.reRunJobForWorkflowRun({ owner, repo, job_id: jobId });
   }
 
+  /** The failed checks of a ref, with the log of each GitHub Actions job: why a log is missing, otherwise. */
+  async failedJobs(fullName: string, ref: string): Promise<FailedJob[]> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.checks.listForRef({ owner, repo, ref, per_page: 100 });
+    const failed = data.check_runs
+      .filter((r) => r.conclusion === "failure" || r.conclusion === "timed_out")
+      .slice(0, MAX_FAILED_JOBS);
+    return Promise.all(
+      failed.map(async (r): Promise<FailedJob> => {
+        const job = r.name;
+        if (r.app?.slug !== "github-actions")
+          return { job, steps: [], unavailable: `not a GitHub Actions job, see ${r.html_url}` };
+        let steps: FailedJob["steps"] = [];
+        try {
+          // An Actions check run and its job share their id.
+          const target = { owner, repo, job_id: Number(r.id) };
+          const { data: details } = await this.octokit.rest.actions.getJobForWorkflowRun(target);
+          steps = (details.steps ?? [])
+            .filter((s) => s.conclusion === "failure" || s.conclusion === "timed_out")
+            .map((s) => ({
+              name: s.name,
+              startedAt: s.started_at ?? null,
+              completedAt: s.completed_at ?? null,
+            }));
+          const { data: log } = await this.octokit.rest.actions.downloadJobLogsForWorkflowRun(target);
+          return { job, steps, log: logText(log) };
+        } catch (e) {
+          return { job, steps, unavailable: e instanceof Error ? e.message : String(e) };
+        }
+      }),
+    );
+  }
+
   /** Run again the workflow runs behind a ref's cancelled checks. */
   async rerunCancelled(fullName: string, ref: string): Promise<void> {
     const { owner, repo } = this.split(fullName);
@@ -163,15 +230,95 @@ export class GitHub {
     }
   }
 
+  /**
+   * Squash-merge a pull request. A refusal is not the last word: GitHub answers "Merge already in progress" for a
+   * merge that then lands, and refuses to merge twice. So a pull request that is merged counts as success.
+   */
   async squashMerge(fullName: string, number: number, title: string): Promise<void> {
     const { owner, repo } = this.split(fullName);
-    await this.octokit.rest.pulls.merge({
-      owner,
-      repo,
-      pull_number: number,
-      merge_method: "squash",
-      commit_title: title,
-    });
+    try {
+      await this.octokit.rest.pulls.merge({
+        owner,
+        repo,
+        pull_number: number,
+        merge_method: "squash",
+        commit_title: title,
+      });
+    } catch (refusal) {
+      const inProgress = refusal instanceof Error && /merge already in progress/i.test(refusal.message);
+      await this.confirmMerged(fullName, number, refusal, inProgress ? MERGE_CHECKS : 1);
+    }
+  }
+
+  /** Return once the pull request is merged; throw `refusal` when it is still not after `checks` looks. */
+  private async confirmMerged(
+    fullName: string,
+    number: number,
+    refusal: unknown,
+    checks: number,
+  ): Promise<void> {
+    let failedCheck: unknown;
+    for (let check = 1; check <= checks; check++) {
+      if (check > 1) await new Promise((resolve) => setTimeout(resolve, MERGE_CHECK_MS));
+      try {
+        if ((await this.pullRequestState(fullName, number)) === "merged") return;
+        failedCheck = undefined;
+      } catch (error) {
+        failedCheck = error;
+      }
+    }
+    if (failedCheck === undefined) throw refusal;
+    throw new Error(
+      `${String(refusal)}; could not check whether #${number} is merged: ${String(failedCheck)}`,
+      {
+        cause: refusal,
+      },
+    );
+  }
+
+  /** The commit a merged pull request left on its base branch (its squash commit). */
+  async mergeCommit(fullName: string, number: number): Promise<string> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.pulls.get({ owner, repo, pull_number: number });
+    if (!data.merged || !data.merge_commit_sha) throw new Error(`#${number} in ${fullName} is not merged`);
+    return data.merge_commit_sha;
+  }
+
+  /** Close one pull request, with a comment first that says why. */
+  async closePullRequest(fullName: string, number: number, comment: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    await this.octokit.rest.issues.createComment({ owner, repo, issue_number: number, body: comment });
+    await this.octokit.rest.pulls.update({ owner, repo, pull_number: number, state: "closed" });
+  }
+
+  /** The commit a tag points to, or null when the repository has no such tag. */
+  async tagCommit(fullName: string, tag: string): Promise<string | null> {
+    const { owner, repo } = this.split(fullName);
+    try {
+      const { data } = await this.octokit.rest.git.getRef({ owner, repo, ref: `tags/${tag}` });
+      return data.object.sha;
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 404) return null;
+      throw e;
+    }
+  }
+
+  /** A lightweight tag on a commit. */
+  async createTag(fullName: string, tag: string, sha: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    await this.octokit.rest.git.createRef({ owner, repo, ref: `refs/tags/${tag}`, sha });
+  }
+
+  /** Whether the repository has a GitHub release for the tag. */
+  async hasRelease(fullName: string, tag: string): Promise<boolean> {
+    const { owner, repo } = this.split(fullName);
+    try {
+      await this.octokit.rest.repos.getReleaseByTag({ owner, repo, tag });
+      return true;
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 404) return false;
+      throw e;
+    }
   }
 
   async createRelease(fullName: string, tag: string, notes: string): Promise<void> {

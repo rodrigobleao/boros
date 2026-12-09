@@ -6,15 +6,18 @@ import { execa } from "execa";
 import pino from "pino";
 import { Passkeys } from "./auth/passkeys";
 import { bootGuard } from "./boot";
+import { probeInternet } from "./connectivity/connectivity";
 import { GitHubBackend, MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
 import { GitHub } from "./github/github";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
 import { Replicator, replicaDir, restoreState } from "./replica/replica";
+import { AcpAdapter } from "./runtimes/acp";
 import { ClaudeAdapter } from "./runtimes/claude";
 import { CodexAdapter } from "./runtimes/codex";
 import { FakeAdapter } from "./runtimes/fake";
+import type { RuntimeAdapter, RuntimeStatus } from "./runtimes/types";
 import { createApp } from "./server/app";
 import { ensureCliToken } from "./server/cli-token";
 import { SettingsStore, settingsPaths } from "./settings/store";
@@ -25,6 +28,31 @@ import { notifyMac } from "./volume/notify";
 export function isolationResults(home: string): Partial<Record<RuntimeId, boolean>> {
   const file = join(home, "isolation.json");
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+}
+
+/** How long a runtime's status (installed, version) is trusted before Settings asks the runtime again. */
+const STATUS_TTL_MS = 60_000;
+
+/** The installed runtimes, asked of each adapter at most once a minute: each asks its command for its version. */
+export function cachedStatus(
+  adapters: Record<RuntimeId, RuntimeAdapter>,
+  now: () => number = Date.now,
+): () => Promise<Partial<Record<RuntimeId, RuntimeStatus>>> {
+  let cached: { at: number; value: Partial<Record<RuntimeId, RuntimeStatus>> } | null = null;
+  return async () => {
+    if (cached && now() - cached.at < STATUS_TTL_MS) return cached.value;
+    const entries = await Promise.all(
+      (Object.keys(adapters) as RuntimeId[]).map(async (id): Promise<[RuntimeId, RuntimeStatus]> => {
+        try {
+          return [id, await adapters[id].status()];
+        } catch (e) {
+          return [id, { installed: false, version: null, detail: `status failed: ${String(e)}` }];
+        }
+      }),
+    );
+    cached = { at: now(), value: Object.fromEntries(entries) };
+    return cached.value;
+  };
 }
 
 export async function startHeart(opts: { demo?: boolean } = {}) {
@@ -63,6 +91,15 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   });
   replicator.start();
   const isolation = isolationResults(paths.home);
+  // Executing roles need a passed isolation test (Codex and ACP agents: `boros doctor --isolation`); Claude's SDK
+  // sandbox fails closed (failIfUnavailable). The sessions and Settings > AI use the same predicate.
+  const isolated = (r: RuntimeId) => r === "claude" || r === "fake" || isolation[r] === true;
+  const adapters: Record<RuntimeId, RuntimeAdapter> = {
+    claude: new ClaudeAdapter(paths.mounts),
+    codex: new CodexAdapter(),
+    fake: new FakeAdapter(),
+    acp: new AcpAdapter({ config: () => settings.get().runtimes.acp }),
+  };
   let gh: GitHub | null = null;
   // The backend is built before the heart it reports to (ADR 0037).
   let heartRef: Heart | null = null;
@@ -79,7 +116,10 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     backend: opts.demo
       ? new MemoryBackend()
       : new GitHubBackend(github, {
-          problem: (title, body) => heartRef?.notify("heart.problem", title, body),
+          // Offline, GitHub failing is the outage itself: it has its own notification (FIX-77).
+          problem: (title, body) => {
+            if (!heartRef?.connectivity.isOffline()) heartRef?.notify("heart.problem", title, body);
+          },
           migrated: (project, summary) =>
             heartRef?.digest.recordNote(project, {
               ref: "github-native-fields",
@@ -88,13 +128,10 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
             }),
         }),
     github: opts.demo ? undefined : github,
-    adapters: {
-      claude: new ClaudeAdapter(paths.mounts),
-      codex: new CodexAdapter(),
-      fake: new FakeAdapter(),
-    },
-    // Executing roles need a passed isolation test; Claude's SDK sandbox fails closed (failIfUnavailable).
-    isolated: (r) => r === "claude" || r === "fake" || isolation[r] === true,
+    adapters,
+    isolated,
+    // A lost connection holds the cards and resumes them by itself (FIX-77); the demo never goes offline.
+    connectivity: opts.demo ? undefined : { probe: () => probeInternet() },
   });
   heartRef = heart;
   heart.start();
@@ -113,6 +150,8 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     settingsRepo: paths.settingsRepo,
     authDisabled: process.env.BOROS_AUTH === "off",
     cliToken: ensureCliToken(paths.cliToken),
+    runtimeStatus: cachedStatus(adapters),
+    isolated,
     setup: async () => {
       const gh = await execa("gh", ["auth", "status"], { reject: false });
       const claude = await new ClaudeAdapter(paths.mounts).status();

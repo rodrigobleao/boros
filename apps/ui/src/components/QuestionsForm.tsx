@@ -2,6 +2,7 @@ import type { QuestionGroup } from "@boros/shared";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { isOutsideTap } from "../lib/card-details";
+import { DIALOG_BODY, DIALOG_COLUMN, NARROW_DIALOG } from "../lib/dialog-layout";
 import {
   chooseOption,
   currentStep,
@@ -59,7 +60,7 @@ export function Questions({
   );
 }
 
-function QuestionsDialog({
+export function QuestionsDialog({
   sessionId,
   groups,
   state,
@@ -109,9 +110,9 @@ function QuestionsDialog({
       onClick={(e) => {
         if (isOutsideTap(e)) onClose();
       }}
-      className="m-0 h-dvh max-h-none w-full max-w-none bg-surface p-0 text-sm text-text backdrop:bg-shadow sm:m-auto sm:h-fit sm:max-h-[85vh] sm:max-w-xl sm:rounded-xl sm:border sm:border-border"
+      className={NARROW_DIALOG}
     >
-      <div className="flex h-full max-h-[inherit] flex-col">
+      <div className={DIALOG_COLUMN}>
         <header className="flex items-start gap-3 border-b border-border p-4">
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="text-lg font-semibold break-words">
@@ -125,7 +126,7 @@ function QuestionsDialog({
             ✕
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className={DIALOG_BODY}>
           <StepBody groups={groups} step={step} state={state} onChange={onChange} />
         </div>
         <footer className="border-t border-border px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">

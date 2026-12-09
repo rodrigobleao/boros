@@ -1,3 +1,5 @@
+import { type WaitStatus, waitingMessage } from "../volume/wait";
+
 /** A request to the heart's local control endpoints (ADR 0022). */
 export interface ControlRequest {
   path: string;
@@ -104,6 +106,11 @@ export interface ControlDeps {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
 }
 
+/** An error the heart answered with: the heart is running, so it is never a wait for its volume. */
+export class HeartAnswerError extends Error {
+  override name = "HeartAnswerError";
+}
+
 /** Send a control request to the heart on this Mac; resolves to its reply, rejects with its error. */
 export async function sendControl(deps: ControlDeps, request: ControlRequest): Promise<string> {
   const res = await deps.fetch(`http://127.0.0.1:${deps.port}${request.path}`, {
@@ -116,6 +123,34 @@ export async function sendControl(deps: ControlDeps, request: ControlRequest): P
     const value: unknown = typeof data === "object" && data !== null ? Reflect.get(data, key) : undefined;
     return typeof value === "string" ? value : "";
   };
-  if (!res.ok) throw new Error(field("error") || `the heart answered ${res.status}`);
+  if (!res.ok) throw new HeartAnswerError(field("error") || `the heart answered ${res.status}`);
   return field("reply") || "ok";
+}
+
+export interface RunControlDeps {
+  /** Reads the CLI token and the port and sends the request; rejects when the heart cannot be reached. */
+  send: () => Promise<string>;
+  /** The boot step's wait status (readWaitStatus(waitStatusFile())), or null when it is not waiting. */
+  waiting: () => WaitStatus | null;
+  now?: () => Date;
+}
+
+/** What a control command prints, and whether it failed. */
+export type ControlOutcome = { ok: true; text: string } | { ok: false; text: string };
+
+/**
+ * Runs a control command. When the heart does not answer (no CLI token, no settings, no connection) while the boot
+ * step waits for an unmounted volume, it says so instead of the connection error: `boros status` succeeds with it,
+ * any other command fails with it. An error the heart answered with is always reported as it is.
+ */
+export async function runControl(command: string, deps: RunControlDeps): Promise<ControlOutcome> {
+  try {
+    return { ok: true, text: await deps.send() };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    const waiting = e instanceof HeartAnswerError ? null : deps.waiting();
+    if (!waiting) return { ok: false, text: message };
+    const text = waitingMessage(waiting, deps.now?.() ?? new Date());
+    return command === "status" ? { ok: true, text } : { ok: false, text };
+  }
 }

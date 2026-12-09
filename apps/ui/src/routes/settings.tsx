@@ -1,31 +1,16 @@
 import {
-  EFFORTS,
-  type Effort,
   EVENTS,
   NOTIFICATION_LEVELS,
   PERIODS,
-  RISK_LEVELS,
-  ROLES,
-  type RoleAssignment,
-  RUNTIMES,
   type ScheduleRule,
   type Settings,
-  TIERS,
   WEEKDAYS,
 } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { SettingsAi } from "../components/SettingsAi";
 import { api } from "../lib/api";
-import {
-  ACTION_LABELS,
-  describeAssignment,
-  effortNote,
-  modelChoices,
-  withEffort,
-  withModel,
-  withRuntime,
-} from "../lib/models";
-import { loadOpenSections, toggleSection } from "../lib/settings-sections";
+import { AI_SECTION, loadOpenSections, sectionFromHash, toggleSection } from "../lib/settings-sections";
 
 interface SettingsResponse {
   values: Settings;
@@ -51,16 +36,6 @@ const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
   { key: "commands", title: "Commands", help: "Confirmations for command buttons." },
   { key: "transcripts", title: "Transcripts", help: "How long full agent transcripts are kept." },
   { key: "projects", title: "Projects", help: "Where new projects are created." },
-  {
-    key: "runtimes",
-    title: "Models",
-    help: "Which AI tools are enabled, the model used at each tier, and the other models an action may pick.",
-  },
-  {
-    key: "roles",
-    title: "Models per action",
-    help: "Who does what, with which model and effort. The first enabled entry that matches the card's risk wins. Without a model of its own an entry uses its tier's; without an effort, the runtime's default. The judge answers fangs' and autonomous chats' questions instead of you: by default the runtime's strongest (reasoning) model.",
-  },
   { key: "sandbox", title: "Sandbox", help: "What agents may reach. Changes ask for Face ID." },
   {
     key: "scope",
@@ -250,150 +225,6 @@ function ScheduleEditor({ rules, onSave }: { rules: ScheduleRule[]; onSave: (r: 
   );
 }
 
-function RolesEditor({
-  roles,
-  runtimes,
-  onSave,
-}: {
-  roles: Settings["roles"];
-  runtimes: Settings["runtimes"];
-  onSave: (r: Settings["roles"]) => void;
-}) {
-  const set = (role: (typeof ROLES)[number], list: RoleAssignment[]) => onSave({ ...roles, [role]: list });
-  return (
-    <div className="flex flex-col divide-y divide-border">
-      {ROLES.map((role) => {
-        const list = roles[role] ?? [];
-        return (
-          <div key={role} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3">
-            <span className="w-28 pt-1 font-semibold" title={role}>
-              {ACTION_LABELS[role]}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              {list.map((a, i) => {
-                const replace = (next: RoleAssignment) =>
-                  set(
-                    role,
-                    list.map((x, j) => (j === i ? next : x)),
-                  );
-                const update = (patch: Partial<RoleAssignment>) => replace({ ...a, ...patch });
-                const note = a.effort ? effortNote(a.runtime) : null;
-                return (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: order is the priority
-                  <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="w-5 text-muted">{i + 1}.</span>
-                    <select
-                      value={a.runtime}
-                      onChange={(e) =>
-                        replace(withRuntime(a, runtimes, e.target.value as RoleAssignment["runtime"]))
-                      }
-                      className={field}
-                      aria-label={`${role} runtime`}
-                    >
-                      {RUNTIMES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                          {runtimes[r]?.enabled ? "" : " (off)"}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={a.tier}
-                      onChange={(e) => update({ tier: e.target.value as RoleAssignment["tier"] })}
-                      className={field}
-                      aria-label={`${role} tier`}
-                    >
-                      {TIERS.map((t) => (
-                        <option key={t} value={t}>
-                          {t} · {runtimes[a.runtime]?.tiers[t]}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={a.model ?? ""}
-                      onChange={(e) => replace(withModel(a, e.target.value))}
-                      className={field}
-                      aria-label={`${role} model`}
-                    >
-                      <option value="">tier's model</option>
-                      {modelChoices(runtimes, a.runtime).map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={a.effort ?? ""}
-                      onChange={(e) => replace(withEffort(a, e.target.value as Effort | ""))}
-                      className={field}
-                      aria-label={`${role} effort`}
-                    >
-                      <option value="">default effort</option>
-                      {EFFORTS.map((x) => (
-                        <option key={x} value={x}>
-                          {x}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-muted">= {describeAssignment(a, runtimes)}</span>
-                    <span className="text-muted">for</span>
-                    {RISK_LEVELS.map((r) => {
-                      const on = !a.risks || a.risks.length === 0 || a.risks.includes(r);
-                      return (
-                        <label key={r} className="flex items-center gap-1">
-                          <input
-                            type="checkbox"
-                            className="accent-accent"
-                            checked={on}
-                            onChange={() => {
-                              const cur = !a.risks || a.risks.length === 0 ? [...RISK_LEVELS] : a.risks;
-                              const next = on ? cur.filter((x) => x !== r) : [...cur, r];
-                              if (next.length === 0) return;
-                              update({
-                                risks:
-                                  next.length === RISK_LEVELS.length
-                                    ? undefined
-                                    : RISK_LEVELS.filter((x) => next.includes(x)),
-                              });
-                            }}
-                          />
-                          {r}
-                        </label>
-                      );
-                    })}
-                    {list.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          set(
-                            role,
-                            list.filter((_, j) => j !== i),
-                          )
-                        }
-                        className="text-muted underline hover:text-hover transition-colors"
-                      >
-                        Remove
-                      </button>
-                    )}
-                    {note && <p className="w-full pl-7 text-muted">{note}</p>}
-                  </div>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => set(role, [...list, { runtime: "claude", tier: "standard" }])}
-                className="self-start text-sm text-link underline hover:text-hover transition-colors"
-              >
-                Add fallback
-              </button>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /** What each level does (ADR 0026). */
 const LEVEL_HELP = {
   passive: "never pushes: the notification center and the digest only",
@@ -529,21 +360,35 @@ export function SettingsPage() {
   });
   const [error, setError] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState(() => loadOpenSections());
+  // A link to a section (#ai, or one of the sections the AI tab replaced: #ais, #roles, #runtimes) opens it.
+  useEffect(() => {
+    const open = () => {
+      const id = sectionFromHash(window.location.hash);
+      if (id) setOpenSections((current) => (current.has(id) ? current : toggleSection(current, id)));
+    };
+    open();
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, []);
   const collapsible = (id: string) => ({
     open: openSections.has(id),
     onToggle: () => setOpenSections(toggleSection(openSections, id)),
   });
 
-  async function save(patch: unknown) {
+  /** Saves a change; false when the heart refused it (the error shows at the top). */
+  async function save(patch: unknown): Promise<boolean> {
+    let ok = true;
     try {
       await api("PUT", "/api/settings", patch);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      ok = false;
     }
     await qc.invalidateQueries({ queryKey: ["settings"] });
     await qc.invalidateQueries({ queryKey: ["settings-log"] });
     await qc.invalidateQueries({ queryKey: ["state"] });
+    return ok;
   }
   async function reset(path: string) {
     await api("POST", "/api/settings/reset", { path });
@@ -598,23 +443,30 @@ export function SettingsPage() {
         <Notifications n={values.notifications} onSave={(p) => void save(p)} />
       </CollapsibleSection>
 
+      <CollapsibleSection
+        title="AI"
+        help="Tools: each AI runtime, whether it is installed, logged in and isolated, and the AIs it offers. Routing: who plays each role at each card risk, in order, and why a cell's first choice is passed over. Changes ask for Face ID."
+        {...collapsible(AI_SECTION)}
+      >
+        <SettingsAi save={save} />
+        <div className="mt-4 divide-y divide-border">
+          {leaves(
+            { routing: { cooldownMinutes: values.routing.cooldownMinutes } },
+            { routing: { cooldownMinutes: defaults.routing.cooldownMinutes } },
+            [],
+          )}
+        </div>
+      </CollapsibleSection>
+
       {SECTIONS.map((s) => (
         <CollapsibleSection key={s.key} title={s.title} help={s.help} {...collapsible(s.key)}>
-          {s.key === "roles" ? (
-            <RolesEditor
-              roles={values.roles}
-              runtimes={values.runtimes}
-              onSave={(roles) => void save({ roles })}
-            />
-          ) : (
-            <div className="divide-y divide-border">
-              {leaves(
-                { [s.key]: values[s.key] } as Record<string, unknown>,
-                { [s.key]: defaults[s.key] } as Record<string, unknown>,
-                [],
-              )}
-            </div>
-          )}
+          <div className="divide-y divide-border">
+            {leaves(
+              { [s.key]: values[s.key] } as Record<string, unknown>,
+              { [s.key]: defaults[s.key] } as Record<string, unknown>,
+              [],
+            )}
+          </div>
         </CollapsibleSection>
       ))}
 

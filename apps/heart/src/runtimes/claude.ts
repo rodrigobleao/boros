@@ -1,14 +1,20 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
+  createSdkMcpServer,
   type ModelUsage,
   type Options,
   query,
   type SDKMessage,
   type SDKPartialAssistantMessage,
+  type SDKRateLimitInfo,
   type SDKUserMessage,
+  type SdkMcpToolDefinition,
+  tool,
 } from "@anthropic-ai/claude-agent-sdk";
 import { execa } from "execa";
+import type { ZodRawShape } from "zod";
+import type { InspectorTool } from "../inspector/types";
 import {
   type AgentEvent,
   type AgentSession,
@@ -52,9 +58,32 @@ export function mountSkills(mountRoot: string, sessionId: string, skillDirs: str
   return root;
 }
 
+/** The in-process MCP server that carries boros's inspector tools (ADR 0049). */
+export const INSPECTOR_SERVER = "inspector";
+
+/** The name Claude knows an inspector tool by. */
+export function inspectorToolName(name: string): string {
+  return `mcp__${INSPECTOR_SERVER}__${name}`;
+}
+
+/** The inspector tools as the SDK's in-process MCP tools: read-only, answering with their text. */
+export function inspectorDefinitions(tools: InspectorTool[]): Array<SdkMcpToolDefinition<ZodRawShape>> {
+  return tools.map((t) =>
+    tool(
+      t.name,
+      t.description,
+      t.input.shape,
+      async (args) => ({ content: [{ type: "text", text: await t.handler(args) }] }),
+      { annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+    ),
+  );
+}
+
 export function claudeOptions(opts: StartOptions, pluginPath: string | null): Options {
   const allowed: string[] = [...TOOLS[opts.level]];
   if (opts.allowWebSearch) allowed.push("WebSearch", "WebFetch");
+  const inspector = opts.inspector ?? [];
+  allowed.push(...inspector.map((t) => inspectorToolName(t.name)));
   return {
     cwd: opts.cwd,
     model: opts.model,
@@ -68,6 +97,17 @@ export function claudeOptions(opts: StartOptions, pluginPath: string | null): Op
     disallowedTools: opts.allowWebSearch ? [] : ["WebSearch", "WebFetch"],
     permissionMode: "dontAsk",
     plugins: pluginPath ? [{ type: "local", path: pluginPath }] : [],
+    ...(inspector.length > 0
+      ? {
+          mcpServers: {
+            [INSPECTOR_SERVER]: createSdkMcpServer({
+              name: INSPECTOR_SERVER,
+              version: "1.0.0",
+              tools: inspectorDefinitions(inspector),
+            }),
+          },
+        }
+      : {}),
     skills: "all",
     includePartialMessages: true,
     ...(opts.resume ? { resume: opts.resume } : {}),
@@ -178,9 +218,10 @@ function toEvents(m: SDKMessage): AgentEvent[] {
               type: "rate_limit",
               window: refusal.window,
               windowMinutes: refusal.window === "session" ? 300 : 7 * 24 * 60,
-              utilizationPct: 100,
+              utilization: 1,
               resetsAt: refusal.resetsAt,
               rejected: true,
+              source: "refusal",
             },
           ]
         : [];
@@ -196,24 +237,36 @@ function toEvents(m: SDKMessage): AgentEvent[] {
         },
       ];
     }
-    case "rate_limit_event": {
-      const info = m.rate_limit_info;
-      if (info.rateLimitType !== "five_hour" && info.rateLimitType !== "seven_day") return [];
-      const session = info.rateLimitType === "five_hour";
-      return [
-        {
-          type: "rate_limit",
-          window: session ? "session" : "weekly",
-          windowMinutes: session ? 300 : 7 * 24 * 60,
-          utilizationPct: info.utilization ?? null,
-          resetsAt: info.resetsAt ? new Date(info.resetsAt * 1000).toISOString() : null,
-          rejected: info.status === "rejected",
-        },
-      ];
-    }
+    case "rate_limit_event":
+      return rateLimitEvent(m.rate_limit_info);
     default:
       return [];
   }
+}
+
+/**
+ * Claude's `rate_limit_event` in the common shape. Its `utilization` is a fraction 0..1, but some CLI versions sent
+ * a percentage: a value above 1 is read as one, so both scales give the same fraction.
+ */
+export function rateLimitEvent(info: SDKRateLimitInfo): Extract<AgentEvent, { type: "rate_limit" }>[] {
+  if (info.rateLimitType !== "five_hour" && info.rateLimitType !== "seven_day") return [];
+  const session = info.rateLimitType === "five_hour";
+  const raw = info.utilization;
+  const utilization =
+    typeof raw === "number" && Number.isFinite(raw)
+      ? Math.min(1, Math.max(0, raw > 1 ? raw / 100 : raw))
+      : null;
+  return [
+    {
+      type: "rate_limit",
+      window: session ? "session" : "weekly",
+      windowMinutes: session ? 300 : 7 * 24 * 60,
+      utilization,
+      resetsAt: info.resetsAt ? new Date(info.resetsAt * 1000).toISOString() : null,
+      rejected: info.status === "rejected",
+      source: "rate_limit_event",
+    },
+  ];
 }
 
 interface OpenCall {

@@ -16,7 +16,8 @@ export const TIERS = ["reasoning", "standard", "fast"] as const;
 export const Tier = z.enum(TIERS);
 export type Tier = z.infer<typeof Tier>;
 
-export const RUNTIMES = ["claude", "codex", "fake"] as const;
+/** `acp`: any agent that speaks the Agent Client Protocol over stdio (OpenCode: `opencode acp`). */
+export const RUNTIMES = ["claude", "codex", "fake", "acp"] as const;
 export const RuntimeId = z.enum(RUNTIMES);
 export type RuntimeId = z.infer<typeof RuntimeId>;
 
@@ -107,8 +108,40 @@ export const RuntimeConfig = z.object({
   tiers: z.object({ reasoning: z.string(), standard: z.string(), fast: z.string() }),
   /** Models offered for a role besides the tiers' own (aliases or full ids the runtime accepts). */
   models: z.array(z.string().trim().min(1)).optional(),
+  /**
+   * The subscription plan, as the user names it (e.g. `max-20x`); empty = not said. Changing it tells boros the
+   * limits changed: the runtime's quota readings are cleared until the next one.
+   */
+  plan: z.string().trim().optional(),
 });
 
+/**
+ * The Agent Client Protocol runtime: the agent's command and what its own process needs besides the session's
+ * policy. Its commands run under boros's OS sandbox, like every other runtime's.
+ */
+export const AcpRuntimeConfig = RuntimeConfig.extend({
+  /** The agent's command and arguments (OpenCode: `[opencode, acp]`). */
+  command: z.array(z.string().trim().min(1)).min(1),
+  /** Folders the agent process writes for its own state (sessions, logs, caches); `~` is the home folder. */
+  stateDirs: z.array(z.string().trim().min(1)),
+  /** Domains the agent itself reaches (its model provider), besides the session's own allowed domains. */
+  domains: z.array(z.string().trim().min(1)),
+  /** Environment variables the agent process gets (OpenCode: OPENCODE_CONFIG_CONTENT to make it ask permission). */
+  env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "environment variable name"), z.string()),
+});
+export type AcpRuntimeConfig = z.infer<typeof AcpRuntimeConfig>;
+
+/** The ACP runtime when a settings file predates it: off, with OpenCode's command. */
+const ACP_DEFAULT: AcpRuntimeConfig = {
+  enabled: false,
+  tiers: { reasoning: "default", standard: "default", fast: "default" },
+  command: ["opencode", "acp"],
+  stateDirs: [],
+  domains: [],
+  env: {},
+};
+
+/** An entry of the old per-role matrix (before ADR 0031): still accepted in settings files and converted on load. */
 export const RoleAssignment = z.object({
   runtime: RuntimeId,
   tier: Tier,
@@ -120,6 +153,115 @@ export const RoleAssignment = z.object({
   risks: z.array(Risk).optional(),
 });
 export type RoleAssignment = z.infer<typeof RoleAssignment>;
+
+/** How an AI is paid for: a plan's quota, an API key (through the heart's proxy), or a model run on this Mac. */
+export const AUTH_KINDS = ["subscription", "apiKey", "local"] as const;
+export const AuthKind = z.enum(AUTH_KINDS);
+export type AuthKind = z.infer<typeof AuthKind>;
+
+/** What an AI can do (ADR 0031): routing only gives a role to an entry that has what the role needs. */
+export const AiCapabilities = z.object({
+  /** Calls tools in an agent loop (reads and edits files, runs commands). */
+  toolUse: z.boolean(),
+  /** The model's context window, in tokens. */
+  contextWindow: z.number().int().positive(),
+  /** Thinks before it answers. */
+  reasoning: z.boolean(),
+  /** Its runtime runs every command inside boros's sandbox policy. */
+  sandbox: z.boolean(),
+  /** Can search and read the web. */
+  web: z.boolean(),
+  /** Its runtime can resume a session after a restart. */
+  resume: z.boolean(),
+});
+export type AiCapabilities = z.infer<typeof AiCapabilities>;
+export type Capability = keyof AiCapabilities;
+
+/** Executors change files and run commands: they need tool use and the sandbox. Other roles need nothing more. */
+export const ROLE_CAPABILITIES: Record<Role, readonly Exclude<Capability, "contextWindow">[]> = {
+  head: [],
+  interview: [],
+  planning: [],
+  fang: ["toolUse", "sandbox"],
+  chew: [],
+  handoff: ["toolUse", "sandbox"],
+  mechanical: [],
+  judge: [],
+};
+
+/** Roles whose sessions execute a card's work: their runtime must also pass the isolation test (ADR 0003). */
+export const EXECUTOR_ROLES: readonly Role[] = ["fang", "handoff"];
+
+const aiId = z.string().regex(/^[a-z0-9][a-z0-9._-]*$/, "lower-case id: letters, digits, . _ -");
+
+/**
+ * One AI of the catalogue (ADR 0051): a model on a runtime and what it can do. Which roles it plays, for which
+ * risks and in which order, is the routing matrix's (`routing.matrix`).
+ */
+export const AiEntry = z.object({
+  id: aiId,
+  runtime: RuntimeId,
+  /** The model as the runtime names it (an alias or a full id). */
+  model: z.string().trim().min(1),
+  /** Who made the model (anthropic, openai…): a review goes to another family than the author's when it can. */
+  family: z.string().trim().min(1),
+  authKind: AuthKind,
+  capabilities: AiCapabilities,
+  /** How hard the model thinks; absent = the runtime's default. Ignored by runtimes without effort support. */
+  effort: Effort.optional(),
+  /** The runtime's tier this model stands for, as sessions show it; absent = the tier that names the model. */
+  tier: Tier.optional(),
+});
+export type AiEntry = z.infer<typeof AiEntry>;
+
+/**
+ * An entry of the ordered AI list of ADR 0031 (before the matrix): the roles it played and the highest risk it was
+ * trusted with. Still accepted in settings files and patches, and converted to the matrix on load.
+ */
+export const LegacyAiEntry = AiEntry.extend({ roles: z.array(Role), riskCeiling: Risk });
+export type LegacyAiEntry = z.infer<typeof LegacyAiEntry>;
+
+/** An ordered list of AI ids: the first usable one plays the role, the next ones are its fallbacks. */
+export const RoutingChain = z.array(aiId);
+export type RoutingChain = z.infer<typeof RoutingChain>;
+
+/**
+ * One role's row of the routing matrix (ADR 0051): its default chain (also used for work without a card risk), a
+ * chain per risk (null: inherited from the row default) and whether a review avoids the author's model family.
+ */
+export const RoutingRow = z.object({
+  default: RoutingChain.min(1),
+  low: RoutingChain.min(1).nullable(),
+  medium: RoutingChain.min(1).nullable(),
+  high: RoutingChain.min(1).nullable(),
+  /** Prefer an AI of another family than the author's (the fang's): explicit, never implied by the role. */
+  alternateFamily: z.boolean(),
+});
+export type RoutingRow = z.infer<typeof RoutingRow>;
+
+export const RoutingMatrix = z.record(Role, RoutingRow);
+export type RoutingMatrix = z.infer<typeof RoutingMatrix>;
+
+/** The chain a role uses at a risk, and whether it is set in its cell or inherited from the row default. */
+export function chainFor(
+  row: RoutingRow,
+  risk: Risk | null,
+): { chain: RoutingChain; source: "cell" | "row" } {
+  const cell = risk === null ? null : row[risk];
+  return cell ? { chain: cell, source: "cell" } : { chain: row.default, source: "row" };
+}
+
+const RISK_RANK: Record<Risk, number> = { low: 0, medium: 1, high: 2 };
+
+/** Whether an entry with this ceiling may take work of this risk (no risk: any ceiling). */
+export function withinCeiling(ceiling: Risk, risk: Risk | null): boolean {
+  return risk === null || RISK_RANK[ceiling] >= RISK_RANK[risk];
+}
+
+/** The capabilities a role needs that an entry lacks. */
+export function missingCapabilities(entry: Pick<AiEntry, "capabilities">, role: Role): Capability[] {
+  return ROLE_CAPABILITIES[role].filter((c) => !entry.capabilities[c]);
+}
 
 export const ScheduleRule = z.object({
   days: z.array(Weekday).min(1),
@@ -149,8 +291,26 @@ export type CacheDir = z.infer<typeof CacheDir>;
 const toolName = z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, "tool name");
 
 export const SettingsSchema = z.object({
-  runtimes: z.object({ claude: RuntimeConfig, codex: RuntimeConfig, fake: RuntimeConfig }),
-  roles: z.record(Role, z.array(RoleAssignment).min(1)),
+  runtimes: z.object({
+    claude: RuntimeConfig,
+    codex: RuntimeConfig,
+    fake: RuntimeConfig,
+    acp: AcpRuntimeConfig.default(ACP_DEFAULT),
+  }),
+  /**
+   * The AI catalogue (ADR 0051): every AI routing may use. The old ordered list (ADR 0031) and the older `roles`
+   * matrix are converted to the catalogue and `routing.matrix` on load.
+   */
+  ais: z
+    .array(AiEntry)
+    .min(1)
+    .refine((list) => new Set(list.map((e) => e.id)).size === list.length, "AI ids must be unique"),
+  routing: z.object({
+    /** How long an AI that failed for availability rests when its runtime gives no reset time. */
+    cooldownMinutes: z.number().positive(),
+    /** Who plays each role at each risk, in order (ADR 0051). */
+    matrix: RoutingMatrix,
+  }),
   feast: z.object({
     stopAtUsage: ratio,
     autoResume: z.boolean(),
@@ -263,6 +423,11 @@ export const SettingsSchema = z.object({
      * 0 reconciles every time cards are read (tests).
      */
     reconcileSeconds: z.number().min(0),
+  }),
+  /** boros's own releases (ADR 0042): a daily release, and a patch release at once after a rescue or a FIX card. */
+  release: z.object({
+    /** When the daily release is cut (local HH:MM), if releasable commits exist. */
+    dailyAt: time,
   }),
   /** The eval suite of golden cases (ADR 0034). */
   evals: z.object({

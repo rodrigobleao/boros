@@ -82,14 +82,14 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
 
 - **Server** (`server/app.ts`): REST for the UI, one WebSocket for live updates, static PWA. Binds to `127.0.0.1`;
   `tailscale serve` is the only way in from other devices.
-- **Sessions** (`sessions/manager.ts`): starts an agent session on the runtime chosen by the role matrix, persists
+- **Sessions** (`sessions/manager.ts`): starts an agent session on the AI the routing matrix picks (`routing/`), persists
   every message, masks secrets in transcripts, tracks cost and usage, stops loops (same tool call repeated), and
   lets the rest of the heart await each turn. A project has several head chats (Boros Head, card chats, free chats;
   `sessions/chats.ts`, ADR 0027); head action results and pending actions are routed to the session that sent them.
 - **Interviews** (`interviews/queue.ts`): `lick all`, a persistent queue of backlog interviews per project (ADR 0030).
   It keeps `interview.maxParallel` card chats open, opens the next when one ends (card promoted or cancelled, chat
   dropped) or waits for the user, holds while the session window is at `feast.stopAtUsage`, and survives restarts.
-- **Runner** (`pipeline/runner.ts`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
+- **Runner** (`pipeline/runner.ts`, its methods by subject in `pipeline/runner/`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
   check, project lessons kept for later, push, PR, chew review rounds, approval for high risk, merge queue (rebase,
   wait for CI, squash merge), card report on the issue, general lessons to the prey.
 - **Lessons** (`project/lessons.ts`): card branches carry no lessons. The heart keeps each repository's project
@@ -118,18 +118,24 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
   when there is something new, with its open and veto rates (ADR 0026).
 - **Settings** (`settings/`): defaults from `brain/defaults.yaml` merged with your overrides; validated, with a
   change log; invariants such as "every role has an enabled runtime" and "shares sum to 100".
-- **Heart loop** (`heart.ts`): every few seconds — asks the economy what may run, picks ready cards with the
-  scheduler and starts them; sends each project's digest when it is due.
+- **Heart loop** (`heart.ts`, its methods by subject in `heart/`): every few seconds — asks the economy what may
+  run, picks ready cards with the scheduler and starts them; sends each project's digest when it is due.
+
+`heart.ts` and `pipeline/runner.ts` only hold their class's state and wiring: each method lives in a mixin module of
+its subject (`heart/scheduling.ts`, `pipeline/runner/scope.ts`…), so cards on different subjects get write scopes
+that do not overlap and run at once. [module-map.md](module-map.md) lists every module and what moved there
+(HEART-106).
 
 ### Roles and runtimes
 
-Sessions have a role; the role matrix in Settings (**Models per action**) decides which runtime, model and effort play
-it. The first enabled entry that matches the card's risk wins. An entry names a tier (its model by default) and may
-pick a `model` of its own (from the tiers' and the runtime's `models` list, e.g. `fable`) and an `effort` (low, medium,
-high, xhigh, max), so the judge can run on fable/high and high-risk reviews on fable while high-risk implementation
-stays on opus/high. An entry with only a tier uses the tier's model at the runtime's default effort. The effort reaches
-runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort` option); the others
-ignore it and Settings says so. Every row of `llm_calls` records the model and effort the session asked for
+Sessions have a role; the routing matrix in **Settings > AI > Routing** decides which AI of the catalogue
+(`settings.ais`: runtime, model, family, capabilities, effort) plays it (ADR 0051). Each role has a row: a default chain
+and a chain per card risk (empty: the row default), plus a family-alternation toggle. `routing/resolve.ts` takes the
+first link of the cell's chain that is on an enabled runtime, has what the role needs, is isolated (executor roles),
+installed and not resting; every link it skips carries the rule that skipped it, shown in the Settings cell, in "Who
+takes this?" (`POST /api/routing/explain`) and in the session's log. An AI may set an `effort` (low, medium, high,
+xhigh, max); it reaches runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort`
+option) and the others ignore it. Every row of `llm_calls` records the model and effort the session asked for
 (`request_model`, `request_effort`).
 
 | Role | Does | Permission level |
@@ -137,7 +143,7 @@ ignore it and Settings says so. Every row of `llm_calls` records the model and e
 | head | The project chat: interview, planning, commands | planner (reads every repository, writes nothing) |
 | global head | The home chat: cross-project questions, `hatch`, `coil` | planner |
 | fang | Implements one card in its worktree | executor (edits, builds, tests) |
-| chew | Reviews a card's PR | investigator (reads, runs checks, no edits) |
+| chew | Reviews a card's PR; a second chew session (the verifier) checks its blocking findings | investigator (reads, runs checks, no edits) |
 | handoff | Writes the pack that lets another model continue a card | planner |
 | mechanical | Small deterministic chores | executor |
 
@@ -182,7 +188,9 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    your tap. Only that, an exhausted budget, a one-way door's irreversible final step and failures wait for you
    (`needs_decision`).
 6. The heart commits, rejects changes outside the write scope, pushes and opens the PR.
-7. A **chew** session reviews. Requested changes go back to the fang, up to the configured rounds.
+7. A **chew** session reviews. Only blocking findings that cite evidence or a rule, and that a separate verifier
+   session confirms against the code, go back to the fang, up to the configured rounds (ADR 0048). Nits are posted as
+   one comment on the PR, pre-existing problems become follow-up cards; neither starts a round.
 8. High-risk cards wait for your approval (Face ID / Touch ID). Paths that change boros's own safety (Constitution,
    defaults, migrations, sandbox, scheduler, merge rules, settings schema) are always high risk.
 9. The **merge queue** merges one PR at a time: it rebases the branch on the latest default branch, waits for CI and
@@ -242,7 +250,8 @@ work is checkpointed on their branches and they continue there after the restart
 `brain/` is boros's own rules: a small Constitution (universal safety rules; the project's own rules win on style
 and architecture), the head and global head rules, the fang and chew protocols, the control skills (interview,
 plan-cards, shed, evolve, hatch, coil, strike, milk) and the defaults. It is versioned with boros in
-`brain/CHANGELOG.md` and never copied into projects.
+`brain/CHANGELOG.md` (each card adds a fragment under `brain/changelog.d/`; a release assembles them) and never copied
+into projects.
 
 ## Data on the Mac
 

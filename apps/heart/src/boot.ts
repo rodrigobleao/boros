@@ -1,7 +1,11 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import pino from "pino";
+import type { BorosPaths } from "./paths";
 import { checkHome, ensureIdentity, type HomeCheckOptions, type HomeProblem } from "./volume/home";
+import { notifyMac } from "./volume/notify";
+import { type WaitForVolumesDeps, waitForVolumes, waitStatusFile } from "./volume/wait";
 
 /** How long the same refusal stays quiet after it was notified (launchd restarts a refused heart often). */
 export const REFUSAL_NOTIFY_EVERY_MS = 60 * 60 * 1000;
@@ -80,4 +84,77 @@ function shouldNotify(file: string, problem: HomeProblem, now: Date): boolean {
   } catch {
     return true;
   }
+}
+
+export interface BootDeps extends Omit<WaitForVolumesDeps, "statusFile"> {
+  /** The wait-status file; waitStatusFile() by default. */
+  statusFile?: string;
+  /** Starts the heart (startHeart); called once every volume it needs is mounted. */
+  start: () => Promise<unknown>;
+}
+
+/**
+ * The boot step, the launchd agent's entry point: when the data or the projects folder lies on a volume that is not
+ * mounted, it waits for the volume (creating nothing, opening nothing) and then starts the heart in the same
+ * process, so mounting the volume needs no restart of the service. On the local disk it starts the heart at once.
+ */
+export async function boot(paths: Pick<BorosPaths, "home" | "devRoot">, deps: BootDeps): Promise<boolean> {
+  const waited = await waitForVolumes([paths.home, paths.devRoot], {
+    ...deps,
+    statusFile: deps.statusFile ?? waitStatusFile(),
+  });
+  if (!waited.ok) return false;
+  await deps.start();
+  return true;
+}
+
+async function bootMain(): Promise<void> {
+  const log = pino({ name: "boot" });
+  let paths: BorosPaths;
+  try {
+    const { borosPaths } = await import("./paths");
+    paths = borosPaths();
+  } catch (e) {
+    log.error(`boros will not start: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+  let stopped = false;
+  let wake: (() => void) | null = null;
+  const onSignal = () => {
+    stopped = true;
+    wake?.();
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  const started = await boot(paths, {
+    log: { info: (m) => log.info(m), error: (m) => log.error(m) },
+    notify: (title, body) => {
+      const e = notifyMac(title, body);
+      if (e) log.error(`could not show the macOS notification: ${e.message}`);
+    },
+    sleep: (ms) =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      }),
+    stopped: () => stopped,
+    start: async () => {
+      // The heart installs its own handlers for a clean stop.
+      process.off("SIGINT", onSignal);
+      process.off("SIGTERM", onSignal);
+      const { startHeart } = await import("./main");
+      await startHeart();
+    },
+  });
+  if (!started) {
+    log.info("stopped while waiting for the volume");
+    process.exit(0);
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  void bootMain();
 }
