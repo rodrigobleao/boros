@@ -89,7 +89,7 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
 - **Interviews** (`interviews/queue.ts`): `lick all`, a persistent queue of backlog interviews per project (ADR 0030).
   It keeps `interview.maxParallel` card chats open, opens the next when one ends (card promoted or cancelled, chat
   dropped) or waits for the user, holds while the session window is at `feast.stopAtUsage`, and survives restarts.
-- **Runner** (`pipeline/runner.ts`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
+- **Runner** (`pipeline/runner.ts`, its methods by subject in `pipeline/runner/`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
   check, project lessons kept for later, push, PR, chew review rounds, approval for high risk, merge queue (rebase,
   wait for CI, squash merge), card report on the issue, general lessons to the prey.
 - **Lessons** (`project/lessons.ts`): card branches carry no lessons. The heart keeps each repository's project
@@ -118,8 +118,13 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
   when there is something new, with its open and veto rates (ADR 0026).
 - **Settings** (`settings/`): defaults from `brain/defaults.yaml` merged with your overrides; validated, with a
   change log; invariants such as "every role has an enabled runtime" and "shares sum to 100".
-- **Heart loop** (`heart.ts`): every few seconds — asks the economy what may run, picks ready cards with the
-  scheduler and starts them; sends each project's digest when it is due.
+- **Heart loop** (`heart.ts`, its methods by subject in `heart/`): every few seconds — asks the economy what may
+  run, picks ready cards with the scheduler and starts them; sends each project's digest when it is due.
+
+`heart.ts` and `pipeline/runner.ts` only hold their class's state and wiring: each method lives in a mixin module of
+its subject (`heart/scheduling.ts`, `pipeline/runner/scope.ts`…), so cards on different subjects get write scopes
+that do not overlap and run at once. [module-map.md](module-map.md) lists every module and what moved there
+(HEART-106).
 
 ### Roles and runtimes
 
@@ -244,7 +249,8 @@ work is checkpointed on their branches and they continue there after the restart
 `brain/` is boros's own rules: a small Constitution (universal safety rules; the project's own rules win on style
 and architecture), the head and global head rules, the fang and chew protocols, the control skills (interview,
 plan-cards, shed, evolve, hatch, coil, strike, milk) and the defaults. It is versioned with boros in
-`brain/CHANGELOG.md` and never copied into projects.
+`brain/CHANGELOG.md` (each card adds a fragment under `brain/changelog.d/`; a release assembles them) and never copied
+into projects.
 
 ## Data on the Mac
 

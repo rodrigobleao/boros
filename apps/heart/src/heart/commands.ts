@@ -1,0 +1,159 @@
+import type { CardStatus, FeastState, Project } from "@boros/shared";
+import type { Heart } from "../heart";
+import { describePreflight, preflight, unproducedContracts, unproducedReason } from "../scheduler/preflight";
+import { blockers, frozenContracts } from "../scheduler/select";
+import { HEART_CARD, type HeartCommand } from "./support";
+
+/** Commands the user and the heads send: eat, bite, bask, rattle and the rest. */
+export class HeartCommands {
+  // ---------- commands ----------
+
+  async command(
+    this: Heart,
+    projectSlug: string | null,
+    command: HeartCommand,
+    arg?: string,
+  ): Promise<string> {
+    this.d.db.kvSet("activity.last", this.now().toISOString());
+    const project = projectSlug ? this.projects.get(projectSlug) : null;
+    switch (command) {
+      case "bite": {
+        if (!project) throw new Error("bite needs a project");
+        const cards = await this.cards(project);
+        const target = arg ? cards.find((c) => c.id === arg.replace(/^#/, "")) : this.pick(cards, () => true);
+        if (!target && arg) return `${arg} is not a card of ${project.slug}.`;
+        if (!target)
+          return "No card is ready: they are all blocked, waiting on decisions or the board is empty.";
+        if (target.status !== "ready") return `${target.id} is ${target.status}, not ready.`;
+        const unproduced = unproducedContracts(cards).get(target.id);
+        if (unproduced) return `${target.id} cannot start: ${unproducedReason(unproduced)}.`;
+        // A card named by id waits for the same things as one the scheduler picks.
+        const waits = blockers(target, new Map(cards.map((c) => [c.id, c])), frozenContracts(cards));
+        if (waits.length > 0) return `${target.id} cannot start yet: it waits for ${waits.join(", ")}.`;
+        if (this.editing.has(`${project.slug}/${target.id}`))
+          return `${target.id} is being edited: try again in a moment.`;
+        // Files reserved for a card that waited longer are not taken by a bite either (FIX-99).
+        const eligible = this.economy.eligible(project.slug);
+        const reserved = arg
+          ? this.reservedReason(cards, target.id, (c) => c.id === target.id || eligible(c))
+          : null;
+        if (reserved)
+          return `${target.id} cannot start yet: ${reserved}. Bite it again once they are free, or eat ${project.slug} to start it then.`;
+        if (this.updater.holding())
+          return `${target.id} waits: ${this.updateStatus()} Bite it again after the restart.`;
+        // Offline, nothing new starts (FIX-77).
+        const offline = this.connectivity.statusLine();
+        if (offline) return `${target.id} waits: ${offline} Bite it again once boros is back online.`;
+        this.launch(project, target);
+        return `Next: ${target.id} ${target.title} (${target.type}, ${target.version}).`;
+      }
+      case "eat": {
+        if (!project) throw new Error("eat needs a project");
+        // Check the queue first (pure, no tokens). A problem skips only the cards it names: every other card runs
+        // (principle 1), so eat never refuses the whole project.
+        const check = describePreflight(preflight(await this.cards(project)));
+        this.economy.setEat(project.slug, "eating", arg ?? null);
+        this.runs.start(project.slug, "eat");
+        this.notify("eat.started", `Eating ${project.slug}`, "Executing ready cards", `/feast`);
+        const reply = await this.eatReply(project, await this.tick());
+        return [
+          reply,
+          ...(check.problems.length > 0
+            ? ["Skipped until fixed (every other card runs):", ...check.problems.map((p) => `- ${p}`)]
+            : []),
+          ...(check.warnings.length > 0 ? ["Warning:", ...check.warnings.map((w) => `- ${w}`)] : []),
+        ].join("\n");
+      }
+      case "bask":
+        if (!project) throw new Error("bask needs a project");
+        this.economy.setEat(project.slug, "paused", "bask");
+        return "Paused: running cards finish, no new card starts.";
+      case "rattle":
+        return project ? this.rattle(project) : this.rattleAll();
+      case "resume":
+        if (!project) throw new Error("resume needs a project");
+        return this.resumeQuota(project.slug);
+      case "lick": {
+        if (!project) throw new Error("lick all needs a project");
+        const words = (arg ?? "all").trim().toLowerCase().split(/\s+/);
+        if (words[0] === "stop" && words.length === 1) return this.interviews.stop(project.slug);
+        if (words[0] === "all" && words.length <= 2) {
+          const lane = words[1] ?? "near-term";
+          if (lane === "near-term" || lane === "long-term") return this.interviews.start(project.slug, lane);
+        }
+        return "lick takes `all`, `all long-term` or `stop`. To interview one card, write `lick <ID>` in a chat.";
+      }
+      case "shed":
+      case "evolve":
+      case "strike":
+      case "milk":
+      case "hatch":
+      case "coil": {
+        const head = this.head(projectSlug);
+        void this.chat(head.id, `Run the \`${command}\` skill${arg ? ` with: ${arg}` : ""}.`);
+        return `Started ${command} in the boros chat.`;
+      }
+    }
+  }
+
+  /** What eat did: the cards now running, or why none could start. */
+  async eatReply(this: Heart, project: Project, feast: FeastState): Promise<string> {
+    const running = feast.projects.find((p) => p.project === project.slug)?.running ?? [];
+    if (running.length > 0)
+      return `Eating ${project.slug}: running ${running.join(", ")}. Each one has its tab under Fangs.`;
+    const ready = (await this.cards(project)).filter((c) => c.status === "ready" && !HEART_CARD.test(c.id));
+    const why = this.updater.holding()
+      ? this.updateStatus()
+      : feast.limitedBy
+        ? `the machine or the provider is limiting agents (${feast.limitedBy}). They start as soon as it eases.`
+        : ready.length === 0
+          ? "no card is ready."
+          : `${ready.length} card(s) are ready, but none can start now: they wait on dependencies or contracts, or for files running cards write (rattle says why for each).`;
+    return `Eating ${project.slug}, but nothing started: ${why}`;
+  }
+
+  async rattle(this: Heart, project: Project): Promise<string> {
+    const cards = await this.cards(project);
+    const by = (s: CardStatus) => cards.filter((c) => c.status === s);
+    const unproduced = unproducedContracts(cards);
+    const lines = [
+      `${project.name}: ${by("ready").length} ready · ${by("in_progress").length + by("review").length + by("merging").length} running · ${by("needs_decision").length} need you · ${by("blocked").length} blocked · ${by("done").length} done`,
+      ...by("needs_decision").map((c) => `- needs you: ${c.id} ${c.title}`),
+      ...by("blocked").map((c) => `- blocked: ${c.id} ${c.title}`),
+      ...by("awaiting_approval").map((c) => `- awaiting approval: ${c.id} ${c.title}`),
+      // Every card produces, whatever its status: only the Ready cards that are skipped are listed.
+      ...by("ready").flatMap((c) => {
+        const missing = unproduced.get(c.id);
+        if (missing) return [`- skipped: ${c.id}: ${unproducedReason(missing)}`];
+        const scope = this.scopeWaits.reason(project.slug, c.id);
+        return scope ? [`- waits: ${c.id}: ${scope}`] : [];
+      }),
+      ...this.migrationLines(project.slug),
+    ];
+    const machine = this.machineStatus();
+    return [...lines, ...(machine ? [`- ${machine}`] : []), `- ${this.diskStatus()}`].join("\n");
+  }
+
+  async rattleAll(this: Heart): Promise<string> {
+    const lines = await Promise.all(
+      this.projects.list().map(async (p) => {
+        const [summary] = (await this.rattle(p)).split("\n");
+        const [migration] = this.migrationLines(p.slug);
+        return migration ? `${summary}\n${migration}` : summary;
+      }),
+    );
+    const machine = this.machineStatus();
+    if (lines.length === 0) return "No projects yet. Say what you want to build, or use hatch / coil.";
+    return [...lines, ...(machine ? [machine] : []), this.diskStatus()].join("\n");
+  }
+
+  // ---------- the loop: the economy decides, the heart starts agents ----------
+
+  todayWeAreFeasting(this: Heart): boolean {
+    return this.economy.todayWeAreFeasting();
+  }
+
+  setTodayWeAreFeasting(this: Heart, on: boolean): void {
+    this.economy.setTodayWeAreFeasting(on);
+  }
+}

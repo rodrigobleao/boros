@@ -22,6 +22,8 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 - Never change a contract or contradict a recorded decision (ADR) without escalating.
 - Never search the web. If you need information you do not have, escalate with `research_request`.
 - Never start a second card. Never merge.
+- When the project splits a large file into modules by subject (its `AGENTS.md` or a module map says so), add code to
+  the subject's module, or a new module, and never grow the split file back; keep tests next to that module.
 - Remove every folder you create with `mktemp -d` (and anything else you put in temporary folders) before you
   report: package installs there hold gigabytes, and leftovers fill the disk for every session on the machine.
 - Whether another card is merged comes from the "Related cards" section boros gives you. Cards merge by squash, so

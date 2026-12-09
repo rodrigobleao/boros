@@ -106,7 +106,9 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
 
 1. It starts only from a `main` commit whose checks are all green.
 2. The version follows semantic versioning, from the Conventional Commits since the last tag (the first is `v0.1.0`).
-3. A `chore(release)` pull request updates `CHANGELOG.md` (Keep a Changelog) and merges after green CI.
+3. A `chore(release)` pull request updates `CHANGELOG.md` (Keep a Changelog) and merges after green CI. It runs
+   `pnpm changelog release <x.y.z>`, which turns the fragments in `brain/changelog.d/` into the brain's version
+   section of `brain/CHANGELOG.md` and removes them.
 4. boros tags it and publishes a GitHub release, whose notes include the `brain/CHANGELOG.md` section.
 5. The heart moves `~/.boros/release` to the tag and restarts, after draining running cards (ADR 0038).
 

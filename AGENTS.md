@@ -36,7 +36,14 @@ on it like on any other project (it is registered as the `boros` project).
   `~/Dev/boros` and updates itself only on a clean `main`, so never switch branches there.
 - Cards touching the Constitution, `brain/defaults.yaml`, the sandbox, the scheduler, merge rules or the
   settings schema are high risk automatically and need the user's approval.
-- A brain change updates `brain/CHANGELOG.md`.
+- A brain change adds a fragment `brain/changelog.d/<card>.md` (Keep a Changelog sections); never edit
+  `brain/CHANGELOG.md`, which a release assembles (`pnpm changelog release <x.y.z>`).
+- The heart and the card runner are split by subject ([module map](docs/module-map.md)): `heart.ts` and
+  `pipeline/runner.ts` hold only state and wiring; methods live in a mixin class of their subject under
+  `apps/heart/src/heart/` and `apps/heart/src/pipeline/runner/` (methods declare `this: Heart` / `this: CardRunner`).
+  Add code to the subject's module (or a new one) and never grow `heart.ts` or `runner.ts` back. Heart tests live
+  next to their module (`src/heart/*.test.ts`, setup in `test/heart-setup.ts`); keep every test file under 1500
+  lines. Each migration is its own file `apps/heart/src/db/migrations/NNNN-what.ts`, listed in `db/migrations.ts`.
 - Runtimes report quota in the vendor-neutral shape (`session` and `weekly` windows); nothing outside a runtime
   adapter may assume a specific vendor's limits.
 - Projects must never depend on boros: nothing boros-specific is written into a project's repository.

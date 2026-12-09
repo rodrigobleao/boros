@@ -7,7 +7,7 @@ export type Row = Record<string, SQLInputValue>;
 
 /**
  * Thin wrapper over Node's built-in SQLite (no native build step). Migrations are versioned SQL
- * applied in order inside a transaction; `boros upgrade` relies on them.
+ * applied in order inside a transaction, one file each under `migrations/`; `boros upgrade` relies on them.
  */
 export class Db {
   readonly raw: DatabaseSync;
