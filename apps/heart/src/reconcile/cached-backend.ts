@@ -1,5 +1,5 @@
 import type { Card, CardStatus, Project } from "@boros/shared";
-import type { CardChanges, CardsBackend, CheckState } from "../core/backend";
+import type { CardChanges, CardsBackend, CheckRun, CheckState } from "../core/backend";
 
 /** What the cache hears about boros's own writes, once each has succeeded. */
 export interface CacheWrites {
@@ -74,6 +74,18 @@ export class CachedBackend implements CardsBackend {
 
   rerunChecks(project: Project, card: Card, branch: string): Promise<void> {
     return this.inner.rerunChecks(project, card, branch);
+  }
+
+  checkRuns(project: Project, card: Card, branch: string): Promise<CheckRun[] | null> {
+    return this.inner.checkRuns(project, card, branch);
+  }
+
+  checkLog(project: Project, card: Card, runId: number): Promise<string> {
+    return this.inner.checkLog(project, card, runId);
+  }
+
+  rerunCheckRuns(project: Project, card: Card, runIds: number[]): Promise<void> {
+    return this.inner.rerunCheckRuns(project, card, runIds);
   }
 
   async merge(project: Project, card: Card, pr: number, title: string): Promise<void> {

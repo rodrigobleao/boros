@@ -12,7 +12,7 @@ import {
   type WriteRequest,
 } from "@boros/shared";
 import { z } from "zod";
-import type { CardsBackend } from "../core/backend";
+import type { CardsBackend, CheckRun } from "../core/backend";
 import type { Db } from "../db/database";
 import { assumptionLines, deniedMessage, judgedMessage, splitMessage } from "../decisions/format";
 import type { DecisionService } from "../decisions/service";
@@ -38,6 +38,16 @@ import {
   parseVerdict,
 } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
+import {
+  ciFixMessage,
+  ciFixProtocol,
+  type FailedJob,
+  failedJobsText,
+  MAX_CI_FIXES,
+  saysUnrelated,
+  touchedBaseTests,
+} from "./ci-fix";
+import { CiRecord, failedConclusion, failedTests } from "./ci-record";
 import {
   abortRebase,
   BlockCause,
@@ -93,6 +103,24 @@ interface PendingScope {
   sessionId: string;
   decide: (decision: WriteDecision) => void;
 }
+
+/** The references a card's run checked out for its fang and reviewer. */
+type CheckedOutReferences = Awaited<ReturnType<References["checkoutAll"]>>;
+
+/** CI as read once it finished: each job on the branch's latest commit, failed ones with their log and tests. */
+interface CiRead {
+  sha: string;
+  runs: Array<FailedJob & { sha: string; conclusion: string }>;
+}
+
+/** What one turn of the merge lock found: merged, or why the card cannot merge now. */
+type MergeStep =
+  | { kind: "merged" }
+  | { kind: "cancelled" }
+  | { kind: "conflict" }
+  | { kind: "ci_cancelled" }
+  | { kind: "ci_failed"; ci: CiRead | null }
+  | { kind: "unverified"; missing: string[]; sha: string };
 
 /** A lease's scopes as stored by the heart. */
 const LeaseScopes = z.array(z.object({ repo: z.string(), glob: z.string() }));
@@ -248,6 +276,8 @@ export interface RunnerDeps {
   recovery?: RecoveryStore;
   /** The conflict protocol a fang follows to resolve a rebase (brain/protocols/conflict.md). */
   conflictProtocol?: () => string;
+  /** The protocol a fang follows to fix a red pull request (default: brain/protocols/ci-fix.md of this checkout). */
+  ciFixProtocol?: () => string;
   /** Runs the package manager that regenerates a conflicted lockfile (tests use a fake). */
   lockfileExec?: LockfileExec;
 }
@@ -341,8 +371,12 @@ export class CardRunner {
    */
   private freshStarts = new Map<string, () => Promise<string>>();
 
+  /** Every check run of the cards' pull requests, and the jobs and tests found flaky (HEART-29). */
+  readonly ci: CiRecord;
+
   constructor(private readonly d: RunnerDeps) {
     this.resumable = new ResumableSessions(d.db);
+    this.ci = new CiRecord(d.db);
   }
 
   /** The fang session of a running card, if it has one. */
@@ -1052,63 +1086,21 @@ export class CardRunner {
       this.d.notify("card.pr_opened", `${card.id}: PR opened`, pr.url, `/p/${project.slug}`);
       await this.d.setCardStatus(project, card, "review");
 
-      // Review loop.
-      let rounds = 0;
-      for (let round = 1; ; round++) {
-        rounds = round;
-        if (this.cancelledWhy(project, card)) return await cancelled();
-        // The card may have changed while the fang worked (a widened scope, new criteria): review the current one.
-        const reviewBrief = cardBrief(
-          project,
-          { ...this.current(project, card), risk },
-          { references, preyDir: this.d.preyDir },
-        );
-        const widened = await this.widenedFiles(project, this.current(project, card), worktree, base);
-        const verdict = await this.review(
-          project,
-          card,
-          risk,
-          worktree,
-          base,
-          widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
-        );
-        if (verdict.verdict === "approve") break;
-        if (round >= s.quality.maxReviewRounds) {
-          return await this.stop(
-            project,
-            card,
-            fang.id,
-            worktree,
-            `Review still requests changes after ${round} rounds:\n${verdict.findings.join("\n")}`,
-            "review_exhausted",
-          );
-        }
-        this.d.notify(
-          "card.review_changes",
-          `${card.id}: review asked for changes`,
-          verdict.findings.slice(0, 3).join("; "),
-          `/p/${project.slug}`,
-        );
-        this.d.sessions.setPhase(fang.id, "fix");
-        report = await this.converse(
-          project,
-          card,
-          fang.id,
-          worktree,
-          withFacts(
-            `The review requested changes. Address every finding, then finish with the boros-report block:\n${verdict.findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
-            await this.relatedFacts(project, card, worktree),
-          ),
-        );
-        if (!report || this.cancelledWhy(project, card)) return await cancelled();
-        await this.followUp(project, card, report, fang.id, worktree, base);
-        if (report.status !== "done")
-          return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
-        await this.recordDecisions(project, card, report, fang.id);
-        this.keepLessons(project, card, report);
-        await wt.commitAll(`fix(${card.id}): address review findings`);
-        if (hasRemote) await wt.push(branch, { rewritten: true });
-      }
+      const reviewed = await this.reviewRounds({
+        project,
+        card,
+        risk,
+        worktree,
+        base,
+        branch,
+        hasRemote,
+        fang: fang.id,
+        references,
+        push: true,
+      });
+      if (reviewed.kind === "stopped") return reviewed.outcome;
+      const rounds = reviewed.rounds;
+      report = reviewed.report ?? report;
 
       const firstPass = !retry && rounds === 1 && !this.escalated.has(fang.id);
       this.escalated.delete(fang.id);
@@ -1143,6 +1135,7 @@ export class CardRunner {
         firstPass,
         windowStart,
         cause,
+        fix: { references },
       });
       // The merge ran its course: an approval is only kept across a crash.
       this.forgetApproval(project.slug, card.id);
@@ -1151,6 +1144,90 @@ export class CardRunner {
       this.merging.delete(`${project.slug}/${card.id}`);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       await git.removeWorktree(worktree).catch(() => {});
+    }
+  }
+
+  /**
+   * The review: the reviewer reads the card's whole change; while it requests changes the fang addresses them, up to
+   * `quality.maxReviewRounds` rounds. Each round's fix is committed, and pushed when `push` is set.
+   */
+  private async reviewRounds(r: {
+    project: Project;
+    card: Card;
+    risk: Card["risk"];
+    worktree: string;
+    base: string;
+    branch: string;
+    hasRemote: boolean;
+    fang: string;
+    references: CheckedOutReferences;
+    push: boolean;
+  }): Promise<
+    { kind: "approved"; rounds: number; report: FangReport | null } | { kind: "stopped"; outcome: Outcome }
+  > {
+    const { project, card, risk, worktree, base, fang } = r;
+    const wt = new Git(worktree);
+    const stopped = (outcome: Outcome) => ({ kind: "stopped" as const, outcome });
+    let report: FangReport | null = null;
+    for (let round = 1; ; round++) {
+      if (this.cancelledWhy(project, card))
+        return stopped(await this.cancelled(project, card, fang, worktree));
+      // The card may have changed while the fang worked (a widened scope, new criteria): review the current one.
+      const reviewBrief = cardBrief(
+        project,
+        { ...this.current(project, card), risk },
+        { references: r.references, preyDir: this.d.preyDir },
+      );
+      const widened = await this.widenedFiles(project, this.current(project, card), worktree, base);
+      const verdict = await this.review(
+        project,
+        card,
+        risk,
+        worktree,
+        base,
+        widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
+      );
+      if (verdict.verdict === "approve") return { kind: "approved", rounds: round, report };
+      if (round >= this.d.settings.get().quality.maxReviewRounds) {
+        return stopped(
+          await this.stop(
+            project,
+            card,
+            fang,
+            worktree,
+            `Review still requests changes after ${round} rounds:\n${verdict.findings.join("\n")}`,
+            "review_exhausted",
+          ),
+        );
+      }
+      this.d.notify(
+        "card.review_changes",
+        `${card.id}: review asked for changes`,
+        verdict.findings.slice(0, 3).join("; "),
+        `/p/${project.slug}`,
+      );
+      this.d.sessions.setPhase(fang, "fix");
+      report = await this.converse(
+        project,
+        card,
+        fang,
+        worktree,
+        withFacts(
+          `The review requested changes. Address every finding, then finish with the boros-report block:\n${verdict.findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
+          await this.relatedFacts(project, card, worktree),
+        ),
+      );
+      if (!report || this.cancelledWhy(project, card))
+        return stopped(await this.cancelled(project, card, fang, worktree));
+      await this.followUp(project, card, report, fang, worktree, base);
+      if (report.status !== "done")
+        return stopped(
+          await this.stop(project, card, fang, worktree, report.summary, this.blockCause(report)),
+        );
+      await this.recordDecisions(project, card, report, fang);
+      this.keepLessons(project, card, report);
+      await wt.commitAll(`fix(${card.id}): address review findings`);
+      if (r.hasRemote && r.push) await wt.push(r.branch, { rewritten: true });
     }
   }
 
@@ -1337,7 +1414,12 @@ export class CardRunner {
     this.d.db.run("DELETE FROM kv WHERE key = ?", this.approvalKey(project, cardId));
   }
 
-  /** Swallow: merge, one at a time, only with green (or absent) checks, then digest the card. */
+  /**
+   * Swallow: merge, one at a time, only with green (or absent) checks, then digest the card. A red pull request is
+   * healed first (HEART-29): known flaky jobs alone run once more; otherwise the fang gets the failure log and fixes
+   * it, up to MAX_CI_FIXES failed attempts, and the card merges only once the jobs that failed pass on the fix. The
+   * fix runs outside the merge lock, so other cards merge meanwhile.
+   */
   private async swallow(m: {
     project: Project;
     card: Card;
@@ -1356,43 +1438,167 @@ export class CardRunner {
     windowStart: number | null | "unknown";
     /** The cause this run recovers from, if it is an automatic retry (ADR 0040). */
     cause?: BlockCause;
+    /** Set when the card's fang is live and may fix a red pull request; absent, a red one stops the card. */
+    fix?: { references: CheckedOutReferences };
   }): Promise<Outcome> {
     const { project, card, risk, git, worktree, branch, base, defaultBranch, hasRemote, pr, report } = m;
+    let firstPass = m.firstPass;
     const wt = new Git(worktree);
     const cancelled = () => this.cancelled(project, card, m.fang, worktree);
-    if (this.cancelledWhy(project, card)) return await cancelled();
-    const merged = await this.d.mergeLock(async () => {
-      if (this.cancelledWhy(project, card)) return "cancelled" as const;
-      if (hasRemote) {
-        // Another card may have merged meanwhile: bring the branch up to date.
-        await git.tryRun("fetch", "origin");
-        if (!(await wt.rebase(base))) return "conflict" as const;
-        await wt.run("push", "--force-with-lease", "origin", branch);
+    /** Jobs that failed before the last fix: they must pass on the fix commit before the card merges. */
+    let mustPass: string[] = [];
+    /** Check runs run again: until CI shows newer runs of their jobs, what it shows is not their result. */
+    let stale = new Set<number>();
+    /** Commits whose known flaky jobs already ran once more. */
+    const rerunOn = new Set<string>();
+    let failedFixes = 0;
+    let fixPushed = false;
+    let rejected: string | undefined;
+    const evidence: string[] = [];
+    let red: CiRead | null = null;
+    for (;;) {
+      if (this.cancelledWhy(project, card)) return await cancelled();
+      if (!red) {
+        const step: MergeStep = await this.d.mergeLock(async (): Promise<MergeStep> => {
+          if (this.cancelledWhy(project, card)) return { kind: "cancelled" };
+          if (hasRemote) {
+            // Another card may have merged meanwhile: bring the branch up to date.
+            await git.tryRun("fetch", "origin");
+            if (!(await wt.rebase(base))) return { kind: "conflict" };
+            await wt.run("push", "--force-with-lease", "origin", branch);
+          }
+          const finished = await this.finishedCi(project, card, branch, stale);
+          stale = new Set();
+          if (finished.state === "cancelled") return { kind: "ci_cancelled" };
+          if (finished.state === "failure") return { kind: "ci_failed", ci: finished.ci };
+          if (mustPass.length > 0) {
+            const passed = new Set(
+              (finished.ci?.runs ?? []).filter((r) => r.conclusion === "success").map((r) => r.job),
+            );
+            const missing = mustPass.filter((job) => !passed.has(job));
+            if (missing.length > 0) return { kind: "unverified", missing, sha: finished.ci?.sha ?? "" };
+          }
+          if (this.cancelledWhy(project, card)) return { kind: "cancelled" };
+          await this.d.backend.merge(project, card, pr.number, `${card.type}(${card.id}): ${card.title}`);
+          return { kind: "merged" };
+        });
+        if (step.kind === "merged") break;
+        if (step.kind === "cancelled") return await cancelled();
+        if (step.kind === "unverified")
+          return await this.stop(
+            project,
+            card,
+            m.fang,
+            worktree,
+            `The jobs that failed before the fix did not pass on the fix commit ${step.sha.slice(0, 12)}: ${step.missing.join(", ")} did not run or did not succeed.`,
+            "ci_failed",
+          );
+        const failed =
+          step.kind === "ci_failed"
+            ? (step.ci?.runs.filter((r) => failedConclusion(r.conclusion)) ?? [])
+            : [];
+        if (step.kind !== "ci_failed" || !step.ci || !m.fix || failed.length === 0) {
+          // A conflict resolution that fails CI counts as an attempt of the conflict, which resolves it again.
+          const failedResolution = step.kind === "ci_failed" && m.cause === "conflict";
+          const why =
+            step.kind === "conflict"
+              ? `The branch conflicts with ${defaultBranch}; it needs a new run of this card.`
+              : step.kind === "ci_cancelled"
+                ? `CI was cancelled ${CI_RUNS} times on the pull request, likely before it ran (no runner available); the code itself did not fail.`
+                : failedResolution
+                  ? `CI failed on the commit that resolved the conflicts with ${defaultBranch}.`
+                  : "CI failed on the pull request.";
+          return await this.stop(
+            project,
+            card,
+            m.fang,
+            worktree,
+            why,
+            failedResolution ? "conflict" : step.kind,
+          );
+        }
+        red = step.ci;
       }
-      const state = await this.waitForChecks(project, card, branch);
-      if (state === "failure") return "ci_failed" as const;
-      if (state === "cancelled") return "ci_cancelled" as const;
-      if (this.cancelledWhy(project, card)) return "cancelled" as const;
-      await this.d.backend.merge(project, card, pr.number, `${card.type}(${card.id}): ${card.title}`);
-      return "merged" as const;
-    });
-    if (merged === "cancelled") return await cancelled();
-    if (merged !== "merged") {
-      // A conflict resolution that fails CI counts as an attempt of the conflict, which resolves it again.
-      const failedResolution = merged === "ci_failed" && m.cause === "conflict";
-      const why =
-        merged === "conflict"
-          ? `The branch conflicts with ${defaultBranch}; it needs a new run of this card.`
-          : merged === "ci_cancelled"
-            ? `CI was cancelled ${CI_RUNS} times on the pull request, likely before it ran (no runner available); the code itself did not fail.`
-            : failedResolution
-              ? `CI failed on the commit that resolved the conflicts with ${defaultBranch}.`
-              : "CI failed on the pull request.";
-      return await this.stop(project, card, m.fang, worktree, why, failedResolution ? "conflict" : merged);
+      const failed = red.runs.filter((r) => failedConclusion(r.conclusion));
+      const seen = `Commit ${red.sha.slice(0, 12)}:\n${failedJobsText(failed)}`;
+      if (evidence.at(-1) !== seen) evidence.push(seen);
+      // Only known flaky jobs failed: they run once more on the same commit instead of starting a fix.
+      if (!rerunOn.has(red.sha) && failed.every((r) => this.ci.isFlakyJob(project.slug, card.repo, r.job))) {
+        rerunOn.add(red.sha);
+        this.d.tell(
+          project.slug,
+          m.fang,
+          `CI failed only in known flaky jobs (${failed.map((r) => r.job).join(", ")}): boros runs them once more on ${red.sha.slice(0, 12)}.`,
+        );
+        await this.d.backend.rerunCheckRuns(
+          project,
+          card,
+          failed.map((r) => r.runId),
+        );
+        stale = new Set(failed.map((r) => r.runId));
+        red = null;
+        continue;
+      }
+      // A fix whose CI failed (beyond a rerun of known flaky jobs) is a failed attempt.
+      if (fixPushed) {
+        fixPushed = false;
+        failedFixes++;
+        rejected = "CI still failed on it.";
+      }
+      if (failedFixes >= MAX_CI_FIXES)
+        return await this.stopCiFixes(project, card, m.fang, worktree, evidence);
+      firstPass = false;
+      const fixed = await this.fixCi({
+        ...m,
+        fix: m.fix ?? { references: [] },
+        red,
+        failed,
+        attempt: failedFixes + 1,
+        rejected,
+      });
+      if (fixed.kind === "stopped") return fixed.outcome;
+      rejected = undefined;
+      if (fixed.kind === "rejected") {
+        failedFixes++;
+        rejected = fixed.why;
+        evidence.push(`Fix attempt rejected: ${fixed.why}`);
+        if (failedFixes >= MAX_CI_FIXES)
+          return await this.stopCiFixes(project, card, m.fang, worktree, evidence);
+        continue;
+      }
+      if (fixed.kind === "unrelated") {
+        // The fang says the failure is not its change: the failed jobs run once more on the same commit.
+        rerunOn.add(red.sha);
+        await this.d.backend.rerunCheckRuns(
+          project,
+          card,
+          failed.map((r) => r.runId),
+        );
+        const again = await this.finishedCi(project, card, branch, new Set(failed.map((r) => r.runId)));
+        const still = (again.ci?.runs ?? []).filter((r) => failedConclusion(r.conclusion));
+        if (again.state !== "failure" || !again.ci || still.length === 0) {
+          this.d.tell(
+            project.slug,
+            m.fang,
+            `The failed jobs passed when run once more: ${failed.map((r) => r.job).join(", ")} are marked flaky.`,
+          );
+          red = null;
+          continue;
+        }
+        failedFixes++;
+        rejected =
+          "the failed jobs failed again when run once more on the same commit, so the failure is not unrelated to the change.";
+        evidence.push("Reported unrelated to the change, then failed again when run once more:");
+        red = again.ci;
+        continue;
+      }
+      mustPass = failed.map((r) => r.job);
+      fixPushed = true;
+      red = null;
     }
 
     // Digest: evidence for the prey, the card report on the issue, general lessons as a prey proposal.
-    this.d.recordMerge(project, card, worktree, m.firstPass);
+    this.d.recordMerge(project, card, worktree, firstPass);
     this.saveRetry(project.slug, card.id, null);
     await this.d.backend.comment(
       project,
@@ -1415,6 +1621,223 @@ export class CardRunner {
     this.d.notify("card.finished", `${card.id} merged`, card.title, `/p/${project.slug}`);
     this.d.merged?.(project);
     return "merged";
+  }
+
+  /**
+   * Wait for CI on the branch to finish and record each of its jobs. While CI still shows a check run in `stale` (one
+   * run again, whose new run has not appeared yet), it waits on, up to the checks timeout.
+   */
+  private async finishedCi(
+    project: Project,
+    card: Card,
+    branch: string,
+    stale: ReadonlySet<number>,
+  ): Promise<{ state: "success" | "failure" | "cancelled" | "none"; ci: CiRead | null }> {
+    const deadline = Date.now() + (this.d.checksTimeoutMs ?? 60 * 60_000);
+    for (;;) {
+      const state = await this.waitForChecks(project, card, branch);
+      if (state === "none" || state === "cancelled") return { state, ci: null };
+      const runs = await this.d.backend.checkRuns(project, card, branch);
+      if (runs && stale.size > 0 && runs.some((r) => stale.has(r.id)) && Date.now() <= deadline) {
+        await new Promise((r) => setTimeout(r, this.d.checksPollMs ?? 20_000));
+        continue;
+      }
+      return { state, ci: runs ? await this.recordCi(project, card, branch, runs) : null };
+    }
+  }
+
+  /**
+   * Record CI's finished jobs (HEART-29), with the failed tests read from each failed job's log, best effort. A job
+   * that passes on a commit it failed on is marked flaky by the record; the fang's chat says so.
+   */
+  private async recordCi(project: Project, card: Card, branch: string, runs: CheckRun[]): Promise<CiRead> {
+    const read: CiRead["runs"] = [];
+    for (const r of runs) {
+      if (r.conclusion === null) continue;
+      let log = "";
+      if (failedConclusion(r.conclusion)) {
+        log = await this.d.backend.checkLog(project, card, r.id).catch((e: unknown) => {
+          this.d.notify(
+            "heart.problem",
+            `Could not read the CI log of ${card.id}`,
+            `job ${r.name} (${r.id}): ${errorText(e)}`.slice(0, 200),
+          );
+          return "";
+        });
+      }
+      read.push({
+        runId: r.id,
+        job: r.name,
+        sha: r.sha,
+        conclusion: r.conclusion,
+        failedTests: log ? failedTests(log) : [],
+        log,
+      });
+    }
+    const flaky = this.ci.record(project.slug, card.repo, card.id, branch, read);
+    const fang = this.fangOf(project.slug, card.id);
+    if (flaky.length > 0 && fang)
+      this.d.tell(
+        project.slug,
+        fang,
+        `Marked flaky (failed, then passed on the same commit): ${flaky.join(", ")}.`,
+      );
+    return { sha: runs.find((r) => r.sha)?.sha ?? "", runs: read };
+  }
+
+  /**
+   * One attempt to fix a red pull request, outside the merge lock: the fang gets the failed jobs and their logs. A
+   * fix that changes or deletes a test file of the default branch, or changes nothing, is rejected and undone; one
+   * that stands is reviewed and pushed. The fang may report the failure unrelated to its change instead.
+   */
+  private async fixCi(m: {
+    project: Project;
+    card: Card;
+    risk: Card["risk"];
+    git: Git;
+    worktree: string;
+    branch: string;
+    base: string;
+    hasRemote: boolean;
+    fang: string;
+    fix: { references: CheckedOutReferences };
+    red: CiRead;
+    failed: CiRead["runs"];
+    attempt: number;
+    rejected?: string;
+  }): Promise<
+    | { kind: "pushed" }
+    | { kind: "rejected"; why: string }
+    | { kind: "unrelated" }
+    | { kind: "stopped"; outcome: Outcome }
+  > {
+    const { project, card, worktree, base, fang } = m;
+    const wt = new Git(worktree);
+    const stopped = (outcome: Outcome) => ({ kind: "stopped" as const, outcome });
+    const before = await wt.head();
+    this.d.notify(
+      "card.review_changes",
+      `${card.id}: CI failed, fixing`,
+      `Attempt ${m.attempt} of ${MAX_CI_FIXES}: ${m.failed.map((r) => r.job).join(", ")}`,
+      `/p/${project.slug}`,
+    );
+    await this.d.setCardStatus(project, this.current(project, card), "in_progress");
+    this.d.sessions.setPhase(fang, "fix");
+    const report = await this.converse(
+      project,
+      card,
+      fang,
+      worktree,
+      withFacts(
+        ciFixMessage({
+          sha: m.red.sha,
+          attempt: m.attempt,
+          jobs: m.failed,
+          protocol: (this.d.ciFixProtocol ?? ciFixProtocol)(),
+          rejected: m.rejected,
+        }),
+        await this.relatedFacts(project, card, worktree),
+      ),
+    );
+    if (!report || this.cancelledWhy(project, card))
+      return stopped(await this.cancelled(project, card, fang, worktree));
+    await this.followUp(project, card, report, fang, worktree, base);
+    if (report.status !== "done")
+      return stopped(await this.stop(project, card, fang, worktree, report.summary, this.blockCause(report)));
+    const said =
+      this.d.sessions
+        .messages(fang)
+        .filter((x) => x.role === "assistant")
+        .at(-1)?.text ?? "";
+    await wt.commitAll(report.commitMessage ?? `fix(${card.id}): make CI pass`);
+    if (saysUnrelated(said) && (await wt.head()) === before) return { kind: "unrelated" };
+    await this.recordDecisions(project, card, report, fang);
+    this.keepLessons(project, card, report);
+    const undo = async (why: string) => {
+      await wt.run("reset", "--hard", before);
+      this.d.tell(project.slug, fang, `boros rejected the fix: ${why}`);
+      return { kind: "rejected" as const, why };
+    };
+    if ((await wt.head()) === before) return await undo("it changed nothing.");
+    const guard = async () => {
+      const current = this.current(project, card);
+      const outside = (await wt.changedFiles(base)).filter((f) => !scopeMatcher(current)(f));
+      if (outside.length > 0)
+        return stopped(
+          await this.stop(
+            project,
+            card,
+            fang,
+            worktree,
+            `Changed files outside the write scope: ${outside.join(", ")}`,
+            "out_of_scope",
+            outside,
+          ),
+        );
+      const tests = await touchedBaseTests(wt, base, before);
+      if (tests.length > 0)
+        return await undo(
+          `it modifies or deletes test files of the default branch (${tests.join(", ")}). Fix the code, never the tests.`,
+        );
+      return null;
+    };
+    const first = await guard();
+    if (first) return first;
+    const reviewed = await this.reviewRounds({
+      project,
+      card,
+      risk: m.risk,
+      worktree,
+      base,
+      branch: m.branch,
+      hasRemote: m.hasRemote,
+      fang,
+      references: m.fix.references,
+      push: false,
+    });
+    if (reviewed.kind === "stopped") return reviewed;
+    const second = await guard();
+    if (second) return second;
+    if (m.hasRemote) await wt.push(m.branch, { rewritten: true });
+    // A high-risk card merges only the files the user approved: a fix changes them, so it asks again.
+    if (needsApproval(m.risk, this.d.settings.get().quality.approvalRisks)) {
+      if (!(await this.approvedBefore(project.slug, card.id, m.git, m.branch))) {
+        await this.d.setCardStatus(project, this.current(project, card), "awaiting_approval");
+        this.d.notify(
+          "card.high_risk_approval",
+          `${card.id} needs your approval`,
+          "CI failed and was fixed: the fixed change is ready to merge",
+          `/p/${project.slug}/board`,
+        );
+        await this.awaitApproval(project.slug, card.id);
+        if (this.cancelledWhy(project, card))
+          return stopped(await this.cancelled(project, card, fang, worktree));
+        await this.keepApproval(project.slug, card.id, m.git, m.branch);
+      }
+      await this.startMerging(project, this.current(project, card));
+    } else await this.d.setCardStatus(project, this.current(project, card), "review");
+    return { kind: "pushed" };
+  }
+
+  /** Stop a card whose red pull request was not fixed in MAX_CI_FIXES attempts: straight to the digest. */
+  private async stopCiFixes(
+    project: Project,
+    card: Card,
+    fang: string,
+    worktree: string,
+    evidence: string[],
+  ): Promise<Outcome> {
+    const why = `CI still fails after ${MAX_CI_FIXES} fix attempts.\n\n${evidence.join("\n\n")}`;
+    return await this.stop(
+      project,
+      card,
+      fang,
+      worktree,
+      why,
+      "ci_failed",
+      [],
+      `${MAX_CI_FIXES} fix attempts failed`,
+    );
   }
 
   /**
@@ -2768,6 +3191,21 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
     return plan;
   }
 
+  /** Send a stopped card to the digest at once, with why it has no automatic retry. */
+  private digestRecovery(
+    project: Project,
+    card: Card,
+    cause: BlockCause,
+    why: string,
+    reason: string,
+  ): RecoveryPlan | null {
+    const store = this.d.recovery;
+    if (!store) return null;
+    const plan: RecoveryPlan = { kind: "digest", why: reason };
+    store.record(project.slug, card.id, cause, why, plan);
+    return plan;
+  }
+
   /**
    * A card stopped for files outside its write scope is retried only when every path could have been granted to a
    * fang's widening request without asking (HEART-27): inside the repository, no protected path, no running card's
@@ -2917,6 +3355,8 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
     why: string,
     cause: BlockCause,
     outside: string[] = [],
+    /** Why the card goes to the digest at once, without the automatic retry its cause may have left. */
+    digest?: string,
   ): Promise<Outcome> {
     // Keep the fang's work on its branch for a retry: the worktree is removed next.
     await this.keepWork(worktree, `wip(${card.id}): blocked`).catch((e) =>
@@ -2929,9 +3369,11 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
     // Before the status changes: from then on a new retry may be recorded.
     this.saveRetry(project.slug, card.id, null);
     const plan =
-      cause === "out_of_scope"
-        ? await this.planScopeRecovery(project, card, outside, why)
-        : this.planRecovery(project, card, cause, why);
+      digest !== undefined
+        ? this.digestRecovery(project, card, cause, why, digest)
+        : cause === "out_of_scope"
+          ? await this.planScopeRecovery(project, card, outside, why)
+          : this.planRecovery(project, card, cause, why);
     await this.d.setCardStatus(project, card, "blocked");
     // The handoff lives on the issue, where the next run (or a person) will look.
     await this.d.backend.comment(project, card, stopComment(cause, why, plan));
