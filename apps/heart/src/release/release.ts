@@ -61,6 +61,12 @@ const Pending = z.object({
   notes: z.string(),
   /** When the release was prepared (ISO): patch requests made after it still need a release. */
   startedAt: z.string(),
+  /**
+   * The main commit the version and changelog were computed from, and main's name: the pull request merges only
+   * while main is still there. Absent on a release prepared before it was recorded: it is prepared again.
+   */
+  base: z.string().optional(),
+  baseBranch: z.string().optional(),
 });
 type Pending = z.infer<typeof Pending>;
 
@@ -68,6 +74,8 @@ export type ReleaseOutcome =
   | { kind: "released"; tag: string }
   | { kind: "nothing" }
   | { kind: "not_green"; state: CheckState }
+  /** main moved while the release pull request waited: it was closed, and the next tick prepares it again. */
+  | { kind: "superseded"; tag: string }
   | { kind: "failed"; why: string };
 
 function minutes(hhmm: string): number {
@@ -128,7 +136,8 @@ export class ReleaseService {
     if (!this.pending() && !this.due()) return;
     this.running = this.run()
       .then((outcome) => {
-        if (outcome.kind !== "released") this.retryLater();
+        // A superseded release is prepared again on the next tick, from the new main.
+        if (outcome.kind !== "released" && outcome.kind !== "superseded") this.retryLater();
       })
       .catch((e: unknown) => {
         this.retryLater();
@@ -214,7 +223,16 @@ export class ReleaseService {
       `chore(release): ${tag}`,
       body,
     );
-    const pending: Pending = { tag, branch: releaseBranch, pr: pr.number, url: pr.url, notes, startedAt };
+    const pending: Pending = {
+      tag,
+      branch: releaseBranch,
+      pr: pr.number,
+      url: pr.url,
+      notes,
+      startedAt,
+      base: head,
+      baseBranch: branch,
+    };
     this.d.kvSet(KEY_PENDING, JSON.stringify(pending));
     return pending;
   }
@@ -275,9 +293,15 @@ export class ReleaseService {
           true,
         );
       const title = `chore(release): ${p.tag} (#${p.pr})`;
-      const merge = () => this.d.host.merge(repo, p.pr, title);
+      // Under the merge lock, so no card merges between the look at main and the merge.
+      const merge = async (): Promise<"merged" | "superseded"> => {
+        if (!(await this.mainUnmoved(target, p))) return "superseded";
+        await this.d.host.merge(repo, p.pr, title);
+        return "merged";
+      };
       try {
-        await (this.d.mergeLock ? this.d.mergeLock(merge) : merge());
+        const merged = await (this.d.mergeLock ? this.d.mergeLock(merge) : merge());
+        if (merged === "superseded") return this.supersede(target, p);
       } catch (e) {
         return this.fail(
           target,
@@ -298,6 +322,30 @@ export class ReleaseService {
     this.d.kvSet(KEY_PENDING, "");
     this.d.kvSet(KEY_RETRY, "");
     return { kind: "released", tag: p.tag };
+  }
+
+  /**
+   * Whether main is still at the commit the release was computed from: a card merged meanwhile would be in the tagged
+   * commit without being in its changelog or version, and the next release's range would skip it.
+   */
+  private async mainUnmoved(target: ReleaseTarget, p: Pending): Promise<boolean> {
+    if (!p.base || !p.baseBranch) return false;
+    const git = new Git(target.path);
+    await git.run("fetch", "origin", p.baseBranch);
+    return (await git.run("rev-parse", `origin/${p.baseBranch}`)) === p.base;
+  }
+
+  /** main moved under the release pull request: it is closed, and the release prepared again from the new main. */
+  private async supersede(target: ReleaseTarget, p: Pending): Promise<ReleaseOutcome> {
+    await this.d.host
+      .closePullRequest(
+        target.github,
+        p.pr,
+        `### boros did not release ${p.tag} from this pull request\n\nmain moved while its CI ran: boros prepares the release again from the new main, so every merged change is in its changelog and version.`,
+      )
+      .catch((e: unknown) => this.d.problem(e, `closing release pull request #${p.pr}`));
+    this.d.kvSet(KEY_PENDING, "");
+    return { kind: "superseded", tag: p.tag };
   }
 
   private async waitForChecks(repo: string, ref: string): Promise<CheckState | "timeout"> {

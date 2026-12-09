@@ -24,6 +24,8 @@ class FakeHost implements ReleaseHost {
   mergeError: Error | null = null;
   /** While set, CI on the release pull request never answers (a heart that stopped while waiting). */
   hold: Promise<never> | null = null;
+  /** Runs once when CI on the release pull request is looked at (a card merging into main meanwhile). */
+  duringPrChecks: (() => void) | null = null;
   prs: Array<{
     number: number;
     head: string;
@@ -42,6 +44,11 @@ class FakeHost implements ReleaseHost {
 
   async checks(_repo: string, ref: string): Promise<CheckState> {
     if (this.hold && ref.startsWith("chore/release-")) await this.hold;
+    if (this.duringPrChecks && ref.startsWith("chore/release-")) {
+      const during = this.duringPrChecks;
+      this.duringPrChecks = null;
+      during();
+    }
     return ref.startsWith("chore/release-") ? this.pr : this.main;
   }
   async openPullRequest(_repo: string, head: string, _base: string, title: string, body: string) {
@@ -221,6 +228,22 @@ describe("cutting a release", () => {
 
     t.host.pr = "success";
     expect(await t.release.run()).toEqual({ kind: "released", tag: "v0.1.0" });
+  });
+
+  it("prepares the release again when main moves while its pull request's CI runs", async () => {
+    const t = setup();
+    t.commit("fix(FIX-1): a fix");
+    t.host.duringPrChecks = () => t.commit("feat(HEART-2): merged meanwhile");
+    expect(await t.release.run()).toEqual({ kind: "superseded", tag: "v0.1.0" });
+    expect(t.host.prs[0]?.state).toBe("closed");
+    expect(t.host.prs[0]?.comments[0]).toContain("main moved");
+    expect(await t.host.tagCommit("", "v0.1.0")).toBeNull();
+    expect(t.notes).toEqual([]);
+
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v0.1.0" });
+    const changelog = git(t.remote, "show", "main:CHANGELOG.md");
+    expect(changelog).toContain("- merged meanwhile (HEART-2)");
+    expect(changelog).toContain("- a fix (FIX-1)");
   });
 
   it("tags nothing and says why when the release pull request cannot merge", async () => {
