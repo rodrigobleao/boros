@@ -171,13 +171,11 @@ export class GitHub {
     refusal: unknown,
     checks: number,
   ): Promise<void> {
-    const { owner, repo } = this.split(fullName);
     let failedCheck: unknown;
     for (let check = 1; check <= checks; check++) {
       if (check > 1) await new Promise((resolve) => setTimeout(resolve, MERGE_CHECK_MS));
       try {
-        const { data } = await this.octokit.rest.pulls.get({ owner, repo, pull_number: number });
-        if (data.merged) return;
+        if ((await this.pullRequestState(fullName, number)) === "merged") return;
         failedCheck = undefined;
       } catch (error) {
         failedCheck = error;
