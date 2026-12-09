@@ -1,11 +1,13 @@
 import type { Card, Settings } from "@boros/shared";
 import type { z } from "zod";
+import type { CheckState } from "../core/backend";
 import type { Db } from "../db/database";
 import type { DigestService } from "../digest/digest";
 import type { UsageTracker } from "../feast/usage";
 import type { InterviewQueue } from "../interviews/queue";
 import type { Notifier } from "../notifications/notifier";
 import type { BorosPaths } from "../paths";
+import type { LoadSignals } from "../scheduler/parallel";
 import type { SessionManager } from "../sessions/manager";
 import type { Updater } from "../update/updater";
 
@@ -51,6 +53,13 @@ export interface InspectorContext {
   usage: Pick<UsageTracker, "get" | "all" | "currentSessionPct">;
   updater: Pick<Updater, "isPending" | "holding" | "drain">;
   settings: () => Settings;
+  /**
+   * The machine's load as the scheduler reads it; absent, the tools read the operating system's own figures. The
+   * parallelism limit they report is decided from these (decideParallelism).
+   */
+  signals?: () => LoadSignals;
+  /** CI on a branch, as the merge reads it; absent, the merge queue says the state is not readable here. */
+  checks?: (project: string, card: Card, branch: string) => Promise<CheckState>;
   paths: BorosPaths;
   now: () => Date;
 }
@@ -60,7 +69,7 @@ export interface InspectorToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
   name: string;
   description: string;
   input: S;
-  run(ctx: InspectorContext, input: z.infer<z.ZodObject<S>>): string;
+  run(ctx: InspectorContext, input: z.infer<z.ZodObject<S>>): string | Promise<string>;
 }
 
 /** Keeps a definition's input type tied to its schema. */

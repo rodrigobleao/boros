@@ -1,0 +1,308 @@
+import { cpus, loadavg } from "node:os";
+import type { Card } from "@boros/shared";
+import { z } from "zod";
+import { concurrencyRules } from "../scheduler/concurrency";
+import { memoryInUse } from "../scheduler/machine";
+import { decideParallelism, type LoadSignals } from "../scheduler/parallel";
+import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
+import { effectiveRisk, needsApproval } from "../scheduler/risk";
+import type { Scope } from "../scheduler/scope";
+import {
+  blockers,
+  frozenContracts,
+  holder,
+  planBatch,
+  readyQueue,
+  type SchedulingInput,
+} from "../scheduler/select";
+import { projectsOf } from "./scope";
+import { defineTool, type InspectorContext } from "./types";
+
+const project = z
+  .string()
+  .max(80)
+  .optional()
+  .describe("The project's slug; a project's own session may leave it out.");
+
+/** Cards the heart runs itself, never a fang: the scheduler leaves them out of its picks. */
+const HEART_CARD = /^(RESCUE|ADOPT|LESSONS)-\d+$/;
+
+/** The projects with cards or eat records in the session's reach, sorted. */
+function reachable(ctx: InspectorContext, asked: string | undefined): string[] | string {
+  const reach = projectsOf(ctx, asked);
+  if (typeof reach === "string") return reach;
+  if (reach.project !== null) return [reach.project];
+  const slugs = new Set([
+    ...ctx.cards.list(null).map((c) => c.card.project),
+    ...ctx.db.all<{ project: string }>("SELECT project FROM eats").map((r) => r.project),
+  ]);
+  return [...slugs].sort();
+}
+
+interface Eat {
+  state: "eating" | "paused" | "idle";
+  reason: string | null;
+}
+
+function eatOf(ctx: InspectorContext, slug: string): Eat {
+  return (
+    ctx.db.get<Eat>("SELECT state, reason FROM eats WHERE project = ?", slug) ?? {
+      state: "idle",
+      reason: null,
+    }
+  );
+}
+
+/** What the heart's own records give the scheduler's input: the leases of every running card, the rules in force. */
+function schedulingInput(ctx: InspectorContext, cards: Card[]): SchedulingInput {
+  const byKey = new Map(cards.map((c) => [`${c.project}/${c.id}`, c]));
+  const leased = ctx.db
+    .all<{ project: string; card_id: string; scopes: string }>("SELECT project, card_id, scopes FROM leases")
+    .map((r) => {
+      const known = byKey.get(`${r.project}/${r.card_id}`);
+      let scopes: Scope[];
+      try {
+        scopes = JSON.parse(r.scopes) as Scope[];
+      } catch {
+        // As the heart reads an unreadable lease: the whole repository.
+        scopes = [{ repo: known?.repo ?? "", glob: "**" }];
+      }
+      return holder(r.card_id, scopes, known);
+    });
+  const s = ctx.settings().scheduler;
+  return {
+    cards,
+    frozenContracts: frozenContracts(cards),
+    leased,
+    rules: concurrencyRules(s, s.sharedFileConcurrency),
+  };
+}
+
+function signalsOf(ctx: InspectorContext, mergeQueue: number): LoadSignals {
+  if (ctx.signals) return ctx.signals();
+  return {
+    cpu: Math.min(1, (loadavg()[0] ?? 0) / Math.max(1, cpus().length)),
+    memory: memoryInUse(),
+    rateLimitedRecently: false,
+    mergeQueue,
+  };
+}
+
+/** Why the eat state keeps a card of this risk from starting, or null. */
+function eatReason(ctx: InspectorContext, slug: string, card: Card): string | null {
+  const eat = eatOf(ctx, slug);
+  if (eat.state === "eating") return null;
+  if (eat.state === "paused") return `eat paused${eat.reason ? `: ${eat.reason}` : ""}`;
+  const af = ctx.settings().alwaysFeasting;
+  const risk = effectiveRisk(card, slug);
+  if (af.enabled && af.eligibleRisks.includes(risk))
+    return "eat is off; only Always Feasting may start it, when its plan says so";
+  return af.enabled
+    ? `eat is off, and Always Feasting does not take ${risk}-risk cards`
+    : "eat is off (nothing is eating this project)";
+}
+
+interface Verdict {
+  card: Card;
+  /** Null: the card starts at the next tick. */
+  why: string | null;
+}
+
+/** A project's Ready cards in pick order, each with what keeps it from starting, from the scheduler's own functions. */
+function verdicts(ctx: InspectorContext, slug: string, cards: Card[]): Verdict[] {
+  const input = schedulingInput(ctx, cards);
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  const unproduced = unproducedContracts(cards);
+  const ordered = readyQueue(input);
+  const queued = new Set(ordered.map((c) => c.id));
+  const gated = (c: Card) =>
+    HEART_CARD.test(c.id) || unproduced.has(c.id) || eatReason(ctx, slug, c) !== null;
+  const plan = planBatch(input, Number.MAX_SAFE_INTEGER, (c) => !gated(c));
+  const out: Verdict[] = ordered.map((card) => {
+    const missing = unproduced.get(card.id);
+    if (missing) return { card, why: `unproduced contract: ${unproducedReason(missing)}` };
+    const eat = eatReason(ctx, slug, card);
+    if (eat) return { card, why: eat };
+    const overlap = plan.waiting.get(card.id);
+    if (overlap) return { card, why: `scope overlap: ${overlap}` };
+    return { card, why: null };
+  });
+  // Ready by status, yet held by what it waits for: the scheduler's queue leaves these out.
+  for (const card of cards.filter((c) => c.status === "ready" && !queued.has(c.id)))
+    out.push({
+      card,
+      why: `unmet dependency: ${blockers(card, byId, input.frozenContracts).join(", ")}`,
+    });
+  return out;
+}
+
+const inspectScheduler = defineTool({
+  name: "inspect_scheduler",
+  description:
+    "Show what the scheduler sees now: each project's Ready cards in the order it picks them, which start at the next tick, and for each one that does not, why (unmet dependency, unproduced contract, scope overlap with a named card, parallelism limit, eat paused or off).",
+  input: { project },
+  run(ctx, input) {
+    const slugs = reachable(ctx, input.project);
+    if (typeof slugs === "string") return slugs;
+    const s = ctx.settings().scheduler;
+    const running = ctx.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM leases")?.n ?? 0;
+    const perProject = slugs.map((slug) => ({
+      slug,
+      verdicts: verdicts(
+        ctx,
+        slug,
+        ctx.cards.list(slug).map((c) => c.card),
+      ),
+    }));
+    const startable = perProject.reduce((n, p) => n + p.verdicts.filter((v) => v.why === null).length, 0);
+    const queue = ctx.cards
+      .list(null)
+      .filter(({ card }) => card.status === "review" || card.status === "awaiting_approval").length;
+    const decision = decideParallelism(running, startable, signalsOf(ctx, queue), s);
+    let free = Math.max(0, decision.allowed - running);
+    const limit = decision.limitedBy ?? `scheduler.maxAgents (${s.maxAgents})`;
+    const lines = [
+      `Running: ${running} card(s); the scheduler allows ${decision.allowed} in all${decision.limitedBy ? ` (limited by ${decision.limitedBy})` : ""}.`,
+    ];
+    for (const p of perProject) {
+      lines.push(`Project ${p.slug}: ${p.verdicts.length} Ready card(s), in pick order.`);
+      p.verdicts.forEach((v, i) => {
+        let why = v.why;
+        if (why === null) {
+          if (free > 0) free--;
+          else why = `parallelism limit: ${limit}`;
+        }
+        lines.push(
+          `${i + 1}. ${p.slug}/${v.card.id} ${v.card.title} — ${why === null ? "starts at the next tick" : `waits: ${why}`}`,
+        );
+      });
+    }
+    return lines.join("\n");
+  },
+});
+
+const interviewAge = (ctx: InspectorContext, since: string): string => {
+  const ms = ctx.now().getTime() - Date.parse(since);
+  if (!Number.isFinite(ms) || ms < 0) return "unknown";
+  const min = Math.floor(ms / 60_000);
+  return min < 60 ? `${min}m` : `${Math.floor(min / 60)}h${min % 60}m`;
+};
+
+const inspectInterviews = defineTool({
+  name: "inspect_interviews",
+  description:
+    "Show the interview queue (lick all) of each project: its entries with card, state and age, the slots in use and by which session, the queue's limit and what holds it, and interviews paused for quota.",
+  input: { project },
+  run(ctx, input) {
+    const reach = projectsOf(ctx, input.project);
+    if (typeof reach === "string") return reach;
+    const slugs = ctx.interviews.projects().filter((p) => reach.project === null || p === reach.project);
+    if (slugs.length === 0) return "No interview queue is running.";
+    const paused = ctx.interviews.pausedByQuota();
+    const lines: string[] = [];
+    for (const slug of slugs.sort()) {
+      const view = ctx.interviews.view(slug);
+      if (!view) continue;
+      const open = view.entries.filter((e) => e.state === "open");
+      lines.push(
+        `Project ${slug}: lane ${view.lane}, ${view.mode} mode, queue ${view.state}, since ${view.startedAt}. Slots ${open.length}/${view.maxParallel} in use${view.held ? `; no new interview opens: ${view.held}` : ""}.`,
+      );
+      for (const e of view.entries) {
+        const session = e.sessionId ? ctx.sessions.get(e.sessionId) : null;
+        const age = interviewAge(ctx, session?.startedAt ?? view.startedAt);
+        const p = paused.find((x) => x.project === slug && x.card === e.card);
+        lines.push(
+          `- ${e.card} [${e.state}] age=${age}${session ? "" : " (queue's)"}${e.sessionId ? ` session=${e.sessionId}` : ""}${e.skips > 0 ? ` skips=${e.skips}` : ""}${p ? ` paused for ${p.runtime} ${p.window} quota until ${p.retryAt}` : ""} — ${e.title}`,
+        );
+      }
+      for (const g of ctx.interviews.gaveUp(slug)) lines.push(`- ${g.card} gave up: ${g.why}`);
+    }
+    lines.push(
+      `Interviews waiting for the user's answer, in every project: ${ctx.interviews.waitingCount()}.`,
+    );
+    return lines.join("\n");
+  },
+});
+
+const inspectMergeQueue = defineTool({
+  name: "inspect_merge_queue",
+  description:
+    "List the cards in review or awaiting approval in merge order (oldest first), with their pull request, whether CI passed and whether the user's approval is needed.",
+  input: { project },
+  async run(ctx, input) {
+    const reach = projectsOf(ctx, input.project);
+    if (typeof reach === "string") return reach;
+    const settings = ctx.settings();
+    const enqueued = new Map(
+      ctx.db
+        .all<{ project: string; card_id: string; enqueued_at: string }>(
+          "SELECT project, card_id, enqueued_at FROM merge_queue",
+        )
+        .map((r) => [`${r.project}/${r.card_id}`, r.enqueued_at]),
+    );
+    const waiting = ctx.cards
+      .list(reach.project)
+      .filter(({ card }) => card.status === "review" || card.status === "awaiting_approval")
+      .map((c) => ({ ...c, since: enqueued.get(`${c.card.project}/${c.card.id}`) ?? c.updatedAt }))
+      .sort((a, b) => a.since.localeCompare(b.since));
+    if (waiting.length === 0) return "No card is in review or awaiting approval.";
+    const out = [`${waiting.length} card(s) in merge order:`];
+    for (const [i, w] of waiting.entries()) {
+      const { card, since } = w;
+      const key = `${card.project}/${card.id}`;
+      const branch = ctx.db.kvGet(`branch:${key}`) || null;
+      let pr = "no pull request recorded";
+      try {
+        const parsed = JSON.parse(ctx.db.kvGet(`pr:${key}`) || "null") as { number?: number } | null;
+        if (parsed?.number) pr = `PR #${parsed.number}`;
+      } catch {
+        pr = "unreadable pull request record";
+      }
+      let checks = "not readable here";
+      if (ctx.checks && branch) {
+        try {
+          checks = await ctx.checks(card.project, card, branch);
+        } catch (e) {
+          checks = `unreadable (${e instanceof Error ? e.message : String(e)})`;
+        }
+      }
+      const approval = needsApproval(effectiveRisk(card, card.project), settings.quality.approvalRisks);
+      out.push(
+        `${i + 1}. ${key} [${card.status}] since ${since} ${pr} checks=${checks} approval=${approval ? (card.status === "awaiting_approval" ? "needed, waiting for the user" : "needed") : "not needed"} — ${card.title}`,
+      );
+    }
+    return out.join("\n");
+  },
+});
+
+const inspectEat = defineTool({
+  name: "inspect_eat",
+  description:
+    "Show for each project whether eat is on, paused or off and why, and whether Always Feasting is on (and whether today is a Feast day).",
+  input: { project },
+  run(ctx, input) {
+    const slugs = reachable(ctx, input.project);
+    if (typeof slugs === "string") return slugs;
+    const af = ctx.settings().alwaysFeasting;
+    const today = ctx.db.kvGet("feast.today") === ctx.now().toISOString().slice(0, 10);
+    const lines = [
+      `Always Feasting: ${af.enabled ? "on" : "off"}${af.enabled ? ` (eligible risks: ${af.eligibleRisks.join(", ") || "none"})` : ""}; today ${today ? "is" : "is not"} marked a Feast day.`,
+    ];
+    for (const slug of slugs) {
+      const eat = eatOf(ctx, slug);
+      const why =
+        eat.reason ??
+        (eat.state === "idle"
+          ? af.enabled
+            ? "not eating; Always Feasting may still start cards"
+            : "nothing asked it to eat"
+          : eat.state === "eating"
+            ? "eating until the backlog is done or quota stops it"
+            : "no reason recorded");
+      lines.push(`${slug}: ${eat.state === "idle" ? "off" : eat.state} — ${why}`);
+    }
+    return lines.join("\n");
+  },
+});
+
+export const queueTools = [inspectScheduler, inspectInterviews, inspectMergeQueue, inspectEat];

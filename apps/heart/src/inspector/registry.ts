@@ -4,6 +4,7 @@ import { maskSecrets } from "../transcripts/mask";
 import { cardTools } from "./cards";
 import { notificationTools } from "./notifications";
 import { page } from "./page";
+import { queueTools } from "./queues";
 import { sessionTools } from "./sessions";
 import type { InspectorContext, InspectorTool, InspectorToolDef } from "./types";
 
@@ -15,6 +16,7 @@ const GROUPS: ReadonlyArray<ReadonlyArray<InspectorToolDef<z.ZodRawShape>>> = [
   cardTools as ReadonlyArray<InspectorToolDef<z.ZodRawShape>>,
   sessionTools as ReadonlyArray<InspectorToolDef<z.ZodRawShape>>,
   notificationTools as ReadonlyArray<InspectorToolDef<z.ZodRawShape>>,
+  queueTools as ReadonlyArray<InspectorToolDef<z.ZodRawShape>>,
 ];
 
 /**
@@ -48,7 +50,7 @@ function bind(def: InspectorToolDef<z.ZodRawShape>, ctx: InspectorContext): Insp
         );
       const { cursor: at, ...rest } = parsed.data;
       try {
-        return page(def.run(ctx, rest), at);
+        return page(await def.run(ctx, rest), at);
       } catch (e) {
         return maskSecrets(`${def.name} failed: ${e instanceof Error ? e.message : String(e)}`);
       }
