@@ -20,6 +20,14 @@ const runtimes: Settings["runtimes"] = {
   },
   codex: { enabled: false, tiers: { reasoning: "default", standard: "default", fast: "default" } },
   fake: { enabled: false, tiers: { reasoning: "fake", standard: "fake", fast: "fake" } },
+  acp: {
+    enabled: false,
+    tiers: { reasoning: "default", standard: "default", fast: "default" },
+    command: ["opencode", "acp"],
+    stateDirs: [],
+    domains: [],
+    env: {},
+  },
 };
 
 const judge: AiEntry = {

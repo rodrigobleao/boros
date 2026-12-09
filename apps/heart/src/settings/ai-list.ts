@@ -16,6 +16,8 @@ const RUNTIME_TRAITS: Record<RuntimeId, Pick<AiEntry, "family" | "authKind">> = 
   claude: { family: "anthropic", authKind: "subscription" },
   codex: { family: "openai", authKind: "subscription" },
   fake: { family: "fake", authKind: "local" },
+  // ACP agents (OpenCode…) are not in the old matrix; the family is the agent's own until an entry names the model's.
+  acp: { family: "acp", authKind: "subscription" },
 };
 
 /** The capabilities converted entries get: the runtimes of the old matrix are full agent harnesses. */

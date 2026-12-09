@@ -12,6 +12,7 @@ import { GitHub } from "./github/github";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
 import { Replicator, replicaDir, restoreState } from "./replica/replica";
+import { AcpAdapter } from "./runtimes/acp";
 import { ClaudeAdapter } from "./runtimes/claude";
 import { CodexAdapter } from "./runtimes/codex";
 import { FakeAdapter } from "./runtimes/fake";
@@ -92,8 +93,10 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
       claude: new ClaudeAdapter(paths.mounts),
       codex: new CodexAdapter(),
       fake: new FakeAdapter(),
+      acp: new AcpAdapter({ config: () => settings.get().runtimes.acp }),
     },
-    // Executing roles need a passed isolation test; Claude's SDK sandbox fails closed (failIfUnavailable).
+    // Executing roles need a passed isolation test (Codex and ACP agents: `boros doctor --isolation`); Claude's SDK
+    // sandbox fails closed (failIfUnavailable).
     isolated: (r) => r === "claude" || r === "fake" || isolation[r] === true,
   });
   heartRef = heart;

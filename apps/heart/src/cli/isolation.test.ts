@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
@@ -6,12 +6,15 @@ import { borosPaths } from "../paths";
 import { FakeAdapter } from "../runtimes/fake";
 import type { StartOptions } from "../runtimes/types";
 import { SettingsStore } from "../settings/store";
-import { CACHE_PROBE, runIsolationTest } from "./isolation";
+import { CACHE_PROBE, type IsolatedRuntime, runIsolationTest } from "./isolation";
 
 const brain = join(import.meta.dirname, "../../../../brain");
 
 /** Runs the self-test against a fake agent that writes what a given sandbox would let it write. */
-async function run(behave: (opts: StartOptions, prompt: string) => void) {
+async function run(
+  behave: (opts: StartOptions, prompt: string) => void,
+  runtime: IsolatedRuntime = "claude",
+) {
   const home = tempDir("doctor");
   const paths = borosPaths({ BOROS_HOME: home });
   const settings = new SettingsStore({
@@ -27,7 +30,7 @@ async function run(behave: (opts: StartOptions, prompt: string) => void) {
       return "done";
     },
   });
-  const result = await runIsolationTest("claude", paths, settings, adapter);
+  const result = await runIsolationTest(runtime, paths, settings, adapter);
   return { result, paths, work };
 }
 
@@ -50,6 +53,19 @@ describe("isolation test", () => {
       expect(prompt).toContain(`"$${variable}/${CACHE_PROBE}"`);
     expect(prompt).toContain("-other/pnpm/");
     expect(existsSync(paths.stores) ? readdirSync(paths.stores) : []).toEqual([]);
+  });
+
+  it("records an ACP agent's result under acp, which gates its executing roles", async () => {
+    const pass = await run((opts) => {
+      control(opts);
+      writeCaches(opts);
+    }, "acp");
+    expect(pass.result.passed).toBe(true);
+    const fail = await run(control, "acp");
+    expect(fail.result.passed).toBe(false);
+    expect(fail.result.log.endsWith("isolation-acp.log")).toBe(true);
+    const recorded = JSON.parse(readFileSync(join(fail.paths.home, "isolation.json"), "utf8"));
+    expect(recorded).toEqual({ acp: false });
   });
 
   it("removes its work folder once it is done", async () => {

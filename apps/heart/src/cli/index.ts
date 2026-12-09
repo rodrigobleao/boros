@@ -19,6 +19,7 @@ import { borosPaths } from "../paths";
 import { loadPrey } from "../prey/prey";
 import { BOROS_SLUG, PREY_SLUG, Projects } from "../projects";
 import { replicaChecks, replicaDir } from "../replica/replica";
+import { AcpAdapter } from "../runtimes/acp";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
 import { FakeAdapter } from "../runtimes/fake";
@@ -38,7 +39,7 @@ import {
   VOLUME_LABEL,
   volumePlist,
 } from "./install";
-import { runIsolationTest } from "./isolation";
+import { type IsolatedRuntime, runIsolationTest } from "./isolation";
 
 const paths = borosPaths();
 const say = (s: string) => process.stdout.write(`${s}\n`);
@@ -307,8 +308,25 @@ async function doctor(withIsolation: boolean) {
     !codexEnabled,
   );
 
+  // An ACP agent (OpenCode…) plays fang or handoff only after it passes the isolation test below.
+  const acpConfig = settings?.get().runtimes.acp;
+  const acpEnabled = acpConfig?.enabled ?? false;
+  if (acpConfig) {
+    const acp = await new AcpAdapter({ config: () => acpConfig }).status();
+    check(
+      acp.installed || !acpEnabled,
+      acp.installed ? `ACP agent ${acp.version}` : "ACP agent disabled",
+      acp.detail,
+      !acpEnabled,
+    );
+  }
+
   if (withIsolation && settings) {
-    const runtimes: Array<"claude" | "codex"> = codexEnabled ? ["claude", "codex"] : ["claude"];
+    const runtimes: IsolatedRuntime[] = [
+      "claude",
+      ...(codexEnabled ? (["codex"] as const) : []),
+      ...(acpEnabled ? (["acp"] as const) : []),
+    ];
     for (const runtime of runtimes) {
       const r = await runIsolationTest(runtime, paths, settings);
       check(
@@ -374,6 +392,7 @@ async function evals(args: string[]): Promise<number> {
         claude: new ClaudeAdapter(paths.mounts),
         codex: new CodexAdapter(),
         fake: new FakeAdapter(),
+        acp: new AcpAdapter({ config: () => settings.get().runtimes.acp }),
       },
       transcriptsDir: paths.transcripts,
       usage: { onRateLimit: () => {} },
