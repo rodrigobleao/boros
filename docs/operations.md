@@ -12,6 +12,7 @@ Setup is in the [README](../README.md). This page covers running, updating and f
 | `boros doctor` | Checks the state volume (mounted, writable, identity file, free space), git, GitHub CLI and its scopes, Tailscale, settings, Claude Code, Codex |
 | `boros doctor --isolation` | Also proves each runtime's sandbox (spends a few tokens) |
 | `boros upgrade` | Pull, install, build, restart; the database migrates on start. Moves the locations an older install kept in the heart's plist to the config file |
+| `boros move [--data-dir <dir>] [--dev-root <dir>]` | Moves the data and/or projects folder, with verification and rollback ([moving folders](#moving-the-data-or-projects-folder)) |
 
 The service is `dev.boros.heart` (launchd). It listens on `127.0.0.1:7414`; `tailscale serve --bg 7414` publishes it
 to your tailnet over HTTPS.
@@ -45,8 +46,36 @@ devRoot: /Volumes/Env/Dev          # the projects folder (projects, boros-settin
   resolved), and no agent may read `state.db` (with `-wal` and `-shm`), `vapid.json`, `cli-token`, `transcripts`
   and the logs at their configured locations.
 
-To move the data or projects folder: stop the heart, move the folder, run `boros install` again and give the new
-location.
+To move the data or projects folder, use [`boros move`](#moving-the-data-or-projects-folder).
+
+### Moving the data or projects folder
+
+`boros move --data-dir <dir>` and/or `--dev-root <dir>` relocates the folders, for example to an external volume:
+
+1. **Checks, changing nothing.** It refuses while a card is in progress (a card `in_progress` or holding a lease in
+   the database) and lists those cards: wait for them, or `bask`, then run it again. It also refuses, before
+   stopping anything, a target that already holds files, overlaps a moved folder, lies on a volume
+   (`/Volumes/<name>`) that is not mounted, is not writable or has too little free space, and a folder that a
+   `BOROS_HOME`, `BOROS_DEV_ROOT`, `BOROS_SETTINGS_DIR` or `BOROS_PREY_DIR` variable sets (the config file would not
+   take effect: unset it first).
+2. **Copy and verify.** It stops the heart (`launchctl bootout`), copies each folder to its target (an APFS clone
+   where possible; sockets and pipes are skipped) and compares the copy's file count and total size with the
+   original, and runs SQLite's `integrity_check` on the copied `state.db`.
+3. **Switch.** The config file gets the new folders; the repository paths in `projects.yaml` are rewritten and
+   committed in `boros-settings` (`chore: move boros folders`); absolute paths stored in the database (its key-value
+   store, such as the folders of resumable sessions) are rewritten; `git worktree repair` runs in every project
+   repository so its card worktrees and itself point at each other again; and the heart's launchd plist (its
+   repository and entry point, when they lived in a moved folder) is rewritten. Then the heart starts and
+   `boros doctor` runs on the new locations.
+4. **Rollback.** When a step before the switch fails, the partial copy is removed, nothing else changes and the heart
+   starts again on the old locations. When a step of the switch fails (the heart's start included), every switched
+   file is restored from its previous content (the `boros-settings` commit is reset, the database values put back),
+   the copies are removed and the heart starts again on the old locations.
+5. **The old folders are kept.** The command prints the `rm -rf` lines to delete them; it never deletes them itself.
+   Check that boros works from the new locations first.
+
+`boros move` does not reinstall the `dev.boros.volume` agent: when the data folder moves to a volume other than the
+one that agent mounts, run `boros install` once afterwards.
 
 ## State volume
 
@@ -77,7 +106,8 @@ external disk (`/Volumes/<name>/…`). The heart then never starts without it:
   is `~/Library/Logs/boros-volume.log`. The script lives outside the volume because the repository may be on it.
 
 `boros doctor` reports a missing, unmounted, read-only or foreign state volume, the identity file and the free
-space left on the volume. After changing the volume or the data folder, run `boros install` again.
+space left on the volume. To put the data folder on another volume, use `boros move --data-dir <dir>`; after changing
+the volume itself, run `boros install` again.
 
 ## GitHub token scope (one time)
 

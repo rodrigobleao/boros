@@ -186,6 +186,7 @@ phone disconnects.
 | Pair another device | `boros pair` |
 | Stop / start the heart | `boros stop` / `boros start` |
 | Logs | `~/Library/Logs/boros/heart.log` and `heart.err.log`, wherever the data folder is |
+| Move the data or projects folder | `boros move --data-dir <dir>` and/or `--dev-root <dir>` — stops the heart, copies and verifies, points boros to the new folders, starts it; rolls back on failure and keeps the old folders ([details](docs/operations.md#moving-the-data-or-projects-folder)) |
 | Where things are | `~/.config/boros/config.yaml` (`dataDir`, `devRoot`); a `BOROS_HOME` or `BOROS_DEV_ROOT` variable overrides its key |
 | Back up | Nothing extra: code, project knowledge, settings and the project registry all live in GitHub repositories. The data folder (`~/.boros` by default) holds only machine state (database, transcripts for 30 days, worktrees). |
 
