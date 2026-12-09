@@ -1,0 +1,468 @@
+import { realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { Card, Project } from "@boros/shared";
+import { Git } from "../../git";
+import { cardBrief } from "../../project/brief";
+import { LESSONS_FILE } from "../../project/lessons";
+import { effectiveRisk, needsApproval } from "../../scheduler/risk";
+import { parseScope } from "../../scheduler/scope";
+import type { StartSession } from "../../sessions/manager";
+import type { FangReport } from "../../sessions/protocol";
+import { type BlockCause, stopComment } from "../recovery";
+import type { CardRunner } from "../runner";
+import { scopeMatcher } from "../write-request";
+import { fangRestartMessage, freshAfterRestartMessage, freshSessionNote } from "./resume";
+import {
+  branchHasOnlyHeartLessons,
+  ciLogKey,
+  cwdFolderName,
+  ENDED,
+  errorText,
+  lessonDiffs,
+  type Outcome,
+  prBody,
+  restartHead,
+  resumeBrief,
+  retryBrief,
+  STOPPED,
+  unchangedReport,
+  withFacts,
+} from "./support";
+
+/** Running a card from start to its outcome, and stopping it. */
+export class RunnerRun {
+  async run(this: CardRunner, project: Project, card: Card): Promise<Outcome> {
+    const key = `${project.slug}/${card.id}`;
+    this.active.set(key, {
+      card,
+      fang: null,
+      cancelled: null,
+      research: null,
+      extendedTo: null,
+      conversing: false,
+      pauseFor: null,
+    });
+    let outcome: Outcome | null = null;
+    try {
+      outcome = await this.execute(project, card);
+      return outcome;
+    } catch (e) {
+      // Offline: the card is held, never blocked; it resumes with its session when the connection returns.
+      if (this.heldRuns.delete(key)) {
+        outcome = "held";
+        return outcome;
+      }
+      // A run that crashed leaves nobody to move its card on: it is blocked with the error as its reason.
+      await this.blockCrashed(project, card, e);
+      throw e;
+    } finally {
+      const fang = this.active.get(key)?.fang;
+      if (fang) {
+        this.questions.delete(fang);
+        this.freshStarts.delete(fang);
+      }
+      // The run ended in this process: nothing of it is left for a restart to resume, unless it is held.
+      if (outcome !== "held") this.resumable.forget("fang", project.slug, card.id);
+      this.restarts.delete(key);
+      this.active.delete(key);
+      this.parked.delete(key);
+      if (outcome && ENDED.has(outcome)) this.removeAgentTemp(project, card);
+    }
+  }
+
+  /** Block a card whose run threw, unless it already ended; never throws, the caller reports the error. */
+  async blockCrashed(this: CardRunner, project: Project, card: Card, error: unknown): Promise<void> {
+    const why = `The run crashed: ${error instanceof Error ? error.message : String(error)}`;
+    const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
+    try {
+      const now = (await this.d.backend.listCards(project)).find((c) => c.id === card.id);
+      if (now && (now.status === "done" || now.status === "cancelled")) return;
+      this.saveRetry(project.slug, card.id, null);
+      const plan = this.planRecovery(project, card, "crash", why);
+      await this.d.setCardStatus(project, card, "blocked");
+      // The comment is a courtesy: the status and the notification below matter more.
+      await this.d.backend.comment(project, card, stopComment("crash", why, plan)).catch(() => {});
+      if (fang) {
+        this.d.tell(project.slug, fang, `${STOPPED}${why}`);
+        this.d.sessions.end(fang);
+      }
+      this.d.notify("card.blocked", `${card.id} blocked`, why.slice(0, 200), `/p/${project.slug}`);
+    } catch (e) {
+      this.d.notify("heart.problem", `Could not block ${card.id}`, String(e).slice(0, 200));
+    }
+  }
+
+  /** Remove the temporary folders the card's sessions got from their runtime (the per-cwd folder of its worktree). */
+  removeAgentTemp(this: CardRunner, project: Project, card: Card): void {
+    const worktrees = [this.d.worktreesDir];
+    try {
+      worktrees.push(realpathSync(this.d.worktreesDir));
+    } catch {
+      // No worktrees folder left to resolve: the path as configured is the one sessions ran in.
+    }
+    const names = new Set(worktrees.map((w) => cwdFolderName(join(w, project.slug, card.id))));
+    for (const root of this.d.agentTempDirs ?? [])
+      for (const name of names) rmSync(join(root, name), { recursive: true, force: true, maxRetries: 3 });
+  }
+
+  async execute(this: CardRunner, project: Project, card: Card): Promise<Outcome> {
+    const s = this.d.settings.get();
+    const repo = project.repos.find((r) => r.name === card.repo);
+    if (!repo) throw new Error(`unknown repo ${card.repo}`);
+    // The run an automatic retry follows may have failed after its merge landed (FIX-59): nothing is left to do. A
+    // retry the user or the head asked for runs, and opens a new pull request.
+    if (this.retryOf(project.slug, card.id)?.cause) {
+      const merged = await this.mergedPullRequest(project, card);
+      if (merged) return await this.finishMerged(project, card, repo.path, merged);
+    }
+    const risk = effectiveRisk(card, project.slug);
+    const git = new Git(repo.path);
+    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
+    // Pruned: a branch deleted on the remote (its pull request closed) must not count as the card's.
+    if (hasRemote) await git.tryRun("fetch", "--prune", "origin");
+    const branch = await this.runBranch(project.slug, card, git);
+    const defaultBranch = await git.defaultBranch();
+    const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
+
+    this.d.db.run(
+      "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
+      project.slug,
+      card.id,
+      JSON.stringify(card.writeScope.map((w) => parseScope(w, card.repo))),
+      new Date().toISOString(),
+    );
+    try {
+      await this.d.setCardStatus(project, card, "in_progress");
+      this.d.db.kvSet(`branch:${project.slug}/${card.id}`, branch);
+      const start = await this.openWorktree(project, card, git, worktree, branch, base);
+      const retry = this.retryOf(project.slug, card.id);
+      const startSha = await new Git(worktree).head();
+      // Read in every run, so a reason recorded for a run that never restarted does not outlive it.
+      const restartReason = this.resumable.takeReason(project.slug, card.id);
+      if (start.interrupted) this.restarts.set(`${project.slug}/${card.id}`, restartReason);
+      const cause = start.resumed ? retry?.cause : undefined;
+      // A run the heart's restart cut short resumes its fang with its whole context. A retry for a cause the heart
+      // remedies first (a rebase) starts a fresh fang, as any retry does.
+      const previous =
+        start.interrupted && cause === undefined
+          ? this.resumable.interrupted("fang", project.slug, card.id, worktree)
+          : null;
+      this.d.notify("card.started", `${card.id} started`, card.title, `/p/${project.slug}`);
+
+      const references = await this.d.references.checkoutAll(card.references);
+      const brief = cardBrief(project, { ...card, risk }, { references, preyDir: this.d.preyDir });
+      const readDirs = [
+        ...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path),
+        ...references.map((r) => r.dir),
+        this.d.preyDir,
+      ];
+      const fangSpec: StartSession = {
+        project: project.slug,
+        kind: "fang",
+        role: "fang",
+        risk,
+        title: `${card.id} ${card.title}`,
+        cardId: card.id,
+        cwd: worktree,
+        level: "executor",
+        instructions: this.d.instructions.fang(
+          [
+            brief,
+            await this.relatedFacts(project, card, worktree),
+            retry
+              ? retryBrief(retry, start, branch, defaultBranch)
+              : start.resumed
+                ? resumeBrief(branch)
+                : "",
+            this.d.db.kvGet(ciLogKey(project.slug, card.id)) ?? "",
+            retry?.cause === "conflict" || retry?.cause === "ci_failed"
+              ? (this.d.conflictProtocol?.() ?? "")
+              : "",
+          ]
+            .filter((x) => x !== "")
+            .join("\n\n"),
+        ),
+        readDirs,
+        skillDirs: [],
+        allowWebSearch: false,
+      };
+      // Resumed under its own id: its history, its cost and its chat in the apps carry on.
+      const fang = this.d.sessions.start(
+        previous ? { ...fangSpec, id: previous.session, resume: previous.runtimeSessionId } : fangSpec,
+      );
+      this.resumable.remember("fang", project.slug, card.id, fang.id, worktree);
+      const implement = "Implement this card now. Finish with the boros-report block.";
+      if (previous)
+        this.freshStarts.set(fang.id, async () => {
+          await this.d.backend
+            .comment(project, card, freshSessionNote("fang", restartReason))
+            .catch((e: unknown) =>
+              this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)),
+            );
+          this.d.sessions.end(fang.id);
+          this.d.sessions.start({ ...fangSpec, id: fang.id });
+          return freshAfterRestartMessage(restartReason, implement);
+        });
+      const entry = this.active.get(`${project.slug}/${card.id}`);
+      if (entry) {
+        entry.fang = fang.id;
+        entry.research = { risk, brief, readDirs };
+      }
+      const cancelled = () => this.cancelled(project, card, fang.id, worktree);
+
+      const windowStart = this.d.windowPct();
+      // A retry for a conflict or a failed CI starts on the current default branch (ADR 0040).
+      let rebased = false;
+      let resolution: FangReport | null = null;
+      // The heart's lessons commits vanish into the squash a conflicted rebase makes: keep their diffs to judge by.
+      let heartLessonDiffs: string[] = [];
+      if (cause === "conflict" || cause === "ci_failed") {
+        heartLessonDiffs = await lessonDiffs(new Git(worktree), card.id, base);
+        const step = await this.rebaseRetry(project, card, fang.id, worktree, base, defaultBranch);
+        if (step.kind === "cancelled") return await cancelled();
+        if (step.kind === "stopped")
+          return await this.stop(project, card, fang.id, worktree, step.why, "conflict");
+        rebased = step.moved;
+        resolution = step.report;
+        // Publish the rebase at once: a run that stops later keeps its work on top of it, so the next retry finds
+        // the local branch ahead of the remote one instead of resetting it to the pre-rebase remote branch.
+        if (hasRemote && rebased) await new Git(worktree).push(branch, { rewritten: true });
+      }
+      // A conflict or a cancelled CI says nothing against the change: it is not implemented again.
+      let report =
+        cause === "conflict" || cause === "ci_cancelled"
+          ? (resolution ?? unchangedReport(cause, defaultBranch))
+          : await this.converse(
+              project,
+              card,
+              fang.id,
+              worktree,
+              previous
+                ? fangRestartMessage(restartReason, await restartHead(worktree, branch, base))
+                : implement,
+            );
+      if (!report || this.cancelledWhy(project, card)) return await cancelled();
+      await this.followUp(project, card, report.findings, fang.id, worktree, base);
+      if (report.status === "blocked")
+        return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
+
+      // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
+      card = this.current(project, card);
+      const inScope = scopeMatcher(card);
+      const wt = new Git(worktree);
+      await wt.commitAll(report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`);
+      const changed = await wt.changedFiles(base);
+      // Lessons the heart committed to this branch, before they left card branches, are not the fang's changes.
+      const heartLessons =
+        start.resumed &&
+        changed.includes(LESSONS_FILE) &&
+        (await branchHasOnlyHeartLessons(wt, card.id, base, heartLessonDiffs));
+      const outside = changed.filter((f) => !inScope(f) && !(heartLessons && f === LESSONS_FILE));
+      if (outside.length > 0) {
+        return await this.stop(
+          project,
+          card,
+          fang.id,
+          worktree,
+          `Changed files outside the write scope: ${outside.join(", ")}`,
+          "out_of_scope",
+          outside,
+        );
+      }
+      if (changed.length === 0)
+        return await this.stop(project, card, fang.id, worktree, "No changes were produced.", "no_changes");
+      // Only a report whose work stands: a card stopped for its scope keeps no decisions.
+      await this.recordDecisions(project, card, report, fang.id);
+      this.keepLessons(project, card, report);
+
+      // CI only runs again on a new commit, also when the retry changed nothing.
+      if (start.resumed && (await wt.head()) === startSha)
+        await wt.run("commit", "--allow-empty", "-m", `chore(${card.id}): retry`);
+
+      // A fang may rebase the card's branch on the default branch (e.g. to resolve a conflict on a retry).
+      if (hasRemote) await wt.push(branch, { rewritten: true });
+      const pr = await this.pullRequest(project, card, git, start, {
+        branch,
+        base: defaultBranch,
+        title: `${card.type}(${card.id}): ${card.title}`,
+        body: prBody(card, report, references, this.d.decisions?.assumptions(project.slug, card.id) ?? []),
+      });
+      this.d.notify("card.pr_opened", `${card.id}: PR opened`, pr.url, `/p/${project.slug}`);
+      await this.d.setCardStatus(project, card, "review");
+
+      // Review loop.
+      let rounds = 0;
+      for (let round = 1; ; round++) {
+        rounds = round;
+        if (this.cancelledWhy(project, card)) return await cancelled();
+        // The card may have changed while the fang worked (a widened scope, new criteria): review the current one.
+        const reviewBrief = cardBrief(
+          project,
+          { ...this.current(project, card), risk },
+          { references, preyDir: this.d.preyDir },
+        );
+        const widened = await this.widenedFiles(project, this.current(project, card), worktree, base);
+        const findings = await this.reviewRound(
+          project,
+          card,
+          risk,
+          worktree,
+          base,
+          widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
+          pr.number,
+          fang.id,
+        );
+        if (findings.length === 0) break;
+        if (round >= s.quality.maxReviewRounds) {
+          return await this.stop(
+            project,
+            card,
+            fang.id,
+            worktree,
+            `Review still requests changes after ${round} rounds:\n${findings.join("\n")}`,
+            "review_exhausted",
+          );
+        }
+        this.d.notify(
+          "card.review_changes",
+          `${card.id}: review asked for changes`,
+          findings.slice(0, 3).join("; "),
+          `/p/${project.slug}`,
+        );
+        this.d.sessions.setPhase(fang.id, "fix");
+        report = await this.converse(
+          project,
+          card,
+          fang.id,
+          worktree,
+          withFacts(
+            `The review requested changes. Address every finding, then finish with the boros-report block:\n${findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
+            await this.relatedFacts(project, card, worktree),
+          ),
+        );
+        if (!report || this.cancelledWhy(project, card)) return await cancelled();
+        await this.followUp(project, card, report.findings, fang.id, worktree, base);
+        if (report.status !== "done")
+          return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
+        await this.recordDecisions(project, card, report, fang.id);
+        this.keepLessons(project, card, report);
+        await wt.commitAll(`fix(${card.id}): address review findings`);
+        if (hasRemote) await wt.push(branch, { rewritten: true });
+      }
+
+      const firstPass = !retry && rounds === 1 && !this.escalated.has(fang.id);
+      this.escalated.delete(fang.id);
+      // Approval for high risk (decision 23).
+      if (needsApproval(risk, s.quality.approvalRisks)) {
+        if (!(await this.approvedBefore(project.slug, card.id, git, branch))) {
+          await this.d.setCardStatus(project, card, "awaiting_approval");
+          this.d.notify(
+            "card.high_risk_approval",
+            `${card.id} needs your approval`,
+            `High-risk change ready to merge: ${pr.url}`,
+            `/p/${project.slug}/board`,
+          );
+          await this.awaitApproval(project.slug, card.id);
+          if (!this.cancelledWhy(project, card)) await this.keepApproval(project.slug, card.id, git, branch);
+        }
+        if (!this.cancelledWhy(project, card)) await this.startMerging(project, card);
+      }
+      const outcome = await this.swallow({
+        project,
+        card,
+        risk,
+        git,
+        worktree,
+        branch,
+        base,
+        defaultBranch,
+        hasRemote,
+        pr,
+        fang: fang.id,
+        report,
+        firstPass,
+        windowStart,
+        cause,
+      });
+      // The merge ran its course: an approval is only kept across a crash.
+      this.forgetApproval(project.slug, card.id);
+      return outcome;
+    } catch (e) {
+      if (await this.holdOffline(project, card, e)) this.heldRuns.add(`${project.slug}/${card.id}`);
+      throw e;
+    } finally {
+      this.merging.delete(`${project.slug}/${card.id}`);
+      this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
+      // A held card's worktree holds its work in progress: its next run continues in it.
+      if (!this.heldRuns.has(`${project.slug}/${card.id}`))
+        await git.removeWorktree(worktree).catch(() => {});
+    }
+  }
+
+  keepLessons(this: CardRunner, project: Project, card: Card, report: FangReport): void {
+    const lessons = report.lessons.filter((l) => l.scope === "project").map((l) => l.text);
+    this.d.recordLessons(project, card, lessons);
+  }
+
+  /** The card was cancelled (by the user, or by the head with the user's confirmation). */
+  async cancelled(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+  ): Promise<Outcome> {
+    const why = this.cancelledWhy(project, card) ?? "The user cancelled it.";
+    // Keep the fang's work on its branch: the worktree is removed next.
+    const kept = await new Git(worktree).commitAll(`wip(${card.id}): cancelled`).catch(() => false);
+    this.saveRetry(project.slug, card.id, null);
+    this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
+    await this.d.setCardStatus(project, card, "cancelled");
+    await this.d.backend.comment(
+      project,
+      card,
+      `### boros cancelled this card\n\n${why}${kept ? `\n\nUnfinished work was kept on branch \`${this.branchOf(project.slug, card)}\`.` : ""}`,
+    );
+    this.d.tell(project.slug, sessionId, `Card cancelled: ${why}`);
+    this.d.sessions.end(sessionId);
+    return "cancelled";
+  }
+
+  async stop(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    why: string,
+    cause: BlockCause,
+    outside: string[] = [],
+    /** More for the issue comment only, such as a log: too long for the reason. */
+    appendix = "",
+  ): Promise<Outcome> {
+    // Keep the fang's work on its branch for a retry: the worktree is removed next.
+    await this.keepWork(worktree, `wip(${card.id}): blocked`).catch((e) =>
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `Uncommitted work could not be kept: ${e instanceof Error ? e.message : String(e)}`,
+      ),
+    );
+    // Before the status changes: from then on a new retry may be recorded.
+    this.saveRetry(project.slug, card.id, null);
+    const plan =
+      cause === "out_of_scope"
+        ? await this.planScopeRecovery(project, card, outside, why)
+        : this.planRecovery(project, card, cause, why);
+    await this.d.setCardStatus(project, card, "blocked");
+    // The handoff lives on the issue, where the next run (or a person) will look.
+    const comment = stopComment(cause, why, plan);
+    await this.d.backend.comment(project, card, appendix ? `${comment}\n\n${appendix}` : comment);
+    // Kept in the chat too, so the head's status file shows why the card stopped.
+    this.d.tell(project.slug, sessionId, `${STOPPED}${why}`);
+    this.d.sessions.end(sessionId);
+    this.d.notify("card.blocked", `${card.id} blocked`, why.slice(0, 200), `/p/${project.slug}`);
+    return "blocked";
+  }
+}
