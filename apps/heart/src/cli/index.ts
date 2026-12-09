@@ -32,6 +32,7 @@ import { expectedHomeId, stateVolumeChecks } from "./doctor";
 import { EVAL_CASES_USAGE, type EvalCasesCommand, parseEvalCaseArgs, runEvalCases } from "./eval-cases";
 import { INSTALL_USAGE, install, HEART_LABEL as LABEL, migrateInstall, plistPath } from "./install";
 import { type IsolatedRuntime, runIsolationTest } from "./isolation";
+import { MOVE_USAGE, move, parseMoveArgs, type ServiceController } from "./move";
 
 const say = (s: string) => process.stdout.write(`${s}\n`);
 const ok = (s: string) => say(`  [ok]   ${s}`);
@@ -312,6 +313,43 @@ async function runInstall(argv: string[]) {
   await doctor(result.paths, false);
 }
 
+/** The heart's launchd agent: stopped with bootout, started again from its (possibly rewritten) plist. */
+function launchdService(): ServiceController {
+  const domain = `gui/${process.getuid?.()}`;
+  if (platform() !== "darwin")
+    return {
+      stop: async () => {
+        warn("not macOS: stop the heart yourself before the copy");
+      },
+      start: async () => {
+        warn("not macOS: start the heart yourself with `pnpm boros start`");
+      },
+    };
+  return {
+    // Not loaded is fine: the heart is stopped either way.
+    stop: async () => {
+      await execa("launchctl", ["bootout", `${domain}/${LABEL}`], { reject: false });
+    },
+    start: async () => {
+      const r = await execa("launchctl", ["bootstrap", domain, plistPath(homedir())], { reject: false });
+      if (r.exitCode !== 0) throw new Error(`launchctl bootstrap failed: ${String(r.stderr).trim()}`);
+    },
+  };
+}
+
+/** `boros move …`: relocates the data and/or projects folder (docs/operations.md). */
+async function runMove(argv: string[]): Promise<number> {
+  const result = await move(parseMoveArgs(argv), {
+    env: process.env,
+    configFile: configFile(),
+    userHome: homedir(),
+    service: launchdService(),
+    doctor: (paths) => doctor(paths, false),
+    say,
+  });
+  return result.status === "moved" ? 0 : 1;
+}
+
 /** The paths of this machine; an invalid config file stops every command with the file and the problem. */
 function loadPaths(): BorosPaths | null {
   try {
@@ -349,6 +387,9 @@ async function main() {
     case "eval":
       process.exitCode = await evals(paths, rest);
       return;
+    case "move":
+      process.exitCode = await runMove(rest);
+      return;
     default: {
       const request = controlRequest([cmd ?? "", ...rest]);
       const waiting = () => readWaitStatus(waitStatusFile());
@@ -360,6 +401,7 @@ async function main() {
         say(`       ${EVAL_USAGE}`);
         say(`       ${EVAL_CASES_USAGE.replaceAll("\n", "\n       ")}`);
         say(`       ${INSTALL_USAGE}`);
+        say(`       ${MOVE_USAGE}`);
         say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);
         return;
       }
