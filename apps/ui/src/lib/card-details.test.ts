@@ -72,6 +72,7 @@ describe("a card's fields", () => {
       Repository: ["web"],
       Risk: ["high"],
       Version: ["v1"],
+      Priority: ["normal"],
       Status: ["Ready"],
       Lane: ["none"],
       Description: ["Let users reset it."],
@@ -84,6 +85,11 @@ describe("a card's fields", () => {
       References: ["me/other@abcdef1: src/reset.ts"],
       Issue: ["#12"],
     });
+  });
+
+  it("shows critical priority the same way for every card type", () => {
+    for (const type of ["feat", "fix", "chore"] as const)
+      expect(field(card({ type, priorityCritical: true }), "Priority")?.values).toEqual(["critical"]);
   });
 
   it("marks the Risk field so the modal shows it as a chip", () => {

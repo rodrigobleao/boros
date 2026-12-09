@@ -297,6 +297,9 @@ Act on them instead of telling the user to do it by hand:
   `tokenBudget`, `priorityCritical` or, in the backlog, `lane` of an unfinished card (a backlog card takes only some
   of them, see "Backlog cards"); the issue is rewritten and a running card picks the change up. Each list you send
   replaces the card's whole list: start from the one in the status file and add to it.
+- `priorityCritical` means the same for every card type: a critical card starts before every non-critical one, and a
+  critical fix before any other critical card (ADR 0052). Only a critical fix may also take the express slot when every
+  slot is taken. The status file marks a critical card with `priority: critical`. Keep it for what is truly urgent.
 
 **Fix a card in place, never cancel and recreate it to change a field:** use `update_card` on the same card and
 issue. If a field cannot be changed with it, that is a heart bug: report it (propose a FIX card of the boros

@@ -96,12 +96,21 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** Selection order (decision 22): critical bugs → critical path → lowest version → oldest. */
+/**
+ * How urgent a card is for the queue: a critical fix (2) before any other critical card (1) before the rest (0).
+ * Critical priority applies to every card type (FIX-111); among critical cards a fix goes first, since it repairs a
+ * bug while the others add work.
+ */
+function urgency(card: Card): number {
+  if (!card.priorityCritical) return 0;
+  return card.type === "fix" ? 2 : 1;
+}
+
+/** Selection order (decision 22): critical fixes → other critical cards → critical path → lowest version → oldest. */
 export function orderReady(ready: Card[], all: Card[]): Card[] {
   const weight = new Map(ready.map((c) => [c.id, unblockCount(c, all)]));
   return [...ready].sort((a, b) => {
-    const crit =
-      Number(b.type === "fix" && b.priorityCritical) - Number(a.type === "fix" && a.priorityCritical);
+    const crit = urgency(b) - urgency(a);
     if (crit !== 0) return crit;
     const path = (weight.get(b.id) ?? 0) - (weight.get(a.id) ?? 0);
     if (path !== 0) return path;

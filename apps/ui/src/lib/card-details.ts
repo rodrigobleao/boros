@@ -40,6 +40,8 @@ export function cardSections(card: Card): Section[] {
         field("Repository", [card.repo]),
         { ...field("Risk", [card.risk]), risk: card.risk },
         field("Version", [card.version]),
+        // The same for every type: critical starts a card first, a critical fix before any other (FIX-111).
+        field("Priority", [card.priorityCritical ? "critical" : "normal"]),
         field("Status", [COLUMN_LABEL[card.status]]),
         field("Lane", [lane]),
         field("Description", [card.description]),
