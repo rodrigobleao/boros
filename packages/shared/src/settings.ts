@@ -369,14 +369,15 @@ export const SettingsSchema = z.object({
     /** Under this many free GB on the volumes of the worktrees and temp folders, no new card starts. */
     minFreeDiskGb: z.number().min(0),
     /**
-     * With a self-update due, no new card or interview starts; running cards get this long to end before they are
-     * checkpointed and resumed after the restart.
+     * The drain before a supervisor update (ADR 0052): when a self-update replaces the session supervisor, no new card
+     * or interview starts and running cards get this long to end before they are checkpointed and resumed in their own
+     * runtime session after the restart. A heart-only update never drains: its sessions keep running.
      */
     updateDrainMinutes: z.number().min(0),
     /**
-     * Merges into boros are collected this long before the self-update drains, so frequent merges restart the heart
+     * Merges into boros are collected this long before the self-update applies, so frequent merges restart the heart
      * once per window; cards keep starting meanwhile. A critical fix, a rescue or a change to the update or recovery
-     * code applies without waiting. 0 drains at once.
+     * code applies without waiting. 0 applies at once.
      */
     updateBatchMinutes: z.number().min(0),
     /**

@@ -29,6 +29,7 @@ import {
   type ModelTurnUsage,
   type PermissionLevel,
   type RuntimeAdapter,
+  type SessionSupervisor,
 } from "../runtimes/types";
 import { buildPolicy, type SandboxPolicy } from "../sandbox/policy";
 import type { ApiKeyGate } from "../secrets/proxy";
@@ -143,10 +144,34 @@ interface Live {
    * null. Messages wait for it, so a missing key fails the turn for availability before the runtime runs.
    */
   keyCheck: Promise<string | null> | null;
+  /** Run by the session supervisor: it outlives the heart, and is lost if the supervisor goes away. */
+  supervised: boolean;
+  /** Left to the next heart: this one handles none of its output any more. */
+  detached: boolean;
 }
 
 /** Why an AI rests (kv key prefix), next to its cooldown. */
 const REST_CAUSE = "ai-rest-cause:";
+
+/** What the heart keeps of a supervised session to attach to it again after a restart. */
+interface SupervisedRecord {
+  spec: StartSession;
+  model: string;
+  effort: Effort | null;
+  priorCostUsd: number;
+  /** The AI of the list it runs on; absent in records from before the AI list. */
+  route?: ResolvedRole | null;
+}
+
+/** A session that outlived a heart restart, attached to again. */
+export interface Reattached {
+  info: SessionInfo;
+  /** The turn that was running when the heart stopped; its result is the next one the session gives. */
+  turn: Promise<TurnResult> | null;
+}
+
+const supervisedKey = (id: string) => `supervised:${id}`;
+const lostKey = (id: string) => `session-lost:${id}`;
 
 /** What a session's work is, unless the heart says otherwise. A head's chat about a card is its interview. */
 const PHASE_OF: Record<SessionKind, Phase> = {
@@ -201,9 +226,19 @@ export class SessionManager {
       inspector?: (project: string | null) => InspectorTool[];
       /** The heart's API-key proxy (HEART-57): sessions on `apiKey` AIs get its URL and a token of their own. */
       apiKeys?: ApiKeyGate;
+      /**
+       * Runs the sessions outside the heart (ADR 0052). Absent, sessions run in the heart's process and end with it.
+       */
+      supervisor?: SessionSupervisor;
+      /** A session was lost: its supervisor went away while it ran. */
+      lost?: (info: SessionInfo, why: string) => void;
       now?: () => Date;
     },
   ) {
+    deps.supervisor?.onLost(() => {
+      for (const live of [...this.live.values()])
+        if (live.supervised) this.markLost(live.info.id, "the session supervisor stopped");
+    });
     this.chats = new ChatStore(deps.db, () => this.now());
     this.cooldowns = new Cooldowns(deps.db, () => this.clock());
     this.ledger = new UsageLedger({
@@ -226,6 +261,17 @@ export class SessionManager {
 
   private clock(): Date {
     return (this.deps.now ?? (() => new Date()))();
+  }
+
+  /**
+   * Cards (`project/card`) a live session works on. After a restart, a fang that outlived the heart keeps working
+   * in its card's worktree while the card is not running in this process: its folders are still in use.
+   */
+  liveCards(): ReadonlySet<string> {
+    const out = new Set<string>();
+    for (const { info } of this.live.values())
+      if (info.project && info.cardId) out.add(`${info.project}/${info.cardId}`);
+    return out;
   }
 
   private now(): string {
@@ -364,7 +410,7 @@ export class SessionManager {
       tempDir: join(this.tempRoot, info.id),
     });
     const keyCheck = route ? this.grantKey(info.id, route.ai, sandbox) : null;
-    const agent = adapter.start({
+    const options = {
       cwd: spec.cwd,
       model,
       ...(effort ? { effort } : {}),
@@ -373,10 +419,13 @@ export class SessionManager {
       readDirs: spec.readDirs,
       skillDirs: spec.skillDirs,
       sandbox,
-      resume: spec.resume,
+      ...(spec.resume ? { resume: spec.resume } : {}),
       allowWebSearch: spec.allowWebSearch,
       ...(inspects(spec.kind) && this.deps.inspector ? { inspector: this.deps.inspector(spec.project) } : {}),
-    });
+    };
+    // Inspector tools still run in the heart's process: the supervisor relays the agent's calls to the attached heart.
+    const supervisor = this.deps.supervisor;
+    const agent = supervisor ? supervisor.start(info.id, runtime, options) : adapter.start(options);
     const live: Live = {
       info,
       agent,
@@ -400,6 +449,8 @@ export class SessionManager {
       route,
       unavailable: null,
       keyCheck,
+      supervised: supervisor !== undefined,
+      detached: false,
     };
     if (route) this.keepRoute(info.id, route);
     this.refused.delete(info.id);
@@ -437,6 +488,11 @@ export class SessionManager {
         info.startedAt,
       );
     }
+    if (live.supervised) {
+      const record: SupervisedRecord = { spec, model, effort, priorCostUsd: live.priorCostUsd, route };
+      this.deps.db.kvSet(supervisedKey(info.id), JSON.stringify(record));
+    }
+    this.deps.db.run("DELETE FROM kv WHERE key = ?", lostKey(info.id));
     this.publishSession(info);
     // Recorded after the session row exists: the card's log says why the work did not go to the first link.
     if (note) this.record(info.id, "system", note);
@@ -498,6 +554,97 @@ export class SessionManager {
   }
 
   /**
+   * After a heart restart: attach again to every session the supervisor still runs, receiving the output the previous
+   * heart did not store first. A supervised session the supervisor no longer has is lost, never silently ended; one
+   * the supervisor holds but the heart ended is stopped.
+   */
+  async reattach(): Promise<Reattached[]> {
+    const supervisor = this.deps.supervisor;
+    if (!supervisor) return [];
+    let hosted: Array<{ sessionId: string; ended: boolean }>;
+    try {
+      hosted = await supervisor.hosted();
+    } catch (e) {
+      hosted = [];
+      this.deps.warn?.(`the session supervisor did not answer: ${String(e)}`);
+    }
+    const remaining = new Set(hosted.map((h) => h.sessionId));
+    const out: Reattached[] = [];
+    const rows = this.deps.db.all<SessionRow>("SELECT * FROM sessions WHERE state != 'ended'");
+    for (const row of rows) {
+      const saved = this.supervisedRecord(row.id);
+      if (!saved || this.live.has(row.id)) continue;
+      if (!remaining.delete(row.id)) {
+        this.markLost(row.id, "the session supervisor no longer runs it");
+        continue;
+      }
+      out.push(this.attachTo(toInfo(row), saved, supervisor));
+    }
+    for (const id of remaining)
+      if (!this.live.has(id))
+        await supervisor
+          .discard(id)
+          .catch((e: unknown) => this.deps.warn?.(`session ${id} was left in the supervisor: ${String(e)}`));
+    return out;
+  }
+
+  private attachTo(info: SessionInfo, saved: SupervisedRecord, supervisor: SessionSupervisor): Reattached {
+    const live: Live = {
+      info,
+      agent: supervisor.attach(
+        info.id,
+        inspects(saved.spec.kind) && this.deps.inspector
+          ? this.deps.inspector(saved.spec.project)
+          : undefined,
+      ),
+      spec: saved.spec,
+      runtimeSessionId:
+        this.deps.db.get<{ runtime_session_id: string | null }>(
+          "SELECT runtime_session_id FROM sessions WHERE id = ?",
+          info.id,
+        )?.runtime_session_id ?? null,
+      waiters: [],
+      buffer: "",
+      tokens: 0,
+      lastTool: "",
+      repeats: 0,
+      swallowResult: false,
+      quota: null,
+      requestModel: saved.model,
+      requestEffort: saved.effort,
+      priorCostUsd: saved.priorCostUsd,
+      phase: null,
+      calls: [],
+      resuming: false,
+      activeAt: Date.now(),
+      quotaWait: false,
+      route: saved.route ?? null,
+      unavailable: null,
+      // Its key grant was the previous heart's: the proxy that issued it went with that heart.
+      keyCheck: null,
+      supervised: true,
+      detached: false,
+    };
+    this.live.set(info.id, live);
+    // Its turn went on while no heart listened: whoever handles the session now awaits its result.
+    const turn =
+      info.state === "running" ? new Promise<TurnResult>((resolve) => live.waiters.push(resolve)) : null;
+    this.publishSession(info);
+    void this.pump(live);
+    return { info, turn };
+  }
+
+  private supervisedRecord(id: string): SupervisedRecord | null {
+    const raw = this.deps.db.kvGet(supervisedKey(id));
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as SupervisedRecord;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * A turn failed for availability: the session's AI rests until `resetsAt` (or `routing.cooldownMinutes`), and when
    * another eligible AI is awake the session starts again on it, under the same id (its history and chat carry on,
    * its runtime session does not). Null when the work has nowhere else to go: the caller handles the failure as before.
@@ -522,6 +669,41 @@ export class SessionManager {
     const after = this.route(sessionId);
     if (!before || !after) return null;
     return { from: before, to: after, cause: unavailable.cause, until };
+  }
+
+  /** Whether the session was lost: its supervisor went away while it ran. */
+  isLost(id: string): boolean {
+    return this.deps.db.kvGet(lostKey(id)) !== null;
+  }
+
+  /**
+   * A session whose supervisor went away: it ends, marked lost, with a message in its transcript; whoever awaited its
+   * turn gets an error saying so.
+   */
+  private markLost(sessionId: string, why: string): void {
+    const live = this.live.get(sessionId);
+    const info = live?.info ?? this.load(sessionId);
+    if (!info || info.state === "ended") return;
+    const message = `Session lost: ${why}. Its output until then is kept above.`;
+    this.record(sessionId, "system", message);
+    this.deps.db.kvSet(lostKey(sessionId), this.now());
+    this.deps.db.run("DELETE FROM kv WHERE key = ?", supervisedKey(sessionId));
+    if (live) {
+      this.live.delete(sessionId);
+      if (live.calls.length > 0) this.settle(live, "error");
+      for (const w of live.waiters.splice(0))
+        w({ text: message, isError: true, costUsd: live.info.costUsd, tokens: live.tokens, quota: null });
+    }
+    const ended: SessionInfo = { ...info, state: "ended", endedAt: this.now() };
+    if (live) live.info = ended;
+    this.deps.db.run(
+      "UPDATE sessions SET state = 'ended', ended_at = ? WHERE id = ?",
+      ended.endedAt,
+      sessionId,
+    );
+    this.publishSession(ended);
+    this.removeTemp(sessionId);
+    this.deps.lost?.(ended, why);
   }
 
   get(id: string): SessionInfo | undefined {
@@ -692,7 +874,12 @@ export class SessionManager {
     live.agent.close();
     this.live.delete(sessionId);
     this.deps.apiKeys?.revoke(sessionId);
+    this.forget(sessionId);
     this.removeTemp(sessionId);
+  }
+
+  private forget(sessionId: string): void {
+    this.deps.db.run("DELETE FROM kv WHERE key = ?", supervisedKey(sessionId));
   }
 
   /**
@@ -715,6 +902,7 @@ export class SessionManager {
     }
     const info = this.load(sessionId);
     if (!info || info.state === "ended") return;
+    this.forget(sessionId);
     this.deps.db.run("UPDATE sessions SET state = 'ended', ended_at = ? WHERE id = ?", this.now(), sessionId);
     this.publishSession({ ...info, state: "ended", endedAt: this.now() });
   }
@@ -751,8 +939,29 @@ export class SessionManager {
     return removed;
   }
 
+  /**
+   * A release replaces the supervisor: end every session it runs, so none is reported lost when it stops. Cards keep
+   * their checkpointed work, and a card's next run resumes its agent's own session (FIX-81).
+   */
+  endSupervised(): void {
+    for (const [id, live] of [...this.live]) if (live.supervised) this.end(id);
+  }
+
+  /**
+   * The heart is stopping: leave every supervised session running for the next heart, which attaches to it again.
+   * Nothing of them is handled or changed here any more.
+   */
+  detach(): void {
+    for (const [id, live] of [...this.live])
+      if (live.supervised) {
+        live.detached = true;
+        this.live.delete(id);
+      }
+  }
+
   private async pump(live: Live): Promise<void> {
     for await (const e of live.agent.events) {
+      if (live.detached) return;
       live.activeAt = Date.now();
       // A runtime waiting on a used-up window emits nothing until it resets: that silence is not a stall.
       if (e.type === "rate_limit") live.quotaWait = e.rejected || (e.utilization ?? 0) >= 1;
@@ -874,6 +1083,7 @@ export class SessionManager {
         }
       }
     }
+    if (live.detached) return;
     // Calls of a turn that never ended: the session was closed or its runtime stopped.
     if (live.calls.length > 0) this.settle(live, "error");
     // A resumed session whose runtime stopped before accepting it never resumed.
@@ -884,6 +1094,7 @@ export class SessionManager {
       this.setState(live, "ended");
       this.live.delete(live.info.id);
       this.deps.apiKeys?.revoke(live.info.id);
+      this.forget(live.info.id);
       this.removeTemp(live.info.id);
     }
   }

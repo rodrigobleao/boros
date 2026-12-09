@@ -411,7 +411,7 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     await t.heart.tick();
     const status = await t.heart.command("boros", "rattle");
     expect(status).toContain("Update pending: no new card or interview starts; draining 1 running card(s)");
-    expect(status).toContain("In 30 min any still running are checkpointed");
+    expect(status).toContain("In 10 min any still running are checkpointed");
     expect(await t.heart.command("boros", "bite", "BOR-2")).toContain("BOR-2 waits");
     expect(t.status("BOR-2")).toBe("ready");
   });

@@ -15,6 +15,7 @@ import {
   withReleaseLock,
 } from "./release-checkout";
 import { type LaunchdService, relaunchDetached, switchService } from "./service";
+import { isDependencyChange } from "./supervisor-change";
 
 /** Written before an update restart; read by the next heart at boot (see deploy-guard.ts). */
 export interface DeployRecord {
@@ -58,7 +59,7 @@ export const URGENT_PATHS: ReadonlyArray<(file: string) => boolean> = [
   (f) => f === "apps/heart/src/pipeline/recovery.ts",
 ];
 
-/** An update waiting for running work to end; no new card or interview starts meanwhile. */
+/** An update that replaces the session supervisor, waiting for running work to end; no new card or interview starts. */
 export interface Drain {
   /** When the update became due (ms). */
   since: number;
@@ -86,8 +87,16 @@ export interface UpdaterDeps {
   batchMs?: () => number;
   /** Keeps the work of every running card so it resumes after the restart; called right before it. */
   checkpoint?: () => Promise<void>;
-  /** How long running work may keep the update waiting before it is checkpointed (ms). Defaults to 30 minutes. */
+  /** How long running work may keep the update waiting before it is checkpointed (ms). Defaults to 10 minutes. */
   drainMs?: () => number;
+  /**
+   * Whether updating from commit `from` to `to` replaces the session supervisor (ADR 0052). Only then does the update
+   * drain and checkpoint running work; otherwise the sessions keep running in the supervisor and the restarted heart
+   * attaches to them again. Defaults to always: sessions that run in the heart's own process end with it.
+   */
+  replacesSupervisor?: (from: string, to: string) => Promise<boolean>;
+  /** Stops the session supervisor right before a restart that replaces it: the next heart starts the new one. */
+  stopSupervisor?: () => Promise<void>;
   /** The clock, in ms. Tests replace it. */
   now?: () => number;
   /** How long to wait between looks at unsafe work before the restart. Tests set 0. */
@@ -125,10 +134,13 @@ export interface UpdaterDeps {
  *
  * Changes are batched first (FIX-75): for `batchMs` after the first one cards keep starting, so merges every few
  * minutes restart the heart once per window. A critical fix, a rescue or a change to the update or recovery code
- * skips the window. Then it drains: the heart starts no new card or interview (see `holding`) but small ones that
- * fit before the deadline, and the update runs as soon as nothing runs that may still end in time. Past the drain
- * deadline, running cards are checkpointed and resume after the restart, so a continuous eat never keeps boros on
- * old code. Work a restart cannot checkpoint (a merge, a card in review) is always waited for.
+ * skips the window. Then the heart starts no new card or interview (see `holding`). An update of the heart alone
+ * restarts at once (only work a restart cannot checkpoint holds it): the sessions run in the session supervisor and
+ * the next heart attaches to them again (ADR 0052). An update that replaces the supervisor drains: small cards that
+ * fit before the deadline may still start (backfill), and the update runs as soon as nothing runs that may still end
+ * in time. Past the drain deadline, running cards are checkpointed and resume after the restart, so a continuous eat
+ * never keeps boros on old code (ADR 0038). Work a restart cannot checkpoint (a merge, a card in review) is always
+ * waited for.
  */
 export class Updater {
   private pending = false;
@@ -154,6 +166,8 @@ export class Updater {
   private bootTag: string | null = null;
   /** After a move to the release checkout failed for a reason that may pass (clone, agent), when to try again. */
   private migrateAfter = 0;
+  /** The commit the due update goes to, and whether it replaces the session supervisor; null until decided. */
+  private plan: { to: string; replaces: boolean } | null = null;
 
   constructor(private readonly d: UpdaterDeps) {}
 
@@ -169,6 +183,8 @@ export class Updater {
     this.collect();
     this.recheck = true;
     if (urgent && !this.urgent) this.urgent = urgent;
+    // A newer commit may change the supervisor: decide again.
+    if (this.plan && !this.plan.replaces) this.plan = null;
   }
 
   private collect(): void {
@@ -207,9 +223,12 @@ export class Updater {
     return this.urgent;
   }
 
-  /** The drain of an update waiting for running work, or null when none waits (or the update is under way). */
+  /**
+   * The drain of an update that replaces the supervisor and waits for running work, or null when none waits (or the
+   * update is under way).
+   */
   drain(): Drain | null {
-    if (this.drainSince === null || this.updating || this.restarting) return null;
+    if (this.drainSince === null || !this.plan?.replaces || this.updating || this.restarting) return null;
     return { since: this.drainSince, deadline: this.drainSince + this.drainMs() };
   }
 
@@ -218,7 +237,7 @@ export class Updater {
   }
 
   private drainMs(): number {
-    return this.d.drainMs?.() ?? 30 * 60_000;
+    return this.d.drainMs?.() ?? 10 * 60_000;
   }
 
   private batchMs(): number {
@@ -255,13 +274,14 @@ export class Updater {
         if (!this.urgent) this.urgent = await this.urgentChange(git);
       }
       if (!this.urgent && this.now() < (this.batchSince ?? this.now()) + this.batchMs()) return "batched";
-      // From here no new work starts (holding, but backfill).
+      // From here no new work starts (holding; backfill only while a supervisor update drains).
       this.drainSince = this.now();
     }
-    // Running work keeps the update waiting while it may still end before the deadline; work a restart cannot
-    // checkpoint keeps it waiting past the deadline.
+    // Work a restart cannot checkpoint holds every update. Running cards hold only one that replaces the supervisor
+    // (ADR 0052), while they may still end before the drain deadline; a heart-only update restarts at once.
+    const { replaces } = await this.decide(git);
     const deadline = this.drainSince + this.drainMs();
-    if (this.d.busy() && (this.unsafe() || (this.now() < deadline && this.endsBy(deadline))))
+    if (this.d.busy() && (this.unsafe() || (replaces && this.now() < deadline && this.endsBy(deadline))))
       return "waiting";
     this.updating = true;
     const moved = this.moved;
@@ -281,6 +301,8 @@ export class Updater {
       return to ? await this.restartOnto(git, to, to) : "current";
     } finally {
       this.updating = false;
+      // An update that turned out to replace the supervisor waits again, as a drain (see restartOnto).
+      if (!this.pending && this.moved === null && this.release === null) this.plan = null;
       this.drainSince = null;
     }
   }
@@ -334,7 +356,7 @@ export class Updater {
   }
 
   /** From the release checkout: check out the newer tag, prove it and restart onto it (or go back to the old one). */
-  private async toRelease(git: Git, tag: string): Promise<"current" | "restarting" | "failed"> {
+  private async toRelease(git: Git, tag: string): Promise<"current" | "waiting" | "restarting" | "failed"> {
     const before = await git.head();
     const checkout = await git.tryRun("checkout", "-q", "--detach", "--force", tag);
     if (!checkout.ok) return this.fail(`git checkout ${tag} failed in ${this.d.repoDir}: ${checkout.out}`);
@@ -369,7 +391,7 @@ export class Updater {
     const b = await (this.d.build ?? uiBuilder(this.d.home))(dir);
     if (!b.ok) return refuse(`the UI of ${tag} does not build: ${b.output.slice(-200)}`);
 
-    await this.settle();
+    await this.settle(this.plan?.replaces ?? true);
     const from = this.bootCommit ?? (await git.head());
     const switched = switchService(service, { from: this.d.repoDir, to: dir, home: this.d.home });
     if (!switched.ok) return this.retryMigration(`it cannot point its agent at ${dir}: ${switched.why}`);
@@ -395,6 +417,38 @@ export class Updater {
   private retryMigration(why: string): "failed" {
     this.migrateAfter = this.now() + 3_600_000;
     return this.fail(`${why}. It keeps running from main and tries again in an hour.`);
+  }
+
+  /** Where the due update goes (a release tag's commit, a moved checkout or main's tip) and whether it replaces the supervisor, decided once per update. */
+  private async decide(git: Git): Promise<{ to: string; replaces: boolean }> {
+    if (this.plan) return this.plan;
+    if (this.release !== null) {
+      const tag = await git.tryRun("rev-parse", `${this.release}^{commit}`);
+      // A tag it cannot read here: the update drains, the safe way.
+      this.plan = tag.ok
+        ? { to: tag.out, replaces: await this.replaces(this.bootCommit ?? tag.out, tag.out) }
+        : { to: this.release, replaces: true };
+      return this.plan;
+    }
+    const to = this.moved ?? (await this.target(git));
+    this.plan = { to, replaces: await this.replaces(this.bootCommit ?? to, to) };
+    return this.plan;
+  }
+
+  /** The commit a merge into boros brings: the tip of origin's default branch, or the checkout's head without one. */
+  private async target(git: Git): Promise<string> {
+    const main = await git.defaultBranch();
+    if (!(await git.tryRun("remote", "get-url", "origin")).ok) return git.head();
+    await git.tryRun("fetch", "origin", main);
+    const tip = await git.tryRun("rev-parse", `origin/${main}`);
+    return tip.ok ? tip.out : git.head();
+  }
+
+  private async replaces(from: string, to: string): Promise<boolean> {
+    if (!this.d.replacesSupervisor) return true;
+    if (from === to) return false;
+    // When it cannot tell, the update drains: the safe way.
+    return this.d.replacesSupervisor(from, to).catch(() => true);
   }
 
   private unsafe(): boolean {
@@ -428,10 +482,13 @@ export class Updater {
    * Right before the restart: wait for work a restart cannot checkpoint (a merge that started meanwhile), then keep
    * the work of every card still running.
    */
-  private async settle(): Promise<void> {
-    if (!this.d.busy()) return;
-    while (this.unsafe()) await new Promise((r) => setTimeout(r, this.d.settleEveryMs ?? 1_000));
-    if (this.d.busy()) await this.d.checkpoint?.();
+  private async settle(replaces: boolean): Promise<void> {
+    if (this.d.busy()) {
+      while (this.unsafe()) await new Promise((r) => setTimeout(r, this.d.settleEveryMs ?? 1_000));
+      // A heart-only update keeps every session running in the supervisor: nothing to checkpoint.
+      if (replaces && this.d.busy()) await this.d.checkpoint?.();
+    }
+    if (replaces) await this.d.stopSupervisor?.();
   }
 
   /** The checkout's commit when it moved away from the boot commit, on the default branch and clean. */
@@ -481,7 +538,7 @@ export class Updater {
     return "failed";
   }
 
-  private async update(git: Git): Promise<"current" | "restarting" | "failed"> {
+  private async update(git: Git): Promise<"current" | "waiting" | "restarting" | "failed"> {
     const main = await git.defaultBranch();
     const branch = (await git.run("branch", "--show-current")).trim();
     if (branch !== main)
@@ -514,12 +571,24 @@ export class Updater {
     to: string,
     before: string,
     release?: { channel: "release"; fromTag: string | null; toTag: string },
-  ): Promise<"restarting" | "failed"> {
+  ): Promise<"waiting" | "restarting" | "failed"> {
     const from = this.bootCommit ?? before;
     const fromName = release?.fromTag ?? from.slice(0, 7);
     const toName = release?.toTag ?? to.slice(0, 7);
+    const replaces = this.plan?.to === to ? this.plan.replaces : await this.replaces(from, to);
+    if (replaces && !this.plan?.replaces && this.d.busy()) {
+      // Decided as a heart-only update, but the commit it reached replaces the supervisor: drain first. The checkout
+      // already moved there, so the next ticks take it as a moved checkout (or the same release again).
+      if (release) this.release = release.toTag;
+      else this.moved = to;
+      this.plan = { to, replaces };
+      // Its batch window already closed: the drain starts on the next tick.
+      this.batchSince = this.now();
+      this.urgent = "it replaces the session supervisor";
+      return "waiting";
+    }
     const changed = await git.run("diff", "--name-only", from, to);
-    const depsChanged = changed.split("\n").some((f) => f === "pnpm-lock.yaml" || f.endsWith("package.json"));
+    const depsChanged = changed.split("\n").some(isDependencyChange);
     const install = this.d.install ?? pnpmInstall;
     const smoke = this.d.smoke ?? smokeTest;
     const refuse = async (why: string) => {
@@ -543,7 +612,7 @@ export class Updater {
     const b = await (this.d.build ?? uiBuilder(this.d.home))(this.d.repoDir);
     if (!b.ok) return refuse(`the UI does not build: ${b.output.slice(-200)}`);
 
-    await this.settle();
+    await this.settle(replaces);
     const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0, ...(release ?? {}) };
     writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
     this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${toName}.`);

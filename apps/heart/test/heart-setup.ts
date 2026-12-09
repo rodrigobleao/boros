@@ -58,6 +58,8 @@ export function setup(
     connectivity?: { probe: () => Promise<boolean>; probeEveryMs?: number };
     /** boros's own releases (HEART-64): absent, boros cuts none. */
     release?: HeartDeps["release"];
+    /** Runs the heart's sessions outside it (ADR 0052). */
+    supervisor?: HeartDeps["supervisor"];
   } = {},
 ) {
   const root = tempDir("e2e");
@@ -127,6 +129,7 @@ export function setup(
     now: extra.now,
     ...(extra.connectivity ? { connectivity: extra.connectivity } : {}),
     ...(extra.release ? { release: extra.release } : {}),
+    ...(extra.supervisor ? { supervisor: extra.supervisor } : {}),
   });
   heart.projects.upsert({
     slug: "app",
