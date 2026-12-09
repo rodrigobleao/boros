@@ -299,3 +299,49 @@ describe("consumed contracts nobody produces (FIX-13)", () => {
     expect(unknownContracts(existing, [changed])).toContain("C-1 consumes contract:a@v1");
   });
 });
+
+describe("reservations that cannot clear (FIX-110)", () => {
+  // X-1 runs on src/a.ts; OLD-1, aged, waits for it and reserves src/b.ts too; NEW-1 wants src/b.ts.
+  const board = () => {
+    const cards = [
+      card({ id: "OLD-1", writeScope: ["src/a.ts", "src/b.ts"] }),
+      card({ id: "NEW-1", writeScope: ["src/b.ts"] }),
+    ];
+    return {
+      cards,
+      frozenContracts: new Set<string>(),
+      leased: [holder("X-1", [parseScope("src/a.ts", "web")])],
+      waited: new Map([["OLD-1", 3]]),
+    };
+  };
+
+  it("holds the files for the aged card while what it waits for can end", () => {
+    const plan = planBatch(board(), 4);
+    expect(plan.picked.map((c) => c.id)).toEqual([]);
+    expect(plan.reserved.get("NEW-1")).toMatchObject({ by: "OLD-1", until: "X-1" });
+    expect(plan.reserving).toEqual(new Set(["OLD-1"]));
+    expect(plan.broken).toEqual([]);
+  });
+
+  it("breaks the cycle when what the aged card waits for waits on the card held back", () => {
+    const plan = planBatch(
+      {
+        ...board(),
+        waitsOn: new Map([
+          ["X-1", ["FIX-9"]],
+          ["FIX-9", ["NEW-1"]],
+        ]),
+      },
+      4,
+    );
+    expect(plan.picked.map((c) => c.id)).toEqual(["NEW-1"]);
+    expect(plan.broken).toEqual([{ by: "OLD-1", card: "NEW-1", until: "X-1" }]);
+  });
+
+  it("lets other cards take the files of a released reservation, the aged card still first", () => {
+    const plan = planBatch({ ...board(), released: new Set(["OLD-1"]) }, 4);
+    expect(plan.picked.map((c) => c.id)).toEqual(["NEW-1"]);
+    expect(plan.reserving).toEqual(new Set());
+    expect(plan.waiting.get("OLD-1")).toBeDefined();
+  });
+});

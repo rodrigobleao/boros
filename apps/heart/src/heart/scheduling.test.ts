@@ -4,7 +4,9 @@ import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { git, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
 import type { StartOptions } from "../runtimes/types";
+import { parseScope } from "../scheduler/scope";
 import { lines, text } from "../scheduler/scope-refresh-testing";
+import { holder, planBatch, RESERVATION_MAX_MS } from "../scheduler/select";
 
 afterEach(stopHeart);
 
@@ -88,5 +90,76 @@ describe("a card's write scope is refreshed whenever it starts (FIX-107)", () =>
     expect(t.judged()).toBe(1);
     expect(t.fangTexts).toEqual([]);
     expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/gone.ts"]);
+  });
+});
+
+const ready = (id: string, writeScope: string[]) =>
+  Card.parse({
+    ...newCard(id, { writeScope }),
+    project: "app",
+    createdAt: "2026-12-09T00:00:00Z",
+    status: "ready",
+  });
+
+/** X-1 runs on src/a.ts; OLD-1, aged, waits for it and reserves src/b.ts too; NEW-1 wants src/b.ts. */
+function board() {
+  let clock = new Date("2026-12-09T10:00:00.000Z");
+  const t = setup({ replies: [] }, undefined, { now: () => clock });
+  // Any overlap waits, so OLD-1 waits for X-1.
+  t.settings.update({ scheduler: { sharedFileConcurrency: 1 } });
+  const cards = [ready("OLD-1", ["src/a.ts", "src/b.ts"]), ready("NEW-1", ["src/b.ts"])];
+  const round = (waitsOn?: Map<string, string[]>) => {
+    const input = {
+      ...t.heart.schedulingInput(cards),
+      leased: [holder("X-1", [parseScope("src/a.ts", "web")])],
+      waited: new Map([["OLD-1", 3]]),
+      ...(waitsOn ? { waitsOn } : {}),
+    };
+    const plan = planBatch(input, 4);
+    t.heart.scopeWaits.round("app", plan.waiting);
+    t.heart.reservationRound("app", plan);
+    return plan;
+  };
+  const later = (ms: number) => {
+    clock = new Date(clock.getTime() + ms);
+  };
+  const logs = (text: string) => t.logged.filter((l) => l.includes(text));
+  return { ...t, cards, round, later, logs };
+}
+
+describe("reservations the scheduler gives up (FIX-110)", () => {
+  it("releases a reservation held more than an hour, once, with a log line", () => {
+    const t = board();
+    expect(t.round().picked.map((c) => c.id)).toEqual([]);
+    t.later(RESERVATION_MAX_MS);
+    expect(t.round().picked.map((c) => c.id)).toEqual([]);
+    expect(t.logs("released the reservation")).toEqual([]);
+
+    t.later(1);
+    t.round();
+    expect(t.logs("released the reservation")).toEqual([
+      "warn scheduler: released the reservation of OLD-1 in app, held more than an hour; other cards may take its files",
+    ]);
+    expect(t.heart.schedulingInput(t.cards).released).toEqual(new Set(["OLD-1"]));
+    // Released, OLD-1 still waits for X-1: the release holds, and NEW-1 takes src/b.ts.
+    const plan = t.round();
+    expect(plan.picked.map((c) => c.id)).toEqual(["NEW-1"]);
+    expect(plan.reserving).toEqual(new Set());
+    expect(t.heart.schedulingInput(t.cards).released).toEqual(new Set(["OLD-1"]));
+    expect(t.logs("released the reservation")).toHaveLength(1);
+  });
+
+  it("breaks a reservation cycle and logs it once", () => {
+    const t = board();
+    // X-1 waits on a fix that waits on NEW-1: OLD-1's reservation would never clear.
+    const waits = new Map([
+      ["X-1", ["FIX-9"]],
+      ["FIX-9", ["NEW-1"]],
+    ]);
+    expect(t.round(waits).picked.map((c) => c.id)).toEqual(["NEW-1"]);
+    t.round(waits);
+    expect(t.logs("reservation cycle")).toEqual([
+      "warn scheduler: broke a reservation cycle in app: OLD-1 waits for X-1, which waits on NEW-1; NEW-1 takes the reserved files",
+    ]);
   });
 });

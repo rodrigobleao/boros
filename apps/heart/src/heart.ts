@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { BOROS_SLUG } from "@boros/shared";
+import { MainHealthStore, type MainState } from "./ci/main-health";
 import { Connectivity } from "./connectivity/connectivity";
 import { Hub } from "./core/hub";
 import { CardIds } from "./db/card-ids";
@@ -21,6 +22,7 @@ import { HeartHeadOutput } from "./heart/head-output";
 import { HeartHeads } from "./heart/heads";
 import { HeartInterviews } from "./heart/interviews";
 import { HeartLifecycle } from "./heart/lifecycle";
+import { HeartMainHealth } from "./heart/main-health";
 import { mixins } from "./heart/mixins";
 import { HeartProblems } from "./heart/problems";
 import { HeartQuota } from "./heart/quota";
@@ -92,7 +94,8 @@ export interface HeartMethods
     HeartCardChanges,
     HeartDigest,
     HeartQuota,
-    HeartProblems {}
+    HeartProblems,
+    HeartMainHealth {}
 
 /**
  * The heart: composition root and control loop. Owns the heads, the scheduler tick, the Feast, Always Feasting,
@@ -114,6 +117,7 @@ export class Heart extends mixins<HeartMethods>(
   HeartDigest,
   HeartQuota,
   HeartProblems,
+  HeartMainHealth,
 ) {
   readonly hub = new Hub();
   readonly projects: Projects;
@@ -148,6 +152,23 @@ export class Heart extends mixins<HeartMethods>(
   tickMs = 5_000;
   /** How long Ready cards have waited for a write scope, and why (FIX-87). */
   readonly scopeWaits = new ScopeWaits();
+  /** Each repository's main health and its incident when red (FIX-110). */
+  readonly mainHealth: MainHealthStore;
+  /** When main's CI was last read, per project/repo; a read under way, so two never overlap. */
+  mainCheckedAt = new Map<string, number>();
+  mainReads = new Map<string, Promise<MainState | null>>();
+  /** A critical fix being filed, per project/repo: a second caller waits for it instead of filing another. */
+  mainFixFilings = new Map<string, Promise<void>>();
+  /** The last error reading main's CI, per project/repo: logged once. */
+  mainWarned = new Map<string, string>();
+  /** Cards whose CI failed while main was red, waiting for it to be green (project/card -> repo), and their wake-ups by project/repo. */
+  mainWaiting = new Map<string, string>();
+  mainWaiters = new Map<string, Array<() => void>>();
+  /** Reverts of a red main's culprit under way, by project/repo. */
+  reverting = new Map<string, Promise<void>>();
+  /** Since when each aged card has held its reservation (project/card -> ms), and the releases and cycles logged. */
+  reservedSince = new Map<string, number>();
+  reservationLogs = new Set<string>();
   /** The conflict-share feedback on each project's shared-file limit (FIX-87). */
   readonly conflictFeedback: ConflictFeedback;
   /** Each checkout's tracked files, where the scheduler finds migrations inside folder scopes (FIX-87). */
@@ -426,6 +447,7 @@ export class Heart extends mixins<HeartMethods>(
     });
     this.recovery = new RecoveryStore(d.db, this.now);
     this.wakeups = new QuotaWakeups(d.db, this.now);
+    this.mainHealth = new MainHealthStore(d.db, this.now);
     this.conflictFeedback = new ConflictFeedback(d.db, this.now);
     this.repoFiles = new RepoFiles(this.now, (m) => d.log?.warn(m));
     const lessons = new LessonStore(d.db, this.now);
@@ -477,6 +499,10 @@ export class Heart extends mixins<HeartMethods>(
       agentTempDirs: this.agentTempDirs,
       recovery: this.recovery,
       conflictProtocol: () => conflictProtocol(d.paths.brain),
+      mainHealth: {
+        red: (project, card) => this.mainRedFor(project, card),
+        green: (project, card) => this.mainGreenFor(project, card),
+      },
       // Read from the backend itself: nothing of it is cached.
       ...(d.backend.failedJobs ? { failedJobs: d.backend.failedJobs.bind(d.backend) } : {}),
       ...(d.lockfileExec ? { lockfileExec: d.lockfileExec } : {}),
