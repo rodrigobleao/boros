@@ -608,7 +608,7 @@ export class CardRunner {
       card,
       `Closed: card ${card.id} restarts from scratch on branch \`${branch}\`, as asked: ${reason}\n\nThis branch is kept with its work.`,
     );
-    this.forgetPullRequest(project.slug, card.id);
+    this.d.db.kvSet(`pr:${project.slug}/${card.id}`, "");
     const prs =
       closed.length > 0 ? `Closed its pull request(s) ${closed.map((n) => `#${n}`).join(", ")}; ` : "";
     await this.d.backend.comment(
@@ -651,10 +651,11 @@ export class CardRunner {
     }));
   }
 
-  /** The card's pull requests were closed (it was cancelled): a later run opens a new one on its branch. */
-  forgetPullRequest(project: string, cardId: string): void {
-    this.d.db.kvSet(`pr:${project}/${cardId}`, "");
-  }
+  /**
+   * Called when a cancel closed the card's pull requests. The saved one is kept: if the cancel is undone, the next
+   * run opens it again.
+   */
+  forgetPullRequest(_project: string, _cardId: string): void {}
 
   isRetry(project: string, cardId: string): boolean {
     return this.retryOf(project, cardId) !== null;
@@ -767,21 +768,29 @@ export class CardRunner {
     return { resumed: false, remote: null, scratch, interrupted };
   }
 
-  /** The card's pull request: the one it already has when it continues on its branch, otherwise a new one. */
+  /**
+   * The card's pull request: the one saved for its branch while it is open or can be opened again, otherwise a new
+   * one.
+   */
   private async pullRequest(
     project: Project,
     card: Card,
     git: Git,
-    resumed: { resumed: boolean; remote: string | null },
+    resumed: { remote: string | null },
     open: { branch: string; base: string; title: string; body: string },
   ): Promise<{ number: number; url: string }> {
     const key = `pr:${project.slug}/${card.id}`;
-    const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
-    // Deleting the remote branch closes its pull request.
-    const alive = resumed.resumed && (!hasRemote || resumed.remote !== null);
     const saved = this.d.db.kvGet(key);
     const known = saved ? SavedPullRequest.parse(JSON.parse(saved)) : null;
-    if (alive && known?.branch === open.branch) return { number: known.number, url: known.url };
+    let replaced: number | null = null;
+    if (known?.branch === open.branch) {
+      const state = await this.d.backend.pullRequestState(project, card, known.number);
+      const usable =
+        state === "open" ||
+        (state === "closed" && (await this.d.backend.reopenPullRequest(project, card, known.number)));
+      if (usable) return { number: known.number, url: known.url };
+      replaced = known.number;
+    }
     let pr: { number: number; url: string };
     try {
       pr = await this.d.backend.openPullRequest(project, card, open.branch, open.base, open.title, open.body);
@@ -796,6 +805,12 @@ export class CardRunner {
       pr = { number, url: `https://github.com/${repo.github}/pull/${number}` };
     }
     this.d.db.kvSet(key, JSON.stringify({ branch: open.branch, number: pr.number, url: pr.url }));
+    if (replaced !== null)
+      await this.d.backend.comment(
+        project,
+        card,
+        `### boros opened a new pull request\n\nPull request #${replaced} was merged or cannot be reopened: #${pr.number} replaces it, from the same branch \`${open.branch}\`.`,
+      );
     return pr;
   }
 
