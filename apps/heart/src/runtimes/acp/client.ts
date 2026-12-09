@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { SandboxPolicy } from "../../sandbox/policy";
+import { isSessionToken } from "../../secrets/proxy";
 import type { PermissionLevel } from "../types";
 import { RPC_ERRORS, RpcError } from "./rpc";
 import type { AcpSandbox } from "./sandbox";
@@ -251,13 +252,15 @@ export class AcpClient {
     const cwd = p.cwd ?? this.ctx.cwd;
     if (!canRead(this.ctx.policy, cwd)) throw forbidden(`${cwd} may not be used as a working folder`);
     const launch = this.ctx.sandbox.wrap(p.command, p.args ?? []);
-    const env = {
+    const all = {
       ...this.ctx.env,
       ...Object.fromEntries((p.env ?? []).map((e) => [e.name, e.value])),
       // The policy's variables and the sandbox's proxy win over what the agent asks for.
       ...this.ctx.policy.env,
       ...launch.env,
     };
+    // A session's API-key token is for the agent's own model calls (HEART-57): the commands it runs never get it.
+    const env = Object.fromEntries(Object.entries(all).filter(([, v]) => !isSessionToken(v)));
     const child = spawn(launch.command, launch.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     const t: Terminal = {
       child,

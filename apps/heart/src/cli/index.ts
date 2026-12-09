@@ -23,6 +23,7 @@ import { AcpAdapter } from "../runtimes/acp";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
 import { FakeAdapter } from "../runtimes/fake";
+import { MacKeychain } from "../secrets/keys";
 import { Instructions } from "../sessions/instructions";
 import { SessionManager } from "../sessions/manager";
 import { SettingsStore, settingsPaths } from "../settings/store";
@@ -36,6 +37,7 @@ import { expectedHomeId, stateVolumeChecks } from "./doctor";
 import { EVAL_CASES_USAGE, type EvalCasesCommand, parseEvalCaseArgs, runEvalCases } from "./eval-cases";
 import { INSTALL_USAGE, install, HEART_LABEL as LABEL, migrateInstall, plistPath } from "./install";
 import { type IsolatedRuntime, runIsolationTest } from "./isolation";
+import { KEY_USAGE, readHidden, runKeyCommand } from "./keys";
 import { MOVE_USAGE, move, parseMoveArgs, type ServiceController } from "./move";
 
 const say = (s: string) => process.stdout.write(`${s}\n`);
@@ -428,6 +430,14 @@ async function main() {
     case "move":
       process.exitCode = await runMove(rest);
       return;
+    case "key":
+      process.exitCode = await runKeyCommand(rest, {
+        store: new MacKeychain(),
+        ais: () => new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain)).get().ais,
+        readSecret: readHidden,
+        say,
+      });
+      return;
     default: {
       const request = controlRequest([cmd ?? "", ...rest]);
       const waiting = () => readWaitStatus(waitStatusFile());
@@ -448,6 +458,7 @@ async function main() {
         say(`       ${EVAL_CASES_USAGE.replaceAll("\n", "\n       ")}`);
         say(`       ${INSTALL_USAGE}`);
         say(`       ${MOVE_USAGE}`);
+        say(`       ${KEY_USAGE}`);
         say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);
         return;
       }

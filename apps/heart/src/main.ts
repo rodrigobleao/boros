@@ -18,6 +18,8 @@ import { ClaudeAdapter } from "./runtimes/claude";
 import { CodexAdapter } from "./runtimes/codex";
 import { FakeAdapter } from "./runtimes/fake";
 import type { RuntimeAdapter, RuntimeStatus } from "./runtimes/types";
+import { MacKeychain, MemoryKeyStore } from "./secrets/keys";
+import { KeyProxy } from "./secrets/proxy";
 import { createApp } from "./server/app";
 import { ensureCliToken } from "./server/cli-token";
 import { SettingsStore, settingsPaths } from "./settings/store";
@@ -100,6 +102,14 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     fake: new FakeAdapter(),
     acp: new AcpAdapter({ config: () => settings.get().runtimes.acp }),
   };
+  // API keys stay in the Keychain: runtimes reach their provider through this loopback proxy (HEART-57). Without it,
+  // sessions on apiKey AIs fail for availability and routing moves on.
+  const apiKeys = new KeyProxy({ keys: opts.demo ? new MemoryKeyStore() : new MacKeychain() });
+  try {
+    await apiKeys.listen();
+  } catch (e) {
+    log.error(`the API key proxy did not start: ${e instanceof Error ? e.message : String(e)}`);
+  }
   let gh: GitHub | null = null;
   // The backend is built before the heart it reports to (ADR 0037).
   let heartRef: Heart | null = null;
@@ -130,6 +140,7 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     github: opts.demo ? undefined : github,
     adapters,
     isolated,
+    apiKeys,
     // A lost connection holds the cards and resumes them by itself (FIX-77); the demo never goes offline.
     connectivity: opts.demo ? undefined : { probe: () => probeInternet() },
   });
@@ -193,6 +204,7 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   injectWebSocket(server);
   const shutdown = async () => {
     heart.stop();
+    apiKeys.close();
     server.close();
     await replicator.stop();
     db.close();

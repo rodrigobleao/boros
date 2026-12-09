@@ -55,6 +55,8 @@ import { ConflictFeedback } from "./scheduler/feedback";
 import { RepoFiles } from "./scheduler/repo-files";
 import { parseScope } from "./scheduler/scope";
 import { ScopeWaits } from "./scheduler/waits";
+import { MemoryKeyStore } from "./secrets/keys";
+import { KeyProxy } from "./secrets/proxy";
 import { type Build, readBuild } from "./server/health";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
@@ -63,6 +65,12 @@ import { heartService } from "./update/heart-service";
 import { Updater } from "./update/updater";
 
 export type { HeartCommand, HeartDeps, HeartLog, PendingAction } from "./heart/support";
+
+/** What the heart takes besides HeartDeps: the API-key proxy (HEART-57), listening, with the Keychain behind it. */
+export interface HeartSecrets {
+  /** Absent: a proxy that does not listen and has no keys, so sessions on `apiKey` AIs fail over at once. */
+  apiKeys?: KeyProxy;
+}
 export { describeAction } from "./heart/support";
 
 /** Every method of the heart, by subject. */
@@ -103,6 +111,8 @@ export class Heart extends mixins<HeartMethods>(
   readonly hub = new Hub();
   readonly projects: Projects;
   readonly sessions: SessionManager;
+  /** Swaps sessions' tokens for API keys on the loopback (HEART-57). */
+  readonly apiKeys: KeyProxy;
   readonly usage: UsageTracker;
   readonly notifier: Notifier;
   readonly runner: CardRunner;
@@ -204,8 +214,9 @@ export class Heart extends mixins<HeartMethods>(
    */
   recovering: Promise<unknown> | null = null;
 
-  constructor(readonly d: HeartDeps) {
+  constructor(readonly d: HeartDeps & HeartSecrets) {
     super();
+    this.apiKeys = d.apiKeys ?? new KeyProxy({ keys: new MemoryKeyStore() });
     this.build = readBuild(d.paths.repo);
     this.agentTempDirs = d.agentTempDirs ?? defaultAgentTempDirs();
     this.migrationStore = new MigrationStore(d.db);
@@ -295,6 +306,7 @@ export class Heart extends mixins<HeartMethods>(
       warn: (m) => this.d.log?.warn(m),
       problem: (e) => this.problem(e, "usage ledger"),
       inspector: (project) => this.inspectorTools(project),
+      apiKeys: this.apiKeys,
       now: this.now,
     });
     this.janitor = new Janitor({
