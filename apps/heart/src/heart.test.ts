@@ -512,6 +512,26 @@ describe("scheduling safety", () => {
     expect(h.sessions.list("app").every((s) => s.state === "ended")).toBe(true);
   });
 
+  it("releases a blocked card's lease after a restart and leaves it blocked", async () => {
+    const { heart: h, backend, db } = setup({});
+    const project = h.projects.get("app");
+    await backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-9"),
+        project: "app",
+        createdAt: "2026-12-06T00:00:00Z",
+        status: "blocked",
+      }),
+    );
+    db.run(
+      "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-9', '[]', '2026-01-01')",
+    );
+    expect(await h.recover()).toEqual([]);
+    expect(backend.cards.get("app/APP-9")?.status).toBe("blocked");
+    expect(h.leases()).toEqual([]);
+  });
+
   it("blocks a card whose run throws after its pull request opened and reports the error", async () => {
     const env = setup({
       respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
