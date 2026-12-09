@@ -651,12 +651,6 @@ export class CardRunner {
     }));
   }
 
-  /**
-   * Called when a cancel closed the card's pull requests. The saved one is kept: if the cancel is undone, the next
-   * run opens it again.
-   */
-  forgetPullRequest(_project: string, _cardId: string): void {}
-
   isRetry(project: string, cardId: string): boolean {
     return this.retryOf(project, cardId) !== null;
   }
