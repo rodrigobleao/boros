@@ -146,7 +146,9 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
 `scheduler.updateBatchMinutes` (default 45) before the update drains, so merges every few minutes cost one restart
 per window and eat keeps starting cards meanwhile. The board and the head show `update batched: applies at HH:MM
 (N merges)`. A `priority:critical` fix, a rescue, or a change to `apps/heart/src/update/**` or
-`apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead. During the drain:
+`apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead. A heart running releases is not
+batched: a new tag (already a batch, or a patch release for a critical fix or a rescue) applies at the next safe
+point. During the drain:
 
 - the restart waits for running cards expected to end before the deadline (from their start and the p80 duration of
   the project's past runs of the same type and risk, falling back to the same type, the whole project, then 60

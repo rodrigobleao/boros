@@ -244,6 +244,9 @@ export class Updater {
       if (!(await this.look(git))) return "idle";
       this.collect();
       this.recheck = true;
+      // Only merges along main are batched: a release tag is already a batch, and a patch release (a critical fix,
+      // a rescue) must apply at the next safe point (ADR 0042).
+      if (this.release !== null && !this.urgent) this.urgent = `it is the release ${this.release}`;
     }
     if (this.drainSince === null) {
       // The batch window: cards keep starting while changes collect, unless one of them cannot wait.
@@ -474,7 +477,9 @@ export class Updater {
   }
 
   private fail(why: string): "failed" {
-    this.d.notify("heart.problem", "boros did not update itself", why.slice(0, 300));
+    // Long paths fill the middle: keep how it starts and how it ends (what boros does next).
+    const body = why.length <= 300 ? why : `${why.slice(0, 150)}…${why.slice(-149)}`;
+    this.d.notify("heart.problem", "boros did not update itself", body);
     return "failed";
   }
 
