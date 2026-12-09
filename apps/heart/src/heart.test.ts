@@ -5293,6 +5293,56 @@ describe("the judge", () => {
     expect(prompt).not.toContain("implement-card");
   });
 
+  it("gives the inspector to heads, the judge and rescue, and never to fangs or reviewers (ADR 0049)", async () => {
+    const inspected: string[][] = [];
+    const env = setup({
+      inspect: (opts, text) =>
+        opts.level === "planner" && text.endsWith("Which cards are there?")
+          ? [{ tool: "inspect_card", input: { id: "APP-1" } }]
+          : undefined,
+      respond: (opts, text, _turn, outputs) => {
+        if (opts.level === "planner") {
+          if (outputs && outputs.length > 0) inspected.push(outputs);
+          return text.endsWith("plan")
+            ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``
+            : "Noted.";
+        }
+        if (isJudge(opts)) return judgement(decide("q", "sqlite"));
+        if (opts.level === "investigator") return approve;
+        return text.includes("Which database?") || text.includes("D-1")
+          ? report("done", { lessons: [] })
+          : report("needs_decision", { lessons: [], ...dbQuestion });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    await env.heart.idle();
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("done");
+    const rescue = await env.heart.startRescue("app", "pnpm fails in every card");
+    const head = env.heart.head("app");
+    await env.heart.chat(head.id, "Which cards are there?");
+
+    const names = (o: { inspector?: Array<{ name: string }> }) => o.inspector?.map((t) => t.name) ?? [];
+    const all = ["inspect_cards", "inspect_card", "inspect_session_messages", "inspect_card_sessions"];
+    const heads = env.fake.sessions.filter((o) => o.level === "planner");
+    const judges = env.fake.sessions.filter(isJudge);
+    const rescues = env.fake.sessions.filter((o) => o.cwd === rescue.worktree);
+    const fangs = env.fake.sessions.filter((o) => o.level === "executor" && o.cwd !== rescue.worktree);
+    const chews = env.fake.sessions.filter((o) => o.level === "investigator" && !isJudge(o));
+    for (const group of [heads, judges, rescues, fangs, chews]) expect(group.length).toBeGreaterThan(0);
+    for (const o of [...heads, ...judges, ...rescues]) expect(names(o)).toEqual(expect.arrayContaining(all));
+    for (const o of [...fangs, ...chews]) expect(o.inspector).toBeUndefined();
+
+    // The head's call reached the heart's card cache and the answer reached the head.
+    expect(env.fake.inspections.at(-1)).toMatchObject({ tool: "inspect_card", input: { id: "APP-1" } });
+    expect(JSON.parse(inspected.at(-1)?.[0] ?? "{}")).toMatchObject({
+      id: "APP-1",
+      status: "done",
+      attempts: 1,
+    });
+  });
+
   it("runs read-only, without network, on the model set for its role", async () => {
     const env = judgeSetup(dbQuestion, () => judgement(decide("q", "sqlite")));
     env.settings.update({ roles: { judge: [{ runtime: "fake", tier: "fast" }] } });

@@ -1,4 +1,5 @@
 import type { Effort, RuntimeId } from "@boros/shared";
+import type { InspectorTool } from "../inspector/types";
 import type { SandboxPolicy } from "../sandbox/policy";
 
 export type PermissionLevel = "planner" | "investigator" | "executor";
@@ -21,6 +22,11 @@ export interface StartOptions {
   /** Resume a previous runtime session (same model) instead of starting fresh. */
   resume?: string;
   allowWebSearch: boolean;
+  /**
+   * boros's read-only inspector tools (ADR 0049), given to heads, the judge and rescue. A runtime that cannot expose
+   * in-process tools yet ignores them.
+   */
+  inspector?: InspectorTool[];
 }
 
 /** Token counts as the OpenTelemetry GenAI conventions define them, for any vendor. */
