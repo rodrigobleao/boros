@@ -29,13 +29,18 @@ import type { Instructions } from "../sessions/instructions";
 import type { SessionManager, StartSession, TurnResult } from "../sessions/manager";
 import {
   type BugBlocks,
+  type ChewVerdict,
   type FangReport,
   Finding,
   type FollowUp,
+  findingText,
   type Lesson,
   parseDuplicates,
   parseFangReport,
   parseVerdict,
+  parseVerification,
+  type ReviewFinding,
+  type Verification,
 } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import {
@@ -53,6 +58,7 @@ import {
   stopComment,
   unusedBranch,
 } from "./recovery";
+import { confirmed, findingWithEvidence, followUpsOf, reviewComment, triage, verifierList } from "./review";
 import {
   CRASH_REASON,
   chewRestartMessage,
@@ -74,6 +80,9 @@ import {
 import { applyWrite, type PreparedWrite, prepareWrite, scopeMatcher } from "./write-request";
 
 export type Outcome = "merged" | "awaiting_approval" | "blocked" | "needs_decision" | "cancelled";
+
+/** A reviewer's verdict with the diff it reviewed, or its text when the verdict block cannot be read. */
+type ChewReview = { kind: "verdict"; verdict: ChewVerdict; diff: string } | { kind: "unread"; text: string };
 
 /** How the user answered a pending write request: the approval itself, a refusal, or a message in the chat. */
 type WriteDecision = { kind: "approved" } | { kind: "rejected" } | { kind: "reply"; text: string };
@@ -1013,7 +1022,7 @@ export class CardRunner {
                 : implement,
             );
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
-      await this.followUp(project, card, report, fang.id, worktree, base);
+      await this.followUp(project, card, report.findings, fang.id, worktree, base);
       if (report.status === "blocked")
         return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
 
@@ -1073,29 +1082,31 @@ export class CardRunner {
           { references, preyDir: this.d.preyDir },
         );
         const widened = await this.widenedFiles(project, this.current(project, card), worktree, base);
-        const verdict = await this.review(
+        const findings = await this.reviewRound(
           project,
           card,
           risk,
           worktree,
           base,
           widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
+          pr.number,
+          fang.id,
         );
-        if (verdict.verdict === "approve") break;
+        if (findings.length === 0) break;
         if (round >= s.quality.maxReviewRounds) {
           return await this.stop(
             project,
             card,
             fang.id,
             worktree,
-            `Review still requests changes after ${round} rounds:\n${verdict.findings.join("\n")}`,
+            `Review still requests changes after ${round} rounds:\n${findings.join("\n")}`,
             "review_exhausted",
           );
         }
         this.d.notify(
           "card.review_changes",
           `${card.id}: review asked for changes`,
-          verdict.findings.slice(0, 3).join("; "),
+          findings.slice(0, 3).join("; "),
           `/p/${project.slug}`,
         );
         this.d.sessions.setPhase(fang.id, "fix");
@@ -1105,12 +1116,12 @@ export class CardRunner {
           fang.id,
           worktree,
           withFacts(
-            `The review requested changes. Address every finding, then finish with the boros-report block:\n${verdict.findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
+            `The review requested changes. Address every finding, then finish with the boros-report block:\n${findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
             await this.relatedFacts(project, card, worktree),
           ),
         );
         if (!report || this.cancelledWhy(project, card)) return await cancelled();
-        await this.followUp(project, card, report, fang.id, worktree, base);
+        await this.followUp(project, card, report.findings, fang.id, worktree, base);
         if (report.status !== "done")
           return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
         await this.recordDecisions(project, card, report, fang.id);
@@ -2053,6 +2064,10 @@ export class CardRunner {
     }
   }
 
+  /**
+   * One review, for rescues, adoptions and lessons cards: every finding as text, whatever its severity. Card runs
+   * weigh findings by severity and evidence instead (reviewRound).
+   */
   async review(
     project: Project,
     card: Card,
@@ -2060,7 +2075,21 @@ export class CardRunner {
     worktree: string,
     base: string,
     brief: string,
-  ) {
+  ): Promise<{ verdict: "approve" | "changes"; findings: string[] }> {
+    const review = await this.chew(project, card, risk, worktree, base, brief);
+    if (review.kind === "unread") return { verdict: "changes", findings: [review.text] };
+    return { verdict: review.verdict.verdict, findings: review.verdict.findings.map(findingText) };
+  }
+
+  /** Run the reviewer; its verdict, or its text when the verdict block cannot be read. */
+  private async chew(
+    project: Project,
+    card: Card,
+    risk: Card["risk"],
+    worktree: string,
+    base: string,
+    brief: string,
+  ): Promise<ChewReview> {
     // Fetched first: the reviewer cannot fetch, and judges the branch against what the default branch is now.
     const facts = await this.relatedFacts(project, card, worktree);
     const diff = await new Git(worktree).run("diff", `${base}...HEAD`);
@@ -2108,20 +2137,113 @@ export class CardRunner {
         turn = await this.d.sessions.send(chew.id, "Finish with the boros-verdict block.", "heart");
         verdict = parseVerdict(turn.text);
       }
-      if (verdict) return verdict;
+      if (verdict) return { kind: "verdict", verdict, diff };
       // Never lose the review: its findings may be in the text even when the verdict block cannot be read.
       const text = review.trim().slice(0, 8_000);
       return {
-        verdict: "changes" as const,
-        findings: [
-          text
-            ? `The reviewer's verdict could not be read. Its review follows; address what it asks:\n${text}`
-            : "The reviewer did not produce a verdict.",
-        ],
+        kind: "unread",
+        text: text
+          ? `The reviewer's verdict could not be read. Its review follows; address what it asks:\n${text}`
+          : "The reviewer did not produce a verdict.",
       };
     } finally {
       this.d.sessions.end(chew.id);
       this.resumable.forget("chew", project.slug, card.id);
+    }
+  }
+
+  /**
+   * One review round of a card run (ADR 0048). Resolves with the findings that send the card back to its fang:
+   * blocking ones that cite evidence or a rule and that the verifier confirmed. Nits and set-aside findings are posted
+   * as one comment on the pull request; pre-existing problems become follow-up cards. An unreadable verdict still
+   * goes to the fang as text, so no change merges unreviewed.
+   */
+  private async reviewRound(
+    project: Project,
+    card: Card,
+    risk: Card["risk"],
+    worktree: string,
+    base: string,
+    brief: string,
+    pr: number,
+    fangId: string,
+  ): Promise<string[]> {
+    const review = await this.chew(project, card, risk, worktree, base, brief);
+    if (review.kind === "unread") return [review.text];
+    const sorted = triage(review.verdict.verdict, review.verdict.findings);
+    const verified =
+      sorted.blocking.length > 0
+        ? confirmed(
+            sorted.blocking,
+            await this.verify(project, card, risk, worktree, brief, review.diff, sorted.blocking),
+          )
+        : { confirmed: [], rejected: [] };
+    const followUps = followUpsOf(sorted.preExisting);
+    if (followUps.filed.length > 0)
+      await this.followUp(project, card, followUps.filed, fangId, worktree, base);
+    const comment = reviewComment({
+      nits: sorted.nits,
+      unsupported: sorted.unsupported,
+      rejected: verified.rejected,
+      unfiled: followUps.unfiled,
+    });
+    if (comment)
+      await this.d.backend
+        .commentPullRequest(project, card, pr, comment)
+        .catch((e: unknown) =>
+          this.d.notify("heart.problem", `Could not comment on ${card.id}'s pull request`, errorText(e)),
+        );
+    const set = sorted.unsupported.length + verified.rejected.length;
+    if (set > 0)
+      this.d.tell(
+        project.slug,
+        fangId,
+        `Set aside ${set} review finding(s): ${sorted.unsupported.length} without evidence or a rule, ${verified.rejected.length} the verifier did not confirm. They are on the pull request.`,
+      );
+    return verified.confirmed.map(findingWithEvidence);
+  }
+
+  /**
+   * The verifier (brain/protocols/verify.md): a fresh session that checks each blocking finding against the code.
+   * Null when it fails or its answer cannot be read: the caller then sends every finding on.
+   */
+  private async verify(
+    project: Project,
+    card: Card,
+    risk: Card["risk"],
+    worktree: string,
+    brief: string,
+    diff: string,
+    findings: ReviewFinding[],
+  ): Promise<Verification | null> {
+    let id: string | null = null;
+    try {
+      const session = this.d.sessions.start({
+        project: project.slug,
+        kind: "chew",
+        role: "chew",
+        risk,
+        title: `Verify the review of ${card.id}`,
+        cardId: card.id,
+        cwd: worktree,
+        level: "investigator",
+        instructions: this.d.instructions.verify(brief, diff, verifierList(findings)),
+        readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
+        skillDirs: [],
+        allowWebSearch: false,
+      });
+      id = session.id;
+      const turn = await this.d.sessions.send(
+        session.id,
+        "Verify the findings now. Finish with the boros-verification block.",
+        "heart",
+      );
+      return turn.isError ? null : parseVerification(turn.text);
+    } catch (e) {
+      this.d.notify("heart.problem", `The review verifier of ${card.id} failed`, errorText(e));
+      return null;
+    } finally {
+      if (id) this.d.sessions.end(id);
     }
   }
 
@@ -2527,17 +2649,20 @@ export class CardRunner {
     return !this.cancelledWhy(project, card);
   }
 
-  /** File the report's findings as cards; resolves with the ids of the cards that track them. */
+  /**
+   * File findings (a fang report's, or a review's pre-existing ones) as cards, deduplicated against the open cards by
+   * `sessionId`'s fang; resolves with the ids of the cards that track them.
+   */
   private async followUp(
     project: Project,
     card: Card,
-    report: FangReport,
+    reported: unknown[],
     sessionId: string,
     worktree: string,
     base: string,
     blocks: BugBlocks = "none",
   ): Promise<string[]> {
-    const parsed = report.findings.flatMap((f) => {
+    const parsed = reported.flatMap((f) => {
       const r = Finding.safeParse(f);
       return r.success ? [r.data] : [];
     });
@@ -2586,7 +2711,7 @@ export class CardRunner {
   ): Promise<string | null> {
     const blocks = report.blocks ?? "none";
     const base = await baseOf(worktree);
-    const filed = await this.followUp(project, card, report, sessionId, worktree, base, blocks);
+    const filed = await this.followUp(project, card, report.findings, sessionId, worktree, base, blocks);
     const finish = "Continue the card and finish with the boros-report block.";
     if (filed.length === 0) {
       if (blocks === "none")

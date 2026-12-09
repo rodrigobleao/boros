@@ -55,6 +55,10 @@ export class CachedBackend implements CardsBackend {
     return this.inner.comment(project, card, body);
   }
 
+  commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void> {
+    return this.inner.commentPullRequest(project, card, pr, body);
+  }
+
   openPullRequest(
     project: Project,
     card: Card,

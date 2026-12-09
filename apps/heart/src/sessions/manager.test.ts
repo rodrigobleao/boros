@@ -358,7 +358,7 @@ describe("session usage ledger", () => {
           return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [card] })}\n\`\`\``;
         if (opts.level === "investigator")
           return reviews++ === 0
-            ? '```boros-verdict\n{"verdict":"changes","findings":["rename it"]}\n```'
+            ? '```boros-verdict\n{"verdict":"changes","findings":[{"severity":"blocking","file":"src/feature.ts","summary":"rename it","evidence":"1: feature"}]}\n```'
             : '```boros-verdict\n{"verdict":"approve","findings":[]}\n```';
         return `\`\`\`boros-report\n${JSON.stringify(report)}\n\`\`\``;
       },
@@ -375,7 +375,12 @@ describe("session usage ledger", () => {
     expect(
       db.all("SELECT phase, card_type, attempt FROM llm_calls WHERE card_id = 'APP-1' ORDER BY seq"),
     ).toEqual(
-      ["implement", "review", "fix", "review"].map((phase) => ({ phase, card_type: "feat", attempt: 1 })),
+      // The second review call is the verifier's (ADR 0048): it counts towards the review too.
+      ["implement", "review", "review", "fix", "review"].map((phase) => ({
+        phase,
+        card_type: "feat",
+        attempt: 1,
+      })),
     );
     expect(h.sessions.ledger.cardCost("app", "APP-1").fix?.calls).toBe(1);
   }, 20_000);

@@ -2253,7 +2253,7 @@ describe("rescue sessions (ADR 0014)", () => {
 
   it("sends the review's own text to the agent when its verdict cannot be read", async () => {
     const unreadable =
-      'Cancelled cards vanish from the board.\n```boros-verdict\n{"verdict":"changes","findings":[42]}\n```';
+      'Cancelled cards vanish from the board.\n```boros-verdict\n{"verdict":"maybe","findings":[]}\n```';
     // The heart asks once more for the verdict, which is still unreadable.
     const t = rescueSetup([unreadable, unreadable, approve]);
     await t.heart.startRescue("app", "fix it");
@@ -2680,6 +2680,182 @@ describe("findings the fang judges against the open cards", () => {
     await t.heart.idle();
     expect(fixCards(t)).toEqual(["app/FIX-1"]);
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+  });
+});
+
+describe("review findings need evidence (ADR 0048)", () => {
+  const verdict = (findings: unknown[]) =>
+    `\`\`\`boros-verdict\n${JSON.stringify({ verdict: "changes", findings })}\n\`\`\``;
+  const verification = (answers: Array<[number, boolean]>) =>
+    `\`\`\`boros-verification\n${JSON.stringify({ findings: answers.map(([finding, confirmed]) => ({ finding, confirmed, why: confirmed ? "seen" : "not in the code" })) })}\n\`\`\``;
+  const evidenced = (summary: string) => ({
+    severity: "blocking",
+    file: "src/a.ts",
+    line: 1,
+    summary,
+    evidence: "1: a",
+  });
+
+  /**
+   * APP-1 (and APP-2, open) planned; APP-1's first review answers `first`, later ones approve. The verifier answers
+   * `verifier` (default: a text it cannot read); the fang answers duplicate checks with `duplicates`.
+   */
+  function reviewSetup(
+    first: string,
+    { verifier = "I looked.", duplicates = "No answer.", risk = "low" as Card["risk"] } = {},
+  ) {
+    let reviews = 0;
+    const fixes: string[] = [];
+    const verifiers: string[] = [];
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({
+            action: "create_cards",
+            cards: [
+              newCard("APP-1", { risk }),
+              newCard("APP-2", { title: "Rework the shell", writeScope: ["lib/other/**"] }),
+            ],
+          })}\n\`\`\``;
+        if (opts.level === "investigator") {
+          if (opts.instructions.includes("You are the boros review verifier")) {
+            verifiers.push(opts.instructions);
+            return verifier;
+          }
+          return reviews++ === 0 ? first : approve;
+        }
+        if (text.includes("boros-duplicates")) return duplicates;
+        if (text.includes("The review requested changes")) fixes.push(text);
+        return report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    const run = async () => {
+      await createCards(t.heart, []);
+      await t.heart.command("app", "bite", "APP-1");
+      await t.heart.idle();
+    };
+    const status = () => t.backend.cards.get("app/APP-1")?.status;
+    return { ...t, run, fixes, verifiers, status, reviews: () => reviews };
+  }
+
+  it("merges without a new round when blocking findings cite neither evidence nor a rule", async () => {
+    const t = reviewSetup(verdict([{ severity: "blocking", file: "src/a.ts", summary: "feels wrong" }]));
+    await t.run();
+    expect(t.fixes).toEqual([]);
+    expect(t.verifiers).toEqual([]);
+    expect(t.status()).toBe("done");
+    expect(t.backend.prs[0]?.merged).toBe(true);
+    expect(t.backend.prComments).toEqual([
+      expect.objectContaining({
+        card: "APP-1",
+        pr: 1,
+        body: expect.stringContaining("src/a.ts: feels wrong"),
+      }),
+    ]);
+  });
+
+  it("waits for the user's approval instead of a new round on a high-risk card", async () => {
+    const t = reviewSetup(verdict([{ severity: "blocking", summary: "feels wrong" }]), { risk: "high" });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.status() === "awaiting_approval");
+    expect(t.status()).toBe("awaiting_approval");
+    expect(t.fixes).toEqual([]);
+  });
+
+  it("sends the fang exactly the findings the verifier confirms, then reviews again", async () => {
+    const t = reviewSetup(verdict([evidenced("drops cancelled cards"), evidenced("loses the order")]), {
+      verifier: verification([
+        [1, true],
+        [2, false],
+      ]),
+    });
+    await t.run();
+    expect(t.verifiers[0]).toContain("1. src/a.ts:1: drops cancelled cards\n   Evidence: 1: a");
+    expect(t.fixes).toHaveLength(1);
+    expect(t.fixes[0]).toContain("1. src/a.ts:1: drops cancelled cards");
+    expect(t.fixes[0]).not.toContain("loses the order");
+    expect(t.reviews()).toBe(2);
+    expect(t.status()).toBe("done");
+    expect(t.backend.prComments[0]?.body).toContain("src/a.ts:1: loses the order — not in the code");
+  });
+
+  it("does not send a finding the verifier does not confirm", async () => {
+    const t = reviewSetup(verdict([evidenced("drops cancelled cards")]), {
+      verifier: verification([[1, false]]),
+    });
+    await t.run();
+    expect(t.fixes).toEqual([]);
+    expect(t.status()).toBe("done");
+  });
+
+  it("sends the evidenced findings when the verifier's answer cannot be read", async () => {
+    const t = reviewSetup(
+      verdict([
+        evidenced("drops cancelled cards"),
+        { severity: "blocking", summary: "a hunch", rule: "AGENTS.md" },
+      ]),
+    );
+    await t.run();
+    expect(t.verifiers).toHaveLength(1);
+    expect(t.fixes[0]).toContain("1. src/a.ts:1: drops cancelled cards");
+    expect(t.fixes[0]).toContain("2. a hunch (AGENTS.md)");
+    expect(t.status()).toBe("done");
+  });
+
+  it("posts nits as one pull request comment and never starts a round", async () => {
+    const t = reviewSetup(
+      verdict([
+        { severity: "nit", file: "src/a.ts", line: 1, summary: "rename a" },
+        { severity: "nit", summary: "shorter comment" },
+      ]),
+    );
+    await t.run();
+    expect(t.fixes).toEqual([]);
+    expect(t.status()).toBe("done");
+    expect(t.backend.prComments).toHaveLength(1);
+    expect(t.backend.prComments[0]?.body).toContain("- src/a.ts:1: rename a\n- shorter comment");
+  });
+
+  it("reads legacy string findings as nits", async () => {
+    const t = reviewSetup(verdict(["add a test"]));
+    await t.run();
+    expect(t.fixes).toEqual([]);
+    expect(t.status()).toBe("done");
+    expect(t.backend.prComments[0]?.body).toContain("- add a test");
+  });
+
+  it("files pre-existing findings as follow-up cards and never starts a round", async () => {
+    const t = reviewSetup(
+      verdict([
+        {
+          severity: "pre_existing",
+          file: "lib/shell.ts",
+          summary: "the shell leaks a handle",
+          evidence: "3: open()",
+        },
+      ]),
+    );
+    await t.run();
+    expect(t.fixes).toEqual([]);
+    expect(t.status()).toBe("done");
+    expect(t.backend.cards.get("app/FIX-1")).toMatchObject({
+      title: "the shell leaks a handle",
+      writeScope: ["lib/shell.ts"],
+    });
+  });
+
+  it("deduplicates pre-existing findings against the open cards", async () => {
+    const t = reviewSetup(
+      verdict([{ severity: "pre_existing", file: "lib/shell.ts", summary: "the shell leaks a handle" }]),
+      {
+        duplicates: '```boros-duplicates\n{"findings": [{"finding": 1, "duplicateOf": "APP-2"}]}\n```',
+      },
+    );
+    await t.run();
+    expect([...t.backend.cards.keys()].filter((k) => k.includes("FIX"))).toEqual([]);
+    expect(t.backend.comments.some((c) => c.card === "APP-2" && c.body.includes("lib/shell.ts"))).toBe(true);
   });
 });
 
