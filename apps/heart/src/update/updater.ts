@@ -3,6 +3,18 @@ import { join, resolve } from "node:path";
 import { BOROS_SLUG, type EventName, type Project } from "@boros/shared";
 import { execa } from "execa";
 import { Git } from "../git";
+import {
+  blockedReleases,
+  blockRelease,
+  fetchTags,
+  headTag,
+  isNewer,
+  localTags,
+  newestRelease,
+  prepareRelease,
+  withReleaseLock,
+} from "./release-checkout";
+import { type LaunchdService, relaunchDetached, switchService } from "./service";
 
 /** Written before an update restart; read by the next heart at boot (see deploy-guard.ts). */
 export interface DeployRecord {
@@ -11,6 +23,16 @@ export interface DeployRecord {
   at: string;
   /** Boots of the new version that did not reach "healthy" yet. */
   attempts: number;
+  /**
+   * How the heart moved: along main (ADR 0014), from one release tag to another in the release checkout, or from
+   * main to the release checkout (ADR 0042). Absent in records of older hearts: main.
+   */
+  channel?: "main" | "release" | "migration";
+  /** The release tags, when the heart runs releases. */
+  fromTag?: string | null;
+  toTag?: string;
+  /** After a migration: the agent whose plist was pointed at the release checkout, and its previous plist. */
+  service?: LaunchdService & { backup: string };
 }
 
 export const DEPLOY_FILE = "deploy.json";
@@ -59,6 +81,15 @@ export interface UpdaterDeps {
   fetchEveryMs?: number;
   /** Installs dependencies when the lockfile changed. Tests replace it. */
   install?: (repoDir: string) => Promise<{ ok: boolean; output: string }>;
+  /**
+   * The release checkout (ADR 0042, `~/.boros/release`). A heart running from it follows the newest `vX.Y.Z` tag and
+   * ignores main; a heart running from another checkout moves there once a release tag exists.
+   */
+  releaseDir?: string;
+  /** The heart's launchd agent, pointed at the release checkout by the move. Absent, a heart on main stays there. */
+  service?: LaunchdService;
+  /** Restarts the agent from its rewritten plist. Tests replace it. */
+  relaunch?: (service: LaunchdService) => void;
 }
 
 /**
@@ -82,12 +113,19 @@ export class Updater {
   private bootCommit: string | null = null;
   private lastCheck = 0;
   private lastFetch = 0;
+  /** The release tag due: newer than the running one, or the first one a heart on main moves to. */
+  private release: string | null = null;
+  /** The release tag this heart booted on, when it runs from the release checkout. */
+  private bootTag: string | null = null;
+  /** After a move to the release checkout failed for a reason that may pass (clone, agent), when to try again. */
+  private migrateAfter = 0;
 
   constructor(private readonly d: UpdaterDeps) {}
 
   /** A card or rescue was merged: update if it was boros's own repository. */
   merged(project: Project): void {
-    if (project.slug !== BOROS_SLUG) return;
+    // A release checkout follows tags: merging into main never restarts the heart (ADR 0042).
+    if (this.onRelease() || project.slug !== BOROS_SLUG) return;
     if (!project.repos.some((r) => resolve(r.path) === resolve(this.d.repoDir))) return;
     this.pending = true;
   }
@@ -98,7 +136,12 @@ export class Updater {
 
   /** Whether an update is due or under way: the heart starts no new card or interview meanwhile. */
   holding(): boolean {
-    return this.pending || this.moved !== null || this.updating || this.restarting;
+    return this.pending || this.moved !== null || this.release !== null || this.updating || this.restarting;
+  }
+
+  /** Whether this heart runs from the release checkout. */
+  onRelease(): boolean {
+    return this.d.releaseDir !== undefined && resolve(this.d.releaseDir) === resolve(this.d.repoDir);
   }
 
   /** The drain of an update waiting for running work, or null when none waits. */
@@ -123,16 +166,15 @@ export class Updater {
   async maybeUpdate(): Promise<"idle" | "waiting" | "current" | "restarting" | "failed"> {
     if (this.updating) return "idle";
     const git = new Git(this.d.repoDir);
-    if (this.bootCommit === null) this.bootCommit = await git.head();
-    if (!this.pending && this.moved === null) {
+    if (this.bootCommit === null) {
+      this.bootCommit = await git.head();
+      if (this.onRelease()) this.bootTag = await headTag(git);
+    }
+    if (!this.pending && this.moved === null && this.release === null) {
       const now = this.now();
       if (now - this.lastCheck < (this.d.checkEveryMs ?? 60_000)) return "idle";
       this.lastCheck = now;
-      this.moved = await this.movedOnMain(git);
-      if (!this.moved) {
-        await this.warnIfStuck(git);
-        return "idle";
-      }
+      if (!(await this.look(git))) return "idle";
     }
     // From here no new work starts (holding); running work keeps the update waiting until the drain deadline.
     if (this.drainSince === null) this.drainSince = this.now();
@@ -140,9 +182,13 @@ export class Updater {
     if (checkpoint && (this.now() < this.drainSince + this.drainMs() || this.unsafe())) return "waiting";
     this.updating = true;
     const moved = this.moved;
+    const release = this.release;
     this.pending = false;
     this.moved = null;
+    this.release = null;
     try {
+      if (release !== null)
+        return this.onRelease() ? await this.toRelease(git, release) : await this.migrate(git, release);
       if (moved === null) return await this.update(git);
       // Something may have moved it again while work drained.
       const to = await this.movedOnMain(git);
@@ -151,6 +197,118 @@ export class Updater {
       this.updating = false;
       this.drainSince = null;
     }
+  }
+
+  /**
+   * The periodic look for something to update to. From the release checkout: a newer release tag, never main. From
+   * another checkout: the newest release tag, to move to the release checkout; with none yet, main as before.
+   */
+  private async look(git: Git): Promise<boolean> {
+    if (this.onRelease()) {
+      this.release = await this.newerRelease(git);
+      return this.release !== null;
+    }
+    if (this.d.releaseDir && this.d.service && this.now() >= this.migrateAfter) {
+      this.release = await this.firstRelease(git);
+      if (this.release !== null) return true;
+    }
+    this.moved = await this.movedOnMain(git);
+    if (!this.moved) await this.warnIfStuck(git);
+    return this.moved !== null;
+  }
+
+  /** Fetches origin's tags at most every `fetchEveryMs`. */
+  private async fetchTagsSometimes(git: Git): Promise<void> {
+    if (this.now() - this.lastFetch < (this.d.fetchEveryMs ?? 600_000)) return;
+    this.lastFetch = this.now();
+    await fetchTags(git);
+  }
+
+  /** The newest release tag that is newer than the one this heart booted on and was never refused. */
+  private async newerRelease(git: Git): Promise<string | null> {
+    await this.fetchTagsSometimes(git);
+    const newest = newestRelease(await localTags(git), blockedReleases(this.d.home));
+    return newest && isNewer(newest, this.bootTag) ? newest : null;
+  }
+
+  /** The release a heart on main moves to; with none yet, it says once that it keeps running from main. */
+  private async firstRelease(git: Git): Promise<string | null> {
+    await this.fetchTagsSometimes(git);
+    const newest = newestRelease(await localTags(git), blockedReleases(this.d.home));
+    if (newest) return newest;
+    if (this.d.kvGet("update.noRelease") !== "1") {
+      this.d.kvSet("update.noRelease", "1");
+      this.d.notify(
+        "heart.problem",
+        "boros runs from main",
+        `No vX.Y.Z release of boros exists yet, so the heart keeps running from ${this.d.repoDir} and follows main. It moves to ${this.d.releaseDir} by itself with the first release.`,
+      );
+    }
+    return null;
+  }
+
+  /** From the release checkout: check out the newer tag, prove it and restart onto it (or go back to the old one). */
+  private async toRelease(git: Git, tag: string): Promise<"current" | "restarting" | "failed"> {
+    const before = await git.head();
+    const checkout = await git.tryRun("checkout", "-q", "--detach", "--force", tag);
+    if (!checkout.ok) return this.fail(`git checkout ${tag} failed in ${this.d.repoDir}: ${checkout.out}`);
+    const to = await git.head();
+    if (to === this.bootCommit) return "current";
+    return this.restartOnto(git, to, before, { channel: "release", fromTag: this.bootTag, toTag: tag });
+  }
+
+  /**
+   * From main: prepare the release checkout at `tag` (clone, install, prove it loads, build the UI), point the heart's
+   * agent at it and restart there. Any failure leaves the heart on main and says why; a release that cannot load is
+   * never tried again.
+   */
+  private async migrate(git: Git, tag: string): Promise<"current" | "restarting" | "failed"> {
+    const dir = this.d.releaseDir;
+    const service = this.d.service;
+    if (!dir || !service) return "current";
+    const prepared = await withReleaseLock(this.d.home, () =>
+      prepareRelease({ source: this.d.repoDir, dir, tag }),
+    );
+    // Another process (`boros install`) prepares it right now: look again later.
+    if (prepared === null) return "current";
+    if (!prepared.ok) return this.retryMigration(`it cannot prepare ${dir} at ${tag}: ${prepared.why}`);
+    const refuse = (why: string) => {
+      blockRelease(this.d.home, tag);
+      return this.fail(`${why}. boros keeps running from main; ${tag} is not retried.`);
+    };
+    const r = await (this.d.install ?? pnpmInstall)(dir);
+    if (!r.ok) return refuse(`pnpm install failed for ${tag}: ${r.output.slice(-200)}`);
+    const s = await (this.d.smoke ?? smokeTest)(dir);
+    if (!s.ok) return refuse(`${tag} does not load: ${s.output.slice(-200)}`);
+    const b = await (this.d.build ?? uiBuilder(this.d.home))(dir);
+    if (!b.ok) return refuse(`the UI of ${tag} does not build: ${b.output.slice(-200)}`);
+
+    await this.settle();
+    const from = this.bootCommit ?? (await git.head());
+    const switched = switchService(service, { from: this.d.repoDir, to: dir, home: this.d.home });
+    if (!switched.ok) return this.retryMigration(`it cannot point its agent at ${dir}: ${switched.why}`);
+    const record: DeployRecord = {
+      from,
+      to: prepared.commit,
+      at: new Date().toISOString(),
+      attempts: 0,
+      channel: "migration",
+      fromTag: null,
+      toTag: tag,
+      service: { ...service, backup: switched.backup },
+    };
+    writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
+    this.d.notify("card.handoff", "boros moves to its releases", `Restarting on ${tag} from ${dir}.`);
+    this.restarting = true;
+    (this.d.relaunch ?? relaunchDetached)(service);
+    this.d.restart();
+    return "restarting";
+  }
+
+  /** A move to the release checkout failed for a reason that may pass: say why, and try again in an hour. */
+  private retryMigration(why: string): "failed" {
+    this.migrateAfter = this.now() + 3_600_000;
+    return this.fail(`${why}. It keeps running from main and tries again in an hour.`);
   }
 
   private unsafe(): boolean {
@@ -242,8 +400,15 @@ export class Updater {
    * Prove `to` loads and restart onto it. `before` is where the checkout was before this update moved it: on a
    * failure the checkout goes back there. When something else moved it (before === to), it is left alone.
    */
-  private async restartOnto(git: Git, to: string, before: string): Promise<"restarting" | "failed"> {
+  private async restartOnto(
+    git: Git,
+    to: string,
+    before: string,
+    release?: { channel: "release"; fromTag: string | null; toTag: string },
+  ): Promise<"restarting" | "failed"> {
     const from = this.bootCommit ?? before;
+    const fromName = release?.fromTag ?? from.slice(0, 7);
+    const toName = release?.toTag ?? to.slice(0, 7);
     const changed = await git.run("diff", "--name-only", from, to);
     const depsChanged = changed.split("\n").some((f) => f === "pnpm-lock.yaml" || f.endsWith("package.json"));
     const install = this.d.install ?? pnpmInstall;
@@ -254,13 +419,14 @@ export class Updater {
         if (depsChanged) await install(this.d.repoDir);
       }
       this.d.kvSet("update.blocked", to);
+      if (release) blockRelease(this.d.home, release.toTag);
       return this.fail(
-        `${why}. boros keeps running ${from.slice(0, 7)}; ${to.slice(0, 7)} is not retried. Start a rescue to fix it.`,
+        `${why}. boros keeps running ${fromName}; ${toName} is not retried. Start a rescue to fix it.`,
       );
     };
     if (depsChanged) {
       const r = await install(this.d.repoDir);
-      if (!r.ok) return refuse(`pnpm install failed for ${to.slice(0, 7)}: ${r.output.slice(-200)}`);
+      if (!r.ok) return refuse(`pnpm install failed for ${toName}: ${r.output.slice(-200)}`);
     }
     const s = await smoke(this.d.repoDir);
     if (!s.ok) return refuse(`the new heart does not load: ${s.output.slice(-200)}`);
@@ -269,16 +435,16 @@ export class Updater {
     if (!b.ok) return refuse(`the UI does not build: ${b.output.slice(-200)}`);
 
     await this.settle();
-    const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0 };
+    const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0, ...(release ?? {}) };
     writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
-    this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${to.slice(0, 7)}.`);
+    this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${toName}.`);
     this.restarting = true;
     this.d.restart();
     return "restarting";
   }
 }
 
-async function pnpmInstall(repoDir: string) {
+export async function pnpmInstall(repoDir: string): Promise<{ ok: boolean; output: string }> {
   const r = await execa("pnpm", ["install", "--frozen-lockfile"], { cwd: repoDir, reject: false, all: true });
   return { ok: r.exitCode === 0, output: r.all ?? "" };
 }
@@ -287,7 +453,7 @@ async function pnpmInstall(repoDir: string) {
  * Builds the UI into a folder outside the checkout, then swaps it in: a failed build never leaves the heart without
  * screens, and the checkout stays clean (an untracked folder would stop later updates).
  */
-function uiBuilder(home: string) {
+export function uiBuilder(home: string): (repoDir: string) => Promise<{ ok: boolean; output: string }> {
   return async (repoDir: string) => {
     const next = join(home, "ui-next");
     const r = await execa(
@@ -306,7 +472,7 @@ function uiBuilder(home: string) {
 }
 
 /** Loads every heart module and the settings in a separate process, without starting anything. */
-async function smokeTest(repoDir: string) {
+export async function smokeTest(repoDir: string): Promise<{ ok: boolean; output: string }> {
   const r = await execa("pnpm", ["--filter", "@boros/heart", "exec", "tsx", "src/update/smoke.ts"], {
     cwd: repoDir,
     reject: false,

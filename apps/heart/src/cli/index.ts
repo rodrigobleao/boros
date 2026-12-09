@@ -26,6 +26,10 @@ import { FakeAdapter } from "../runtimes/fake";
 import { Instructions } from "../sessions/instructions";
 import { SessionManager } from "../sessions/manager";
 import { SettingsStore, settingsPaths } from "../settings/store";
+import { adoptRelease } from "../update/adopt";
+import { heartService } from "../update/heart-service";
+import { releaseStatus } from "../update/release-status";
+import type { LaunchdService } from "../update/service";
 import { readWaitStatus, waitingMessage, waitStatusFile } from "../volume/wait";
 import { CONTROL_USAGE, controlRequest, runControl, sendControl } from "./control";
 import { expectedHomeId, stateVolumeChecks } from "./doctor";
@@ -260,8 +264,41 @@ async function evals(paths: BorosPaths, args: string[]): Promise<number> {
   }
 }
 
+/** Restarts the heart's agent from its plist file (launchd caches the definition it loaded). */
+async function reloadAgent(service: LaunchdService): Promise<void> {
+  await execa("launchctl", ["bootout", `${service.domain}/${service.label}`], { reject: false });
+  const r = await execa("launchctl", ["bootstrap", service.domain, service.plist], { reject: false });
+  if (r.exitCode !== 0) throw new Error(`launchctl bootstrap failed: ${String(r.stderr).trim()}`);
+}
+
+/**
+ * Moves the heart to the newest release in the release checkout (ADR 0042). Returns false when there is no release
+ * yet, so the caller keeps the heart on main.
+ */
+async function toRelease(paths: BorosPaths): Promise<boolean> {
+  say(`
+Preparing the release checkout ${paths.release}`);
+  const r = await adoptRelease({
+    repo: paths.repo,
+    release: paths.release,
+    home: paths.home,
+    service: heartService(),
+    relaunch: reloadAgent,
+  });
+  if (r.status === "adopted") {
+    ok(`the heart runs ${r.tag} from ${paths.release}; merging into main no longer restarts it`);
+    return true;
+  }
+  if (r.status === "no-release")
+    warn("no vX.Y.Z release yet: the heart runs from main until the first release");
+  else warn(`the heart stays where it runs: ${r.why}`);
+  return false;
+}
+
 async function upgrade(paths: BorosPaths) {
   say("Upgrading boros");
+  // With releases, an upgrade is a move to the newest release; the development checkout is left as it is.
+  if (await toRelease(paths)) return;
   const git = new Git(paths.repo);
   await git.run("pull", "--ff-only");
   await execa("pnpm", ["install", "--frozen-lockfile"], { cwd: paths.repo, stdio: "inherit" });
@@ -306,6 +343,7 @@ async function runInstall(argv: string[]) {
     process.exitCode = 1;
     return;
   }
+  await toRelease(result.paths);
   await pair(result.paths);
   say(
     "\nNext: expose the UI to your devices with  tailscale serve --bg 7414  and open the https://…ts.net address.",
@@ -396,6 +434,14 @@ async function main() {
       // `boros status` alone, while the boot step waits for its volume: say so rather than the usage.
       const waitingNow = !request && cmd === "status" ? waiting() : null;
       if (waitingNow) return say(waitingMessage(waitingNow));
+      // Which release the heart runs and the newest one (ADR 0042), before the project's status.
+      if (cmd === "status")
+        say(
+          await releaseStatus({ release: paths.release, home: paths.home, repo: paths.repo }).catch(
+            (e: unknown) => `Release: unknown (${e instanceof Error ? e.message : String(e)})`,
+          ),
+        );
+      if (!request && cmd === "status") return;
       if (!request) {
         say("usage: boros <install | start [--demo] | stop | pair | doctor [--isolation] | upgrade>");
         say(`       ${EVAL_USAGE}`);
