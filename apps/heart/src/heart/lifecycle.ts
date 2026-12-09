@@ -36,6 +36,7 @@ export class HeartLifecycle {
   // ---------- lifecycle ----------
 
   start(this: Heart, tickMs = 5_000): void {
+    this.tickMs = tickMs;
     // A heart that boots during an outage keeps probing until the connection returns.
     this.connectivity.start();
     void this.recover()

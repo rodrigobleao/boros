@@ -109,13 +109,17 @@ describe("a fang that makes no progress (HEART-66)", () => {
       respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
       quota: (opts) =>
         opts.level === "executor" && refusals-- > 0
-          ? { resetsAt: new Date(Date.now() + 3_600_000).toISOString() }
+          ? { resetsAt: new Date(t.heart.now().getTime() + 3_600_000).toISOString() }
           : undefined,
       writes: { "src/a.ts": "a\n" },
     });
-    // The pause lasts 600 ms, five times the stall time.
     t.settings.update({ feast: { quotaRetryMinutes: 0.01 } });
-    await t.bite();
+    const bitten = t.bite();
+    await until(() => t.heart.wakeups.get("app", "APP-1") !== null);
+    // The pause lasts 600 ms, five times the stall time; the clock then reaches its wake-up (HEART-23).
+    await new Promise((r) => setTimeout(r, 600));
+    await t.later(600);
+    await bitten;
     expect(t.status()).toBe("done");
     expect(t.interrupts()).toEqual([0]);
   });

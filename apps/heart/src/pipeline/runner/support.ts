@@ -5,6 +5,7 @@ import type { Db } from "../../db/database";
 import { assumptionLines } from "../../decisions/format";
 import type { DecisionService } from "../../decisions/service";
 import type { QuotaWindow } from "../../feast/usage";
+import type { QuotaWakeups } from "../../feast/wakeups";
 import { Git } from "../../git";
 import type { DenialTracker } from "../../judge/denials";
 import type { Judge } from "../../judge/judge";
@@ -31,6 +32,16 @@ export const HELD_NOTE =
 export class HeldOffline extends Error {
   constructor() {
     super("held: boros is offline");
+  }
+}
+
+/**
+ * Thrown to park a run whose quota resets more than a day from now (HEART-23): the run ends held, its lease is
+ * released and its worktree kept, and the card waits in Ready until its stored wake-up is due.
+ */
+export class QuotaParked extends Error {
+  constructor(readonly wakeAt: string) {
+    super(`parked: the quota resets at ${wakeAt}`);
   }
 }
 
@@ -176,6 +187,15 @@ export interface RunnerDeps {
   widenScope?: (project: Project, card: Card, paths: string[], comment: string) => Promise<Card>;
   /** Extra wait after a quota window resets, before the card continues. Tests set 0. */
   quotaMarginMs?: number;
+  /**
+   * Quota pauses kept in the database (HEART-23): a pause survives a restart, and the tick resumes it when due.
+   * Absent, a pause waits in this process only, polling every tick interval.
+   */
+  wakeups?: QuotaWakeups;
+  /** The clock quota pauses are compared with (tests inject one). */
+  now?: () => Date;
+  /** The heart's tick interval: no quota pause holds a timer longer than this. */
+  tickMs?: () => number;
   /**
    * A card paused for quota had a turn accepted again: the window has room, so everything else waiting on it may
    * resume. `since` is when the card's pause began.

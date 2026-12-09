@@ -155,7 +155,8 @@ export class HeartQuota {
 
   /** A provider reading showed that a window of `runtime` reset: its paused cards and paused eats resume. */
   quotaReset(this: Heart, runtime: RuntimeId, window: QuotaWindow): void {
-    this.runner.wakeQuota({ runtime, window });
+    // Stored wake-ups become due at once: parked cards start on the next tick.
+    if (this.runner.wakeQuota({ runtime, window }).length > 0) this.tickSoon();
     this.wakeResearch({ runtime, window });
     this.wakeInterviews({ runtime, window });
     const why = `The ${window === "weekly" ? "weekly" : "session"} window of ${runtime} reset`;
@@ -169,7 +170,7 @@ export class HeartQuota {
    */
   quotaRestored(this: Heart, runtime: RuntimeId, window: QuotaWindow, since: Date): void {
     this.usage.restored(runtime, window, since);
-    this.runner.wakeQuota({ runtime, window });
+    if (this.runner.wakeQuota({ runtime, window }).length > 0) this.tickSoon();
     this.wakeResearch({ runtime, window });
     this.wakeInterviews({ runtime, window });
     const why = `${runtime} accepts work again`;
@@ -241,7 +242,8 @@ export class HeartQuota {
 
   /**
    * `boros resume <project>`: the user says the quota is back. Every quota pause of the project ends at once: its
-   * paused cards resend their message in the same session and branch, its paused interviews continue, and an eat paused for quota resumes. The last
+   * stored wake-ups become due, its paused cards resend their message in the same session and branch, parked ones
+   * start again on their branch, its paused interviews continue, and an eat paused for quota resumes. The last
    * readings' percentages stop counting, so the eat is not paused again by them; the next reading tells.
    */
   async resumeQuota(this: Heart, projectSlug: string): Promise<string> {

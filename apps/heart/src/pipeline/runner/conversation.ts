@@ -1,5 +1,6 @@
 import type { Card, EventName, Project } from "@boros/shared";
 import type { QuotaWindow } from "../../feast/usage";
+import { LOOP_CAP } from "../../feast/wakeups";
 import { Git } from "../../git";
 import { type RelatedCard, relatedCardIds, relatedCardsBrief } from "../../project/brief";
 import { type FangReport, parseFangReport } from "../../sessions/protocol";
@@ -83,6 +84,7 @@ export class RunnerConversation {
         if (!blocked) return null;
         message = `${await this.catchUp(worktree, yieldTo)}${blockedNote(blocked)} Then go on with this:\n\n${message}`;
       }
+      const sentAt = this.clock().getTime();
       const turn = await this.watchedTurn(project, card, sessionId, message);
       if (this.cancelledWhy(project, card)) return null;
       if (turn === "stalled") {
@@ -116,8 +118,23 @@ export class RunnerConversation {
       // send the same message. A refused retry costs no quota and just keeps the pause.
       if (turn.isError && turn.quota) {
         const first = paused === null;
-        paused ??= { window: turn.quota.window === "weekly" ? "weekly" : "session", since: new Date() };
-        if (!(await this.waitForQuota(project, card, sessionId, turn.quota, first))) return null;
+        paused ??= { window: turn.quota.window === "weekly" ? "weekly" : "session", since: this.clock() };
+        const waited = await this.waitForQuota(project, card, sessionId, worktree, turn.quota, {
+          first,
+          turnMs: this.clock().getTime() - sentAt,
+          tokens: turn.tokens,
+        });
+        if (waited === "cancelled") return null;
+        if (waited === "loop") {
+          this.freshStarts.delete(sessionId);
+          return this.heartStop("quota_loop", {
+            status: "blocked",
+            summary: `The runtime refused the card for quota again within a minute of each of its last ${LOOP_CAP} resumes: its work is kept on its branch.`,
+            decisions: [],
+            lessons: [],
+            findings: [],
+          });
+        }
         continue;
       }
       // A turn that failed because boros is offline is no failure of the agent: hold the card, then send it again.
@@ -127,6 +144,8 @@ export class RunnerConversation {
           continue;
         }
       }
+      // A turn accepted again ends the card's quota episode, also one a restart carried over.
+      if (!turn.isError) this.d.wakeups?.clear(project.slug, card.id);
       if (paused && !turn.isError) {
         this.quotaBack(project, sessionId, paused);
         paused = null;

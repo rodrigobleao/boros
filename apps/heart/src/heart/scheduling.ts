@@ -17,7 +17,7 @@ import {
   type SchedulingInput,
   type Want,
 } from "../scheduler/select";
-import { HEART_CARD } from "./support";
+import { ADOPT, HEART_CARD, LESSONS, RESCUE } from "./support";
 
 /** The scheduler tick: which cards start, the express and urgent slots, and the merge lock. */
 export class HeartScheduling {
@@ -97,10 +97,13 @@ export class HeartScheduling {
   /** The cards the heart may start, among those passing `filter`. */
   startable(this: Heart, cards: Card[], filter: (c: Card) => boolean): (c: Card) => boolean {
     const unproduced = unproducedContracts(cards);
+    const now = this.now();
     return (c) =>
       !HEART_CARD.test(c.id) &&
       !unproduced.has(c.id) &&
       !this.editing.has(`${c.project}/${c.id}`) &&
+      // Paused for quota: it stays in Ready, held until its stored wake-up is due (HEART-23).
+      !this.wakeups.holding(c.project, c.id, now) &&
       filter(c);
   }
 
@@ -270,6 +273,7 @@ export class HeartScheduling {
     const lines = [
       ...(offline ? [offline] : []),
       ...this.staleQuota(),
+      ...this.quotaWaits(),
       ...(this.diskLow
         ? [`Machine: no new card starts while the ${this.diskLow}; running cards continue.`]
         : []),
@@ -411,6 +415,10 @@ export class HeartScheduling {
   async tick(this: Heart): Promise<FeastState> {
     if (this.recovering) await this.recovering;
     const s = this.d.settings.get();
+    // Before anything is dispatched: a tick late by more than two intervals (the machine slept, the loop stalled)
+    // first reconciles leases nobody holds, and every tick resumes the quota wake-ups that came due (HEART-23).
+    if (this.lateTick()) this.reconcileLeases();
+    this.wakeDueQuota();
     // A plan changed in Settings clears that runtime's readings before anything plans on them.
     for (const runtime of RUNTIMES) this.usage.followPlan(runtime);
     const projects = this.projects.list();
@@ -575,5 +583,64 @@ export class HeartScheduling {
         this.problem(e, `retrying ${due.card} automatically`);
       }
     }
+  }
+
+  /** Whether this tick comes more than two intervals after the last one. */
+  lateTick(this: Heart): boolean {
+    return this.lastTickAt !== null && this.now().getTime() - this.lastTickAt.getTime() > 2 * this.tickMs;
+  }
+
+  /**
+   * Release the leases no work of this process holds: not a running card's (or one awaiting approval), nor an
+   * adoption's, a lessons card's or a rescue's, which hold their own. Returns the keys released.
+   */
+  reconcileLeases(this: Heart): string[] {
+    const released: string[] = [];
+    for (const l of this.d.db.all<{ project: string; card_id: string }>(
+      "SELECT project, card_id FROM leases",
+    )) {
+      const key = `${l.project}/${l.card_id}`;
+      if (this.running.has(key) || ADOPT.test(l.card_id) || LESSONS.test(l.card_id) || RESCUE.test(l.card_id))
+        continue;
+      this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", l.project, l.card_id);
+      released.push(key);
+    }
+    if (released.length > 0)
+      this.d.log?.warn(`late tick: released leases nothing holds (${released.join(", ")})`);
+    return released;
+  }
+
+  /**
+   * Resume every quota wake-up that is due, each taken by compare-and-set so no other heart resumes it too: a card
+   * waiting in this process resends its message; a card out of the runner (parked, or a restart came between) is
+   * started first by this tick, ahead of new cards and whether or not its project eats. Returns the keys resumed.
+   */
+  wakeDueQuota(this: Heart): string[] {
+    const woken = this.runner.wakeDueQuota();
+    for (const w of this.wakeups.due(this.now())) {
+      const key = `${w.project}/${w.card}`;
+      // Its run is in this process: it takes its own wake-up.
+      if (this.running.has(key)) continue;
+      if (!this.wakeups.consume(w.project, w.card, this.now())) continue;
+      const card = this.cachedCard(w.project, w.card);
+      if (card?.status !== "ready") {
+        // Cancelled, finished or moved meanwhile: nothing waits for the quota any more.
+        this.wakeups.clear(w.project, w.card);
+        continue;
+      }
+      this.rememberResume(key);
+      woken.push(key);
+    }
+    return woken;
+  }
+
+  /** One line per card waiting for a quota reset, for the status files. */
+  quotaWaits(this: Heart): string[] {
+    return this.wakeups
+      .pending()
+      .map(
+        (w) =>
+          `Quota: ${w.card} of ${w.project} waits for the quota reset (${w.runtime ?? "its runtime"}, ${w.window} window) until ${w.wakeAt}${w.parked ? "; parked in Ready, its lease and slot free" : ""}.`,
+      );
   }
 }
