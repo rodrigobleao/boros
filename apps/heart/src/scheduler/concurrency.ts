@@ -143,7 +143,7 @@ export function symbolsOf(card: Card | undefined): Set<string> {
 }
 
 /** The narrower of two overlapping scopes: what both may write. */
-function region(a: Scope, b: Scope): Scope {
+export function region(a: Scope, b: Scope): Scope {
   return staticPrefix(a.glob).length >= staticPrefix(b.glob).length ? a : b;
 }
 
@@ -194,6 +194,7 @@ export function conflictWith(candidate: Holder, holders: Holder[], rules: Concur
         if (k.kind === "lock")
           return {
             regions: [k.region],
+            until: h.id,
             reason:
               rules.shared <= 1 && k.why === "shared file"
                 ? `its write scope overlaps ${h.id} (${k.region.glob})`
@@ -216,6 +217,7 @@ export function conflictWith(candidate: Holder, holders: Holder[], rules: Concur
         if (on.length >= rules.shared)
           return {
             regions: [k.region],
+            until: on.map((x) => x.id).join(" or "),
             reason: `${on.length} cards already write ${k.region.glob} (${on.map((x) => x.id).join(", ")}), the limit of scheduler.sharedFileConcurrency (${rules.shared})`,
           };
       }
@@ -226,5 +228,7 @@ export function conflictWith(candidate: Holder, holders: Holder[], rules: Concur
 export interface Conflict {
   /** What the card waits for: the files it would share beyond the rules. */
   regions: Scope[];
+  /** The running card (or cards, "A-1 or B-1") whose end frees what the card waits for. */
+  until: string;
   reason: string;
 }

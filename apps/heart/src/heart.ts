@@ -91,6 +91,7 @@ import {
   pickBatch,
   planBatch,
   type SchedulingInput,
+  type Want,
 } from "./scheduler/select";
 import { ScopeWaits } from "./scheduler/waits";
 import { cardChatTitle, titleFromMessage } from "./sessions/chats";
@@ -818,7 +819,13 @@ export class Heart {
       if (card?.status !== "ready") continue;
       // Like any start, it waits while it is being edited, its write scope overlaps a running card's lease or a
       // contract it consumes is not ready (recover() released every lease, so nothing else guards the scope).
-      const picked = this.pick(cards, (c) => c.id === id);
+      // It competes with the cards its project may start, so it respects their reservations (FIX-99).
+      const eligible = this.economy.eligible(slug);
+      const picked = this.pick(
+        cards,
+        (c) => c.id === id || eligible(c),
+        (c) => c.id === id,
+      );
       if (!picked) {
         left.push(key);
         continue;
@@ -3039,6 +3046,13 @@ export class Heart {
         if (waits.length > 0) return `${target.id} cannot start yet: it waits for ${waits.join(", ")}.`;
         if (this.editing.has(`${project.slug}/${target.id}`))
           return `${target.id} is being edited: try again in a moment.`;
+        // Files reserved for a card that waited longer are not taken by a bite either (FIX-99).
+        const eligible = this.economy.eligible(project.slug);
+        const reserved = arg
+          ? this.reservedReason(cards, target.id, (c) => c.id === target.id || eligible(c))
+          : null;
+        if (reserved)
+          return `${target.id} cannot start yet: ${reserved}. Bite it again once they are free, or eat ${project.slug} to start it then.`;
         if (this.updater.holding())
           return `${target.id} waits: ${this.updateStatus()} Bite it again after the restart.`;
         this.launch(project, target);
@@ -3208,17 +3222,29 @@ export class Heart {
     this.hub.publish({ type: "digest.updated", project }, project);
   }
 
-  private pick(cards: Card[], filter: (c: Card) => boolean): Card | undefined {
+  /**
+   * The next card to start: of the cards passing `filter`, in the scheduler's order, the first that `want` accepts and
+   * that can start now. Every card passing `filter` competes, so a path that starts one given card (`want`) still
+   * respects the files reserved for the aged cards ahead of it (FIX-99).
+   */
+  private pick(cards: Card[], filter: (c: Card) => boolean, want: Want = () => true): Card | undefined {
+    return pickBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), want)[0];
+  }
+
+  /** The cards the heart may start, among those passing `filter`. */
+  private startable(cards: Card[], filter: (c: Card) => boolean): (c: Card) => boolean {
     const unproduced = unproducedContracts(cards);
-    return pickBatch(
-      this.schedulingInput(cards),
-      1,
-      (c) =>
-        !HEART_CARD.test(c.id) &&
-        !unproduced.has(c.id) &&
-        !this.editing.has(`${c.project}/${c.id}`) &&
-        filter(c),
-    )[0];
+    return (c) =>
+      !HEART_CARD.test(c.id) &&
+      !unproduced.has(c.id) &&
+      !this.editing.has(`${c.project}/${c.id}`) &&
+      filter(c);
+  }
+
+  /** Why a card cannot take its files now because they are reserved for an aged card ahead of it, or null (FIX-99). */
+  private reservedReason(cards: Card[], id: string, filter: (c: Card) => boolean): string | null {
+    const plan = planBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), (c) => c.id === id);
+    return plan.reserved.has(id) ? (plan.waiting.get(id) ?? null) : null;
   }
 
   /** Cards running work a restart would interrupt: every running card except those awaiting approval. */
@@ -3619,7 +3645,7 @@ export class Heart {
       }
       if (left <= 0) continue;
       const eligible = this.economy.eligible(slug);
-      const picked = this.pick(cards, (c) => c.id === id && eligible(c));
+      const picked = this.pick(cards, eligible, (c) => c.id === id);
       if (!picked) continue;
       this.launch(project, picked);
       this.markStarted(cardsBy, slug, id);
@@ -3635,7 +3661,7 @@ export class Heart {
       const cards = cardsBy.get(project.slug);
       if (!cards) continue;
       const eligible = this.economy.eligible(project.slug);
-      const card = this.pick(cards, (c) => isCriticalFix(c) && eligible(c));
+      const card = this.pick(cards, eligible, isCriticalFix);
       if (!card) continue;
       this.launch(project, card, true);
       this.markStarted(cardsBy, project.slug, card.id);
@@ -3663,7 +3689,7 @@ export class Heart {
         if (this.running.has(asked) && this.runner.pauseRequested(p, c)) continue;
       }
       const eligible = this.economy.eligible(slug);
-      if (!this.pick(cards, (c) => c.id === id && eligible(c))) continue;
+      if (!this.pick(cards, eligible, (c) => c.id === id)) continue;
       const candidates = this.runner
         .pausable()
         .filter((c) => c.project === slug && `${slug}/${c.id}` !== this.express);

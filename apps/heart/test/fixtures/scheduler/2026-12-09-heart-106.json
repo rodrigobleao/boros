@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-09",
+  "note": "Reconstructed: the scopes are representative of boros's board when HEART-106 waited 2973 rounds, not copied from it. HEART-106 (a refactor, so every overlap locks) waits for apps/heart/src/heart.ts, which FIX-23 holds. A stream of fixes keeps taking its other files: one is always Ready on heart.test.ts, one on runner.ts and one on heart.ts, each running 2 rounds, and UI cards that touch none of them keep arriving. Before FIX-99 the aged refactor only held the first file it conflicted on, so whenever FIX-23 or a fix ended, another fix had already taken one of its other files.",
+  "maxAgents": 10,
+  "rounds": 2973,
+  "runRounds": 2,
+  "holderEndsAt": 8,
+  "waiting": {
+    "id": "HEART-106",
+    "type": "refactor",
+    "title": "Split heart.ts, heart.test.ts and runner.ts into modules by subject",
+    "writeScope": [
+      "apps/heart/src/heart.ts",
+      "apps/heart/src/heart.test.ts",
+      "apps/heart/src/pipeline/runner.ts",
+      "apps/heart/src/pipeline/runner.test.ts",
+      "apps/heart/src/heart/**",
+      "apps/heart/src/pipeline/runner/**"
+    ],
+    "createdAt": "2026-12-05T03:00:00Z"
+  },
+  "holder": {
+    "id": "FIX-23",
+    "type": "fix",
+    "title": "Undoing a cancel does not reopen the pull request, and a retry reuses a closed one",
+    "writeScope": ["apps/heart/src/heart.ts", "apps/heart/src/github/cards.ts", "brain/CHANGELOG.md"],
+    "createdAt": "2026-12-04T00:00:00Z"
+  },
+  "stream": [
+    { "prefix": "TEST", "type": "fix", "writeScope": ["apps/heart/src/heart.test.ts", "brain/CHANGELOG.md"] },
+    { "prefix": "RUN", "type": "fix", "writeScope": ["apps/heart/src/pipeline/runner.ts"] },
+    { "prefix": "HEART", "type": "fix", "writeScope": ["apps/heart/src/heart.ts", "docs/operations.md"] }
+  ],
+  "unrelated": [{ "prefix": "UI", "type": "fix", "writeScope": ["apps/ui/src/components/{id}/**"] }]
+}
