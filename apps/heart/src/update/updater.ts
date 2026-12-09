@@ -168,6 +168,11 @@ export class Updater {
   private migrateAfter = 0;
   /** The commit the due update goes to, and whether it replaces the session supervisor; null until decided. */
   private plan: { to: string; replaces: boolean } | null = null;
+  /** Since when a due update has been asked about without `maybeUpdate` completing (ms); null once it does. */
+  private unreachedSince: number | null = null;
+  /** The hold was given up on, and said so. */
+  private released = false;
+  private offline: () => boolean = () => false;
 
   constructor(private readonly d: UpdaterDeps) {}
 
@@ -196,15 +201,50 @@ export class Updater {
     return this.pending;
   }
 
+  /** While offline the heart skips `maybeUpdate` on purpose: that time never counts against the tick. */
+  watchConnection(offline: () => boolean): void {
+    this.offline = offline;
+  }
+
   /**
    * Whether an update is draining or under way: the heart starts no new card or interview meanwhile (but backfill,
-   * see `drain`). While the batch window is open it does not hold.
+   * see `drain`). While the batch window is open it does not hold. Nor does it once the tick has not reached the
+   * update for the whole drain deadline: a tick that fails or hangs before `maybeUpdate` would hold new work forever.
    */
   holding(): boolean {
-    if (this.drainSince !== null || this.updating || this.restarting) return true;
+    if (this.updating || this.restarting) return true;
+    return this.due() && !this.stalled();
+  }
+
+  private due(): boolean {
+    if (this.drainSince !== null) return true;
     // A due change whose window closed (or that cannot wait) holds even before the next tick starts its drain.
     if (!this.pending && this.moved === null && this.release === null) return false;
     return this.urgent !== null || this.now() >= (this.batchSince ?? this.now()) + this.batchMs();
+  }
+
+  /**
+   * Whether a due update has waited for the whole drain deadline without `maybeUpdate` completing; reports it once.
+   * At least a minute, so no drain time is short enough to give up between two ticks.
+   */
+  private stalled(): boolean {
+    if (this.offline()) {
+      this.unreachedSince = null;
+      return false;
+    }
+    this.unreachedSince ??= this.now();
+    const waited = this.now() - this.unreachedSince;
+    if (waited < Math.max(this.drainMs(), 60_000)) return false;
+    if (!this.released) {
+      this.released = true;
+      const due = this.urgent ?? (this.merges > 0 ? `${this.merges} change(s) wait` : "it was draining");
+      this.d.notify(
+        "heart.problem",
+        "boros's update is stuck",
+        `An update is due (${due}), but for ${Math.floor(waited / 60_000)} min no scheduling tick got through the self-update step: the tick fails or hangs. New cards start again meanwhile; the heart's log has the tick's error.`,
+      );
+    }
+    return true;
   }
 
   /** Whether this heart runs from the release checkout. */
@@ -228,7 +268,10 @@ export class Updater {
    * update is under way).
    */
   drain(): Drain | null {
+    // Asked on every tick, offline ones included: forget the wait there too (see `stalled`).
+    if (this.offline()) this.unreachedSince = null;
     if (this.drainSince === null || !this.plan?.replaces || this.updating || this.restarting) return null;
+    if (this.released) return null;
     return { since: this.drainSince, deadline: this.drainSince + this.drainMs() };
   }
 
@@ -250,6 +293,13 @@ export class Updater {
    * so the running heart never stays behind its own code. Updates only once nothing would be interrupted.
    */
   async maybeUpdate(): Promise<"idle" | "batched" | "waiting" | "current" | "restarting" | "failed"> {
+    const outcome = await this.step();
+    this.unreachedSince = null;
+    this.released = false;
+    return outcome;
+  }
+
+  private async step(): Promise<"idle" | "batched" | "waiting" | "current" | "restarting" | "failed"> {
     if (this.updating) return "idle";
     const git = new Git(this.d.repoDir);
     if (this.bootCommit === null) {
