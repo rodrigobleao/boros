@@ -7,6 +7,9 @@ export type { CardChanges } from "../github/native";
 
 export type CheckState = "success" | "pending" | "failure" | "cancelled" | "none";
 
+/** `closed` is closed without a merge. */
+export type PullRequestState = "open" | "closed" | "merged";
+
 /** Where cards, pull requests and merges live. GitHub in production; in memory for tests and demos. */
 export interface CardsBackend {
   listCards(project: Project): Promise<Card[]>;
@@ -34,6 +37,9 @@ export interface CardsBackend {
     title: string,
     body: string,
   ): Promise<{ number: number; url: string }>;
+  pullRequestState(project: Project, card: Card, pr: number): Promise<PullRequestState>;
+  /** Open a closed, unmerged pull request again. False when GitHub refuses (e.g. its branch was recreated). */
+  reopenPullRequest(project: Project, card: Card, pr: number): Promise<boolean>;
   /** CI on a branch's latest commit. `cancelled`: a check was cancelled, often before it ran (no runner). */
   checks(project: Project, card: Card, branch: string): Promise<CheckState>;
   /** Run the branch's cancelled CI again. */
@@ -128,6 +134,14 @@ export class GitHubBackend implements CardsBackend {
     return (await this.gh()).openPullRequest(repoOf(project, card), branch, base, title, body);
   }
 
+  async pullRequestState(project: Project, card: Card, pr: number): Promise<PullRequestState> {
+    return (await this.gh()).pullRequestState(repoOf(project, card), pr);
+  }
+
+  async reopenPullRequest(project: Project, card: Card, pr: number): Promise<boolean> {
+    return (await this.gh()).reopenPullRequest(repoOf(project, card), pr);
+  }
+
   async checks(project: Project, card: Card, branch: string): Promise<CheckState> {
     return (await this.gh()).checks(repoOf(project, card), branch);
   }
@@ -152,7 +166,15 @@ export class GitHubBackend implements CardsBackend {
 /** In-memory backend: used by the test suite and the offline demo. */
 export class MemoryBackend implements CardsBackend {
   cards = new Map<string, Card>();
-  prs: Array<{ card: string; branch: string; number: number; merged: boolean; closed?: boolean }> = [];
+  prs: Array<{
+    card: string;
+    branch: string;
+    number: number;
+    merged: boolean;
+    closed?: boolean;
+    /** Set by a test: GitHub would refuse to open it again. */
+    reopenRefused?: boolean;
+  }> = [];
   comments: Array<{ card: string; body: string }> = [];
   prComments: Array<{ card: string; pr: number; body: string }> = [];
   /** CI states returned one per call, then `none`; branches whose CI was run again. */
@@ -200,6 +222,20 @@ export class MemoryBackend implements CardsBackend {
     return { number, url: `memory://pr/${number}` };
   }
 
+  async pullRequestState(_project: Project, _card: Card, pr: number): Promise<PullRequestState> {
+    const p = this.prs.find((x) => x.number === pr);
+    if (!p) throw new Error(`no pull request #${pr}`);
+    if (p.merged) return "merged";
+    return p.closed ? "closed" : "open";
+  }
+
+  async reopenPullRequest(_project: Project, _card: Card, pr: number): Promise<boolean> {
+    const p = this.prs.find((x) => x.number === pr);
+    if (!p || p.merged || p.reopenRefused) return false;
+    p.closed = false;
+    return true;
+  }
+
   async checks(): Promise<CheckState> {
     return this.checkStates.shift() ?? "none";
   }
@@ -210,6 +246,8 @@ export class MemoryBackend implements CardsBackend {
 
   async merge(_project: Project, _card: Card, pr: number): Promise<void> {
     const p = this.prs.find((x) => x.number === pr);
+    // As GitHub does.
+    if (p?.closed) throw new Error("Pull Request is not mergeable");
     if (p) p.merged = true;
   }
 

@@ -928,7 +928,6 @@ export class Heart {
           this.problem(e, `closing ${card.id}'s pull request`);
           return [] as number[];
         });
-      if (closed.length > 0) this.runner.forgetPullRequest(project.slug, card.id);
       if (closed.length > 0)
         await this.backend
           .comment(project, card, `Closed its pull request(s): ${closed.map((n) => `#${n}`).join(", ")}.`)
