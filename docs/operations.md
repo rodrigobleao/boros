@@ -124,6 +124,7 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 | --- | --- |
 | a fang or a reviewer works | the card goes back to Ready and runs again, on its branch with the work it had, and on its pull request when it had one |
 | a card waits for the runtime's quota | the same; if the quota is still used up, it pauses again |
+| a card is held because boros is offline | it stays In progress and resumes in its own session once the internet answers |
 | a card awaits your approval | it still waits, with the same pull request; no agent runs |
 | an approved card merges | it merges without asking again |
 | a card is blocked, even if its run has not let go of it yet | it stays blocked; an automatic retry still happens at the stored time |
@@ -132,6 +133,28 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 **The crash-only suite** (`pnpm test:crash`, part of `pnpm check` and a CI job on every pull request) proves this:
 each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
 sends it SIGKILL in one of these states and starts another on the same folders.
+
+## Losing the internet
+
+boros pauses cleanly when the Mac loses its connection, and resumes by itself (FIX-77). A failed call to GitHub or a
+runtime that looks like a lost connection (`ENOTFOUND`, `ECONNRESET`, `fetch failed`, "Connection error"…) makes the
+heart probe the internet (`HEAD https://api.github.com`); only when that fails too is boros **offline**:
+
+- running cards are **held**, never blocked: a fang waits in its turn with its session open, or its run stops with
+  its worktree and session kept; the card stays In progress;
+- nothing new starts (the scheduler, `bite`, automatic retries, lessons, interviews and self-updates wait);
+- GitHub card writes (status, edits, comments) go to an ordered outbox in the state database; the card cache takes
+  them at once and reconciles with GitHub stop until they are applied;
+- one `machine.problem` notification says `boros is offline since HH:MM`; failed reconciles notify nothing more;
+- the board, `boros status` and the head's facts show `Offline since HH:MM`.
+
+The heart probes every 30 seconds. When the internet answers, it applies the queued writes in order, sends one
+`boros is back online` notification saying how long the outage lasted, and resumes each held card in its own session
+(on its branch, in its worktree). The offline state, the held cards and the outbox are kept in the state database: a
+restart during the outage keeps the held cards In progress (never back to Ready) and resumes them once online. Quota
+windows are not touched by an outage.
+
+A network error while the probe answers is a blip: it is handled as before (a `machine.problem` at most once per hour).
 
 ## State replica and snapshots
 

@@ -82,7 +82,31 @@ import {
 } from "./scope-widening";
 import { applyWrite, type PreparedWrite, prepareWrite, scopeMatcher } from "./write-request";
 
-export type Outcome = "merged" | "awaiting_approval" | "blocked" | "needs_decision" | "cancelled";
+/** `held`: boros went offline during the run; the card keeps its worktree and session and resumes when online. */
+export type Outcome = "merged" | "awaiting_approval" | "blocked" | "needs_decision" | "cancelled" | "held";
+
+/** Why a held card's fang was resumed: the connection was lost while it ran (FIX-77). */
+export const OFFLINE_REASON =
+  "boros lost its internet connection while this card ran; it continues now that the connection is back.";
+
+/** What a held card's fang hears when boros goes offline. */
+export const HELD_NOTE =
+  "Held: boros is offline. This card keeps its session, its worktree and its branch, and continues by itself when the connection returns.";
+
+/** Thrown to hold a run whose agent session cannot wait in this process for the connection to return. */
+class HeldOffline extends Error {
+  constructor() {
+    super("held: boros is offline");
+  }
+}
+
+/** The heart's view of the connection (FIX-77), as the runner uses it. */
+export interface RunnerConnectivity {
+  failed(e: unknown): Promise<"offline" | "online" | "other">;
+  waitOnline(): Promise<void>;
+  hold(project: string, card: string): void;
+  release(project: string, card: string): void;
+}
 
 /** A reviewer's verdict with the diff it reviewed, or its text when the verdict block cannot be read. */
 type ChewReview = { kind: "verdict"; verdict: ChewVerdict; diff: string } | { kind: "unread"; text: string };
@@ -267,6 +291,11 @@ export interface RunnerDeps {
   conflictProtocol?: () => string;
   /** Runs the package manager that regenerates a conflicted lockfile (tests use a fake). */
   lockfileExec?: LockfileExec;
+  /**
+   * The connection (FIX-77): a run or a turn that fails because boros is offline is held, never blocked. Absent, a
+   * lost connection fails it as any error does.
+   */
+  connectivity?: RunnerConnectivity;
 }
 
 /** A card paused for quota: what it waits on, and how to wake it at once. */
@@ -346,6 +375,8 @@ export class CardRunner {
   private scopes = new Map<string, PendingScope>();
   /** Cards paused until their runtime's quota resets (project/card -> what they wait on, wake them early). */
   private pauses = new Map<string, QuotaPause>();
+  /** Runs that ended held because boros went offline (project/card): their worktree and sessions stay. */
+  private heldRuns = new Set<string>();
   /** Cards parked until other cards end (project/card -> what they wait for). Their agent slots are free. */
   private parked = new Map<string, Parked>();
   /** The fang and reviewer sessions of running cards, kept so the next run resumes them after a restart. */
@@ -880,6 +911,11 @@ export class CardRunner {
       outcome = await this.execute(project, card);
       return outcome;
     } catch (e) {
+      // Offline: the card is held, never blocked; it resumes with its session when the connection returns.
+      if (this.heldRuns.delete(key)) {
+        outcome = "held";
+        return outcome;
+      }
       // A run that crashed leaves nobody to move its card on: it is blocked with the error as its reason.
       await this.blockCrashed(project, card, e);
       throw e;
@@ -889,8 +925,8 @@ export class CardRunner {
         this.questions.delete(fang);
         this.freshStarts.delete(fang);
       }
-      // The run ended in this process: nothing of it is left for a restart to resume.
-      this.resumable.forget("fang", project.slug, card.id);
+      // The run ended in this process: nothing of it is left for a restart to resume, unless it is held.
+      if (outcome !== "held") this.resumable.forget("fang", project.slug, card.id);
       this.restarts.delete(key);
       this.active.delete(key);
       this.parked.delete(key);
@@ -1216,10 +1252,15 @@ export class CardRunner {
       // The merge ran its course: an approval is only kept across a crash.
       this.forgetApproval(project.slug, card.id);
       return outcome;
+    } catch (e) {
+      if (await this.holdOffline(project, card, e)) this.heldRuns.add(`${project.slug}/${card.id}`);
+      throw e;
     } finally {
       this.merging.delete(`${project.slug}/${card.id}`);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
-      await git.removeWorktree(worktree).catch(() => {});
+      // A held card's worktree holds its work in progress: its next run continues in it.
+      if (!this.heldRuns.has(`${project.slug}/${card.id}`))
+        await git.removeWorktree(worktree).catch(() => {});
     }
   }
 
@@ -1359,6 +1400,8 @@ export class CardRunner {
       this.forgetApproval(project.slug, card.id);
       return outcome;
     } catch (e) {
+      // Offline (FIX-77): held, its approval kept; it merges once the connection returns.
+      if (await this.holdOffline(project, card, e)) return "held";
       // As in run(): a crash leaves nobody to move the card on, so it is blocked with the error as its reason. An
       // approval already given stays recorded: the same files merge without asking again.
       await this.blockCrashed(project, card, e);
@@ -1626,6 +1669,13 @@ export class CardRunner {
         paused ??= { window: turn.quota.window === "weekly" ? "weekly" : "session", since: new Date() };
         if (!(await this.waitForQuota(project, card, sessionId, turn.quota, first))) return null;
         continue;
+      }
+      // A turn that failed because boros is offline is no failure of the agent: hold the card, then send it again.
+      if (turn.isError && !turn.quota && this.d.connectivity) {
+        if ((await this.d.connectivity.failed(turn.text)) === "offline") {
+          if (!(await this.waitOnline(project, card, sessionId))) return null;
+          continue;
+        }
       }
       if (paused && !turn.isError) {
         this.quotaBack(project, sessionId, paused);
@@ -2187,10 +2237,11 @@ export class CardRunner {
     try {
       const ask = "Review the change now. Finish with the boros-verdict block.";
       const reason = this.restarts.get(`${project.slug}/${card.id}`) ?? CRASH_REASON;
-      let turn = await this.d.sessions.send(
+      let turn = await this.sendHeld(
+        project,
+        card,
         chew.id,
         previous ? chewRestartMessage(reason, await restartHead(worktree, null, base)) : ask,
-        "heart",
       );
       if (turn.resumeRefused) {
         await this.d.backend
@@ -2200,7 +2251,7 @@ export class CardRunner {
           );
         this.d.sessions.end(chew.id);
         this.d.sessions.start({ ...spec, id: chew.id });
-        turn = await this.d.sessions.send(chew.id, ask, "heart");
+        turn = await this.sendHeld(project, card, chew.id, ask);
       }
       // A reviewer that could not review at all hands the review to the next eligible AI (ADR 0031).
       while (turn.isError && turn.unavailable) {
@@ -2218,7 +2269,7 @@ export class CardRunner {
       const review = turn.text;
       let verdict = parseVerdict(review);
       if (!verdict) {
-        turn = await this.d.sessions.send(chew.id, "Finish with the boros-verdict block.", "heart");
+        turn = await this.sendHeld(project, card, chew.id, "Finish with the boros-verdict block.");
         verdict = parseVerdict(turn.text);
       }
       if (verdict) return { kind: "verdict", verdict, diff };
@@ -2669,6 +2720,70 @@ export class CardRunner {
           ? `Your write scope was not widened: only the user's tap in the boros chat widens it.${answered} Finish within your scope, or ask again with "scope" if you still need it. ${finish}`
           : `The user did not widen your write scope. Finish the card within it, or report blocked if you cannot. ${finish}`,
     };
+  }
+
+  /**
+   * Hold a run that failed because boros is offline (FIX-77): its card stays in progress, its worktree and its fang's
+   * session are kept for its next run, which resumes them once the connection returns (also after a restart). False
+   * when the error is anything else.
+   */
+  private async holdOffline(project: Project, card: Card, e: unknown): Promise<boolean> {
+    const c = this.d.connectivity;
+    if (!c) return false;
+    if (!(e instanceof HeldOffline) && (await c.failed(e)) !== "offline") return false;
+    const key = `${project.slug}/${card.id}`;
+    c.hold(project.slug, card.id);
+    this.resumable.setReason(project.slug, card.id, OFFLINE_REASON);
+    this.d.db.kvSet(`interrupted:${key}`, "1");
+    const fang = this.active.get(key)?.fang ?? null;
+    if (fang) {
+      this.d.tell(project.slug, fang, HELD_NOTE);
+      this.d.sessions.end(fang);
+    }
+    return true;
+  }
+
+  /**
+   * Send the heart's message to a session; a turn that fails because boros is offline is held until the connection
+   * returns and sent again (FIX-77), never taken as the agent's answer. A cancelled card returns the failed turn.
+   */
+  private async sendHeld(project: Project, card: Card, sessionId: string, text: string): Promise<TurnResult> {
+    for (;;) {
+      const turn = await this.d.sessions.send(sessionId, text, "heart");
+      if (!turn.isError || turn.quota || turn.resumeRefused || !this.d.connectivity) return turn;
+      if ((await this.d.connectivity.failed(turn.text)) !== "offline") return turn;
+      if (!(await this.waitOnline(project, card, sessionId))) return turn;
+    }
+  }
+
+  /**
+   * Hold the card in its turn until boros is online again (FIX-77), its session waiting as it is; a restart meanwhile
+   * resumes it from the held list. Returns false if the card was cancelled meanwhile; throws HeldOffline when the
+   * session ended and cannot wait here.
+   */
+  private async waitOnline(project: Project, card: Card, sessionId: string): Promise<boolean> {
+    const c = this.d.connectivity;
+    if (!c) return true;
+    if (this.d.sessions.get(sessionId)?.state === "ended") throw new HeldOffline();
+    const key = `${project.slug}/${card.id}`;
+    c.hold(project.slug, card.id);
+    this.resumable.setReason(project.slug, card.id, OFFLINE_REASON);
+    this.d.tell(project.slug, sessionId, HELD_NOTE);
+    await new Promise<void>((resolve) => {
+      this.pauses.set(key, { project: project.slug, runtime: null, window: "session", wake: resolve });
+      void c.waitOnline().then(resolve);
+    });
+    this.pauses.delete(key);
+    c.release(project.slug, card.id);
+    this.resumable.takeReason(project.slug, card.id);
+    if (this.cancelledWhy(project, card)) return false;
+    if (this.d.sessions.get(sessionId)?.state === "ended") throw new HeldOffline();
+    this.d.tell(
+      project.slug,
+      sessionId,
+      "Resumed: the connection is back; boros sends its last message again.",
+    );
+    return true;
   }
 
   /** A paused card's turn was accepted again: say so, and let everything waiting on that window resume. */

@@ -1,0 +1,345 @@
+import { z } from "zod";
+
+/**
+ * Whether boros can reach the internet (FIX-77). Losing it is not a failure of any card: running cards are held where
+ * they are, nothing new starts, GitHub writes wait in an ordered outbox, and everything resumes by itself when the
+ * connection returns. One notification says boros went offline and one says it is back, with how long it lasted.
+ */
+
+/** Error codes of a connection that could not be made or was lost. */
+const NETWORK_CODES: ReadonlySet<string> = new Set([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "ENETDOWN",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_SOCKET",
+]);
+
+/** How runtimes, fetch and git word a lost connection when they give no code. */
+const NETWORK_TEXT =
+  /\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ENETDOWN)\b|fetch failed|getaddrinfo|could not resolve host|network is unreachable|connection error|socket hang up|unable to connect/i;
+
+function field(e: unknown, name: string): unknown {
+  return typeof e === "object" && e !== null && name in e ? (e as Record<string, unknown>)[name] : undefined;
+}
+
+/**
+ * Whether an error (or a runtime's error text) looks like a lost connection: its code or its cause's, else its
+ * message. Only a hint: boros probes the network before it calls itself offline.
+ */
+export function isNetworkError(e: unknown): boolean {
+  for (
+    let err = e, depth = 0;
+    err !== undefined && err !== null && depth < 5;
+    err = field(err, "cause"), depth++
+  ) {
+    const code = field(err, "code");
+    if (typeof code === "string" && NETWORK_CODES.has(code)) return true;
+    const message = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+    if (NETWORK_TEXT.test(message)) return true;
+  }
+  return false;
+}
+
+/** Local HH:MM of a moment. */
+export function clock(at: Date): string {
+  return at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/** A duration in words: "4 min", "1 h 12 min". */
+export function durationText(ms: number): string {
+  const minutes = Math.max(0, Math.round(ms / 60_000));
+  if (minutes < 1) return "less than a minute";
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h > 0 ? `${h} h ${m} min` : `${m} min`;
+}
+
+/** What a failed network call means: boros is offline, it was a blip (online), or it was no network error. */
+export type NetworkVerdict = "offline" | "online" | "other";
+
+export interface ConnectivityDeps<W> {
+  kv: { get(key: string): string | null; set(key: string, value: string): void };
+  now: () => Date;
+  /** Whether the internet answers now (never throws; false when it cannot tell). */
+  probe: () => Promise<boolean>;
+  /** How often to probe while offline. Default 30 s. */
+  probeEveryMs?: number;
+  /** The offline and back-online notifications. */
+  notify: (title: string, body: string) => void;
+  /** Validates a queued write read back from the database; an invalid one is dropped. */
+  write: z.ZodType<W>;
+  /** Applies one queued write when the connection returns; a network error keeps it (and the rest) queued. */
+  apply?: (write: W) => Promise<void>;
+  log?: (message: string) => void;
+}
+
+/** A card held while offline. */
+const HeldCard = z.object({ project: z.string(), card: z.string() });
+export type HeldCard = z.infer<typeof HeldCard>;
+
+const SINCE_KEY = "connectivity.offlineSince";
+const HELD_KEY = "connectivity.held";
+const OUTBOX_KEY = "connectivity.outbox";
+const PROBE_EVERY_MS = 30_000;
+
+/**
+ * The heart's view of the connection. Its state, the held cards and the queued writes are kept in the database, so a
+ * restart during an outage stays offline, keeps the held cards and applies the writes once the connection returns.
+ */
+export class Connectivity<W> {
+  private since: Date | null;
+  private probing: Promise<boolean> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private waiters: Array<() => void> = [];
+  private listeners: Array<(online: boolean) => void> = [];
+  private stopped = false;
+  private flushing: Promise<{ applied: number; offline: boolean }> | null = null;
+
+  constructor(private readonly d: ConnectivityDeps<W>) {
+    const saved = d.kv.get(SINCE_KEY);
+    const at = saved ? new Date(saved) : null;
+    this.since = at && Number.isFinite(at.getTime()) ? at : null;
+  }
+
+  /** Begin watching: a heart that boots during an outage probes until the connection returns. */
+  start(): void {
+    this.stopped = false;
+    if (this.since) this.schedule();
+    // Writes left queued while online (the heart stopped during a flush) would hold every later write and
+    // reconciliation forever: apply them now.
+    else if (this.queued().length > 0) void this.drain();
+  }
+
+  /**
+   * Apply the writes still queued while online. A network error makes boros offline (the outage starts now, without
+   * a second notification if it was already announced) and the rest waits for the connection.
+   */
+  async drain(): Promise<number> {
+    if (this.since) return 0;
+    const { applied, offline } = await this.flush();
+    if (offline) this.goOffline();
+    return applied;
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  /** When boros went offline; null while online. */
+  offlineSince(): Date | null {
+    return this.since;
+  }
+
+  isOffline(): boolean {
+    return this.since !== null;
+  }
+
+  /** The status line while offline, null while online. */
+  statusLine(): string | null {
+    if (!this.since) return null;
+    const held = this.held().length;
+    const queued = this.queued().length;
+    return `Offline since ${clock(this.since)}: running cards are held${held > 0 ? ` (${held})` : ""}, nothing new starts${queued > 0 ? `, ${queued} GitHub write(s) wait` : ""}; everything resumes by itself when the connection returns.`;
+  }
+
+  /** Called with true when the connection returns (after the queued writes), false when it is lost. */
+  onChange(listener: (online: boolean) => void): void {
+    this.listeners.push(listener);
+  }
+
+  /** Resolves when boros is online (at once if it is). */
+  waitOnline(): Promise<void> {
+    if (!this.since) return Promise.resolve();
+    return new Promise((resolve) => this.waiters.push(resolve));
+  }
+
+  /**
+   * A call failed: if it looks like a lost connection, probe the network. "offline" when it is down (the first time
+   * notifies once), "online" when it answers (a blip: the caller handles the error as before), "other" when the error
+   * is no network error.
+   */
+  async failed(e: unknown): Promise<NetworkVerdict> {
+    if (!isNetworkError(e)) return "other";
+    if (this.since) return "offline";
+    if (await this.probeOnce()) return "online";
+    this.goOffline();
+    return "offline";
+  }
+
+  /** Probe now and move to the state it shows; resolves with whether boros is online. */
+  async check(): Promise<boolean> {
+    const up = await this.probeOnce();
+    if (up && this.since) await this.goOnline();
+    else if (!up && !this.since) this.goOffline();
+    return up && !this.since;
+  }
+
+  // ---------- held cards ----------
+
+  held(): HeldCard[] {
+    return this.readList(HELD_KEY, HeldCard);
+  }
+
+  isHeld(project: string, card: string): boolean {
+    return this.held().some((h) => h.project === project && h.card === card);
+  }
+
+  hold(project: string, card: string): void {
+    if (this.isHeld(project, card)) return;
+    this.d.kv.set(HELD_KEY, JSON.stringify([...this.held(), { project, card }]));
+  }
+
+  release(project: string, card: string): void {
+    const rest = this.held().filter((h) => !(h.project === project && h.card === card));
+    this.d.kv.set(HELD_KEY, rest.length > 0 ? JSON.stringify(rest) : "");
+  }
+
+  // ---------- outbox ----------
+
+  /** Whether writes must wait now: boros is offline, or earlier writes are still queued (their order is kept). */
+  holdsWrites(): boolean {
+    return this.since !== null || this.queued().length > 0;
+  }
+
+  /** Queue a write, after every one queued before it. */
+  enqueue(write: W): void {
+    this.d.kv.set(OUTBOX_KEY, JSON.stringify([...this.queued(), write]));
+  }
+
+  queued(): W[] {
+    return this.readList(OUTBOX_KEY, this.d.write);
+  }
+
+  /**
+   * Apply the queued writes in order. A network error stops there (boros is offline again) and keeps the rest; any
+   * other error drops that write with a log line, as it would never succeed.
+   */
+  private flush(): Promise<{ applied: number; offline: boolean }> {
+    if (this.flushing) return this.flushing;
+    const run = this.flushQueue().finally(() => {
+      if (this.flushing === run) this.flushing = null;
+    });
+    this.flushing = run;
+    return run;
+  }
+
+  private async flushQueue(): Promise<{ applied: number; offline: boolean }> {
+    let applied = 0;
+    for (;;) {
+      const [next] = this.queued();
+      if (next === undefined || !this.d.apply) return { applied, offline: false };
+      try {
+        await this.d.apply(next);
+        applied++;
+      } catch (e) {
+        if (isNetworkError(e)) return { applied, offline: true };
+        this.d.log?.(`queued GitHub write dropped: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      // Re-read: writes queued while this one was applied went after it, at the end.
+      const left = this.queued().slice(1);
+      this.d.kv.set(OUTBOX_KEY, left.length > 0 ? JSON.stringify(left) : "");
+    }
+  }
+
+  // ---------- state changes ----------
+
+  private probeOnce(): Promise<boolean> {
+    if (this.probing) return this.probing;
+    const p = this.d.probe().catch(() => false);
+    this.probing = p;
+    void p.finally(() => {
+      if (this.probing === p) this.probing = null;
+    });
+    return p;
+  }
+
+  private goOffline(at = this.d.now(), announce = true): void {
+    if (this.since) return;
+    this.since = at;
+    this.d.kv.set(SINCE_KEY, at.toISOString());
+    this.d.log?.(`offline since ${at.toISOString()}`);
+    if (announce)
+      this.d.notify(
+        `boros is offline since ${clock(at)}`,
+        `The internet connection dropped. Running cards are held where they are and nothing new starts; boros checks the connection every ${Math.round(this.every() / 1000)} s and resumes everything by itself when it returns.`,
+      );
+    for (const l of this.listeners) l(false);
+    this.schedule();
+  }
+
+  private async goOnline(): Promise<void> {
+    const since = this.since;
+    if (!since) return;
+    this.since = null;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    // The saved outage is cleared only once the queued writes are applied: a heart stopped during the flush boots
+    // offline, probes and applies the rest when it finds the connection.
+    const { applied, offline } = await this.flush();
+    if (offline) {
+      // Lost again while applying the writes: still the same outage.
+      this.goOffline(since, false);
+      return;
+    }
+    this.d.kv.set(SINCE_KEY, "");
+    const lasted = durationText(this.d.now().getTime() - since.getTime());
+    this.d.log?.(`back online after ${lasted}`);
+    const held = this.held().length;
+    this.d.notify(
+      "boros is back online",
+      `Offline for ${lasted} (since ${clock(since)}).${applied > 0 ? ` ${applied} queued GitHub write(s) applied in order.` : ""}${held > 0 ? ` ${held} held card(s) resume.` : ""}`,
+    );
+    for (const l of this.listeners) l(true);
+    for (const w of this.waiters.splice(0)) w();
+  }
+
+  private every(): number {
+    return this.d.probeEveryMs ?? PROBE_EVERY_MS;
+  }
+
+  private schedule(): void {
+    if (this.stopped || this.timer || !this.since) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.check()
+        .catch((e: unknown) => this.d.log?.(`connectivity probe failed: ${String(e)}`))
+        .finally(() => this.schedule());
+    }, this.every());
+    this.timer.unref?.();
+  }
+
+  private readList<T>(key: string, schema: z.ZodType<T>): T[] {
+    const raw = this.d.kv.get(key);
+    if (!raw) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.flatMap((x) => {
+        const r = schema.safeParse(x);
+        return r.success ? [r.data] : [];
+      });
+    } catch (e) {
+      this.d.log?.(`connectivity: unreadable ${key}, reset (${String(e)})`);
+      return [];
+    }
+  }
+}
+
+/** Whether something answers on the internet: GitHub's API, with a timeout. */
+export async function probeInternet(url = "https://api.github.com", timeoutMs = 5_000): Promise<boolean> {
+  try {
+    await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(timeoutMs) });
+    return true;
+  } catch {
+    // Any failure to get an answer means no connection for boros's purposes.
+    return false;
+  }
+}

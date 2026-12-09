@@ -11,6 +11,8 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
   `inspect_card_sessions`, `inspect_session_messages`, `inspect_notifications`) over boros's card cache, sessions,
   notifications and digest, masked and paged at 20000 characters; the head uses them before guessing or asking the
   user. Fangs and reviewers get none (HEART-76, ADR 0049).
+- Head rules: while boros is offline the head's facts and the status say `Offline since HH:MM`; held cards resume by
+  themselves when the connection returns, so the head neither retries nor cancels them (FIX-77).
 - Fang protocol: a card stopped by a failing CI carries the failing jobs' and steps' last log lines (masked) into its
   later runs, and the stop comment and block reason name the job and step (FIX-94).
 - Chew protocol: verdict findings are objects with `severity` (`blocking`, `nit`, `pre_existing`), `file`, `line`,

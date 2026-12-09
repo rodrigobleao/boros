@@ -190,6 +190,18 @@ export function createApp(d: AppDeps) {
     });
   });
 
+  // Whether boros reaches the internet (FIX-77): the apps show "offline since HH:MM" while it does not.
+  app.get("/api/connectivity", (c) =>
+    c.json(
+      h.connectivityState?.() ?? {
+        offlineSince: null,
+        offlineSinceClock: null,
+        heldCards: 0,
+        queuedWrites: 0,
+      },
+    ),
+  );
+
   // Card storage migrations under way, with their failures (FIX-48).
   app.get("/api/migrations", (c) => c.json(h.cardMigrations()));
 
