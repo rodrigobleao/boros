@@ -817,6 +817,38 @@ export class CardRunner {
     return pr;
   }
 
+  /** The pull request saved for the card's branch, when it is already merged. */
+  private async mergedPullRequest(project: Project, card: Card): Promise<SavedPullRequest | null> {
+    const saved = this.d.db.kvGet(`pr:${project.slug}/${card.id}`);
+    const known = saved ? SavedPullRequest.parse(JSON.parse(saved)) : null;
+    if (!known || known.branch !== this.branchOf(project.slug, card)) return null;
+    const state = await this.d.backend.pullRequestState(project, card, known.number);
+    return state === "merged" ? known : null;
+  }
+
+  /** Mark a card done whose pull request merged without the run that opened it recording so. */
+  private async finishMerged(
+    project: Project,
+    card: Card,
+    repoPath: string,
+    pr: SavedPullRequest,
+  ): Promise<Outcome> {
+    await this.d.backend.comment(
+      project,
+      card,
+      `### boros marks this card done\n\nPull request #${pr.number} is already merged: ${pr.url}\n\nThe card does not run again.`,
+    );
+    this.d.recordMerge(project, card, repoPath, false);
+    await this.d.setCardStatus(project, card, "done");
+    this.saveRetry(project.slug, card.id, null);
+    this.forgetApproval(project.slug, card.id);
+    // The heart may have leased the card's scope when it launched this run.
+    this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
+    this.d.notify("card.finished", `${card.id} merged`, card.title, `/p/${project.slug}`);
+    this.d.merged?.(project);
+    return "merged";
+  }
+
   /** Commit whatever is uncommitted in a worktree, so it stays on the card's branch. */
   private async keepWork(worktree: string, message: string): Promise<boolean> {
     return new Git(worktree).commitAll(message);
@@ -895,6 +927,12 @@ export class CardRunner {
     const s = this.d.settings.get();
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo) throw new Error(`unknown repo ${card.repo}`);
+    // The run an automatic retry follows may have failed after its merge landed (FIX-59): nothing is left to do. A
+    // retry the user or the head asked for runs, and opens a new pull request.
+    if (this.retryOf(project.slug, card.id)?.cause) {
+      const merged = await this.mergedPullRequest(project, card);
+      if (merged) return await this.finishMerged(project, card, repo.path, merged);
+    }
     const risk = effectiveRisk(card, project.slug);
     const git = new Git(repo.path);
     const worktree = join(this.d.worktreesDir, project.slug, card.id);

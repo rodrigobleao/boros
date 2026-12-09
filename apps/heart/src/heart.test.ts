@@ -6677,6 +6677,32 @@ describe("blocked-card recovery (ADR 0040)", () => {
     expect(t.heart.recovery.get("app", "APP-1")).toBeNull();
   });
 
+  it("marks a card done instead of running it again when its pull request merged before the crash", async () => {
+    const t = await recovering({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/a.ts": "a\n" },
+    });
+    const merge = t.backend.merge.bind(t.backend);
+    // GitHub merges, yet answers with an error (FIX-59).
+    Object.assign(t.backend, {
+      merge: async (...args: Parameters<CardsBackend["merge"]>) => {
+        await merge(args[0], args[1], args[2]);
+        throw new Error("Merge already in progress");
+      },
+    });
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+
+    await t.later(10_000);
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(t.fangs()).toHaveLength(1);
+    expect(t.backend.prs).toHaveLength(1);
+    expect(t.comments().at(-1)).toContain("Pull request #1 is already merged");
+    expect(t.heart.recovery.get("app", "APP-1")).toBeNull();
+    expect(t.heart.leases()).toEqual([]);
+  });
+
   it("widens the scope with files changed outside it when the heart may grant them, and retries", async () => {
     const t = await recovering(
       {
