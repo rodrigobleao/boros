@@ -234,6 +234,51 @@ export class GitHub {
     );
   }
 
+  /** The commit a merged pull request left on its base branch (its squash commit). */
+  async mergeCommit(fullName: string, number: number): Promise<string> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.pulls.get({ owner, repo, pull_number: number });
+    if (!data.merged || !data.merge_commit_sha) throw new Error(`#${number} in ${fullName} is not merged`);
+    return data.merge_commit_sha;
+  }
+
+  /** Close one pull request, with a comment first that says why. */
+  async closePullRequest(fullName: string, number: number, comment: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    await this.octokit.rest.issues.createComment({ owner, repo, issue_number: number, body: comment });
+    await this.octokit.rest.pulls.update({ owner, repo, pull_number: number, state: "closed" });
+  }
+
+  /** The commit a tag points to, or null when the repository has no such tag. */
+  async tagCommit(fullName: string, tag: string): Promise<string | null> {
+    const { owner, repo } = this.split(fullName);
+    try {
+      const { data } = await this.octokit.rest.git.getRef({ owner, repo, ref: `tags/${tag}` });
+      return data.object.sha;
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 404) return null;
+      throw e;
+    }
+  }
+
+  /** A lightweight tag on a commit. */
+  async createTag(fullName: string, tag: string, sha: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    await this.octokit.rest.git.createRef({ owner, repo, ref: `refs/tags/${tag}`, sha });
+  }
+
+  /** Whether the repository has a GitHub release for the tag. */
+  async hasRelease(fullName: string, tag: string): Promise<boolean> {
+    const { owner, repo } = this.split(fullName);
+    try {
+      await this.octokit.rest.repos.getReleaseByTag({ owner, repo, tag });
+      return true;
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 404) return false;
+      throw e;
+    }
+  }
+
   async createRelease(fullName: string, tag: string, notes: string): Promise<void> {
     const { owner, repo } = this.split(fullName);
     await this.octokit.rest.repos.createRelease({ owner, repo, tag_name: tag, name: tag, body: notes });

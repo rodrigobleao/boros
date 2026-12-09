@@ -383,6 +383,11 @@ export const SettingsSchema = z.object({
      */
     reconcileSeconds: z.number().min(0),
   }),
+  /** boros's own releases (ADR 0042): a daily release, and a patch release at once after a rescue or a FIX card. */
+  release: z.object({
+    /** When the daily release is cut (local HH:MM), if releasable commits exist. */
+    dailyAt: time,
+  }),
   /** The eval suite of golden cases (ADR 0034). */
   evals: z.object({
     /** The private repository of eval cases; no agent session may read or write it. */

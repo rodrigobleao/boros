@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Card } from "@boros/shared";
 import { type CardsBackend, MemoryBackend } from "../src/core/backend";
 import { Db } from "../src/db/database";
-import { Heart } from "../src/heart";
+import { Heart, type HeartDeps } from "../src/heart";
 import { borosPaths } from "../src/paths";
 import type { LockfileExec } from "../src/pipeline/recovery";
 import { FakeAdapter, type FakeScript } from "../src/runtimes/fake";
@@ -56,6 +56,8 @@ export function setup(
     lockfileExec?: LockfileExec;
     /** How the heart probes the internet (FIX-77). */
     connectivity?: { probe: () => Promise<boolean>; probeEveryMs?: number };
+    /** boros's own releases (HEART-64): absent, boros cuts none. */
+    release?: HeartDeps["release"];
   } = {},
 ) {
   const root = tempDir("e2e");
@@ -124,6 +126,7 @@ export function setup(
     agentTempDirs: extra.agentTempDirs ?? [],
     now: extra.now,
     ...(extra.connectivity ? { connectivity: extra.connectivity } : {}),
+    ...(extra.release ? { release: extra.release } : {}),
   });
   heart.projects.upsert({
     slug: "app",

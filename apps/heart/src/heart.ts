@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { BOROS_SLUG } from "@boros/shared";
 import { Connectivity } from "./connectivity/connectivity";
 import { Hub } from "./core/hub";
 import { CardIds } from "./db/card-ids";
@@ -46,6 +47,8 @@ import { Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
 import { CachedBackend, QueuedWrite } from "./reconcile/cached-backend";
 import { Reconciler } from "./reconcile/reconciler";
+import { githubReleaseHost } from "./release/host";
+import { ReleaseService } from "./release/release";
 import { RunLog } from "./runs/runs";
 import { ConflictFeedback } from "./scheduler/feedback";
 import { RepoFiles } from "./scheduler/repo-files";
@@ -167,6 +170,8 @@ export class Heart extends mixins<HeartMethods>(
   /** Research sessions under way, by session id. */
   researches = new Map<string, ResearchRun>();
   readonly updater: Updater;
+  /** boros's own releases: daily, and a patch at once after a rescue or a FIX card (ADR 0042). Null without a host. */
+  readonly releases: ReleaseService | null;
   /** Why no new card starts because the disk is low (as of the last tick); null when it has room. */
   diskLow: string | null = null;
   readonly agentTempDirs: string[];
@@ -396,6 +401,8 @@ export class Heart extends mixins<HeartMethods>(
       recordMerge: (p, c, repoPath, firstPass) => {
         this.prey.recordMerge(p.slug, c.id, repoPath, firstPass);
         this.mergeOutcome(p.slug, c.id);
+        // A FIX card merged into boros is released at once (ADR 0042).
+        if (p.slug === BOROS_SLUG && c.id.startsWith("FIX-")) this.releases?.patchDue();
       },
       notify: (e, t, b, u) => this.notify(this.fangEvent(e, u), t, b, u),
       budgetExtended: (project, card, detail) => {
@@ -438,7 +445,11 @@ export class Heart extends mixins<HeartMethods>(
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
       mergeLock: (fn) => this.mergeLock(fn),
-      merged: (project) => this.updater.merged(project),
+      merged: (project) => {
+        // A rescue merged into boros is released at once (ADR 0042).
+        if (project.slug === BOROS_SLUG) this.releases?.patchDue();
+        this.updater.merged(project);
+      },
       now: this.now,
     });
     this.adopt = new AdoptService({
@@ -494,6 +505,30 @@ export class Heart extends mixins<HeartMethods>(
       restart: () => process.exit(0),
       ...d.update,
     });
+    const releaseHost = d.release?.host ?? (d.github ? githubReleaseHost(d.github) : null);
+    this.releases = releaseHost
+      ? new ReleaseService({
+          host: releaseHost,
+          // boros's own repository: the checkout the heart runs from when it is one of its repos.
+          target: () => {
+            const project = this.projects.list().find((p) => p.slug === BOROS_SLUG);
+            const repo =
+              project?.repos.find((r) => resolve(r.path) === resolve(d.paths.repo)) ?? project?.repos[0];
+            return project && repo ? { project: project.slug, path: repo.path, github: repo.github } : null;
+          },
+          worktreesDir: d.paths.worktrees,
+          dailyAt: () => d.settings.get().release.dailyAt,
+          kvGet: (k) => d.db.kvGet(k),
+          kvSet: (k, v) => d.db.kvSet(k, v),
+          notify: (e, t, b, u) => this.notify(e, t, b, u),
+          problem: (e, where) => this.problem(e, where),
+          mergeLock: (fn) => this.mergeLock(fn),
+          now: this.now,
+          ...(d.checksPollMs !== undefined ? { checksPollMs: d.checksPollMs } : {}),
+          ...(d.release?.checksTimeoutMs !== undefined ? { checksTimeoutMs: d.release.checksTimeoutMs } : {}),
+          ...(d.release?.retryMs !== undefined ? { retryMs: d.release.retryMs } : {}),
+        })
+      : null;
     this.status = new StatusBoard({
       db: d.db,
       sessions: this.sessions,

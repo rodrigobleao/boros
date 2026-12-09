@@ -14,7 +14,8 @@ import {
   until,
 } from "../test/heart-setup";
 import { tempDir } from "../test/temp";
-import type { MemoryBackend } from "./core/backend";
+import type { CardsBackend, MemoryBackend } from "./core/backend";
+import type { ReleaseHost } from "./release/host";
 import { AGED_ROUNDS } from "./scheduler/select";
 import { createApp } from "./server/app";
 
@@ -1159,5 +1160,144 @@ describe("write requests for protected paths", () => {
     await t.heart.idle();
     expect(t.heard[1]).toContain("Nothing was written. The user answered: keep ours");
     expect(git(t.code, "show", `${branch}:${SKILL}`)).toBe("# our own version\n");
+  });
+});
+
+describe("boros's own releases (HEART-64)", () => {
+  /**
+   * boros's project, cloned from a bare origin, with a release host over that origin: a release pull request merges by
+   * moving main to its branch, tags are origin's.
+   */
+  function releasing(now: Date) {
+    const root = tempDir("release");
+    const origin = join(root, "origin.git");
+    const seed = join(root, "seed");
+    mkdirSync(seed);
+    git(root, "init", "-q", "--bare", "-b", "main", origin);
+    git(seed, "init", "-q", "-b", "main");
+    git(seed, "config", "user.name", "t");
+    git(seed, "config", "user.email", "t@t");
+    writeFileSync(join(seed, "README.md"), "# boros\n");
+    git(seed, "add", "-A");
+    git(seed, "commit", "-qm", "chore: init");
+    git(seed, "remote", "add", "origin", origin);
+    git(seed, "push", "-q", "origin", "main");
+    const repo = join(root, "boros");
+    git(root, "clone", "-q", origin, repo);
+    git(repo, "config", "user.name", "t");
+    git(repo, "config", "user.email", "t@t");
+    const commit = (title: string) => {
+      git(seed, "pull", "-q", "--rebase", "origin", "main");
+      writeFileSync(join(seed, "merged.txt"), `${title}\n`);
+      git(seed, "add", "-A");
+      git(seed, "commit", "-qm", title);
+      git(seed, "push", "-q", "origin", "main");
+    };
+    const prs: Array<{ number: number; head: string; title: string }> = [];
+    const releases = new Map<string, string>();
+    const host: ReleaseHost = {
+      checks: async () => "success",
+      openPullRequest: async (_repo, head, _base, title) => {
+        prs.push({ number: prs.length + 1, head, title });
+        return { number: prs.length, url: `https://github.test/pull/${prs.length}` };
+      },
+      pullRequestState: async () => "open",
+      closePullRequest: async () => {},
+      merge: async (_repo, number) => {
+        const pr = prs.find((p) => p.number === number);
+        if (!pr) throw new Error(`no pull request #${number}`);
+        git(origin, "update-ref", "refs/heads/main", `refs/heads/${pr.head}`);
+      },
+      mergeCommit: async () => git(origin, "rev-parse", "main").trim(),
+      tagCommit: async () => null,
+      createTag: async (_repo, tag, sha) => {
+        git(origin, "tag", tag, sha);
+      },
+      hasRelease: async (_repo, tag) => releases.has(tag),
+      createRelease: async (_repo, tag, notes) => {
+        releases.set(tag, notes);
+      },
+    };
+    const clock = { now };
+    const env = setup(
+      {
+        respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+        writes: { "notes/a.md": "a\n" },
+      },
+      undefined,
+      { now: () => clock.now, release: { host, checksTimeoutMs: 0 } },
+    );
+    env.heart.projects.upsert({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: repo, github: "me/boros" }],
+    });
+    const project = env.heart.projects.get("boros");
+    const merge = env.backend.merge.bind(env.backend);
+    // MemoryBackend.merge drops the title: the squash commit is named after it, as on GitHub.
+    Object.assign(env.backend, {
+      merge: async (...[p, card, pr, title]: Parameters<CardsBackend["merge"]>) => {
+        await merge(p, card, pr);
+        commit(title);
+      },
+    });
+    const add = (id: string, type: Card["type"]) =>
+      env.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id, { repo: "boros", type, writeScope: ["notes/**"] }),
+          project: "boros",
+          createdAt: "2026-12-08T00:00:00Z",
+          status: "ready",
+        }),
+      );
+    const status = (id: string) => env.backend.cards.get(`boros/${id}`)?.status;
+    const settled = async () => {
+      await env.heart.releases?.settled();
+    };
+    return { ...env, origin, commit, prs, releases, clock, add, status, settled };
+  }
+
+  it("cuts a patch release at once when a FIX card merges into boros", async () => {
+    // Long before the daily release time.
+    const t = releasing(new Date(2026, 11, 9, 8, 0));
+    await t.add("FIX-1", "fix");
+    await t.heart.command("boros", "bite", "FIX-1");
+    await until(() => t.status("FIX-1") === "done");
+    await until(() => t.releases.size > 0 || t.prs.length > 0);
+    await t.settled();
+    expect(t.prs.map((p) => p.title)).toEqual(["chore(release): v0.1.0"]);
+    expect(t.releases.get("v0.1.0")).toContain("### Fixed\n\n- Card FIX-1 (FIX-1)");
+    expect(git(t.origin, "show", "main:CHANGELOG.md")).toContain("## [0.1.0]");
+    expect(git(t.origin, "rev-parse", "v0.1.0").trim()).toBe(git(t.origin, "rev-parse", "main").trim());
+  });
+
+  it("does not release a feature card at once: it waits for the daily release", async () => {
+    const t = releasing(new Date(2026, 11, 9, 8, 0));
+    await t.add("HEART-1", "feat");
+    await t.heart.command("boros", "bite", "HEART-1");
+    await until(() => t.status("HEART-1") === "done");
+    await t.heart.tick();
+    await t.settled();
+    expect(t.prs).toEqual([]);
+
+    // The daily release time passes: one release that day, not two.
+    t.clock.now = new Date(2026, 11, 9, 18, 30);
+    await t.heart.tick();
+    await t.settled();
+    expect([...t.releases.keys()]).toEqual(["v0.1.0"]);
+    t.commit("feat: another");
+    t.clock.now = new Date(2026, 11, 9, 21, 0);
+    await t.heart.tick();
+    await t.settled();
+    expect(t.prs).toHaveLength(1);
+  });
+
+  it("releases nothing on a later tick when main has only chores", async () => {
+    const t = releasing(new Date(2026, 11, 9, 19, 0));
+    t.commit("docs: readme");
+    await t.heart.tick();
+    await t.settled();
+    expect(t.prs).toEqual([]);
   });
 });
