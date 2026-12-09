@@ -126,20 +126,12 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 | a card waits for the runtime's quota | the same; if the quota is still used up, it pauses again |
 | a card awaits your approval | it still waits, with the same pull request; no agent runs |
 | an approved card merges | it merges without asking again |
-| a blocked card waits for its automatic retry | it stays blocked and retries at the stored time |
+| a card is blocked, even if its run has not let go of it yet | it stays blocked; an automatic retry still happens at the stored time |
 | a `lick all` interview runs | the same chat and queue; an autonomous interview is told to continue |
 
 **The crash-only suite** (`pnpm test:crash`, part of `pnpm check` and a CI job on every pull request) proves this:
 each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
 sends it SIGKILL in one of these states and starts another on the same folders.
-
-One case **fails today**. Its test asserts the right behaviour and is marked `it.fails`, so the suite is green while
-the bug is there and turns red once it is fixed: the card that fixes it changes its `it.fails` to `it` and removes its
-row here.
-
-| Case | What is lost | Fixed by |
-| --- | --- | --- |
-| killed after a card is marked blocked, before its run lets go of it (while the reason is posted on GitHub) | the wait for the automatic retry: the card runs again at once, also when it had no retry left | FIX-74 |
 
 ## State replica and snapshots
 
@@ -187,7 +179,12 @@ package manager before the fang sees what is left.
 
 `rattle` lists each Ready card that waits for a file (`- waits: …`) with why and how many rounds it waited, and the
 digest's "Did not run" says the same. A card that waited more than 2 rounds goes ahead of later cards that would take
-the same file.
+the same file, and its whole write scope (except lockfiles, changelogs and `scheduler.mergeablePaths`) is reserved for
+it until it starts: no later card takes any of those files, so cards that keep taking its other files cannot starve
+it (FIX-99). The cards held back say so: `src/heart.ts is reserved for HEART-106 until FIX-23 ends`. Every path that
+starts a card respects reservations: eat, Self-consumption, a resumed card, an urgent or critical fix, and
+`bite <id>`, which answers with the reservation instead of starting the card. Cards that touch no reserved file keep
+filling free slots, and two aged cards on the same files start in their priority order.
 
 ## Disk
 
@@ -213,6 +210,20 @@ card) until boros is under the budget, and sends one `disk.cleaned` notification
 as of the last sweep, and the machine's free space. Under `scheduler.minFreeDiskGb` (default 5 GB) free, no new card
 starts, the janitor sweeps at once, and a time-sensitive `disk.low` push is sent (at most once an hour; ADR 0029).
 Other machine problems (the network, memory) stay `machine.problem`, which is `active`.
+
+## CI runners
+
+CI runs on three self-hosted GitHub Actions runners on the boros Mac (label `boros`), so it does not depend on
+GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs for the private repo: billing limit).
+
+- Location: `/Volumes/borosEnv/actions-runner/r1`, `r2`, `r3` (on the state volume). Each runs as a login
+  LaunchAgent `actions.runner.rodrigobleao-boros.boros-mac-N`; the pnpm store and caches are in
+  `/Volumes/borosEnv/actions-runner/pnpm-store` and `cache` (set in each runner's `.env`).
+- Status: `gh api repos/rodrigobleao/boros/actions/runners --jq '.runners[]|"\(.name) \(.status)"'`.
+- Restart one: `cd /Volumes/borosEnv/actions-runner/rN && ./svc.sh stop && ./svc.sh start`.
+- Update: the runner updates itself; to reinstall, `./svc.sh uninstall`, `./config.sh remove`, then configure again
+  with a token from `gh api -X POST repos/rodrigobleao/boros/actions/runners/registration-token`.
+- The runners need the state volume mounted; while it is not, jobs wait in the queue.
 
 ## Troubleshooting
 

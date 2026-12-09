@@ -18,6 +18,7 @@ import { assumptionLines, deniedMessage, judgedMessage, splitMessage } from "../
 import type { DecisionService } from "../decisions/service";
 import type { QuotaWindow } from "../feast/usage";
 import { Git } from "../git";
+import { type CiFailure, ciBrief, ciComment, readCiFailure } from "../github/ci-log";
 import { type DenialTracker, SCOPE_DENIALS } from "../judge/denials";
 import type { Judge, JudgeQuestion } from "../judge/judge";
 import { cardBrief, type RelatedCard, relatedCardIds, relatedCardsBrief } from "../project/brief";
@@ -25,17 +26,23 @@ import { LESSONS_FILE, lessonsCommit, onlyHeartLessons } from "../project/lesson
 import type { References } from "../project/references";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { parseScope, type Scope } from "../scheduler/scope";
+import type { Unavailable } from "../sessions/availability";
 import type { Instructions } from "../sessions/instructions";
-import type { SessionManager, StartSession, TurnResult } from "../sessions/manager";
+import type { FailOver, SessionManager, StartSession, TurnResult } from "../sessions/manager";
 import {
   type BugBlocks,
+  type ChewVerdict,
   type FangReport,
   Finding,
   type FollowUp,
+  findingText,
   type Lesson,
   parseDuplicates,
   parseFangReport,
   parseVerdict,
+  parseVerification,
+  type ReviewFinding,
+  type Verification,
 } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import {
@@ -53,6 +60,8 @@ import {
   stopComment,
   unusedBranch,
 } from "./recovery";
+import { confirmed, findingWithEvidence, followUpsOf, reviewComment, triage, verifierList } from "./review";
+import { sameFamilyComment, switchedComment, switchedNote } from "./runner/failover";
 import {
   CRASH_REASON,
   chewRestartMessage,
@@ -74,6 +83,9 @@ import {
 import { applyWrite, type PreparedWrite, prepareWrite, scopeMatcher } from "./write-request";
 
 export type Outcome = "merged" | "awaiting_approval" | "blocked" | "needs_decision" | "cancelled";
+
+/** A reviewer's verdict with the diff it reviewed, or its text when the verdict block cannot be read. */
+type ChewReview = { kind: "verdict"; verdict: ChewVerdict; diff: string } | { kind: "unread"; text: string };
 
 /** How the user answered a pending write request: the approval itself, a refusal, or a message in the chat. */
 type WriteDecision = { kind: "approved" } | { kind: "rejected" } | { kind: "reply"; text: string };
@@ -122,6 +134,9 @@ type WriteStep =
   | { next: "cancel" };
 
 const MAX_DIFF = 50_000;
+/** The excerpt of a card's last failed CI (kv), for the briefs of its later runs. */
+const ciLogKey = (project: string, card: string) => `ci-log:${project}/${card}`;
+
 /** How a fang's stop is recorded in its chat; a retry reads the reason back from there. */
 const STOPPED = "boros stopped this card: ";
 
@@ -181,6 +196,8 @@ export interface RunnerDeps {
   proposeToPrey: (project: Project, card: Card, lessons: Lesson[]) => Promise<void>;
   /** Evidence for the prey: the card merged, with the items its repository had adopted. */
   recordMerge: (project: Project, card: Card, repoPath: string, firstPass: boolean) => void;
+  /** The failed CI jobs of a card's branch with their logs; absent, a failed CI says no log can be read. */
+  failedJobs?: CardsBackend["failedJobs"];
   /** How long to wait for CI before merging. */
   checksTimeoutMs?: number;
   /** How often to look at CI while waiting (tests shorten it). */
@@ -608,7 +625,9 @@ export class CardRunner {
       card,
       `Closed: card ${card.id} restarts from scratch on branch \`${branch}\`, as asked: ${reason}\n\nThis branch is kept with its work.`,
     );
-    this.forgetPullRequest(project.slug, card.id);
+    this.d.db.kvSet(`pr:${project.slug}/${card.id}`, "");
+    // The discarded work's failing CI log says nothing about the new branch.
+    this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
     const prs =
       closed.length > 0 ? `Closed its pull request(s) ${closed.map((n) => `#${n}`).join(", ")}; ` : "";
     await this.d.backend.comment(
@@ -649,11 +668,6 @@ export class CardRunner {
       project: key.slice(0, key.indexOf("/")),
       card: entry.card,
     }));
-  }
-
-  /** The card's pull requests were closed (it was cancelled): a later run opens a new one on its branch. */
-  forgetPullRequest(project: string, cardId: string): void {
-    this.d.db.kvSet(`pr:${project}/${cardId}`, "");
   }
 
   isRetry(project: string, cardId: string): boolean {
@@ -767,21 +781,29 @@ export class CardRunner {
     return { resumed: false, remote: null, scratch, interrupted };
   }
 
-  /** The card's pull request: the one it already has when it continues on its branch, otherwise a new one. */
+  /**
+   * The card's pull request: the one saved for its branch while it is open or can be opened again, otherwise a new
+   * one.
+   */
   private async pullRequest(
     project: Project,
     card: Card,
     git: Git,
-    resumed: { resumed: boolean; remote: string | null },
+    resumed: { remote: string | null },
     open: { branch: string; base: string; title: string; body: string },
   ): Promise<{ number: number; url: string }> {
     const key = `pr:${project.slug}/${card.id}`;
-    const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
-    // Deleting the remote branch closes its pull request.
-    const alive = resumed.resumed && (!hasRemote || resumed.remote !== null);
     const saved = this.d.db.kvGet(key);
     const known = saved ? SavedPullRequest.parse(JSON.parse(saved)) : null;
-    if (alive && known?.branch === open.branch) return { number: known.number, url: known.url };
+    let replaced: number | null = null;
+    if (known?.branch === open.branch) {
+      const state = await this.d.backend.pullRequestState(project, card, known.number);
+      const usable =
+        state === "open" ||
+        (state === "closed" && (await this.d.backend.reopenPullRequest(project, card, known.number)));
+      if (usable) return { number: known.number, url: known.url };
+      replaced = known.number;
+    }
     let pr: { number: number; url: string };
     try {
       pr = await this.d.backend.openPullRequest(project, card, open.branch, open.base, open.title, open.body);
@@ -796,7 +818,45 @@ export class CardRunner {
       pr = { number, url: `https://github.com/${repo.github}/pull/${number}` };
     }
     this.d.db.kvSet(key, JSON.stringify({ branch: open.branch, number: pr.number, url: pr.url }));
+    if (replaced !== null)
+      await this.d.backend.comment(
+        project,
+        card,
+        `### boros opened a new pull request\n\nPull request #${replaced} was merged or cannot be reopened: #${pr.number} replaces it, from the same branch \`${open.branch}\`.`,
+      );
     return pr;
+  }
+
+  /** The pull request saved for the card's branch, when it is already merged. */
+  private async mergedPullRequest(project: Project, card: Card): Promise<SavedPullRequest | null> {
+    const saved = this.d.db.kvGet(`pr:${project.slug}/${card.id}`);
+    const known = saved ? SavedPullRequest.parse(JSON.parse(saved)) : null;
+    if (!known || known.branch !== this.branchOf(project.slug, card)) return null;
+    const state = await this.d.backend.pullRequestState(project, card, known.number);
+    return state === "merged" ? known : null;
+  }
+
+  /** Mark a card done whose pull request merged without the run that opened it recording so. */
+  private async finishMerged(
+    project: Project,
+    card: Card,
+    repoPath: string,
+    pr: SavedPullRequest,
+  ): Promise<Outcome> {
+    await this.d.backend.comment(
+      project,
+      card,
+      `### boros marks this card done\n\nPull request #${pr.number} is already merged: ${pr.url}\n\nThe card does not run again.`,
+    );
+    this.d.recordMerge(project, card, repoPath, false);
+    await this.d.setCardStatus(project, card, "done");
+    this.saveRetry(project.slug, card.id, null);
+    this.forgetApproval(project.slug, card.id);
+    // The heart may have leased the card's scope when it launched this run.
+    this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
+    this.d.notify("card.finished", `${card.id} merged`, card.title, `/p/${project.slug}`);
+    this.d.merged?.(project);
+    return "merged";
   }
 
   /** Commit whatever is uncommitted in a worktree, so it stays on the card's branch. */
@@ -877,6 +937,12 @@ export class CardRunner {
     const s = this.d.settings.get();
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo) throw new Error(`unknown repo ${card.repo}`);
+    // The run an automatic retry follows may have failed after its merge landed (FIX-59): nothing is left to do. A
+    // retry the user or the head asked for runs, and opens a new pull request.
+    if (this.retryOf(project.slug, card.id)?.cause) {
+      const merged = await this.mergedPullRequest(project, card);
+      if (merged) return await this.finishMerged(project, card, repo.path, merged);
+    }
     const risk = effectiveRisk(card, project.slug);
     const git = new Git(repo.path);
     const worktree = join(this.d.worktreesDir, project.slug, card.id);
@@ -937,6 +1003,7 @@ export class CardRunner {
               : start.resumed
                 ? resumeBrief(branch)
                 : "",
+            this.d.db.kvGet(ciLogKey(project.slug, card.id)) ?? "",
             retry?.cause === "conflict" || retry?.cause === "ci_failed"
               ? (this.d.conflictProtocol?.() ?? "")
               : "",
@@ -1004,7 +1071,7 @@ export class CardRunner {
                 : implement,
             );
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
-      await this.followUp(project, card, report, fang.id, worktree, base);
+      await this.followUp(project, card, report.findings, fang.id, worktree, base);
       if (report.status === "blocked")
         return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
 
@@ -1064,29 +1131,31 @@ export class CardRunner {
           { references, preyDir: this.d.preyDir },
         );
         const widened = await this.widenedFiles(project, this.current(project, card), worktree, base);
-        const verdict = await this.review(
+        const findings = await this.reviewRound(
           project,
           card,
           risk,
           worktree,
           base,
           widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
+          pr.number,
+          fang.id,
         );
-        if (verdict.verdict === "approve") break;
+        if (findings.length === 0) break;
         if (round >= s.quality.maxReviewRounds) {
           return await this.stop(
             project,
             card,
             fang.id,
             worktree,
-            `Review still requests changes after ${round} rounds:\n${verdict.findings.join("\n")}`,
+            `Review still requests changes after ${round} rounds:\n${findings.join("\n")}`,
             "review_exhausted",
           );
         }
         this.d.notify(
           "card.review_changes",
           `${card.id}: review asked for changes`,
-          verdict.findings.slice(0, 3).join("; "),
+          findings.slice(0, 3).join("; "),
           `/p/${project.slug}`,
         );
         this.d.sessions.setPhase(fang.id, "fix");
@@ -1096,12 +1165,12 @@ export class CardRunner {
           fang.id,
           worktree,
           withFacts(
-            `The review requested changes. Address every finding, then finish with the boros-report block:\n${verdict.findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
+            `The review requested changes. Address every finding, then finish with the boros-report block:\n${findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
             await this.relatedFacts(project, card, worktree),
           ),
         );
         if (!report || this.cancelledWhy(project, card)) return await cancelled();
-        await this.followUp(project, card, report, fang.id, worktree, base);
+        await this.followUp(project, card, report.findings, fang.id, worktree, base);
         if (report.status !== "done")
           return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
         await this.recordDecisions(project, card, report, fang.id);
@@ -1372,6 +1441,8 @@ export class CardRunner {
       const state = await this.waitForChecks(project, card, branch);
       if (state === "failure") return "ci_failed" as const;
       if (state === "cancelled") return "ci_cancelled" as const;
+      // CI passed: an earlier failure's log no longer says anything about the work.
+      this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
       if (this.cancelledWhy(project, card)) return "cancelled" as const;
       await this.d.backend.merge(project, card, pr.number, `${card.type}(${card.id}): ${card.title}`);
       return "merged" as const;
@@ -1380,15 +1451,23 @@ export class CardRunner {
     if (merged !== "merged") {
       // A conflict resolution that fails CI counts as an attempt of the conflict, which resolves it again.
       const failedResolution = merged === "ci_failed" && m.cause === "conflict";
+      // Read outside the merge lock: other cards' merges do not wait for a log.
+      let ci: CiFailure | null = null;
+      if (merged === "ci_failed") {
+        const read = this.d.failedJobs;
+        ci = await readCiFailure(read && (() => read(project, card, branch)));
+        this.d.db.kvSet(ciLogKey(project.slug, card.id), ciBrief(ci));
+      }
       const why =
         merged === "conflict"
           ? `The branch conflicts with ${defaultBranch}; it needs a new run of this card.`
           : merged === "ci_cancelled"
             ? `CI was cancelled ${CI_RUNS} times on the pull request, likely before it ran (no runner available); the code itself did not fail.`
             : failedResolution
-              ? `CI failed on the commit that resolved the conflicts with ${defaultBranch}.`
-              : "CI failed on the pull request.";
-      return await this.stop(project, card, m.fang, worktree, why, failedResolution ? "conflict" : merged);
+              ? `CI failed on the commit that resolved the conflicts with ${defaultBranch}. ${ci?.summary}`
+              : `CI failed on the pull request. ${ci?.summary}`;
+      const cause = failedResolution ? "conflict" : merged;
+      return await this.stop(project, card, m.fang, worktree, why, cause, [], ci ? ciComment(ci) : "");
     }
 
     // Digest: evidence for the prey, the card report on the issue, general lessons as a prey proposal.
@@ -1530,6 +1609,15 @@ export class CardRunner {
       if (fresh) {
         message = await fresh();
         continue;
+      }
+      // An AI that could not do the work at all (quota, login, unreachable, overflowing context) rests, and the card
+      // goes on with the next eligible AI of the list (ADR 0031). With none awake, a quota refusal waits as before.
+      if (turn.isError && turn.unavailable) {
+        const switched = await this.failOver(project, card, sessionId, turn.unavailable);
+        if (switched) {
+          message = `${switchedNote(switched)} Then go on with this:\n\n${message}`;
+          continue;
+        }
       }
       // A refusal for quota is not a failure of the agent: wait for the window to reset (or the next retry), then
       // send the same message. A refused retry costs no quota and just keeps the pause.
@@ -2044,6 +2132,10 @@ export class CardRunner {
     }
   }
 
+  /**
+   * One review, for rescues, adoptions and lessons cards: every finding as text, whatever its severity. Card runs
+   * weigh findings by severity and evidence instead (reviewRound).
+   */
   async review(
     project: Project,
     card: Card,
@@ -2051,7 +2143,23 @@ export class CardRunner {
     worktree: string,
     base: string,
     brief: string,
-  ) {
+  ): Promise<{ verdict: "approve" | "changes"; findings: string[] }> {
+    const review = await this.chew(project, card, risk, worktree, base, brief);
+    if (review.kind === "unread") return { verdict: "changes", findings: [review.text] };
+    return { verdict: review.verdict.verdict, findings: review.verdict.findings.map(findingText) };
+  }
+
+  /** Run the reviewer; its verdict, or its text when the verdict block cannot be read. */
+  private async chew(
+    project: Project,
+    card: Card,
+    risk: Card["risk"],
+    worktree: string,
+    base: string,
+    brief: string,
+    /** The fang whose work is reviewed: the review goes to another family than its AI's when one is eligible. */
+    fangSession?: string,
+  ): Promise<ChewReview> {
     // Fetched first: the reviewer cannot fetch, and judges the branch against what the default branch is now.
     const facts = await this.relatedFacts(project, card, worktree);
     const diff = await new Git(worktree).run("diff", `${base}...HEAD`);
@@ -2068,6 +2176,7 @@ export class CardRunner {
       readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
       skillDirs: [],
       allowWebSearch: false,
+      avoidFamily: fangSession ? (this.d.sessions.route(fangSession)?.family ?? null) : null,
     };
     // A review the heart's restart cut short resumes, with what the reviewer had already read and found.
     const previous = this.resumable.interrupted("chew", project.slug, card.id, worktree);
@@ -2093,26 +2202,132 @@ export class CardRunner {
         this.d.sessions.start({ ...spec, id: chew.id });
         turn = await this.d.sessions.send(chew.id, ask, "heart");
       }
+      // A reviewer that could not review at all hands the review to the next eligible AI (ADR 0031).
+      while (turn.isError && turn.unavailable) {
+        if (!(await this.failOver(project, card, chew.id, turn.unavailable))) break;
+        turn = await this.d.sessions.send(chew.id, ask, "heart");
+      }
+      const reviewer = this.d.sessions.route(chew.id);
+      if (reviewer?.sameFamily) {
+        await this.d.backend
+          .comment(project, card, sameFamilyComment(reviewer))
+          .catch((e: unknown) =>
+            this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)),
+          );
+      }
       const review = turn.text;
       let verdict = parseVerdict(review);
       if (!verdict) {
         turn = await this.d.sessions.send(chew.id, "Finish with the boros-verdict block.", "heart");
         verdict = parseVerdict(turn.text);
       }
-      if (verdict) return verdict;
+      if (verdict) return { kind: "verdict", verdict, diff };
       // Never lose the review: its findings may be in the text even when the verdict block cannot be read.
       const text = review.trim().slice(0, 8_000);
       return {
-        verdict: "changes" as const,
-        findings: [
-          text
-            ? `The reviewer's verdict could not be read. Its review follows; address what it asks:\n${text}`
-            : "The reviewer did not produce a verdict.",
-        ],
+        kind: "unread",
+        text: text
+          ? `The reviewer's verdict could not be read. Its review follows; address what it asks:\n${text}`
+          : "The reviewer did not produce a verdict.",
       };
     } finally {
       this.d.sessions.end(chew.id);
       this.resumable.forget("chew", project.slug, card.id);
+    }
+  }
+
+  /**
+   * One review round of a card run (ADR 0048). Resolves with the findings that send the card back to its fang:
+   * blocking ones that cite evidence or a rule and that the verifier confirmed. Nits and set-aside findings are posted
+   * as one comment on the pull request; pre-existing problems become follow-up cards. An unreadable verdict still
+   * goes to the fang as text, so no change merges unreviewed.
+   */
+  private async reviewRound(
+    project: Project,
+    card: Card,
+    risk: Card["risk"],
+    worktree: string,
+    base: string,
+    brief: string,
+    pr: number,
+    fangId: string,
+  ): Promise<string[]> {
+    const review = await this.chew(project, card, risk, worktree, base, brief, fangId);
+    if (review.kind === "unread") return [review.text];
+    const sorted = triage(review.verdict.verdict, review.verdict.findings);
+    const verified =
+      sorted.blocking.length > 0
+        ? confirmed(
+            sorted.blocking,
+            await this.verify(project, card, risk, worktree, brief, review.diff, sorted.blocking),
+          )
+        : { confirmed: [], rejected: [] };
+    const followUps = followUpsOf(sorted.preExisting);
+    if (followUps.filed.length > 0)
+      await this.followUp(project, card, followUps.filed, fangId, worktree, base);
+    const comment = reviewComment({
+      nits: sorted.nits,
+      unsupported: sorted.unsupported,
+      rejected: verified.rejected,
+      unfiled: followUps.unfiled,
+    });
+    if (comment)
+      await this.d.backend
+        .commentPullRequest(project, card, pr, comment)
+        .catch((e: unknown) =>
+          this.d.notify("heart.problem", `Could not comment on ${card.id}'s pull request`, errorText(e)),
+        );
+    const set = sorted.unsupported.length + verified.rejected.length;
+    if (set > 0)
+      this.d.tell(
+        project.slug,
+        fangId,
+        `Set aside ${set} review finding(s): ${sorted.unsupported.length} without evidence or a rule, ${verified.rejected.length} the verifier did not confirm. They are on the pull request.`,
+      );
+    return verified.confirmed.map(findingWithEvidence);
+  }
+
+  /**
+   * The verifier (brain/protocols/verify.md): a fresh session that checks each blocking finding against the code.
+   * Null when it fails or its answer cannot be read: the caller then sends every finding on.
+   */
+  private async verify(
+    project: Project,
+    card: Card,
+    risk: Card["risk"],
+    worktree: string,
+    brief: string,
+    diff: string,
+    findings: ReviewFinding[],
+  ): Promise<Verification | null> {
+    let id: string | null = null;
+    try {
+      const session = this.d.sessions.start({
+        project: project.slug,
+        kind: "chew",
+        role: "chew",
+        risk,
+        title: `Verify the review of ${card.id}`,
+        cardId: card.id,
+        cwd: worktree,
+        level: "investigator",
+        instructions: this.d.instructions.verify(brief, diff, verifierList(findings)),
+        readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
+        skillDirs: [],
+        allowWebSearch: false,
+      });
+      id = session.id;
+      const turn = await this.d.sessions.send(
+        session.id,
+        "Verify the findings now. Finish with the boros-verification block.",
+        "heart",
+      );
+      return turn.isError ? null : parseVerification(turn.text);
+    } catch (e) {
+      this.d.notify("heart.problem", `The review verifier of ${card.id} failed`, errorText(e));
+      return null;
+    } finally {
+      if (id) this.d.sessions.end(id);
     }
   }
 
@@ -2464,6 +2679,27 @@ export class CardRunner {
   }
 
   /**
+   * Move a card's session to the next eligible AI after an availability failure (ADR 0031), and say so on the card's
+   * issue and in the session's chat. Null when no other AI is awake: the caller handles the failure as before.
+   */
+  private async failOver(
+    project: Project,
+    card: Card,
+    sessionId: string,
+    unavailable: Unavailable,
+  ): Promise<FailOver | null> {
+    const switched = this.d.sessions.failOver(sessionId, unavailable);
+    if (!switched) return null;
+    const kind = this.d.sessions.get(sessionId)?.kind === "chew" ? "chew" : "fang";
+    const comment = switchedComment(kind, switched);
+    this.d.tell(project.slug, sessionId, comment.replace(/^### /, ""));
+    await this.d.backend
+      .comment(project, card, comment)
+      .catch((e: unknown) => this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)));
+    return switched;
+  }
+
+  /**
    * Pause the card until the runtime's quota resets, or until the next retry (`feast.quotaRetryMinutes`) in case the
    * provider reset it early, whichever comes first; a reset seen in a provider reading or the user's resume wakes it
    * sooner. Only the first pause of a refusal is notified. Returns false if it was cancelled meanwhile.
@@ -2518,17 +2754,20 @@ export class CardRunner {
     return !this.cancelledWhy(project, card);
   }
 
-  /** File the report's findings as cards; resolves with the ids of the cards that track them. */
+  /**
+   * File findings (a fang report's, or a review's pre-existing ones) as cards, deduplicated against the open cards by
+   * `sessionId`'s fang; resolves with the ids of the cards that track them.
+   */
   private async followUp(
     project: Project,
     card: Card,
-    report: FangReport,
+    reported: unknown[],
     sessionId: string,
     worktree: string,
     base: string,
     blocks: BugBlocks = "none",
   ): Promise<string[]> {
-    const parsed = report.findings.flatMap((f) => {
+    const parsed = reported.flatMap((f) => {
       const r = Finding.safeParse(f);
       return r.success ? [r.data] : [];
     });
@@ -2577,7 +2816,7 @@ export class CardRunner {
   ): Promise<string | null> {
     const blocks = report.blocks ?? "none";
     const base = await baseOf(worktree);
-    const filed = await this.followUp(project, card, report, sessionId, worktree, base, blocks);
+    const filed = await this.followUp(project, card, report.findings, sessionId, worktree, base, blocks);
     const finish = "Continue the card and finish with the boros-report block.";
     if (filed.length === 0) {
       if (blocks === "none")
@@ -2745,6 +2984,7 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
     // Keep the fang's work on its branch: the worktree is removed next.
     const kept = await new Git(worktree).commitAll(`wip(${card.id}): cancelled`).catch(() => false);
     this.saveRetry(project.slug, card.id, null);
+    this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
     await this.d.setCardStatus(project, card, "cancelled");
     await this.d.backend.comment(
       project,
@@ -2917,6 +3157,8 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
     why: string,
     cause: BlockCause,
     outside: string[] = [],
+    /** More for the issue comment only, such as a log: too long for the reason. */
+    appendix = "",
   ): Promise<Outcome> {
     // Keep the fang's work on its branch for a retry: the worktree is removed next.
     await this.keepWork(worktree, `wip(${card.id}): blocked`).catch((e) =>
@@ -2934,7 +3176,8 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
         : this.planRecovery(project, card, cause, why);
     await this.d.setCardStatus(project, card, "blocked");
     // The handoff lives on the issue, where the next run (or a person) will look.
-    await this.d.backend.comment(project, card, stopComment(cause, why, plan));
+    const comment = stopComment(cause, why, plan);
+    await this.d.backend.comment(project, card, appendix ? `${comment}\n\n${appendix}` : comment);
     // Kept in the chat too, so the head's status file shows why the card stopped.
     this.d.tell(project.slug, sessionId, `${STOPPED}${why}`);
     this.d.sessions.end(sessionId);

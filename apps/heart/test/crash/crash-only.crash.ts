@@ -310,10 +310,8 @@ describe("kill -9 of the heart, in every card state", () => {
     await retriesWhenDue(world);
   });
 
-  // FAILS ON MAIN TODAY (it.fails), FIX-74 fixes it: the card is blocked before its lease is released, with a call to
-  // GitHub in between, and recover() takes every leased card that is not done or cancelled for a running one. It goes
-  // back to Ready without waiting for its retry.
-  it.fails("blocked, killed while posting why: retries when due, on its branch (FIX-74)", async () => {
+  // The card is blocked before its lease is released, with a call to GitHub in between (FIX-74).
+  it("blocked, killed while posting why: retries when due, on its branch", async () => {
     const { world, boros } = await eating({
       agents: { fangBlocks: true, writes: partial },
       hold: { comments: true },

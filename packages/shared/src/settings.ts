@@ -109,6 +109,7 @@ export const RuntimeConfig = z.object({
   models: z.array(z.string().trim().min(1)).optional(),
 });
 
+/** An entry of the old per-role matrix (before ADR 0031): still accepted in settings files and converted on load. */
 export const RoleAssignment = z.object({
   runtime: RuntimeId,
   tier: Tier,
@@ -120,6 +121,76 @@ export const RoleAssignment = z.object({
   risks: z.array(Risk).optional(),
 });
 export type RoleAssignment = z.infer<typeof RoleAssignment>;
+
+/** How an AI is paid for: a plan's quota, an API key (through the heart's proxy), or a model run on this Mac. */
+export const AUTH_KINDS = ["subscription", "apiKey", "local"] as const;
+export const AuthKind = z.enum(AUTH_KINDS);
+export type AuthKind = z.infer<typeof AuthKind>;
+
+/** What an AI can do (ADR 0031): routing only gives a role to an entry that has what the role needs. */
+export const AiCapabilities = z.object({
+  /** Calls tools in an agent loop (reads and edits files, runs commands). */
+  toolUse: z.boolean(),
+  /** The model's context window, in tokens. */
+  contextWindow: z.number().int().positive(),
+  /** Thinks before it answers. */
+  reasoning: z.boolean(),
+  /** Its runtime runs every command inside boros's sandbox policy. */
+  sandbox: z.boolean(),
+  /** Can search and read the web. */
+  web: z.boolean(),
+  /** Its runtime can resume a session after a restart. */
+  resume: z.boolean(),
+});
+export type AiCapabilities = z.infer<typeof AiCapabilities>;
+export type Capability = keyof AiCapabilities;
+
+/** Executors change files and run commands: they need tool use and the sandbox. Other roles need nothing more. */
+export const ROLE_CAPABILITIES: Record<Role, readonly Exclude<Capability, "contextWindow">[]> = {
+  head: [],
+  interview: [],
+  planning: [],
+  fang: ["toolUse", "sandbox"],
+  chew: [],
+  handoff: ["toolUse", "sandbox"],
+  mechanical: [],
+  judge: [],
+};
+
+/** Roles whose sessions execute a card's work: their runtime must also pass the isolation test (ADR 0003). */
+export const EXECUTOR_ROLES: readonly Role[] = ["fang", "handoff"];
+
+/** One AI of the ordered list (ADR 0031): a model on a runtime, what it can do and which roles it may play. */
+export const AiEntry = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/, "lower-case id: letters, digits, . _ -"),
+  runtime: RuntimeId,
+  /** The model as the runtime names it (an alias or a full id). */
+  model: z.string().trim().min(1),
+  /** Who made the model (anthropic, openai…): a review goes to another family than the author's when it can. */
+  family: z.string().trim().min(1),
+  authKind: AuthKind,
+  capabilities: AiCapabilities,
+  roles: z.array(Role),
+  /** The highest card risk this entry is trusted with. */
+  riskCeiling: Risk,
+  /** How hard the model thinks; absent = the runtime's default. Ignored by runtimes without effort support. */
+  effort: Effort.optional(),
+  /** The runtime's tier this model stands for, as sessions show it; absent = the tier that names the model. */
+  tier: Tier.optional(),
+});
+export type AiEntry = z.infer<typeof AiEntry>;
+
+const RISK_RANK: Record<Risk, number> = { low: 0, medium: 1, high: 2 };
+
+/** Whether an entry with this ceiling may take work of this risk (no risk: any ceiling). */
+export function withinCeiling(ceiling: Risk, risk: Risk | null): boolean {
+  return risk === null || RISK_RANK[ceiling] >= RISK_RANK[risk];
+}
+
+/** The capabilities a role needs that an entry lacks. */
+export function missingCapabilities(entry: Pick<AiEntry, "capabilities">, role: Role): Capability[] {
+  return ROLE_CAPABILITIES[role].filter((c) => !entry.capabilities[c]);
+}
 
 export const ScheduleRule = z.object({
   days: z.array(Weekday).min(1),
@@ -150,7 +221,18 @@ const toolName = z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, "tool name");
 
 export const SettingsSchema = z.object({
   runtimes: z.object({ claude: RuntimeConfig, codex: RuntimeConfig, fake: RuntimeConfig }),
-  roles: z.record(Role, z.array(RoleAssignment).min(1)),
+  /**
+   * The ordered AI list (ADR 0031): a role goes to the first entry that plays it, is trusted with the card's risk,
+   * has what the role needs and is available. It replaces the old `roles` matrix, which is converted on load.
+   */
+  ais: z
+    .array(AiEntry)
+    .min(1)
+    .refine((list) => new Set(list.map((e) => e.id)).size === list.length, "AI ids must be unique"),
+  routing: z.object({
+    /** How long an AI that failed for availability rests when its runtime gives no reset time. */
+    cooldownMinutes: z.number().positive(),
+  }),
   feast: z.object({
     stopAtUsage: ratio,
     autoResume: z.boolean(),

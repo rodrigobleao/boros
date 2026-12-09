@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import {
   type AgentEvent,
   type AgentSession,
+  type AvailabilityCause,
   Channel,
   type LlmCall,
   type ModelTurnUsage,
@@ -21,6 +22,20 @@ export interface FakeScript {
   tools?: (turn: number) => Array<{ name: string; summary: string }>;
   /** A turn the runtime refuses because its quota is exhausted (when this returns a reset time or null). */
   quota?: (opts: StartOptions, text: string, turn: number) => { resetsAt: string | null } | undefined;
+  /**
+   * A turn the runtime cannot serve for another availability reason (a failed login, an unreachable service, a context
+   * that overflowed): it ends as an error that says so.
+   */
+  unavailable?: (
+    opts: StartOptions,
+    text: string,
+    turn: number,
+  ) => Exclude<AvailabilityCause, "rate_limit"> | undefined;
+  /**
+   * A turn that ends as an error result with this text and no availability flag, as a runtime reports a failed turn
+   * (its adapter may still read an availability cause from the text).
+   */
+  fail?: (opts: StartOptions, text: string, turn: number) => string | undefined;
   /** Model calls the agent reports on each turn, and the provider's totals per model for it. */
   calls?: (turn: number) => LlmCall[];
   models?: (turn: number) => ModelTurnUsage[];
@@ -122,6 +137,33 @@ export class FakeAdapter implements RuntimeAdapter {
               type: "result",
               isError: true,
               text: "Quota exhausted.",
+              costUsd: state.cost,
+              durationMs: 5,
+              usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            });
+            return;
+          }
+          const unavailable = this.script.unavailable?.(opts, text, turn);
+          if (unavailable) {
+            state.turn++;
+            events.push({
+              type: "result",
+              isError: true,
+              text: `Unavailable: ${unavailable}.`,
+              costUsd: state.cost,
+              durationMs: 5,
+              usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              unavailable,
+            });
+            return;
+          }
+          const failure = this.script.fail?.(opts, text, turn);
+          if (failure !== undefined) {
+            state.turn++;
+            events.push({
+              type: "result",
+              isError: true,
+              text: failure,
               costUsd: state.cost,
               durationMs: 5,
               usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

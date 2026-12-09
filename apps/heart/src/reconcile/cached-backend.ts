@@ -1,5 +1,5 @@
 import type { Card, CardStatus, Project } from "@boros/shared";
-import type { CardChanges, CardsBackend, CheckState } from "../core/backend";
+import type { CardChanges, CardsBackend, CheckState, PullRequestState } from "../core/backend";
 
 /** What the cache hears about boros's own writes, once each has succeeded. */
 export interface CacheWrites {
@@ -55,6 +55,10 @@ export class CachedBackend implements CardsBackend {
     return this.inner.comment(project, card, body);
   }
 
+  commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void> {
+    return this.inner.commentPullRequest(project, card, pr, body);
+  }
+
   openPullRequest(
     project: Project,
     card: Card,
@@ -64,6 +68,16 @@ export class CachedBackend implements CardsBackend {
     body: string,
   ): Promise<{ number: number; url: string }> {
     return this.inner.openPullRequest(project, card, branch, base, title, body);
+  }
+
+  pullRequestState(project: Project, card: Card, pr: number): Promise<PullRequestState> {
+    return this.inner.pullRequestState(project, card, pr);
+  }
+
+  async reopenPullRequest(project: Project, card: Card, pr: number): Promise<boolean> {
+    const reopened = await this.inner.reopenPullRequest(project, card, pr);
+    if (reopened) this.on.changed(project);
+    return reopened;
   }
 
   async checks(project: Project, card: Card, branch: string): Promise<CheckState> {
