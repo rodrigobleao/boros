@@ -50,7 +50,7 @@ export interface InspectorContext {
   notifier: Pick<Notifier, "unread">;
   digest: Pick<DigestService, "item" | "mergedBetween">;
   interviews: Pick<InterviewQueue, "projects" | "view" | "waitingCount" | "pausedByQuota" | "gaveUp">;
-  usage: Pick<UsageTracker, "get" | "all" | "currentSessionPct">;
+  usage: Pick<UsageTracker, "get" | "all" | "currentSessionPct" | "rateLimitedRecently">;
   updater: Pick<Updater, "isPending" | "holding" | "drain">;
   settings: () => Settings;
   /**

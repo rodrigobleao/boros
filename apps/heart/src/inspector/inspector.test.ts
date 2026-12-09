@@ -345,7 +345,8 @@ function cache(db: Db, c: Card, updatedAt = "2026-12-08T10:00:00.000Z"): void {
 function loadedContext(
   db: Db,
   settings: SettingsStore,
-  load: { cpu: number; memory: number },
+  load: { cpu: number; memory: number; rateLimitedRecently?: boolean },
+  checks?: InspectorContext["checks"],
 ): InspectorContext {
   return {
     project: null,
@@ -360,7 +361,8 @@ function loadedContext(
           )
           .map((r) => ({ card: JSON.parse(r.json) as Card, updatedAt: r.updated_at })),
     },
-    signals: () => ({ ...load, rateLimitedRecently: false, mergeQueue: 0 }),
+    signals: () => ({ rateLimitedRecently: false, mergeQueue: 0, ...load }),
+    ...(checks ? { checks } : {}),
     settings: () => settings.get(),
     now: () => new Date("2026-12-09T12:00:00Z"),
   } as unknown as InspectorContext;
@@ -448,8 +450,37 @@ describe("inspector queue tools", () => {
     const out = await tool(heart.inspectorTools("app"), "inspect_merge_queue").handler({});
     expect(out.indexOf("APP-20")).toBeLessThan(out.indexOf("APP-21"));
     expect(out).not.toContain("APP-22");
-    expect(out).toMatch(/APP-20 \[review\].*PR #7.*approval=not needed/);
+    expect(out).toMatch(/APP-20 \[review\].*PR #7 checks=unknown approval=not needed/);
     expect(out).toMatch(/APP-21 \[awaiting_approval\].*approval=needed, waiting for the user/);
+  });
+
+  it("shows the CI state of each card in the merge queue when the heart can read it", async () => {
+    const { db, settings } = setup();
+    cache(db, card("APP-20", { status: "review" }));
+    db.kvSet("branch:app/APP-20", "feat/APP-20");
+    const asked: string[] = [];
+    const ctx = loadedContext(db, settings, { cpu: 0, memory: 0 }, async (_project, c, branch) => {
+      asked.push(`${c.id}@${branch}`);
+      return "pending";
+    });
+    const out = await tool(inspectorTools(ctx), "inspect_merge_queue").handler({});
+    expect(out).toMatch(/APP-20 \[review\].*checks=pending/);
+    expect(asked).toEqual(["APP-20@feat/APP-20"]);
+  });
+
+  it("names the provider rate limit as the parallelism limit", async () => {
+    const { db, settings } = setup();
+    cache(db, card("APP-1", { status: "in_progress", writeScope: ["src/a/**"] }));
+    db.run(
+      "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-1', ?, 'x')",
+      JSON.stringify([{ repo: "web", glob: "src/a/**" }]),
+    );
+    cache(db, card("APP-2", { writeScope: ["src/b/**"] }));
+    cache(db, card("APP-3", { writeScope: ["src/c/**"] }));
+    db.run("INSERT INTO eats (project, state, reason, started_at) VALUES ('app', 'eating', NULL, 'x')");
+    const ctx = loadedContext(db, settings, { cpu: 0, memory: 0, rateLimitedRecently: true });
+    const out = await tool(inspectorTools(ctx), "inspect_scheduler").handler({});
+    expect(out).toMatch(/APP-3 .*parallelism limit: provider rate limit/);
   });
 
   it("says per project whether eat is on, paused or off, and why", async () => {

@@ -1,7 +1,8 @@
-import { cpus, loadavg } from "node:os";
+import { cpus, loadavg, tmpdir } from "node:os";
 import type { Card } from "@boros/shared";
 import { z } from "zod";
 import { concurrencyRules } from "../scheduler/concurrency";
+import { freeDiskGb } from "../scheduler/environment";
 import { memoryInUse } from "../scheduler/machine";
 import { decideParallelism, type LoadSignals } from "../scheduler/parallel";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
@@ -78,13 +79,15 @@ function schedulingInput(ctx: InspectorContext, cards: Card[]): SchedulingInput 
   };
 }
 
-function signalsOf(ctx: InspectorContext, mergeQueue: number): LoadSignals {
+/** The load as the heart reads it for its own tick (Heart.signals): the same sources, so the same limit follows. */
+function signalsOf(ctx: InspectorContext): LoadSignals {
   if (ctx.signals) return ctx.signals();
   return {
     cpu: Math.min(1, (loadavg()[0] ?? 0) / Math.max(1, cpus().length)),
     memory: memoryInUse(),
-    rateLimitedRecently: false,
-    mergeQueue,
+    rateLimitedRecently: ctx.usage.rateLimitedRecently(),
+    mergeQueue: 0,
+    freeDiskGb: freeDiskGb([ctx.paths.worktrees, tmpdir()]),
   };
 }
 
@@ -155,10 +158,7 @@ const inspectScheduler = defineTool({
       ),
     }));
     const startable = perProject.reduce((n, p) => n + p.verdicts.filter((v) => v.why === null).length, 0);
-    const queue = ctx.cards
-      .list(null)
-      .filter(({ card }) => card.status === "review" || card.status === "awaiting_approval").length;
-    const decision = decideParallelism(running, startable, signalsOf(ctx, queue), s);
+    const decision = decideParallelism(running, startable, signalsOf(ctx), s);
     let free = Math.max(0, decision.allowed - running);
     const limit = decision.limitedBy ?? `scheduler.maxAgents (${s.maxAgents})`;
     const lines = [
@@ -258,7 +258,7 @@ const inspectMergeQueue = defineTool({
       } catch {
         pr = "unreadable pull request record";
       }
-      let checks = "not readable here";
+      let checks = "unknown";
       if (ctx.checks && branch) {
         try {
           checks = await ctx.checks(card.project, card, branch);
