@@ -181,6 +181,20 @@ as of the last sweep, and the machine's free space. Under `scheduler.minFreeDisk
 starts, the janitor sweeps at once, and a time-sensitive `disk.low` push is sent (at most once an hour; ADR 0029).
 Other machine problems (the network, memory) stay `machine.problem`, which is `active`.
 
+## CI runners
+
+CI runs on three self-hosted GitHub Actions runners on the boros Mac (label `boros`), so it does not depend on
+GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs for the private repo: billing limit).
+
+- Location: `/Volumes/borosEnv/actions-runner/r1`, `r2`, `r3` (on the state volume). Each runs as a login
+  LaunchAgent `actions.runner.rodrigobleao-boros.boros-mac-N`; the pnpm store and caches are in
+  `/Volumes/borosEnv/actions-runner/pnpm-store` and `cache` (set in each runner's `.env`).
+- Status: `gh api repos/rodrigobleao/boros/actions/runners --jq '.runners[]|"\(.name) \(.status)"'`.
+- Restart one: `cd /Volumes/borosEnv/actions-runner/rN && ./svc.sh stop && ./svc.sh start`.
+- Update: the runner updates itself; to reinstall, `./svc.sh uninstall`, `./config.sh remove`, then configure again
+  with a token from `gh api -X POST repos/rodrigobleao/boros/actions/runners/registration-token`.
+- The runners need the state volume mounted; while it is not, jobs wait in the queue.
+
 ## Troubleshooting
 
 | Symptom | Check |
