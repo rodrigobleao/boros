@@ -29,6 +29,8 @@ export class UsageTracker {
   private lastRejectedAt: number | null = null;
   private refusals = 0;
   private lastRefusal: QuotaRefusal | null = null;
+  /** When the quota reader of each runtime last ran, whatever its outcome. */
+  private lastReadAt = new Map<RuntimeId, number>();
   private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow) => void> = [];
 
   constructor(
@@ -117,9 +119,14 @@ export class UsageTracker {
     maxAgeMs?: number,
   ): Promise<boolean> {
     const known = this.get(runtime);
-    if (maxAgeMs !== undefined && known.source !== "unknown") {
-      if (this.now().getTime() - Date.parse(known.at) <= maxAgeMs) return false;
+    const nowMs = this.now().getTime();
+    if (maxAgeMs !== undefined) {
+      // A reading, or an attempt that failed or read nothing, younger than `maxAgeMs` spares the reader.
+      const tried = this.lastReadAt.get(runtime);
+      if (known.source !== "unknown" && nowMs - Date.parse(known.at) <= maxAgeMs) return false;
+      if (tried !== undefined && nowMs - tried <= maxAgeMs) return false;
     }
+    this.lastReadAt.set(runtime, nowMs);
     let reading: QuotaReading;
     try {
       reading = await reader();

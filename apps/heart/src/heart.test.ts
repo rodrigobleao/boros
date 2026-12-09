@@ -8865,6 +8865,20 @@ describe("quota without probes (HEART-14)", () => {
     expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(0);
   });
 
+  it("tries a failing reader once per 5 minutes, not on every tick", async () => {
+    const t = readerSetup(() => {
+      throw new Error("codex: command not found");
+    });
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    t.advance(10_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(1);
+    t.advance(5 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(2);
+  });
+
   it("reads once when the heart boots, without starting a turn", async () => {
     const t = readerSetup(laterWindow);
     t.heart.start(1_000_000);
