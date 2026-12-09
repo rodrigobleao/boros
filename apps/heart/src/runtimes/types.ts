@@ -110,10 +110,28 @@ export interface RuntimeStatus {
   detail: string;
 }
 
+/** One quota window as a runtime reports it, in the vendor-neutral shape; null = the runtime did not say. */
+export interface QuotaWindowReading {
+  usedPct: number | null;
+  windowMinutes: number | null;
+  resetsAt: string | null;
+}
+
+/** What a read-only quota reader returns: either window may be absent when the runtime has no such window. */
+export interface QuotaReading {
+  session: QuotaWindowReading | null;
+  weekly: QuotaWindowReading | null;
+}
+
 export interface RuntimeAdapter {
   id: RuntimeId;
   status(): Promise<RuntimeStatus>;
   start(opts: StartOptions): AgentSession;
+  /**
+   * Optional read-only quota reader (ADR 0049): reads the plan's windows without starting a model turn. It throws
+   * when it cannot read (binary missing, timeout, unknown shape); a runtime with no such source leaves it out.
+   */
+  readQuota?(): Promise<QuotaReading>;
 }
 
 /** A tiny async queue used to feed streaming input and to expose events as an async iterable. */

@@ -7,6 +7,7 @@ import {
   Channel,
   type LlmCall,
   type ModelTurnUsage,
+  type QuotaReading,
   type RuntimeAdapter,
   type StartOptions,
 } from "./types";
@@ -62,6 +63,8 @@ export interface FakeScript {
    * and emits nothing meanwhile), then answers as usual.
    */
   quotaWait?: (opts: StartOptions, text: string, turn: number) => number | undefined;
+  /** What the read-only quota reader returns (a function may throw to fail); absent = the fake has no reader. */
+  quotaReading?: QuotaReading | (() => QuotaReading);
   costPerTurn?: number;
   utilizationPerTurn?: number;
   /** A resume the runtime refuses (its session is gone): the session fails before any turn, as a real runtime does. */
@@ -94,7 +97,20 @@ export class FakeAdapter implements RuntimeAdapter {
   /** The runtime's sessions by id, which outlive the heart's process like a real runtime's stored sessions. */
   private runtimeSessions = new Map<string, FakeRuntimeSession>();
 
-  constructor(private readonly script: FakeScript = {}) {}
+  /** How many times the read-only quota reader ran. */
+  quotaReads = 0;
+
+  constructor(private readonly script: FakeScript = {}) {
+    if (script.quotaReading !== undefined) {
+      const reading = script.quotaReading;
+      this.readQuota = async () => {
+        this.quotaReads++;
+        return typeof reading === "function" ? reading() : reading;
+      };
+    }
+  }
+
+  readQuota?: () => Promise<QuotaReading>;
 
   async status() {
     return { installed: true, version: "fake-1.0.0", detail: "test double" };
