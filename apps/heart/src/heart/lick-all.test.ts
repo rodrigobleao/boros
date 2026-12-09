@@ -126,6 +126,8 @@ describe("lick all: an interview queue over the backlog (ADR 0030)", () => {
   it("opens no next interview while a self-update is due (FIX-46)", async () => {
     const t = lickSetup();
     t.settings.update({ interview: { maxParallel: { autonomous: 1 } } });
+    // No batch window (FIX-75): the merge makes the update due at once.
+    t.settings.update({ scheduler: { updateBatchMinutes: 0 } });
     t.backlog(1);
     t.backlog(2);
     await t.heart.command("app", "lick", "all");

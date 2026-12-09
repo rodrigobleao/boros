@@ -271,7 +271,7 @@ export class RunnerApproval {
     await this.d.setCardStatus(project, card, "done");
     this.d.sessions.end(m.fang);
     this.d.notify("card.finished", `${card.id} merged`, card.title, `/p/${project.slug}`);
-    this.d.merged?.(project);
+    this.d.merged?.(project, card);
     return "merged";
   }
 }

@@ -304,7 +304,7 @@ export class RunnerBranches {
     // The heart may have leased the card's scope when it launched this run.
     this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
     this.d.notify("card.finished", `${card.id} merged`, card.title, `/p/${project.slug}`);
-    this.d.merged?.(project);
+    this.d.merged?.(project, card);
     return "merged";
   }
 

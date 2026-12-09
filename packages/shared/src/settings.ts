@@ -374,6 +374,12 @@ export const SettingsSchema = z.object({
      */
     updateDrainMinutes: z.number().min(0),
     /**
+     * Merges into boros are collected this long before the self-update drains, so frequent merges restart the heart
+     * once per window; cards keep starting meanwhile. A critical fix, a rescue or a change to the update or recovery
+     * code applies without waiting. 0 drains at once.
+     */
+    updateBatchMinutes: z.number().min(0),
+    /**
      * Optimistic concurrency (FIX-87): how many cards may write the same file at once. Overlaps are resolved when the
      * later card merges; 1 makes any overlap wait, as before.
      */

@@ -12,15 +12,36 @@ import {
   connectivityRefetchMs,
   offlineBanner,
 } from "../lib/connectivity";
-import { hoursLabel, timeUntil, unread, useCards, useHeart, useLive, useSessions } from "../lib/hooks";
+import {
+  hoursLabel,
+  timeUntil,
+  unread,
+  useCards,
+  useFeast,
+  useHeart,
+  useLive,
+  useSessions,
+} from "../lib/hooks";
 import { keepsScroll } from "../lib/inbox";
 import { useCurrentProject } from "../lib/project";
 import { agentState } from "../lib/status";
+import { updateLine } from "../lib/update";
 import { usageShort, usageText } from "../lib/usage";
 import { ChatList } from "./ChatList";
 import { DigestNavLink } from "./DigestViews";
 import { MigrationBanner } from "./MigrationBanner";
 import { ProjectSwitcher } from "./ProjectTabs";
+
+/** A self-update of boros waiting to apply (FIX-75): batched merges or a drain; nothing when none is due. */
+function UpdateBanner() {
+  const line = updateLine(useFeast().data?.update);
+  if (!line) return null;
+  return (
+    <section className="border-b border-border bg-surface px-3 py-2 text-sm text-muted" aria-label="Update">
+      <p>{line}</p>
+    </section>
+  );
+}
 
 /** "Offline since HH:MM" while boros cannot reach the internet (FIX-77); nothing while it can. */
 function OfflineBanner() {
@@ -262,6 +283,7 @@ export function Shell() {
       </header>
       <OfflineBanner />
       <MigrationBanner />
+      <UpdateBanner />
 
       <div className="flex min-h-0 flex-1">
         <aside className="hidden w-64 shrink-0 overflow-y-auto border-r border-border bg-surface md:block">

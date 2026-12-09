@@ -39,6 +39,25 @@ export const DEPLOY_FILE = "deploy.json";
 /** A boot that stays up this long is healthy. */
 export const HEALTHY_AFTER_MS = 120_000;
 
+/**
+ * Changes that make an update due, collected for a while before the heart drains: merges every few minutes then cost
+ * one restart per window instead of one each, and cards keep starting meanwhile.
+ */
+export interface Batch {
+  /** When the first change of the batch was seen (ms). */
+  since: number;
+  /** When the drain starts unless something urgent starts it earlier (ms). */
+  applyAt: number;
+  /** Changes collected: merges into boros, or a checkout moved by something else. */
+  merges: number;
+}
+
+/** Files whose change applies at the next safe point, without waiting for the window: the update and recovery code. */
+export const URGENT_PATHS: ReadonlyArray<(file: string) => boolean> = [
+  (f) => f.startsWith("apps/heart/src/update/"),
+  (f) => f === "apps/heart/src/pipeline/recovery.ts",
+];
+
 /** An update waiting for running work to end; no new card or interview starts meanwhile. */
 export interface Drain {
   /** When the update became due (ms). */
@@ -54,10 +73,17 @@ export interface UpdaterDeps {
   /** Work runs that a restart would interrupt: a card, a rescue, an adoption or a merge. */
   busy: () => boolean;
   /**
-   * Work that cannot be checkpointed (a merge, a rescue, an adoption): the restart waits for it even past the drain
-   * deadline. Defaults to `busy`, so nothing is ever checkpointed.
+   * Work that cannot be checkpointed (a merge, a card in review, a rescue, an adoption): the restart waits for it even
+   * past the drain deadline. Defaults to `busy`, so nothing is ever checkpointed.
    */
   unsafe?: () => boolean;
+  /**
+   * Whether some running work is expected to end by `deadline` (ms): the drain waits for it. Work that is not
+   * expected to end in time is checkpointed at once instead of holding the restart. Defaults to true.
+   */
+  endsBy?: (deadline: number) => boolean;
+  /** How long changes are collected before the drain starts (ms). Defaults to 0: the drain starts at once. */
+  batchMs?: () => number;
   /** Keeps the work of every running card so it resumes after the restart; called right before it. */
   checkpoint?: () => Promise<void>;
   /** How long running work may keep the update waiting before it is checkpointed (ms). Defaults to 30 minutes. */
@@ -97,12 +123,21 @@ export interface UpdaterDeps {
  * changed, proves the new code loads, and restarts. If the new version cannot load, it stays on the old one; if it
  * cannot stay up after the restart, the deploy guard rolls back.
  *
- * Once an update is due it drains: the heart starts no new card or interview (see `holding`), and the update runs
- * as soon as nothing runs. Past the drain deadline, running cards are checkpointed and resume after the restart, so
- * a continuous eat never keeps boros on old code.
+ * Changes are batched first (FIX-75): for `batchMs` after the first one cards keep starting, so merges every few
+ * minutes restart the heart once per window. A critical fix, a rescue or a change to the update or recovery code
+ * skips the window. Then it drains: the heart starts no new card or interview (see `holding`) but small ones that
+ * fit before the deadline, and the update runs as soon as nothing runs that may still end in time. Past the drain
+ * deadline, running cards are checkpointed and resume after the restart, so a continuous eat never keeps boros on
+ * old code. Work a restart cannot checkpoint (a merge, a card in review) is always waited for.
  */
 export class Updater {
   private pending = false;
+  private batchSince: number | null = null;
+  private merges = 0;
+  /** Why the batch applies without waiting for its window, or null. */
+  private urgent: string | null = null;
+  /** A merge since the changed files were last looked at. */
+  private recheck = false;
   /** The commit something else moved the checkout to, found while work was running. */
   private moved: string | null = null;
   private drainSince: number | null = null;
@@ -122,21 +157,38 @@ export class Updater {
 
   constructor(private readonly d: UpdaterDeps) {}
 
-  /** A card or rescue was merged: update if it was boros's own repository. */
-  merged(project: Project): void {
+  /**
+   * A card or rescue was merged: update if it was boros's own repository. `urgent` says why it cannot wait for the
+   * batch window (a critical fix, a rescue).
+   */
+  merged(project: Project, urgent?: string): void {
     // A release checkout follows tags: merging into main never restarts the heart (ADR 0042).
     if (this.onRelease() || project.slug !== BOROS_SLUG) return;
     if (!project.repos.some((r) => resolve(r.path) === resolve(this.d.repoDir))) return;
     this.pending = true;
+    this.collect();
+    this.recheck = true;
+    if (urgent && !this.urgent) this.urgent = urgent;
+  }
+
+  private collect(): void {
+    this.merges++;
+    if (this.batchSince === null) this.batchSince = this.now();
   }
 
   isPending(): boolean {
     return this.pending;
   }
 
-  /** Whether an update is due or under way: the heart starts no new card or interview meanwhile. */
+  /**
+   * Whether an update is draining or under way: the heart starts no new card or interview meanwhile (but backfill,
+   * see `drain`). While the batch window is open it does not hold.
+   */
   holding(): boolean {
-    return this.pending || this.moved !== null || this.release !== null || this.updating || this.restarting;
+    if (this.drainSince !== null || this.updating || this.restarting) return true;
+    // A due change whose window closed (or that cannot wait) holds even before the next tick starts its drain.
+    if (!this.pending && this.moved === null && this.release === null) return false;
+    return this.urgent !== null || this.now() >= (this.batchSince ?? this.now()) + this.batchMs();
   }
 
   /** Whether this heart runs from the release checkout. */
@@ -144,9 +196,20 @@ export class Updater {
     return this.d.releaseDir !== undefined && resolve(this.d.releaseDir) === resolve(this.d.repoDir);
   }
 
-  /** The drain of an update waiting for running work, or null when none waits. */
+  /** The changes waiting for the batch window to close, or null when none waits or the drain started. */
+  batch(): Batch | null {
+    if (this.batchSince === null || this.drainSince !== null || this.updating || this.restarting) return null;
+    return { since: this.batchSince, applyAt: this.batchSince + this.batchMs(), merges: this.merges };
+  }
+
+  /** Why the waiting changes apply without their window, or null. */
+  urgency(): string | null {
+    return this.urgent;
+  }
+
+  /** The drain of an update waiting for running work, or null when none waits (or the update is under way). */
   drain(): Drain | null {
-    if (this.drainSince === null) return null;
+    if (this.drainSince === null || this.updating || this.restarting) return null;
     return { since: this.drainSince, deadline: this.drainSince + this.drainMs() };
   }
 
@@ -158,12 +221,16 @@ export class Updater {
     return this.d.drainMs?.() ?? 30 * 60_000;
   }
 
+  private batchMs(): number {
+    return this.d.batchMs?.() ?? 0;
+  }
+
   /**
    * Called on every tick. After a merge into boros it pulls the new commit; and every `checkEveryMs` it also
    * notices when the checkout moved on its default branch by any other means (a merge with `gh`, a `git pull`),
    * so the running heart never stays behind its own code. Updates only once nothing would be interrupted.
    */
-  async maybeUpdate(): Promise<"idle" | "waiting" | "current" | "restarting" | "failed"> {
+  async maybeUpdate(): Promise<"idle" | "batched" | "waiting" | "current" | "restarting" | "failed"> {
     if (this.updating) return "idle";
     const git = new Git(this.d.repoDir);
     if (this.bootCommit === null) {
@@ -175,17 +242,36 @@ export class Updater {
       if (now - this.lastCheck < (this.d.checkEveryMs ?? 60_000)) return "idle";
       this.lastCheck = now;
       if (!(await this.look(git))) return "idle";
+      this.collect();
+      this.recheck = true;
+      // Only merges along main are batched: a release tag is already a batch, and a patch release (a critical fix,
+      // a rescue) must apply at the next safe point (ADR 0042).
+      if (this.release !== null && !this.urgent) this.urgent = `it is the release ${this.release}`;
     }
-    // From here no new work starts (holding); running work keeps the update waiting until the drain deadline.
-    if (this.drainSince === null) this.drainSince = this.now();
-    const checkpoint = this.d.busy();
-    if (checkpoint && (this.now() < this.drainSince + this.drainMs() || this.unsafe())) return "waiting";
+    if (this.drainSince === null) {
+      // The batch window: cards keep starting while changes collect, unless one of them cannot wait.
+      if (this.recheck) {
+        this.recheck = false;
+        if (!this.urgent) this.urgent = await this.urgentChange(git);
+      }
+      if (!this.urgent && this.now() < (this.batchSince ?? this.now()) + this.batchMs()) return "batched";
+      // From here no new work starts (holding, but backfill).
+      this.drainSince = this.now();
+    }
+    // Running work keeps the update waiting while it may still end before the deadline; work a restart cannot
+    // checkpoint keeps it waiting past the deadline.
+    const deadline = this.drainSince + this.drainMs();
+    if (this.d.busy() && (this.unsafe() || (this.now() < deadline && this.endsBy(deadline))))
+      return "waiting";
     this.updating = true;
     const moved = this.moved;
     const release = this.release;
     this.pending = false;
     this.moved = null;
     this.release = null;
+    this.batchSince = null;
+    this.merges = 0;
+    this.urgent = null;
     try {
       if (release !== null)
         return this.onRelease() ? await this.toRelease(git, release) : await this.migrate(git, release);
@@ -313,6 +399,29 @@ export class Updater {
 
   private unsafe(): boolean {
     return (this.d.unsafe ?? this.d.busy)();
+  }
+
+  private endsBy(deadline: number): boolean {
+    return this.d.endsBy?.(deadline) ?? true;
+  }
+
+  /**
+   * A change to the update or recovery code cannot wait for the window: it may fix how boros updates or recovers.
+   * Looks at what the checkout would move to (origin's default branch, else the checkout itself) since the boot.
+   */
+  private async urgentChange(git: Git): Promise<string | null> {
+    if (!this.bootCommit) return null;
+    let target = "HEAD";
+    // A release moves to its tag, not to main.
+    if (this.release !== null) target = this.release;
+    else if ((await git.tryRun("remote", "get-url", "origin")).ok) {
+      const main = await git.defaultBranch();
+      if ((await git.tryRun("fetch", "origin", main)).ok) target = `origin/${main}`;
+    }
+    const diff = await git.tryRun("diff", "--name-only", this.bootCommit, target);
+    if (!diff.ok) return null;
+    const file = diff.out.split("\n").find((f) => URGENT_PATHS.some((urgent) => urgent(f)));
+    return file ? `it changes ${file}` : null;
   }
 
   /**

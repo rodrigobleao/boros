@@ -72,7 +72,11 @@ function agent(w: World, repo: string): LaunchdService {
   return { label: "dev.boros.heart", plist, domain: "gui/501" };
 }
 
-function updater(w: World, repoDir: string, opts: { smoke?: boolean; service?: LaunchdService } = {}) {
+function updater(
+  w: World,
+  repoDir: string,
+  opts: { smoke?: boolean; service?: LaunchdService; batchMs?: number } = {},
+) {
   const kv = new Map<string, string>();
   const notes: string[] = [];
   const steps: string[] = [];
@@ -101,6 +105,7 @@ function updater(w: World, repoDir: string, opts: { smoke?: boolean; service?: L
     },
     checkEveryMs: 0,
     fetchEveryMs: 0,
+    ...(opts.batchMs !== undefined ? { batchMs: () => opts.batchMs ?? 0 } : {}),
   });
   return { u, kv, notes, steps };
 }
@@ -227,6 +232,17 @@ describe("a heart running releases", { timeout: 60_000 }, () => {
       fromTag: "v0.2.0",
       toTag: "v0.10.0",
     });
+  });
+
+  it("moves to a newer tag at the next safe point, without waiting for the batch window (FIX-75)", async () => {
+    const w = world();
+    await releaseAt(w, "v0.2.0");
+    const t = updater(w, w.release, { batchMs: 45 * 60_000 });
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    const v3 = w.commit("a.txt", "3\n", "v0.2.1");
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(git(w.release, "rev-parse", "HEAD")).toBe(v3);
+    expect(t.steps.at(-1)).toBe("restart");
   });
 
   it("stays on its tag when the new one does not load, says why and never retries it", async () => {

@@ -217,8 +217,8 @@ export interface RunnerDeps {
   ) => Promise<string[]>;
   /** A card parked and freed its agent slot: another card may start at once. */
   slotFreed?: () => void;
-  /** A card of this project was merged (boros updates itself after its own merges). */
-  merged?: (project: Project) => void;
+  /** A card of this project was merged (boros updates itself after its own merges, sooner for a critical fix). */
+  merged?: (project: Project, card: Card) => void;
   /**
    * Researches a fang's question and records a provisional decision instead of asking the user (ADR 0025); also
    * records the decisions a fang reports. Absent, every question waits for the user.

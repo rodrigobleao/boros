@@ -284,6 +284,8 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       settleEveryMs: 0,
     };
     const env = setup(script, undefined, { repoDir: c.repo, update });
+    // Each merge applies at once here; the batch window has its own tests (FIX-75).
+    env.settings.update({ scheduler: { updateBatchMinutes: 0 } });
     env.heart.projects.upsert({
       slug: "boros",
       name: "boros",
@@ -298,14 +300,14 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
         c.merge(title);
       },
     });
-    const add = (id: string) =>
+    const add = (id: string, extra: Partial<Card> = {}) =>
       env.backend.createCard(
         project,
         Card.parse({
-          ...newCard(id, { repo: "boros", writeScope: ["notes/**"] }),
+          ...newCard(id, { repo: "boros", writeScope: ["notes/**"], ...extra }),
           project: "boros",
           createdAt: "2026-12-08T00:00:00Z",
-          status: "ready",
+          status: extra.status ?? "ready",
         }),
       );
     const status = (id: string) => env.backend.cards.get(`boros/${id}`)?.status;
@@ -367,6 +369,24 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     }
   });
 
+  /** Fixture history: finished runs of boros cards of `type`, each taking the given minutes (FIX-75). */
+  async function history(t: ReturnType<typeof borosHeart>, type: Card["type"], ...minutes: number[]) {
+    for (const m of minutes) {
+      const id = `OLD-${t.db.all("SELECT id FROM sessions").length + 1}`;
+      await t.add(id, { type, status: "done" });
+      const end = Date.parse("2026-12-01T12:00:00Z");
+      t.db.run(
+        `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, started_at, ended_at)
+         VALUES (?, 'boros', 'fang', 'ended', ?, ?, 'fake', 'executor', 'fang', ?, ?)`,
+        `s-${id}`,
+        id,
+        id,
+        new Date(end - m * 60_000).toISOString(),
+        new Date(end).toISOString(),
+      );
+    }
+  }
+
   it("shows the pending update and the drain in boros status", async () => {
     const t = borosHeart({
       respond: (opts) =>
@@ -380,6 +400,8 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
             }),
       writes: { "notes/a.md": "a\n" },
     });
+    // Past cards of this kind took 5 minutes: the drain expects BOR-1 to end before its deadline and waits for it.
+    await history(t, "feat", 5, 5, 5);
     await t.add("BOR-1");
     await t.add("BOR-2");
     await t.heart.command("boros", "bite", "BOR-1");
