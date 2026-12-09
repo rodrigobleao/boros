@@ -24,11 +24,13 @@ import { decisionLines } from "../decisions/format";
 import { digestText } from "../digest/digest";
 import type { Heart } from "../heart";
 import type { UserTap } from "../metrics/flow";
+import type { RuntimeStatus } from "../runtimes/types";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
+import { routingRoutes } from "./routing";
 
 const COOKIE = "boros_session";
 
@@ -44,6 +46,10 @@ export interface AppDeps {
   cliToken?: string;
   /** First-run checklist (decision G7): what is still missing on this Mac. */
   setup?: () => Promise<SetupItem[]>;
+  /** Each runtime's status on this Mac, for Settings > AI and the routing matrix (ADR 0051). */
+  runtimeStatus?: () => Promise<Partial<Record<RuntimeId, RuntimeStatus>>>;
+  /** Runtimes that passed the isolation test: the same predicate the sessions use. */
+  isolated?: (runtime: RuntimeId) => boolean;
 }
 
 export interface SetupItem {
@@ -743,6 +749,21 @@ export function createApp(d: AppDeps) {
     const { on } = z.object({ on: z.boolean() }).parse(await c.req.json());
     h.setTodayWeAreFeasting(on);
     return c.json(await h.tick());
+  });
+
+  routingRoutes(app, {
+    heart: {
+      get sessions() {
+        return h.sessions;
+      },
+      get usage() {
+        return h.usage;
+      },
+      cardDetails: (project, card) => h.cardDetails(project, card),
+    },
+    settings: d.settings,
+    runtimeStatus: d.runtimeStatus,
+    isolated: d.isolated,
   });
 
   // Settings: every tunable value, with defaults, overrides and a change log (decision 43).

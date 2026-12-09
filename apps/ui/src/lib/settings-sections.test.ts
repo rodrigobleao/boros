@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadOpenSections, type SectionStorage, toggleSection } from "./settings-sections";
+import { loadOpenSections, type SectionStorage, sectionFromHash, toggleSection } from "./settings-sections";
 
 function fakeStorage(initial: Record<string, string> = {}): () => SectionStorage {
   const data = new Map(Object.entries(initial));
@@ -19,6 +19,18 @@ afterEach(() => vi.restoreAllMocks());
 describe("settings sections", () => {
   it("starts with every section collapsed on a device with no saved state", () => {
     expect([...loadOpenSections(fakeStorage())]).toEqual([]);
+  });
+
+  it("opens the AI tab for links to the old Models, Roles and AI list sections", () => {
+    for (const hash of ["#runtimes", "#models", "#roles", "#ais", "#routing", "#ai"])
+      expect(sectionFromHash(hash)).toBe("ai");
+    expect(sectionFromHash("#feast")).toBe("feast");
+    expect(sectionFromHash("")).toBeNull();
+  });
+
+  it("keeps the AI tab open on a device that had an old AI section open", () => {
+    const storage = fakeStorage({ "boros:settings-open-sections": JSON.stringify(["ais", "feast"]) });
+    expect([...loadOpenSections(storage)]).toEqual(["ai", "feast"]);
   });
 
   it("expands a collapsed section", () => {

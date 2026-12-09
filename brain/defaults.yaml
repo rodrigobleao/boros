@@ -6,7 +6,7 @@ runtimes:
   claude:
     enabled: true
     tiers: { reasoning: opus, standard: sonnet, fast: haiku }
-    # Models offered when an AI of the list is edited (Settings > AI list), besides the tiers' own.
+    # Models offered when an AI is added or edited (Settings > AI > Tools), besides the tiers' own.
     models: [fable, opus, sonnet, haiku]
     # Your subscription plan (e.g. pro, max-5x, max-20x). Change it when you switch plans: boros then forgets the
     # runtime's quota readings, which belonged to the old limits, until the next reading.
@@ -31,15 +31,10 @@ runtimes:
       # OpenCode asks before it edits, runs a command or fetches, so boros answers from the session's policy.
       OPENCODE_CONFIG_CONTENT: '{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}'
 
-# The AI list (ADR 0031): one ordered list instead of a per-role matrix. A role goes to the first entry that lists it,
-# whose riskCeiling is at or above the card's risk, that has what the role needs (fang and handoff: toolUse and
-# sandbox), whose runtime is enabled (and passed the isolation test, for fang and handoff) and that is not resting
-# after an availability failure (a used-up quota, a failed login, an unreachable runtime, an overflowing context).
-# Then the work goes on with the next eligible entry. A review goes to another family than the author's when one is
-# eligible. An entry may set `effort` (low, medium, high, xhigh, max); runtimes without effort ignore it.
+# The AI catalogue (ADR 0051): every AI routing may use, with what it can do. Who plays which role at which risk is
+# routing.matrix below. An entry may set `effort` (low, medium, high, xhigh, max); runtimes without effort ignore it.
 ais:
-  # Low- and medium-risk reviews stay on opus; high-risk reviews go to Codex first once it is enabled.
-  - id: claude-opus-review
+  - id: claude-opus
     runtime: claude
     model: opus
     family: anthropic
@@ -51,8 +46,6 @@ ais:
       sandbox: true
       web: true
       resume: true
-    roles: [chew]
-    riskCeiling: medium
   - id: codex
     runtime: codex
     model: default
@@ -65,33 +58,18 @@ ais:
       sandbox: true
       web: true
       resume: true
-    roles: [chew, handoff]
-    riskCeiling: high
-  # The judge answers fangs' questions and autonomous interviews instead of you: the strongest model by default.
-  - id: claude-opus
-    runtime: claude
-    model: opus
-    family: anthropic
-    authKind: subscription
-    capabilities: *claude
-    roles: [head, interview, planning, chew, judge]
-    riskCeiling: high
   - id: claude-sonnet
     runtime: claude
     model: sonnet
     family: anthropic
     authKind: subscription
     capabilities: *claude
-    roles: [fang, handoff]
-    riskCeiling: high
   - id: claude-haiku
     runtime: claude
     model: haiku
     family: anthropic
     authKind: subscription
     capabilities: *claude
-    roles: [mechanical]
-    riskCeiling: high
   # OpenCode over ACP, off while the acp runtime is disabled. `default` keeps OpenCode's own model; when you name one
   # (provider/model, e.g. anthropic/claude-sonnet-4-5), set family to its maker so reviews still cross families.
   # Fang and handoff also need `boros doctor --isolation` to pass for acp.
@@ -107,12 +85,47 @@ ais:
       sandbox: true
       web: true
       resume: true
-    roles: [fang, handoff, chew, mechanical]
-    riskCeiling: medium
 
 routing:
   # An AI that failed for availability rests until its runtime's reset time; this long when the runtime gives none.
   cooldownMinutes: 30
+  # Who plays each role, at each card risk (ADR 0051). Each row has a default chain (also used for work without a
+  # card) and a chain per risk; null inherits the row default. A role goes to the first AI of its chain that is on an
+  # enabled runtime, has what the role needs (fang and handoff: toolUse and sandbox), passed the isolation test (fang
+  # and handoff), is installed and is not resting after an availability failure (a used-up quota, a failed login, an
+  # unreachable runtime, an overflowing context); then the work goes on with the next one. With alternateFamily, a
+  # review goes to another family than the author's when one is usable.
+  matrix:
+    head: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    interview: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    planning: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    fang:
+      default: [claude-sonnet, opencode]
+      low: null
+      medium: null
+      high: [claude-sonnet]
+      alternateFamily: false
+    # Low- and medium-risk reviews stay on opus; high-risk reviews go to Codex first once it is enabled.
+    chew:
+      default: [claude-opus, codex, opencode]
+      low: null
+      medium: null
+      high: [codex, claude-opus]
+      alternateFamily: true
+    handoff:
+      default: [codex, claude-sonnet, opencode]
+      low: null
+      medium: null
+      high: [codex, claude-sonnet]
+      alternateFamily: false
+    mechanical:
+      default: [claude-haiku, opencode]
+      low: null
+      medium: null
+      high: [claude-haiku]
+      alternateFamily: false
+    # The judge answers fangs' questions and autonomous interviews instead of you: the strongest model by default.
+    judge: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
 
 feast:
   stopAtUsage: 0.9

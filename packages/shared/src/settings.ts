@@ -192,9 +192,14 @@ export const ROLE_CAPABILITIES: Record<Role, readonly Exclude<Capability, "conte
 /** Roles whose sessions execute a card's work: their runtime must also pass the isolation test (ADR 0003). */
 export const EXECUTOR_ROLES: readonly Role[] = ["fang", "handoff"];
 
-/** One AI of the ordered list (ADR 0031): a model on a runtime, what it can do and which roles it may play. */
+const aiId = z.string().regex(/^[a-z0-9][a-z0-9._-]*$/, "lower-case id: letters, digits, . _ -");
+
+/**
+ * One AI of the catalogue (ADR 0051): a model on a runtime and what it can do. Which roles it plays, for which
+ * risks and in which order, is the routing matrix's (`routing.matrix`).
+ */
 export const AiEntry = z.object({
-  id: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/, "lower-case id: letters, digits, . _ -"),
+  id: aiId,
   runtime: RuntimeId,
   /** The model as the runtime names it (an alias or a full id). */
   model: z.string().trim().min(1),
@@ -202,15 +207,49 @@ export const AiEntry = z.object({
   family: z.string().trim().min(1),
   authKind: AuthKind,
   capabilities: AiCapabilities,
-  roles: z.array(Role),
-  /** The highest card risk this entry is trusted with. */
-  riskCeiling: Risk,
   /** How hard the model thinks; absent = the runtime's default. Ignored by runtimes without effort support. */
   effort: Effort.optional(),
   /** The runtime's tier this model stands for, as sessions show it; absent = the tier that names the model. */
   tier: Tier.optional(),
 });
 export type AiEntry = z.infer<typeof AiEntry>;
+
+/**
+ * An entry of the ordered AI list of ADR 0031 (before the matrix): the roles it played and the highest risk it was
+ * trusted with. Still accepted in settings files and patches, and converted to the matrix on load.
+ */
+export const LegacyAiEntry = AiEntry.extend({ roles: z.array(Role), riskCeiling: Risk });
+export type LegacyAiEntry = z.infer<typeof LegacyAiEntry>;
+
+/** An ordered list of AI ids: the first usable one plays the role, the next ones are its fallbacks. */
+export const RoutingChain = z.array(aiId);
+export type RoutingChain = z.infer<typeof RoutingChain>;
+
+/**
+ * One role's row of the routing matrix (ADR 0051): its default chain (also used for work without a card risk), a
+ * chain per risk (null: inherited from the row default) and whether a review avoids the author's model family.
+ */
+export const RoutingRow = z.object({
+  default: RoutingChain.min(1),
+  low: RoutingChain.min(1).nullable(),
+  medium: RoutingChain.min(1).nullable(),
+  high: RoutingChain.min(1).nullable(),
+  /** Prefer an AI of another family than the author's (the fang's): explicit, never implied by the role. */
+  alternateFamily: z.boolean(),
+});
+export type RoutingRow = z.infer<typeof RoutingRow>;
+
+export const RoutingMatrix = z.record(Role, RoutingRow);
+export type RoutingMatrix = z.infer<typeof RoutingMatrix>;
+
+/** The chain a role uses at a risk, and whether it is set in its cell or inherited from the row default. */
+export function chainFor(
+  row: RoutingRow,
+  risk: Risk | null,
+): { chain: RoutingChain; source: "cell" | "row" } {
+  const cell = risk === null ? null : row[risk];
+  return cell ? { chain: cell, source: "cell" } : { chain: row.default, source: "row" };
+}
 
 const RISK_RANK: Record<Risk, number> = { low: 0, medium: 1, high: 2 };
 
@@ -259,8 +298,8 @@ export const SettingsSchema = z.object({
     acp: AcpRuntimeConfig.default(ACP_DEFAULT),
   }),
   /**
-   * The ordered AI list (ADR 0031): a role goes to the first entry that plays it, is trusted with the card's risk,
-   * has what the role needs and is available. It replaces the old `roles` matrix, which is converted on load.
+   * The AI catalogue (ADR 0051): every AI routing may use. The old ordered list (ADR 0031) and the older `roles`
+   * matrix are converted to the catalogue and `routing.matrix` on load.
    */
   ais: z
     .array(AiEntry)
@@ -269,6 +308,8 @@ export const SettingsSchema = z.object({
   routing: z.object({
     /** How long an AI that failed for availability rests when its runtime gives no reset time. */
     cooldownMinutes: z.number().positive(),
+    /** Who plays each role at each risk, in order (ADR 0051). */
+    matrix: RoutingMatrix,
   }),
   feast: z.object({
     stopAtUsage: ratio,
