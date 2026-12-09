@@ -355,6 +355,8 @@ export type ServerMessage =
   | { type: "interviews.updated"; project: string }
   | { type: "usage.updated"; usage: UsageSnapshot }
   | { type: "feast.updated"; feast: FeastState }
+  /** boros went offline or came back (FIX-77). */
+  | { type: "connectivity.updated"; connectivity: ConnectivityState }
   | {
       type: "notification";
       event: EventName;
@@ -364,6 +366,18 @@ export type ServerMessage =
       url?: string;
     }
   | { type: "error"; message: string };
+
+/** Whether boros reaches the internet (FIX-77): offline, running cards are held and nothing new starts. */
+export interface ConnectivityState {
+  /** When boros went offline (ISO); null while online. */
+  offlineSince: string | null;
+  /** The same moment as the heart's local HH:MM, for status lines. */
+  offlineSinceClock: string | null;
+  /** Cards held until the connection returns. */
+  heldCards: number;
+  /** GitHub writes waiting to be applied in order. */
+  queuedWrites: number;
+}
 
 export interface FeastProject {
   project: string;

@@ -93,4 +93,17 @@ export class Instructions {
       .filter(Boolean)
       .join("\n\n---\n\n");
   }
+
+  /** The review's verifier (ADR 0048): checks the reviewer's blocking findings against the code, one by one. */
+  verify(brief: string, diff: string, findings: string): string {
+    return [
+      this.read("constitution.md"),
+      this.read("protocols/verify.md"),
+      brief,
+      `## Diff under review\n\`\`\`diff\n${diff.slice(0, 200_000)}\n\`\`\``,
+      `## Findings to verify\n${findings}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n---\n\n");
+  }
 }

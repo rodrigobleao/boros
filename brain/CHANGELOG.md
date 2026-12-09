@@ -7,6 +7,24 @@ versioned with semantic versioning together with boros. Projects do not pin it: 
 ## [Unreleased]
 
 ### Changed
+- Head rules: heads, the judge and rescue have read-only inspector tools (`inspect_cards`, `inspect_card`,
+  `inspect_card_sessions`, `inspect_session_messages`, `inspect_notifications`) over boros's card cache, sessions,
+  notifications and digest, masked and paged at 20000 characters; the head uses them before guessing or asking the
+  user. Fangs and reviewers get none (HEART-76, ADR 0049).
+- Head rules: while boros is offline the head's facts and the status say `Offline since HH:MM`; held cards resume by
+  themselves when the connection returns, so the head neither retries nor cancels them (FIX-77).
+- Fang protocol: a card stopped by a failing CI carries the failing jobs' and steps' last log lines (masked) into its
+  later runs, and the stop comment and block reason name the job and step (FIX-94).
+- Chew protocol: verdict findings are objects with `severity` (`blocking`, `nit`, `pre_existing`), `file`, `line`,
+  `summary`, `evidence` and `rule`. Only blocking findings with evidence or a rule, confirmed by the new verifier
+  (`protocols/verify.md`), send a card back to its fang; nits are posted as one comment on the pull request,
+  pre-existing problems become follow-up cards, and plain string findings are read as nits (HEART-32, ADR 0048).
+- Defaults: the AI list (`ais`) replaces the `roles` matrix (HEART-17, ADR 0031). Each entry names its runtime,
+  model, family, auth kind, capabilities, roles and risk ceiling; a role goes to the first eligible entry in order.
+  An entry that fails for availability (rate limit, login, unreachable runtime, context overflow) rests until its
+  reset time, or `routing.cooldownMinutes` (30) when none is known, and the work continues on the next eligible
+  entry; reviews prefer another family than the author's. Old `roles` settings are converted on load and resolve
+  the same models.
 - Defaults: `state.replicaDir` (`~/Library/Application Support/boros/replica`), `state.replicaSeconds` (5) and
   `state.snapshotDays` (7). The heart replicates state.db to that folder after each change, restores it from there at
   boot when it is missing, and keeps one `VACUUM INTO` snapshot a day for 7 days (HEART-93, ADR 0047).

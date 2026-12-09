@@ -1,5 +1,23 @@
-import type { Card, CardStatus, Project } from "@boros/shared";
-import type { CardChanges, CardsBackend, CheckState } from "../core/backend";
+import { Card, CardStatus, type Project } from "@boros/shared";
+import { z } from "zod";
+import type { CardChanges, CardsBackend, CheckState, PullRequestState } from "../core/backend";
+
+/** A card write that waits in the outbox while boros is offline (FIX-77), applied in order when it is back. */
+export const QueuedWrite = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("setStatus"), project: z.string(), card: Card, status: CardStatus }),
+  z.object({ kind: z.literal("updateCard"), project: z.string(), card: Card }),
+  z.object({ kind: z.literal("comment"), project: z.string(), card: Card, body: z.string() }),
+]);
+export type QueuedWrite = z.infer<typeof QueuedWrite>;
+
+/** Where writes wait while boros is offline. */
+export interface WriteOutbox {
+  /** Whether writes wait now (offline, or earlier writes still queued): they never overtake each other. */
+  holdsWrites(): boolean;
+  /** Whether a write failed because boros is offline (it is queued then) rather than for another reason. */
+  failed(e: unknown): Promise<"offline" | "online" | "other">;
+  enqueue(write: QueuedWrite): void;
+}
 
 /** What the cache hears about boros's own writes, once each has succeeded. */
 export interface CacheWrites {
@@ -23,6 +41,8 @@ export class CachedBackend implements CardsBackend {
   constructor(
     private readonly inner: CardsBackend,
     private readonly on: CacheWrites,
+    /** Absent, a failed write throws as it always did. */
+    private readonly outbox?: WriteOutbox,
   ) {
     const changes = inner.changes?.bind(inner);
     if (changes) this.changes = changes;
@@ -40,19 +60,55 @@ export class CachedBackend implements CardsBackend {
   }
 
   async setStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
-    await this.inner.setStatus(project, card, status);
+    await this.write({ kind: "setStatus", project: project.slug, card, status }, () =>
+      this.inner.setStatus(project, card, status),
+    );
     this.on.status(project, card, status);
     this.on.changed(project);
   }
 
   async updateCard(project: Project, card: Card): Promise<void> {
-    await this.inner.updateCard(project, card);
+    await this.write({ kind: "updateCard", project: project.slug, card }, () =>
+      this.inner.updateCard(project, card),
+    );
     this.on.card(project, card);
     this.on.changed(project);
   }
 
   comment(project: Project, card: Card, body: string): Promise<void> {
-    return this.inner.comment(project, card, body);
+    return this.write({ kind: "comment", project: project.slug, card, body }, () =>
+      this.inner.comment(project, card, body),
+    );
+  }
+
+  /**
+   * Run a write, or queue it while boros is offline: the cache takes it at once, GitHub when the connection returns.
+   * A write that fails for any other reason throws as before.
+   */
+  private async write(queued: QueuedWrite, run: () => Promise<void>): Promise<void> {
+    const outbox = this.outbox;
+    if (outbox?.holdsWrites()) {
+      outbox.enqueue(queued);
+      return;
+    }
+    try {
+      await run();
+    } catch (e) {
+      if (!outbox || (await outbox.failed(e)) !== "offline") throw e;
+      outbox.enqueue(queued);
+    }
+  }
+
+  /** Apply a write the outbox kept, to GitHub only (the cache took it when it was queued). */
+  async apply(project: Project, w: QueuedWrite): Promise<void> {
+    if (w.kind === "setStatus") await this.inner.setStatus(project, w.card, w.status);
+    else if (w.kind === "updateCard") await this.inner.updateCard(project, w.card);
+    else await this.inner.comment(project, w.card, w.body);
+    this.on.changed(project);
+  }
+
+  commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void> {
+    return this.inner.commentPullRequest(project, card, pr, body);
   }
 
   openPullRequest(
@@ -64,6 +120,16 @@ export class CachedBackend implements CardsBackend {
     body: string,
   ): Promise<{ number: number; url: string }> {
     return this.inner.openPullRequest(project, card, branch, base, title, body);
+  }
+
+  pullRequestState(project: Project, card: Card, pr: number): Promise<PullRequestState> {
+    return this.inner.pullRequestState(project, card, pr);
+  }
+
+  async reopenPullRequest(project: Project, card: Card, pr: number): Promise<boolean> {
+    const reopened = await this.inner.reopenPullRequest(project, card, pr);
+    if (reopened) this.on.changed(project);
+    return reopened;
   }
 
   async checks(project: Project, card: Card, branch: string): Promise<CheckState> {

@@ -10,6 +10,7 @@ import {
   type CardStatus,
   type ChatMode,
   type Command,
+  type ConnectivityState,
   commandLine,
   DEFAULT_CHAT_TITLE,
   type Digest,
@@ -26,6 +27,7 @@ import {
   type UndoEntry,
 } from "@boros/shared";
 import { z } from "zod";
+import { Connectivity, clock } from "./connectivity/connectivity";
 import type { CardsBackend } from "./core/backend";
 import { Hub } from "./core/hub";
 import { CardIds } from "./db/card-ids";
@@ -39,13 +41,15 @@ import { Economy } from "./feast/economy";
 import { type QuotaWindow, UsageTracker } from "./feast/usage";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
+import { inspectorTools } from "./inspector/registry";
+import type { InspectorTool } from "./inspector/types";
 import { InterviewQueue, type PauseMatch, type QuotaPause } from "./interviews/queue";
 import { footprintLine } from "./janitor/footprint";
 import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
 import { Judge, type JudgeQuestion } from "./judge/judge";
 import { Notifier } from "./notifications/notifier";
-import type { BorosPaths } from "./paths";
+import { type BorosPaths, processPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { sameProblem } from "./pipeline/duplicates";
 import {
@@ -64,11 +68,11 @@ import { LessonStore, LessonsService } from "./project/lessons";
 import { References } from "./project/references";
 import { PREY_SLUG, Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
-import { CachedBackend } from "./reconcile/cached-backend";
+import { CachedBackend, QueuedWrite } from "./reconcile/cached-backend";
 import { Reconciler } from "./reconcile/reconciler";
 import { RunLog } from "./runs/runs";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "./runs/summary";
-import type { RuntimeAdapter } from "./runtimes/types";
+import type { QuotaReading, RuntimeAdapter } from "./runtimes/types";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "./scheduler/concurrency";
 import { environmentCode, freeDiskGb } from "./scheduler/environment";
 import { isCriticalFix, pickPreemptable } from "./scheduler/express";
@@ -92,6 +96,7 @@ import {
   pickBatch,
   planBatch,
   type SchedulingInput,
+  type Want,
 } from "./scheduler/select";
 import { ScopeWaits } from "./scheduler/waits";
 import { type Build, healthReport, readBuild } from "./server/health";
@@ -121,6 +126,9 @@ import type { SettingsStore } from "./settings/store";
 import { StatusBoard, transcriptFile } from "./status/board";
 import { maskSecrets } from "./transcripts/mask";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS, Updater, type UpdaterDeps } from "./update/updater";
+
+/** An eat paused for quota reads the provider's quota again when the stored reading is older than this. */
+const QUOTA_READ_MAX_AGE_MS = 5 * 60_000;
 
 /** Where the heart reports what failed without anyone watching (the daemon's log). */
 export interface HeartLog {
@@ -163,6 +171,11 @@ export interface HeartDeps {
   agentTempDirs?: string[];
   /** How often the janitor sweeps boros's folders (principle 9); default every hour. */
   janitorEveryMs?: number;
+  /**
+   * How boros tells whether the internet answers (FIX-77), and how often it asks while offline. Absent, the network
+   * always counts as up: a lost connection is reported as any machine problem.
+   */
+  connectivity?: { probe: () => Promise<boolean>; probeEveryMs?: number };
 }
 
 const JANITOR_EVERY_MS = 60 * 60 * 1000;
@@ -279,6 +292,10 @@ export class Heart {
   private readonly backend: CachedBackend;
   /** Progress of card storage migrations, which the backend runs in the background (FIX-48). */
   private readonly migrationStore: MigrationStore;
+  /** Whether boros reaches the internet; offline, cards are held and GitHub writes wait in order (FIX-77). */
+  readonly connectivity: Connectivity<QueuedWrite>;
+  /** The last tick was offline: the log says so once per outage. */
+  private offlineTicked = false;
   /** A tick is under way, and an event asked for one more after it. */
   private ticking = false;
   private tickAgain = false;
@@ -286,33 +303,58 @@ export class Heart {
   private lastTickAt: Date | null = null;
   /** The version and commit this process booted on: read at once, as the checkout may move later. */
   private readonly build: Promise<Build>;
+  /**
+   * The recovery after a restart, while it runs: a tick waits for it, so it never takes the cards still cached as
+   * running for finished work (which would end an eat that was on before the restart).
+   */
+  private recovering: Promise<unknown> | null = null;
 
   constructor(private readonly d: HeartDeps) {
     this.build = readBuild(d.paths.repo);
     this.agentTempDirs = d.agentTempDirs ?? defaultAgentTempDirs();
     this.migrationStore = new MigrationStore(d.db);
     d.backend.keepMigrations?.(this.migrationStore, () => this.now());
+    this.connectivity = new Connectivity<QueuedWrite>({
+      kv: { get: (k) => d.db.kvGet(k), set: (k, v) => d.db.kvSet(k, v) },
+      now: this.now,
+      probe: d.connectivity?.probe ?? (async () => true),
+      probeEveryMs: d.connectivity?.probeEveryMs,
+      notify: (title, body) => this.notify("machine.problem", title, body),
+      write: QueuedWrite,
+      apply: (w) => this.backend.apply(this.projects.get(w.project), w),
+      log: (m) => d.log?.warn(m),
+    });
+    this.connectivity.onChange((online) => {
+      this.hub.publish({ type: "connectivity.updated", connectivity: this.connectivityState() });
+      for (const p of this.projects.list()) this.status.schedule(p);
+      if (online) void this.resumeHeld().finally(() => this.wake());
+    });
     this.reconciler = new Reconciler({
       backend: d.backend,
       intervalSeconds: () => d.settings.get().github.reconcileSeconds,
       replace: (project, cards) => this.replaceCards(project, cards),
       problem: (e, where) => this.problem(e, where),
       now: this.now,
+      paused: () => this.connectivity.holdsWrites(),
     });
-    this.backend = new CachedBackend(d.backend, {
-      card: (project, card) => {
-        // A rewrite carries no issue of its own: the cached one stays.
-        const issue = card.issue ?? this.cachedCard(project.slug, card.id)?.issue;
-        this.cacheCard(project.slug, issue ? { ...card, issue } : card);
+    this.backend = new CachedBackend(
+      d.backend,
+      {
+        card: (project, card) => {
+          // A rewrite carries no issue of its own: the cached one stays.
+          const issue = card.issue ?? this.cachedCard(project.slug, card.id)?.issue;
+          this.cacheCard(project.slug, issue ? { ...card, issue } : card);
+        },
+        status: (project, card, status) =>
+          this.cacheCard(project.slug, { ...(this.cachedCard(project.slug, card.id) ?? card), status }),
+        changed: (project) => {
+          this.reconciler.touched(project.slug);
+          this.wake();
+        },
+        checked: () => this.wake(),
       },
-      status: (project, card, status) =>
-        this.cacheCard(project.slug, { ...(this.cachedCard(project.slug, card.id) ?? card), status }),
-      changed: (project) => {
-        this.reconciler.touched(project.slug);
-        this.wake();
-      },
-      checked: () => this.wake(),
-    });
+      this.connectivity,
+    );
     this.projects = new Projects(d.paths.projectsFile);
     this.instructions = new Instructions(d.paths.brain);
     this.references = new References(d.paths.references, d.referenceUrl);
@@ -355,6 +397,7 @@ export class Heart {
       tempRoot: tempIn(d.paths.home),
       warn: (m) => this.d.log?.warn(m),
       problem: (e) => this.problem(e, "usage ledger"),
+      inspector: (project) => this.inspectorTools(project),
       now: this.now,
     });
     this.janitor = new Janitor({
@@ -365,6 +408,9 @@ export class Heart {
         sessionTemp: tempIn(d.paths.home),
         transcripts: d.paths.transcripts,
         logs: d.paths.logs,
+        // launchd's heart.log and heart.err.log belong to the heart of this machine's data folder: a heart built on
+        // another one (tests) leaves them alone.
+        ...(resolve(d.paths.home) === resolve(processPaths().home) ? { heartLogs: d.paths.heartLogs } : {}),
         agentTemp: this.agentTempDirs,
       },
       liveSessions: () => this.sessions.liveIds(),
@@ -447,6 +493,7 @@ export class Heart {
     this.repoFiles = new RepoFiles(this.now, (m) => d.log?.warn(m));
     const lessons = new LessonStore(d.db, this.now);
     this.runner = new CardRunner({
+      connectivity: this.connectivity,
       db: d.db,
       backend: this.backend,
       sessions: this.sessions,
@@ -486,6 +533,8 @@ export class Heart {
       agentTempDirs: this.agentTempDirs,
       recovery: this.recovery,
       conflictProtocol: () => conflictProtocol(d.paths.brain),
+      // Read from the backend itself: nothing of it is cached.
+      ...(d.backend.failedJobs ? { failedJobs: d.backend.failedJobs.bind(d.backend) } : {}),
       ...(d.lockfileExec ? { lockfileExec: d.lockfileExec } : {}),
     });
     this.cardIds = new CardIds(d.db);
@@ -621,7 +670,10 @@ export class Heart {
   // ---------- lifecycle ----------
 
   start(tickMs = 5_000): void {
+    // A heart that boots during an outage keeps probing until the connection returns.
+    this.connectivity.start();
     void this.recover()
+      .then(() => this.readQuotas(true))
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
       // After a restart no session of the previous process runs: the first sweep removes their temp folders.
       .then(() => this.sweepDisk())
@@ -632,9 +684,71 @@ export class Heart {
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
   }
 
+  /**
+   * Read the quota of every runtime that has a read-only reader (ADR 0049). At boot all of them; later, only when an
+   * eat is paused for quota and the stored reading is older than five minutes. Never starts a model turn; failures
+   * are logged and the tick goes on.
+   */
+  private async readQuotas(boot: boolean): Promise<void> {
+    if (!boot) {
+      const paused = this.projects.list().some((p) => {
+        const e = this.economy.eatState(p.slug);
+        return e.state === "paused" && e.reason === "usage";
+      });
+      if (!paused) return;
+    }
+    for (const [runtime, adapter] of Object.entries(this.d.adapters) as Array<[RuntimeId, RuntimeAdapter]>) {
+      if (!adapter.readQuota) continue;
+      await this.usage
+        .refresh(
+          runtime,
+          () => adapter.readQuota?.() as Promise<QuotaReading>,
+          (m) => this.d.log?.warn(m),
+          boot ? undefined : QUOTA_READ_MAX_AGE_MS,
+        )
+        .catch((e: unknown) => this.problem(e, "quota reader"));
+    }
+  }
+
   /** One janitor sweep (principle 9); its failures are reported, never thrown. */
   async sweepDisk(): Promise<void> {
     await this.janitor.sweep().catch((e: unknown) => this.problem(e, "janitor"));
+  }
+
+  /**
+   * The read-only inspector tools a session of this project gets (ADR 0049): a project's session reads its own
+   * project, a global one (null) every project. Every read goes through the database's reads or a service's.
+   */
+  inspectorTools(project: string | null): InspectorTool[] {
+    const db = this.d.db;
+    return inspectorTools({
+      project,
+      db: {
+        get: (sql, ...params) => db.get(sql, ...params),
+        all: (sql, ...params) => db.all(sql, ...params),
+        kvGet: (key) => db.kvGet(key),
+      },
+      cards: {
+        list: (slug) =>
+          db
+            .all<{ json: string; updated_at: string }>(
+              slug === null
+                ? "SELECT json, updated_at FROM cards ORDER BY project, rowid"
+                : "SELECT json, updated_at FROM cards WHERE project = ? ORDER BY rowid",
+              ...(slug === null ? [] : [slug]),
+            )
+            .map((r) => ({ card: JSON.parse(r.json) as Card, updatedAt: r.updated_at })),
+      },
+      sessions: this.sessions,
+      notifier: this.notifier,
+      digest: this.digest,
+      interviews: this.interviews,
+      usage: this.usage,
+      updater: this.updater,
+      settings: () => this.d.settings.get(),
+      paths: this.d.paths,
+      now: this.now,
+    });
   }
 
   /** The last status boros cached for a card, or null when it does not know it. */
@@ -668,9 +782,17 @@ export class Heart {
    * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions,
    * release its leases and put its cards back in Ready so they run again: on their branch when it is on the remote
    * (its pull request is never overwritten) or they were retried, otherwise from the default branch. A card awaiting
-   * approval was not running: it waits for the approval again.
+   * approval was not running: it waits for the approval again. A blocked card's run had ended, even if its lease was
+   * not released yet: it stays blocked, for its automatic retry or the user. The next tick starts the Ready ones again
+   * by itself, ahead of new cards and whether or not their project eats (see resumeRecovered).
    */
   async recover(): Promise<string[]> {
+    const run = this.recoverCards();
+    this.recovering = run.catch(() => {});
+    return run;
+  }
+
+  private async recoverCards(): Promise<string[]> {
     const ended = this.now().toISOString();
     this.d.db.run("UPDATE sessions SET state = 'ended', ended_at = ? WHERE state != 'ended'", ended);
     const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
@@ -697,7 +819,10 @@ export class Heart {
       const project = this.projects.list().find((p) => p.slug === l.project);
       if (!project) continue;
       const card = (await this.cards(project)).find((c) => c.id === l.card_id);
-      if (!card || card.status === "done" || card.status === "cancelled") continue;
+      if (!card || card.status === "done" || card.status === "cancelled" || card.status === "blocked")
+        continue;
+      // Held while offline (FIX-77): it stays in progress and resumes with its session once online.
+      if (this.connectivity.isHeld(project.slug, card.id)) continue;
       if (
         // Approved and merging when it stopped: the approval was recorded, so it merges without asking again.
         (card.status === "awaiting_approval" || card.status === "merging") &&
@@ -736,17 +861,100 @@ export class Heart {
         : "continues on its branch if it pushed one, otherwise starts from the default branch";
       await this.setCardStatus(project, card, "ready");
       restarted.push(`${project.slug}/${card.id}`);
+      this.rememberResume(`${project.slug}/${card.id}`);
       this.notify(
         "card.handoff",
         `${card.id} will start again`,
-        `boros restarted while this card was running. It is back in Ready and ${from}.`,
+        `boros restarted while this card was running. It starts again by itself and ${from}.`,
         `/p/${project.slug}/board`,
       );
     }
     return restarted;
   }
 
+  /** Cards a restart interrupted (project/card): the tick starts them again first. Kept across restarts. */
+  private resumeList(): string[] {
+    const raw = this.d.db.kvGet(RESUME_KEY);
+    if (!raw) return [];
+    try {
+      const value: unknown = JSON.parse(raw);
+      return Array.isArray(value) ? value.filter((k): k is string => typeof k === "string") : [];
+    } catch (e) {
+      this.problem(new Error(`unreadable ${RESUME_KEY}: ${e instanceof Error ? e.message : String(e)}`));
+      return [];
+    }
+  }
+
+  private saveResumeList(keys: string[]): void {
+    this.d.db.kvSet(RESUME_KEY, keys.length > 0 ? JSON.stringify(keys) : "");
+  }
+
+  private rememberResume(key: string): void {
+    const keys = this.resumeList();
+    if (!keys.includes(key)) this.saveResumeList([...keys, key]);
+  }
+
+  /**
+   * Start again the cards a restart interrupted, in the free slots, before any new card and whatever the project's
+   * eat state. Like any card they wait while the disk is low or no slot is free (principle 7). A card that is no
+   * longer Ready (the user cancelled or moved it) or whose project was removed is forgotten; one being edited, whose
+   * write scope overlaps a running card's lease, or whose project's cards cannot be read, waits for a later tick.
+   * Returns the slots left.
+   */
+  private async resumeRecovered(
+    projects: Project[],
+    cardsBy: Map<string, Card[]>,
+    slots: number,
+  ): Promise<number> {
+    const keys = this.resumeList();
+    if (keys.length === 0) return slots;
+    let free = slots;
+    const left: string[] = [];
+    for (const key of keys) {
+      const slash = key.indexOf("/");
+      const slug = key.slice(0, slash);
+      const id = key.slice(slash + 1);
+      const project = projects.find((p) => p.slug === slug);
+      if (!project || this.running.has(key)) continue;
+      if (this.diskLow || free <= 0) {
+        left.push(key);
+        continue;
+      }
+      const cards =
+        cardsBy.get(slug) ??
+        (await this.cards(project).catch((e: unknown) => {
+          this.problem(e, `card list of ${slug} to resume ${id} after a restart`);
+          return null;
+        }));
+      if (!cards) {
+        left.push(key);
+        continue;
+      }
+      const card = cards.find((c) => c.id === id);
+      if (card?.status !== "ready") continue;
+      // Like any start, it waits while it is being edited, its write scope overlaps a running card's lease or a
+      // contract it consumes is not ready (recover() released every lease, so nothing else guards the scope).
+      // It competes with the cards its project may start, so it respects their reservations (FIX-99).
+      const eligible = this.economy.eligible(slug);
+      const picked = this.pick(
+        cards,
+        (c) => c.id === id || eligible(c),
+        (c) => c.id === id,
+      );
+      if (!picked) {
+        left.push(key);
+        continue;
+      }
+      this.launch(project, picked);
+      if (cardsBy.has(slug)) this.markStarted(cardsBy, slug, id);
+      free--;
+    }
+    this.saveResumeList(left);
+    return free;
+  }
+
   stop(): void {
+    this.connectivity.stop();
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (this.janitorTimer) clearInterval(this.janitorTimer);
@@ -948,7 +1156,6 @@ export class Heart {
           this.problem(e, `closing ${card.id}'s pull request`);
           return [] as number[];
         });
-      if (closed.length > 0) this.runner.forgetPullRequest(project.slug, card.id);
       if (closed.length > 0)
         await this.backend
           .comment(project, card, `Closed its pull request(s): ${closed.map((n) => `#${n}`).join(", ")}.`)
@@ -1556,8 +1763,10 @@ export class Heart {
     this.headNotes.delete(info.id);
     if (current) this.headNotes.delete(orphan);
     const stuck = info.project ? this.status.summary(info.project) : "";
-    if (!stuck && notes.length === 0) return undefined;
+    const offline = this.connectivity.statusLine();
+    if (!stuck && notes.length === 0 && !offline) return undefined;
     const lines = ["[boros facts, from the heart — not written by the user]"];
+    if (offline) lines.push(offline);
     if (stuck && info.project)
       lines.push(`Stuck cards (details in ${join(this.status.dir(info.project), "cards.md")}):\n${stuck}`);
     if (notes.length > 0) lines.push(`Results of your actions:\n${notes.map((n) => `- ${n}`).join("\n")}`);
@@ -2968,8 +3177,18 @@ export class Heart {
         if (waits.length > 0) return `${target.id} cannot start yet: it waits for ${waits.join(", ")}.`;
         if (this.editing.has(`${project.slug}/${target.id}`))
           return `${target.id} is being edited: try again in a moment.`;
+        // Files reserved for a card that waited longer are not taken by a bite either (FIX-99).
+        const eligible = this.economy.eligible(project.slug);
+        const reserved = arg
+          ? this.reservedReason(cards, target.id, (c) => c.id === target.id || eligible(c))
+          : null;
+        if (reserved)
+          return `${target.id} cannot start yet: ${reserved}. Bite it again once they are free, or eat ${project.slug} to start it then.`;
         if (this.updater.holding())
           return `${target.id} waits: ${this.updateStatus()} Bite it again after the restart.`;
+        // Offline, nothing new starts (FIX-77).
+        const offline = this.connectivity.statusLine();
+        if (offline) return `${target.id} waits: ${offline} Bite it again once boros is back online.`;
         this.launch(project, target);
         return `Next: ${target.id} ${target.title} (${target.type}, ${target.version}).`;
       }
@@ -3137,17 +3356,29 @@ export class Heart {
     this.hub.publish({ type: "digest.updated", project }, project);
   }
 
-  private pick(cards: Card[], filter: (c: Card) => boolean): Card | undefined {
+  /**
+   * The next card to start: of the cards passing `filter`, in the scheduler's order, the first that `want` accepts and
+   * that can start now. Every card passing `filter` competes, so a path that starts one given card (`want`) still
+   * respects the files reserved for the aged cards ahead of it (FIX-99).
+   */
+  private pick(cards: Card[], filter: (c: Card) => boolean, want: Want = () => true): Card | undefined {
+    return pickBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), want)[0];
+  }
+
+  /** The cards the heart may start, among those passing `filter`. */
+  private startable(cards: Card[], filter: (c: Card) => boolean): (c: Card) => boolean {
     const unproduced = unproducedContracts(cards);
-    return pickBatch(
-      this.schedulingInput(cards),
-      1,
-      (c) =>
-        !HEART_CARD.test(c.id) &&
-        !unproduced.has(c.id) &&
-        !this.editing.has(`${c.project}/${c.id}`) &&
-        filter(c),
-    )[0];
+    return (c) =>
+      !HEART_CARD.test(c.id) &&
+      !unproduced.has(c.id) &&
+      !this.editing.has(`${c.project}/${c.id}`) &&
+      filter(c);
+  }
+
+  /** Why a card cannot take its files now because they are reserved for an aged card ahead of it, or null (FIX-99). */
+  private reservedReason(cards: Card[], id: string, filter: (c: Card) => boolean): string | null {
+    const plan = planBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), (c) => c.id === id);
+    return plan.reserved.has(id) ? (plan.waiting.get(id) ?? null) : null;
   }
 
   /** Cards running work a restart would interrupt: every running card except those awaiting approval. */
@@ -3481,7 +3712,9 @@ export class Heart {
 
   /** What the machine or a pending self-update stops, for the status and the head's status file; null when nothing. */
   private machineStatus(): string | null {
+    const offline = this.connectivity.statusLine();
     const lines = [
+      ...(offline ? [offline] : []),
       ...(this.diskLow
         ? [`Machine: no new card starts while the ${this.diskLow}; running cards continue.`]
         : []),
@@ -3548,7 +3781,7 @@ export class Heart {
       }
       if (left <= 0) continue;
       const eligible = this.economy.eligible(slug);
-      const picked = this.pick(cards, (c) => c.id === id && eligible(c));
+      const picked = this.pick(cards, eligible, (c) => c.id === id);
       if (!picked) continue;
       this.launch(project, picked);
       this.markStarted(cardsBy, slug, id);
@@ -3564,7 +3797,7 @@ export class Heart {
       const cards = cardsBy.get(project.slug);
       if (!cards) continue;
       const eligible = this.economy.eligible(project.slug);
-      const card = this.pick(cards, (c) => isCriticalFix(c) && eligible(c));
+      const card = this.pick(cards, eligible, isCriticalFix);
       if (!card) continue;
       this.launch(project, card, true);
       this.markStarted(cardsBy, project.slug, card.id);
@@ -3592,7 +3825,7 @@ export class Heart {
         if (this.running.has(asked) && this.runner.pauseRequested(p, c)) continue;
       }
       const eligible = this.economy.eligible(slug);
-      if (!this.pick(cards, (c) => c.id === id && eligible(c))) continue;
+      if (!this.pick(cards, eligible, (c) => c.id === id)) continue;
       const candidates = this.runner
         .pausable()
         .filter((c) => c.project === slug && `${slug}/${c.id}` !== this.express);
@@ -3621,16 +3854,32 @@ export class Heart {
 
   /** The control loop: the economy's stop/resume and Always Feasting, then fill free agent slots by fair share. */
   async tick(): Promise<FeastState> {
+    if (this.recovering) await this.recovering;
     const s = this.d.settings.get();
     const projects = this.projects.list();
     const slugs = projects.map((p) => p.slug);
-    await this.startDueRetries(projects);
+    // Offline (FIX-77): nothing new starts; held cards resume first once the connection is back.
+    const offline = this.connectivity.isOffline();
+    if (offline) {
+      if (!this.offlineTicked) this.d.log?.warn(this.connectivity.statusLine() ?? "offline");
+      this.offlineTicked = true;
+    } else {
+      this.offlineTicked = false;
+      await this.resumeHeld();
+      await this.startDueRetries(projects);
+    }
     this.resumeMigrations(projects);
+    await this.readQuotas(false);
     const plan = this.economy.assess(slugs, this.running.size, (p) => this.runningIn(p).length > 0);
 
+    // A project whose cards cannot be read is left out, never read as empty: what waits on its cards (cards a
+    // restart interrupted, urgent fixes) is kept for a later tick, and resumeRecovered reads it again and reports.
     const cardsBy = new Map<string, Card[]>();
-    for (const p of projects)
-      if (this.economy.hungry(p.slug)) cardsBy.set(p.slug, await this.cards(p).catch(() => []));
+    for (const p of projects) {
+      if (!this.economy.hungry(p.slug)) continue;
+      const cards = await this.cards(p).catch(() => null);
+      if (cards) cardsBy.set(p.slug, cards);
+    }
     const startableIn = (slug: string) =>
       this.pick(cardsBy.get(slug) ?? [], this.economy.eligible(slug)) !== undefined;
     const states = this.economy.states(slugs, startableIn);
@@ -3653,7 +3902,9 @@ export class Heart {
     await this.resumeParked(projects, cardsBy);
     const active = this.activeCount();
     const signals = this.signals();
-    const decision = decideParallelism(active, startable, signals, s.scheduler);
+    // Cards a restart interrupted can start whether or not their project eats: they count as startable too (an
+    // eating project's may be counted twice, which only raises a ceiling maxAgents still caps).
+    const decision = decideParallelism(active, startable + this.resumeList().length, signals, s.scheduler);
     const diskLow = diskLimit(signals.freeDiskGb, s.scheduler.minFreeDiskGb);
     if (diskLow && !this.diskLow) {
       this.machineProblem("ENOSPC", "scheduler", `No new card starts: ${diskLow}.`, "disk.low");
@@ -3663,8 +3914,10 @@ export class Heart {
     this.diskLow = diskLow;
 
     // A self-update is due: nothing new starts, so the running work drains and the heart restarts on the new code.
-    const holding = this.updater.holding();
-    let slots = holding ? 0 : this.startUrgent(projects, cardsBy, decision.allowed - active);
+    const holding = offline || this.updater.holding();
+    // Cards a restart interrupted take the free slots before anything new starts.
+    const free = holding ? 0 : await this.resumeRecovered(projects, cardsBy, decision.allowed - active);
+    let slots = holding ? 0 : this.startUrgent(projects, cardsBy, free);
     while (slots > 0) {
       const slug = this.economy.next(states);
       if (!slug) break;
@@ -3718,7 +3971,7 @@ export class Heart {
     this.hub.publish({ type: "feast.updated", feast });
     // Before the self-update, which may take minutes: the report says "updating" meanwhile.
     this.lastTickAt = this.now();
-    await this.updater.maybeUpdate().catch((e) => this.problem(e, "self-update"));
+    if (!offline) await this.updater.maybeUpdate().catch((e) => this.problem(e, "self-update"));
     return feast;
   }
 
@@ -3765,6 +4018,43 @@ export class Heart {
     }
   }
 
+  /**
+   * Cards held while offline that no run of this process holds (it ended held, or the heart restarted meanwhile):
+   * each starts again, on its branch and in its worktree, and resumes its fang's session (FIX-77).
+   */
+  async resumeHeld(): Promise<string[]> {
+    if (this.connectivity.isOffline()) return [];
+    const resumed: string[] = [];
+    for (const h of this.connectivity.held()) {
+      const key = `${h.project}/${h.card}`;
+      if (this.running.has(key)) continue;
+      const project = this.projects.list().find((p) => p.slug === h.project);
+      const card = project ? this.cachedCard(h.project, h.card) : null;
+      this.connectivity.release(h.project, h.card);
+      if (!project || !card || card.status === "done" || card.status === "cancelled") continue;
+      // An approved card held during its merge merges on; any other held card runs again from its session.
+      if (
+        (card.status === "awaiting_approval" || card.status === "merging") &&
+        this.runner.canResumeApproval(project.slug, card.id)
+      )
+        this.resumeApproval(project, card);
+      else this.launch(project, card);
+      resumed.push(key);
+    }
+    return resumed;
+  }
+
+  /** What the apps show about the connection (FIX-77). */
+  connectivityState(): ConnectivityState {
+    const since = this.connectivity.offlineSince();
+    return {
+      offlineSince: since ? since.toISOString() : null,
+      offlineSinceClock: since ? clock(since) : null,
+      heldCards: this.connectivity.held().length,
+      queuedWrites: this.connectivity.queued().length,
+    };
+  }
+
   /** Card keys currently executing (project/card). */
   runningCards(): string[] {
     return [...this.running.keys()];
@@ -3803,6 +4093,11 @@ export class Heart {
    */
   async reportProblem(e: unknown, where = "heart"): Promise<void> {
     const message = e instanceof Error ? e.message : String(e);
+    // Offline is no problem of boros (FIX-77): one notification for the whole outage, none per failed call.
+    if ((await this.connectivity.failed(e)) === "offline") {
+      this.d.log?.warn(`offline: ${where}: ${message}`);
+      return;
+    }
     const code = environmentCode(e);
     if (code) {
       this.machineProblem(code, where, message);
@@ -4147,6 +4442,8 @@ const HEART_CARD = /^(RESCUE|ADOPT|LESSONS)-\d+$/;
 
 /** Set once a project's cards were listed in full, so an empty cache of it means it has none. */
 const listedKey = (project: string): string => `cards-listed:${project}`;
+/** kv key of the cards a restart interrupted, which the tick starts again (FIX-65). */
+const RESUME_KEY = "restart.resume";
 
 /** Statuses of a card that reaches its end without anyone acting: it may track a blocking bug. */
 const RUNS_BY_ITSELF: ReadonlySet<CardStatus> = new Set<CardStatus>([

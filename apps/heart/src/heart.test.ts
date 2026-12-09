@@ -12,9 +12,11 @@ import { GitHub } from "./github/github";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
 import type { LockfileExec } from "./pipeline/recovery";
-import { cwdFolderName } from "./pipeline/runner";
+import { cwdFolderName, OFFLINE_REASON } from "./pipeline/runner";
 import { CRASH_REASON, DRAIN_REASON } from "./pipeline/runner/resume";
 import { FakeAdapter, type FakeScript } from "./runtimes/fake";
+import type { QuotaReading } from "./runtimes/types";
+import { AGED_ROUNDS } from "./scheduler/select";
 import { createApp } from "./server/app";
 import { SettingsStore } from "./settings/store";
 
@@ -50,6 +52,8 @@ function setup(
     /** Used by the heart instead of the in-memory backend. */
     backend?: CardsBackend;
     lockfileExec?: LockfileExec;
+    /** How the heart probes the internet (FIX-77). */
+    connectivity?: { probe: () => Promise<boolean>; probeEveryMs?: number };
   } = {},
 ) {
   const root = tempDir("e2e");
@@ -117,6 +121,7 @@ function setup(
     // Never the runtime's real temporary folders.
     agentTempDirs: extra.agentTempDirs ?? [],
     now: extra.now,
+    ...(extra.connectivity ? { connectivity: extra.connectivity } : {}),
   });
   heart.projects.upsert({
     slug: "app",
@@ -473,6 +478,66 @@ describe("scheduling safety", () => {
     await h.idle();
   });
 
+  it("keeps the files of a card that waits for exclusive files for it, on every path that starts a card (FIX-99)", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      // Inside every card's write scope.
+      writes: { "src/heart.test.ts": "x\n" },
+    });
+    const project = env.heart.projects.get("app");
+    const seed = (id: string, status: Card["status"], extra: Partial<Card>, createdAt: string) =>
+      env.backend.createCard(
+        project,
+        Card.parse({ ...newCard(id, { type: "fix", ...extra }), project: "app", createdAt, status }),
+      );
+    const lease = (id: string, globs: string[]) =>
+      env.db.run(
+        "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', ?, ?, '2026-12-09')",
+        id,
+        JSON.stringify(globs.map((glob) => ({ repo: "web", glob }))),
+      );
+    // FIX-80 was running when the heart restarted: it is resumed by the next tick, if it may start.
+    await seed("FIX-80", "in_progress", { writeScope: ["src/heart.test.ts"] }, "2026-12-07T00:00:00Z");
+    lease("FIX-80", ["src/heart.test.ts"]);
+    expect(await env.heart.recover()).toEqual(["app/FIX-80"]);
+    // FIX-23 holds heart.ts; the refactor HEART-106 waits for it and has aged; FIX-69 would take heart.test.ts.
+    await seed("FIX-23", "in_progress", { writeScope: ["src/heart.ts"] }, "2026-12-04T00:00:00Z");
+    lease("FIX-23", ["src/heart.ts"]);
+    await seed(
+      "HEART-106",
+      "ready",
+      { type: "refactor", writeScope: ["src/heart.ts", "src/heart.test.ts"] },
+      "2026-12-05T00:00:00Z",
+    );
+    await seed("FIX-69", "ready", { writeScope: ["src/heart.test.ts"] }, "2026-12-06T00:00:00Z");
+    for (let round = 0; round <= AGED_ROUNDS; round++)
+      env.heart.scopeWaits.round("app", new Map([["HEART-106", "waits for FIX-23"]]));
+
+    // bite <id> does not take a reserved file.
+    expect(await env.heart.command("app", "bite", "FIX-69")).toContain(
+      "FIX-69 cannot start yet: src/heart.test.ts is reserved for HEART-106 until FIX-23 ends",
+    );
+    // Neither eat nor the resume of FIX-80 does, and the status says why.
+    await env.heart.command("app", "eat");
+    expect(env.heart.runningCards()).toEqual([]);
+    const rattle = await env.heart.command("app", "rattle");
+    for (const id of ["FIX-69", "FIX-80"])
+      expect(rattle).toContain(
+        `- waits: ${id}: src/heart.test.ts is reserved for HEART-106 until FIX-23 ends (HEART-106 waited 3 rounds)`,
+      );
+
+    // FIX-23 ends: HEART-106 starts first, before the cards that waited behind it.
+    env.db.run("DELETE FROM leases WHERE card_id = 'FIX-23'");
+    const fix23 = env.backend.cards.get("app/FIX-23");
+    if (!fix23) throw new Error("FIX-23 not seeded");
+    await env.backend.setStatus(project, fix23, "done");
+    // The seeded FIX-23 was only a lease, so the eat ended with nothing running: eat again.
+    await env.heart.command("app", "eat");
+    expect(env.heart.runningCards()).toEqual(["app/HEART-106"]);
+    await env.heart.idle();
+    expect(env.backend.cards.get("app/HEART-106")?.status).toBe("done");
+  });
+
   it("stops an agent that repeats the same tool call", async () => {
     const { heart: h } = setup({
       tools: (turn) =>
@@ -512,6 +577,26 @@ describe("scheduling safety", () => {
     expect(h.sessions.list("app").every((s) => s.state === "ended")).toBe(true);
   });
 
+  it("releases a blocked card's lease after a restart and leaves it blocked", async () => {
+    const { heart: h, backend, db } = setup({});
+    const project = h.projects.get("app");
+    await backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-9"),
+        project: "app",
+        createdAt: "2026-12-06T00:00:00Z",
+        status: "blocked",
+      }),
+    );
+    db.run(
+      "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-9', '[]', '2026-01-01')",
+    );
+    expect(await h.recover()).toEqual([]);
+    expect(backend.cards.get("app/APP-9")?.status).toBe("blocked");
+    expect(h.leases()).toEqual([]);
+  });
+
   it("blocks a card whose run throws after its pull request opened and reports the error", async () => {
     const env = setup({
       respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
@@ -538,6 +623,250 @@ describe("scheduling safety", () => {
     expect(env.backend.comments.at(-1)?.body).toContain("ENOSPC");
     expect(problems.some((m) => m.includes("ENOSPC"))).toBe(true);
     expect(env.heart.leases()).toEqual([]);
+  });
+
+  it("starts the cards a crash interrupted again ahead of new cards, without an eat or a bite", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/a.ts": "a\n" },
+    });
+    env.settings.update({ scheduler: { maxAgents: 1 } });
+    const project = env.heart.projects.get("app");
+    const seed = (id: string, status: Card["status"], writeScope: string[]) =>
+      env.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id, { writeScope }),
+          project: "app",
+          createdAt: "2026-12-08T00:00:00Z",
+          status,
+        }),
+      );
+    // APP-1 is new and first in Ready; APP-2 was running when the heart crashed (its lease is still there).
+    await seed("APP-1", "ready", ["src/one/**"]);
+    await seed("APP-2", "in_progress", ["src/**"]);
+    env.db.run(
+      "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-2', '[]', '2026-12-08')",
+    );
+    expect(await env.heart.recover()).toEqual(["app/APP-2"]);
+    expect(env.heart.economy.eatState("app").state).toBe("idle");
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toEqual(["app/APP-2"]);
+    await env.heart.idle();
+    expect(env.backend.cards.get("app/APP-2")?.status).toBe("done");
+    // The project did not eat: the new card waits for the user.
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    expect(env.heart.economy.eatState("app").state).toBe("idle");
+  });
+
+  it("starts the cards a crash interrupted only in free slots; the others wait for one", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: (opts) => ({ [`src/${opts.cwd.split("/").at(-1)}/a.ts`]: "a\n" }),
+    });
+    env.settings.update({ scheduler: { maxAgents: 1 } });
+    const project = env.heart.projects.get("app");
+    for (const id of ["APP-1", "APP-2"])
+      await env.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id, { writeScope: [`src/${id}/**`] }),
+          project: "app",
+          createdAt: "2026-12-08T00:00:00Z",
+          status: "in_progress",
+        }),
+      );
+    expect((await env.heart.recover()).sort()).toEqual(["app/APP-1", "app/APP-2"]);
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toHaveLength(1);
+    // The second takes the slot the first frees, still without an eat or a bite.
+    await until(
+      () =>
+        env.backend.cards.get("app/APP-1")?.status === "done" &&
+        env.backend.cards.get("app/APP-2")?.status === "done",
+    );
+    await env.heart.idle();
+  });
+
+  it("keeps a card a crash interrupted waiting while a running card holds an overlapping write scope", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: (opts) => ({ [`src/${opts.cwd.split("/").at(-1)}/a.ts`]: "a\n" }),
+    });
+    // Strict overlap rules (FIX-87): any shared file waits.
+    env.settings.update({ scheduler: { maxAgents: 2, sharedFileConcurrency: 1 } });
+    const project = env.heart.projects.get("app");
+    // Both were running when the heart crashed; their scopes overlap, so they never ran at the same time.
+    for (const [id, scope] of [
+      ["APP-1", "src/**"],
+      ["APP-2", "src/APP-2/**"],
+    ] as const)
+      await env.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id, { writeScope: [scope] }),
+          project: "app",
+          createdAt: "2026-12-08T00:00:00Z",
+          status: "in_progress",
+        }),
+      );
+    expect((await env.heart.recover()).sort()).toEqual(["app/APP-1", "app/APP-2"]);
+    await env.heart.tick();
+    // A slot is free, but the second one waits for the first's write scope.
+    expect(env.heart.runningCards()).toHaveLength(1);
+    await until(
+      () =>
+        env.backend.cards.get("app/APP-1")?.status === "done" &&
+        env.backend.cards.get("app/APP-2")?.status === "done",
+    );
+    await env.heart.idle();
+  });
+
+  it("keeps the cards a crash interrupted waiting while the disk is low", async () => {
+    const env = setup(
+      { respond: (opts) => (opts.level === "investigator" ? approve : report("done")) },
+      undefined,
+      {
+        freeDiskGb: 1,
+      },
+    );
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1"),
+        project: "app",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "in_progress",
+      }),
+    );
+    expect(await env.heart.recover()).toEqual(["app/APP-1"]);
+    await env.heart.tick();
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toEqual([]);
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("ready");
+  });
+
+  it("reports a card list it cannot read while resuming a card after a restart", async () => {
+    const env = setup({ respond: (opts) => (opts.level === "investigator" ? approve : report("done")) });
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1"),
+        project: "app",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "in_progress",
+      }),
+    );
+    expect(await env.heart.recover()).toEqual(["app/APP-1"]);
+    const problems: string[] = [];
+    env.heart.reportProblem = async (_e, where) => {
+      problems.push(where ?? "");
+    };
+    // The project does not eat, so only the resume reads its card list.
+    const cards = env.heart.cards.bind(env.heart);
+    let failing = true;
+    env.heart.cards = async (p) => {
+      if (failing) throw new Error("the card cache cannot be read");
+      return cards(p);
+    };
+    await env.heart.tick();
+    expect(problems.some((w) => w.includes("resume APP-1"))).toBe(true);
+    expect(env.heart.runningCards()).toEqual([]);
+    // Once the list reads again, the card resumes.
+    failing = false;
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toEqual(["app/APP-1"]);
+    await env.heart.idle();
+  });
+
+  it("keeps a card a restart interrupted ahead of new cards when an eating project's list cannot be read", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: (opts) => ({ [`src/${opts.cwd.split("/").at(-1)}/a.ts`]: "a\n" }),
+    });
+    env.settings.update({ scheduler: { maxAgents: 1 } });
+    const project = env.heart.projects.get("app");
+    // APP-2 is new and first in Ready; APP-1 was running when the heart stopped.
+    for (const [id, status] of [
+      ["APP-2", "ready"],
+      ["APP-1", "in_progress"],
+    ] as const)
+      await env.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id, { writeScope: [`src/${id}/**`] }),
+          project: "app",
+          createdAt: "2026-12-08T00:00:00Z",
+          status,
+        }),
+      );
+    expect(await env.heart.recover()).toEqual(["app/APP-1"]);
+    env.heart.reportProblem = async () => {};
+    env.heart.economy.setEat("app", "eating", null);
+    const cards = env.heart.cards.bind(env.heart);
+    let failing = true;
+    env.heart.cards = async (p) => {
+      if (failing) throw new Error("the card cache cannot be read");
+      return cards(p);
+    };
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toEqual([]);
+    // Once the list reads again, the interrupted card still takes the only slot before the new one.
+    failing = false;
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toEqual(["app/APP-1"]);
+    await env.heart.idle();
+  });
+
+  it("never starts again a card the user cancelled after the restart", async () => {
+    const env = setup({ respond: (opts) => (opts.level === "investigator" ? approve : report("done")) });
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1"),
+        project: "app",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "in_progress",
+      }),
+    );
+    expect(await env.heart.recover()).toEqual(["app/APP-1"]);
+    const card = env.backend.cards.get("app/APP-1");
+    if (!card) throw new Error("card not created");
+    await env.backend.setStatus(project, card, "cancelled");
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toEqual([]);
+    // Moved back to Ready later, it waits for an eat or a bite like any card.
+    await env.backend.setStatus(project, card, "ready");
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toEqual([]);
+  });
+
+  it("forgets a card a restart interrupted when its project is removed before the next tick", async () => {
+    const env = setup({ respond: (opts) => (opts.level === "investigator" ? approve : report("done")) });
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1"),
+        project: "app",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "in_progress",
+      }),
+    );
+    expect(await env.heart.recover()).toEqual(["app/APP-1"]);
+    // The user removes the project between the restart and the first tick.
+    const list = env.heart.projects.list.bind(env.heart.projects);
+    env.heart.projects.list = () => list().filter((p) => p.slug !== "app");
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toEqual([]);
+    // Registered again later, the card is no longer resumed by itself: it waits for an eat or a bite.
+    env.heart.projects.list = list;
+    await env.heart.tick();
+    expect(env.heart.runningCards()).toEqual([]);
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("ready");
   });
 
   it("puts an orphaned review card with no lease back in Ready at boot", async () => {
@@ -1651,6 +1980,49 @@ describe("retrying a blocked card", () => {
     });
   });
 
+  describe("whose saved pull request is no longer open (FIX-23)", () => {
+    const savedNumber = (t: Awaited<ReturnType<typeof blockedCard>>) =>
+      (JSON.parse(t.db.kvGet("pr:app/APP-1") ?? "{}") as { number?: number }).number;
+
+    it("merges through the reopened pull request after its cancel is undone (HEART-40)", async () => {
+      const t = await blockedCard({ origin: true });
+      await t.say({ action: "cancel_card", card: "APP-1", reason: "not needed" });
+      expect(t.backend.prs).toEqual([expect.objectContaining({ closed: true, merged: false })]);
+      const cancel = t.heart.undoLog.list("app").find((e) => e.action === "cancel_card");
+      await t.heart.undo(cancel?.id ?? "");
+      await t.rerun();
+      expect(t.status()).toBe("done");
+      expect(t.backend.prs).toEqual([expect.objectContaining({ closed: false, merged: true })]);
+    });
+
+    it("reopens a pull request closed by hand and merges it", async () => {
+      const t = await blockedCard({ origin: true });
+      await t.backend.closePullRequests(
+        t.heart.projects.get("app"),
+        Card.parse(t.backend.cards.get("app/APP-1")),
+      );
+      await t.retry();
+      await t.rerun();
+      expect(t.status()).toBe("done");
+      expect(t.backend.prs).toEqual([expect.objectContaining({ closed: false, merged: true })]);
+    });
+
+    it.each([
+      { gone: "cannot be reopened", left: { closed: true, reopenRefused: true } },
+      { gone: "was already merged", left: { merged: true } },
+    ])("opens a new pull request when the saved one $gone, naming both on the issue", async ({ left }) => {
+      const t = await blockedCard({ origin: true });
+      Object.assign(t.backend.prs[0] ?? {}, left);
+      await t.retry();
+      await t.rerun();
+      expect(t.status()).toBe("done");
+      expect(t.backend.prs).toHaveLength(2);
+      expect(t.backend.prs[1]).toMatchObject({ branch: BRANCH, merged: true });
+      expect(savedNumber(t)).toBe(2);
+      expect(t.backend.comments.map((c) => c.body)).toContainEqual(expect.stringMatching(/#1\b[\s\S]*#2\b/));
+    });
+  });
+
   const LESSONS = ".claude/rules/lessons.md";
   /**
    * APP-1's branch as an earlier boros left it: with the heart's own lessons commit on it, and the union attribute
@@ -1966,7 +2338,7 @@ describe("rescue sessions (ADR 0014)", () => {
 
   it("sends the review's own text to the agent when its verdict cannot be read", async () => {
     const unreadable =
-      'Cancelled cards vanish from the board.\n```boros-verdict\n{"verdict":"changes","findings":[42]}\n```';
+      'Cancelled cards vanish from the board.\n```boros-verdict\n{"verdict":"maybe","findings":[]}\n```';
     // The heart asks once more for the verdict, which is still unreadable.
     const t = rescueSetup([unreadable, unreadable, approve]);
     await t.heart.startRescue("app", "fix it");
@@ -2393,6 +2765,182 @@ describe("findings the fang judges against the open cards", () => {
     await t.heart.idle();
     expect(fixCards(t)).toEqual(["app/FIX-1"]);
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+  });
+});
+
+describe("review findings need evidence (ADR 0048)", () => {
+  const verdict = (findings: unknown[]) =>
+    `\`\`\`boros-verdict\n${JSON.stringify({ verdict: "changes", findings })}\n\`\`\``;
+  const verification = (answers: Array<[number, boolean]>) =>
+    `\`\`\`boros-verification\n${JSON.stringify({ findings: answers.map(([finding, confirmed]) => ({ finding, confirmed, why: confirmed ? "seen" : "not in the code" })) })}\n\`\`\``;
+  const evidenced = (summary: string) => ({
+    severity: "blocking",
+    file: "src/a.ts",
+    line: 1,
+    summary,
+    evidence: "1: a",
+  });
+
+  /**
+   * APP-1 (and APP-2, open) planned; APP-1's first review answers `first`, later ones approve. The verifier answers
+   * `verifier` (default: a text it cannot read); the fang answers duplicate checks with `duplicates`.
+   */
+  function reviewSetup(
+    first: string,
+    { verifier = "I looked.", duplicates = "No answer.", risk = "low" as Card["risk"] } = {},
+  ) {
+    let reviews = 0;
+    const fixes: string[] = [];
+    const verifiers: string[] = [];
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({
+            action: "create_cards",
+            cards: [
+              newCard("APP-1", { risk }),
+              newCard("APP-2", { title: "Rework the shell", writeScope: ["lib/other/**"] }),
+            ],
+          })}\n\`\`\``;
+        if (opts.level === "investigator") {
+          if (opts.instructions.includes("You are the boros review verifier")) {
+            verifiers.push(opts.instructions);
+            return verifier;
+          }
+          return reviews++ === 0 ? first : approve;
+        }
+        if (text.includes("boros-duplicates")) return duplicates;
+        if (text.includes("The review requested changes")) fixes.push(text);
+        return report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    const run = async () => {
+      await createCards(t.heart, []);
+      await t.heart.command("app", "bite", "APP-1");
+      await t.heart.idle();
+    };
+    const status = () => t.backend.cards.get("app/APP-1")?.status;
+    return { ...t, run, fixes, verifiers, status, reviews: () => reviews };
+  }
+
+  it("merges without a new round when blocking findings cite neither evidence nor a rule", async () => {
+    const t = reviewSetup(verdict([{ severity: "blocking", file: "src/a.ts", summary: "feels wrong" }]));
+    await t.run();
+    expect(t.fixes).toEqual([]);
+    expect(t.verifiers).toEqual([]);
+    expect(t.status()).toBe("done");
+    expect(t.backend.prs[0]?.merged).toBe(true);
+    expect(t.backend.prComments).toEqual([
+      expect.objectContaining({
+        card: "APP-1",
+        pr: 1,
+        body: expect.stringContaining("src/a.ts: feels wrong"),
+      }),
+    ]);
+  });
+
+  it("waits for the user's approval instead of a new round on a high-risk card", async () => {
+    const t = reviewSetup(verdict([{ severity: "blocking", summary: "feels wrong" }]), { risk: "high" });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.status() === "awaiting_approval");
+    expect(t.status()).toBe("awaiting_approval");
+    expect(t.fixes).toEqual([]);
+  });
+
+  it("sends the fang exactly the findings the verifier confirms, then reviews again", async () => {
+    const t = reviewSetup(verdict([evidenced("drops cancelled cards"), evidenced("loses the order")]), {
+      verifier: verification([
+        [1, true],
+        [2, false],
+      ]),
+    });
+    await t.run();
+    expect(t.verifiers[0]).toContain("1. src/a.ts:1: drops cancelled cards\n   Evidence: 1: a");
+    expect(t.fixes).toHaveLength(1);
+    expect(t.fixes[0]).toContain("1. src/a.ts:1: drops cancelled cards");
+    expect(t.fixes[0]).not.toContain("loses the order");
+    expect(t.reviews()).toBe(2);
+    expect(t.status()).toBe("done");
+    expect(t.backend.prComments[0]?.body).toContain("src/a.ts:1: loses the order — not in the code");
+  });
+
+  it("does not send a finding the verifier does not confirm", async () => {
+    const t = reviewSetup(verdict([evidenced("drops cancelled cards")]), {
+      verifier: verification([[1, false]]),
+    });
+    await t.run();
+    expect(t.fixes).toEqual([]);
+    expect(t.status()).toBe("done");
+  });
+
+  it("sends the evidenced findings when the verifier's answer cannot be read", async () => {
+    const t = reviewSetup(
+      verdict([
+        evidenced("drops cancelled cards"),
+        { severity: "blocking", summary: "a hunch", rule: "AGENTS.md" },
+      ]),
+    );
+    await t.run();
+    expect(t.verifiers).toHaveLength(1);
+    expect(t.fixes[0]).toContain("1. src/a.ts:1: drops cancelled cards");
+    expect(t.fixes[0]).toContain("2. a hunch (AGENTS.md)");
+    expect(t.status()).toBe("done");
+  });
+
+  it("posts nits as one pull request comment and never starts a round", async () => {
+    const t = reviewSetup(
+      verdict([
+        { severity: "nit", file: "src/a.ts", line: 1, summary: "rename a" },
+        { severity: "nit", summary: "shorter comment" },
+      ]),
+    );
+    await t.run();
+    expect(t.fixes).toEqual([]);
+    expect(t.status()).toBe("done");
+    expect(t.backend.prComments).toHaveLength(1);
+    expect(t.backend.prComments[0]?.body).toContain("- src/a.ts:1: rename a\n- shorter comment");
+  });
+
+  it("reads legacy string findings as nits", async () => {
+    const t = reviewSetup(verdict(["add a test"]));
+    await t.run();
+    expect(t.fixes).toEqual([]);
+    expect(t.status()).toBe("done");
+    expect(t.backend.prComments[0]?.body).toContain("- add a test");
+  });
+
+  it("files pre-existing findings as follow-up cards and never starts a round", async () => {
+    const t = reviewSetup(
+      verdict([
+        {
+          severity: "pre_existing",
+          file: "lib/shell.ts",
+          summary: "the shell leaks a handle",
+          evidence: "3: open()",
+        },
+      ]),
+    );
+    await t.run();
+    expect(t.fixes).toEqual([]);
+    expect(t.status()).toBe("done");
+    expect(t.backend.cards.get("app/FIX-1")).toMatchObject({
+      title: "the shell leaks a handle",
+      writeScope: ["lib/shell.ts"],
+    });
+  });
+
+  it("deduplicates pre-existing findings against the open cards", async () => {
+    const t = reviewSetup(
+      verdict([{ severity: "pre_existing", file: "lib/shell.ts", summary: "the shell leaks a handle" }]),
+      {
+        duplicates: '```boros-duplicates\n{"findings": [{"finding": 1, "duplicateOf": "APP-2"}]}\n```',
+      },
+    );
+    await t.run();
+    expect([...t.backend.cards.keys()].filter((k) => k.includes("FIX"))).toEqual([]);
+    expect(t.backend.comments.some((c) => c.card === "APP-2" && c.body.includes("lib/shell.ts"))).toBe(true);
   });
 });
 
@@ -4749,6 +5297,56 @@ describe("the judge", () => {
     expect(prompt).not.toContain("implement-card");
   });
 
+  it("gives the inspector to heads, the judge and rescue, and never to fangs or reviewers (ADR 0049)", async () => {
+    const inspected: string[][] = [];
+    const env = setup({
+      inspect: (opts, text) =>
+        opts.level === "planner" && text.endsWith("Which cards are there?")
+          ? [{ tool: "inspect_card", input: { id: "APP-1" } }]
+          : undefined,
+      respond: (opts, text, _turn, outputs) => {
+        if (opts.level === "planner") {
+          if (outputs && outputs.length > 0) inspected.push(outputs);
+          return text.endsWith("plan")
+            ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``
+            : "Noted.";
+        }
+        if (isJudge(opts)) return judgement(decide("q", "sqlite"));
+        if (opts.level === "investigator") return approve;
+        return text.includes("Which database?") || text.includes("D-1")
+          ? report("done", { lessons: [] })
+          : report("needs_decision", { lessons: [], ...dbQuestion });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    await createCards(env.heart, []);
+    await env.heart.command("app", "bite");
+    await env.heart.idle();
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("done");
+    const rescue = await env.heart.startRescue("app", "pnpm fails in every card");
+    const head = env.heart.head("app");
+    await env.heart.chat(head.id, "Which cards are there?");
+
+    const names = (o: { inspector?: Array<{ name: string }> }) => o.inspector?.map((t) => t.name) ?? [];
+    const all = ["inspect_cards", "inspect_card", "inspect_session_messages", "inspect_card_sessions"];
+    const heads = env.fake.sessions.filter((o) => o.level === "planner");
+    const judges = env.fake.sessions.filter(isJudge);
+    const rescues = env.fake.sessions.filter((o) => o.cwd === rescue.worktree);
+    const fangs = env.fake.sessions.filter((o) => o.level === "executor" && o.cwd !== rescue.worktree);
+    const chews = env.fake.sessions.filter((o) => o.level === "investigator" && !isJudge(o));
+    for (const group of [heads, judges, rescues, fangs, chews]) expect(group.length).toBeGreaterThan(0);
+    for (const o of [...heads, ...judges, ...rescues]) expect(names(o)).toEqual(expect.arrayContaining(all));
+    for (const o of [...fangs, ...chews]) expect(o.inspector).toBeUndefined();
+
+    // The head's call reached the heart's card cache and the answer reached the head.
+    expect(env.fake.inspections.at(-1)).toMatchObject({ tool: "inspect_card", input: { id: "APP-1" } });
+    expect(JSON.parse(inspected.at(-1)?.[0] ?? "{}")).toMatchObject({
+      id: "APP-1",
+      status: "done",
+      attempts: 1,
+    });
+  });
+
   it("runs read-only, without network, on the model set for its role", async () => {
     const env = judgeSetup(dbQuestion, () => judgement(decide("q", "sqlite")));
     env.settings.update({ roles: { judge: [{ runtime: "fake", tier: "fast" }] } });
@@ -6214,6 +6812,32 @@ describe("blocked-card recovery (ADR 0040)", () => {
     expect(t.heart.recovery.get("app", "APP-1")).toBeNull();
   });
 
+  it("marks a card done instead of running it again when its pull request merged before the crash", async () => {
+    const t = await recovering({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/a.ts": "a\n" },
+    });
+    const merge = t.backend.merge.bind(t.backend);
+    // GitHub merges, yet answers with an error (FIX-59).
+    Object.assign(t.backend, {
+      merge: async (...args: Parameters<CardsBackend["merge"]>) => {
+        await merge(args[0], args[1], args[2]);
+        throw new Error("Merge already in progress");
+      },
+    });
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+
+    await t.later(10_000);
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(t.fangs()).toHaveLength(1);
+    expect(t.backend.prs).toHaveLength(1);
+    expect(t.comments().at(-1)).toContain("Pull request #1 is already merged");
+    expect(t.heart.recovery.get("app", "APP-1")).toBeNull();
+    expect(t.heart.leases()).toEqual([]);
+  });
+
   it("widens the scope with files changed outside it when the heart may grant them, and retries", async () => {
     const t = await recovering(
       {
@@ -6263,6 +6887,69 @@ describe("blocked-card recovery (ADR 0040)", () => {
     expect(t.status()).toBe("blocked");
     expect(t.stops().at(-1)).toContain("No automatic retry");
     expect(t.heart.recovery.get("app", "APP-1")?.attempts).toEqual({ ci_failed: 1 });
+  });
+
+  const failingCi = async () => {
+    const t = await recovering({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "src/a.ts": "a\n" },
+    });
+    t.backend.checks = async () => "failure";
+    return t;
+  };
+  const secret = `ghp_${"a".repeat(36)}`;
+  const failedJob = {
+    job: "check",
+    steps: [{ name: "Run pnpm check", startedAt: null, completedAt: null }],
+    log: [
+      "2026-12-08T10:00:00.0000000Z \u001b[31mAssertionError: expected 1 to be 2\u001b[0m",
+      `2026-12-08T10:00:01.0000000Z using ${secret}`,
+      "2026-12-08T10:00:02.0000000Z ##[error]Process completed with exit code 1.",
+    ].join("\n"),
+  };
+
+  it("names the failing job and step and carries its masked log to the issue and the retry brief", async () => {
+    const t = await failingCi();
+    t.backend.failedJobLogs = [failedJob];
+    await t.bite();
+    const stop = t.stops().at(-1) ?? "";
+    expect(stop).toContain("CI failed on the pull request. Failing: `check` at step `Run pnpm check`.");
+    expect(stop).toContain("<details>");
+    expect(stop).toContain("AssertionError: expected 1 to be 2");
+    expect(stop).toContain("[REDACTED GITHUB TOKEN]");
+    expect(stop).not.toContain(secret);
+    expect(stop).not.toContain("\u001b");
+    expect(t.heart.recovery.get("app", "APP-1")?.reason).toContain("`Run pnpm check`");
+
+    await t.later(10_000);
+    await t.bite();
+    const brief = t.fangs().at(-1)?.instructions ?? "";
+    expect(brief).toContain("### Failing CI log");
+    expect(brief).toContain("AssertionError: expected 1 to be 2");
+    expect(brief).not.toContain(secret);
+  });
+
+  it("states on the issue and in the brief why the log could not be fetched", async () => {
+    const t = await failingCi();
+    t.backend.failedJobLogs = new Error("HTTP 410: logs expired");
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("could not be fetched: HTTP 410: logs expired");
+    await t.later(10_000);
+    await t.bite();
+    expect(t.fangs().at(-1)?.instructions).toContain("could not be fetched: HTTP 410: logs expired");
+  });
+
+  it("drops the failing log once CI passes", async () => {
+    const t = await failingCi();
+    t.backend.failedJobLogs = [failedJob];
+    await t.bite();
+    expect(t.db.kvGet("ci-log:app/APP-1")).toContain("AssertionError");
+    t.backend.checks = async () => "success";
+    await t.later(10_000);
+    await t.bite();
+    expect(t.status()).toBe("done");
+    expect(t.db.kvGet("ci-log:app/APP-1")).toBe("");
   });
 
   it("keeps a ci_failed retry's rebase and fixes when that retry stops before pushing", async () => {
@@ -7192,8 +7879,9 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       );
     const status = (id: string) => env.backend.cards.get(`boros/${id}`)?.status;
     /** The heart that boots after a restart: same state, same checkout, its own fake restart. */
-    const restart = () => {
+    const restart = (connectivity?: { probe: () => Promise<boolean>; probeEveryMs?: number }) => {
       const again = new Heart({
+        ...(connectivity ? { connectivity } : {}),
         paths: env.paths,
         db: env.db,
         settings: env.settings,
@@ -7308,7 +7996,9 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     const h = t.restart();
     expect(await h.recover()).toEqual(["boros/BOR-1"]);
     expect(t.status("BOR-1")).toBe("ready");
-    await h.command("boros", "bite", "BOR-1");
+    // No bite: the first tick after the restart starts it again, though its project does not eat.
+    await h.tick();
+    expect(h.runningCards()).toEqual(["boros/BOR-1"]);
     await h.idle();
     expect(t.status("BOR-1")).toBe("done");
     const fang = t.fake.sessions.filter((s) => s.level === "executor").at(-1);
@@ -7472,6 +8162,63 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(t.db.all("SELECT id FROM sessions WHERE card_id = 'BOR-1' AND kind = 'chew'")).toHaveLength(1);
   });
 
+  it("starts every checkpointed card again in the first tick after a drain restart, and the eat stays on", async () => {
+    let turns = 0;
+    const t = borosHeart({
+      respond: (opts) => {
+        if (opts.level === "investigator") return approve;
+        turns++;
+        return turns <= 2
+          ? report("needs_decision", {
+              question: "Which library?",
+              options: ["a", "b"],
+              recommendation: "a",
+              irreversible: true,
+            })
+          : report("done");
+      },
+      // Each card writes in its own folder, so two of them can run at once.
+      writes: (opts) => ({ [`notes/${opts.cwd.split("/").at(-1)}/work.md`]: "half done\n" }),
+    });
+    t.settings.update({ scheduler: { maxAgents: 2, updateDrainMinutes: 0 } });
+    for (const id of ["BOR-1", "BOR-2", "BOR-3"])
+      await t.backend.createCard(
+        t.project,
+        Card.parse({
+          ...newCard(id, { repo: "boros", writeScope: [`notes/${id}/**`] }),
+          project: "boros",
+          createdAt: "2026-12-08T00:00:00Z",
+          status: "ready",
+        }),
+      );
+    await t.heart.command("boros", "eat");
+    await until(() => t.status("BOR-1") === "needs_decision" && t.status("BOR-2") === "needs_decision");
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+    const branches = ["BOR-1", "BOR-2"].map((id) => t.db.kvGet(`branch:boros/${id}`) ?? "");
+
+    // The new heart boots as in production: recovery and the loop start together.
+    const h = t.restart();
+    h.start(60 * 60 * 1000);
+    await h.tick();
+    h.stop();
+    // Both take their slots back ahead of BOR-3, and the eat that was on is still on.
+    expect(h.runningCards().sort()).toEqual(["boros/BOR-1", "boros/BOR-2"]);
+    expect(t.status("BOR-3")).toBe("ready");
+    expect(h.economy.eatState("boros").state).toBe("eating");
+    await h.idle();
+    expect([t.status("BOR-1"), t.status("BOR-2")]).toEqual(["done", "done"]);
+    const fangs = t.fake.sessions.filter((s) => s.level === "executor").slice(-2);
+    for (const branch of branches)
+      expect(
+        fangs.some((f) =>
+          f.instructions.includes(`Your worktree is on the card's existing branch \`${branch}\``),
+        ),
+      ).toBe(true);
+  });
+
   /** A high-risk boros card run until it awaits the user's approval, with its pushed branch's commit. */
   async function awaitingApproval() {
     const t = borosHeart({
@@ -7552,6 +8299,31 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     await until(() => t.status("BOR-1") === "done");
     expect(t.backend.prs.at(-1)?.merged).toBe(true);
     expect(h.runner.pendingApprovals()).toEqual([]);
+  });
+
+  it("holds an approved card whose merge meets the network down after a restart, and merges it once online", async () => {
+    const t = await awaitingApproval();
+    let up = false;
+    const h = t.restart({ probe: async () => up, probeEveryMs: 60_000 });
+    await h.recover();
+    const checks = t.backend.checks.bind(t.backend);
+    t.backend.checks = async (...args: Parameters<typeof checks>) => {
+      if (!up) throw Object.assign(new Error("getaddrinfo ENOTFOUND api.github.com"), { code: "ENOTFOUND" });
+      return checks(...args);
+    };
+    expect(h.runner.approve("boros", "BOR-1")).toBe(true);
+    await until(() => h.connectivity.isHeld("boros", "BOR-1"));
+    expect(h.connectivity.isOffline()).toBe(true);
+    expect(t.status("BOR-1")).not.toBe("blocked");
+    expect(t.backend.prs[0]?.merged).toBe(false);
+
+    up = true;
+    await h.connectivity.check();
+    await until(() => t.status("BOR-1") === "done");
+    expect(t.backend.prs[0]?.merged).toBe(true);
+    // Approved once: the merge never asks again.
+    expect(h.runner.pendingApprovals()).toEqual([]);
+    expect(h.connectivity.held()).toEqual([]);
   });
 
   it("updates itself when the only running cards await approval", async () => {
@@ -7953,5 +8725,507 @@ describe("the board's cards never wait on GitHub (FIX-59)", () => {
     t.advance(60);
     expect(await t.ids()).toEqual([]);
     github.release();
+  });
+});
+
+describe("losing the internet (FIX-77)", () => {
+  const down = () => Object.assign(new Error("getaddrinfo ENOTFOUND api.github.com"), { code: "ENOTFOUND" });
+  const GITHUB_CALLS = [
+    "listCards",
+    "setStatus",
+    "updateCard",
+    "comment",
+    "openPullRequest",
+    "checks",
+    "merge",
+  ] as const;
+
+  /**
+   * A heart whose fake runtime and fake GitHub both fail with network errors while `net.up` is false. With
+   * `cutOnFirstTurn`, the network drops during the first turn of that level's agent (fang or reviewer).
+   */
+  function offlineHeart(opts: { cutOnFirstTurn?: "executor" | "investigator" } = {}) {
+    const net = { up: true, cut: false };
+    const probe = { up: () => net.up };
+    const env = setup(
+      {
+        respond: (o) => (o.level === "investigator" ? approve : report("done")),
+        writes: { "src/a.ts": "a\n" },
+        network: (o) => {
+          if (o.level === opts.cutOnFirstTurn && !net.cut) {
+            net.cut = true;
+            net.up = false;
+          }
+          return !net.up;
+        },
+      },
+      undefined,
+      { connectivity: { probe: async () => probe.up(), probeEveryMs: 60_000 } },
+    );
+    for (const name of GITHUB_CALLS) {
+      const real = (env.backend[name] as unknown as (...a: unknown[]) => Promise<unknown>).bind(env.backend);
+      Object.assign(env.backend, {
+        [name]: async (...a: unknown[]) => {
+          if (!net.up) throw down();
+          return real(...a);
+        },
+      });
+    }
+    const project = env.heart.projects.get("app");
+    const add = (id: string, extra: Partial<Card> = {}) =>
+      env.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id),
+          project: "app",
+          createdAt: "2026-12-08T00:00:00Z",
+          status: "ready",
+          ...extra,
+        }),
+      );
+    const status = (id: string) => env.backend.cards.get(`app/${id}`)?.status;
+    const events = (event: string) => env.heart.notifier.list().filter((n) => n.event === event);
+    const executors = () => env.fake.sessions.filter((o) => o.level === "executor");
+    return { ...env, net, project, add, status, events, executors };
+  }
+
+  it("holds a running card while offline, starts nothing new and notifies once", async () => {
+    const t = offlineHeart({ cutOnFirstTurn: "executor" });
+    await t.add("APP-1");
+    await t.add("APP-2", { writeScope: ["lib/**"] });
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.connectivity.isHeld("app", "APP-1"));
+
+    expect(t.heart.connectivity.isOffline()).toBe(true);
+    expect(await t.heart.command("app", "bite", "APP-2")).toContain("Offline since");
+    await t.heart.command("app", "eat");
+    await t.heart.tick();
+    await t.heart.tick();
+    expect(t.executors()).toHaveLength(1);
+    expect(t.heart.runningCards()).toEqual(["app/APP-1"]);
+    expect(t.heart.connectivity.held()).toEqual([{ project: "app", card: "APP-1" }]);
+    expect(t.status("APP-1")).toBe("in_progress");
+    expect(t.status("APP-2")).toBe("ready");
+    const offline = t.events("machine.problem");
+    expect(offline).toHaveLength(1);
+    expect(offline[0]?.title).toMatch(/^boros is offline since \d\d:\d\d$/);
+    expect(t.events("card.blocked")).toEqual([]);
+    expect(t.events("heart.problem")).toEqual([]);
+  });
+
+  it("resumes the held card in its session when the network returns, with one back-online notification", async () => {
+    const t = offlineHeart({ cutOnFirstTurn: "executor" });
+    await t.add("APP-1");
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.connectivity.isHeld("app", "APP-1"));
+    const fang = t.db.get<{ id: string }>(
+      "SELECT id FROM sessions WHERE card_id = 'APP-1' AND kind = 'fang'",
+    );
+    expect(chatSays(t.heart, fang?.id ?? "", "Held: boros is offline")).toBe(true);
+
+    t.net.up = true;
+    expect(await t.heart.connectivity.check()).toBe(true);
+    await t.heart.idle();
+
+    expect(t.status("APP-1")).toBe("done");
+    // The same fang session, sent the same message again: never a fresh one.
+    expect(t.executors()).toHaveLength(1);
+    const sent = t.fake.messages.filter(
+      (m) => m.session === t.fake.sessions.indexOf(t.executors()[0] as never),
+    );
+    expect(sent.map((m) => m.text.startsWith("Implement this card now"))).toEqual([true, true]);
+    expect(t.heart.connectivity.held()).toEqual([]);
+    // One offline and one back-online notification. Both may share a millisecond, so their order is not asserted.
+    const notes = t.events("machine.problem");
+    expect(notes.filter((n) => /offline since/.test(n.title))).toHaveLength(1);
+    const back = notes.filter((n) => n.title === "boros is back online");
+    expect(back).toHaveLength(1);
+    expect(notes).toHaveLength(2);
+    expect(back[0]?.body).toMatch(/^Offline for /);
+  });
+
+  it("queues GitHub writes made while offline and applies them in order once online", async () => {
+    const t = offlineHeart();
+    await t.add("APP-1");
+    await t.heart.cards(t.project);
+    const comments = t.backend.comments.length;
+    t.net.up = false;
+    // The first failed GitHub call finds boros offline.
+    await t.heart.reportProblem(down(), "card reconcile of app");
+    await t.heart.editCard("app", "APP-1", { title: "Renamed offline" });
+    expect(t.backend.cards.get("app/APP-1")?.title).toBe("Card APP-1");
+    expect((await t.heart.cards(t.project)).find((c) => c.id === "APP-1")?.title).toBe("Renamed offline");
+    expect(t.heart.connectivity.queued().map((w) => w.kind)).toEqual(["updateCard", "comment"]);
+
+    t.net.up = true;
+    await t.heart.connectivity.check();
+    expect(t.backend.cards.get("app/APP-1")?.title).toBe("Renamed offline");
+    expect(t.backend.comments.slice(comments).map((c) => c.body)).toEqual(["edited by the user: title"]);
+    expect(t.heart.connectivity.queued()).toEqual([]);
+    expect(t.events("machine.problem").find((n) => n.title === "boros is back online")?.body).toContain(
+      "2 queued GitHub write(s) applied in order",
+    );
+  });
+
+  it("sends no problem notification for each failed reconcile while offline", async () => {
+    const t = offlineHeart();
+    await t.add("APP-1");
+    await t.heart.cards(t.project);
+    t.net.up = false;
+    for (let i = 0; i < 5; i++) {
+      await t.heart.boardCards(t.project);
+      await t.heart.tick();
+      await t.heart.reportProblem(down(), "card reconcile of app");
+    }
+    expect(t.events("heart.problem")).toEqual([]);
+    expect(t.events("machine.problem")).toHaveLength(1);
+    expect([...t.backend.cards.values()].filter((c) => c.id.startsWith("FIX-"))).toEqual([]);
+  });
+
+  it("keeps the held cards across a restart during the outage and resumes them once online", async () => {
+    const t = offlineHeart({ cutOnFirstTurn: "executor" });
+    await t.add("APP-1");
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.connectivity.isHeld("app", "APP-1"));
+
+    // The heart restarts while still offline.
+    const again = new Heart({
+      paths: t.paths,
+      db: t.db,
+      settings: t.settings,
+      backend: t.backend,
+      adapters: { fake: t.fake },
+      signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0, freeDiskGb: 100 }),
+      quotaMarginMs: 0,
+      checksPollMs: 1,
+      agentTempDirs: [],
+      update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
+      connectivity: { probe: async () => t.net.up, probeEveryMs: 60_000 },
+    });
+    heart?.stop();
+    heart = again;
+    again.projects.upsert({ slug: "app", name: "App", repos: t.project.repos });
+    expect(await again.recover()).toEqual([]);
+    expect(again.connectivity.isOffline()).toBe(true);
+    expect(again.connectivity.held()).toEqual([{ project: "app", card: "APP-1" }]);
+    expect(t.status("APP-1")).toBe("in_progress");
+    await again.tick();
+    expect(again.runningCards()).toEqual([]);
+    expect(t.events("card.handoff")).toEqual([]);
+
+    t.net.up = true;
+    await again.connectivity.check();
+    await until(() => again.runningCards().length === 0 && t.status("APP-1") === "done");
+    await again.idle();
+    expect(t.status("APP-1")).toBe("done");
+    const [before, after, ...more] = t.executors();
+    expect(more).toEqual([]);
+    expect(after?.resume).toBeDefined();
+    expect(after?.cwd).toBe(before?.cwd);
+    expect(again.connectivity.held()).toEqual([]);
+  });
+
+  it("holds a card whose run step fails offline, keeps its worktree, and resumes its fang session once online", async () => {
+    const t = offlineHeart();
+    // The fang finishes its turn, then the network drops before the pull request is opened.
+    const open = t.backend.openPullRequest.bind(t.backend);
+    let dropped = false;
+    t.backend.openPullRequest = async (...args: Parameters<typeof open>) => {
+      if (!dropped) {
+        dropped = true;
+        t.net.up = false;
+      }
+      return open(...args);
+    };
+    await t.add("APP-1");
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.connectivity.isHeld("app", "APP-1") && t.heart.runningCards().length === 0);
+
+    expect(t.heart.connectivity.isOffline()).toBe(true);
+    expect(t.status("APP-1")).toBe("in_progress");
+    expect(t.events("card.blocked")).toEqual([]);
+    const worktree = t.executors()[0]?.cwd ?? "";
+    expect(existsSync(join(worktree, "src/a.ts"))).toBe(true);
+    expect(t.db.kvGet("interrupted:app/APP-1")).toBe("1");
+    const fang = t.db.get<{ id: string; state: string }>(
+      "SELECT id, state FROM sessions WHERE card_id = 'APP-1' AND kind = 'fang'",
+    );
+    expect(fang?.state).toBe("ended");
+    expect(chatSays(t.heart, fang?.id ?? "", "Held: boros is offline")).toBe(true);
+    // Still held while offline: a tick starts nothing.
+    await t.heart.tick();
+    expect(t.heart.runningCards()).toEqual([]);
+
+    t.net.up = true;
+    await t.heart.connectivity.check();
+    await until(() => t.status("APP-1") === "done");
+    await t.heart.idle();
+    expect(t.status("APP-1")).toBe("done");
+    const [before, after, ...more] = t.executors();
+    expect(more).toEqual([]);
+    expect(after?.cwd).toBe(before?.cwd);
+    expect(after?.resume).toBeDefined();
+    expect(
+      t.fake.messages.find((m) => m.session === t.fake.sessions.indexOf(after as never))?.text,
+    ).toContain(OFFLINE_REASON);
+    expect(t.db.all("SELECT id FROM sessions WHERE card_id = 'APP-1' AND kind = 'fang'")).toHaveLength(1);
+    expect(t.heart.connectivity.held()).toEqual([]);
+  });
+
+  it("holds a review whose turn fails offline instead of counting it as a verdict, and resumes it once online", async () => {
+    // The network drops during the reviewer's first turn.
+    const t = offlineHeart({ cutOnFirstTurn: "investigator" });
+    await t.add("APP-1");
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.connectivity.isHeld("app", "APP-1"));
+    expect(t.status("APP-1")).not.toBe("blocked");
+    const chew = t.db.get<{ id: string }>(
+      "SELECT id FROM sessions WHERE card_id = 'APP-1' AND kind = 'chew'",
+    );
+    expect(chatSays(t.heart, chew?.id ?? "", "Held: boros is offline")).toBe(true);
+
+    t.net.up = true;
+    await t.heart.connectivity.check();
+    await t.heart.idle();
+    expect(t.status("APP-1")).toBe("done");
+    // One reviewer, one review round: the failed turn was sent again, never taken as a "changes" verdict.
+    const reviewers = t.fake.sessions.filter((o) => o.level === "investigator");
+    expect(reviewers).toHaveLength(1);
+    expect(t.executors()).toHaveLength(1);
+    expect(chatSays(t.heart, chew?.id ?? "", "did not produce a verdict")).toBe(false);
+  });
+
+  it("shows offline since HH:MM in the status, the head's facts and the apps", async () => {
+    const t = offlineHeart();
+    t.net.up = false;
+    await t.heart.reportProblem(down(), "github");
+    expect(await t.heart.command("app", "rattle")).toMatch(/Offline since \d\d:\d\d/);
+    const res = await createApp({
+      heart: t.heart,
+      settings: t.settings,
+      passkeys: {} as never,
+      uiDist: join(t.root, "no-ui"),
+      settingsRepo: t.paths.settingsRepo,
+      authDisabled: true,
+    }).app.request("/api/connectivity");
+    const body = (await res.json()) as { offlineSince: string | null; offlineSinceClock: string | null };
+    expect(body.offlineSince).not.toBeNull();
+    expect(body.offlineSinceClock).toMatch(/^\d\d:\d\d$/);
+    const head = t.heart.head("app");
+    await t.heart.chat(head.id, "status?");
+    await until(() => t.fake.messages.length > 0);
+    const input = t.fake.messages.at(-1)?.text ?? "";
+    expect(input).toMatch(/Offline since \d\d:\d\d/);
+  });
+
+  it("keeps the quota windows across an outage", async () => {
+    const t = offlineHeart();
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilizationPct: 42,
+      resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
+      rejected: false,
+    });
+    const before = JSON.stringify(t.heart.usage.all());
+    t.net.up = false;
+    await t.heart.reportProblem(down(), "github");
+    await t.heart.tick();
+    t.net.up = true;
+    await t.heart.connectivity.check();
+    await t.heart.tick();
+    expect(JSON.stringify(t.heart.usage.all())).toBe(before);
+  });
+});
+
+describe("routing on the AI list (ADR 0031)", () => {
+  const caps = {
+    toolUse: true,
+    contextWindow: 200_000,
+    reasoning: true,
+    sandbox: true,
+    web: true,
+    resume: true,
+  };
+  const fakeAi = (id: string, family: string, roles: Array<"fang" | "chew">) => ({
+    id,
+    runtime: "fake" as const,
+    model: id,
+    family,
+    authKind: "local" as const,
+    capabilities: caps,
+    roles,
+    riskCeiling: "high" as const,
+  });
+
+  function routed(script: FakeScript, ais: ReturnType<typeof fakeAi>[]) {
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        return script.respond?.(opts, text, 0) ?? report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+      ...(script.unavailable ? { unavailable: script.unavailable } : {}),
+      ...(script.fail ? { fail: script.fail } : {}),
+    });
+    t.settings.update({ ais: [...ais, ...t.settings.get().ais] });
+    return t;
+  }
+
+  it("moves the fang to the next AI when its AI's login fails, and says so on the card's issue", async () => {
+    const t = routed({ unavailable: (opts) => (opts.model === "fang-a" ? "auth" : undefined) }, [
+      fakeAi("fang-a", "fakes", ["fang"]),
+      fakeAi("fang-b", "fakes", ["fang"]),
+    ]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    const fangs = t.fake.sessions.filter((o) => o.level === "executor").map((o) => o.model);
+    expect(fangs).toEqual(["fang-a", "fang-b"]);
+    const switched = t.backend.comments.find((c) => c.body.includes("switched this card's agent"));
+    expect(switched?.body).toContain("`fang-a`");
+    expect(switched?.body).toContain("`fang-b`");
+    expect(t.heart.sessions.cooldowns.cooling("fang-a")).toBe(true);
+  });
+
+  it("keeps the fang's AI when a turn fails on its merits", async () => {
+    let failures = 1;
+    const t = routed(
+      { fail: (opts) => (opts.level === "executor" && failures-- > 0 ? "3 tests failed" : undefined) },
+      [fakeAi("fang-a", "fakes", ["fang"]), fakeAi("fang-b", "fakes", ["fang"])],
+    );
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.fake.sessions.filter((o) => o.level === "executor").map((o) => o.model)).toEqual(["fang-a"]);
+    expect(t.backend.comments.some((c) => c.body.includes("switched this card's"))).toBe(false);
+  });
+
+  it("gives the review to another family than the fang's", async () => {
+    const t = routed({}, [
+      fakeAi("fang-a", "fakes", ["fang"]),
+      fakeAi("chew-same", "fakes", ["chew"]),
+      fakeAi("chew-other", "others", ["chew"]),
+    ]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.fake.sessions.filter((o) => o.level === "investigator").map((o) => o.model)).toContain(
+      "chew-other",
+    );
+    expect(t.fake.sessions.some((o) => o.model === "chew-same")).toBe(false);
+    expect(t.backend.comments.some((c) => c.body.includes("same-family review"))).toBe(false);
+  });
+
+  it("reviews in the same family when no other is eligible, and the review comment says so", async () => {
+    // The family of the setup's own fake AIs too: no reviewer of another family is left.
+    const t = routed({}, [fakeAi("fang-a", "fake", ["fang"]), fakeAi("chew-same", "fake", ["chew"])]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.fake.sessions.filter((o) => o.level === "investigator").map((o) => o.model)).toContain(
+      "chew-same",
+    );
+    const comment = t.backend.comments.find(
+      (c) => c.card === "APP-1" && c.body.includes("same-family review"),
+    );
+    expect(comment?.body).toContain("`chew-same`");
+  });
+});
+
+describe("quota without probes (HEART-14)", () => {
+  const T0 = Date.parse("2026-12-09T10:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  function readerSetup(reading: FakeScript["quotaReading"]) {
+    let clock = T0;
+    const t = setup({ quotaReading: reading }, undefined, { now: () => new Date(clock) });
+    // A used-up session window, read at T0, and an eat paused for it.
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilizationPct: 100,
+      resetsAt: iso(T0 + 3 * 3_600_000),
+      rejected: false,
+    });
+    t.heart.economy.setEat("app", "paused", "usage");
+    return {
+      ...t,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  }
+
+  const laterWindow = (): QuotaReading => ({
+    session: { usedPct: 5, windowMinutes: 300, resetsAt: iso(T0 + 8 * 3_600_000) },
+    weekly: null,
+  });
+
+  it("updates the usage and fires usage.reset from the reader when the stored reading is older than 5 minutes", async () => {
+    const t = readerSetup(laterWindow);
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(1);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(1);
+    expect(t.fake.sessions).toHaveLength(0);
+  });
+
+  it("does not read again while the stored reading is younger than 5 minutes", async () => {
+    const t = readerSetup(laterWindow);
+    t.advance(2 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(0);
+  });
+
+  it("does not read when no eat is paused for quota", async () => {
+    const t = readerSetup(laterWindow);
+    t.heart.economy.setEat("app", "idle", null);
+    t.advance(10 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(0);
+  });
+
+  it("keeps the reading, logs the runtime and the cause, and goes on when the reader fails", async () => {
+    const t = readerSetup(() => {
+      throw new Error("codex: command not found");
+    });
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(100);
+    expect(t.logged.some((l) => l.includes("fake") && l.includes("codex: command not found"))).toBe(true);
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(0);
+  });
+
+  it("tries a failing reader once per 5 minutes, not on every tick", async () => {
+    const t = readerSetup(() => {
+      throw new Error("codex: command not found");
+    });
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    t.advance(10_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(1);
+    t.advance(5 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(2);
+  });
+
+  it("reads once when the heart boots, without starting a turn", async () => {
+    const t = readerSetup(laterWindow);
+    t.heart.start(1_000_000);
+    for (let i = 0; i < 200 && t.fake.quotaReads === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    t.heart.stop();
+    expect(t.fake.quotaReads).toBeGreaterThanOrEqual(1);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
+    expect(t.fake.sessions).toHaveLength(0);
   });
 });

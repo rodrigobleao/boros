@@ -1,7 +1,7 @@
 import type { EventName, RuntimeId, UsageSnapshot } from "@boros/shared";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
-import type { AgentEvent } from "../runtimes/types";
+import type { AgentEvent, QuotaReading } from "../runtimes/types";
 
 type RateLimitEvent = Extract<AgentEvent, { type: "rate_limit" }>;
 export type QuotaWindow = "session" | "weekly";
@@ -29,6 +29,8 @@ export class UsageTracker {
   private lastRejectedAt: number | null = null;
   private refusals = 0;
   private lastRefusal: QuotaRefusal | null = null;
+  /** When the quota reader of each runtime last ran, whatever its outcome. */
+  private lastReadAt = new Map<RuntimeId, number>();
   private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow) => void> = [];
 
   constructor(
@@ -104,6 +106,47 @@ export class UsageTracker {
   currentSessionPct(runtime: RuntimeId): number | null {
     const { usedPct, resetsAt } = this.get(runtime).session;
     return resetsAt && Date.parse(resetsAt) <= this.now().getTime() ? null : usedPct;
+  }
+
+  /**
+   * Update from a runtime's read-only quota reader (ADR 0049), starting no model turn. With `maxAgeMs` a reading
+   * younger than that is kept. A failing reader leaves the reading as it was and is reported with its cause.
+   */
+  async refresh(
+    runtime: RuntimeId,
+    reader: () => Promise<QuotaReading>,
+    warn: (message: string) => void,
+    maxAgeMs?: number,
+  ): Promise<boolean> {
+    const known = this.get(runtime);
+    const nowMs = this.now().getTime();
+    if (maxAgeMs !== undefined) {
+      // A reading, or an attempt that failed or read nothing, younger than `maxAgeMs` spares the reader.
+      const tried = this.lastReadAt.get(runtime);
+      if (known.source !== "unknown" && nowMs - Date.parse(known.at) <= maxAgeMs) return false;
+      if (tried !== undefined && nowMs - tried <= maxAgeMs) return false;
+    }
+    this.lastReadAt.set(runtime, nowMs);
+    let reading: QuotaReading;
+    try {
+      reading = await reader();
+    } catch (err) {
+      warn(`quota reader of ${runtime} failed: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+    for (const window of ["session", "weekly"] as const) {
+      const w = reading[window];
+      if (!w) continue;
+      this.onRateLimit(runtime, {
+        type: "rate_limit",
+        window,
+        windowMinutes: w.windowMinutes,
+        utilizationPct: w.usedPct,
+        resetsAt: w.resetsAt,
+        rejected: false,
+      });
+    }
+    return true;
   }
 
   /** Called when a reading shows that a window reset (on time or early): paused work may resume. */

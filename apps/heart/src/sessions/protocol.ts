@@ -115,26 +115,85 @@ export const FangReport = z.object({
 });
 export type FangReport = z.infer<typeof FangReport>;
 
-/** A finding as reviewers write it: plain text, or an object with file, line, rule and summary. Read as text. */
+/**
+ * How much a review finding weighs (ADR 0048): `blocking` sends the card back to its fang once the heart and the
+ * verifier accept it; a `nit` is posted on the pull request; `pre_existing` (a problem the change did not add)
+ * becomes a follow-up card.
+ */
+export const FindingSeverity = z.enum(["blocking", "nit", "pre_existing"]);
+export type FindingSeverity = z.infer<typeof FindingSeverity>;
+
+/**
+ * A finding's text field: trimmed and cut to `max` characters. Too long or not text never rejects the verdict: a
+ * reviewer quoting long evidence must still reach the verifier (ADR 0048).
+ */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .optional()
+    .catch(undefined)
+    .transform((t) => t?.trim().slice(0, max).trim() || undefined);
+
+/**
+ * A finding as reviewers write it. A plain string is a legacy finding: read as a nit, it never starts a round.
+ * An object without a severity is blocking; `evidence` (the code it saw) or `rule` (the rule it breaks) supports it.
+ */
+export interface ReviewFinding {
+  severity: FindingSeverity;
+  summary: string;
+  file?: string;
+  line?: string;
+  rule?: string;
+  evidence?: string;
+}
+
 const VerdictFinding = z.union([
-  z.string(),
+  z
+    .string()
+    .trim()
+    .min(1)
+    .transform((summary): ReviewFinding => ({ severity: "nit", summary: summary.slice(0, 2_000) })),
   z
     .looseObject({
-      file: z.string().optional(),
-      line: z.union([z.number(), z.string()]).optional(),
-      rule: z.string().optional(),
-      summary: z.string().optional(),
+      severity: FindingSeverity.default("blocking").catch("blocking"),
+      file: optionalText(300),
+      line: z.union([z.number(), z.string()]).optional().catch(undefined),
+      rule: optionalText(1_000),
+      summary: optionalText(2_000),
+      evidence: optionalText(4_000),
     })
-    .transform((f) => {
-      const where = f.file ? `${f.file}${f.line !== undefined ? `:${f.line}` : ""}: ` : "";
-      const why = f.rule ? ` (${f.rule})` : "";
-      return f.summary ? `${where}${f.summary}${why}` : JSON.stringify(f);
-    }),
+    .transform(
+      ({ severity, file, line, rule, summary, evidence, ...rest }): ReviewFinding => ({
+        severity,
+        // An object with no summary keeps what it said, read as JSON.
+        summary: summary ?? JSON.stringify(rest).slice(0, 2_000),
+        ...(file ? { file } : {}),
+        ...(line !== undefined && String(line).trim() ? { line: String(line).trim() } : {}),
+        ...(rule ? { rule } : {}),
+        ...(evidence ? { evidence } : {}),
+      }),
+    ),
 ]);
+
+/** A finding in one line: `file:line: summary (rule)`. */
+export function findingText(f: ReviewFinding): string {
+  const where = f.file ? `${f.file}${f.line !== undefined ? `:${f.line}` : ""}: ` : "";
+  const why = f.rule ? ` (${f.rule})` : "";
+  return `${where}${f.summary}${why}`;
+}
 
 export const ChewVerdict = z.object({
   verdict: z.enum(["approve", "changes"]),
-  findings: z.array(VerdictFinding).default([]),
+  /** Read one by one: an empty or unreadable finding is dropped, never the whole verdict. */
+  findings: z
+    .array(z.unknown())
+    .default([])
+    .transform((items) =>
+      items.flatMap((item) => {
+        const read = VerdictFinding.safeParse(item);
+        return read.success ? [read.data] : [];
+      }),
+    ),
 });
 export type ChewVerdict = z.infer<typeof ChewVerdict>;
 
@@ -519,6 +578,25 @@ export function parseJudgement(text: string): JudgeAnswer[] | null {
 
 export function parseVerdict(text: string): ChewVerdict | null {
   const r = ChewVerdict.safeParse(lastBlock(text, "boros-verdict"));
+  return r.success ? r.data : null;
+}
+
+/** The verifier's answer (brain/protocols/verify.md): whether each numbered blocking finding holds in the code. */
+export const Verification = z.object({
+  findings: z
+    .array(
+      z.object({
+        finding: z.number().int().min(1),
+        confirmed: z.boolean(),
+        why: z.string().trim().max(2_000).default(""),
+      }),
+    )
+    .max(50),
+});
+export type Verification = z.infer<typeof Verification>;
+
+export function parseVerification(text: string): Verification | null {
+  const r = Verification.safeParse(lastBlock(text, "boros-verification"));
   return r.success ? r.data : null;
 }
 

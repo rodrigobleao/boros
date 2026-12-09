@@ -41,6 +41,7 @@ function setup(over: Partial<JanitorDeps> = {}, settings = { budgetGb: 10, logMa
     sessionTemp: join(home, "tmp"),
     transcripts: join(home, "transcripts"),
     logs: join(home, "logs"),
+    heartLogs: join(root, "Library", "Logs", "boros"),
     agentTemp: [agentTemp],
     sharedTemp: [join(root, "shared-tmp")],
   };
@@ -178,6 +179,16 @@ describe("Janitor hourly leftovers", () => {
     expect(statSync(small).size).toBe(KB);
   });
 
+  it("rotates the heart's own logs in their folder outside the state folder", async () => {
+    const env = setup({}, { budgetGb: 10, logMaxMb: 0.01 });
+    const big = write(join(env.dirs.heartLogs, "heart.log"), 20 * KB);
+    const report = await env.janitor.sweep();
+    expect(report.rotated).toEqual([big]);
+    expect(statSync(big).size).toBe(0);
+    expect(readFileSync(`${big}.1`, "utf8")).toHaveLength(20 * KB);
+    expect(report.footprint.bytes.logs).toBeGreaterThanOrEqual(20 * KB);
+  });
+
   it("never deletes outside its folders: a link to elsewhere loses only the link", async () => {
     const env = setup();
     const outside = tempDir("janitor-outside");
@@ -226,6 +237,15 @@ describe("Janitor disk budget", () => {
     expect(env.notes[0]?.title).toBe("Disk budget: removed 2 oldest items");
     expect(env.notes[0]?.body).toContain(oldest);
     expect(env.notes[0]?.body).toContain(store);
+  });
+
+  it("deletes the heart's rotated log copy when over the budget, never the live log", async () => {
+    const env = setup({}, { budgetGb: budgetGb(KB), logMaxMb: 50 });
+    const live = write(join(env.dirs.heartLogs, "heart.log"), 10);
+    const copy = write(join(env.dirs.heartLogs, "heart.log.1"), 100 * KB);
+    const report = await env.janitor.sweep();
+    expect(report.overBudget.map((r) => r.path)).toEqual([copy]);
+    expect(existsSync(live)).toBe(true);
   });
 
   it("keeps the package store of a project with a running card", async () => {

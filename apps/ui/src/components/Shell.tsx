@@ -1,8 +1,17 @@
-import type { CardStatus, SessionInfo } from "@boros/shared";
+import type { CardStatus, ConnectivityState, SessionInfo } from "@boros/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useRouter } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
 import { pendingTotal } from "../lib/chats";
+import {
+  CONNECTIVITY_KEY,
+  CONNECTIVITY_PATH,
+  connectivityFrom,
+  connectivityRefetchMs,
+  offlineBanner,
+} from "../lib/connectivity";
 import { hoursLabel, timeUntil, unread, useCards, useHeart, useLive, useSessions } from "../lib/hooks";
 import { keepsScroll } from "../lib/inbox";
 import { useCurrentProject } from "../lib/project";
@@ -11,6 +20,35 @@ import { ChatList } from "./ChatList";
 import { DigestNavLink } from "./DigestViews";
 import { MigrationBanner } from "./MigrationBanner";
 import { ProjectSwitcher } from "./ProjectTabs";
+
+/** "Offline since HH:MM" while boros cannot reach the internet (FIX-77); nothing while it can. */
+function OfflineBanner() {
+  const qc = useQueryClient();
+  const live = useLive();
+  const state = useQuery({
+    queryKey: CONNECTIVITY_KEY,
+    queryFn: () => api<ConnectivityState>("GET", CONNECTIVITY_PATH),
+    refetchInterval: (query) => connectivityRefetchMs(query.state.data),
+  });
+  useEffect(
+    () =>
+      live.on((msg) => {
+        const next = connectivityFrom(msg);
+        if (next) qc.setQueryData(CONNECTIVITY_KEY, next);
+      }),
+    [live, qc],
+  );
+  const text = offlineBanner(state.data);
+  if (!text) return null;
+  return (
+    <section
+      className="border-b border-border bg-warning-soft px-3 py-2 text-sm text-warning"
+      aria-label="Offline"
+    >
+      {text}
+    </section>
+  );
+}
 
 function Ring({ active }: { active: boolean }) {
   return <img src="/logo.svg" alt="" aria-hidden className={clsx("h-8 w-8 shrink-0", active && "coiling")} />;
@@ -223,6 +261,7 @@ export function Shell() {
           </Link>
         </div>
       </header>
+      <OfflineBanner />
       <MigrationBanner />
 
       <div className="flex min-h-0 flex-1">

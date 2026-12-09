@@ -137,7 +137,7 @@ ignore it and Settings says so. Every row of `llm_calls` records the model and e
 | head | The project chat: interview, planning, commands | planner (reads every repository, writes nothing) |
 | global head | The home chat: cross-project questions, `hatch`, `coil` | planner |
 | fang | Implements one card in its worktree | executor (edits, builds, tests) |
-| chew | Reviews a card's PR | investigator (reads, runs checks, no edits) |
+| chew | Reviews a card's PR; a second chew session (the verifier) checks its blocking findings | investigator (reads, runs checks, no edits) |
 | handoff | Writes the pack that lets another model continue a card | planner |
 | mechanical | Small deterministic chores | executor |
 
@@ -182,7 +182,9 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    your tap. Only that, an exhausted budget, a one-way door's irreversible final step and failures wait for you
    (`needs_decision`).
 6. The heart commits, rejects changes outside the write scope, pushes and opens the PR.
-7. A **chew** session reviews. Requested changes go back to the fang, up to the configured rounds.
+7. A **chew** session reviews. Only blocking findings that cite evidence or a rule, and that a separate verifier
+   session confirms against the code, go back to the fang, up to the configured rounds (ADR 0048). Nits are posted as
+   one comment on the PR, pre-existing problems become follow-up cards; neither starts a round.
 8. High-risk cards wait for your approval (Face ID / Touch ID). Paths that change boros's own safety (Constitution,
    defaults, migrations, sandbox, scheduler, merge rules, settings schema) are always high risk.
 9. The **merge queue** merges one PR at a time: it rebases the branch on the latest default branch, waits for CI and

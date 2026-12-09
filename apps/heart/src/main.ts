@@ -6,6 +6,7 @@ import { execa } from "execa";
 import pino from "pino";
 import { Passkeys } from "./auth/passkeys";
 import { bootGuard } from "./boot";
+import { probeInternet } from "./connectivity/connectivity";
 import { GitHubBackend, MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
 import { GitHub } from "./github/github";
@@ -79,7 +80,10 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     backend: opts.demo
       ? new MemoryBackend()
       : new GitHubBackend(github, {
-          problem: (title, body) => heartRef?.notify("heart.problem", title, body),
+          // Offline, GitHub failing is the outage itself: it has its own notification (FIX-77).
+          problem: (title, body) => {
+            if (!heartRef?.connectivity.isOffline()) heartRef?.notify("heart.problem", title, body);
+          },
           migrated: (project, summary) =>
             heartRef?.digest.recordNote(project, {
               ref: "github-native-fields",
@@ -95,6 +99,8 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     },
     // Executing roles need a passed isolation test; Claude's SDK sandbox fails closed (failIfUnavailable).
     isolated: (r) => r === "claude" || r === "fake" || isolation[r] === true,
+    // A lost connection holds the cards and resumes them by itself (FIX-77); the demo never goes offline.
+    connectivity: opts.demo ? undefined : { probe: () => probeInternet() },
   });
   heartRef = heart;
   heart.start();

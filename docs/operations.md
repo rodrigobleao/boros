@@ -6,19 +6,51 @@ Setup is in the [README](../README.md). This page covers running, updating and f
 
 | Command | What it does |
 | --- | --- |
-| `boros install` | First install: state folder and its identity, `boros-settings`, boros project, launchd services, pairing code, doctor |
+| `boros install [--data-dir <dir>] [--dev-root <dir>] [--yes]` | First install (and reinstall): asks where data and projects live, writes the config file, state folder and its identity, `boros-settings`, boros project, launchd services, pairing code, doctor |
 | `boros start` / `boros stop` | Start or stop the background service |
 | `boros pair` | New pairing code for another device (valid 10 minutes) |
 | `boros doctor` | Checks the state volume (mounted, writable, identity file, free space), git, GitHub CLI and its scopes, Tailscale, settings, Claude Code, Codex |
 | `boros doctor --isolation` | Also proves each runtime's sandbox (spends a few tokens) |
-| `boros upgrade` | Pull, install, build, restart; the database migrates on start |
+| `boros upgrade` | Pull, install, build, restart; the database migrates on start. Moves the locations an older install kept in the heart's plist to the config file |
 
 The service is `dev.boros.heart` (launchd). It listens on `127.0.0.1:7414`; `tailscale serve --bg 7414` publishes it
 to your tailnet over HTTPS.
 
+## Config file
+
+`~/.config/boros/config.yaml` says where boros keeps its data and where your projects are:
+
+```yaml
+dataDir: /Volumes/Env/boros-home   # the data folder (state.db, worktrees, transcripts); default ~/.boros
+devRoot: /Volumes/Env/Dev          # the projects folder (projects, boros-settings, boros-prey); default ~/Dev
+```
+
+- **Written by `boros install`.** In a terminal it asks for both folders, offering the ones in effect now (the
+  environment, then the config file, then the defaults); Enter keeps them. `--data-dir` and `--dev-root` answer
+  without asking; `--yes`, or a stdin that is not a terminal, asks nothing and keeps what is in effect.
+- **Read by the heart and every `boros` command** when they start. A `BOROS_HOME` or `BOROS_DEV_ROOT` variable
+  overrides its key (`BOROS_SETTINGS_DIR` and `BOROS_PREY_DIR` still override the folders derived from `devRoot`;
+  `BOROS_CONFIG` points at another config file). Paths are absolute or start with `~/`.
+- **Invalid means stop.** Bad YAML, an unknown key or a relative path stops the heart and the CLI at start with the
+  file and the problem; nothing falls back to the defaults.
+- **Not in the plist.** The heart's launchd plist holds no `BOROS_HOME`, `BOROS_DEV_ROOT`, `BOROS_SETTINGS_DIR` or
+  `BOROS_PREY_DIR`: the heart reads the config file like the CLI, so they always agree. `boros upgrade` (or a
+  reinstall) moves the locations an older plist held to the config file and removes them from the plist. The config
+  file holds no settings or prey folder: when an older plist sets `BOROS_SETTINGS_DIR` or `BOROS_PREY_DIR` to a folder
+  other than `<devRoot>/boros-settings` or `<devRoot>/boros-prey`, `boros upgrade` leaves the plist as it is with a
+  warning, and `boros install` stops. Move the folder there (or link it), then run the command again.
+- **Logs** of the heart go to `~/Library/Logs/boros` (`heart.log`, `heart.err.log`), outside the data folder and its
+  volume, so a refused boot is still logged.
+- **Sandboxes** get the real path of every folder (a data or projects folder reached through a symbolic link is
+  resolved), and no agent may read `state.db` (with `-wal` and `-shm`), `vapid.json`, `cli-token`, `transcripts`
+  and the logs at their configured locations.
+
+To move the data or projects folder: stop the heart, move the folder, run `boros install` again and give the new
+location.
+
 ## State volume
 
-The state folder (`BOROS_HOME`, `~/.boros` by default) may live on its own volume, such as an APFS disk image on an
+The state folder (the data folder of the [config file](#config-file), `~/.boros` by default) may live on its own volume, such as an APFS disk image on an
 external disk (`/Volumes/<name>/…`). The heart then never starts without it:
 
 - **Identity file.** `boros install` writes `<BOROS_HOME>/.boros-home.json` with a random id and pins the heart to
@@ -37,7 +69,7 @@ external disk (`/Volumes/<name>/…`). The heart then never starts without it:
   is `~/Library/Logs/boros-volume.log`. The script lives outside the volume because the repository may be on it.
 
 `boros doctor` reports a missing, unmounted, read-only or foreign state volume, the identity file and the free
-space left on the volume. After changing the volume or `BOROS_HOME`, run `boros install` again.
+space left on the volume. After changing the volume or the data folder, run `boros install` again.
 
 ## GitHub token scope (one time)
 
@@ -92,22 +124,37 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 | --- | --- |
 | a fang or a reviewer works | the card goes back to Ready and runs again, on its branch with the work it had, and on its pull request when it had one |
 | a card waits for the runtime's quota | the same; if the quota is still used up, it pauses again |
+| a card is held because boros is offline | it stays In progress and resumes in its own session once the internet answers |
 | a card awaits your approval | it still waits, with the same pull request; no agent runs |
 | an approved card merges | it merges without asking again |
-| a blocked card waits for its automatic retry | it stays blocked and retries at the stored time |
+| a card is blocked, even if its run has not let go of it yet | it stays blocked; an automatic retry still happens at the stored time |
 | a `lick all` interview runs | the same chat and queue; an autonomous interview is told to continue |
 
 **The crash-only suite** (`pnpm test:crash`, part of `pnpm check` and a CI job on every pull request) proves this:
 each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
 sends it SIGKILL in one of these states and starts another on the same folders.
 
-One case **fails today**. Its test asserts the right behaviour and is marked `it.fails`, so the suite is green while
-the bug is there and turns red once it is fixed: the card that fixes it changes its `it.fails` to `it` and removes its
-row here.
+## Losing the internet
 
-| Case | What is lost | Fixed by |
-| --- | --- | --- |
-| killed after a card is marked blocked, before its run lets go of it (while the reason is posted on GitHub) | the wait for the automatic retry: the card runs again at once, also when it had no retry left | FIX-74 |
+boros pauses cleanly when the Mac loses its connection, and resumes by itself (FIX-77). A failed call to GitHub or a
+runtime that looks like a lost connection (`ENOTFOUND`, `ECONNRESET`, `fetch failed`, "Connection error"…) makes the
+heart probe the internet (`HEAD https://api.github.com`); only when that fails too is boros **offline**:
+
+- running cards are **held**, never blocked: a fang waits in its turn with its session open, or its run stops with
+  its worktree and session kept; the card stays In progress;
+- nothing new starts (the scheduler, `bite`, automatic retries, lessons, interviews and self-updates wait);
+- GitHub card writes (status, edits, comments) go to an ordered outbox in the state database; the card cache takes
+  them at once and reconciles with GitHub stop until they are applied;
+- one `machine.problem` notification says `boros is offline since HH:MM`; failed reconciles notify nothing more;
+- the board, `boros status` and the head's facts show `Offline since HH:MM`.
+
+The heart probes every 30 seconds. When the internet answers, it applies the queued writes in order, sends one
+`boros is back online` notification saying how long the outage lasted, and resumes each held card in its own session
+(on its branch, in its worktree). The offline state, the held cards and the outbox are kept in the state database: a
+restart during the outage keeps the held cards In progress (never back to Ready) and resumes them once online. Quota
+windows are not touched by an outage.
+
+A network error while the probe answers is a blip: it is handled as before (a `machine.problem` at most once per hour).
 
 ## State replica and snapshots
 
@@ -155,7 +202,12 @@ package manager before the fang sees what is left.
 
 `rattle` lists each Ready card that waits for a file (`- waits: …`) with why and how many rounds it waited, and the
 digest's "Did not run" says the same. A card that waited more than 2 rounds goes ahead of later cards that would take
-the same file.
+the same file, and its whole write scope (except lockfiles, changelogs and `scheduler.mergeablePaths`) is reserved for
+it until it starts: no later card takes any of those files, so cards that keep taking its other files cannot starve
+it (FIX-99). The cards held back say so: `src/heart.ts is reserved for HEART-106 until FIX-23 ends`. Every path that
+starts a card respects reservations: eat, Self-consumption, a resumed card, an urgent or critical fix, and
+`bite <id>`, which answers with the reservation instead of starting the card. Cards that touch no reserved file keep
+filling free slots, and two aged cards on the same files start in their priority order.
 
 ## Disk
 
@@ -168,10 +220,11 @@ boros keeps everything it creates in its own folders and cleans them determinist
 | `~/.boros/tmp/<session-id>` | each session's own temporary folder: `TMPDIR`, `TMP`, `TEMP` and `CLAUDE_CODE_TMPDIR` point there | when the session ends, and at the next sweep after a crash or restart |
 | `/tmp/claude-<uid>` (agent temp root) | the agent runtime's per-working-directory folders and agents' `mktemp` leftovers | a card's folder when the card ends; `mktemp` leftovers untouched for a day |
 | `~/.boros/transcripts` | session transcripts (and their stored messages) | after `transcripts.retentionDays`, by the janitor |
-| `~/.boros/logs` | heart logs | rotated over `disk.logMaxMb` into `<name>.1` (one previous copy) |
+| `~/.boros/logs` | logs boros writes itself (isolation tests) | rotated over `disk.logMaxMb` into `<name>.1` (one previous copy) |
+| `~/Library/Logs/boros` | the heart's own `heart.log` and `heart.err.log` (launchd's output, outside the data folder and its volume) | rotated over `disk.logMaxMb` into `<name>.1` (one previous copy) |
 
 **The janitor** sweeps these folders when the heart starts and every hour. It never touches anything outside
-`~/.boros` and the agent temp root, and never what a running session or card uses. It then measures boros's
+`~/.boros`, the heart's logs folder and the agent temp root, and never what a running session or card uses. It then measures boros's
 footprint; over **`disk.budgetGb`** (default 10 GB) it deletes the oldest removable items first (`mktemp`
 leftovers older than an hour, transcripts of ended sessions, rotated logs, package stores of projects with no running
 card) until boros is under the budget, and sends one `disk.cleaned` notification listing what it removed.
@@ -180,6 +233,20 @@ card) until boros is under the budget, and sends one `disk.cleaned` notification
 as of the last sweep, and the machine's free space. Under `scheduler.minFreeDiskGb` (default 5 GB) free, no new card
 starts, the janitor sweeps at once, and a time-sensitive `disk.low` push is sent (at most once an hour; ADR 0029).
 Other machine problems (the network, memory) stay `machine.problem`, which is `active`.
+
+## CI runners
+
+CI runs on three self-hosted GitHub Actions runners on the boros Mac (label `boros`), so it does not depend on
+GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs for the private repo: billing limit).
+
+- Location: `/Volumes/borosEnv/actions-runner/r1`, `r2`, `r3` (on the state volume). Each runs as a login
+  LaunchAgent `actions.runner.rodrigobleao-boros.boros-mac-N`; the pnpm store and caches are in
+  `/Volumes/borosEnv/actions-runner/pnpm-store` and `cache` (set in each runner's `.env`).
+- Status: `gh api repos/rodrigobleao/boros/actions/runners --jq '.runners[]|"\(.name) \(.status)"'`.
+- Restart one: `cd /Volumes/borosEnv/actions-runner/rN && ./svc.sh stop && ./svc.sh start`.
+- Update: the runner updates itself; to reinstall, `./svc.sh uninstall`, `./config.sh remove`, then configure again
+  with a token from `gh api -X POST repos/rodrigobleao/boros/actions/runners/registration-token`.
+- The runners need the state volume mounted; while it is not, jobs wait in the queue.
 
 ## Troubleshooting
 
@@ -194,7 +261,8 @@ Other machine problems (the network, memory) stay `machine.problem`, which is `a
 | Cloning a private repository fails (new project, strike) | `gh auth setup-git` (done by `boros install`) |
 | The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays` |
 | The heart does not start, a notification says boros heart is stopped | The state volume is missing or not the right one: `boros doctor`, then mount it or run `boros install` |
-| Anything else | `~/.boros/logs/heart.err.log` and `heart.log` |
+| Anything else | `~/Library/Logs/boros/heart.err.log` and `heart.log` |
+| The heart or `boros` stops with `invalid boros config …` | Fix the file it names (`~/.config/boros/config.yaml`) or delete it and run `boros install` |
 
 ## Development
 

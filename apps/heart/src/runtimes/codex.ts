@@ -1,10 +1,12 @@
 import { execa } from "execa";
 import { z } from "zod";
+import { readCodexLimits } from "./codex-limits";
 import {
   type AgentEvent,
   type AgentSession,
   Channel,
   type LlmCall,
+  type QuotaReading,
   type RuntimeAdapter,
   type StartOptions,
 } from "./types";
@@ -46,6 +48,11 @@ export class CodexAdapter implements RuntimeAdapter {
         detail: "Codex CLI not found: `brew install codex`, then `codex login`",
       };
     }
+  }
+
+  /** The plan's windows from `codex app-server` (account/rateLimits/read): no model turn runs. */
+  readQuota(): Promise<QuotaReading> {
+    return readCodexLimits();
   }
 
   start(opts: StartOptions): AgentSession {
