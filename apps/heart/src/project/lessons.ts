@@ -1,8 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Card, CardStatus, EventName, Project, Risk } from "@boros/shared";
+import {
+  type Card,
+  type CardStatus,
+  type EventName,
+  issueCardId,
+  type Project,
+  type Risk,
+} from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
-import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import type { CardRunner } from "../pipeline/runner";
@@ -221,7 +227,6 @@ export interface LessonsDeps {
   db: Db;
   store: LessonStore;
   backend: CardsBackend;
-  cardIds: CardIds;
   runner: Pick<CardRunner, "review" | "waitForChecks" | "awaitApproval" | "awaitingApproval">;
   worktreesDir: string;
   projects: () => Project[];
@@ -275,7 +280,7 @@ export class LessonsService {
       const repo = project?.repos.find((r) => r.name === due.repo);
       // Kept: the project or repository may be registered again.
       if (!project || !repo) continue;
-      if (!mayStart(this.draft(project, repo, "LESSONS-0"))) continue;
+      if (!mayStart(this.draft(project, repo))) continue;
       const entry = { run: Promise.resolve(), card: null as string | null };
       this.publishing.set(key, entry);
       entry.run = this.publish(project, repo, (card) => {
@@ -321,7 +326,7 @@ export class LessonsService {
       await git.unionMerge(LESSONS_FILE);
       for (const l of fresh) appendLessons(worktree, l.card, [l.text]);
       const wt = new Git(worktree);
-      const title = `docs(${card.id}): lessons learned`;
+      const title = "docs: lessons learned";
       await wt.commitAll(title);
       if (hasRemote) await wt.push(branch);
       const list = fresh.map((l) => `- ${l.text} (${l.card})`);
@@ -399,9 +404,11 @@ export class LessonsService {
   }
 
   /** The card a lessons pull request is recorded as, with the risk boros enforces for it. */
-  private draft(project: Project, repo: Repo, id: string): Card {
+  private draft(project: Project, repo: Repo): Card {
     const card: Card = {
-      id,
+      // Identified by its issue once created (ADR 0035).
+      id: issueCardId(repo.name, 0),
+      heartKind: "lessons",
       title: "Add the lessons learned to the project's rules",
       project: project.slug,
       repo: repo.name,
@@ -424,14 +431,7 @@ export class LessonsService {
   }
 
   private async createCard(project: Project, repo: Repo): Promise<Card> {
-    const existing = (await this.d.cards(project)).map((c) => c.id);
-    const [id = ""] = this.d.cardIds.assign(project.slug, existing, ["LESSONS-?"]);
-    try {
-      return await this.d.backend.createCard(project, this.draft(project, repo, id));
-    } catch (e) {
-      this.d.cardIds.release(project.slug, [id]);
-      throw e;
-    }
+    return this.d.backend.createCard(project, this.draft(project, repo));
   }
 
   private isCancelled(project: Project, card: Card): boolean {

@@ -1,4 +1,4 @@
-import type { Card, CardStatus, Project } from "@boros/shared";
+import { type Card, type CardStatus, issueCardId, type Project } from "@boros/shared";
 import { Db } from "../db/database";
 import {
   BOARD_FIELDS,
@@ -12,6 +12,8 @@ import {
   issueToCard,
   issueTypeFor,
   labelsFor,
+  legacyIdOf,
+  legacyIdOfBody,
 } from "./cards";
 import { alreadyLinked, type ListedCard, migrateCards, retryAt } from "./migration";
 import { MigrationStore } from "./migration-store";
@@ -170,7 +172,12 @@ export class GitHubCards {
       const issue = cardToIssue(card);
       for (const l of issue.labels) await this.gh.ensureLabel(repo, l);
       const created = await this.gh.createIssue(repo, { ...issue, milestone: null, type: null });
-      return { ...card, issue: { number: created.number, url: created.url } };
+      return {
+        ...card,
+        id: issueCardId(card.repo, created.number),
+        alias: legacyIdOf(card),
+        issue: { number: created.number, url: created.url },
+      };
     }
     const board = await this.board(project);
     const { resolved, unresolved } = await this.resolveDeps(project, board, card.dependsOn);
@@ -190,12 +197,13 @@ export class GitHubCards {
       databaseId: created.databaseId,
       nodeId: created.nodeId,
     };
-    this.projectIndex(project).set(card.id, located);
+    const id = issueCardId(card.repo, created.number);
+    this.projectIndex(project).set(id, located);
     await this.setBoard(board, located.nodeId, boardValuesFor(card));
     await this.setDeps(project, located, resolved);
     const state = issueStateFor(card.status);
     if (state.state === "closed") await this.gh.updateIssue(repo, created.number, state);
-    return { ...card, issue: { number: created.number, url: created.url } };
+    return { ...card, id, alias: legacyIdOf(card), issue: { number: created.number, url: created.url } };
   }
 
   async updateCard(project: Project, card: Card): Promise<void> {
@@ -288,11 +296,13 @@ export class GitHubCards {
         throw new ProjectScopeMissingError(project.slug);
       }
       for (const i of issues) {
-        const card = issueToCard({ ...rest(i), state_reason: i.stateReason, labels: i.labels });
+        const card = issueToCard({ ...rest(i), repo: r.name, state_reason: i.stateReason, labels: i.labels });
         if (card && card.project === project.slug) cards.push(card);
       }
     }
-    return cards;
+    // Dependencies written by old id name the card they are an alias of.
+    const aliases = new Map(cards.flatMap((c) => (c.alias ? [[c.alias, c.id] as const] : [])));
+    return cards.map((c) => ({ ...c, dependsOn: [...new Set(c.dependsOn.map((d) => aliases.get(d) ?? d))] }));
   }
 
   private async readNative(project: Project, board: Board): Promise<Card[]> {
@@ -300,16 +310,21 @@ export class GitHubCards {
   }
 
   private toCards(project: Project, all: Array<{ repo: string; issue: RawIssue }>): Card[] {
+    // `owner/name#n` → the card's id; an old id → the card it is an alias of.
     const byIssue = new Map<string, string>();
+    const aliases = new Map<string, string>();
     for (const { repo, issue } of all) {
-      const id = cardIdOfTitle(issue.title);
-      if (id && issue.body.includes(FENCE)) byIssue.set(`${repo}#${issue.number}`, id);
+      const id = cardIdOf(project, repo, issue);
+      if (!id) continue;
+      byIssue.set(`${repo}#${issue.number}`, id);
+      const alias = legacyIdOfBody(issue.body);
+      if (alias) aliases.set(alias, id);
     }
     const fieldKeys = new Map<string, BoardFieldKey>(
       (Object.keys(BOARD_FIELDS) as BoardFieldKey[]).map((k) => [BOARD_FIELDS[k].name, k]),
     );
     const cards: Card[] = [];
-    for (const { issue } of all) {
+    for (const { repo, issue } of all) {
       const values: Partial<Record<BoardFieldKey, string>> = {};
       for (const [name, value] of Object.entries(issue.boardItem?.values ?? {})) {
         const key = fieldKeys.get(name);
@@ -321,13 +336,16 @@ export class GitHubCards {
       });
       const card = issueToCard({
         ...rest(issue),
+        repo: repoName(project, repo),
         state_reason: issue.stateReason,
         labels: issue.labels,
         milestone: issue.milestone,
         board: values,
         blockedBy,
       });
-      if (card && card.project === project.slug) cards.push(card);
+      // Dependencies written by old id name the card they are an alias of.
+      if (card && card.project === project.slug)
+        cards.push({ ...card, dependsOn: [...new Set(card.dependsOn.map((d) => aliases.get(d) ?? d))] });
     }
     return cards;
   }
@@ -339,9 +357,13 @@ export class GitHubCards {
       for (const issue of await this.gh.listIssues(r.github, board.id)) all.push({ repo: r.github, issue });
     const index = new Map<string, Located>();
     for (const { repo, issue } of all) {
-      const id = cardIdOfTitle(issue.title);
-      if (id && issue.body.includes(FENCE))
-        index.set(id, { repo, number: issue.number, databaseId: issue.databaseId, nodeId: issue.nodeId });
+      const id = cardIdOf(project, repo, issue);
+      if (!id) continue;
+      const located = { repo, number: issue.number, databaseId: issue.databaseId, nodeId: issue.nodeId };
+      index.set(id, located);
+      // An old id still finds its card's issue (a dependency or a write queued before ADR 0035).
+      const alias = legacyIdOfBody(issue.body);
+      if (alias && !index.has(alias)) index.set(alias, located);
     }
     this.index.set(project.slug, index);
     return all;
@@ -619,6 +641,17 @@ export class GitHubCards {
       }
     });
   }
+}
+
+/** The name of the project's repository `owner/name`. */
+function repoName(project: Project, repo: string): string | undefined {
+  return project.repos.find((r) => r.github === repo)?.name;
+}
+
+/** The id of the card an issue holds (ADR 0035: `<repo>#<number>`), or null when it holds none. */
+function cardIdOf(project: Project, repo: string, issue: RawIssue): string | null {
+  const name = repoName(project, repo);
+  return name && issue.body.includes(FENCE) ? issueCardId(name, issue.number) : null;
 }
 
 function rest(i: RawIssue): { number: number; html_url: string; title: string; body: string; state: string } {

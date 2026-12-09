@@ -54,7 +54,8 @@ function setup() {
   return { gh, store, problems, digest, advance: (ms: number) => (now += ms) };
 }
 
-const byId = (cards: Card[], id: string) => cards.find((c) => c.id === id);
+/** These cards are given old ids, as before ADR 0035: each still names its card, as its alias. */
+const byId = (cards: Card[], id: string) => cards.find((c) => c.id === id || c.alias === id);
 
 describe("GitHub native card fields", () => {
   it("stores status, priority and lane on one private board per project, without labels", async () => {
@@ -184,7 +185,7 @@ describe("GitHub native card fields", () => {
       gh.issue("acme/web", 1).databaseId,
     ]);
     expect(gh.issue("acme/web", 2).body).not.toContain("dependsOn");
-    expect(byId(await store.listCards(project), "WEB-2")?.dependsOn).toEqual(["API-1", "WEB-1"]);
+    expect(byId(await store.listCards(project), "WEB-2")?.dependsOn).toEqual(["api#1", "web#1"]);
   });
 
   it("does not fail when GitHub says a dependency link already exists that its list left out", async () => {
@@ -304,6 +305,8 @@ describe("migration from boros labels", () => {
 
 describe("a long migration", () => {
   const id = (n: number) => `WEB-${n}`;
+  /** Each card's issue number is its own: what it reads back as (ADR 0035). */
+  const ref = (n: number) => `web#${n}`;
 
   /** `count` cards on labels; `deps` maps a card number to the numbers it depends on. */
   function world(count: number, deps: Record<number, number[]> = {}) {
@@ -428,7 +431,7 @@ describe("a long migration", () => {
     await held;
     const before = progress.unfinished()[0];
     expect(before).toMatchObject({ project: "app", total: 80, done: 24 });
-    expect(before?.failures).toEqual([{ card: id(5), error: "Could not add the blocking issue" }]);
+    expect(before?.failures).toEqual([{ card: ref(5), error: "Could not add the blocking issue" }]);
 
     gh.beforeBatch = null;
     const written = gh.writes.length;
@@ -437,12 +440,12 @@ describe("a long migration", () => {
     await second.migrationsSettled();
     // Cards already moved are not written again.
     expect(gh.writes.slice(written).filter((w) => w === "updateIssue acme/web#1")).toEqual([]);
-    expect(progress.unfinished()[0]).toMatchObject({ done: 79, failures: [{ card: id(5) }] });
+    expect(progress.unfinished()[0]).toMatchObject({ done: 79, failures: [{ card: ref(5) }] });
     expect(problems).toEqual(["Card migration of app: 1 card failed"]);
     // Nothing is lost while it fails: the labels stay and the dependency is still read.
     expect(gh.labels.get("acme/web")?.size).toBeGreaterThan(0);
     const during = byId(await second.listCards(project), id(5));
-    expect(during).toMatchObject({ status: "blocked", dependsOn: [id(4)] });
+    expect(during).toMatchObject({ status: "blocked", dependsOn: [ref(4)] });
     expect(digest).toEqual([]);
 
     // Not retried before its time.
@@ -460,7 +463,7 @@ describe("a long migration", () => {
     expect(gh.issue("acme/web", 5).blockedBy).toEqual([gh.issue("acme/web", 4).databaseId]);
     expect(digest).toHaveLength(1);
     expect(digest[0]).toContain("80 cards");
-    expect(byId(await second.listCards(project), id(5))?.dependsOn).toEqual([id(4)]);
+    expect(byId(await second.listCards(project), id(5))?.dependsOn).toEqual([ref(4)]);
   });
 
   it("records a request that fails and goes on with the next batch", async () => {

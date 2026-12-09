@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ISSUE_CARD_ID, issueNumberOf, LEGACY_CARD_ID } from "./card-ref";
 import { type EventName, NotificationLevel, Risk } from "./settings";
 
 export const RepoRef = z.object({
@@ -60,7 +61,10 @@ export const WriteScope = z.array(z.string()).min(1);
 export const Acceptance = z.array(z.string()).min(1);
 
 export const Card = z.object({
-  id: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/),
+  /** Its issue, `<repo>#<number>` (ADR 0035); an `AREA-N` id only in cards stored before that. */
+  id: z.string().refine((id) => ISSUE_CARD_ID.test(id) || LEGACY_CARD_ID.test(id), "repo#number or AREA-N"),
+  /** The `AREA-N` id the card had before ADR 0035: it still names the card. */
+  alias: z.string().regex(LEGACY_CARD_ID).optional(),
   title: z.string(),
   project: z.string(),
   repo: z.string(),
@@ -86,6 +90,8 @@ export const Card = z.object({
   /** Reference implementations the card ports (strike): read-only checkouts pinned to a commit. */
   references: z.array(Reference).default([]),
   issue: z.object({ number: z.number().int(), url: z.string() }).optional(),
+  /** A card the heart runs itself, never a fang: a rescue, a prey adoption or a lessons pull request. */
+  heartKind: z.enum(["rescue", "adopt", "lessons"]).optional(),
 });
 export type Card = z.infer<typeof Card>;
 
@@ -113,7 +119,7 @@ export const CardDetails = z.object({
 });
 export type CardDetails = z.infer<typeof CardDetails>;
 
-/** Branch name per decision G3: <type>/<card-id>-<slug>. */
+/** A new card's branch (ADR 0035): `<type>/<issue number>-<slug>`; `<type>/<AREA-N>-<slug>` for an old id. */
 export function branchName(card: Pick<Card, "type" | "id" | "title">): string {
   const slug = card.title
     .toLowerCase()
@@ -124,7 +130,7 @@ export function branchName(card: Pick<Card, "type" | "id" | "title">): string {
     .replace(/-+/g, "-")
     .slice(0, 48)
     .replace(/-$/, "");
-  return `${card.type}/${card.id}-${slug}`;
+  return `${card.type}/${issueNumberOf(card.id) ?? card.id}-${slug}`;
 }
 
 /** boros itself and its prey are registered projects like any other, with stricter risk rules. */

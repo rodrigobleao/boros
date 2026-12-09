@@ -360,6 +360,9 @@ export function createApp(d: AppDeps) {
   const CliCommand = z.enum(["bite", "eat", "bask", "rattle", "lick"]);
   const cliFailed = (c: Context, e: unknown) =>
     c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+  // A card as typed: `#12`, `repo#12` or an old AREA-N id (ADR 0035), as the id the heart knows it by.
+  const cardId = (project: string, ref: string): Promise<string> =>
+    typeof h.resolveCard === "function" ? h.resolveCard(project, ref) : Promise.resolve(ref);
   app.post("/api/cli/command", async (c) => {
     const body = z
       .object({ project: z.string().min(1), command: CliCommand, arg: z.string().min(1).optional() })
@@ -403,11 +406,15 @@ export function createApp(d: AppDeps) {
     const body = z
       .object({ project: z.string().min(1), card: z.string().min(1), text: z.string().min(1).max(20_000) })
       .parse(await c.req.json());
+    let card: string;
+    try {
+      card = await cardId(body.project, body.card);
+    } catch (e) {
+      return cliFailed(c, e);
+    }
     const fang = h.sessions
       .list(body.project)
-      .find(
-        (s) => (s.kind === "fang" || s.kind === "rescue") && s.cardId === body.card && s.state !== "ended",
-      );
+      .find((s) => (s.kind === "fang" || s.kind === "rescue") && s.cardId === card && s.state !== "ended");
     if (!fang) return c.json({ error: `${body.card} has no open fang chat` }, 404);
     try {
       await h.chat(fang.id, body.text);
@@ -421,8 +428,9 @@ export function createApp(d: AppDeps) {
       .object({ project: z.string().min(1), card: z.string().min(1), reason: RetryReason.optional() })
       .parse(await c.req.json());
     try {
-      await h.retryCard(body.project, body.card, body.reason ?? "Retried from the CLI.");
-      tapped(body.project, body.card, "retry");
+      const card = await cardId(body.project, body.card);
+      await h.retryCard(body.project, card, body.reason ?? "Retried from the CLI.");
+      tapped(body.project, card, "retry");
       return c.json({ ok: true });
     } catch (e) {
       return cliFailed(c, e);
@@ -437,7 +445,8 @@ export function createApp(d: AppDeps) {
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "usage: boros decisions <project> [card]" }, 400);
     try {
-      return c.json({ reply: decisionLines(h.decisions.list(body.data.project, body.data.card)) });
+      const card = body.data.card ? await cardId(body.data.project, body.data.card) : undefined;
+      return c.json({ reply: decisionLines(h.decisions.list(body.data.project, card)) });
     } catch (e) {
       return cliFailed(c, e);
     }
@@ -479,7 +488,8 @@ export function createApp(d: AppDeps) {
     const body = z.object({ project: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "usage: boros digest <project>" }, 400);
     try {
-      return c.json({ reply: digestText(await h.digestOf(body.data.project, true)) });
+      const single = h.projects?.list().find((p) => p.slug === body.data.project)?.repos.length === 1;
+      return c.json({ reply: digestText(await h.digestOf(body.data.project, true), single) });
     } catch (e) {
       return cliFailed(c, e);
     }

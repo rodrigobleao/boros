@@ -1,12 +1,12 @@
 import { join } from "node:path";
-import type { Card, CardStatus, EventName, Project } from "@boros/shared";
+import { type Card, type CardStatus, type EventName, issueCardId, type Project } from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
-import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import { parseScope } from "../scheduler/scope";
 import type { Instructions } from "../sessions/instructions";
 import type { SessionManager } from "../sessions/manager";
+import { pullRequestTitle } from "./pull-request";
 import type { CardRunner } from "./runner";
 
 /** A rescue in progress: one per project at a time. */
@@ -26,7 +26,6 @@ export interface ActiveRescue {
 export type ShipOutcome = "merged" | "changes_requested" | "ci_failed" | "conflict";
 
 export interface RescueDeps {
-  cardIds: CardIds;
   db: Db;
   backend: CardsBackend;
   sessions: SessionManager;
@@ -68,15 +67,11 @@ export class RescueService {
     const [repo] = project.repos;
     if (!repo) throw new Error(`project ${project.slug} has no repository`);
 
-    const cards = await this.d.cards(project);
-    const [id = ""] = this.d.cardIds.assign(
-      project.slug,
-      cards.map((c) => c.id),
-      ["RESCUE-?"],
-    );
     const firstLine = goal.trim().split("\n")[0]?.slice(0, 80) || "fix";
+    // Identified by its issue once created (ADR 0035).
     const card = await this.d.backend.createCard(project, {
-      id,
+      id: issueCardId(repo.name, 0),
+      heartKind: "rescue",
       title: `Rescue: ${firstLine}`,
       project: project.slug,
       repo: repo.name,
@@ -168,7 +163,7 @@ export class RescueService {
           r.card,
           r.branch,
           r.defaultBranch,
-          `fix(${r.card.id}): ${r.card.title}`,
+          pullRequestTitle(r.card),
           `Closes #${r.card.issue?.number ?? "?"}\n\nRescue session started and shipped by the user (ADR 0014).\n\nChanged: ${changed.join(", ")}`,
         );
       }
@@ -204,7 +199,7 @@ export class RescueService {
           project,
           r.card,
           (r.pr as { number: number }).number,
-          `fix(${r.card.id}): ${r.card.title}`,
+          pullRequestTitle(r.card),
         );
         return "merged" as const;
       });

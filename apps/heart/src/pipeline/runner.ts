@@ -7,8 +7,10 @@ import {
   type CardStatus,
   type Decision,
   type EventName,
+  fileSafeCardRef,
   type Project,
   type RuntimeId,
+  resolveCardRef,
   type WriteRequest,
 } from "@boros/shared";
 import { z } from "zod";
@@ -45,6 +47,7 @@ import {
   type Verification,
 } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
+import { closesIssue, mergeGreps, pullRequestTitle, worktreeName } from "./pull-request";
 import {
   abortRebase,
   BlockCause,
@@ -675,7 +678,7 @@ export class CardRunner {
    * branch and record a retry, so after the restart it continues on that branch instead of starting over.
    */
   async checkpoint(project: Project, card: Card): Promise<void> {
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = this.worktreeOf(project.slug, card);
     // Its agents resume after the restart, told why it happened.
     this.resumable.setReason(project.slug, card.id, DRAIN_REASON);
     if (existsSync(worktree)) await this.keepWork(worktree, `wip(${card.id}): kept for a restart`);
@@ -744,9 +747,18 @@ export class CardRunner {
    * Whether the card's last run was cut short (the heart was killed): it left its worktree, or the next run was
    * killed too while reopening it (`interrupted:`). A run that ends removes its worktree itself.
    */
-  private interrupted(project: string, cardId: string): boolean {
-    if (existsSync(join(this.d.worktreesDir, project, cardId))) return true;
-    return Boolean(this.d.db.kvGet(`interrupted:${project}/${cardId}`));
+  private interrupted(project: string, card: Card): boolean {
+    if (existsSync(this.worktreeOf(project, card))) return true;
+    return Boolean(this.d.db.kvGet(`interrupted:${project}/${card.id}`));
+  }
+
+  /** The card's worktree folder (ADR 0035: named after its id in a filesystem-safe form). */
+  worktreeOf(project: string, card: Card): string {
+    const dir = join(this.d.worktreesDir, project);
+    return join(
+      dir,
+      worktreeName(card, (name) => existsSync(join(dir, name))),
+    );
   }
 
   /**
@@ -758,7 +770,7 @@ export class CardRunner {
     const earlier = this.branchOf(project, card);
     if (this.isRetry(project, card.id)) return earlier;
     const { ref, remote } = await findCardBranch(git, earlier);
-    const keep = remote !== null || (ref !== null && this.interrupted(project, card.id));
+    const keep = remote !== null || (ref !== null && this.interrupted(project, card));
     return keep ? earlier : branchName(card);
   }
 
@@ -778,7 +790,7 @@ export class CardRunner {
   ): Promise<{ resumed: boolean; remote: string | null; scratch: boolean; interrupted: boolean }> {
     const retry = this.retryOf(project.slug, card.id);
     const scratch = retry?.scratch === true;
-    const interrupted = this.interrupted(project.slug, card.id);
+    const interrupted = this.interrupted(project.slug, card);
     // Recorded before the leftover worktree goes: a kill before the new one is added must not lose this.
     const marker = `interrupted:${project.slug}/${card.id}`;
     if (interrupted) this.d.db.kvSet(marker, "1");
@@ -964,7 +976,11 @@ export class CardRunner {
     } catch {
       // No worktrees folder left to resolve: the path as configured is the one sessions ran in.
     }
-    const names = new Set(worktrees.map((w) => cwdFolderName(join(w, project.slug, card.id))));
+    // A card made before ADR 0035 may have run in the folder of its old id.
+    const folders = [fileSafeCardRef(card.id), ...(card.alias ? [card.alias] : [])];
+    const names = new Set(
+      worktrees.flatMap((w) => folders.map((f) => cwdFolderName(join(w, project.slug, f)))),
+    );
     for (const root of this.d.agentTempDirs ?? [])
       for (const name of names) rmSync(join(root, name), { recursive: true, force: true, maxRetries: 3 });
   }
@@ -981,7 +997,7 @@ export class CardRunner {
     }
     const risk = effectiveRisk(card, project.slug);
     const git = new Git(repo.path);
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = this.worktreeOf(project.slug, card);
     const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
     // Pruned: a branch deleted on the remote (its pull request closed) must not count as the card's.
     if (hasRemote) await git.tryRun("fetch", "--prune", "origin");
@@ -1115,7 +1131,7 @@ export class CardRunner {
       card = this.current(project, card);
       const inScope = scopeMatcher(card);
       const wt = new Git(worktree);
-      await wt.commitAll(report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`);
+      await wt.commitAll(report.commitMessage ?? pullRequestTitle(card));
       const changed = await wt.changedFiles(base);
       // Lessons the heart committed to this branch, before they left card branches, are not the fang's changes.
       const heartLessons =
@@ -1149,8 +1165,14 @@ export class CardRunner {
       const pr = await this.pullRequest(project, card, git, start, {
         branch,
         base: defaultBranch,
-        title: `${card.type}(${card.id}): ${card.title}`,
-        body: prBody(card, report, references, this.d.decisions?.assumptions(project.slug, card.id) ?? []),
+        title: pullRequestTitle(card),
+        body: prBody(
+          project,
+          card,
+          report,
+          references,
+          this.d.decisions?.assumptions(project.slug, card.id) ?? [],
+        ),
       });
       this.d.notify("card.pr_opened", `${card.id}: PR opened`, pr.url, `/p/${project.slug}`);
       await this.d.setCardStatus(project, card, "review");
@@ -1318,7 +1340,7 @@ export class CardRunner {
    */
   async resumeApproval(project: Project, card: Card): Promise<Outcome> {
     const key = `${project.slug}/${card.id}`;
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = this.worktreeOf(project.slug, card);
     let git: Git | null = null;
     try {
       const parked = this.parkedApproval(project.slug, card.id);
@@ -1487,7 +1509,7 @@ export class CardRunner {
       // CI passed: an earlier failure's log no longer says anything about the work.
       this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
       if (this.cancelledWhy(project, card)) return "cancelled" as const;
-      await this.d.backend.merge(project, card, pr.number, `${card.type}(${card.id}): ${card.title}`);
+      await this.d.backend.merge(project, card, pr.number, pullRequestTitle(card));
       return "merged" as const;
     });
     if (merged === "cancelled") return await cancelled();
@@ -1577,15 +1599,21 @@ export class CardRunner {
     const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
     const cards = await this.d.backend.listCards(project).catch(() => [] as Card[]);
     const related: RelatedCard[] = [];
-    for (const id of ids) {
-      const known = cards.find((c) => c.id === id);
-      const log = await git.tryRun("log", base, "-F", `--grep=(${id}):`, "--format=%h", "-n", "1");
-      related.push({
-        id,
-        title: known?.title,
-        status: known?.status,
-        mergedAs: log.ok && log.out ? log.out : null,
-      });
+    for (const named of ids) {
+      const r = resolveCardRef(cards, named);
+      const known = r.ok ? r.card : undefined;
+      const id = known?.id ?? named;
+      // Its merge is in this repository's history only when the card is of this repository.
+      const greps = known ? (known.repo === card.repo ? mergeGreps(known) : []) : mergeGreps({ id });
+      let mergedAs: string | null = null;
+      for (const grep of greps) {
+        const log = await git.tryRun("log", base, "-E", `--grep=${grep}`, "--format=%h", "-n", "1");
+        if (log.ok && log.out) {
+          mergedAs = log.out;
+          break;
+        }
+      }
+      related.push({ id, title: known?.title, status: known?.status, mergedAs });
     }
     return relatedCardsBrief(related, base);
   }
@@ -3194,7 +3222,7 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
     const wt = new Git(worktree);
     let step: { moved: boolean; conflicts: string[] };
     try {
-      step = await rebaseOnto(wt, base, `${card.type}(${card.id}): ${card.title}`);
+      step = await rebaseOnto(wt, base, pullRequestTitle(card));
     } catch (e) {
       return { kind: "stopped", why: `Rebasing onto ${defaultBranch} failed: ${errorText(e)}` };
     }
@@ -3417,6 +3445,7 @@ async function lessonDiffs(wt: Git, cardId: string, base: string): Promise<strin
 }
 
 function prBody(
+  project: Project,
   card: Card,
   report: FangReport,
   references: Array<{ github: string; sha: string }>,
@@ -3424,7 +3453,7 @@ function prBody(
 ): string {
   const lessons = report.lessons.filter((l) => l.scope === "project");
   return [
-    `Closes #${card.issue?.number ?? "?"}`,
+    closesIssue(project, card),
     "",
     report.summary,
     "",

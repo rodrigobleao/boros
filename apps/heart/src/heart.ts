@@ -11,18 +11,24 @@ import {
   type ChatMode,
   type Command,
   type ConnectivityState,
+  cardIdOfFileName,
+  cardMentions,
   commandLine,
   DEFAULT_CHAT_TITLE,
   type Digest,
+  displayCardRef,
   type EditCardRequest,
   type EventName,
   type FeastState,
+  fileSafeCardRef,
   type HealthReport,
+  issueCardId,
   type Project,
   type QuestionGroup,
   RUNTIMES,
   type RunCommandAction,
   type RuntimeId,
+  resolveCardRef,
   type SessionInfo,
   type Tier,
   type UndoEntry,
@@ -30,8 +36,9 @@ import {
 import { z } from "zod";
 import { Connectivity, clock } from "./connectivity/connectivity";
 import type { CardsBackend } from "./core/backend";
+import { heartKind } from "./core/card-kind";
 import { Hub } from "./core/hub";
-import { CardIds } from "./db/card-ids";
+import { CardAliases } from "./db/card-aliases";
 import type { Db } from "./db/database";
 import { DecisionLedger } from "./decisions/ledger";
 import { DecisionService } from "./decisions/service";
@@ -272,7 +279,7 @@ export class Heart {
   readonly status: StatusBoard;
   readonly rescue: RescueService;
   readonly adopt: AdoptService;
-  private readonly cardIds: CardIds;
+  private readonly cardAliases: CardAliases;
   /** Adoptions running in the background (ADR 0016). */
   private adoptions = new Set<Promise<unknown>>();
   /** The periodic lessons pull requests (FIX-64). */
@@ -416,9 +423,10 @@ export class Heart {
         agentTemp: this.agentTempDirs,
       },
       liveSessions: () => this.sessions.liveIds(),
-      runningCards: () => new Set(this.running.keys()),
-      cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
-      removeWorktree: (project, card, path) => this.removeEndedWorktree(project, card, path),
+      // The janitor knows cards by their worktree folders (ADR 0035: a filesystem-safe form of the id).
+      runningCards: () => this.runningFolders(),
+      cardStatus: (project, folder) => this.cardOfFolder(project, folder)?.status ?? null,
+      removeWorktree: (project, folder, path) => this.removeEndedWorktree(project, folder, path),
       pruneTranscripts: () => this.sessions.pruneTranscripts(),
       settings: () => d.settings.get().disk,
       notify: (title, body) => this.notify("disk.cleaned", title, body),
@@ -443,6 +451,7 @@ export class Heart {
       settings: () => d.settings.get().notifications,
       projects: () => this.projects.list().map((p) => p.slug),
       sources: (project) => this.digestSources(project),
+      singleRepo: (project) => this.singleRepo(project),
       send: (_project, title, body, url) => this.notify("digest.ready", title, body, url),
       now: this.now,
     });
@@ -539,9 +548,8 @@ export class Heart {
       ...(d.backend.failedJobs ? { failedJobs: d.backend.failedJobs.bind(d.backend) } : {}),
       ...(d.lockfileExec ? { lockfileExec: d.lockfileExec } : {}),
     });
-    this.cardIds = new CardIds(d.db);
+    this.cardAliases = new CardAliases(d.db);
     this.rescue = new RescueService({
-      cardIds: this.cardIds,
       db: d.db,
       backend: this.backend,
       sessions: this.sessions,
@@ -558,7 +566,6 @@ export class Heart {
       now: this.now,
     });
     this.adopt = new AdoptService({
-      cardIds: this.cardIds,
       db: d.db,
       backend: this.backend,
       runner: this.runner,
@@ -576,7 +583,6 @@ export class Heart {
       db: d.db,
       store: lessons,
       backend: this.backend,
-      cardIds: this.cardIds,
       runner: this.runner,
       worktreesDir: d.paths.worktrees,
       projects: () => this.projects.list(),
@@ -616,6 +622,7 @@ export class Heart {
       runner: this.runner,
       statusDir: d.paths.status,
       worktreesDir: d.paths.worktrees,
+      singleRepo: (project) => this.singleRepo(project),
       chats: (project) =>
         this.sessions.chats.open(project).map((c) => ({
           id: c.sessionId,
@@ -756,6 +763,34 @@ export class Heart {
   }
 
   /** The last status boros cached for a card, or null when it does not know it. */
+  /** Whether a project has one repository: its cards are shown `#12` there, `repo#12` otherwise (ADR 0035). */
+  private singleRepo(project: string): boolean {
+    return this.projects.list().find((p) => p.slug === project)?.repos.length === 1;
+  }
+
+  /** The card a worktree folder is named after: its id in a filesystem-safe form, or the old id it ran under. */
+  private cardOfFolder(project: string, folder: string): Card | null {
+    return (
+      this.cachedCard(project, cardIdOfFileName(folder)) ??
+      this.cachedCards(project).find((c) => c.alias === folder) ??
+      null
+    );
+  }
+
+  /** `<project>/<folder>` of every running card's worktree, under either name it may have. */
+  private runningFolders(): Set<string> {
+    const out = new Set<string>();
+    for (const key of this.running.keys()) {
+      const at = key.indexOf("/");
+      const project = key.slice(0, at);
+      const id = key.slice(at + 1);
+      out.add(`${project}/${fileSafeCardRef(id)}`);
+      const alias = this.cachedCard(project, id)?.alias;
+      if (alias) out.add(`${project}/${alias}`);
+    }
+    return out;
+  }
+
   private cachedCard(project: string, id: string): Card | null {
     const row = this.d.db.get<{ json: string }>(
       "SELECT json FROM cards WHERE project = ? AND id = ?",
@@ -769,9 +804,9 @@ export class Heart {
    * The janitor's removal of a done or cancelled card's worktree: a cancelled card's work is kept on its branch
    * first (and its worktree stays if that fails); a done card's work is merged, so its folder goes in any case.
    */
-  private async removeEndedWorktree(slug: string, id: string, path: string): Promise<void> {
+  private async removeEndedWorktree(slug: string, folder: string, path: string): Promise<void> {
     const project = this.projects.list().find((p) => p.slug === slug);
-    const card = this.cachedCard(slug, id);
+    const card = this.cardOfFolder(slug, folder);
     if (!project || !card) return;
     if (card.status === "cancelled") {
       await this.dropWorktree(project, card);
@@ -799,16 +834,23 @@ export class Heart {
   private async recoverCards(): Promise<string[]> {
     const ended = this.now().toISOString();
     this.d.db.run("UPDATE sessions SET state = 'ended', ended_at = ? WHERE state != 'ended'", ended);
+    // Listed first: a card made before ADR 0035 moves its stored state, its lease too, to its issue reference.
+    const listed = new Map<string, Card[]>();
+    for (const project of this.projects.list())
+      listed.set(
+        project.slug,
+        await this.cards(project).catch((e) => {
+          this.problem(e, `card list of ${project.slug}`);
+          return [] as Card[];
+        }),
+      );
     const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
     this.d.db.run("DELETE FROM leases");
     const restarted: string[] = [];
     // A card whose run ended without releasing its status holds no lease either: nothing runs it after a restart.
     const orphans: Array<{ project: string; card_id: string }> = [];
     for (const project of this.projects.list()) {
-      const cards = await this.cards(project).catch((e) => {
-        this.problem(e, `card list of ${project.slug}`);
-        return [] as Card[];
-      });
+      const cards = listed.get(project.slug) ?? [];
       for (const c of cards)
         if (
           (c.status === "in_progress" ||
@@ -830,23 +872,21 @@ export class Heart {
       if (
         // Approved and merging when it stopped: the approval was recorded, so it merges without asking again.
         (card.status === "awaiting_approval" || card.status === "merging") &&
-        !ADOPT.test(card.id) &&
-        !LESSONS.test(card.id) &&
-        !RESCUE.test(card.id) &&
+        heartKind(card) === null &&
         this.runner.canResumeApproval(project.slug, card.id)
       ) {
         // Nothing of it was running: its work is pushed and its pull request waits for the user's approval.
         this.resumeApproval(project, card);
         continue;
       }
-      if (ADOPT.test(card.id) || LESSONS.test(card.id)) {
+      if (heartKind(card) === "adopt" || heartKind(card) === "lessons") {
         // Cheap to do again: the head can ask for the same adoption, and the lessons are still waiting.
         await this.setCardStatus(project, card, "cancelled");
         continue;
       }
-      if (RESCUE.test(card.id)) {
+      if (heartKind(card) === "rescue") {
         // A rescue is a conversation: it cannot resume by itself. Its work is kept on its branch.
-        await new Git(join(this.d.paths.worktrees, project.slug, card.id))
+        await new Git(this.runner.worktreeOf(project.slug, card))
           .commitAll(`wip(${card.id}): kept at restart`)
           .catch(() => false);
         await this.setCardStatus(project, card, "cancelled");
@@ -1029,6 +1069,12 @@ export class Heart {
       return !isDeepStrictEqual(before, JSON.parse(JSON.stringify(c)));
     });
     this.d.db.tx(() => {
+      // Cards made before ADR 0035 now read under their issue reference: what was stored under their old id follows.
+      const moved = this.cardAliases.adopt(project.slug, cards);
+      if (moved.length > 0)
+        this.d.log?.warn(
+          `${project.slug}: ${moved.length} card(s) now known by their issue (${moved.join(", ")})`,
+        );
       this.d.db.run("DELETE FROM cards WHERE project = ?", project.slug);
       for (const c of cards) this.cacheCard(project.slug, c);
       this.d.db.kvSet(listedKey(project.slug), this.now().toISOString());
@@ -1151,7 +1197,7 @@ export class Heart {
     // A cancelled card leaves no pull request open, whoever cancelled it; its branch keeps the work.
     if (status === "cancelled") {
       // A lessons card waiting for approval is no running card: release its wait, so it sees it was cancelled.
-      if (LESSONS.test(card.id)) this.runner.approve(project.slug, card.id);
+      if (heartKind(card) === "lessons") this.runner.approve(project.slug, card.id);
       // A running card's own run keeps its work and removes its worktree when it stops.
       if (!this.running.has(`${project.slug}/${card.id}`)) await this.dropWorktree(project, card);
       const closed = await this.backend
@@ -1180,7 +1226,7 @@ export class Heart {
    * is kept, and the worktree goes.
    */
   private async dropWorktree(project: Project, card: Card): Promise<void> {
-    const worktree = join(this.d.paths.worktrees, project.slug, card.id);
+    const worktree = this.runner.worktreeOf(project.slug, card);
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo || !existsSync(worktree)) return;
     try {
@@ -1494,13 +1540,14 @@ export class Heart {
     const open = this.sessions.chats.forCard(projectSlug, cardId);
     const opened = open && this.sessions.get(open.sessionId);
     if (opened) return { session: opened, created: false };
+    // Named `#12`, `repo#12` or by an old id (ADR 0035): the chat is the card's, under its id.
     const card = await this.findCard(project, cardId);
     // Two taps at once: the first to get here owns the chat.
-    const again = this.sessions.chats.forCard(projectSlug, cardId);
+    const again = this.sessions.chats.forCard(projectSlug, card.id);
     const raced = again && this.sessions.get(again.sessionId);
     if (raced) return { session: raced, created: false };
     const id = randomUUID();
-    this.sessions.chats.register(id, projectSlug, "card", cardId);
+    this.sessions.chats.register(id, projectSlug, "card", card.id);
     const spawned = this.spawnProjectHead(projectSlug, { id, title: cardChatTitle(card) });
     // Set before the opening message, so the head's first questions already follow it.
     const session = mode ? this.sessions.setChatMode(id, mode) : spawned;
@@ -2114,11 +2161,12 @@ export class Heart {
 
   private async executeNow(
     projectSlug: string | null,
-    action: HeadAction,
+    requested: HeadAction,
     origin: string | undefined,
     assigned: Map<string, string>,
   ): Promise<void> {
     const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
+    const action = await this.canonicalCards(projectSlug, requested);
     switch (action.action) {
       // Reached by the user's tap on an offered command; one the head runs goes through handleHeadOutput.
       case "run_command": {
@@ -2138,66 +2186,51 @@ export class Heart {
           throw new Error(
             `card id(s) repeated in one action: ${[...new Set(repeated)].join(", ")}. Give each new card its own placeholder.`,
           );
-        // The heart assigns the ids: never one a card used before, nor one another chat is creating.
+        // Every id sent is a placeholder (ADR 0035): each card becomes `<repo>#<number>` once its issue exists.
+        // Dependencies on cards that exist resolve now; those on this batch once their card is created, first.
         const existing = await this.backend.listCards(project);
-        const ids = this.cardIds.assign(
-          target,
-          existing.map((c) => c.id),
-          sent,
+        const batch = new Set(sent);
+        const known = new Map([...assigned, ...sent.map((id) => [id, id] as const)]);
+        const drafts = action.cards.map((c) =>
+          "dependsOn" in c ? { ...c, dependsOn: this.resolveDependencies(existing, c.dependsOn, known) } : c,
         );
-        const renamed = new Map(sent.map((id, i) => [id, ids[i] ?? id]));
-        const refs = new Map([...assigned, ...renamed]);
-        const cards = action.cards.map((c) => ({
-          ...resolveCardRefs(c, refs),
-          id: renamed.get(c.id) ?? c.id,
-        }));
-        try {
-          this.refuseDeadDependencies(
-            existing,
-            new Map(ids.map((id) => [id, "ready" as const])),
-            cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
-          );
-          this.refuseUnknownContracts(
-            existing,
-            cards.map((c) => ({
-              id: c.id,
-              consumes: "consumes" in c ? c.consumes : [],
-              produces: "produces" in c ? c.produces : [],
-            })),
-          );
-        } catch (e) {
-          this.cardIds.release(target, ids);
-          throw e;
-        }
+        this.refuseDeadDependencies(
+          existing,
+          new Map(sent.map((id) => [id, "ready" as const])),
+          drafts.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
+        );
+        this.refuseUnknownContracts(
+          existing,
+          drafts.map((c) => ({
+            id: c.id,
+            consumes: "consumes" in c ? c.consumes : [],
+            produces: "produces" in c ? c.produces : [],
+          })),
+        );
+        const single = project.repos.length === 1;
         const created: string[] = [];
         const audited: string[] = [];
-        for (const [i, c] of cards.entries()) {
-          const card = this.newCard(target, c);
+        for (const draft of creationOrder(drafts, batch)) {
+          const c = resolveCardRefs(draft, assigned);
+          const card = { ...this.newCard(target, c), id: draftId(c.repo) };
           const withRisk = { ...card, risk: effectiveRisk(card, target) };
           const saved = await this.backend.createCard(project, withRisk).catch((e) => {
-            // The failed card may have left an issue behind, so its id stays reserved; the rest are free.
-            this.cardIds.release(target, ids.slice(i + 1));
             const before = created.length > 0 ? ` Created before the failure: ${created.join(", ")}.` : "";
-            throw new Error(`creating ${c.id}: ${e instanceof Error ? e.message : String(e)}.${before}`, {
+            throw new Error(`creating ${draft.id}: ${e instanceof Error ? e.message : String(e)}.${before}`, {
               cause: e,
             });
           });
-          const asked = sent[i] ?? saved.id;
-          assigned.set(asked, saved.id);
-          const tags = [
-            asked !== saved.id ? `you sent ${asked}` : "",
-            saved.issue ? `#${saved.issue.number}` : "",
-            saved.backlog ? `backlog ${saved.backlog}` : "",
-          ]
+          assigned.set(draft.id, saved.id);
+          const tags = [`you sent ${draft.id}`, saved.backlog ? `backlog ${saved.backlog}` : ""]
             .filter(Boolean)
             .join(", ");
-          created.push(tags ? `${saved.id} (${tags})` : saved.id);
+          created.push(`${displayCardRef(saved.id, single)} (${tags})`);
           if (saved.status === "ready")
             audited.push(this.audit(target, saved.id, "create_cards", describeNewCard(c), null).id);
         }
         note(
           projectSlug,
-          `Created ${created.length} card(s)${target !== projectSlug ? ` in ${target}` : ""}: ${created.join(", ")}${auditNote(audited)}`,
+          `Created ${created.length} card(s)${target !== projectSlug ? ` in ${target}` : ""}: ${created.join(", ")}. Name them by these references from now on.${auditNote(audited)}`,
         );
         return;
       }
@@ -2613,7 +2646,7 @@ export class Heart {
     const eat = this.economy.eatState(projectSlug);
     const idle = cards
       .filter(
-        (c) => c.status === "ready" && !HEART_CARD.test(c.id) && !this.running.has(`${projectSlug}/${c.id}`),
+        (c) => c.status === "ready" && heartKind(c) === null && !this.running.has(`${projectSlug}/${c.id}`),
       )
       .map((c) => {
         const missing = unproduced.get(c.id);
@@ -2801,13 +2834,8 @@ export class Heart {
         track(blocker ? await this.makeCritical(project, same, from) : same);
         continue;
       }
-      const [id = ""] = this.cardIds.assign(
-        project.slug,
-        all.map((c) => c.id),
-        ["FIX-?"],
-      );
       const draft: Card = {
-        id,
+        id: draftId(from.repo),
         title: f.title,
         project: project.slug,
         repo: from.repo,
@@ -2898,7 +2926,7 @@ export class Heart {
     const card = await this.findCard(project, cardId);
     if (card.status !== "blocked")
       throw new Error(`${cardId} is ${card.status}, not blocked: only blocked cards can be retried`);
-    if (HEART_CARD.test(card.id))
+    if (heartKind(card) !== null)
       throw new Error(`${cardId} is run by the heart, not by a fang: it cannot be retried`);
     // The user's retry replaces any automatic one, and its cause counts from zero again (ADR 0040).
     this.recovery.drop(project.slug, card.id);
@@ -3016,13 +3044,11 @@ export class Heart {
     // The ids a create_cards is about to make are not cards yet; the others are those of its target project.
     const creating = action.action === "create_cards" ? action.cards.map((c) => c.id) : [];
     const target = action.action === "create_cards" ? (action.project ?? projectSlug) : projectSlug;
-    const named = new Set(text.match(/\b[A-Z][A-Z0-9]*-\d+\b/g) ?? []);
-    const known = new Set([
-      ...this.d.db.all<{ id: string }>("SELECT id FROM cards WHERE project = ?", target).map((r) => r.id),
-      ...creating,
-      ...justCreated,
-    ]);
-    const unknown = [...named].filter((id) => !known.has(id));
+    const named = new Set(cardMentions(text));
+    const cards = this.cachedCards(target);
+    const known = new Set([...creating, ...justCreated]);
+    // A card is known by its id or by its old id (ADR 0035).
+    const unknown = [...named].filter((id) => !known.has(id) && !resolveCardRef(cards, id).ok);
     return unknown.length === 0
       ? ""
       : `\n⚠ Not cards of this project: ${unknown.join(", ")}. The head may be wrong.`;
@@ -3094,12 +3120,58 @@ export class Heart {
    * card is missing, read the list once more.
    */
   private async findCard(project: Project, id: string): Promise<Card> {
-    const first = (await this.cards(project)).find((c) => c.id === id);
-    if (first) return first;
-    const again = (await this.cards(project)).find((c) => c.id === id);
-    if (!again) throw new Error(`${project.slug} has no card ${id}`);
+    // `#12`, `repo#12` or an old id (ADR 0035); a reference that is not one, or is ambiguous, needs no second read.
+    const first = resolveCardRef(await this.cards(project), id);
+    if (first.ok) return first.card;
+    if (!/^no card /.test(first.reason)) throw new Error(`${project.slug}: ${first.reason}`);
+    const again = resolveCardRef(await this.cards(project), id);
+    if (!again.ok) throw new Error(`${project.slug} has no card ${id}`);
     this.d.log?.warn(`${project.slug}: the card list left out ${id}; it was there on a second read`);
-    return again;
+    return again.card;
+  }
+
+  /**
+   * The id of the card a reference names (`#12`, `repo#12`, an old `AREA-N`), for the CLI and other callers that
+   * pass on what a person typed. Throws the reason when it names no card or is ambiguous.
+   */
+  async resolveCard(projectSlug: string, ref: string): Promise<string> {
+    return (await this.findCard(this.projects.get(projectSlug), ref)).id;
+  }
+
+  /**
+   * The action with the cards it names as their ids (ADR 0035): the card it acts on and its dependencies, each
+   * written `#12`, `repo#12` or as an old id. Throws the reason for a reference that names no card or is ambiguous.
+   */
+  private async canonicalCards(projectSlug: string | null, action: HeadAction): Promise<HeadAction> {
+    if (
+      !projectSlug ||
+      action.action === "create_cards" ||
+      action.action === "run_command" ||
+      !("card" in action)
+    )
+      return action;
+    const project = this.projects.get(projectSlug);
+    const card = (await this.findCard(project, action.card)).id;
+    if (action.action === "update_card" && action.changes.dependsOn) {
+      const dependsOn = this.resolveDependencies(await this.cards(project), action.changes.dependsOn);
+      return { ...action, card, changes: { ...action.changes, dependsOn } };
+    }
+    if (action.action === "promote_card" && action.fields.dependsOn) {
+      const dependsOn = this.resolveDependencies(await this.cards(project), action.fields.dependsOn);
+      return { ...action, card, fields: { ...action.fields, dependsOn } };
+    }
+    return { ...action, card };
+  }
+
+  /** The dependencies as card ids: each `#12`, `repo#12` or old id resolved, or refused with the reason. */
+  private resolveDependencies(cards: Card[], deps: string[], known = new Map<string, string>()): string[] {
+    return deps.map((d) => {
+      const mapped = known.get(d);
+      if (mapped) return mapped;
+      const r = resolveCardRef(cards, d);
+      if (!r.ok) throw new Error(`dependency ${d}: ${r.reason}`);
+      return r.card.id;
+    });
   }
 
   private async unfinishedCard(project: Project, id: string): Promise<Card> {
@@ -3168,8 +3240,10 @@ export class Heart {
       case "bite": {
         if (!project) throw new Error("bite needs a project");
         const cards = await this.cards(project);
-        const target = arg ? cards.find((c) => c.id === arg.replace(/^#/, "")) : this.pick(cards, () => true);
-        if (!target && arg) return `${arg} is not a card of ${project.slug}.`;
+        // `#12`, `repo#12` or an old id (ADR 0035); `#WEB-3` as typed before it.
+        const named = arg ? resolveCardRef(cards, /^#[A-Z]/.test(arg) ? arg.slice(1) : arg) : null;
+        if (named && !named.ok) return `${arg} is not a card of ${project.slug}: ${named.reason}.`;
+        const target = named?.ok ? named.card : this.pick(cards, () => true);
         if (!target)
           return "No card is ready: they are all blocked, waiting on decisions or the board is empty.";
         if (target.status !== "ready") return `${target.id} is ${target.status}, not ready.`;
@@ -3249,7 +3323,7 @@ export class Heart {
     const running = feast.projects.find((p) => p.project === project.slug)?.running ?? [];
     if (running.length > 0)
       return `Eating ${project.slug}: running ${running.join(", ")}. Each one has its tab under Fangs.`;
-    const ready = (await this.cards(project)).filter((c) => c.status === "ready" && !HEART_CARD.test(c.id));
+    const ready = (await this.cards(project)).filter((c) => c.status === "ready" && heartKind(c) === null);
     const why = this.updater.holding()
       ? this.updateStatus()
       : feast.limitedBy
@@ -3372,7 +3446,7 @@ export class Heart {
   private startable(cards: Card[], filter: (c: Card) => boolean): (c: Card) => boolean {
     const unproduced = unproducedContracts(cards);
     return (c) =>
-      !HEART_CARD.test(c.id) &&
+      heartKind(c) === null &&
       !unproduced.has(c.id) &&
       !this.editing.has(`${c.project}/${c.id}`) &&
       filter(c);
@@ -3921,7 +3995,7 @@ export class Heart {
     const runnableIn = (slug: string, cards: Card[]) => {
       const eligible = this.economy.eligible(slug);
       const unproduced = unproducedContracts(cards);
-      return (c: Card) => !HEART_CARD.test(c.id) && !unproduced.has(c.id) && eligible(c);
+      return (c: Card) => heartKind(c) === null && !unproduced.has(c.id) && eligible(c);
     };
     const startable = states
       .filter((x) => x.eating)
@@ -4187,13 +4261,8 @@ export class Heart {
       this.d.db.kvSet(key, "duplicate");
       return;
     }
-    const [id = ""] = this.cardIds.assign(
-      project.slug,
-      all.map((c) => c.id),
-      ["FIX-?"],
-    );
     const draft: Card = {
-      id,
+      id: draftId(repo.name),
       title,
       project: project.slug,
       repo: repo.name,
@@ -4465,14 +4534,34 @@ function auditNote(ids: string[]): string {
   return ids.length === 0 ? "" : ` The user audits it in the digest and may undo it (${ids.join(", ")}).`;
 }
 
-/** Rescue sessions are recorded as cards, but the scheduler never runs them (ADR 0014). */
-const RESCUE = /^RESCUE-\d+$/;
-/** Adoptions done by the heart itself (ADR 0016), likewise never scheduled. */
-const ADOPT = /^ADOPT-\d+$/;
-/** The periodic lessons pull requests (FIX-64), likewise run by the heart. */
-const LESSONS = /^LESSONS-\d+$/;
-/** Cards the heart runs itself, never a fang. */
-const HEART_CARD = /^(RESCUE|ADOPT|LESSONS)-\d+$/;
+/**
+ * The cards of one create_cards in an order where each comes after the cards of the batch it depends on, so their
+ * issue references are known when it is created. A cycle cannot be created.
+ */
+function creationOrder<T extends { id: string; dependsOn?: string[] }>(cards: T[], batch: Set<string>): T[] {
+  const out: T[] = [];
+  const placed = new Set<string>();
+  let left = [...cards];
+  while (left.length > 0) {
+    const ready = left.filter((c) => (c.dependsOn ?? []).every((d) => !batch.has(d) || placed.has(d)));
+    if (ready.length === 0)
+      throw new Error(
+        `cards of one action depend on each other in a cycle: ${left.map((c) => c.id).join(", ")}`,
+      );
+    for (const c of ready) {
+      out.push(c);
+      placed.add(c.id);
+    }
+    left = left.filter((c) => !placed.has(c.id));
+  }
+  return out;
+}
+
+/**
+ * A new card's id until its issue exists (ADR 0035): the backend gives it `<repo>#<number>`. Rescues (ADR 0014),
+ * adoptions (ADR 0016) and lessons pull requests (FIX-64) are cards the heart runs itself: see heartKind.
+ */
+const draftId = (repo: string): string => issueCardId(repo, 0);
 
 /** Set once a project's cards were listed in full, so an empty cache of it means it has none. */
 const listedKey = (project: string): string => `cards-listed:${project}`;

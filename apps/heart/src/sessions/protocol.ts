@@ -1,6 +1,7 @@
 import {
   Acceptance,
   BacklogLane,
+  CARD_REF,
   Card,
   type ChatMessage,
   Confidence,
@@ -199,7 +200,8 @@ export type ChewVerdict = z.infer<typeof ChewVerdict>;
 
 /** A new card's id: a placeholder (`WEB-?1`) the heart replaces; a number is kept only while it is free. */
 const NewCardId = z.union([Card.shape.id, z.string().regex(/^[A-Z][A-Z0-9]*-\?[A-Za-z0-9]+$/)]);
-const PLACEHOLDERS = /\b[A-Z][A-Z0-9]*-\?[A-Za-z0-9]+/g;
+/** What a head may name a new card by in prose: a placeholder, or an `AREA-N` it sent as one (ADR 0035). */
+const PLACEHOLDERS = /(?<![\w-])[A-Z][A-Z0-9]*-(?:\?[A-Za-z0-9]+|\d+)(?![\w-])/g;
 
 const ReadyNewCard = Card.omit({
   project: true,
@@ -207,6 +209,8 @@ const ReadyNewCard = Card.omit({
   createdAt: true,
   issue: true,
   backlog: true,
+  alias: true,
+  heartKind: true,
 }).extend({
   id: NewCardId,
   priorityCritical: z.boolean().default(false),
@@ -238,7 +242,8 @@ const NewCard = z.unknown().transform((value, ctx): BacklogNewCard | ReadyNewCar
   return z.NEVER;
 });
 
-const CardId = Card.shape.id;
+/** A card named by a head: `#12`, `repo#12` or an old `AREA-N` id (ADR 0035); the heart resolves it. */
+const CardId = z.string().regex(CARD_REF, "a card reference: #12, repo#12 or an old AREA-N id");
 
 /**
  * What promote_card gives a backlog card to make it Ready: what the interview decided. Absent lists keep the
@@ -301,7 +306,7 @@ export function needsTap(action: HeadAction): boolean {
 /** The commands the heart runs, each with the only options it takes; anything else is a message for the head. */
 const TYPED_COMMANDS = [
   /^(eat|bask|rattle|resume)$/i,
-  /^(bite)(?:[ \t]+(#?[a-z][a-z0-9]*-\d+))?$/i,
+  /^(bite)(?:[ \t]+((?:[a-z0-9][a-z0-9-]*)?#\d+|#?[a-z][a-z0-9]*-\d+))?$/i,
   /^(lick)[ \t]+(all(?:[ \t]+(?:near-term|long-term))?|stop)$/i,
 ];
 
@@ -431,8 +436,8 @@ interface CardRefs {
 }
 
 /**
- * The same fields with the ids the heart assigned: `ids` maps what the head wrote to the final id. Dependencies
- * follow every entry; prose only placeholders, since a number in a text may mean the card that already has it.
+ * The same fields with the ids the heart assigned: `ids` maps what the head wrote to the final id, so only what the
+ * head sent as a new card's id changes, in the dependencies and in prose.
  */
 export function resolveCardRefs<T extends CardRefs>(fields: T, ids: ReadonlyMap<string, string>): T {
   const prose = (text: string): string => resolveProse(text, ids);
@@ -471,7 +476,9 @@ export interface ActionCards {
   names: string[];
 }
 
-const CARD_MENTION = /(?<![\w-])[A-Z][A-Z0-9]*-(?:\d+|\?[A-Za-z0-9]+)/g;
+/** Old ids and placeholders (`WEB-3`, `WEB-?1`) and issue references (`#12`, `web#12`, ADR 0035). */
+const CARD_MENTION =
+  /(?<![\w-])[A-Z][A-Z0-9]*-(?:\d+|\?[A-Za-z0-9]+)|(?<![\w/#-])(?:[a-z0-9][a-z0-9-]*)?#\d+(?![\w#])/g;
 
 export function namedCards(text: string): string[] {
   return [...new Set(text.match(CARD_MENTION) ?? [])];

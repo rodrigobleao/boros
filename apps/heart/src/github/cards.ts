@@ -1,4 +1,12 @@
-import { BacklogLane, CARD_STATUSES, Card, type CardStatus, type CardType } from "@boros/shared";
+import {
+  BacklogLane,
+  CARD_STATUSES,
+  Card,
+  type CardStatus,
+  type CardType,
+  isLegacyCardId,
+  issueCardId,
+} from "@boros/shared";
 import YAML from "yaml";
 
 const FENCE = "boros-card";
@@ -37,8 +45,10 @@ export function cardToIssue(
   mode: IssueMode = { kind: "labels" },
 ): { title: string; body: string; labels: string[] } {
   const native = mode.kind === "native";
+  // A card is its issue (ADR 0035): only an old card keeps its old id, as an alias, in the block.
+  const alias = legacyIdOf(card);
   const meta = {
-    id: card.id,
+    ...(alias ? { id: alias } : {}),
     project: card.project,
     repo: card.repo,
     type: card.type,
@@ -56,6 +66,7 @@ export function cardToIssue(
     writeScope: card.writeScope,
     ...(card.references.length > 0 ? { references: card.references } : {}),
     tokenBudget: card.tokenBudget,
+    ...(card.heartKind ? { heartKind: card.heartKind } : {}),
     ...(card.backlog && !native ? { backlog: card.backlog } : {}),
     createdAt: card.createdAt,
   };
@@ -64,7 +75,12 @@ export function cardToIssue(
     ...(card.description ? [DESCRIPTION, card.description.trim(), ""] : []),
     ...(card.acceptance.length > 0 ? [ACCEPTANCE, ...card.acceptance.map((a) => `- ${a}`)] : []),
   ].join("\n");
-  return { title: `${card.id} ${card.title}`, body, labels: native ? [] : labelsFor(card) };
+  return { title: card.title, body, labels: native ? [] : labelsFor(card) };
+}
+
+/** The old `AREA-N` id of a card created before ADR 0035, if it has one. */
+export function legacyIdOf(card: Pick<Card, "id" | "alias">): string | undefined {
+  return card.alias ?? (isLegacyCardId(card.id) ? card.id : undefined);
 }
 
 export function labelsFor(
@@ -114,8 +130,17 @@ export function cardIdOfTitle(title: string): string | null {
   return id ?? null;
 }
 
+/** The old id an issue's card block holds (ADR 0035: an alias of the card), if any. */
+export function legacyIdOfBody(body: string): string | null {
+  const block = new RegExp(`\`\`\`${FENCE}\\n([\\s\\S]*?)\\n\`\`\``).exec(body)?.[1];
+  const id = block ? /^id: "?([A-Z][A-Z0-9]*-\d+)"?$/m.exec(block)?.[1] : undefined;
+  return id ?? null;
+}
+
 export interface IssueInput {
   number: number;
+  /** The name of the project's repository the issue is in; the card block's `repo` without it. */
+  repo?: string;
   html_url: string;
   title: string;
   body?: string | null;
@@ -150,7 +175,9 @@ export function issueToCard(issue: IssueInput): Card | null {
     .filter((l) => l.startsWith("- "))
     .map((l) => l.slice(2).trim());
   const description = body.split(DESCRIPTION)[1]?.split(ACCEPTANCE)[0]?.trim();
-  const id = String(meta.id ?? "");
+  // The card is its issue; an old id in the block is an alias that still names it.
+  const alias = typeof meta.id === "string" && isLegacyCardId(meta.id) ? meta.id : undefined;
+  const id = issueCardId(issue.repo ?? String(meta.repo ?? ""), issue.number);
   const status: CardStatus =
     issue.state === "closed"
       ? issue.state_reason === "not_planned" || labelStatus === "cancelled" || boardStatus === "cancelled"
@@ -174,7 +201,9 @@ export function issueToCard(issue: IssueInput): Card | null {
     version: issue.milestone ?? label("version:") ?? meta.version,
     priorityCritical,
     dependsOn,
-    title: issue.title.startsWith(`${id} `) ? issue.title.slice(id.length + 1) : issue.title,
+    id,
+    alias,
+    title: alias && issue.title.startsWith(`${alias} `) ? issue.title.slice(alias.length + 1) : issue.title,
     status,
     acceptance: acceptance && acceptance.length > 0 ? acceptance : inBacklog || closed ? [] : ["(see issue)"],
     ...(description ? { description } : {}),

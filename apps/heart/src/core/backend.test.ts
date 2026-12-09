@@ -71,7 +71,9 @@ describe("GitHubBackend", () => {
       stateReason: "completed",
       labels: [],
     });
-    expect(await backend.listCards(project)).toMatchObject([{ id: "WEB-1", status: "done" }]);
+    // A card is its issue (ADR 0035); the old id it was given stays its alias.
+    expect(saved).toMatchObject({ id: "web#1", alias: "WEB-1" });
+    expect(await backend.listCards(project)).toMatchObject([{ id: "web#1", alias: "WEB-1", status: "done" }]);
   });
 
   it("passes a missing project scope to its hooks once", async () => {
@@ -89,7 +91,9 @@ describe("GitHubBackend", () => {
 
 describe("isCardBranch", () => {
   it("matches the card's branches only", () => {
-    expect(isCardBranch("feat/WEB-1-login", "WEB-1")).toBe(true);
-    expect(isCardBranch("feat/WEB-12-login", "WEB-1")).toBe(false);
+    expect(isCardBranch("feat/WEB-1-login", { id: "WEB-1" })).toBe(true);
+    expect(isCardBranch("feat/WEB-12-login", { id: "WEB-1" })).toBe(false);
+    expect(isCardBranch("feat/12-login", { id: "web#12" })).toBe(true);
+    expect(isCardBranch("feat/1-login", { id: "web#12" })).toBe(false);
   });
 });

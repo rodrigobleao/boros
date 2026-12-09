@@ -165,14 +165,20 @@ describe("card id placeholders", () => {
     expect(create("?1").actions).toHaveLength(0);
   });
 
-  it("resolves dependencies and prose, leaving numbers in prose alone", () => {
+  it("resolves what the head sent as new ids, in dependencies and prose, leaving other ids alone", () => {
     const ids = new Map([
-      ["WEB-?1", "WEB-8"],
-      ["WEB-2", "WEB-9"],
+      ["WEB-?1", "web#8"],
+      ["WEB-2", "web#9"],
     ]);
     expect(
-      resolveCardRefs({ dependsOn: ["WEB-?1", "WEB-2"], acceptance: ["After WEB-?1, unlike WEB-2"] }, ids),
-    ).toEqual({ dependsOn: ["WEB-8", "WEB-9"], acceptance: ["After WEB-8, unlike WEB-2"] });
+      resolveCardRefs(
+        { dependsOn: ["WEB-?1", "WEB-2", "WEB-5"], acceptance: ["After WEB-?1 and WEB-2, unlike WEB-5 or WEB-20"] },
+        ids,
+      ),
+    ).toEqual({
+      dependsOn: ["web#8", "web#9", "WEB-5"],
+      acceptance: ["After web#8 and web#9, unlike WEB-5 or WEB-20"],
+    });
   });
 });
 

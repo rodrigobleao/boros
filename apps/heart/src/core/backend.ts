@@ -1,8 +1,16 @@
-import type { Card, CardStatus, Project } from "@boros/shared";
+import {
+  type Card,
+  type CardStatus,
+  isLegacyCardId,
+  issueCardId,
+  issueNumberOf,
+  type Project,
+} from "@boros/shared";
 import type { FailedJob } from "../github/ci-log";
 import type { GitHub } from "../github/github";
 import type { MigrationStore } from "../github/migration-store";
 import { type CardChanges, type CardStoreHooks, GitHubCards } from "../github/native";
+import { closesIssue } from "../pipeline/pull-request";
 
 export type { CardChanges } from "../github/native";
 
@@ -23,6 +31,10 @@ export interface CardsBackend {
   keepMigrations?(store: MigrationStore, now: () => Date): void;
   /** Run an unfinished migration of the project again, if it is due; returns before the cards are moved. */
   resumeMigration?(project: Project): Promise<void>;
+  /**
+   * Create a card's issue. The card's id is a placeholder: the card returned is identified by its issue,
+   * `<repo>#<number>` (ADR 0035).
+   */
   createCard(project: Project, card: Card): Promise<Card>;
   setStatus(project: Project, card: Card, status: CardStatus): Promise<void>;
   /** Rewrite a card's issue (title, body, board fields, milestone, dependencies) from the card. */
@@ -55,9 +67,15 @@ export interface CardsBackend {
   closePullRequests(project: Project, card: Card, comment: string): Promise<number[]>;
 }
 
-/** A branch of this card: `<type>/<ID>-<slug>`, `fix/RESCUE-1-rescue`, `chore/ADOPT-1-catalog`. */
-export function isCardBranch(branch: string, cardId: string): boolean {
-  return new RegExp(`^[^/]+/${cardId.replace(/[^A-Za-z0-9-]/g, "")}-`).test(branch);
+/**
+ * A branch of this card: `<type>/<number>-<slug>` (ADR 0035), or `<type>/<ID>-<slug>` for a branch started under
+ * the card's old id (`fix/RESCUE-1-rescue`).
+ */
+export function isCardBranch(branch: string, card: Pick<Card, "id" | "alias">): boolean {
+  const names = [issueNumberOf(card.id), card.alias, isLegacyCardId(card.id) ? card.id : undefined].filter(
+    (n) => n !== undefined && n !== null,
+  );
+  return names.some((n) => new RegExp(`^[^/]+/${String(n).replace(/[^A-Za-z0-9-]/g, "")}-`).test(branch));
 }
 
 function repoOf(project: Project, card: Card): string {
@@ -161,15 +179,12 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async merge(project: Project, card: Card, pr: number, title: string): Promise<void> {
-    await (await this.gh()).squashMerge(repoOf(project, card), pr, title);
+    // The body closes the card's issue: it is how a merged card is found on the default branch (ADR 0035).
+    await (await this.gh()).squashMerge(repoOf(project, card), pr, title, closesIssue(project, card));
   }
 
   async closePullRequests(project: Project, card: Card, comment: string): Promise<number[]> {
-    return (await this.gh()).closePullRequests(
-      repoOf(project, card),
-      (b) => isCardBranch(b, card.id),
-      comment,
-    );
+    return (await this.gh()).closePullRequests(repoOf(project, card), (b) => isCardBranch(b, card), comment);
   }
 }
 
@@ -201,9 +216,18 @@ export class MemoryBackend implements CardsBackend {
     return [...this.cards.values()].filter((c) => c.project === project.slug);
   }
 
+  private lastIssue = 0;
+
+  /**
+   * As GitHub: the card is identified by its new issue. A card with an old `AREA-N` id keeps it, as one created
+   * before ADR 0035 would have: tests seed such cards.
+   */
   async createCard(_project: Project, card: Card): Promise<Card> {
-    const withIssue = { ...card, issue: { number: this.cards.size + 1, url: `memory://${card.id}` } };
-    this.cards.set(this.key(card.project, card.id), withIssue);
+    this.lastIssue = Math.max(this.lastIssue, this.cards.size) + 1;
+    const number = this.lastIssue;
+    const id = isLegacyCardId(card.id) ? card.id : issueCardId(card.repo, number);
+    const withIssue = { ...card, id, issue: { number, url: `memory://${id}` } };
+    this.cards.set(this.key(card.project, id), withIssue);
     return withIssue;
   }
 
@@ -269,7 +293,7 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async closePullRequests(_project: Project, card: Card): Promise<number[]> {
-    const open = this.prs.filter((p) => !p.merged && !p.closed && isCardBranch(p.branch, card.id));
+    const open = this.prs.filter((p) => !p.merged && !p.closed && isCardBranch(p.branch, card));
     for (const p of open) p.closed = true;
     return open.map((p) => p.number);
   }

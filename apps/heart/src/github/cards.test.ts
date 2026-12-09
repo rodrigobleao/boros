@@ -24,9 +24,9 @@ const card: Card = {
 };
 
 describe("card <-> issue", () => {
-  it("round-trips through a GitHub issue", () => {
+  it("round-trips through a GitHub issue, an old id staying as the alias of the issue reference", () => {
     const issue = cardToIssue(card);
-    expect(issue.title).toBe("WEB-12 Password reset");
+    expect(issue.title).toBe("Password reset");
     expect(issue.labels).toContain("status:ready");
     const back = issueToCard({
       number: 7,
@@ -36,7 +36,29 @@ describe("card <-> issue", () => {
       state: "open",
       labels: issue.labels.map((name) => ({ name })),
     });
-    expect(back).toMatchObject({ ...card, issue: { number: 7 } });
+    expect(back).toMatchObject({ ...card, id: "web#7", alias: "WEB-12", issue: { number: 7 } });
+  });
+
+  it("writes a new card's issue without a card id, and reads it back as <repo>#<number>", () => {
+    const issue = cardToIssue({ ...card, id: "web#0" });
+    expect(issue.title).toBe("Password reset");
+    expect(issue.body).not.toMatch(/^id:/m);
+    const back = issueToCard({ number: 9, html_url: "u", title: issue.title, body: issue.body, state: "open", labels: [] });
+    expect(back?.id).toBe("web#9");
+    expect(back?.alias).toBeUndefined();
+  });
+
+  it("reads an old card whose title still starts with its id under its issue reference", () => {
+    const issue = cardToIssue(card);
+    const back = issueToCard({
+      number: 7,
+      html_url: "u",
+      title: `WEB-12 ${issue.title}`,
+      body: issue.body,
+      state: "closed",
+      labels: [],
+    });
+    expect(back).toMatchObject({ id: "web#7", alias: "WEB-12", title: "Password reset" });
   });
 
   it("marks closed issues as done", () => {
@@ -113,10 +135,10 @@ describe("card <-> issue", () => {
     expect(back?.acceptance).toEqual(["works"]);
   });
 
-  it("keeps a cancelled backlog card, so its id stays taken", () => {
+  it("keeps a cancelled backlog card, so its old id still resolves", () => {
     const { issue, back } = asIssue({ ...backlogCard, status: "cancelled" }, "closed");
     expect(issue.labels.some((l) => l.startsWith("backlog:"))).toBe(false);
-    expect(back).toMatchObject({ id: backlogCard.id, status: "cancelled", writeScope: [] });
+    expect(back).toMatchObject({ id: "web#3", alias: backlogCard.id, status: "cancelled", writeScope: [] });
     expect(back?.backlog).toBeUndefined();
   });
 
@@ -156,6 +178,8 @@ describe("card <-> issue with native fields", () => {
     const { back } = native({ ...card, status: "in_progress", priorityCritical: true });
     expect(back).toMatchObject({
       ...card,
+      id: "web#4",
+      alias: card.id,
       status: "in_progress",
       priorityCritical: true,
       issue: { number: 4 },

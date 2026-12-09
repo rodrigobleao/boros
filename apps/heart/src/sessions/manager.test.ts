@@ -145,7 +145,7 @@ describe("session token accounting", () => {
     await h.command("app", "bite");
 
     // An escalated card waits for the user forever, so wait for any settled status instead of idle().
-    const status = () => backend.cards.get("app/APP-1")?.status;
+    const status = () => backend.cards.get("app/web#1")?.status;
     const deadline = Date.now() + 10_000;
     while (!["done", "needs_decision", "blocked"].includes(status() ?? "") && Date.now() < deadline)
       await new Promise((r) => setTimeout(r, 20));
@@ -366,14 +366,14 @@ describe("session usage ledger", () => {
     });
     await h.chat(h.head("app").id, "plan");
     await h.command("app", "bite");
-    const status = () => backend.cards.get("app/APP-1")?.status;
+    const status = () => backend.cards.get("app/web#1")?.status;
     const deadline = Date.now() + 10_000;
     while (!["done", "needs_decision", "blocked"].includes(status() ?? "") && Date.now() < deadline)
       await new Promise((r) => setTimeout(r, 20));
 
     expect(status()).toBe("done");
     expect(
-      db.all("SELECT phase, card_type, attempt FROM llm_calls WHERE card_id = 'APP-1' ORDER BY seq"),
+      db.all("SELECT phase, card_type, attempt FROM llm_calls WHERE card_id = 'web#1' ORDER BY seq"),
     ).toEqual(
       // The second review call is the verifier's (ADR 0048): it counts towards the review too.
       ["implement", "review", "review", "fix", "review"].map((phase) => ({
@@ -382,7 +382,7 @@ describe("session usage ledger", () => {
         attempt: 1,
       })),
     );
-    expect(h.sessions.ledger.cardCost("app", "APP-1").fix?.calls).toBe(1);
+    expect(h.sessions.ledger.cardCost("app", "web#1").fix?.calls).toBe(1);
   }, 20_000);
 });
 

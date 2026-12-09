@@ -192,7 +192,7 @@ export class GitHub {
    * Squash-merge a pull request. A refusal is not the last word: GitHub answers "Merge already in progress" for a
    * merge that then lands, and refuses to merge twice. So a pull request that is merged counts as success.
    */
-  async squashMerge(fullName: string, number: number, title: string): Promise<void> {
+  async squashMerge(fullName: string, number: number, title: string, message?: string): Promise<void> {
     const { owner, repo } = this.split(fullName);
     try {
       await this.octokit.rest.pulls.merge({
@@ -201,6 +201,7 @@ export class GitHub {
         pull_number: number,
         merge_method: "squash",
         commit_title: title,
+        ...(message !== undefined ? { commit_message: message } : {}),
       });
     } catch (refusal) {
       const inProgress = refusal instanceof Error && /merge already in progress/i.test(refusal.message);

@@ -1,7 +1,6 @@
 import { join } from "node:path";
-import type { Card, CardStatus, EventName, Project } from "@boros/shared";
+import { type Card, type CardStatus, type EventName, issueCardId, type Project } from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
-import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import { loadPrey } from "../prey/prey";
@@ -20,7 +19,6 @@ export interface AdoptResult {
 }
 
 export interface AdoptDeps {
-  cardIds: CardIds;
   db: Db;
   backend: CardsBackend;
   runner: CardRunner;
@@ -76,10 +74,10 @@ export class AdoptService {
 
   async adopt(project: Project, repoName: string | undefined, tags: string[]): Promise<AdoptResult> {
     const { repo, files } = this.validate(project, repoName, tags);
-    const existing = (await this.d.cards(project)).map((c) => c.id);
-    const [id = ""] = this.d.cardIds.assign(project.slug, existing, ["ADOPT-?"]);
+    // Identified by its issue once created (ADR 0035).
     const draft: Card = {
-      id,
+      id: issueCardId(repo.name, 0),
+      heartKind: "adopt",
       title: `Adopt ${tags.join(", ")} from the boros prey`,
       project: project.slug,
       repo: repo.name,
@@ -98,10 +96,8 @@ export class AdoptService {
       references: [],
       createdAt: this.d.now().toISOString(),
     };
-    if (effectiveRisk(draft, project.slug) === "high") {
-      this.d.cardIds.release(project.slug, [id]);
+    if (effectiveRisk(draft, project.slug) === "high")
       throw new Error("these files are high risk in this project: adopt them with a card");
-    }
     const card = await this.d.backend.createCard(project, draft);
 
     this.running++;
@@ -162,7 +158,7 @@ export class AdoptService {
 
       const wt = new Git(worktree);
       if (hasRemote) await wt.push(branch);
-      const title = `chore(${card.id}): adopt ${adopted.join(", ")} from the boros prey`;
+      const title = `chore: adopt ${adopted.join(", ")} from the boros prey`;
       const pr = await this.d.backend.openPullRequest(
         project,
         card,

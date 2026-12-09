@@ -2975,11 +2975,15 @@ describe("cancelling a card", () => {
 describe("card branches", () => {
   it("are told apart by the exact card id", async () => {
     const { isCardBranch } = await import("./core/backend");
-    expect(isCardBranch("feat/APP-1-voice-input", "APP-1")).toBe(true);
-    expect(isCardBranch("fix/RESCUE-1-rescue", "RESCUE-1")).toBe(true);
-    expect(isCardBranch("chore/ADOPT-2-catalog", "ADOPT-2")).toBe(true);
-    expect(isCardBranch("feat/APP-10-other", "APP-1")).toBe(false);
-    expect(isCardBranch("feat/XAPP-1-other", "APP-1")).toBe(false);
+    expect(isCardBranch("feat/APP-1-voice-input", { id: "APP-1" })).toBe(true);
+    expect(isCardBranch("fix/RESCUE-1-rescue", { id: "RESCUE-1" })).toBe(true);
+    expect(isCardBranch("chore/ADOPT-2-catalog", { id: "ADOPT-2" })).toBe(true);
+    expect(isCardBranch("feat/APP-10-other", { id: "APP-1" })).toBe(false);
+    expect(isCardBranch("feat/XAPP-1-other", { id: "APP-1" })).toBe(false);
+    // A card is its issue (ADR 0035): new branches carry the number, older ones the old id.
+    expect(isCardBranch("feat/12-voice-input", { id: "web#12" })).toBe(true);
+    expect(isCardBranch("feat/APP-1-voice-input", { id: "web#12", alias: "APP-1" })).toBe(true);
+    expect(isCardBranch("feat/120-other", { id: "web#12" })).toBe(false);
   });
 });
 

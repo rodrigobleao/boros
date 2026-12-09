@@ -1,6 +1,14 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Card, CardDetails, CardStatus, ChatMessage, Project } from "@boros/shared";
+import {
+  type Card,
+  type CardDetails,
+  type CardStatus,
+  type ChatMessage,
+  displayCardRef,
+  fileSafeCardRef,
+  type Project,
+} from "@boros/shared";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import type { CardRunner } from "../pipeline/runner";
@@ -54,11 +62,26 @@ export class StatusBoard {
       worktreesDir: string;
       /** The project's open head chats (ADR 0027). */
       chats?: (project: string) => StatusChat[];
+      /**
+       * Whether a project has one repository: its cards are shown `#12`, otherwise `repo#12` (ADR 0035). Absent:
+       * always `repo#12`.
+       */
+      singleRepo?: (project: string) => boolean;
       /** What the machine currently stops (a low disk), shown at the top; null when nothing. */
       machine?: () => string | null;
       now: () => Date;
     },
   ) {}
+
+  /** How a card is named in the project's status files. */
+  private ref(project: string, id: string): string {
+    return displayCardRef(id, this.d.singleRepo?.(project) ?? false);
+  }
+
+  /** A card's heading name: its reference, and the old id it had before ADR 0035. */
+  private name(project: string, card: Card): string {
+    return `${this.ref(project, card.id)}${card.alias ? ` (formerly ${card.alias})` : ""}`;
+  }
 
   dir(project: string): string {
     return join(this.d.statusDir, project);
@@ -92,17 +115,15 @@ export class StatusBoard {
     const unproduced = unproducedContracts(all);
     const sections: string[] = [];
     for (const s of states) sections.push(await this.section(project, s, unproduced.get(s.card.id)));
-    const finished = this.d.db
-      .all<{ id: string }>(
-        "SELECT id FROM cards WHERE project = ? AND status IN ('done', 'cancelled') ORDER BY id",
-        project.slug,
-      )
-      .map((r) => r.id);
+    const finished = all
+      .filter((c) => FINISHED.includes(c.status))
+      .sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }))
+      .map((c) => this.ref(project.slug, c.id));
     const head = [
       `# Cards of ${project.name} (${project.slug})`,
       `Updated ${this.d.now().toISOString()}. Unfinished cards only; done and cancelled cards are on the board.`,
       this.d.machine?.() ?? "",
-      finished.length > 0 ? `Ids of done and cancelled cards (never reuse them): ${finished.join(", ")}` : "",
+      finished.length > 0 ? `Done and cancelled cards: ${finished.join(", ")}` : "",
       // Verbatim, one per line: a consumes must copy one of them exactly (FIX-13).
       produced.length > 0
         ? `Contracts produced by unfinished or done cards (copy them exactly into consumes):\n${produced.map((c) => `- ${c}`).join("\n")}`
@@ -121,7 +142,7 @@ export class StatusBoard {
       if (!s.fang || !ACTIVE.includes(s.card.status)) continue;
       const file = transcriptFile(s.card.id);
       keep.add(file);
-      this.save(join(dir, file), this.transcript(s.card, s.fang));
+      this.save(join(dir, file), this.transcript(project.slug, s.card, s.fang));
     }
     // Only the files the board writes are cleaned up: anything else here (a tool's folder, a note) is not ours.
     for (const f of readdirSync(dir, { withFileTypes: true }))
@@ -136,7 +157,7 @@ export class StatusBoard {
         c.kind === "boros"
           ? "project-wide: the chat project events go to"
           : c.kind === "card"
-            ? `card ${c.cardId ?? "?"}`
+            ? `card ${c.cardId ? this.ref(project.slug, c.cardId) : "?"}`
             : `subject: ${c.title}`;
       return `- ${oneLine(c.title, 200)} (${c.kind} chat ${c.id}) — shaping ${shaping}`;
     });
@@ -150,15 +171,23 @@ export class StatusBoard {
   }
 
   /** One card and its live state, masked like the status file; null when the project's cache has no such card. */
-  async details(project: string, cardId: string): Promise<CardDetails | null> {
+  async details(project: string, ref: string): Promise<CardDetails | null> {
     const row = this.d.db.get<{ json: string }>(
       "SELECT json FROM cards WHERE project = ? AND id = ?",
       project,
-      cardId,
+      ref,
     );
-    if (!row) return null;
-    const s = this.state(project, JSON.parse(row.json) as Card);
-    const changed = s.fang ? await this.changedFiles(project, cardId) : null;
+    // A card made before ADR 0035 is still found by its old id.
+    const card = row
+      ? (JSON.parse(row.json) as Card)
+      : this.d.db
+          .all<{ json: string }>("SELECT json FROM cards WHERE project = ?", project)
+          .map((r) => JSON.parse(r.json) as Card)
+          .find((c) => c.alias === ref);
+    if (!card) return null;
+    const cardId = card.id;
+    const s = this.state(project, card);
+    const changed = s.fang ? await this.changedFiles(project, card) : null;
     return maskStrings({
       card: s.card,
       fang: s.fang,
@@ -186,7 +215,7 @@ export class StatusBoard {
           s.card.status === "awaiting_approval"
             ? "waiting for the user's Face ID to merge"
             : (s.question ?? s.error ?? "no reason recorded");
-        return `- ${s.card.id} (${s.card.status}): ${oneLine(why, 300)}`;
+        return `- ${this.ref(project, s.card.id)} (${s.card.status}): ${oneLine(why, 300)}`;
       });
     return lines.length === 0 ? "" : maskSecrets(lines.join("\n"));
   }
@@ -245,22 +274,23 @@ export class StatusBoard {
 
   private async section(project: Project, s: CardState, unproduced?: string[]): Promise<string> {
     const c = s.card;
+    const deps = (card: Card): string => card.dependsOn.map((d) => this.ref(project.slug, d)).join(", ");
     // A backlog card has no scope or fang yet: what it is about, and what update_card may have given it.
     if (c.status === "backlog") {
       const backlog = [
-        `## ${c.id} ${c.title}`,
+        `## ${this.name(project.slug, c)} ${c.title}`,
         `- status: backlog · lane: ${c.backlog ?? "near-term"}${c.priorityCritical ? " · priority: critical" : ""}`,
         `- repo: ${c.repo} · type: ${c.type}`,
         `- description: ${oneLine(c.description ?? "(none)", MAX_ENTRY)}`,
       ];
-      if (c.dependsOn.length > 0) backlog.push(`- depends on: ${c.dependsOn.join(", ")}`);
+      if (c.dependsOn.length > 0) backlog.push(`- depends on: ${deps(c)}`);
       if (c.acceptance.length > 0) backlog.push(acceptanceLines(c));
       return maskSecrets(backlog.join("\n"));
     }
     const lines = [
-      `## ${c.id} ${c.title}`,
+      `## ${this.name(project.slug, c)} ${c.title}`,
       `- status: ${c.status}`,
-      `- repo: ${c.repo} · type: ${c.type} · risk: ${c.risk} · depends on: ${c.dependsOn.join(", ") || "none"}`,
+      `- repo: ${c.repo} · type: ${c.type} · risk: ${c.risk} · depends on: ${deps(c) || "none"}`,
       // Whole lists: update_card replaces them, so the head needs every entry to add one.
       `- consumes: ${c.consumes.join(", ") || "none"} · produces: ${c.produces.join(", ") || "none"}`,
       `- write scope: ${c.writeScope.join(", ")}`,
@@ -272,7 +302,7 @@ export class StatusBoard {
     lines.push(
       `- tokens: ${s.tokens === null ? "not started" : `${s.tokens.toLocaleString("en")} of ${c.tokenBudget.toLocaleString("en")} budget`}`,
     );
-    const changed = await this.changedFiles(project.slug, c.id);
+    const changed = await this.changedFiles(project.slug, c);
     if (changed) lines.push(`- changed files in the worktree: ${changed.join(", ") || "none"}`);
     if (s.report) lines.push(`- last fang report: ${oneLine(s.report, MAX_ENTRY)}`);
     if (s.fang && ACTIVE.includes(c.status)) lines.push(`- transcript: ${transcriptFile(c.id)}`);
@@ -280,8 +310,8 @@ export class StatusBoard {
   }
 
   /** Files the fang changed, committed or not; null when the card has no worktree. */
-  private async changedFiles(project: string, cardId: string): Promise<string[] | null> {
-    const worktree = join(this.d.worktreesDir, project, cardId);
+  private async changedFiles(project: string, card: Card): Promise<string[] | null> {
+    const worktree = this.d.runner.worktreeOf(project, card);
     if (!existsSync(worktree)) return null;
     const git = new Git(worktree);
     const files = new Set<string>();
@@ -306,13 +336,16 @@ export class StatusBoard {
     return [...files].sort();
   }
 
-  private transcript(card: Card, fang: string): string {
+  private transcript(project: string, card: Card, fang: string): string {
     const entries = this.d.sessions
       .messages(fang)
       .slice(-TRANSCRIPT_ENTRIES)
       .map((m) => entry(m));
     return maskSecrets(
-      [`# ${card.id} transcript (last ${TRANSCRIPT_ENTRIES} entries, masked)`, ...entries].join("\n\n"),
+      [
+        `# ${this.ref(project, card.id)} transcript (last ${TRANSCRIPT_ENTRIES} entries, masked)`,
+        ...entries,
+      ].join("\n\n"),
     );
   }
 
@@ -326,8 +359,9 @@ function isBoardFile(name: string): boolean {
   return name === CARDS_FILE || name.endsWith(".transcript.md");
 }
 
+/** A card's transcript file: named after a filesystem-safe form of its id (`web-12` for `web#12`, ADR 0035). */
 export function transcriptFile(cardId: string): string {
-  return `${cardId}.transcript.md`;
+  return `${fileSafeCardRef(cardId)}.transcript.md`;
 }
 
 /** Masks every string of a JSON value, one by one: masking the serialised text could break it. */

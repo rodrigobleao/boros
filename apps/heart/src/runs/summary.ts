@@ -1,12 +1,14 @@
-import type {
-  Card,
-  Decision,
-  DigestItem,
-  DigestKind,
-  InterviewOutcome,
-  RunKind,
-  RunSummary,
-  RunTokens,
+import {
+  type Card,
+  cardMentions,
+  type Decision,
+  type DigestItem,
+  type DigestKind,
+  type InterviewOutcome,
+  issueCardId,
+  type RunKind,
+  type RunSummary,
+  type RunTokens,
 } from "@boros/shared";
 
 /** A card a run names. */
@@ -56,7 +58,8 @@ export const NO_TOKENS: RunTokens = {
 };
 
 const PARKED = new Set<Card["status"]>(["needs_decision", "awaiting_approval"]);
-const CARD_ID = /\b[A-Z][A-Z0-9]*-\d+\b/g;
+/** A bare `#12` in a card's text: an issue of the card's own repository (ADR 0035). */
+const OWN_ISSUE = /(?<![\w/#-])#(\d+)(?![\w#])/g;
 
 const within = (at: string, run: Pick<RunRecord, "startedAt" | "endedAt">) =>
   at >= run.startedAt && at <= run.endedAt;
@@ -65,7 +68,14 @@ const ref = (c: Pick<Card, "id" | "title">): RunCardRef => ({ card: c.id, title:
 
 /** The cards a card's title or description names. */
 function mentions(card: Card): Set<string> {
-  return new Set(`${card.title}\n${card.description ?? ""}`.match(CARD_ID) ?? []);
+  const text = `${card.title}\n${card.description ?? ""}`;
+  const own = [...text.matchAll(OWN_ISSUE)].map((m) => issueCardId(card.repo, Number(m[1])));
+  return new Set([...cardMentions(text), ...own]);
+}
+
+/** Whether the references hold the card's id or its old id. */
+function named(refs: Set<string>, card: Card): boolean {
+  return refs.has(card.id) || (card.alias !== undefined && refs.has(card.alias));
 }
 
 /**
@@ -73,7 +83,7 @@ function mentions(card: Card): Set<string> {
  * card and left the handoff on its issue.
  */
 function blockedAction(card: Card, created: Card[]): string {
-  const forIt = created.filter((c) => c.id !== card.id && mentions(c).has(card.id)).map((c) => c.id);
+  const forIt = created.filter((c) => c.id !== card.id && named(mentions(c), card)).map((c) => c.id);
   return forIt.length > 0
     ? `boros created ${forIt.join(", ")} for it`
     : "boros stopped it and left the handoff on its issue; retry it once the cause is fixed";
@@ -106,7 +116,8 @@ export function buildRunSummary(run: RunRecord, facts: RunFacts): RunSummary {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   const created = createdCards.map((c) => ({
     ...ref(c),
-    kind: c.type === "fix" || c.id.startsWith("FIX-") ? ("fix" as const) : ("follow-up" as const),
+    kind:
+      c.type === "fix" || (c.alias ?? c.id).startsWith("FIX-") ? ("fix" as const) : ("follow-up" as const),
     status: c.status,
   }));
   const decisions = facts.decisions

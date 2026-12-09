@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CARD_REF } from "./card-ref";
 import { BacklogLane, Card, type CardStatus, DigestItem, Project } from "./domain";
 import { type EventName, type NotificationLevel, Role, RuntimeId, Tier } from "./settings";
 
@@ -28,7 +29,7 @@ export const RunCommandAction = z
     action: z.literal("run_command"),
     command: HeadCommand,
     /** `bite` only: the card to run, instead of the next ready one. */
-    card: Card.shape.id.optional(),
+    card: z.string().regex(CARD_REF, "#12, repo#12 or AREA-N").optional(),
     /** `lick_all` only: the backlog lane, near-term when absent. */
     lane: BacklogLane.optional(),
     offer: z.boolean().default(false),

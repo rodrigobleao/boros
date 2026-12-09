@@ -432,4 +432,10 @@ export const MIGRATIONS: Array<{ version: number; sql: string }> = [
       UPDATE usage SET weekly_at = at WHERE weekly_used IS NOT NULL OR weekly_resets_at IS NOT NULL;
     `,
   },
+  {
+    // A card is its issue (ADR 0035, HEART-45): each old `AREA-N` id the heart has moved its stored keys from, and
+    // the id they moved to.
+    version: 18,
+    sql: `CREATE TABLE card_aliases (project TEXT NOT NULL, alias TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (project, alias));`,
+  },
 ];

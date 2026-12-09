@@ -2,6 +2,7 @@ import type { Card } from "@boros/shared";
 import type { EvalCase } from "./case";
 import {
   buildCase,
+  byOldId,
   type CaseSource,
   type Commit,
   commitCases,
@@ -52,7 +53,7 @@ export interface SeedResult {
  * together, with the hold-out and smoke subsets marked. Writes nothing when fewer than 15 qualify.
  */
 export async function seedSuite(source: CaseSource): Promise<SeedResult> {
-  const cards = await source.backend.listCards(source.project);
+  const cards = (await source.backend.listCards(source.project)).map(byOldId);
   const suite = await openSuite(source.evalsDir);
   const present = new Set(suite.cases.map((c) => c.id));
   const skipped: SeedResult["skipped"] = [];

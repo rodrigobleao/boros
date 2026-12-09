@@ -7,6 +7,7 @@ import {
   type DigestItem,
   type DigestKind,
   type DigestVerb,
+  displayCardRef,
   type FlowMetrics,
   type Settings,
   type UndoEntry,
@@ -34,6 +35,8 @@ export interface DigestDeps {
   settings: () => Settings["notifications"];
   projects: () => string[];
   sources: (project: string) => Promise<DigestSources>;
+  /** Whether a project has one repository: its cards read `#12` there, `repo#12` otherwise (ADR 0035). */
+  singleRepo?: (project: string) => boolean;
   /** Send a project's digest to the user (a notification of event digest.ready). */
   send: (project: string, title: string, body: string, url: string) => void;
   now: () => Date;
@@ -87,6 +90,11 @@ const minutes = (hhmm: string) => {
 export class DigestService {
   constructor(private readonly d: DigestDeps) {}
 
+  /** How the digest names a card. */
+  private ref(project: string, id: string): string {
+    return displayCardRef(id, this.d.singleRepo?.(project) ?? false);
+  }
+
   /** A merged card goes in the next digest, collapsed with the others into one line. */
   recordMerged(project: string, card: Pick<Card, "id" | "title">): void {
     this.d.db.run(
@@ -120,7 +128,7 @@ export class DigestService {
       project,
       `${EXTENSION_REF}${card.id}`,
       card.id,
-      `${card.id}: token budget extended automatically`,
+      `${this.ref(project, card.id)}: token budget extended automatically`,
       detail,
       this.d.now().toISOString(),
     );
@@ -154,21 +162,21 @@ export class DigestService {
         kind: "decision" as const,
         ref: x.id,
         card: x.card,
-        title: `${x.id} · ${x.card}: ${x.question}`,
+        title: `${x.id} · ${this.ref(project, x.card)}: ${x.question}`,
         detail: `${x.choice}${x.rationale ? ` — ${x.rationale}` : ""} (confidence ${x.confidence}, ${x.door} door)`,
       })),
       ...sources.actions.map((x) => ({
         kind: "action" as const,
         ref: x.id,
         card: x.card,
-        title: `${x.id} · ${x.card}: ${x.action}`,
+        title: `${x.id} · ${this.ref(project, x.card)}: ${x.action}`,
         detail: x.summary,
       })),
       ...sources.stuck.map(({ card, why }) => ({
         kind: PARKED.has(card.status) ? ("parked" as const) : ("failure" as const),
         ref: card.id,
         card: card.id,
-        title: `${card.id} ${card.title} (${card.status})`,
+        title: `${this.ref(project, card.id)} ${card.title} (${card.status})`,
         detail: why,
       })),
     ];
@@ -371,7 +379,7 @@ export class DigestService {
       this.d.send(
         project,
         `${project}: your digest`,
-        digestText(digest).slice(0, 300),
+        digestText(digest, this.d.singleRepo?.(project) ?? false).slice(0, 300),
         `/p/${project}/digest`,
       );
       sent.push(project);
@@ -449,7 +457,7 @@ const HEADINGS: Record<DigestKind, string> = {
  * not run, merged cards in one line, quota, then the week's flow metrics (last, so a notification cut short keeps
  * what waits for the user).
  */
-export function digestText(digest: Digest & { flow?: FlowMetrics }): string {
+export function digestText(digest: Digest & { flow?: FlowMetrics }, singleRepo = false): string {
   const lines: string[] = [];
   for (const kind of ["decision", "action", "failure", "parked", "note"] as const) {
     const items = digest.items.filter((i) => i.kind === kind);
@@ -462,7 +470,10 @@ export function digestText(digest: Digest & { flow?: FlowMetrics }): string {
   }
   if (digest.idle.length > 0) lines.push("Did not run:", ...digest.idle.map((l) => `  ${l}`));
   const merged = digest.items.filter((i) => i.kind === "merged");
-  if (merged.length > 0) lines.push(`Merged (${merged.length}): ${merged.map((i) => i.ref).join(", ")}`);
+  if (merged.length > 0)
+    lines.push(
+      `Merged (${merged.length}): ${merged.map((i) => displayCardRef(i.ref, singleRepo)).join(", ")}`,
+    );
   if (digest.quota.length > 0) lines.push(`Quota: ${digest.quota.join("; ")}`);
   if (lines.length === 0) lines.push("Nothing waits for you.");
   const flow = digest.flow ? flowText(digest.flow) : [];
