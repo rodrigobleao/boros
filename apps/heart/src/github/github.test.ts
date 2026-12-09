@@ -150,3 +150,26 @@ describe("the failed jobs of a ref", () => {
     ]);
   });
 });
+
+describe("release lookups", () => {
+  /** A GitHub that answers every request with `body` and `status`. */
+  const answering = (status: number, body: unknown) =>
+    GitHub.withToken("test", async () => json(body, status));
+
+  it("reads a missing tag as null and a missing release as false", async () => {
+    const gh = answering(404, { message: "Not Found" });
+    expect(await gh.tagCommit("o/r", "v0.1.0")).toBeNull();
+    expect(await gh.hasRelease("o/r", "v0.1.0")).toBe(false);
+  });
+
+  it("reads the commit a tag points to", async () => {
+    const gh = answering(200, { ref: "refs/tags/v0.1.0", object: { sha: "abc", type: "commit" } });
+    expect(await gh.tagCommit("o/r", "v0.1.0")).toBe("abc");
+    expect(await gh.hasRelease("o/r", "v0.1.0")).toBe(true);
+  });
+
+  it("refuses the merge commit of a pull request that is not merged", async () => {
+    const gh = answering(200, { merged: false, merge_commit_sha: "abc" });
+    await expect(gh.mergeCommit("o/r", 7)).rejects.toThrow("not merged");
+  });
+});

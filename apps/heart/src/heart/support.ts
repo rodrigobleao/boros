@@ -7,6 +7,7 @@ import type { Db } from "../db/database";
 import type { QuotaWindow } from "../feast/usage";
 import type { BorosPaths } from "../paths";
 import type { LockfileExec } from "../pipeline/recovery";
+import type { ReleaseHost } from "../release/host";
 import type { RuntimeAdapter } from "../runtimes/types";
 import type { LoadSignals } from "../scheduler/parallel";
 import {
@@ -49,6 +50,11 @@ export interface HeartDeps {
   >;
   /** How often to look at CI while waiting to merge (tests shorten it). */
   checksPollMs?: number;
+  /**
+   * boros's own releases (ADR 0042). The host defaults to GitHub when `github` is given; without a host, boros cuts no
+   * release. Tests shorten the waits.
+   */
+  release?: { host?: ReleaseHost; checksTimeoutMs?: number; retryMs?: number };
   /** Tokens a research session may spend (ADR 0025); tests lower it. */
   researchTokenCap?: number;
   /** Runs the package manager that regenerates a conflicted lockfile (FIX-87); tests use a fake. */

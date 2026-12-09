@@ -529,6 +529,8 @@ export class HeartScheduling {
     // Before the self-update, which may take minutes: the report says "updating" meanwhile.
     this.lastTickAt = this.now();
     if (!offline) await this.updater.maybeUpdate().catch((e) => this.problem(e, "self-update"));
+    // A due release starts in the background: its CI wait never holds the tick (ADR 0042).
+    if (!offline) this.releases?.maybeRelease();
     return feast;
   }
 
