@@ -299,7 +299,7 @@ export class HeartScheduling {
     return [...this.running.keys()].filter((k) => !parked.has(k) && k !== this.express).length;
   }
 
-  /** Whether a critical fix runs in the express slot now (a parked one leaves it free). */
+  /** Whether a critical fix (never another type: the slot is for bugs) runs in the express slot now (a parked one leaves it free). */
   expressBusy(this: Heart): boolean {
     const key = this.express;
     if (!key || !this.running.has(key)) return false;
@@ -349,7 +349,10 @@ export class HeartScheduling {
     return left;
   }
 
-  /** With every slot taken, one critical fix starts at once in the express slot. */
+  /**
+   * With every slot taken, one critical fix starts at once in the express slot. Only fixes: the slot exists to repair
+   * a bug without waiting; a critical card of another type goes first in the queue but waits for a normal slot.
+   */
   startExpress(this: Heart, projects: Project[], cardsBy: Map<string, Card[]>): void {
     if (this.diskLow || this.expressBusy()) return;
     for (const project of projects) {

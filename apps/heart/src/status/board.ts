@@ -259,7 +259,8 @@ export class StatusBoard {
     }
     const lines = [
       `## ${c.id} ${c.title}`,
-      `- status: ${c.status}`,
+      // Critical priority reads the same for every type and status (FIX-111).
+      `- status: ${c.status}${c.priorityCritical ? " · priority: critical" : ""}`,
       `- repo: ${c.repo} · type: ${c.type} · risk: ${c.risk} · depends on: ${c.dependsOn.join(", ") || "none"}`,
       // Whole lists: update_card replaces them, so the head needs every entry to add one.
       `- consumes: ${c.consumes.join(", ") || "none"} · produces: ${c.produces.join(", ") || "none"}`,
