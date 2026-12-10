@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { branchName, type Card, type Project } from "@boros/shared";
-import { Git, keptRef } from "../../git";
+import { brokenWorktree, Git, keptRef, setWorktreeAside } from "../../git";
 import type { FangReport } from "../../sessions/protocol";
 import {
   abortRebase,
@@ -102,7 +102,9 @@ export class RunnerBranches {
     const worktree = join(this.d.worktreesDir, project.slug, card.id);
     // Its agents resume after the restart, told why it happened.
     this.resumable.setReason(project.slug, card.id, DRAIN_REASON);
-    if (existsSync(worktree)) await this.keepWork(worktree, `wip(${card.id}): kept for a restart`);
+    // A broken worktree is left as it is: the next run sets it aside with its files.
+    if (existsSync(worktree) && !brokenWorktree(worktree))
+      await this.keepWork(worktree, `wip(${card.id}): kept for a restart`);
     // A retry already continues on its branch, with the reason it was retried.
     if (this.isRetry(project.slug, card.id)) return;
     const repo = project.repos.find((r) => r.name === card.repo);
@@ -333,8 +335,9 @@ export class RunnerBranches {
     message: string,
   ): Promise<boolean> {
     try {
+      if (brokenWorktree(worktree)) await this.salvage(project, card, worktree);
       // An empty folder holds no work, and is no worktree git could read.
-      if (existsSync(worktree) && readdirSync(worktree).length > 0)
+      else if (existsSync(worktree) && readdirSync(worktree).length > 0)
         await this.keepWork(worktree, message, this.branchOf(project.slug, card));
       return true;
     } catch (e) {
@@ -345,6 +348,24 @@ export class RunnerBranches {
       );
       return false;
     }
+  }
+
+  /**
+   * Keep the files of a worktree whose repository is gone (FIX-130) in a salvage folder beside the worktrees, and
+   * name it on the card's issue. The next worktree is made from the card's branch.
+   */
+  async salvage(this: CardRunner, project: Project, card: Card, worktree: string): Promise<void> {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const folder = join(dirname(this.d.worktreesDir), "salvage", project.slug, `${card.id}-${stamp}`);
+    setWorktreeAside(worktree, folder);
+    const branch = this.branchOf(project.slug, card);
+    const body = `### boros set a broken worktree aside\n\nThe card's worktree pointed to a repository that is not there. Its files, committed or not (without \`node_modules\`), are kept in \`${folder}\`. The card's worktree is made again from branch \`${branch}\`.`;
+    // The files are safe by now: a comment that fails must not stop the card.
+    await this.d.backend
+      .comment(project, card, body)
+      .catch((e: unknown) =>
+        this.d.notify("heart.problem", `Could not comment on ${card.id}`, `${folder}: ${errorText(e)}`),
+      );
   }
 
   /** Remove a card's worktree once its work is kept. False: it could not be, and the worktree stays. */

@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../test/temp";
-import { Git, unsafePush } from "./git";
+import { brokenWorktree, Git, setWorktreeAside, unsafePush } from "./git";
 import { cardStart } from "./pipeline/recovery";
 
 const git = (cwd: string, ...args: string[]) =>
@@ -252,5 +252,36 @@ describe("keeping a worktree's unfinished work (FIX-137)", () => {
     mkdirSync(join(code, "inside"));
 
     await expect(new Git(join(code, "inside")).keepWork("wip: kept")).rejects.toThrow("not a git worktree");
+  });
+});
+
+describe("a worktree whose repository is gone (FIX-130)", () => {
+  it("is told apart from a valid worktree and from a folder without a gitfile", () => {
+    const r = repo();
+    const worktree = join(r.code, "..", "wt");
+    git(r.code, "worktree", "add", "-q", worktree);
+    expect(brokenWorktree(worktree)).toBe(false);
+    expect(brokenWorktree(r.code)).toBe(false);
+    expect(brokenWorktree(join(r.code, "..", "none"))).toBe(false);
+
+    writeFileSync(join(worktree, ".git"), "gitdir: ../gone/.git/worktrees/wt\n");
+
+    expect(brokenWorktree(worktree)).toBe(true);
+  });
+
+  it("is moved aside without its dependencies, never following a link out of it", () => {
+    const root = tempDir("git-aside");
+    const from = join(root, "wt");
+    mkdirSync(join(from, "apps/a/node_modules"), { recursive: true });
+    mkdirSync(join(root, "elsewhere/node_modules"), { recursive: true });
+    writeFileSync(join(from, "apps/a/file.ts"), "kept\n");
+    symlinkSync(join(root, "elsewhere"), join(from, "link"));
+
+    setWorktreeAside(from, join(root, "salvage/wt"));
+
+    expect(existsSync(from)).toBe(false);
+    expect(readFileSync(join(root, "salvage/wt/apps/a/file.ts"), "utf8")).toBe("kept\n");
+    expect(existsSync(join(root, "salvage/wt/apps/a/node_modules"))).toBe(false);
+    expect(existsSync(join(root, "elsewhere/node_modules"))).toBe(true);
   });
 });
