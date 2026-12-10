@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
-import { GitHub } from "./github";
+import { GitHub, sharedGitHub } from "./github";
 import { DbOutbox, MemoryOutbox, outboxMarker } from "./outbox";
 import { fileGitHub, readComments } from "./outbox-fake";
 
@@ -87,6 +87,69 @@ describe("the GitHub write outbox", () => {
     const sending = gh.comment("acme/app", 3, "slow");
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await gh.replayOutbox()).toMatchObject({ sent: 0, found: 0 });
+    release();
+    await sending;
+    expect(readComments(server)).toHaveLength(1);
+  });
+
+  it("builds one GitHub for concurrent first callers, so the outbox is replayed once", async () => {
+    let builds = 0;
+    const server = join(tempDir("outbox"), "github.json");
+    const outbox = new MemoryOutbox();
+    outbox.add({
+      id: "e1",
+      repo: "acme/app",
+      number: 3,
+      body: "left",
+      boot: "old",
+      createdAt: new Date().toISOString(),
+    });
+    const github = sharedGitHub(async () => {
+      builds++;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const gh = GitHub.withToken("test", fileGitHub(server), { outbox });
+      await gh.replayOutbox();
+      return gh;
+    });
+    const [a, b] = await Promise.all([github(), github()]);
+    expect(a).toBe(b);
+    expect(builds).toBe(1);
+    expect(readComments(server)).toHaveLength(1);
+  });
+
+  it("builds again after a failed build", async () => {
+    let builds = 0;
+    const github = sharedGitHub(async () => {
+      builds++;
+      if (builds === 1) throw new Error("gh auth token failed");
+      return GitHub.withToken("test");
+    });
+    await expect(github()).rejects.toThrow("gh auth token failed");
+    await expect(github()).resolves.toBeInstanceOf(GitHub);
+    expect(builds).toBe(2);
+  });
+
+  it("never replays a comment another client of the same process is sending", async () => {
+    const server = join(tempDir("outbox"), "github.json");
+    const outbox = new MemoryOutbox();
+    let release = () => {};
+    const sender = GitHub.withToken(
+      "test",
+      fileGitHub(server, {
+        onComment: (store) =>
+          new Promise((resolve) => {
+            release = () => {
+              store();
+              resolve(new Response("{}", { status: 201, headers: { "content-type": "application/json" } }));
+            };
+          }),
+      }),
+      { outbox },
+    );
+    const sending = sender.comment("acme/app", 3, "slow");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const other = GitHub.withToken("test", fileGitHub(server), { outbox });
+    expect(await other.replayOutbox()).toMatchObject({ sent: 0, found: 0 });
     release();
     await sending;
     expect(readComments(server)).toHaveLength(1);

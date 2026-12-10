@@ -30,6 +30,27 @@ export interface OutboxReplay {
 /** Clock slack when looking for a replayed comment: GitHub's clock may run behind this machine's. */
 const REPLAY_SLACK_MS = 10 * 60_000;
 
+/**
+ * This process, for the outbox: shared by every GitHub it builds, so a replay never takes a comment another client of
+ * the same process is still sending for one left by an earlier process.
+ */
+const PROCESS_BOOT = randomUUID();
+
+/**
+ * A factory that builds its GitHub once, however many callers ask at the same time: concurrent first calls share one
+ * build (one queue, one outbox replay). A failed build is tried again at the next call.
+ */
+export function sharedGitHub(build: () => Promise<GitHub>): () => Promise<GitHub> {
+  let pending: Promise<GitHub> | null = null;
+  return () => {
+    pending ??= build().catch((e: unknown) => {
+      pending = null;
+      throw e;
+    });
+    return pending;
+  };
+}
+
 /** How long a merge GitHub is already doing may take to land: checks of the pull request, and the gap between them. */
 const MERGE_CHECKS = 30;
 const MERGE_CHECK_MS = 2_000;
@@ -57,7 +78,7 @@ export class GitHub {
   /** The client's Octokit: every request it makes goes through the client's queue (ADR 0067). */
   readonly octokit: Octokit;
   /** This process: the outbox replays only what earlier processes left. */
-  private readonly boot = randomUUID();
+  private readonly boot = PROCESS_BOOT;
   private readonly outbox: OutboxStore | null;
 
   private constructor(
