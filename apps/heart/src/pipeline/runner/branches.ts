@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { branchName, type Card, type Project } from "@boros/shared";
-import { brokenWorktree, Git, keptRef, setWorktreeAside } from "../../git";
+import { brokenWorktree, Git, keptRef, restedWorktree, setWorktreeAside } from "../../git";
 import type { FangReport } from "../../sessions/protocol";
 import {
   abortRebase,
@@ -159,11 +159,12 @@ export class RunnerBranches {
   }
 
   /**
-   * Whether the card's last run was cut short (the heart was killed): it left its worktree, or the next run was
-   * killed too while reopening it (`interrupted:`). A run that ends removes its worktree itself.
+   * Whether the card's last run was cut short (the heart was killed): it left its worktree in use, or the next run was
+   * killed too while reopening it (`interrupted:`). A run that ends removes its worktree or rests it.
    */
   interrupted(this: CardRunner, project: string, cardId: string): boolean {
-    if (existsSync(join(this.d.worktreesDir, project, cardId))) return true;
+    const worktree = join(this.d.worktreesDir, project, cardId);
+    if (existsSync(worktree) && !restedWorktree(worktree)) return true;
     return Boolean(this.d.db.kvGet(`interrupted:${project}/${cardId}`));
   }
 
@@ -186,7 +187,8 @@ export class RunnerBranches {
    * The card's worktree. A run continues on the card's existing branch whenever that branch is on the remote (its
    * pull request is never overwritten, FIX-63), the card is retried or its last run was interrupted (its branch may
    * hold the only copy of its work); otherwise it starts the branch from the default branch. Only a restart from scratch (a retry `scratch`) starts over, on a new branch. A retry whose branch is
-   * gone says so on the issue.
+   * gone says so on the issue. The worktree an earlier run left is switched to the branch in place, keeping its
+   * installed dependencies (HEART-111). Reads the refs last fetched.
    */
   async openWorktree(
     this: CardRunner,
@@ -203,20 +205,21 @@ export class RunnerBranches {
     // Recorded before the leftover worktree goes: a kill before the new one is added must not lose this.
     const marker = `interrupted:${project.slug}/${card.id}`;
     if (interrupted) this.d.db.kvSet(marker, "1");
-    // A run cut short by a restart leaves its worktree behind: keep what is in it before removing it.
+    // A run cut short by a restart leaves its work uncommitted: keep it before anything touches the worktree. One
+    // git cannot read is set aside or removed, and made again.
     const message = `wip(${card.id}): kept before ${retry ? "a retry" : "a new run"}`;
-    if (!(await this.releaseWorktree(project, card, git, worktree, message)))
-      throw new Error(`The work in ${worktree} could not be kept, so it is not removed`);
-    if ((await git.tryRun("remote", "get-url", "origin")).ok) await git.tryRun("fetch", "--prune", "origin");
+    const reusable = await git.ownsWorktree(worktree);
+    const kept = reusable
+      ? await this.keepOrReport(project, card, worktree, message)
+      : await this.releaseWorktree(project, card, git, worktree, message);
+    if (!kept) throw new Error(`The work in ${worktree} could not be kept, so it is not removed`);
     // An interrupted run keeps a branch that was never pushed, like a retry.
     // Nor is a branch holding the work of a run that ended blocked ever started over, however the card came back.
     const holds = retry !== null || interrupted || this.holdsWork(project.slug, card.id, branch);
     const start = await cardStart(git, branch, { retry: holds, fresh: scratch });
     if (start.kind === "resume") {
-      if (start.ref.startsWith("refs/remotes/"))
-        await git.run("branch", "--no-track", "-f", branch, start.ref);
-      mkdirSync(dirname(worktree), { recursive: true });
-      await git.run("worktree", "add", worktree, branch);
+      const from = start.ref.startsWith("refs/remotes/") ? start.ref : null;
+      await this.checkOutCard(card, git, worktree, reusable, { branch, from });
       this.d.db.kvSet(marker, "");
       // Plain uncommitted work whose commit failed comes back at once; a resolution waits for the rebase.
       const wt = new Git(worktree);
@@ -234,11 +237,76 @@ export class RunnerBranches {
       );
       this.saveRetry(project.slug, card.id, { ...retry, found: false });
     }
-    await git.addWorktree(worktree, branch, base);
+    await this.checkOutCard(card, git, worktree, reusable, { branch, base });
     this.d.db.kvSet(marker, "");
     // The new branch exists now: a later restart continues on it.
     if (retry && scratch) this.saveRetry(project.slug, card.id, { ...retry, scratch: false });
     return { resumed: false, remote: null, scratch, interrupted };
+  }
+
+  /**
+   * Check the card's branch out: in the worktree it left when that works, otherwise in a new one. `from` moves the
+   * branch to the remote's before it is checked out; `base` starts the branch anew from there.
+   */
+  async checkOutCard(
+    this: CardRunner,
+    card: Card,
+    git: Git,
+    worktree: string,
+    reusable: boolean,
+    to: { branch: string; from: string | null } | { branch: string; base: string },
+  ): Promise<void> {
+    const move = async () => {
+      if ("from" in to && to.from !== null) await git.run("branch", "--no-track", "-f", to.branch, to.from);
+    };
+    if (reusable) {
+      try {
+        const wt = new Git(worktree);
+        await wt.detach();
+        await move();
+        await wt.switchTo(to.branch, "base" in to ? to.base : null);
+        return;
+      } catch (e) {
+        // Its work is kept already, so a worktree that cannot be switched (a stale lock, say) is made again.
+        this.d.notify(
+          "heart.problem",
+          `Could not reuse ${card.id}'s worktree`,
+          `${worktree} is made again: ${errorText(e)}`.slice(0, 500),
+        );
+        await git.removeWorktree(worktree);
+        rmSync(worktree, { recursive: true, force: true, maxRetries: 3 });
+      }
+    }
+    if ("base" in to) return git.addWorktree(worktree, to.branch, to.base);
+    await move();
+    mkdirSync(dirname(worktree), { recursive: true });
+    await git.run("worktree", "add", worktree, to.branch);
+  }
+
+  /**
+   * End a run's use of its worktree: its work is kept and the folder stays for the card's next run, which reuses its
+   * installed dependencies (HEART-111). One whose work cannot be kept is left exactly as it is.
+   */
+  async restWorktree(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    git: Git,
+    worktree: string,
+    message: string,
+  ): Promise<void> {
+    if (!(await this.keepOrReport(project, card, worktree, message))) return;
+    if (!(await git.ownsWorktree(worktree))) return git.removeWorktree(worktree);
+    try {
+      await new Git(worktree).rest();
+    } catch (e) {
+      this.d.notify(
+        "heart.problem",
+        `Could not keep ${card.id}'s worktree for its next run`,
+        `${worktree} is removed, its work kept: ${errorText(e)}`.slice(0, 500),
+      );
+      await git.removeWorktree(worktree);
+    }
   }
 
   /**

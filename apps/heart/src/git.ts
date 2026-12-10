@@ -61,10 +61,25 @@ export function unsafePush(args: readonly string[]): string | null {
  * such a worktree, so its work can only be kept as files.
  */
 export function brokenWorktree(path: string): boolean {
+  const dir = linkedGitDir(path);
+  return dir !== null && !existsSync(join(dir, "HEAD"));
+}
+
+/** The git folder a linked worktree's `.git` file points to; null when `path` is no linked worktree. */
+function linkedGitDir(path: string): string | null {
   const file = join(path, ".git");
-  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return null;
   const gitdir = /^gitdir: (.+)$/m.exec(readFileSync(file, "utf8"))?.[1]?.trim();
-  return gitdir !== undefined && !existsSync(join(resolve(path, gitdir), "HEAD"));
+  return gitdir === undefined ? null : resolve(path, gitdir);
+}
+
+/** In a rested worktree's git folder: the commit it was left at, with all its work kept (HEART-111). */
+const RESTED = "boros-rested";
+
+/** Whether a run ended and left this worktree for the card's next one (see Git.rest): nothing cut it short. */
+export function restedWorktree(path: string): boolean {
+  const dir = linkedGitDir(path);
+  return dir !== null && existsSync(join(dir, RESTED));
 }
 
 /**
@@ -131,6 +146,56 @@ export class Git {
     await this.tryRun("worktree", "prune");
   }
 
+  /** Whether `path` is a worktree of this repository that git can read. */
+  async ownsWorktree(path: string): Promise<boolean> {
+    if (linkedGitDir(path) === null || brokenWorktree(path)) return false;
+    const args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    const mine = await this.tryRun(...args);
+    const theirs = await new Git(path).tryRun(...args);
+    return mine.ok && theirs.ok && realpathSync(mine.out) === realpathSync(theirs.out);
+  }
+
+  /**
+   * Leave this worktree for the card's next run, once its work is kept: detached, so its branch is free for any other
+   * checkout, and holding only tracked files and installed dependencies.
+   */
+  async rest(): Promise<void> {
+    await this.detach();
+    await this.removeUntracked();
+    const dir = await this.run("rev-parse", "--absolute-git-dir");
+    writeFileSync(join(dir, RESTED), `${await this.head()}\n`);
+  }
+
+  /** Detach HEAD where it is, leaving any rebase or merge and every uncommitted change: keep the work first. */
+  async detach(): Promise<void> {
+    rmSync(join(await this.run("rev-parse", "--absolute-git-dir"), RESTED), { force: true });
+    const op = await this.operation();
+    if (op !== null) await this.run(op, "--abort");
+    await this.run("checkout", "-f", "--detach", "HEAD");
+  }
+
+  /**
+   * Switch a detached worktree to `branch` (made anew from `base` when given), leaving it as a new checkout would be,
+   * except for the ignored `node_modules` folders it already has.
+   */
+  async switchTo(branch: string, base: string | null): Promise<void> {
+    await this.run("checkout", "-f", ...(base === null ? [branch] : ["--no-track", "-B", branch, base]));
+    await this.removeUntracked();
+  }
+
+  private async removeUntracked(): Promise<void> {
+    // First what is not ignored (also a `node_modules` this commit does not ignore), then the ignored rest.
+    await this.run("clean", "-ffdq");
+    await this.run("clean", "-ffdqX", "-e", "!node_modules");
+  }
+
+  /** Rested, and untouched since: everything it held was kept when it was left. */
+  private async atRest(): Promise<boolean> {
+    const file = join(await this.run("rev-parse", "--absolute-git-dir"), RESTED);
+    if (!existsSync(file) || readFileSync(file, "utf8").trim() !== (await this.head())) return false;
+    return (await this.currentBranch()) === null && (await this.operation()) === null && this.isClean();
+  }
+
   /**
    * Keep everything uncommitted in this worktree (FIX-137), so removing it loses nothing: committed on its branch, or
    * (in the middle of a rebase or merge, or when the commit fails) snapshotted on `keptRef(branch)` without touching
@@ -140,6 +205,7 @@ export class Git {
     // Git walks up from a folder that is no worktree: never keep (or lose) another repository's state.
     if (realpathSync(await this.run("rev-parse", "--show-toplevel")) !== realpathSync(this.cwd))
       throw new Error(`${this.cwd} is not a git worktree`);
+    if (await this.atRest()) return false;
     const op = await this.operation();
     const on = await this.currentBranch();
     const name = branch ?? on ?? `detached/${basename(this.cwd)}`;
