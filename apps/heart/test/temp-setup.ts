@@ -59,5 +59,8 @@ export function quietGit(env: NodeJS.ProcessEnv): void {
 export default function setup(project: TestProject): () => void {
   project.provide("tempRun", `t${randomBytes(4).toString("hex")}`);
   quietGit(process.env);
-  return isolateTemp(tmpdir(), process.env);
+  const teardown = isolateTemp(tmpdir(), process.env);
+  // Never the developer's ~/.config/boros/config.yaml: a file in the run's folder, absent unless a test writes it.
+  process.env.BOROS_CONFIG = join(tmpdir(), "config.yaml");
+  return teardown;
 }

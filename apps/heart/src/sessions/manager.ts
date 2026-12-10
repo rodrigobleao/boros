@@ -19,7 +19,7 @@ import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import { inspects } from "../inspector/registry";
 import type { InspectorTool } from "../inspector/types";
-import { statusIn, storesIn } from "../paths";
+import { processPaths, statusIn, storesIn } from "../paths";
 import { type ResolvedRole, resolveCell, skippedText, toResolved } from "../routing/resolve";
 import {
   type AgentEvent,
@@ -31,7 +31,7 @@ import {
   type RuntimeAdapter,
   type SessionSupervisor,
 } from "../runtimes/types";
-import { buildPolicy, type SandboxPolicy } from "../sandbox/policy";
+import { buildPolicy, type SandboxPolicy, type StatePaths } from "../sandbox/policy";
 import type { ApiKeyGate } from "../secrets/proxy";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
@@ -210,6 +210,8 @@ export class SessionManager {
       settings: SettingsStore;
       adapters: Partial<Record<RuntimeId, RuntimeAdapter>>;
       transcriptsDir: string;
+      /** boros's own files no session may read: the heart's own paths. Default: this process's (processPaths). */
+      state?: StatePaths;
       usage: UsageSink;
       isolated: (runtime: RuntimeId) => boolean;
       brainVersion: string;
@@ -396,6 +398,7 @@ export class SessionManager {
       runtime,
       level: spec.level,
       project: spec.project,
+      state: this.deps.state ?? processPaths(),
       // Transcripts, caches and status files are siblings in the state folder.
       storesDir: storesIn(dirname(this.deps.transcriptsDir)),
       hiddenDirs: [
@@ -771,6 +774,41 @@ export class SessionManager {
         ...(project === null ? [] : [project]),
       )
       .map((r) => this.withMode(toInfo(r)));
+  }
+
+  /** The session's last `limit` messages, oldest first, without reading the ones before them. */
+  recentMessages(sessionId: string, limit: number): ChatMessage[] {
+    const kind = this.get(sessionId)?.kind;
+    return this.deps.db
+      .all<ChatMessage>(
+        "SELECT id, session_id AS sessionId, role, text, at FROM messages WHERE session_id = ? ORDER BY at DESC, rowid DESC LIMIT ?",
+        sessionId,
+        limit,
+      )
+      .reverse()
+      .map((m) => withQuestions(m, kind));
+  }
+
+  /**
+   * What a card's status needs from its fang's messages: the system messages and the reports, written at `since` or
+   * later, oldest first. Everything else stays unread.
+   */
+  statusMessages(sessionId: string, since: string): Array<{ role: ChatMessage["role"]; text: string }> {
+    return this.deps.db.all<{ role: ChatMessage["role"]; text: string }>(
+      `SELECT role, text FROM messages WHERE session_id = ? AND at >= ?
+         AND (role = 'system' OR (role = 'assistant' AND instr(text, 'boros-report') > 0))
+       ORDER BY at, rowid`,
+      sessionId,
+      since,
+    );
+  }
+
+  /** The session's newest message, to tell whether it has anything new; undefined when it has none. */
+  lastMessageMark(sessionId: string): { at: string; seq: number } | undefined {
+    return this.deps.db.get<{ at: string; seq: number }>(
+      "SELECT at, rowid AS seq FROM messages WHERE session_id = ? ORDER BY at DESC, rowid DESC LIMIT 1",
+      sessionId,
+    );
   }
 
   messages(sessionId: string): ChatMessage[] {

@@ -1,6 +1,6 @@
 import type { Card } from "@boros/shared";
 import { z } from "zod";
-import { decideParallelism } from "../scheduler/parallel";
+import { decideParallelism, type ParallelDecision } from "../scheduler/parallel";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { blockers, planBatch, readyQueue } from "../scheduler/select";
@@ -96,6 +96,37 @@ function verdicts(
       why: `unmet dependency: ${blockers(card, byId, input.frozenContracts).join(", ")}`,
     });
   return { verdicts: out, picks: plan.picked.map((c) => c.id) };
+}
+
+/**
+ * The parallelism decision the next tick takes, over every project's cards that could start (whatever the session's
+ * reach: the limit is the machine's, and only counts leave here).
+ */
+export function parallelismNow(ctx: InspectorContext): {
+  active: number;
+  resuming: number;
+  startable: number;
+  decision: ParallelDecision;
+} {
+  const slugs = reachable({ ...ctx, project: null }, undefined);
+  const all = typeof slugs === "string" ? [] : slugs;
+  const startable = all.reduce(
+    (n, slug) =>
+      n +
+      verdicts(
+        ctx,
+        slug,
+        ctx.cards.list(slug).map((c) => c.card),
+      ).picks.length,
+    0,
+  );
+  const { active, resuming, signals } = ctx.scheduling.load();
+  return {
+    active,
+    resuming,
+    startable,
+    decision: decideParallelism(active, startable + resuming, signals, ctx.settings().scheduler),
+  };
 }
 
 const inspectScheduler = defineTool({

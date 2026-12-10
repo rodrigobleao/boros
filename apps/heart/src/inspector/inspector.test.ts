@@ -9,7 +9,8 @@ import { borosPaths } from "../paths";
 import { FakeAdapter } from "../runtimes/fake";
 import { SettingsStore } from "../settings/store";
 import { PAGE_CHARS } from "./page";
-import { inspectorToolNames } from "./registry";
+import type { MachineProbe } from "./probe";
+import { inspectorToolNames, inspectorTools } from "./registry";
 import type { InspectorTool } from "./types";
 
 const brain = join(import.meta.dirname, "../../../../brain");
@@ -318,10 +319,20 @@ describe("inspector tools", () => {
       inspect_interviews: [{}],
       inspect_merge_queue: [{}],
       inspect_eat: [{}],
+      inspect_economy: [{}, { project: "app" }],
+      inspect_machine: [{}],
+      inspect_heart: [{}],
+      inspect_logs: [{}, { log: "error", lines: 5, contains: "x" }],
     };
     expect(Object.keys(inputs).sort()).toEqual(inspectorToolNames().sort());
+    // The machine is faked: these tools would otherwise read this Mac's disk, git checkout and heart logs.
+    const machine: MachineProbe = {
+      freeDiskGb: () => 10,
+      git: async () => "a".repeat(40),
+      tail: async () => "log line",
+    };
     for (const project of ["app", null])
-      for (const t of heart.inspectorTools(project))
+      for (const t of inspectorTools({ ...heart.inspectorContext(project), machine }))
         for (const input of [...(inputs[t.name] ?? []), undefined, { bogus: 1 }]) await t.handler(input);
     expect(dump(db)).toBe(before.db);
     expect(JSON.stringify([...backend.cards], null, 0)).toBe(before.backend);
