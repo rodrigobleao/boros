@@ -13,7 +13,7 @@ jobs:
         # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
         with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
-        with: { node-version-file: .nvmrc, cache: pnpm }
+        with: { node-version-file: .nvmrc }
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
@@ -31,7 +31,7 @@ jobs:
         # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
         with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
-        with: { node-version-file: .nvmrc, cache: pnpm }
+        with: { node-version-file: .nvmrc }
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:e2e
   # Crash-only (HEART-94): kill -9 the heart in every card state. No path filter, so no pull request that touches
@@ -45,6 +45,6 @@ jobs:
         # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
         with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
-        with: { node-version-file: .nvmrc, cache: pnpm }
+        with: { node-version-file: .nvmrc }
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:crash
