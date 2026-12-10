@@ -124,9 +124,9 @@ export class CardRunner extends mixins<RunnerMethods>(
    * refuses the resume.
    */
   freshStarts = new Map<string, () => Promise<string>>();
-  /** Fang sessions started fresh after a failed resume: if they fail too, every resume path failed (ADR 0031). */
+  /** Fang sessions started fresh after a failed resume: if they fail too, every resume path failed (HEART-22). */
   freshened = new Set<string>();
-  /** The checkpoints running cards leave when the heart's process ends on purpose (ADR 0031). */
+  /** The checkpoints running cards leave when the heart's process ends on purpose (HEART-22). */
   readonly checkpoints: CardCheckpoints;
 
   /** Running cards whose last CI wait ended because a CI incident holds them (project/card, FIX-97). */

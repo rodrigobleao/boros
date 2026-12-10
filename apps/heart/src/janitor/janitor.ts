@@ -44,7 +44,7 @@ export interface JanitorDeps {
   liveSessions: () => ReadonlySet<string>;
   /** Cards running now, as `<project>/<card>`. */
   runningCards: () => ReadonlySet<string>;
-  /** Cards with a stored checkpoint, as `<project>/<card>`: their worktree is kept for their resume (ADR 0031). */
+  /** Cards with a stored checkpoint, as `<project>/<card>`: their worktree is kept for their resume (HEART-22). */
   checkpointed?: () => ReadonlySet<string>;
   /** A card's last known status, or null when boros does not know the card. */
   cardStatus: (project: string, card: string) => CardStatus | null;
@@ -300,7 +300,7 @@ export class Janitor {
       for (const card of children(join(this.d.dirs.worktrees, project))) {
         const status = this.d.cardStatus(project, card);
         if (!status || !DONE.has(status) || running.has(`${project}/${card}`)) continue;
-        // Never the worktree of a card with a stored checkpoint, whatever its status says (ADR 0031).
+        // Never the worktree of a card with a stored checkpoint, whatever its status says (HEART-22).
         if (this.d.checkpointed?.().has(`${project}/${card}`)) continue;
         const path = join(this.d.dirs.worktrees, project, card);
         // A link is not a worktree boros made: what it points at may lie anywhere.

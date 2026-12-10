@@ -280,11 +280,15 @@ describe("the drain of a self-update (FIX-75)", SLOW, () => {
     await t.heart.tick();
     expect(t.restartedOn).toEqual([t.c.latest()]);
 
-    // The project is not eating: FIX-65's resume path starts it again on the first tick.
+    // The project is not eating: FIX-65's resume path starts it again on the first tick, still waiting for its
+    // answer (HEART-22); the answer resumes its session.
     const h = t.restart();
     expect(await h.recover()).toEqual(["boros/BOR-1"]);
     await h.tick();
     expect(h.runningCards()).toEqual(["boros/BOR-1"]);
+    expect(t.status("BOR-1")).toBe("needs_decision");
+    await until(() => h.runner.fangOf("boros", "BOR-1") !== null, WAIT);
+    await h.chat(h.runner.fangOf("boros", "BOR-1") ?? "", "use a");
     await h.idle();
     expect(t.status("BOR-1")).toBe("done");
   });

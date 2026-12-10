@@ -123,7 +123,7 @@ describe("a heart restart under the session supervisor (ADR 0058)", () => {
     );
   });
 
-  it("lets a card's fang finish its turn after the restart, then puts the card back in Ready", async () => {
+  it("lets a card's fang finish its turn after the restart, then resumes the card in its status (HEART-22)", async () => {
     const s = supervised();
     const t = setup({}, undefined, { supervisor: s.connect() });
     const project = t.heart.projects.get("app");
@@ -142,7 +142,9 @@ describe("a heart restart under the session supervisor (ADR 0058)", () => {
 
     s.runtime.answer("executor", "finished my turn after the restart");
     await next.idle();
-    expect(await status()).toBe("ready");
+    // Never back in Ready: it stays in progress, waiting for the tick that resumes it.
+    expect(await status()).toBe("in_progress");
+    expect(next.resumeList()).toEqual(["app/APP-1"]);
     expect(t.db.all("SELECT card_id FROM leases")).toEqual([]);
     const fangSession = t.db.get<{ id: string; state: string }>(
       "SELECT id, state FROM sessions WHERE kind = 'fang' AND card_id = 'APP-1'",
@@ -196,7 +198,7 @@ describe("a heart restart under the session supervisor (ADR 0058)", () => {
     expect(existsSync(worktree)).toBe(true);
   });
 
-  it("stops a fang whose turn does not finish in time after the restart, then puts the card back in Ready", async () => {
+  it("stops a fang whose turn does not finish in time after the restart, then resumes the card in its status (HEART-22)", async () => {
     const s = supervised();
     const t = setup({}, undefined, { supervisor: s.connect() });
     const project = t.heart.projects.get("app");
@@ -210,7 +212,8 @@ describe("a heart restart under the session supervisor (ADR 0058)", () => {
     const next = await restart(t, t.heart, s.connect, 20);
     await next.idle();
     expect(s.runtime.interrupts).toBe(1);
-    expect((await t.backend.listCards(project)).find((c) => c.id === "APP-1")?.status).toBe("ready");
+    expect((await t.backend.listCards(project)).find((c) => c.id === "APP-1")?.status).toBe("in_progress");
+    expect(next.resumeList()).toEqual(["app/APP-1"]);
     expect(t.db.all("SELECT card_id FROM leases")).toEqual([]);
     expect(s.host.list()).toEqual([]);
   });
@@ -329,7 +332,8 @@ describe("a heart restart under the session supervisor (ADR 0058)", () => {
     clock.ms += 91 * 60_000;
     await t.heart.tick();
     expect(t.restartedOn).toEqual([to]);
-    expect(t.db.kvGet("retry:boros/BOR-1")).toContain("checkpointed for a restart of boros");
+    // Its checkpoint resumes its session in the same worktree after the restart (HEART-22).
+    expect(t.heart.runner.checkpoints.get("boros", "BOR-1")?.reason).toBe("self-update");
     expect(shutdowns).toBe(1);
     const fang = t.db.get<{ id: string; state: string }>(
       "SELECT id, state FROM sessions WHERE kind = 'fang' AND card_id = 'BOR-1'",

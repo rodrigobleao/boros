@@ -392,7 +392,7 @@ export class Heart extends mixins<HeartMethods>(
       liveSessions: () => this.sessions.liveIds(),
       // A session that outlived a restart (ADR 0058) still works in its card's folders, though the card is not running.
       runningCards: () => new Set([...this.running.keys(), ...this.sessions.liveCards()]),
-      // A checkpointed card resumes in its worktree after the restart (ADR 0031).
+      // A checkpointed card resumes in its worktree after the restart (HEART-22).
       checkpointed: () => new Set(this.runner.checkpoints.keys()),
       cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
       removeWorktree: (project, card, path) => this.removeEndedWorktree(project, card, path),

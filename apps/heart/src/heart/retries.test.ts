@@ -235,7 +235,7 @@ describe("retrying a blocked card", () => {
       expect(files).toContain("src/second.ts");
       expect(t.backend.prs).toEqual([expect.objectContaining({ branch: BRANCH, merged: true })]);
     };
-    /** After a restart the card keeps its status and the first tick resumes it (ADR 0031). */
+    /** After a restart the card keeps its status and the first tick resumes it (HEART-22). */
     const resume = async (t: Awaited<ReturnType<typeof pushedCard>>) => {
       await t.heart.tick();
       await t.heart.idle();

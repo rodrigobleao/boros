@@ -420,7 +420,7 @@ describe("scheduling safety", () => {
     expect(h.sessions.messages(head.id).at(-1)?.text).toBe("ack: again");
   });
 
-  it("keeps cards that were running in progress after a restart, saying they resume (ADR 0031)", async () => {
+  it("keeps cards that were running in progress after a restart, saying they resume (HEART-22)", async () => {
     const {
       heart: h,
       backend,
@@ -740,7 +740,7 @@ describe("scheduling safety", () => {
     expect(env.backend.cards.get("app/APP-1")?.status).toBe("in_progress");
   });
 
-  it("resumes an orphaned review card with no lease at boot, keeping its status (ADR 0031)", async () => {
+  it("resumes an orphaned review card with no lease at boot, keeping its status (HEART-22)", async () => {
     const env = setup({ respond: () => "still working" });
     const project = env.heart.projects.get("app");
     await env.backend.createCard(

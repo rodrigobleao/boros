@@ -95,7 +95,7 @@ export function claudeOptions(opts: StartOptions, pluginPath: string | null): Op
     // Load the repository's own CLAUDE.md, rules, skills and settings exactly like Claude Code does, but never
     // the user's personal ~/.claude: projects stay standard and work the same with or without boros.
     settingSources: ["project"],
-    // A card resumes its session after a restart, even days later (ADR 0031): keep transcripts far past Claude's
+    // A card resumes its session after a restart, even days later (HEART-22): keep transcripts far past Claude's
     // 30-day default. Passed as flag settings, so nothing is written into the project's repository.
     settings: { cleanupPeriodDays: TRANSCRIPT_DAYS },
     systemPrompt: { type: "preset", preset: "claude_code", append: opts.instructions },

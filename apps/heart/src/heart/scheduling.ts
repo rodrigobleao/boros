@@ -46,7 +46,7 @@ const QUEUE_LIVE: ReadonlySet<CardStatus> = new Set<CardStatus>([
 
 const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci_cancelled"]);
 
-/** The statuses a card a restart interrupted keeps while it resumes (ADR 0031). */
+/** The statuses a card a restart interrupted keeps while it resumes (HEART-22). */
 const RESUMING: ReadonlySet<CardStatus> = new Set<CardStatus>([
   "in_progress",
   "review",
@@ -218,7 +218,7 @@ export class HeartScheduling {
   /**
    * Start again the cards a restart interrupted, in the free slots, before any new card and whatever the project's
    * eat state. A card interrupted mid-run keeps the status it had (in progress, review, waiting for the user) and resumes
-   * its session (ADR 0031). Like any card they wait while the disk is low or no slot is free (principle 7). A card
+   * its session (HEART-22). Like any card they wait while the disk is low or no slot is free (principle 7). A card
    * that is neither Ready nor in its run's status any more (the user cancelled it) or whose project was removed is
    * forgotten; one being edited, whose
    * write scope overlaps a running card's lease, or whose project's cards cannot be read, waits for a later tick.
@@ -240,7 +240,7 @@ export class HeartScheduling {
       const id = key.slice(slash + 1);
       const project = projects.find((p) => p.slug === slug);
       if (!project) {
-        // Its project was removed: it never resumes, so its run ends here with its checkpoint (ADR 0031).
+        // Its project was removed: it never resumes, so its run ends here with its checkpoint (HEART-22).
         this.runner.checkpoints.clear(slug, id);
         continue;
       }
@@ -261,11 +261,11 @@ export class HeartScheduling {
         continue;
       }
       const card = cards.find((c) => c.id === id);
-      // A card interrupted mid-run keeps its status while it resumes (ADR 0031): it is planned as a Ready one.
+      // A card interrupted mid-run keeps its status while it resumes (HEART-22): it is planned as a Ready one.
       const resuming = card !== undefined && RESUMING.has(card.status);
       if (!card || (card.status !== "ready" && !resuming)) {
         // Gone, or moved out of its run (cancelled, done, blocked, back in the backlog): it is not resumed, so its
-        // checkpoint is cleared and the janitor may remove its worktree once its run is over (ADR 0031).
+        // checkpoint is cleared and the janitor may remove its worktree once its run is over (HEART-22).
         this.runner.checkpoints.clear(slug, id);
         continue;
       }
@@ -292,7 +292,7 @@ export class HeartScheduling {
   }
 
   /**
-   * The cards to plan with: those a restart interrupted, waiting to resume in their run's status (ADR 0031), are
+   * The cards to plan with: those a restart interrupted, waiting to resume in their run's status (HEART-22), are
    * planned as Ready cards, so they wait for files and reservations like any card that starts.
    */
   asPlanned(this: Heart, slug: string, cards: Card[]): Card[] {
@@ -880,7 +880,7 @@ export class HeartScheduling {
       if (this.running.has(key)) continue;
       if (!this.wakeups.consume(w.project, w.card, this.now())) continue;
       const card = this.cachedCard(w.project, w.card);
-      // A card a restart interrupted keeps its status while it waits (ADR 0031).
+      // A card a restart interrupted keeps its status while it waits (HEART-22).
       if (card?.status !== "ready" && !(card && RESUMING.has(card.status))) {
         // Cancelled, finished or moved meanwhile: nothing waits for the quota any more.
         this.wakeups.clear(w.project, w.card);

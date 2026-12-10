@@ -150,7 +150,7 @@ describe("Claude sessions keep their transcripts for resumes", () => {
 });
 
 /**
- * What a Claude transcript holds after a quota refusal in the middle of a turn (ADR 0031). Recorded from boros fang
+ * What a Claude transcript holds after a quota refusal in the middle of a turn (HEART-22). Recorded from boros fang
  * transcripts on 2026-12-09 (~/.claude/projects/<cwd>/<session>.jsonl): only the shape is kept, every text and id is
  * replaced. The turn's tool call and its result are kept; then one synthetic assistant entry, with no output tokens,
  * says the limit was hit; the same session goes on after the message is sent again.
@@ -217,7 +217,7 @@ describe("a Claude transcript after a quota refusal mid-turn", () => {
   });
 });
 
-describe("resuming a card on boot (ADR 0031)", () => {
+describe("resuming a card on boot (HEART-22)", () => {
   afterEach(stopHeart);
 
   /** The fake runtime's fang sessions, with their index and the messages sent to each. */

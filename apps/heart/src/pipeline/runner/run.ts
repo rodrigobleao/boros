@@ -73,7 +73,7 @@ export class RunnerRun {
       // The run ended in this process: nothing of it is left for a restart to resume, unless it is held.
       if (outcome !== "held") {
         this.resumable.forget("fang", project.slug, card.id);
-        // Nor its checkpoint: its worktree is no longer kept for a resume (ADR 0031).
+        // Nor its checkpoint: its worktree is no longer kept for a resume (HEART-22).
         this.checkpoints.clear(project.slug, card.id);
         // Nor any quota wake-up: a parked card's stays until it is due.
         this.d.wakeups?.clear(project.slug, card.id);
@@ -174,7 +174,7 @@ export class RunnerRun {
       new Date().toISOString(),
     );
     let merged = false;
-    // A card checkpointed while it waited for the user keeps waiting for the answer (ADR 0031).
+    // A card checkpointed while it waited for the user keeps waiting for the answer (HEART-22).
     const checkpoint = this.checkpoints.get(project.slug, card.id);
     try {
       if (!checkpoint?.question) await this.d.setCardStatus(project, card, "in_progress");

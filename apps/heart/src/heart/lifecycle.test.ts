@@ -94,5 +94,8 @@ describe("the restart notification (FIX-80)", () => {
     expect(notice?.body).toContain(
       "continues on its branch if it has one, otherwise starts from the default branch",
     );
+    // It is resuming, never put back in Ready (HEART-22).
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("in_progress");
+    expect(notice?.title).toBe("APP-1 is resuming");
   });
 });

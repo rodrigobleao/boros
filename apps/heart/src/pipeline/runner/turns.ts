@@ -13,7 +13,7 @@ import { errorText, HELD_NOTE, HeldOffline, OFFLINE_REASON } from "./support";
  */
 export class RunnerTurns {
   /**
-   * A fang's turn, watched for a stall (watchedTurn). A session started fresh after a failed resume (ADR 0031) that
+   * A fang's turn, watched for a stall (watchedTurn). A session started fresh after a failed resume (HEART-22) that
    * completes a turn is resumed for good: a later failure is an ordinary one, not a failed resume.
    */
   async watchedTurn(
@@ -29,7 +29,7 @@ export class RunnerTurns {
   }
 
   /**
-   * Wait for the user's answer to a question the fang asked before a restart (ADR 0031): the card stays in
+   * Wait for the user's answer to a question the fang asked before a restart (HEART-22): the card stays in
    * needs_decision, and the answer resumes the same session. Null when the card was cancelled meanwhile.
    */
   async awaitAnswer(

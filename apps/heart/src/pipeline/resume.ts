@@ -3,7 +3,7 @@ import type { Db } from "../db/database";
 import { Git } from "../git";
 
 /**
- * Durable resume after a restart (ADR 0031): what the heart stores about a running card right before its process
+ * Durable resume after a restart (HEART-22): what the heart stores about a running card right before its process
  * ends, and what a resumed or fresh agent is told when the card continues after the restart.
  */
 
@@ -187,7 +187,7 @@ export function lastReport(texts: string[]): string | null {
 
 /**
  * What a Claude transcript (`~/.claude/projects/<cwd>/<session>.jsonl`) holds after its last turn, as far as a
- * resume cares (ADR 0031): whether the turn ended in a quota refusal, and whether the work before it is kept.
+ * resume cares (HEART-22): whether the turn ended in a quota refusal, and whether the work before it is kept.
  */
 export interface TranscriptTail {
   /** The last assistant entry is Claude's synthetic quota refusal (`error: "rate_limit"`). */

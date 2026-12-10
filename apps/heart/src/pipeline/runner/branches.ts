@@ -98,7 +98,7 @@ export class RunnerBranches {
    * Right before the heart's process ends on purpose (a self-update, SIGTERM, SIGINT): commit the card's work on its
    * branch (`wip(<ID>): checkpoint before <reason>`, only when the worktree has changes) and store its checkpoint: the
    * branch's head, the fang's runtime session and why. After the restart the card stays in progress and resumes that
-   * session in the same worktree (ADR 0031). The checkpoint is stored even when the commit fails, then the error is
+   * session in the same worktree (HEART-22). The checkpoint is stored even when the commit fails, then the error is
    * thrown: the next run finds the uncommitted work in the worktree.
    */
   async checkpoint(this: CardRunner, project: Project, card: Card, reason: CheckpointReason): Promise<void> {
