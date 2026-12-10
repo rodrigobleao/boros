@@ -2,6 +2,8 @@
 
 - Status: accepted
 - Date: 2026-12-10
+- Superseded in part by: [0063](0063-critical-cards-skip-the-batch-window.md) (only a critical fix, among critical
+  cards, skips the batch window)
 - Supersedes in part: [0038](0038-self-update-drains-and-checkpoints.md) (a due update drains at once; no new card
   starts while it drains) and [0058](0058-session-supervisor.md) (no new card starts while a supervisor update drains)
 
