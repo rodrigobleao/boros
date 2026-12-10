@@ -6,6 +6,17 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-10
+
+### Added
+
+- One GitHub client for the whole heart: serial queue, spaced writes, retry-after, rate budget from headers, write outbox (HEART-95)
+- Write scope hygiene: expanded scopes are narrowed, a size cap is enforced and an oversized card is split before it starts (HEART-114)
+
+### Fixed
+
+- Module map does not list heart/head-batches.ts (FIX-174)
+
 ## [0.4.6] - 2026-12-10
 
 ### Changed
