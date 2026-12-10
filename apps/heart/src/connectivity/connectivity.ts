@@ -57,6 +57,26 @@ export class GitHubUnavailableError extends Error {
   }
 }
 
+/**
+ * Whether an error is GitHub's client refusing a read because the rate budget is down to the reserve kept for writes
+ * (RateBudgetError, ADR 0067), itself or as the cause of another error (FIX-181). No fault of the card's: the read
+ * works again at the budget's reset.
+ */
+export function isBudgetRefusal(e: unknown): boolean {
+  for (
+    let err = e, depth = 0;
+    err !== undefined && err !== null && depth < 5;
+    err = field(err, "cause"), depth++
+  )
+    if (field(err, "name") === "RateBudgetError") return true;
+  return false;
+}
+
+/** GitHub's rate budgets as the heart's one client last saw them (its RequestQueue), by resource. */
+export interface BudgetSource {
+  budget(): Record<string, { remaining: number; resetAt: number }>;
+}
+
 /** Local HH:MM of a moment. */
 export function clock(at: Date): string {
   return at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -98,6 +118,8 @@ const SINCE_KEY = "connectivity.offlineSince";
 const HELD_KEY = "connectivity.held";
 const OUTBOX_KEY = "connectivity.outbox";
 const GITHUB_KEY = "connectivity.github";
+/** The reset (epoch ms) of the read-budget reserve already announced (FIX-181). */
+const RESERVE_KEY = "connectivity.readReserve";
 const PROBE_EVERY_MS = 30_000;
 
 /** How a pass over the queued writes ended: `outage` is what stopped it, if anything did. */
@@ -120,6 +142,9 @@ export class Connectivity<W> {
   private flushing: Promise<Flushed> | null = null;
   /** The outage is GitHub's server errors, not the connection; stays true until its queued writes are applied. */
   private github = false;
+  /** Where GitHub's rate budgets are read (FIX-181); null until the heart's client is built. */
+  private budgets: BudgetSource | null = null;
+  private loadingBudgets: Promise<void> | null = null;
 
   constructor(private readonly d: ConnectivityDeps<W>) {
     const saved = d.kv.get(SINCE_KEY);
@@ -214,6 +239,61 @@ export class Connectivity<W> {
     if (up && this.since) await this.goOnline();
     else if (!up && !this.since) this.goOffline();
     return up && !this.since;
+  }
+
+  // ---------- GitHub's read budget (FIX-181) ----------
+
+  /**
+   * Read GitHub's rate budgets from the client `load` builds, once it is built: a failed build is tried again at the
+   * next call. Resolves when the budgets can be read (or the build failed).
+   */
+  followBudget(load: () => Promise<BudgetSource>): Promise<void> {
+    if (this.budgets) return Promise.resolve();
+    this.loadingBudgets ??= load().then(
+      (source) => {
+        this.budgets = source;
+        this.loadingBudgets = null;
+      },
+      (e: unknown) => {
+        this.loadingBudgets = null;
+        this.d.log?.(`GitHub rate budget unreadable for now: ${e instanceof Error ? e.message : String(e)}`);
+      },
+    );
+    return this.loadingBudgets;
+  }
+
+  /** Whether the budgets are read already: followBudget has nothing left to wait for. */
+  followsBudget(): boolean {
+    return this.budgets !== null;
+  }
+
+  /**
+   * Until when GitHub's read budget is down to `reserve` requests, the part kept for writes, or null. While it is,
+   * the client refuses every read, so a card that starts would only crash: nothing new starts until the reset. The
+   * first call of each reserve notifies once; its end is logged.
+   */
+  readReserve(reserve: number): Date | null {
+    const now = this.d.now().getTime();
+    const resets = Object.values(this.budgets?.budget() ?? {})
+      .filter((b) => b.resetAt > now && b.remaining <= reserve)
+      .map((b) => b.resetAt);
+    const announced = this.d.kv.get(RESERVE_KEY);
+    if (resets.length === 0) {
+      if (announced) {
+        this.d.kv.set(RESERVE_KEY, "");
+        this.d.log?.("GitHub read budget refilled: cards start again");
+      }
+      return null;
+    }
+    const until = new Date(Math.max(...resets));
+    if (announced !== String(until.getTime())) {
+      this.d.kv.set(RESERVE_KEY, String(until.getTime()));
+      this.d.notify(
+        `GitHub read budget low until ${clock(until)}`,
+        `GitHub's rate budget is down to the ${reserve} requests boros keeps for writes. Running cards continue; no new card starts and write scopes are not refreshed until ${clock(until)}, when everything resumes by itself.`,
+      );
+    }
+    return until;
   }
 
   // ---------- held cards ----------

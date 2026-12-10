@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { RateBudgetError } from "../github/client";
 import {
   Connectivity,
   durationText,
   GitHubUnavailableError,
+  isBudgetRefusal,
   isNetworkError,
   probeInternet,
 } from "./connectivity";
@@ -280,5 +282,48 @@ describe("probeInternet", () => {
       throw new Error("timeout");
     };
     expect(await probeInternet("u", 5_000, { now: c.now, fetch })).toBe(true);
+  });
+});
+
+describe("GitHub's read budget (FIX-181)", () => {
+  it("recognises a read refused for the budget, itself or as a cause", () => {
+    const refused = new RateBudgetError("core", Date.now());
+    expect(isBudgetRefusal(refused)).toBe(true);
+    expect(isBudgetRefusal(new Error("listing the board failed", { cause: refused }))).toBe(true);
+    expect(isBudgetRefusal(new Error("Validation Failed"))).toBe(false);
+  });
+
+  it("holds until the reset of a budget down to the reserve, notifying once, and lets go at the reset", async () => {
+    const t = harness({ up: true });
+    const resetAt = t.state.now.getTime() + 600_000;
+    let remaining = 40;
+    await t.c.followBudget(async () => ({
+      budget: () => ({ core: { remaining, resetAt }, graphql: { remaining: 4000, resetAt } }),
+    }));
+
+    expect(t.c.readReserve(100)?.getTime()).toBe(resetAt);
+    expect(t.c.readReserve(100)?.getTime()).toBe(resetAt);
+    expect(t.sent.map((s) => s.title)).toEqual([
+      expect.stringMatching(/^GitHub read budget low until \d\d:\d\d$/),
+    ]);
+    expect(t.c.readReserve(30)).toBeNull();
+
+    t.state.now = new Date(resetAt);
+    expect(t.c.readReserve(100)).toBeNull();
+    remaining = 4000;
+    t.state.now = new Date(resetAt - 1);
+    expect(t.c.readReserve(100)).toBeNull();
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it("holds nothing until the client is built, and tries a failed build again", async () => {
+    const t = harness({ up: true });
+    await t.c.followBudget(async () => {
+      throw new Error("gh auth token failed");
+    });
+    expect(t.c.followsBudget()).toBe(false);
+    expect(t.c.readReserve(100)).toBeNull();
+    await t.c.followBudget(async () => ({ budget: () => ({}) }));
+    expect(t.c.followsBudget()).toBe(true);
   });
 });

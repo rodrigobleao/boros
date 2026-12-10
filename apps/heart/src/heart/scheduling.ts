@@ -590,11 +590,20 @@ export class HeartScheduling {
     for (const runtime of RUNTIMES) this.usage.followPlan(runtime);
     const projects = this.projects.list();
     const slugs = projects.map((p) => p.slug);
+    // GitHub's read budget down to the reserve kept for writes (FIX-181): the client refuses every read until its reset,
+    // so nothing new starts, nothing reads GitHub for a start (held cards, retries, scope refreshes) and the cards
+    // start again by themselves at the reset. Awaited only until the client is built.
+    const github = this.d.github;
+    if (github && !this.connectivity.followsBudget())
+      await this.connectivity.followBudget(async () => (await github()).client.queue);
+    const reserve = this.connectivity.readReserve(s.github.readReserve);
     // Offline (FIX-77): nothing new starts; held cards resume first once the connection is back.
     const offline = this.connectivity.isOffline();
     if (offline) {
       if (!this.offlineTicked) this.d.log?.warn(this.connectivity.statusLine() ?? "offline");
       this.offlineTicked = true;
+    } else if (reserve) {
+      this.offlineTicked = false;
     } else {
       this.offlineTicked = false;
       await this.resumeHeld();
@@ -622,6 +631,7 @@ export class HeartScheduling {
       const cards = await this.cards(p).catch(() => null);
       if (!cards) continue;
       cardsBy.set(p.slug, cards);
+      if (reserve) continue;
       // Write scopes follow the code (FIX-107), in the background: a refresh that reads a long history never holds
       // up the tick (FIX-117). A changed scope wakes the loop; a starting card is refreshed first (launch).
       this.refreshScopesInBackground(p, cards);
@@ -661,10 +671,10 @@ export class HeartScheduling {
     this.diskLow = diskLow;
 
     // A self-update is due: nothing new starts, so the running work drains and the heart restarts on the new code.
-    const holding = offline || this.updater.holding();
+    const holding = offline || reserve !== null || this.updater.holding();
     // Free slots still take eating projects' cards expected to end before the drain's deadline and writing no file a
     // running card writes (backfill, FIX-75).
-    const drain = holding && !offline && !diskLow ? this.updater.drain() : null;
+    const drain = holding && !offline && reserve === null && !diskLow ? this.updater.drain() : null;
     const memo = new Map<string, RunSample[]>();
     const fits = (c: Card) =>
       drain === null || (!this.overlapsRunning(c) && this.fitsBefore(c, drain.deadline, memo));
