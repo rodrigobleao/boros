@@ -1,5 +1,5 @@
 import type { Card, Digest } from "@boros/shared";
-import type { DigestSources } from "../digest/digest";
+import { type DigestSources, RELEASE_REF } from "../digest/digest";
 import { windowText } from "../feast/usage";
 import type { Heart } from "../heart";
 import { blockedWhy, digestWhy } from "../pipeline/recovery";
@@ -51,6 +51,11 @@ export class HeartDigest {
       }
       case "undo": {
         if (item.kind !== "action") throw new Error(`#${itemId} is not an action`);
+        // A promotion of boros's own release to stable (HEART-110): the stable tag goes away.
+        if (item.ref.startsWith(RELEASE_REF)) {
+          reply = await this.undoRelease(item.ref);
+          break;
+        }
         const entry = await this.undo(item.ref);
         reply = `${entry.id} undone: ${entry.undoNote ?? ""}`;
         break;

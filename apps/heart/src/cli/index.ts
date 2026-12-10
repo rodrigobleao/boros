@@ -402,6 +402,9 @@ function loadPaths(): BorosPaths | null {
   }
 }
 
+/** The only release command: the user's major (HEART-110). Daily, patch and stable releases need no command. */
+const RELEASE_USAGE = "boros release major          release the next major version (only you can)";
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const paths = loadPaths();
@@ -438,6 +441,32 @@ async function main() {
         say,
       });
       return;
+    case "release": {
+      // The major release happens only on the user's command (HEART-110, ADR 0061).
+      if (rest.length !== 1 || rest[0] !== "major") {
+        say(RELEASE_USAGE);
+        process.exitCode = 1;
+        return;
+      }
+      if (!existsSync(paths.cliToken)) {
+        fail(`no CLI token at ${paths.cliToken}: start the heart once (it creates it)`);
+        process.exitCode = 1;
+        return;
+      }
+      const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
+      try {
+        say(
+          await sendControl(
+            { token: readFileSync(paths.cliToken, "utf8").trim(), port: settings.get().web.port, fetch },
+            { path: "/api/cli/release/major", body: {} },
+          ),
+        );
+      } catch (e) {
+        fail(e instanceof Error ? e.message : String(e));
+        process.exitCode = 1;
+      }
+      return;
+    }
     default: {
       const request = controlRequest([cmd ?? "", ...rest]);
       const waiting = () => readWaitStatus(waitStatusFile());
@@ -459,6 +488,7 @@ async function main() {
         say(`       ${INSTALL_USAGE}`);
         say(`       ${MOVE_USAGE}`);
         say(`       ${KEY_USAGE}`);
+        say(`       ${RELEASE_USAGE}`);
         say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);
         return;
       }

@@ -47,6 +47,10 @@ on it like on any other project (it is registered as the `boros` project).
   To add one, take the next number free on your branch (also as its `version`) and append it to the registry; a
   card's write scope names it as `apps/heart/src/db/migrations/*-what.ts`. Cards adding migrations run in parallel
   and the heart renumbers them in merge order (ADR 0057); editing or deleting an existing migration stays exclusive.
+- Migrations are additive (ADR 0061): add tables, columns and indexes, never drop or rename one, so an older release
+  still runs on the newer database and a rollback works. A breaking migration needs the user's decision
+  (`breaking: { decision: "D-n" }`); CI fails without it (`apps/heart/src/db/additive.test.ts`).
+- Release numbers are MAJOR.STABLE.DAILY (ADR 0061); every `package.json` version stays `0.0.0`.
 - Runtimes report quota in the vendor-neutral shape (`session` and `weekly` windows); nothing outside a runtime
   adapter may assume a specific vendor's limits.
 - Projects must never depend on boros: nothing boros-specific is written into a project's repository.

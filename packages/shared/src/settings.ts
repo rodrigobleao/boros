@@ -468,10 +468,18 @@ export const SettingsSchema = z.object({
      */
     reconcileSeconds: z.number().min(0),
   }),
-  /** boros's own releases (ADR 0042): a daily release, and a patch release at once after a rescue or a FIX card. */
+  /**
+   * boros's own releases (ADR 0042, numbering ADR 0061): a daily release, a patch release at once after a rescue or a
+   * FIX card, and the promotion of a proven daily to the next stable release.
+   */
   release: z.object({
     /** When the daily release is cut (local HH:MM), if releasable commits exist. */
     dailyAt: time,
+    /** How long the heart must run a daily release healthy before it becomes the next stable release (hours). */
+    stableAfterHours: z
+      .number()
+      .min(1)
+      .max(24 * 60),
   }),
   /** The eval suite of golden cases (ADR 0034). */
   evals: z.object({

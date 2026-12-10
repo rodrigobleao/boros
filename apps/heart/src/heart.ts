@@ -27,6 +27,7 @@ import { HeartMainHealth } from "./heart/main-health";
 import { mixins } from "./heart/mixins";
 import { HeartProblems } from "./heart/problems";
 import { HeartQuota } from "./heart/quota";
+import { HeartReleases } from "./heart/releases";
 import { HeartScheduling } from "./heart/scheduling";
 import {
   defaultAgentTempDirs,
@@ -68,6 +69,8 @@ import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
 import { StatusBoard } from "./status/board";
 import { heartService } from "./update/heart-service";
+import { blockedReleases } from "./update/release-checkout";
+import { failedBoots } from "./update/rollback";
 import { replacesSupervisor } from "./update/supervisor-change";
 import { Updater } from "./update/updater";
 import { recordReady, UsageMetricsReader } from "./usage-metrics";
@@ -96,7 +99,8 @@ export interface HeartMethods
     HeartDigest,
     HeartQuota,
     HeartProblems,
-    HeartMainHealth {}
+    HeartMainHealth,
+    HeartReleases {}
 
 /**
  * The heart: composition root and control loop. Owns the heads, the scheduler tick, the Feast, Always Feasting,
@@ -119,6 +123,7 @@ export class Heart extends mixins<HeartMethods>(
   HeartQuota,
   HeartProblems,
   HeartMainHealth,
+  HeartReleases,
 ) {
   readonly hub = new Hub();
   readonly projects: Projects;
@@ -550,8 +555,11 @@ export class Heart extends mixins<HeartMethods>(
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
       mergeLock: (fn) => this.mergeLock(fn),
       merged: (project) => {
-        // A rescue merged into boros is released at once (ADR 0042).
-        if (project.slug === BOROS_SLUG) this.releases?.patchDue();
+        // A rescue merged into boros is released at once (ADR 0042), and disproves the release running (HEART-110).
+        if (project.slug === BOROS_SLUG) {
+          this.releases?.strike("a rescue was merged");
+          this.releases?.patchDue();
+        }
         // A rescue fixes boros itself: it applies without waiting for the batch window (FIX-75).
         this.updater.merged(project, "a rescue was merged");
       },
@@ -646,6 +654,12 @@ export class Heart extends mixins<HeartMethods>(
           },
           worktreesDir: d.paths.worktrees,
           dailyAt: () => d.settings.get().release.dailyAt,
+          stableAfterHours: () => d.settings.get().release.stableAfterHours,
+          running: () => this.runningRelease(),
+          blocked: () => blockedReleases(d.paths.home),
+          bootFailed: (tag) => failedBoots(d.paths.home).includes(tag),
+          mainRed: () => this.mainHealth.incidents().some((i) => i.project === BOROS_SLUG),
+          record: (event) => this.recordRelease(event),
           kvGet: (k) => d.db.kvGet(k),
           kvSet: (k, v) => d.db.kvSet(k, v),
           notify: (e, t, b, u) => this.notify(e, t, b, u),
@@ -692,6 +706,8 @@ export class Heart extends mixins<HeartMethods>(
       const project = slug ? this.projects.list().find((p) => p.slug === slug) : undefined;
       if (project) this.status.schedule(project);
     });
+    // What the boot left to say about releases, once the heart is built.
+    void Promise.resolve().then(() => this.releaseNotices());
   }
 
   now = (): Date => (this.d.now ?? (() => new Date()))();

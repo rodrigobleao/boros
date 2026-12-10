@@ -4,6 +4,7 @@
   is tried again before it is blocked)
 - Supersedes in part: [0014](0014-boros-repairs-itself.md) (the heart following `main`: self-update after each merge
   into boros) and [0017](0017-update-when-the-checkout-moves.md) (restarting whenever the development checkout moves)
+- Superseded in part by: [0061](0061-release-numbering.md) (the versioning: releases are MAJOR.STABLE.DAILY)
 - Date: 2026-12-08
 
 ## Context
