@@ -159,7 +159,8 @@ export class CiHealth {
           ]
         : [],
     );
-    if (failed.length > 0) new CiRecord(this.d.db, this.d.now).record(project.slug, card.repo, card.id, branch, failed);
+    if (failed.length > 0)
+      new CiRecord(this.d.db, this.d.now).record(project.slug, card.repo, card.id, branch, failed);
   }
 
   /**

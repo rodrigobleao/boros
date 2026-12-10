@@ -264,4 +264,91 @@ describe("self-healing CI (HEART-29)", () => {
     await t.heart.idle();
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
   });
+
+  describe("quarantined flaky tests (FIX-139)", () => {
+    const TEST = "tests/test_api.py::test_login";
+    const OTHER = "tests/test_api.py::test_logout";
+    const fails = (...tests: string[]) => tests.map((t) => `FAILED ${t} - Timeout`).join("\n");
+    const DAY = 24 * 60 * 60_000;
+
+    /** A red card with TEST already quarantined for 14 days, owned by an open FIX-1. */
+    async function quarantinedCard(fix = fixFile()) {
+      const t = await redCard(fix);
+      await t.backend.createCard(
+        t.project,
+        Card.parse({
+          ...newCard("FIX-1"),
+          project: "app",
+          createdAt: "2026-12-08T00:00:00Z",
+          status: "backlog",
+        }),
+      );
+      const now = new Date();
+      t.heart.runner.ci.quarantine("app", "web", TEST, "FIX-1", now, new Date(now.getTime() + 14 * DAY));
+      const ownerNotes = () => t.backend.comments.filter((c) => c.card === "FIX-1").map((c) => c.body);
+      return { ...t, ownerNotes };
+    }
+
+    it("quarantines a test that failed, then passed on the same commit, with an expiry and one owner card", async () => {
+      const t = await redCard(() => report("done", { summary: "the API timed out", unrelated: true }));
+      t.backend.checkStates = ["failure", "success", "success"];
+      t.backend.jobRuns = [
+        [run(1, "test-linux", RED, "failure"), run(2, "test-mac", RED, "failure")],
+        [run(3, "test-linux", RED, "success"), run(4, "test-mac", RED, "success")],
+      ];
+      t.backend.logs.set(1, fails(TEST));
+      t.backend.logs.set(2, fails(TEST));
+      await t.bite();
+      const owners = [...t.backend.cards.values()].filter((c) => c.title.startsWith("Flaky test:"));
+      expect(owners.map((c) => c.title)).toEqual([`Flaky test: ${TEST}`]);
+      const q = t.heart.runner.ci.quarantineOf("app", "web", TEST);
+      expect(q?.owner).toBe(owners[0]?.id);
+      expect(Date.parse(q?.expiresAt ?? "") - Date.now()).toBeGreaterThan(13 * DAY);
+      expect(t.heart.runner.ci.isQuarantined("app", "web", TEST, new Date())).toBe(true);
+      expect(t.status()).toBe("done");
+    });
+
+    it("runs a failure of only quarantined tests once more, and merges when it passes", async () => {
+      const t = await quarantinedCard();
+      t.backend.checkStates = ["failure", "success"];
+      t.backend.jobRuns = [[run(10, "test", RED, "failure")], [run(11, "test", RED, "success")]];
+      t.backend.logs.set(10, fails(TEST));
+      await t.bite();
+      expect(t.backend.rerunRuns).toEqual([10]);
+      expect(t.asked()).toHaveLength(0);
+      expect(t.status()).toBe("done");
+      expect(t.backend.prs[0]?.merged).toBe(true);
+    });
+
+    it("does not block the card when only quarantined tests fail again, and tells the owner card", async () => {
+      const t = await quarantinedCard();
+      t.backend.checkStates = ["failure", "failure"];
+      t.backend.jobRuns = [[run(10, "test", RED, "failure")], [run(11, "test", RED, "failure")]];
+      t.backend.logs.set(10, fails(TEST));
+      t.backend.logs.set(11, fails(TEST));
+      await t.bite();
+      expect(t.backend.rerunRuns).toEqual([10]);
+      expect(t.asked()).toHaveLength(0);
+      expect(t.status()).toBe("done");
+      expect(t.backend.prs[0]?.merged).toBe(true);
+      expect(t.ownerNotes()).toHaveLength(1);
+      expect(t.ownerNotes()[0]).toContain("Flaky again in quarantine");
+      expect(t.ownerNotes()[0]).toContain(TEST);
+      expect(t.heart.runner.ci.quarantineOf("app", "web", TEST)?.failures).toBe(2);
+    });
+
+    it("blocks the card for ci_failed as before when a test outside quarantine fails too", async () => {
+      const t = await quarantinedCard((cwd, n) => fixFile(`src/fix${n}.ts`)(cwd, n));
+      t.backend.checkStates = ["failure", "failure", "failure", "failure"];
+      t.backend.jobRuns = [1, 2, 3, 4].map((id) => [run(id, "test", `${id}`.repeat(40), "failure")]);
+      for (const id of [1, 2, 3, 4]) t.backend.logs.set(id, fails(TEST, OTHER));
+      await t.bite();
+      expect(t.backend.rerunRuns).toEqual([]);
+      expect(t.asked()).toHaveLength(3);
+      expect(t.status()).toBe("blocked");
+      expect(t.backend.prs[0]?.merged).toBe(false);
+      expect(t.stops().at(-1)).toContain("**Cause:** `ci_failed`");
+      expect(t.ownerNotes()).toEqual([]);
+    });
+  });
 });

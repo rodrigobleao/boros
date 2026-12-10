@@ -142,7 +142,9 @@ export class RunnerCi {
           if (mustPass.length > 0) {
             const passed = new Set(
               (finished.ci?.runs ?? [])
-                .filter((r) => r.conclusion === "success" || (failedConclusion(r.conclusion) && quarantinedOnly(r)))
+                .filter(
+                  (r) => r.conclusion === "success" || (failedConclusion(r.conclusion) && quarantinedOnly(r)),
+                )
                 .map((r) => r.job),
             );
             const missing = mustPass.filter((job) => !passed.has(job));

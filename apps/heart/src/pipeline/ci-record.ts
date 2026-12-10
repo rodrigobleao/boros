@@ -183,7 +183,10 @@ export class CiRecord {
       now.toISOString(),
       expiresAt.toISOString(),
     );
-    return { quarantine: toQuarantine(this.quarantineRow(project, repo, test) as QuarantineRow), entered: true };
+    return {
+      quarantine: toQuarantine(this.quarantineRow(project, repo, test) as QuarantineRow),
+      entered: true,
+    };
   }
 
   /** Count one more flaky failure of a quarantined test; returns its quarantine. */
