@@ -1,5 +1,6 @@
+import type { BigIntStats } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 /** What boros keeps on disk, by kind (principle 9). */
 export const CATEGORIES = ["worktrees", "stores", "temp", "transcripts", "logs"] as const;
@@ -19,12 +20,31 @@ function code(e: unknown): unknown {
   return typeof e === "object" && e !== null && "code" in e ? e.code : undefined;
 }
 
+/** 2000-01-01: no store writes a file dated earlier, but package archives date every file they hold so. */
+const ARCHIVE_DATES_NS = 946_684_800_000_000_000n;
+
+/**
+ * What a file shares with its APFS clone: its volume, size and modification time, which cloning keeps while giving
+ * the clone an inode of its own and full-size `blocks`. Null when that proves nothing: an empty file, or a date an
+ * archive fixed.
+ */
+function cloneKey(s: BigIntStats): string | null {
+  if (!s.isFile() || s.size === 0n || s.mtimeNs < ARCHIVE_DATES_NS) return null;
+  return `clone:${s.dev}:${s.size}:${s.mtimeNs}`;
+}
+
 /**
  * Bytes `path` takes on disk (allocated blocks, like `du`), following no link. A file linked from several places
- * (pnpm's hard links from a store into node_modules) counts once per `seen` set. A path that vanishes while being
+ * (pnpm's hard links from a store into node_modules) counts once per `seen` set. Clones of store files (what pnpm
+ * makes on APFS) count only in the store: measuring with `store` remembers its files in `seen`, and a later file in a
+ * `node_modules` folder with the same size and modification time counts as nothing. A path that vanishes while being
  * measured counts as nothing.
  */
-export async function diskUsage(path: string, seen: Set<string> = new Set()): Promise<number> {
+export async function diskUsage(
+  path: string,
+  seen: Set<string> = new Set(),
+  { store = false }: { store?: boolean } = {},
+): Promise<number> {
   let active = 0;
   const waiting: Array<() => void> = [];
   const slot = async () => {
@@ -35,36 +55,42 @@ export async function diskUsage(path: string, seen: Set<string> = new Set()): Pr
     active--;
     waiting.shift()?.();
   };
-  const walk = async (p: string): Promise<number> => {
+  const walk = async (p: string, inModules: boolean): Promise<number> => {
     await slot();
     let size = 0;
     let children: string[] = [];
     try {
-      const s = await lstat(p);
+      const s = await lstat(p, { bigint: true });
       const key = `${s.dev}:${s.ino}`;
-      if (s.nlink > 1 && !s.isDirectory()) {
+      if (s.nlink > 1n && !s.isDirectory()) {
         if (seen.has(key)) return 0;
         seen.add(key);
       }
-      size = s.blocks > 0 ? s.blocks * 512 : s.size;
-      if (s.isDirectory()) children = (await readdir(p)).map((n) => join(p, n));
+      const clone = store || inModules ? cloneKey(s) : null;
+      // A store's files are the originals and count in full; two installs that merely look alike both count too.
+      if (clone !== null && store) seen.add(clone);
+      else if (clone !== null && seen.has(clone)) return 0;
+      size = Number(s.blocks > 0n ? s.blocks * 512n : s.size);
+      if (s.isDirectory()) children = await readdir(p);
     } catch (e) {
       // Removed while measuring (a session ended), or unreadable: it takes no space boros could free.
       if (code(e) !== "ENOENT" && code(e) !== "EACCES" && code(e) !== "EPERM") throw e;
     } finally {
       release();
     }
-    const sizes = await Promise.all(children.map(walk));
+    const sizes = await Promise.all(children.map((n) => walk(join(p, n), inModules || n === "node_modules")));
     return sizes.reduce((a, b) => a + b, size);
   };
-  return walk(path);
+  return walk(path, path.split(sep).includes("node_modules"));
 }
 
 /** Measures every category's folders; a missing folder takes nothing. */
 export async function measure(dirs: Record<Category, string[]>, at: Date): Promise<Footprint> {
   const seen = new Set<string>();
   const bytes = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
-  for (const c of CATEGORIES) for (const d of dirs[c]) bytes[c] += await diskUsage(d, seen);
+  // Stores go first: what is cloned or linked from them then adds nothing where it was installed.
+  for (const c of ["stores", ...CATEGORIES.filter((c) => c !== "stores")] as const)
+    for (const d of dirs[c]) bytes[c] += await diskUsage(d, seen, { store: c === "stores" });
   return { bytes, total: CATEGORIES.reduce((sum, c) => sum + bytes[c], 0), at: at.toISOString() };
 }
 

@@ -469,6 +469,20 @@ footprint; over **`disk.budgetGb`** (default 10 GB) it deletes the oldest remova
 leftovers older than an hour, transcripts of ended sessions, rotated logs, package stores of projects with no running
 card) until boros is under the budget, and sends one `disk.cleaned` notification listing what it removed.
 
+**How worktrees and stores are measured.** pnpm does not copy packages into a worktree's `node_modules`: on APFS it
+clones them from the project's store, elsewhere it hard-links them. Neither takes new space, but a clone has its own
+inode and reports its full size (also to `du`). So the stores are measured first, and each file counts once:
+
+- a hard link counts once, wherever it is first met (the store, for a package file);
+- in any `node_modules` folder, a file with the same size and modification time (to the nanosecond) as a store file is
+  a clone and adds nothing;
+- everything else counts where it is: the worktree's own files, files written or changed in `node_modules` after the
+  install, and packages whose store copy was pruned.
+
+The match errs towards counting: a file dated before 2000 (package archives set such a date on every file) is never
+taken for a clone, and clones of a pruned package count in each worktree. Deleting a store frees less than its size
+while worktrees hold clones of it: they count in full from the next measurement.
+
 `boros status` and each project's digest show the footprint by category (worktrees, stores, temp, transcripts, logs)
 as of the last sweep, and the machine's free space. Under `scheduler.minFreeDiskGb` (default 5 GB) free, no new card
 starts, the janitor sweeps at once, and a time-sensitive `disk.low` push is sent (at most once an hour; ADR 0029).
