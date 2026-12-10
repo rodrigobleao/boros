@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Card, CardDetails, CardMigration, CardStatus, Project } from "@boros/shared";
 import { Git } from "../git";
 import type { Heart } from "../heart";
+import type { BaseStore } from "../reconcile/cached-backend";
 import { parseScope } from "../scheduler/scope";
 import { LESSONS, listedKey } from "./support";
 
@@ -65,11 +66,23 @@ export class HeartCards {
       // Compared as stored: JSON drops the fields a listing leaves undefined.
       return !isDeepStrictEqual(before, JSON.parse(JSON.stringify(c)));
     });
+    this.keepCardBases();
     this.d.db.tx(() => {
+      for (const c of cards) {
+        const held = this.d.db.get(
+          "SELECT 1 FROM leases WHERE project = ? AND card_id = ?",
+          project.slug,
+          c.id,
+        );
+        this.backend.seen(project, c, { held: held !== undefined });
+      }
+      for (const id of gone.keys()) this.backend.forget(project, id);
       this.d.db.run("DELETE FROM cards WHERE project = ?", project.slug);
       for (const c of cards) this.cacheCard(project.slug, c);
       this.d.db.kvSet(listedKey(project.slug), this.now().toISOString());
     });
+    // A running card's own run works from the edited card too.
+    for (const c of changed) this.runner.amend(project.slug, c);
     // Open boards hear what changed on GitHub; a card gone from it reads as cancelled.
     const removed = [...gone.values()].map((c) => ({ ...c, status: "cancelled" as const }));
     for (const c of [...changed, ...removed])
@@ -77,6 +90,20 @@ export class HeartCards {
         { type: "card.updated", project: project.slug, cardId: c.id, status: c.status },
         project.slug,
       );
+  }
+
+  /** The base version each card is merged over when boros rewrites it, kept across restarts (FIX-177). */
+  keepCardBases(this: Heart): void {
+    const key = (project: string, id: string) => `card-base:${project}/${id}`;
+    const store: BaseStore = {
+      get: (project, id) => {
+        const json = this.d.db.kvGet(key(project, id));
+        return json ? (JSON.parse(json) as Card) : null;
+      },
+      set: (project, id, card) => this.d.db.kvSet(key(project, id), JSON.stringify(card)),
+      delete: (project, id) => void this.d.db.run("DELETE FROM kv WHERE key = ?", key(project, id)),
+    };
+    this.backend.keepBases(store);
   }
 
   /** Card storage migrations not finished: `boros status` and the UI show them. */
@@ -209,6 +236,8 @@ export class HeartCards {
    * longer has (by a heart before FIX-136) stops holding them without a restart of the card.
    */
   repairLeases(this: Heart): void {
+    // Called first thing at a restart: a write before the first listing merges over the bases kept before it.
+    this.keepCardBases();
     const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
     for (const l of leases) {
       const card = this.cachedCard(l.project, l.card_id);

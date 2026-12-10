@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { Card, CardStatus, type Project } from "@boros/shared";
 import { z } from "zod";
 import type { CardChanges, CardsBackend, CheckRun, CheckState, PullRequestState } from "../core/backend";
@@ -5,10 +6,57 @@ import type { CardChanges, CardsBackend, CheckRun, CheckState, PullRequestState 
 /** A card write that waits in the outbox while boros is offline (FIX-77), applied in order when it is back. */
 export const QueuedWrite = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("setStatus"), project: z.string(), card: Card, status: CardStatus }),
-  z.object({ kind: z.literal("updateCard"), project: z.string(), card: Card }),
+  z.object({ kind: z.literal("updateCard"), project: z.string(), card: Card, base: Card.optional() }),
   z.object({ kind: z.literal("comment"), project: z.string(), card: Card, body: z.string() }),
 ]);
 export type QueuedWrite = z.infer<typeof QueuedWrite>;
+
+/** The lists of a card both sides may add to and remove from at once. */
+const SET_FIELDS = new Set(["writeScope", "dependsOn", "consumes", "produces", "skills"]);
+
+/**
+ * Three-way merge of a card: `base` is the version `ours` started from, `theirs` what GitHub holds now. A field one
+ * side changed takes that side's value (or goes, when that side removed it). A field both changed takes ours, except
+ * the lists in SET_FIELDS, where our additions and removals are applied to theirs.
+ */
+export function mergeCard(base: Card, ours: Card, theirs: Card): Card {
+  const [b, o, t] = [base, ours, theirs] as Record<string, unknown>[];
+  const merged: Record<string, unknown> = {};
+  for (const key of new Set([...Object.keys(ours), ...Object.keys(theirs)])) {
+    let value = o?.[key];
+    if (isDeepStrictEqual(value, b?.[key])) value = t?.[key];
+    else if (SET_FIELDS.has(key) && !isDeepStrictEqual(t?.[key], b?.[key])) {
+      const [was, mine, now] = [b?.[key], value, t?.[key]] as string[][];
+      const removed = new Set(was?.filter((x) => !mine?.includes(x)));
+      const added = mine?.filter((x) => !was?.includes(x)) ?? [];
+      value = [...new Set([...(now ?? []).filter((x) => !removed.has(x)), ...added])];
+    }
+    if (value !== undefined) merged[key] = value;
+  }
+  // Which issue holds the card is not an edit: a copy without it never drops it.
+  const issue = ours.issue ?? theirs.issue;
+  if (issue) merged.issue = issue;
+  return merged as Card;
+}
+
+/** Where each card's base version is kept: what GitHub held when boros's copies of the card were made. */
+export interface BaseStore {
+  get(project: string, id: string): Card | null;
+  set(project: string, id: string, card: Card): void;
+  delete(project: string, id: string): void;
+}
+
+function memoryBases(): BaseStore {
+  const cards = new Map<string, string>();
+  return {
+    get: (p, id) => {
+      const json = cards.get(`${p}/${id}`);
+      return json ? (JSON.parse(json) as Card) : null;
+    },
+    set: (p, id, card) => void cards.set(`${p}/${id}`, JSON.stringify(card)),
+    delete: (p, id) => void cards.delete(`${p}/${id}`),
+  };
+}
 
 /** Where writes wait while boros is offline. */
 export interface WriteOutbox {
@@ -37,6 +85,9 @@ export interface CacheWrites {
  */
 export class CachedBackend implements CardsBackend {
   readonly changes?: (project: Project, etags: Record<string, string>) => Promise<CardChanges>;
+  private bases = memoryBases();
+  /** Each card as GitHub last listed it, or as boros last wrote it. */
+  private readonly latest = new Map<string, Card>();
 
   constructor(
     private readonly inner: CardsBackend,
@@ -52,27 +103,77 @@ export class CachedBackend implements CardsBackend {
     return this.inner.listCards(project);
   }
 
+  /** Keep the base versions in `store`, so a restart still knows what boros's copies started from. */
+  keepBases(store: BaseStore): void {
+    this.bases = store;
+  }
+
+  /**
+   * GitHub listed a card. It becomes the card's base, unless a run holds the card (`held`): that run may still write
+   * a copy made before this listing, so the older base stays until boros next writes the card.
+   */
+  seen(project: Project, card: Card, { held }: { held: boolean }): void {
+    this.latest.set(`${project.slug}/${card.id}`, structuredClone(card));
+    if (!held || !this.bases.get(project.slug, card.id)) this.bases.set(project.slug, card.id, card);
+  }
+
+  /** A card gone from GitHub. */
+  forget(project: Project, id: string): void {
+    this.latest.delete(`${project.slug}/${id}`);
+    this.bases.delete(project.slug, id);
+  }
+
+  private wrote(project: Project, card: Card): void {
+    this.latest.set(`${project.slug}/${card.id}`, structuredClone(card));
+    this.bases.set(project.slug, card.id, card);
+  }
+
   async createCard(project: Project, card: Card): Promise<Card> {
     const created = await this.inner.createCard(project, card);
+    this.wrote(project, created);
     this.on.card(project, created);
     this.on.changed(project);
     return created;
   }
 
   async setStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
-    await this.write({ kind: "setStatus", project: project.slug, card, status }, () =>
-      this.inner.setStatus(project, card, status),
+    // A status write rewrites other board fields too: they come from GitHub's latest card, not an older copy.
+    const key = `${project.slug}/${card.id}`;
+    const current = this.latest.get(key) ?? card;
+    await this.write({ kind: "setStatus", project: project.slug, card: current, status }, () =>
+      this.inner.setStatus(project, current, status),
     );
+    const base = this.bases.get(project.slug, card.id);
+    if (base) this.bases.set(project.slug, card.id, { ...base, status });
+    const latest = this.latest.get(key);
+    if (latest) this.latest.set(key, { ...latest, status });
     this.on.status(project, card, status);
     this.on.changed(project);
   }
 
+  /**
+   * Rewrite a card on GitHub without losing what was edited there (FIX-177): `card` is merged with GitHub's version
+   * over the card's base, and `card` itself is brought up to date with what was written, for whoever holds it.
+   */
   async updateCard(project: Project, card: Card): Promise<void> {
-    await this.write({ kind: "updateCard", project: project.slug, card }, () =>
-      this.inner.updateCard(project, card),
-    );
+    const base = this.bases.get(project.slug, card.id) ?? undefined;
+    let written = structuredClone(card);
+    await this.write({ kind: "updateCard", project: project.slug, card: written, base }, async () => {
+      written = await this.rewrite(project, card, base);
+    });
+    for (const key of Object.keys(card)) if (!(key in written)) delete card[key as keyof Card];
+    Object.assign(card, written);
+    this.wrote(project, card);
     this.on.card(project, card);
     this.on.changed(project);
+  }
+
+  /** Write a card's changes since `base` onto GitHub's version of it; without a base, the card as it is. */
+  private async rewrite(project: Project, card: Card, base: Card | undefined): Promise<Card> {
+    const theirs = base && (await this.inner.listCards(project)).find((c) => c.id === card.id);
+    const merged = base && theirs ? mergeCard(base, card, theirs) : structuredClone(card);
+    await this.inner.updateCard(project, merged);
+    return merged;
   }
 
   comment(project: Project, card: Card, body: string): Promise<void> {
@@ -102,7 +203,7 @@ export class CachedBackend implements CardsBackend {
   /** Apply a write the outbox kept, to GitHub only (the cache took it when it was queued). */
   async apply(project: Project, w: QueuedWrite): Promise<void> {
     if (w.kind === "setStatus") await this.inner.setStatus(project, w.card, w.status);
-    else if (w.kind === "updateCard") await this.inner.updateCard(project, w.card);
+    else if (w.kind === "updateCard") this.wrote(project, await this.rewrite(project, w.card, w.base));
     else await this.inner.comment(project, w.card, w.body);
     this.on.changed(project);
   }
