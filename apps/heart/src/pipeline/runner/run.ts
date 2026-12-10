@@ -1,6 +1,7 @@
 import { realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, Project } from "@boros/shared";
+import { isBudgetRefusal } from "../../connectivity/connectivity";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
 import { LESSONS_FILE } from "../../project/lessons";
@@ -53,6 +54,12 @@ export class RunnerRun {
         outcome = "held";
         return outcome;
       }
+      // GitHub refused a read for its rate budget (FIX-181): no fault of the card's, and a block would only retry it
+      // into the same refusal. It goes back to Ready, its work kept, and starts again once the budget resets.
+      if (isBudgetRefusal(e)) {
+        outcome = await this.budgetRefused(project, card, e);
+        return outcome;
+      }
       // A run that crashed leaves nobody to move its card on: it is blocked with the error as its reason.
       await this.blockCrashed(project, card, e);
       throw e;
@@ -75,6 +82,22 @@ export class RunnerRun {
       this.parked.delete(key);
       if (outcome && ENDED.has(outcome)) this.removeAgentTemp(project, card);
     }
+  }
+
+  /**
+   * A run GitHub's read budget refused (FIX-181): its card goes back to Ready with no block and no recovery entry; the
+   * scheduler holds every start until the budget resets, and the tick says so once. Its worktree's work is kept.
+   */
+  async budgetRefused(this: CardRunner, project: Project, card: Card, error: unknown): Promise<Outcome> {
+    const why = `GitHub's read budget is in reserve: ${error instanceof Error ? error.message : String(error)}`;
+    const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
+    if (fang) {
+      this.d.tell(project.slug, fang, `Back to Ready: ${why}. Its next run continues on its branch.`);
+      this.d.sessions.end(fang);
+    }
+    // A write: the reserve is kept for writes, so it goes through.
+    await this.d.setCardStatus(project, this.current(project, card), "ready");
+    return "dropped";
   }
 
   /** Block a card whose run threw, unless it already ended; never throws, the caller reports the error. */

@@ -2,7 +2,11 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { git, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
+import { git, newCard, replaceHeart, report, setup, stopHeart, until, waitFor } from "../../test/heart-setup";
+import type { CardsBackend } from "../core/backend";
+import { RateBudgetError } from "../github/client";
+import { GitHub } from "../github/github";
+import { Heart } from "../heart";
 import type { StartOptions } from "../runtimes/types";
 import { parseScope } from "../scheduler/scope";
 import { lines, text } from "../scheduler/scope-refresh-testing";
@@ -177,5 +181,93 @@ describe("reservations the scheduler gives up (FIX-110)", () => {
     expect(t.logs("reservation cycle")).toEqual([
       "warn scheduler: broke a reservation cycle in app: OLD-1 waits for X-1, which waits on NEW-1; NEW-1 takes the reserved files",
     ]);
+  });
+});
+
+describe("GitHub's read budget in reserve (FIX-181)", () => {
+  const RESET_MS = Math.floor(Date.now() / 1000) * 1000 + 600_000;
+
+  /** A GitHub client whose every answer reports a core budget of 40 requests left, below the reserve of 100. */
+  async function lowBudget(): Promise<GitHub> {
+    const fetch = async () =>
+      new Response(JSON.stringify({ login: "me" }), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": "40",
+          "x-ratelimit-reset": String(RESET_MS / 1000),
+          "x-ratelimit-resource": "core",
+        },
+      });
+    const gh = GitHub.withToken("token", fetch);
+    await gh.viewer();
+    return gh;
+  }
+
+  async function eatingWithLowBudget() {
+    let clock = new Date(RESET_MS - 600_000);
+    const t = setup(
+      { respond: (opts) => (opts.level === "executor" ? report("blocked") : "ok") },
+      undefined,
+      { now: () => clock },
+    );
+    const gh = await lowBudget();
+    stopHeart();
+    const h = new Heart({ ...t.heart.d, github: async () => gh });
+    replaceHeart(h);
+    const project = h.projects.get("app");
+    await t.backend.createCard(project, ready("APP-1", ["src/**"]));
+    let refreshed = 0;
+    Object.assign(h, {
+      refreshScopesInBackground: () => {
+        refreshed++;
+      },
+    });
+    h.economy.setEat("app", "eating", null);
+    const later = (ms: number) => {
+      clock = new Date(clock.getTime() + ms);
+    };
+    const budgetNotes = () => h.notifier.list().filter((n) => n.title.startsWith("GitHub read budget low"));
+    return { ...t, h, later, refreshed: () => refreshed, budgetNotes };
+  }
+
+  it("starts no card and refreshes no scope while the budget is in reserve, notifies once, and starts at the reset", async () => {
+    const t = await eatingWithLowBudget();
+
+    await t.h.tick();
+    await t.h.tick();
+    expect(t.h.running.size).toBe(0);
+    expect(t.refreshed()).toBe(0);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    expect(t.budgetNotes()).toHaveLength(1);
+
+    t.later(600_001);
+    await t.h.tick();
+    expect(t.h.running.has("app/APP-1")).toBe(true);
+    expect(t.refreshed()).toBeGreaterThan(0);
+    expect(t.budgetNotes()).toHaveLength(1);
+    await waitFor("APP-1's run to end", () => t.h.running.size === 0);
+  });
+
+  it("puts a card whose start GitHub's budget refused back in Ready, with no recovery and no block", async () => {
+    const t = setup({ respond: () => "ok" });
+    const project = t.heart.projects.get("app");
+    await t.backend.createCard(project, ready("APP-1", ["src/**"]));
+    // GitHub's card storage reads the board before it moves a card: that read is the one the budget refuses.
+    const setStatus = t.backend.setStatus.bind(t.backend);
+    Object.assign(t.backend, {
+      setStatus: async (...args: Parameters<CardsBackend["setStatus"]>) => {
+        if (args[2] === "in_progress") throw new RateBudgetError("graphql", RESET_MS);
+        return setStatus(...args);
+      },
+    });
+
+    expect(await t.heart.command("app", "bite", "APP-1")).toMatch(/^Next:/);
+    await waitFor("APP-1's run to end", () => t.heart.running.size === 0);
+
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    expect(t.db.get("SELECT 1 FROM card_recovery WHERE card_id = 'APP-1'")).toBeUndefined();
+    expect(t.heart.notifier.list().map((n) => n.event)).not.toContain("card.blocked");
   });
 });
