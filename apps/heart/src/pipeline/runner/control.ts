@@ -25,12 +25,12 @@ export class RunnerControl {
    */
   cancel(this: CardRunner, project: string, cardId: string, reason: string): boolean {
     const key = `${project}/${cardId}`;
+    // Out of the merge queue at once, running or not: a cancelled card never holds the cards behind it.
+    this.d.queue?.leave(project, cardId, `cancelled: ${reason}`);
     const entry = this.active.get(key);
     if (!entry) return false;
     entry.cancelled = reason;
     entry.pauseFor = null;
-    // Out of the merge queue at once: a card waiting for its turn never holds the cards behind it.
-    this.d.queue?.leave(project, cardId, `cancelled: ${reason}`);
     this.pauses.get(key)?.wake();
     this.wakeParked(key);
     if (entry.fang) {

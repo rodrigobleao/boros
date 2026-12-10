@@ -168,6 +168,24 @@ export class MergeQueue {
     if (removed || waiter) this.d.changed?.();
   }
 
+  /**
+   * Remove entries whose card's run no longer goes on: no merge step waits for it and `stale` gives why (the card was
+   * cancelled, ended elsewhere, or will not run again). Without this a dependent would start from its branch and wait
+   * for it in the queue forever. A card whose merge step waits now is never pruned.
+   */
+  prune(stale: (entry: QueueEntryView) => string | null): string[] {
+    const pruned: string[] = [];
+    for (const e of this.d.store.entries()) {
+      if (this.waiting.has(key(e.project, e.card))) continue;
+      const why = stale(e);
+      if (why === null) continue;
+      this.leave(e.project, e.card, why);
+      pruned.push(key(e.project, e.card));
+    }
+    if (pruned.length > 0) this.kick();
+    return pruned;
+  }
+
   /** The Approvals page: cards waiting for the user, every queued card in merge order, and recent removals. */
   view(project?: string): ApprovalTrain {
     const all = this.d.store.entries().filter((e) => project === undefined || e.project === project);

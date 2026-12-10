@@ -2,6 +2,7 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import {
   type ApproveBatchRequest,
   type Card,
+  type CardStatus,
   type FeastState,
   type Project,
   type QueueEntryView,
@@ -32,6 +33,17 @@ import {
 import { ADOPT, HEART_CARD, LESSONS, RESCUE } from "./support";
 
 /** Block causes whose retry only runs CI again: they wait while a CI incident pauses the project (FIX-97). */
+/**
+ * Card statuses whose run still goes on when nothing of it runs in this process: a transient state a restart or a
+ * fang finishing its turn passes through, or a card awaiting the user's approval. Its queue entry keeps its place.
+ */
+const QUEUE_LIVE: ReadonlySet<CardStatus> = new Set<CardStatus>([
+  "in_progress",
+  "review",
+  "awaiting_approval",
+  "merging",
+]);
+
 const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci_cancelled"]);
 
 /** The scheduler tick: which cards start, the express and urgent slots, and the merge lock. */
@@ -529,6 +541,32 @@ export class HeartScheduling {
     );
   }
 
+  /**
+   * Drop merge queue entries whose card's run no longer goes on (FIX-57): cancelled, done, blocked or back in the
+   * backlog, or Ready with no restart to resume it. A restart keeps the place of a card it resumes, and of a card
+   * awaiting the user's approval. A project whose cards are not cached yet is left alone.
+   */
+  pruneQueue(this: Heart): void {
+    const resuming = new Set(this.resumeList());
+    const cardsOf = new Map<string, Card[]>();
+    this.queue.prune((e) => {
+      const k = `${e.project}/${e.card}`;
+      if (this.running.has(k) || resuming.has(k)) return null;
+      let cards = cardsOf.get(e.project);
+      if (!cards) {
+        cards = this.cachedCards(e.project);
+        cardsOf.set(e.project, cards);
+      }
+      if (cards.length === 0) return null;
+      const card = cards.find((c) => c.id === e.card);
+      if (!card) return "its card is no longer on the board";
+      if (QUEUE_LIVE.has(card.status)) return null;
+      return card.status === "ready"
+        ? "its run stopped before its merge; it joins again when it runs"
+        : `its card is ${card.status.replace("_", " ")}`;
+    });
+  }
+
   runningIn(this: Heart, project: string): string[] {
     return [...this.running.keys()]
       .filter((k) => k.startsWith(`${project}/`))
@@ -544,6 +582,7 @@ export class HeartScheduling {
     if (this.lateTick()) this.reconcileLeases();
     this.wakeDueQuota();
     // The merge queue looks again: main may be green again, or a wait after CI that did not run may be over (FIX-57).
+    this.pruneQueue();
     this.queue.poke();
     // A window boros consumed whose stored reset time passed: usage.reset, once (HEART-53).
     this.usage.checkResets();

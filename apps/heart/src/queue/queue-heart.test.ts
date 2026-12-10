@@ -72,6 +72,56 @@ describe("the merge queue in the heart (FIX-57)", () => {
     ).toBe(true);
   }, 180_000);
 
+  it("drops a queued card from the queue when its card ends outside a run, and keeps one awaiting approval", async () => {
+    const t = withRemote([own("APP-1"), own("APP-2"), own("APP-3")]);
+    await createCards(t.heart, []);
+    const entry = (card: string) => ({
+      project: "app",
+      card,
+      title: card,
+      repo: "app",
+      risk: "low" as const,
+      critical: false,
+      dependsOn: [],
+      files: [`src/${card}.ts`],
+      diffSize: 1,
+      pr: { number: 1, url: "memory://pr/1" },
+    });
+    for (const id of ["APP-1", "APP-2", "APP-3"]) t.heart.queue.join(entry(id));
+    // Nothing runs them: a restart set one back to Ready with no resume, another was blocked meanwhile.
+    await t.heart.setCardStatus(t.project(), t.card("APP-1"), "ready");
+    await t.heart.setCardStatus(t.project(), t.card("APP-2"), "blocked");
+    await t.heart.setCardStatus(t.project(), t.card("APP-3"), "awaiting_approval");
+    await t.heart.tick();
+
+    expect(t.heart.queue.view("app").queue.map((e) => e.card)).toEqual(["APP-3"]);
+    const removed = t.heart.queue.view("app").removed;
+    expect(removed.find((r) => r.card === "APP-1")?.reason).toBe(
+      "its run stopped before its merge; it joins again when it runs",
+    );
+    expect(removed.find((r) => r.card === "APP-2")?.reason).toBe("its card is blocked");
+  });
+
+  it("drops a card that is not running from the queue when it is cancelled", async () => {
+    const t = withRemote([own("APP-1")]);
+    await createCards(t.heart, []);
+    t.heart.queue.join({
+      project: "app",
+      card: "APP-1",
+      title: "APP-1",
+      repo: "app",
+      risk: "low",
+      critical: false,
+      dependsOn: [],
+      files: ["src/APP-1.ts"],
+      diffSize: 1,
+      pr: { number: 1, url: "memory://pr/1" },
+    });
+    await t.heart.cancelCard(t.project(), t.card("APP-1"), "not needed any more");
+    expect(t.heart.queue.isQueued("app", "APP-1")).toBe(false);
+    expect(t.heart.queue.view("app").removed[0]?.reason).toBe("cancelled: not needed any more");
+  });
+
   it("drops the culprit of a red combined CI back to its card, blocked with the failing check, and merges the rest on the tree CI passed on", async () => {
     const t = withRemote([own("APP-1"), own("APP-2")], true);
     // A card's own CI never finishes: a card merges only on the combined CI the queue ran.

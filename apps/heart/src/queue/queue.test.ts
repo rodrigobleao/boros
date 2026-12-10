@@ -224,6 +224,28 @@ describe("the merge queue", () => {
     expect(t.merged).toEqual(["DEP", "USER"]);
   });
 
+  it("prunes a queued card whose run no longer goes on, so the dependent waiting for it merges", async () => {
+    const t = setup();
+    t.queue.join(joining("DEP"));
+    t.queue.join(joining("LIVE"));
+    const dependent = t.reach("USER", { dependsOn: ["DEP"] });
+    await t.queue.idle();
+    expect(t.merged).toEqual([]);
+    const pruned = t.queue.prune((e) => (e.card === "DEP" ? "its card is cancelled" : null));
+    expect(pruned).toEqual(["app/DEP"]);
+    expect(await dependent).toEqual({ kind: "ran", result: "alone" });
+    expect(t.queue.view().removed.find((r) => r.card === "DEP")?.reason).toBe("its card is cancelled");
+    expect(t.queue.isQueued("app", "LIVE")).toBe(true);
+  });
+
+  it("never prunes a card whose merge step waits now", async () => {
+    const t = setup();
+    t.queue.join(joining("DEP"));
+    const waiting = t.reach("USER", { dependsOn: ["DEP"] });
+    expect(t.queue.prune(() => "stale")).toEqual(["app/DEP"]);
+    expect(await waiting).toEqual({ kind: "ran", result: "alone" });
+  });
+
   it("keeps a card waiting for approval out of the merge order until it is approved", async () => {
     const t = setup();
     t.queue.awaitApproval(joining("HIGH", { risk: "high" }));
