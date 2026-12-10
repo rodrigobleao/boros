@@ -60,7 +60,6 @@ import { Reconciler } from "./reconcile/reconciler";
 import { githubReleaseHost } from "./release/host";
 import { ReleaseService } from "./release/release";
 import { RunLog } from "./runs/runs";
-import { isCriticalFix } from "./scheduler/express";
 import { ConflictFeedback } from "./scheduler/feedback";
 import { RepoFiles } from "./scheduler/repo-files";
 import { parseScope } from "./scheduler/scope";
@@ -522,8 +521,9 @@ export class Heart extends mixins<HeartMethods>(
       recordMerge: (p, c, repoPath, firstPass) => {
         this.prey.recordMerge(p.slug, c.id, repoPath, firstPass);
         this.mergeOutcome(p.slug, c.id);
-        // A FIX card merged into boros is released at once (ADR 0042).
-        if (p.slug === BOROS_SLUG && c.id.startsWith("FIX-")) this.releases?.patchDue();
+        // A FIX card or a critical card of any type merged into boros is released at once (ADR 0042, FIX-128).
+        if (p.slug === BOROS_SLUG && (c.id.startsWith("FIX-") || c.priorityCritical))
+          this.releases?.patchDue();
       },
       notify: (e, t, b, u) => this.notify(this.fangEvent(e, u), t, b, u),
       budgetExtended: (project, card, detail) => {
@@ -534,9 +534,12 @@ export class Heart extends mixins<HeartMethods>(
       mergeLock: (fn) => this.mergeLock(fn),
       windowPct: () => this.economy.windowPct(),
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
-      // A critical fix applies without waiting for the batch window (FIX-75).
+      // A critical card of any type applies without waiting for the batch window (FIX-75, FIX-128).
       merged: (project, card) =>
-        this.updater.merged(project, isCriticalFix(card) ? `${card.id} is a critical fix` : undefined),
+        this.updater.merged(
+          project,
+          card.priorityCritical ? `${card.id} is a critical ${card.type}` : undefined,
+        ),
       quotaMarginMs: d.quotaMarginMs,
       wakeups: this.wakeups,
       now: this.now,
