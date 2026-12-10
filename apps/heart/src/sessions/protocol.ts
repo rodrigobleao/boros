@@ -97,6 +97,11 @@ export const FangReport = z.object({
   options: z.array(z.string()).optional(),
   recommendation: z.string().optional(),
   commitMessage: z.string().optional(),
+  /**
+   * With status done: which test covers each acceptance criterion (HEART-115). Checked entry by entry against the tree
+   * (pipeline/proof.ts), so a bad one never voids the report; absent from an older brain.
+   */
+  criteria: z.unknown().optional(),
   /** Only with status "write_request". Validated separately, so a bad one is answered with the reason. */
   write: z.unknown().optional(),
   /** With status needs_decision: paths the fang asks to add to its write scope. Only the user's tap adds them. */
