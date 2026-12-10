@@ -19,7 +19,7 @@ import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import { inspects } from "../inspector/registry";
 import type { InspectorTool } from "../inspector/types";
-import { statusIn, storesIn } from "../paths";
+import { processPaths, statusIn, storesIn } from "../paths";
 import { type ResolvedRole, resolveCell, skippedText, toResolved } from "../routing/resolve";
 import {
   type AgentEvent,
@@ -31,7 +31,7 @@ import {
   type RuntimeAdapter,
   type SessionSupervisor,
 } from "../runtimes/types";
-import { buildPolicy, type SandboxPolicy } from "../sandbox/policy";
+import { buildPolicy, type SandboxPolicy, type StatePaths } from "../sandbox/policy";
 import type { ApiKeyGate } from "../secrets/proxy";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
@@ -210,6 +210,8 @@ export class SessionManager {
       settings: SettingsStore;
       adapters: Partial<Record<RuntimeId, RuntimeAdapter>>;
       transcriptsDir: string;
+      /** boros's own files no session may read: the heart's own paths. Default: this process's (processPaths). */
+      state?: StatePaths;
       usage: UsageSink;
       isolated: (runtime: RuntimeId) => boolean;
       brainVersion: string;
@@ -396,6 +398,7 @@ export class SessionManager {
       runtime,
       level: spec.level,
       project: spec.project,
+      state: this.deps.state ?? processPaths(),
       // Transcripts, caches and status files are siblings in the state folder.
       storesDir: storesIn(dirname(this.deps.transcriptsDir)),
       hiddenDirs: [
