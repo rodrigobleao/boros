@@ -63,7 +63,7 @@ export const AgentEventSchema: z.ZodType<AgentEvent> = z.discriminatedUnion("typ
 
 /**
  * Session options as the supervisor receives them from the heart. Inspector tools run in the heart's process: only
- * their names cross, and the supervisor relays the agent's calls to the attached heart (ADR 0052).
+ * their names cross, and the supervisor relays the agent's calls to the attached heart (ADR 0058).
  */
 export const WireOptionsSchema = z.object({
   cwd: z.string(),
@@ -107,7 +107,7 @@ function answering(inspector: InspectorTool[] | undefined): ToolHandler | undefi
 }
 
 /**
- * Agent sessions run by the session supervisor, a process of their own (ADR 0052): a heart restart never stops
+ * Agent sessions run by the session supervisor, a process of their own (ADR 0058): a heart restart never stops
  * them, and the next heart attaches to them again. When the supervisor goes away, `onLost` is told; the next session
  * connects to a new supervisor.
  */

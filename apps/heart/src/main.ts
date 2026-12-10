@@ -122,7 +122,7 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     return gh;
   };
 
-  // Agent sessions run in the session supervisor, so this process can restart at any time (ADR 0052). The demo
+  // Agent sessions run in the session supervisor, so this process can restart at any time (ADR 0058). The demo
   // keeps them in process.
   const supervisor = opts.demo
     ? undefined

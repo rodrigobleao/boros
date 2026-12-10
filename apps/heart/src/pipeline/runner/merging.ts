@@ -11,7 +11,7 @@ import type { Git } from "../../git";
 export type UpToDate = { ok: true; renumbered: Renumbering[] } | { ok: false; why: string };
 
 /**
- * Bring a card's branch onto `base` right before it merges, inside the merge lock (FIX-108, ADR 0052): its new
+ * Bring a card's branch onto `base` right before it merges, inside the merge lock (FIX-108, ADR 0057): its new
  * migrations take the numbers that follow `base`'s highest (in merge order), their registries merge with git's union
  * driver, then the branch is rebased. Fails on a conflict, or when two migrations of a folder would share a number.
  */

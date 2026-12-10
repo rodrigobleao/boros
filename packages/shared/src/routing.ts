@@ -3,7 +3,7 @@ import { UsageWindow } from "./protocol";
 import { AiEntry, AuthKind, Effort, Risk, Role, RoutingMatrix, RuntimeId } from "./settings";
 
 /**
- * The routing matrix API (ADR 0051): GET /api/routing, POST /api/routing/preview and POST /api/routing/explain. Every
+ * The routing matrix API (ADR 0056): GET /api/routing, POST /api/routing/preview and POST /api/routing/explain. Every
  * cell's pick comes from the resolver the sessions use, with the reason for every link it skipped.
  */
 

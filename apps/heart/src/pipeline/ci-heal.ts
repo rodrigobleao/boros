@@ -106,7 +106,7 @@ export class RunnerCi {
             await m.git.tryRun("fetch", "origin");
             // Started from a queued dependency that was dropped since: its work leaves this branch (FIX-57).
             if (!(await this.offDroppedBase(project, card, wt, base))) return { kind: "conflict" };
-            // New migrations take their numbers now, after those already merged (FIX-108, ADR 0052).
+            // New migrations take their numbers now, after those already merged (FIX-108, ADR 0057).
             if (!(await bringUpToDate(wt, worktree, base, title)).ok) return { kind: "conflict" };
             await wt.run("push", "--force-with-lease", "origin", branch);
           }

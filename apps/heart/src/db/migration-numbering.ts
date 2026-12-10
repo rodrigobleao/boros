@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Git } from "../git";
 
 /**
- * Migrations numbered at merge (FIX-108, ADR 0052). A card adds a migration as `<dir>/migrations/NNNN-what.<ext>`
+ * Migrations numbered at merge (FIX-108, ADR 0057). A card adds a migration as `<dir>/migrations/NNNN-what.<ext>`
  * with the next number free on its own base and lists it in the registry `<dir>/migrations.<ext>`. Cards that add
  * migrations run at once, so two of them may take the same number: when a card merges, its new migrations are
  * renumbered to follow the highest number on the default branch, in merge order, and the registry merges with git's

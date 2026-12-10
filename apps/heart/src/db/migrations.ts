@@ -27,7 +27,7 @@ export type { Migration } from "./migrations/migration";
  * Every migration, in the order they are applied (by version). Append-only: never edit a migration that has shipped;
  * add a new file under `migrations/` with the next number free on your branch and list it at the end here. Cards
  * that add migrations run in parallel: when a card merges, the heart renumbers its new migrations after those already
- * merged and merges this list keeping both sides' lines (FIX-108, ADR 0052).
+ * merged and merges this list keeping both sides' lines (FIX-108, ADR 0057).
  */
 export const MIGRATIONS: Migration[] = [
   m1,

@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import type { Git } from "../git";
 
 /**
- * The code the session supervisor surely runs (ADR 0052): its own package and the heart's runtime adapters it hosts.
+ * The code the session supervisor surely runs (ADR 0058): its own package and the heart's runtime adapters it hosts.
  * The modules they import (shared schemas, the sandbox policy, settings…) are found from the entry's imports, see
  * `supervisorModules`. A change to any of them reaches the supervisor only when it restarts. A protocol change is one
  * of them (`protocol.ts`).

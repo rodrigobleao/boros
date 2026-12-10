@@ -46,7 +46,7 @@ const chip = "rounded-md bg-warning-soft px-1.5 py-0.5 text-xs text-warning";
 type Save = (patch: unknown) => Promise<boolean>;
 
 /**
- * Settings > AI (ADR 0051): Tools (each runtime and the AIs of the catalogue) and Routing (the role × risk matrix).
+ * Settings > AI (ADR 0056): Tools (each runtime and the AIs of the catalogue) and Routing (the role × risk matrix).
  * Every change goes through `save`, which asks for Face ID like any routing setting.
  */
 export function SettingsAi({ save }: { save: Save }) {

@@ -193,7 +193,7 @@ export class HeartQuota {
   }
 
   /**
-   * Read the quota of every runtime that has a read-only reader (ADR 0049). At boot all of them; later, only when an
+   * Read the quota of every runtime that has a read-only reader (ADR 0055). At boot all of them; later, only when an
    * eat is paused for quota and the stored reading is older than five minutes. Never starts a model turn; failures
    * are logged and the tick goes on.
    */

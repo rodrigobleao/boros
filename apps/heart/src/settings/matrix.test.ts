@@ -140,7 +140,7 @@ function expectSameAsList(s: SettingsStore, list: LegacyAiEntry[]) {
   expect(compared).toBeGreaterThan(1000);
 }
 
-describe("migrating the AI list to the routing matrix (ADR 0051)", () => {
+describe("migrating the AI list to the routing matrix (ADR 0056)", () => {
   it("writes defaults that resolve every role, risk and resting AI as the AI list's defaults did", () => {
     expectSameAsList(storeWith({}), oldList);
   });

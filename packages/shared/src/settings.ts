@@ -226,7 +226,7 @@ export const ApiEndpoint = z.object({
 export type ApiEndpoint = z.infer<typeof ApiEndpoint>;
 
 /**
- * One AI of the catalogue (ADR 0051): a model on a runtime and what it can do. Which roles it plays, for which
+ * One AI of the catalogue (ADR 0056): a model on a runtime and what it can do. Which roles it plays, for which
  * risks and in which order, is the routing matrix's (`routing.matrix`).
  */
 export const AiEntry = z.object({
@@ -259,7 +259,7 @@ export const RoutingChain = z.array(aiId);
 export type RoutingChain = z.infer<typeof RoutingChain>;
 
 /**
- * One role's row of the routing matrix (ADR 0051): its default chain (also used for work without a card risk), a
+ * One role's row of the routing matrix (ADR 0056): its default chain (also used for work without a card risk), a
  * chain per risk (null: inherited from the row default) and whether a review avoids the author's model family.
  */
 export const RoutingRow = z.object({
@@ -331,7 +331,7 @@ export const SettingsSchema = z.object({
     acp: AcpRuntimeConfig.default(ACP_DEFAULT),
   }),
   /**
-   * The AI catalogue (ADR 0051): every AI routing may use. The old ordered list (ADR 0031) and the older `roles`
+   * The AI catalogue (ADR 0056): every AI routing may use. The old ordered list (ADR 0031) and the older `roles`
    * matrix are converted to the catalogue and `routing.matrix` on load.
    */
   ais: z
@@ -345,7 +345,7 @@ export const SettingsSchema = z.object({
   routing: z.object({
     /** How long an AI that failed for availability rests when its runtime gives no reset time. */
     cooldownMinutes: z.number().positive(),
-    /** Who plays each role at each risk, in order (ADR 0051). */
+    /** Who plays each role at each risk, in order (ADR 0056). */
     matrix: RoutingMatrix,
   }),
   feast: z.object({
@@ -374,7 +374,7 @@ export const SettingsSchema = z.object({
     /** Under this many free GB on the volumes of the worktrees and temp folders, no new card starts. */
     minFreeDiskGb: z.number().min(0),
     /**
-     * The drain before a supervisor update (ADR 0052): when a self-update replaces the session supervisor, no new card
+     * The drain before a supervisor update (ADR 0058): when a self-update replaces the session supervisor, no new card
      * or interview starts and running cards get this long to end before they are checkpointed and resumed in their own
      * runtime session after the restart. A heart-only update never drains: its sessions keep running.
      */

@@ -137,7 +137,7 @@ function addRole(list: AiEntry[], role: Role, wanted: Wanted[]): AiEntry[] {
 
 /**
  * The old `roles` matrix (before ADR 0031) as the ordered AI list its conversion wrote; settings/matrix.ts turns that
- * list into rows of the routing matrix (ADR 0051).
+ * list into rows of the routing matrix (ADR 0056).
  *
  * Replace the roles an old matrix sets with its assignments: those roles leave every entry (an entry left with no
  * role goes), then each role is given to the AIs its assignments name.

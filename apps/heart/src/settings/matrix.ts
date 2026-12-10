@@ -167,7 +167,7 @@ type Base = Pick<Settings, "ais" | "runtimes" | "routing"> | null;
 
 /**
  * Settings (a whole file, a user's override or a patch) written for the ordered AI list (ADR 0031) or the older
- * `roles` matrix, brought to the catalogue and the routing matrix (ADR 0051). `base` is what a patch or an override
+ * `roles` matrix, brought to the catalogue and the routing matrix (ADR 0056). `base` is what a patch or an override
  * applies to; null for a whole file. Every role and risk then resolves to the same AI as before. Anything else is
  * returned unchanged.
  */

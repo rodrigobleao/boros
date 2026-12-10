@@ -13,7 +13,7 @@ make: the fang's model could not satisfy the reviewer, and a stronger model ofte
 ## Decision
 
 A new routing role, `rescue` (an executor: tool use, sandbox, isolation), defaults to `[claude-fable, claude-opus]`
-in the routing matrix (ADR 0051). When the last review round still requests changes, the runner gives the card
+in the routing matrix (ADR 0056). When the last review round still requests changes, the runner gives the card
 exactly **one** third round: a fresh session in the rescue role, on the card's branch, briefed with every review's
 findings and their evidence. A normal review follows. Approved, the card goes on to approval and merge; still
 requesting changes, it stops for `review_exhausted`, goes to the digest with the three rounds summed up, and gets no
