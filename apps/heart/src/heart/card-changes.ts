@@ -5,7 +5,6 @@ import type { RetryFrom } from "../pipeline/runner";
 import { scopeMatcher } from "../pipeline/write-request";
 import { unknownContracts } from "../scheduler/preflight";
 import { effectiveRisk } from "../scheduler/risk";
-import { parseScope } from "../scheduler/scope";
 import type { ScopeHistory } from "../scheduler/scope-refresh";
 import type { HistoryRange } from "../scheduler/scope-refresh-git";
 import { ScopeRefresher } from "../scheduler/scope-refresh-service";
@@ -67,12 +66,6 @@ export class HeartCardChanges {
     });
     await this.backend.updateCard(project, updated);
     this.cacheCard(project.slug, updated);
-    this.d.db.run(
-      "UPDATE leases SET scopes = ? WHERE project = ? AND card_id = ?",
-      JSON.stringify(updated.writeScope.map((w) => parseScope(w, updated.repo))),
-      project.slug,
-      updated.id,
-    );
     await this.backend
       .comment(project, updated, comment)
       .catch((e) =>
@@ -177,7 +170,7 @@ export class HeartCardChanges {
   }
 
   /**
-   * A Ready card about to start, its write scope refreshed and its lease updated to match; null when the judge must
+   * A Ready card about to start, its write scope refreshed (its lease follows, see cacheCard); null when the judge must
    * decide its scope first: its lease is released and it starts at a later tick or bite, once decided. A refresh that
    * fails starts the card as it is (principle 1).
    */
@@ -197,13 +190,6 @@ export class HeartCardChanges {
       );
       return null;
     }
-    if (fresh.writeScope !== card.writeScope)
-      this.d.db.run(
-        "UPDATE leases SET scopes = ? WHERE project = ? AND card_id = ?",
-        JSON.stringify(fresh.writeScope.map((w) => parseScope(w, fresh.repo))),
-        project.slug,
-        card.id,
-      );
     return fresh;
   }
 

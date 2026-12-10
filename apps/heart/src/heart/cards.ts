@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Card, CardDetails, CardMigration, CardStatus, Project } from "@boros/shared";
 import { Git } from "../git";
 import type { Heart } from "../heart";
+import { parseScope } from "../scheduler/scope";
 import { LESSONS, listedKey } from "./support";
 
 /** The card cache and card status changes: what the tick reads and every write goes through. */
@@ -154,8 +155,34 @@ export class HeartCards {
     return this.status.details(project.slug, cardId);
   }
 
-  /** The local copy of a card (status files and the head's facts read it without calling GitHub). */
+  /**
+   * The local copy of a card (status files and the head's facts read it without calling GitHub). The card's lease, if
+   * it holds one, changes with it in the same transaction (FIX-136): whatever changed its write scope (a widening, a
+   * head's edit, a refresh, an edit on its issue), the scheduler plans from the paths the card has now.
+   */
   cacheCard(this: Heart, project: string, c: Card): void {
+    // A savepoint, not Db.tx: it also nests inside the transaction of replaceCards.
+    this.d.db.raw.exec("SAVEPOINT cache_card");
+    try {
+      this.writeCachedCard(project, c);
+      this.syncLease(project, c);
+      this.d.db.raw.exec("RELEASE cache_card");
+    } catch (e) {
+      this.d.db.raw.exec("ROLLBACK TO cache_card; RELEASE cache_card");
+      throw e;
+    }
+    // An interview of lick all ends when its card leaves the backlog (promoted or cancelled).
+    this.interviews.cardChanged(project, c);
+    // A card chat leaves the sidebar with its card; it stays readable in History.
+    if (c.status === "done" || c.status === "cancelled") {
+      // A done or cancelled card is never retried automatically (ADR 0040).
+      this.recovery.drop(project, c.id);
+      const chat = this.sessions.chats.forCard(project, c.id);
+      if (chat) this.archiveChat(chat.sessionId);
+    }
+  }
+
+  writeCachedCard(this: Heart, project: string, c: Card): void {
     this.d.db.run(
       "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project, id) DO UPDATE SET status = excluded.status, risk = excluded.risk, json = excluded.json, updated_at = excluded.updated_at",
       project,
@@ -165,14 +192,27 @@ export class HeartCards {
       JSON.stringify(c),
       this.now().toISOString(),
     );
-    // An interview of lick all ends when its card leaves the backlog (promoted or cancelled).
-    this.interviews.cardChanged(project, c);
-    // A card chat leaves the sidebar with its card; it stays readable in History.
-    if (c.status === "done" || c.status === "cancelled") {
-      // A done or cancelled card is never retried automatically (ADR 0040).
-      this.recovery.drop(project, c.id);
-      const chat = this.sessions.chats.forCard(project, c.id);
-      if (chat) this.archiveChat(chat.sessionId);
+  }
+
+  /** The lease the card holds, if any, covers exactly its write scope; when it started is kept. */
+  syncLease(this: Heart, project: string, c: Card): void {
+    this.d.db.run(
+      "UPDATE leases SET scopes = ? WHERE project = ? AND card_id = ?",
+      JSON.stringify(c.writeScope.map((w) => parseScope(w, c.repo))),
+      project,
+      c.id,
+    );
+  }
+
+  /**
+   * Bring every lease up to date with its card as cached, without asking GitHub: a lease left with paths its card no
+   * longer has (by a heart before FIX-136) stops holding them without a restart of the card.
+   */
+  repairLeases(this: Heart): void {
+    const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
+    for (const l of leases) {
+      const card = this.cachedCard(l.project, l.card_id);
+      if (card) this.syncLease(l.project, card);
     }
   }
 

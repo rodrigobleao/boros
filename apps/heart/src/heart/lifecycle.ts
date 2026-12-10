@@ -145,6 +145,8 @@ export class HeartLifecycle {
         fangs.set(`${r.info.project}/${r.info.cardId}`, r);
       else this.carryOn(r);
     }
+    // Kept leases hold what their cards have now, even if GitHub cannot be listed below (FIX-136).
+    this.repairLeases();
     const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
     // A card whose fang is still working keeps its lease while the fang finishes its turn.
     for (const l of leases)
