@@ -67,11 +67,13 @@ export class HeartCards {
       return !isDeepStrictEqual(before, JSON.parse(JSON.stringify(c)));
     });
     this.keepCardVersions();
+    // Read before the rows are replaced: cacheCard needs to know which card left the backlog.
+    const before = new Map(this.cachedCards(project.slug).map((c) => [c.id, c.status]));
     this.d.db.tx(() => {
       for (const c of cards) this.backend.seen(project, c);
       for (const id of gone.keys()) this.backend.forget(project, id);
       this.d.db.run("DELETE FROM cards WHERE project = ?", project.slug);
-      for (const c of cards) this.cacheCard(project.slug, c);
+      for (const c of cards) this.cacheCard(project.slug, c, before.get(c.id) ?? null);
       this.d.db.kvSet(listedKey(project.slug), this.now().toISOString());
     });
     // A running card's own run works from the edited card too.
@@ -179,7 +181,12 @@ export class HeartCards {
    * it holds one, changes with it in the same transaction (FIX-136): whatever changed its write scope (a widening, a
    * head's edit, a refresh, an edit on its issue), the scheduler plans from the paths the card has now.
    */
-  cacheCard(this: Heart, project: string, c: Card): void {
+  cacheCard(
+    this: Heart,
+    project: string,
+    c: Card,
+    was: CardStatus | null = this.cachedCard(project, c.id)?.status ?? null,
+  ): void {
     // A savepoint, not Db.tx: it also nests inside the transaction of replaceCards.
     this.d.db.raw.exec("SAVEPOINT cache_card");
     try {
@@ -190,7 +197,9 @@ export class HeartCards {
       this.d.db.raw.exec("ROLLBACK TO cache_card; RELEASE cache_card");
       throw e;
     }
-    // An interview of lick all ends when its card leaves the backlog (promoted or cancelled).
+    // An interview ends when its card leaves the backlog (promoted or cancelled), in lick all or on its own (FIX-51).
+    if (was === "backlog" && c.status !== "backlog") this.endInterview(project, c.id);
+    // A queued card that left the backlog leaves lick all.
     this.interviews.cardChanged(project, c);
     // A card chat leaves the sidebar with its card; it stays readable in History.
     if (c.status === "done" || c.status === "cancelled") {

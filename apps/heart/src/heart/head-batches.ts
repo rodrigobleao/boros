@@ -449,6 +449,10 @@ export class HeartHeadBatches {
         );
         return { rest: { ...action, cards: rest } };
       }
+      case "keep_card":
+        return this.digest.keptSince(this.ownProject(batch.project).slug, action.card, batch.created_at)
+          ? done(`${action.card} is kept in the backlog`)
+          : null;
       case "register_project":
         return this.projects.list().some((p) => p.slug === action.slug)
           ? done(`Project ${action.slug} adopted`)

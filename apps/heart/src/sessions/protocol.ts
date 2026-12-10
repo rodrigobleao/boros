@@ -409,6 +409,12 @@ export const HeadAction = z.discriminatedUnion("action", [
     card: CardId,
     fields: PromoteFields,
   }),
+  /** End a backlog card's interview without promoting it: the card stays in the backlog, with why (FIX-51). */
+  z.object({
+    action: z.literal("keep_card"),
+    card: CardId,
+    reason: z.string().min(1).max(2_000),
+  }),
   /** Copy prey items, unchanged, in one pull request without agents (ADR 0016). Needs a tap. */
   z.object({
     action: z.literal("adopt_items"),
@@ -471,7 +477,8 @@ export function resolveActionRefs(action: HeadAction, ids: ReadonlyMap<string, s
       reason: resolveProse(action.reason, ids),
       changes: resolveCardRefs(action.changes, ids),
     };
-  if (action.action === "cancel_card") return { ...action, reason: resolveProse(action.reason, ids) };
+  if (action.action === "cancel_card" || action.action === "keep_card")
+    return { ...action, reason: resolveProse(action.reason, ids) };
   if (action.action === "promote_card") return { ...action, fields: resolveCardRefs(action.fields, ids) };
   return action;
 }

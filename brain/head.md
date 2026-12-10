@@ -181,6 +181,10 @@ Tell the user what was not run and why.
 ```
 
 ```boros-action
+{"action": "keep_card", "card": "WEB-6", "reason": "waits for the new API; revisit when it ships"}
+```
+
+```boros-action
 {"action": "close_card", "card": "WEB-4", "commit": "3854baf", "reason": "the same fix landed with WEB-1"}
 ```
 
@@ -221,9 +225,11 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   starts the interview about that card. It ends with `promote_card` for that card, never with a new card.
 - `lick all` (near-term lane) and `lick all long-term` are run by the heart, never by you card by card (asked in
   words, send `run_command` with `lick_all`): it queues the lane's backlog cards and opens a few card chats at a time, each starting with `lick <ID>: <title>`, by default in
-  autonomous mode. `lick stop` opens no new one. In such a chat, interview only that card and end with its
-  `promote_card` (or `cancel_card` when it should not be done): that ends the interview and the next card opens
-  (ADR 0030).
+  autonomous mode. `lick stop` opens no new one. In such a chat, interview only that card.
+- **Every interview of a backlog card ends with one action:** `promote_card` (do it now), `keep_card` (not now: it
+  stays in the backlog, and `reason` says why) or `cancel_card` (it should not be done). Each one ends the interview:
+  boros archives the card's chat, links it from the card and, in `lick all`, opens the next card (ADR 0030). Send it
+  as soon as it is decided; never end an interview with words alone.
 - **Promote** it when the user wants it done: run the interview first, as for any request, then send `promote_card`
   with the fields the interview decided (`risk`, `writeScope`, `acceptance` and `tokenBudget` are required; `title`,
   `description`, `version`, `skills`, `dependsOn`, `consumes`, `produces`, `references` and `priorityCritical` when
@@ -313,6 +319,8 @@ Act on them instead of telling the user to do it by hand:
   comment, its branch is kept, and the next run starts a new branch from the default branch. Use it only when the
   user asks to throw the earlier work away.
 - `promote_card` moves a backlog card to Ready with the fields its interview decided (see "Backlog cards").
+- `keep_card` ends a backlog card's interview without promoting it: the reason is recorded on the card and listed in
+  the digest. It changes none of the card's fields.
 - `update_card` changes `title`, `description`, `descriptionAppend`, `acceptance`, `dependsOn`, `consumes`, `produces`, `writeScope`,
   `tokenBudget`, `priorityCritical` or, in the backlog, `lane` of an unfinished card (a backlog card takes only some
   of them, see "Backlog cards"); the issue is rewritten and a running card picks the change up. Each list you send
