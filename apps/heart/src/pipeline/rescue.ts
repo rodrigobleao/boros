@@ -1,14 +1,16 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, CardStatus, EventName, Project } from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
-import { Git } from "../git";
+import { Git, keptRef } from "../git";
 import { parseScope } from "../scheduler/scope";
 import type { Instructions } from "../sessions/instructions";
 import type { SessionManager } from "../sessions/manager";
 import type { CardRunner } from "./runner";
 import { bringUpToDate } from "./runner/merging";
+import { errorText } from "./runner/support";
 
 /** A rescue in progress: one per project at a time. */
 export interface ActiveRescue {
@@ -237,27 +239,48 @@ export class RescueService {
     }
   }
 
-  /** Close without shipping: the work stays on the branch, the card is cancelled. */
+  /**
+   * Close without shipping: the card is cancelled and the work is kept (see Git.keepWork). Work that cannot be kept
+   * leaves its worktree in place, and the user is told where it is.
+   */
   async abort(project: Project): Promise<void> {
     const r = this.active.get(project.slug);
     if (!r) throw new Error("no rescue is open in this project");
     if (r.shipping) throw new Error("this rescue is shipping: wait for it to finish");
-    const kept = await new Git(r.worktree).commitAll(`wip(${r.card.id}): rescue closed`).catch(() => false);
+    const wt = new Git(r.worktree);
+    let note = "";
+    let keepWorktree = false;
+    try {
+      // A worktree that is gone holds no work.
+      if (existsSync(r.worktree) && (await wt.keepWork(`wip(${r.card.id}): rescue closed`, r.branch))) {
+        const ref = keptRef(r.branch);
+        const snapshot = (await wt.tryRun("rev-parse", "--verify", "--quiet", ref)).ok;
+        note = `The work was kept on ${snapshot ? `ref \`${ref}\`` : `branch \`${r.branch}\``}.`;
+      }
+    } catch (e) {
+      keepWorktree = true;
+      note = `The work could not be kept, so its worktree \`${r.worktree}\` was not removed.`;
+      this.d.notify(
+        "heart.problem",
+        `Could not keep ${r.card.id}'s work`,
+        `Its worktree ${r.worktree} is not removed: ${errorText(e)}`.slice(0, 500),
+      );
+    }
     await this.d.setCardStatus(project, r.card, "cancelled");
     await this.d.backend.comment(
       project,
       r.card,
-      `### boros rescue closed without shipping${kept ? `\n\nThe work was kept on branch \`${r.branch}\`.` : ""}`,
+      `### boros rescue closed without shipping${note ? `\n\n${note}` : ""}`,
     );
     this.d.tell(r.project, r.sessionId, "Rescue closed without shipping.");
-    await this.close(project, r);
+    await this.close(project, r, keepWorktree);
   }
 
-  private async close(project: Project, r: ActiveRescue): Promise<void> {
+  private async close(project: Project, r: ActiveRescue, keepWorktree = false): Promise<void> {
     this.active.delete(project.slug);
     this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, r.card.id);
     this.d.sessions.end(r.sessionId);
     const repo = project.repos.find((x) => x.name === r.card.repo);
-    if (repo) await new Git(repo.path).removeWorktree(r.worktree).catch(() => {});
+    if (repo && !keepWorktree) await new Git(repo.path).removeWorktree(r.worktree).catch(() => {});
   }
 }
