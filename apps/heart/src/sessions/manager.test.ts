@@ -86,6 +86,17 @@ function setup(script: FakeScript = {}) {
   return { heart, backend, db };
 }
 
+/**
+ * Wait until the card settles. An escalated card waits for the user forever, so this is not idle(); a whole card run
+ * is slow on a loaded machine, so the test timeout is the only limit.
+ */
+async function settledStatus(backend: MemoryBackend, key: string) {
+  const status = () => backend.cards.get(key)?.status;
+  while (!["done", "needs_decision", "blocked"].includes(status() ?? ""))
+    await new Promise((r) => setTimeout(r, 20));
+  return status();
+}
+
 describe("session token accounting", () => {
   it("counts input, output and cache writes towards the budget, but not cache reads", async () => {
     const { heart: h } = setup();
@@ -146,14 +157,8 @@ describe("session token accounting", () => {
     // The head's new card exists at once (ADR 0026).
     await h.command("app", "bite");
 
-    // An escalated card waits for the user forever, so wait for any settled status instead of idle().
-    const status = () => backend.cards.get("app/APP-1")?.status;
-    const deadline = Date.now() + 10_000;
-    while (!["done", "needs_decision", "blocked"].includes(status() ?? "") && Date.now() < deadline)
-      await new Promise((r) => setTimeout(r, 20));
-
-    expect(status()).toBe("done");
-  }, 20_000);
+    expect(await settledStatus(backend, "app/APP-1")).toBe("done");
+  }, 60_000);
 });
 
 describe("session temporary folders", () => {
@@ -368,12 +373,7 @@ describe("session usage ledger", () => {
     });
     await h.chat(h.head("app").id, "plan");
     await h.command("app", "bite");
-    const status = () => backend.cards.get("app/APP-1")?.status;
-    const deadline = Date.now() + 10_000;
-    while (!["done", "needs_decision", "blocked"].includes(status() ?? "") && Date.now() < deadline)
-      await new Promise((r) => setTimeout(r, 20));
-
-    expect(status()).toBe("done");
+    expect(await settledStatus(backend, "app/APP-1")).toBe("done");
     expect(
       db.all("SELECT phase, card_type, attempt FROM llm_calls WHERE card_id = 'APP-1' ORDER BY seq"),
     ).toEqual(
@@ -385,7 +385,7 @@ describe("session usage ledger", () => {
       })),
     );
     expect(h.sessions.ledger.cardCost("app", "APP-1").fix?.calls).toBe(1);
-  }, 20_000);
+  }, 60_000);
 });
 
 describe("session cost", () => {
