@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card } from "@boros/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   approve,
   chatSays,
@@ -13,6 +13,7 @@ import {
   stopHeart,
   until,
 } from "../../test/heart-setup";
+import { Git } from "../git";
 import { createApp } from "../server/app";
 
 afterEach(stopHeart);
@@ -277,6 +278,22 @@ describe("rescue sessions (ADR 0014)", () => {
     await expect(t.heart.shipRescue("app")).rejects.toThrow("nothing to ship");
     await t.heart.abortRescue("app");
     expect(t.backend.cards.get("app/RESCUE-1")?.status).toBe("cancelled");
+    expect(t.heart.leases()).toEqual([]);
+  });
+
+  it("keeps the worktree of a closed rescue whose work cannot be kept", async () => {
+    const t = rescueSetup();
+    const r = await t.heart.startRescue("app", "fix it");
+    await t.idleAgent();
+    const keep = vi.spyOn(Git.prototype, "keepWork").mockRejectedValue(new Error("disk full"));
+    onTestFinished(() => keep.mockRestore());
+
+    await t.heart.abortRescue("app");
+
+    expect(existsSync(r.worktree)).toBe(true);
+    expect(readFileSync(join(r.worktree, "src/fix.ts"), "utf8")).toBe("export const fixed = true;\n");
+    expect(git(r.worktree, "status", "--porcelain", "--untracked-files=all")).toContain("src/fix.ts");
+    expect(t.heart.rescue.get("app")).toBeNull();
     expect(t.heart.leases()).toEqual([]);
   });
 
