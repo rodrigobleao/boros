@@ -384,10 +384,14 @@ export class InterviewQueue {
    * promoted or cancelled ends and its chat is archived. Cheap: called for every cached card.
    */
   cardChanged(project: string, card: Pick<Card, "id" | "status">): void {
-    if (card.status === "backlog") return;
-    const e = this.entry(project, card.id);
+    if (card.status !== "backlog") this.concluded(project, card.id);
+  }
+
+  /** The card's interview concluded: it leaves the queue (its slot is free) and its chat is archived. */
+  concluded(project: string, cardId: string): void {
+    const e = this.entry(project, cardId);
     if (!e) return;
-    this.d.db.run("DELETE FROM interview_entries WHERE project = ? AND card_id = ?", project, card.id);
+    this.d.db.run("DELETE FROM interview_entries WHERE project = ? AND card_id = ?", project, cardId);
     if (e.session_id) this.d.archive(e.session_id);
     this.changed(project);
   }

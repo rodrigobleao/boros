@@ -164,6 +164,17 @@ export class HeartActions {
         );
         return;
       }
+      case "keep_card": {
+        const project = this.ownProject(projectSlug);
+        const card = await this.findCard(project, action.card);
+        if (card.status !== "backlog")
+          throw new Error(
+            `${card.id} is ${card.status}, not in the backlog: only a backlog card is kept there`,
+          );
+        await this.keepCard(project, card, action.reason);
+        note(projectSlug, `Kept ${card.id} in the backlog; the digest lists why.`);
+        return;
+      }
       case "close_card": {
         const project = this.ownProject(projectSlug);
         const { before, commit, branch } = await this.closeCard(project, action);

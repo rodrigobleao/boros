@@ -1,10 +1,17 @@
-import type { Project, QuestionGroup, SessionInfo } from "@boros/shared";
+import type { Card, Project, QuestionGroup, SessionInfo } from "@boros/shared";
 import type { QuotaWindow } from "../feast/usage";
 import type { Heart } from "../heart";
 import type { QuotaPause } from "../interviews/queue";
 import type { JudgeQuestion } from "../judge/judge";
 import { projectContext } from "../project/context";
 import { AUTONOMOUS_ROUNDS } from "./support";
+
+/** Set once the interviews the earlier heart left open after their conclusion were closed (FIX-51). */
+const CLOSE_CONCLUDED_ONCE = "interviews.close-concluded.once";
+
+/** What a card says about its interview's chat, which stays readable in History. */
+const chatLink = (project: string, sessionId: string) =>
+  `The interview's chat is archived in boros: \`/p/${project}/chat/${sessionId}\``;
 
 /** Head turns and interviews: lick all, quota pauses and the judge answering for the user. */
 export class HeartInterviews {
@@ -14,6 +21,7 @@ export class HeartInterviews {
    * run in the background: this resolves without waiting for any agent.
    */
   async resumeInterviews(this: Heart): Promise<void> {
+    this.closeConcludedInterviews();
     const open = (sessionId: string) => {
       const chat = this.sessions.chats.get(sessionId);
       return chat !== undefined && !chat.info.archivedAt;
@@ -23,6 +31,68 @@ export class HeartInterviews {
       this.inBackground(this.continueInterview(sessionId), `resuming the interview in chat ${sessionId}`);
     }
     await this.interviews.pumpAll();
+  }
+
+  /**
+   * A card's interview is over: its chat's session ends, the chat is archived and the card leaves lick all, which
+   * frees its slot. Returns the archived chat, or null when the card had none open.
+   */
+  closeInterview(this: Heart, project: string, cardId: string): string | null {
+    const chat = this.sessions.chats.forCard(project, cardId);
+    if (chat) this.archiveChat(chat.sessionId);
+    this.interviews.concluded(project, cardId);
+    return chat?.sessionId ?? null;
+  }
+
+  /** Close the interview of a card that left the backlog, and link its chat from the card. */
+  endInterview(this: Heart, projectSlug: string, cardId: string): void {
+    const sessionId = this.closeInterview(projectSlug, cardId);
+    if (!sessionId) return;
+    // Deferred: cacheCard calls this from inside database transactions.
+    const link = Promise.resolve().then(async () => {
+      const project = this.projects.get(projectSlug);
+      const card = this.cachedCard(projectSlug, cardId);
+      if (!card) return;
+      await this.backend.comment(
+        project,
+        card,
+        `### boros ended this card's interview\n\n${chatLink(projectSlug, sessionId)}`,
+      );
+    });
+    this.inBackground(link, `linking ${cardId}'s interview chat from the card`);
+  }
+
+  /** An interview decided against promoting: the card records why, the digest lists it and the interview ends. */
+  async keepCard(this: Heart, project: Project, card: Card, reason: string): Promise<void> {
+    const chat = this.sessions.chats.forCard(project.slug, card.id);
+    const link = chat ? `\n\n${chatLink(project.slug, chat.sessionId)}` : "";
+    await this.backend.comment(
+      project,
+      card,
+      `### boros kept this card in the ${card.backlog ?? "near-term"} backlog\n\n${reason}${link}`,
+    );
+    this.digest.recordKept(project.slug, card, reason);
+    this.closeInterview(project.slug, card.id);
+    this.hub.publish({ type: "digest.updated", project: project.slug }, project.slug);
+  }
+
+  /**
+   * Once, on the first boot with FIX-51: close the interviews left open although they concluded. An interview is a
+   * card chat that was sent `lick <ID>`; it concluded when its card is no longer in the backlog.
+   */
+  closeConcludedInterviews(this: Heart): void {
+    if (this.d.db.kvGet(CLOSE_CONCLUDED_ONCE)) return;
+    for (const project of this.projects.list()) {
+      for (const { sessionId, info } of this.sessions.chats.open(project.slug)) {
+        if (info.kind !== "card" || !info.cardId) continue;
+        const card = this.cachedCard(project.slug, info.cardId);
+        if (!card || card.status === "backlog") continue;
+        const lick = new RegExp(`^lick\\s+${card.id}\\b`, "i");
+        if (!this.sessions.messages(sessionId).some((m) => m.role === "user" && lick.test(m.text))) continue;
+        this.endInterview(project.slug, card.id);
+      }
+    }
+    this.d.db.kvSet(CLOSE_CONCLUDED_ONCE, this.now().toISOString());
   }
 
   /** Tell an interview's head that boros restarted, and handle its answer like any head turn. */

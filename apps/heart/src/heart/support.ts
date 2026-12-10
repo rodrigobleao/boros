@@ -269,6 +269,8 @@ export function describeAction(action: HeadAction): string {
       return `Answer ${action.card}'s fang: "${action.text}"`;
     case "cancel_card":
       return `Cancel ${action.card}: ${action.reason}`;
+    case "keep_card":
+      return `Keep ${action.card} in the backlog: ${action.reason}`;
     case "close_card":
       return `Close ${action.card} as done (already in ${action.commit}): ${action.reason}`;
     case "retry_card":

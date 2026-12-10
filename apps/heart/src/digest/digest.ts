@@ -81,6 +81,8 @@ export const RELEASE_REF = "release:";
 /** Refs a sync leaves alone: recorded when they happen, never read from the undo log. */
 /** Refs of quarantined flaky tests (FIX-139): notes synced from the CI record, resolved when the test leaves it. */
 export const QUARANTINE_REF = "quarantine:";
+/** Refs of cards an interview kept in the backlog (FIX-51): notes, recorded when it happens. */
+const KEPT_REF = "kept:";
 const recorded = (ref: string) => ref.startsWith(EXTENSION_REF) || ref.startsWith(RELEASE_REF);
 /** Days of rates a digest shows. */
 const STAT_DAYS = 7;
@@ -160,6 +162,32 @@ export class DigestService {
       release.title,
       release.detail,
       this.d.now().toISOString(),
+    );
+  }
+
+  /** A card its interview kept in the backlog, and why. Kept again, it comes back to the inbox. */
+  recordKept(project: string, card: Pick<Card, "id" | "title">, why: string): void {
+    this.d.db.run(
+      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'note', ?, ?, ?, ?, ?)
+       ON CONFLICT(project, kind, ref) DO UPDATE SET title = excluded.title, detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, resolved = 0`,
+      project,
+      `${KEPT_REF}${card.id}`,
+      card.id,
+      `${card.id} ${card.title}: kept in the backlog`,
+      why,
+      this.d.now().toISOString(),
+    );
+  }
+
+  /** Whether the card was recorded as kept in the backlog at or after `since` (ISO). */
+  keptSince(project: string, card: string, since: string): boolean {
+    return (
+      this.d.db.get<{ ref: string }>(
+        "SELECT ref FROM digest_items WHERE project = ? AND kind = 'note' AND ref = ? AND created_at >= ?",
+        project,
+        `${KEPT_REF}${card}`,
+        since,
+      ) !== undefined
     );
   }
 
