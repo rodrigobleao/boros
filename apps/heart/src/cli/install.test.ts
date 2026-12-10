@@ -93,7 +93,7 @@ image-type      : read-only disk image
 /dev/disk4\tGUID_partition_scheme\t
 /dev/disk4s1\t48465300-0000-11AA-AA11-00306543ECAC\t/Volumes/Other
 ================================================
-image-path      : /Volumes/HDSandisk/Dev/borosEnv/borosEnv.sparsebundle
+image-path      : /Volumes/External/boros/state.sparsebundle
 image-type      : sparse bundle disk image
 /dev/disk5\tGUID_partition_scheme\t
 /dev/disk6\tEF57347C-0000-11AA-AA11-00306543ECAC\t
@@ -101,9 +101,7 @@ image-type      : sparse bundle disk image
 `;
 
   it("finds the image mounted at a volume", () => {
-    expect(imageForMount(info, "/Volumes/borosEnv")).toBe(
-      "/Volumes/HDSandisk/Dev/borosEnv/borosEnv.sparsebundle",
-    );
+    expect(imageForMount(info, "/Volumes/borosEnv")).toBe("/Volumes/External/boros/state.sparsebundle");
   });
 
   it("returns null for a volume that is not a disk image", () => {
