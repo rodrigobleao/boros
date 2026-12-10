@@ -26,6 +26,21 @@ export function heartLogsDir(): string {
   return join(homedir(), "Library/Logs/boros");
 }
 
+/** Where the data folder's location came from. */
+export type HomeSource = "env" | "plist" | "config" | "default";
+
+/**
+ * The data folder and where it came from: BOROS_HOME, then the BOROS_HOME of an older install's heart plist
+ * (`plistHome`), then the config file, then the default.
+ */
+export function dataDir(env: NodeJS.ProcessEnv, plistHome?: string): { home: string; source: HomeSource } {
+  const from = (value: string, source: HomeSource) => ({ home: expandHome(value), source });
+  if (env.BOROS_HOME !== undefined) return from(env.BOROS_HOME, "env");
+  if (plistHome !== undefined) return from(plistHome, "plist");
+  const configured = readConfig(configFile(env)).dataDir;
+  return configured === undefined ? from(DEFAULT_DATA_DIR, "default") : from(configured, "config");
+}
+
 /**
  * Where everything lives. The data and projects folders come from a BOROS_* variable, else the config file
  * (~/.config/boros/config.yaml, written by `boros install`), else the defaults. An invalid config file throws.
@@ -40,7 +55,7 @@ function resolvePaths(env: NodeJS.ProcessEnv) {
   const config = configFile(env);
   const chosen = readConfig(config);
   const repo = resolve(env.BOROS_REPO_DIR ?? join(import.meta.dirname, "../../.."));
-  const home = expandHome(env.BOROS_HOME ?? chosen.dataDir ?? DEFAULT_DATA_DIR);
+  const { home } = dataDir(env);
   const devRoot = expandHome(env.BOROS_DEV_ROOT ?? chosen.devRoot ?? DEFAULT_DEV_ROOT);
   const settingsRepo = expandHome(env.BOROS_SETTINGS_DIR ?? join(devRoot, "boros-settings"));
   return {

@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
+import { configFile } from "../config/config";
+import { dataDir, expandHome, type HomeSource } from "../paths";
 import { freeDiskGbAt } from "../scheduler/environment";
-import { checkHome, type HomeCheckOptions } from "../volume/home";
+import { checkHome, type HomeCheckOptions, resolveHome } from "../volume/home";
 import { plistEnv } from "./install";
 
 export type DoctorCheck = { status: "ok" | "warn" | "fail"; text: string };
@@ -19,6 +21,46 @@ export function expectedHomeId(env: NodeJS.ProcessEnv, heartPlistPath: string): 
   if (env.BOROS_HOME_ID) return env.BOROS_HOME_ID;
   if (!existsSync(heartPlistPath)) return undefined;
   return plistEnv(readFileSync(heartPlistPath, "utf8"), "BOROS_HOME_ID") ?? undefined;
+}
+
+/**
+ * The data folder of the installed heart: its plist's BOROS_HOME (an older install), else its config file's, else
+ * the default. Null when no heart is installed.
+ */
+export function installedHeartHome(
+  env: NodeJS.ProcessEnv,
+  heartPlistPath: string,
+): { home: string; source: HomeSource } | null {
+  if (!existsSync(heartPlistPath)) return null;
+  const plist = readFileSync(heartPlistPath, "utf8");
+  // The heart sees its plist's variables, never this shell's.
+  const config = plistEnv(plist, "BOROS_CONFIG") ?? configFile(env);
+  return dataDir({ BOROS_CONFIG: config }, plistEnv(plist, "BOROS_HOME") ?? undefined);
+}
+
+/**
+ * Why the BOROS_HOME of this environment cannot control the heart: its folder is missing, or the installed heart
+ * uses another one. Null when it is unset or is the heart's folder (a missing one is then a volume to wait for).
+ */
+export function homeProblem(env: NodeJS.ProcessEnv, heartPlistPath: string): string | null {
+  const set = env.BOROS_HOME;
+  if (set === undefined) return null;
+  const folder = expandHome(set);
+  const heart = installedHeartHome(env, heartPlistPath);
+  if (heart && resolveHome(heart.home) === resolveHome(folder)) return null;
+  const missing = !existsSync(folder);
+  if (!heart)
+    return missing
+      ? `BOROS_HOME=${set} does not exist and no heart is installed: unset BOROS_HOME, then run the command again`
+      : null;
+  const what = missing ? "does not exist" : "is not the installed heart's data folder";
+  return `BOROS_HOME=${set} ${what}: the installed heart uses ${heart.home}. Unset BOROS_HOME (or set it to that folder), then run the command again`;
+}
+
+/** Doctor's check of BOROS_HOME against the installed heart; nothing to report when they agree. */
+export function homeChecks(env: NodeJS.ProcessEnv, heartPlistPath: string): DoctorCheck[] {
+  const problem = homeProblem(env, heartPlistPath);
+  return problem ? [{ status: "fail", text: problem }] : [];
 }
 
 /** Doctor's checks of the state folder: its volume mounted and writable, its identity file, and its free space. */

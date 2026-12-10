@@ -15,7 +15,7 @@ import { evalTempRoot } from "../evals/temp";
 import { Git } from "../git";
 import { GitHub } from "../github/github";
 import { pushHealth } from "../notifications/notifier";
-import { type BorosPaths, borosPaths } from "../paths";
+import { type BorosPaths, borosPaths, dataDir } from "../paths";
 import { loadPrey } from "../prey/prey";
 import { Projects } from "../projects";
 import { replicaChecks, replicaDir } from "../replica/replica";
@@ -32,8 +32,16 @@ import { heartService } from "../update/heart-service";
 import { releaseStatus } from "../update/release-status";
 import type { LaunchdService } from "../update/service";
 import { readWaitStatus, waitingMessage, waitStatusFile } from "../volume/wait";
-import { CONTROL_USAGE, controlRequest, runControl, sendControl } from "./control";
-import { expectedHomeId, stateVolumeChecks } from "./doctor";
+import {
+  CONTROL_USAGE,
+  type ControlDeps,
+  controlRequest,
+  noTokenMessage,
+  readHeartRuns,
+  runControl,
+  sendControl,
+} from "./control";
+import { expectedHomeId, homeChecks, homeProblem, installedHeartHome, stateVolumeChecks } from "./doctor";
 import { EVAL_CASES_USAGE, type EvalCasesCommand, parseEvalCaseArgs, runEvalCases } from "./eval-cases";
 import { INSTALL_USAGE, install, HEART_LABEL as LABEL, migrateInstall, plistPath } from "./install";
 import { type IsolatedRuntime, runIsolationTest } from "./isolation";
@@ -75,6 +83,8 @@ async function doctor(paths: BorosPaths, withIsolation: boolean) {
       problems++;
     }
   };
+  for (const c of homeChecks(process.env, plistPath(homedir())))
+    check(c.status === "ok", c.text, c.text, c.status === "warn");
   const volume = stateVolumeChecks(paths.home, {
     expectedId: expectedHomeId(process.env, plistPath(homedir())),
   });
@@ -458,6 +468,38 @@ function loadPaths(): BorosPaths | null {
   }
 }
 
+/**
+ * What a control command needs to reach the running heart: its data folder (so BOROS_HOME, else the folder the
+ * installed heart uses), the CLI token there and the port.
+ */
+function controlTarget(paths: BorosPaths) {
+  const plist = plistPath(homedir());
+  const installed = process.env.BOROS_HOME === undefined ? installedHeartHome(process.env, plist) : null;
+  const { home, source } = installed ?? dataDir(process.env);
+  const at = borosPaths({ ...process.env, BOROS_HOME: home });
+  return {
+    home,
+    release: at.release,
+    homeProblem: () => homeProblem(process.env, plist),
+    deps: (): ControlDeps => {
+      if (!existsSync(at.cliToken))
+        throw new Error(noTokenMessage(at.cliToken, { source, config: paths.config, plist }));
+      const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
+      return { token: readFileSync(at.cliToken, "utf8").trim(), port: settings.get().web.port, fetch };
+    },
+  };
+}
+
+/** Runs a control command and prints its outcome. */
+async function control(command: string, deps: Parameters<typeof runControl>[1]): Promise<void> {
+  const outcome = await runControl(command, deps);
+  if (outcome.ok) say(outcome.text);
+  else {
+    fail(outcome.text);
+    process.exitCode = 1;
+  }
+}
+
 /** The only release command: the user's major (HEART-110). Daily, patch and stable releases need no command. */
 const RELEASE_USAGE = "boros release major          release the next major version (only you can)";
 
@@ -504,24 +546,12 @@ async function main() {
         process.exitCode = 1;
         return;
       }
-      if (!existsSync(paths.cliToken)) {
-        fail(`no CLI token at ${paths.cliToken}: start the heart once (it creates it)`);
-        process.exitCode = 1;
-        return;
-      }
-      const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
-      try {
-        say(
-          await sendControl(
-            { token: readFileSync(paths.cliToken, "utf8").trim(), port: settings.get().web.port, fetch },
-            { path: "/api/cli/release/major", body: {} },
-          ),
-        );
-      } catch (e) {
-        fail(e instanceof Error ? e.message : String(e));
-        process.exitCode = 1;
-      }
-      return;
+      const target = controlTarget(paths);
+      return control("release", {
+        homeProblem: target.homeProblem,
+        waiting: () => readWaitStatus(waitStatusFile()),
+        send: async () => sendControl(target.deps(), { path: "/api/cli/release/major", body: {} }),
+      });
     }
     case "watchdog":
       process.exitCode = await watchdog(paths, rest);
@@ -533,12 +563,23 @@ async function main() {
       const waitingNow = !request && cmd === "status" ? waiting() : null;
       if (waitingNow) return say(waitingMessage(waitingNow));
       // Which release the heart runs and the newest one (ADR 0042), before the project's status.
-      if (cmd === "status")
+      const target = controlTarget(paths);
+      if (cmd === "status") {
+        const wrongHome = target.homeProblem();
+        if (wrongHome) {
+          fail(wrongHome);
+          process.exitCode = 1;
+          return;
+        }
         say(
-          await releaseStatus({ release: paths.release, home: paths.home, repo: paths.repo }).catch(
-            (e: unknown) => `Release: unknown (${e instanceof Error ? e.message : String(e)})`,
-          ),
+          await releaseStatus({
+            release: target.release,
+            home: target.home,
+            repo: paths.repo,
+            heart: async () => readHeartRuns(target.deps()),
+          }).catch((e: unknown) => `Release: unknown (${e instanceof Error ? e.message : String(e)})`),
         );
+      }
       if (!request && cmd === "status") return;
       if (!request) {
         say("usage: boros <install | start [--demo] | stop | pair | doctor [--isolation] | upgrade>");
@@ -553,23 +594,11 @@ async function main() {
         return;
       }
       // The token and the settings may be on a volume that is not mounted: runControl reports the wait then.
-      const outcome = await runControl(cmd ?? "", {
+      return control(cmd ?? "", {
+        homeProblem: target.homeProblem,
         waiting,
-        send: async () => {
-          if (!existsSync(paths.cliToken))
-            throw new Error(`no CLI token at ${paths.cliToken}: start the heart once (it creates it)`);
-          const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
-          return sendControl(
-            { token: readFileSync(paths.cliToken, "utf8").trim(), port: settings.get().web.port, fetch },
-            request,
-          );
-        },
+        send: async () => sendControl(target.deps(), request),
       });
-      if (outcome.ok) say(outcome.text);
-      else {
-        fail(outcome.text);
-        process.exitCode = 1;
-      }
     }
   }
 }

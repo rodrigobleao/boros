@@ -47,6 +47,12 @@ devRoot: /Volumes/Env/Dev          # the projects folder (projects, boros-settin
   resolved), and no agent may read `state.db` (with `-wal` and `-shm`), `vapid.json`, `cli-token`, `transcripts`
   and the logs at their configured locations.
 
+**The CLI and the running heart.** A control command (`boros status`, `eat`, `say`, `release major`, …) reads the
+CLI token from the data folder the installed heart uses (the `BOROS_HOME` of an older heart plist, else the config
+file's, else `~/.boros`). With a `BOROS_HOME` that is missing or is another folder, it sends nothing and names the
+heart's folder; `boros doctor` reports the same. A missing token names where its folder came from (the environment,
+the plist, the config file or the default).
+
 To move the data or projects folder, use [`boros move`](#moving-the-data-or-projects-folder).
 
 ### Moving the data or projects folder
@@ -132,6 +138,11 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
 
 > HEART-50 (release checkout) and HEART-64 (releases) bring this in. Until they merge, the heart runs from
 > `~/Dev/boros` and restarts when its `main` moves (ADR 0014, ADR 0017).
+
+**What the heart runs.** `boros status` asks the running heart (`GET /api/health`) which build it booted on and
+from which checkout: a release tag from the release checkout, or `main at <commit>` from the development checkout,
+with the newest release and any refused one. When the heart does not answer, the line says it is a guess made from
+the checkouts.
 
 **A release** is cut by boros itself, once a day and at once (a patch release) when a rescue or `FIX` card merges:
 

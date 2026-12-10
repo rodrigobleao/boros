@@ -761,3 +761,13 @@ export const ApproveBatchRequest = z.object({
     .default([]),
 });
 export type ApproveBatchRequest = z.infer<typeof ApproveBatchRequest>;
+
+/**
+ * What `boros status` reads from GET /api/health: the build the heart booted on and the folder it runs from (null
+ * from a heart that does not say yet).
+ */
+export const HeartRuns = z.object({
+  heart: z.object({ version: z.string(), commit: z.string().nullable() }),
+  checkout: z.string().nullable().default(null),
+});
+export type HeartRuns = z.infer<typeof HeartRuns>;
