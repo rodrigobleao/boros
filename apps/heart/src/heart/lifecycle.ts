@@ -344,6 +344,8 @@ export class HeartLifecycle {
     this.timer = null;
     if (this.janitorTimer) clearInterval(this.janitorTimer);
     this.status.stop();
+    // Approval requests still waiting to be told: the next process asks again as their cards wait again.
+    this.approvalNotices.stop();
   }
 
   brainVersion(this: Heart): string {

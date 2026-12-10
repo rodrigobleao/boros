@@ -52,12 +52,14 @@ import { LessonStore, LessonsService } from "./project/lessons";
 import { References } from "./project/references";
 import { Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
+import { APPROVAL_BATCH_MS, ApprovalNotices } from "./queue/notices";
+import { MergeQueue } from "./queue/queue";
+import { QueueStore } from "./queue/store";
 import { CachedBackend, QueuedWrite } from "./reconcile/cached-backend";
 import { Reconciler } from "./reconcile/reconciler";
 import { githubReleaseHost } from "./release/host";
 import { ReleaseService } from "./release/release";
 import { RunLog } from "./runs/runs";
-import { isCriticalFix } from "./scheduler/express";
 import { ConflictFeedback } from "./scheduler/feedback";
 import { RepoFiles } from "./scheduler/repo-files";
 import { parseScope } from "./scheduler/scope";
@@ -135,6 +137,9 @@ export class Heart extends mixins<HeartMethods>(
   readonly usageMetrics: UsageMetricsReader;
   readonly notifier: Notifier;
   readonly runner: CardRunner;
+  /** The merge queue every card merges through (FIX-57), and the approval requests told together. */
+  readonly queue: MergeQueue;
+  readonly approvalNotices: ApprovalNotices;
   readonly instructions: Instructions;
   readonly references: References;
   readonly prey: PreyService;
@@ -481,7 +486,24 @@ export class Heart extends mixins<HeartMethods>(
     this.conflictFeedback = new ConflictFeedback(d.db, this.now);
     this.repoFiles = new RepoFiles(this.now, (m) => d.log?.warn(m));
     const lessons = new LessonStore(d.db, this.now);
+    this.approvalNotices = new ApprovalNotices(
+      (e, t, b, u) => this.notify(e, t, b, u),
+      d.approvalBatchMs ?? APPROVAL_BATCH_MS,
+    );
+    this.queue = new MergeQueue({
+      store: new QueueStore(d.db),
+      lock: (fn) => this.mergeLock(fn),
+      testCombined: (slug, cards) => this.testCombined(slug, cards),
+      now: this.now,
+      problem: (e, where) => this.problem(e, where),
+      // FIX-110's incident is the one record of a red main: the queue pauses on it, never a second culprit search.
+      mainIncident: (slug, repo) => this.mainHealth.incident(slug, repo),
+      // FIX-97's CI incident is the one record of CI that does not run: the queue waits on it.
+      ciPaused: (slug, card) => this.ciHealth.paused(slug, card),
+    });
     this.runner = new CardRunner({
+      queue: this.queue,
+      approvalNotices: this.approvalNotices,
       connectivity: this.connectivity,
       db: d.db,
       backend: this.backend,
@@ -499,8 +521,9 @@ export class Heart extends mixins<HeartMethods>(
       recordMerge: (p, c, repoPath, firstPass) => {
         this.prey.recordMerge(p.slug, c.id, repoPath, firstPass);
         this.mergeOutcome(p.slug, c.id);
-        // A FIX card merged into boros is released at once (ADR 0042).
-        if (p.slug === BOROS_SLUG && c.id.startsWith("FIX-")) this.releases?.patchDue();
+        // A FIX card or a critical card of any type merged into boros is released at once (ADR 0042, FIX-128).
+        if (p.slug === BOROS_SLUG && (c.id.startsWith("FIX-") || c.priorityCritical))
+          this.releases?.patchDue();
       },
       notify: (e, t, b, u) => this.notify(this.fangEvent(e, u), t, b, u),
       budgetExtended: (project, card, detail) => {
@@ -511,9 +534,12 @@ export class Heart extends mixins<HeartMethods>(
       mergeLock: (fn) => this.mergeLock(fn),
       windowPct: () => this.economy.windowPct(),
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),
-      // A critical fix applies without waiting for the batch window (FIX-75).
+      // A critical card of any type applies without waiting for the batch window (FIX-75, FIX-128).
       merged: (project, card) =>
-        this.updater.merged(project, isCriticalFix(card) ? `${card.id} is a critical fix` : undefined),
+        this.updater.merged(
+          project,
+          card.priorityCritical ? `${card.id} is a critical ${card.type}` : undefined,
+        ),
       quotaMarginMs: d.quotaMarginMs,
       wakeups: this.wakeups,
       now: this.now,

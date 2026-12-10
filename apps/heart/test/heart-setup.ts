@@ -62,6 +62,13 @@ export function setup(
     release?: HeartDeps["release"];
     /** Runs the heart's sessions outside it (ADR 0058). */
     supervisor?: HeartDeps["supervisor"];
+    /** How long approval requests wait to be told together (FIX-57). */
+    approvalBatchMs?: number;
+    /**
+     * Test merge queue batches together on the merge queue branch (FIX-57). Off by default: the in-memory backend
+     * shows no CI on refs, which the queue reads as CI that did not run and waits on.
+     */
+    combinedCi?: boolean;
   } = {},
 ) {
   const root = tempDir("e2e");
@@ -124,6 +131,10 @@ export function setup(
     update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY, ...extra.update },
     referenceUrl,
     checksPollMs: 1,
+    // Approval requests are told together within this window; a combined branch with no CI counts as such at once.
+    approvalBatchMs: extra.approvalBatchMs ?? 0,
+    queueNoneGraceMs: 0,
+    combinedCi: extra.combinedCi ?? false,
     researchTokenCap: extra.researchTokenCap,
     ...(extra.lockfileExec ? { lockfileExec: extra.lockfileExec } : {}),
     ...(extra.ciProbeMs !== undefined ? { ciProbeMs: extra.ciProbeMs } : {}),

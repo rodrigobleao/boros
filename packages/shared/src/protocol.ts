@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BacklogLane, Card, type CardStatus, DigestItem, Project } from "./domain";
-import { type EventName, type NotificationLevel, Role, RuntimeId, Tier } from "./settings";
+import { type EventName, type NotificationLevel, Risk, Role, RuntimeId, Tier } from "./settings";
 
 export const COMMANDS = [
   "bite",
@@ -688,3 +688,76 @@ export const FlowMetrics = z.object({
   changeFail: FlowShare,
 });
 export type FlowMetrics = z.infer<typeof FlowMetrics>;
+
+/** Where a card stands in the merge queue (FIX-57). `approval`: a high-risk card waiting for the user's approval. */
+export const QueueState = z.enum(["approval", "queued", "testing", "merging"]);
+export type QueueState = z.infer<typeof QueueState>;
+
+/** A card in the merge queue, or waiting for the user's approval to join it. */
+export const QueueEntryView = z.object({
+  project: z.string(),
+  card: z.string(),
+  title: z.string(),
+  repo: z.string(),
+  risk: Risk,
+  /** Join order: lower joined earlier. */
+  seq: z.number(),
+  joinedAt: z.string(),
+  critical: z.boolean(),
+  /** A fix card: among critical cards, critical fixes merge first (ADR 0052). */
+  fix: z.boolean().optional(),
+  dependsOn: z.array(z.string()),
+  files: z.array(z.string()),
+  /** Lines its branch changes. */
+  diffSize: z.number(),
+  /** Its own CI must pass: it is never tested only together with other cards. */
+  solo: z.boolean().optional(),
+  pr: z.object({ number: z.number(), url: z.string() }).nullable(),
+  state: QueueState,
+  /** What it is doing now, in a few words ("tested with APP-3"). */
+  note: z.string().optional(),
+});
+export type QueueEntryView = z.infer<typeof QueueEntryView>;
+
+/** A card that left the merge queue, and why. */
+export const QueueRemoval = z.object({
+  project: z.string(),
+  card: z.string(),
+  title: z.string(),
+  at: z.string(),
+  outcome: z.enum(["merged", "dropped", "culprit", "left"]),
+  reason: z.string(),
+});
+export type QueueRemoval = z.infer<typeof QueueRemoval>;
+
+/**
+ * GET /api/projects/:slug/train (or /api/train for every project): the Approvals page. `waiting`: high-risk cards
+ * waiting for the user's approval; `queue`: every queued card, any risk, in merge order; `removed`: recent removals.
+ */
+export const ApprovalTrain = z.object({
+  waiting: z.array(QueueEntryView),
+  queue: z.array(QueueEntryView),
+  removed: z.array(QueueRemoval),
+});
+export type ApprovalTrain = z.infer<typeof ApprovalTrain>;
+
+/** Where a card the user drops from an approval batch goes. */
+export const DropTo = z.enum(["ready", "cancelled"]);
+export type DropTo = z.infer<typeof DropTo>;
+
+/** POST /api/train/approve: approve the kept cards and drop the others, with one biometric confirmation. */
+export const ApproveBatchRequest = z.object({
+  approve: z.array(z.object({ project: z.string(), card: z.string() })).max(200),
+  drop: z
+    .array(
+      z.object({
+        project: z.string(),
+        card: z.string(),
+        to: DropTo,
+        reason: z.string().max(500).optional(),
+      }),
+    )
+    .max(200)
+    .default([]),
+});
+export type ApproveBatchRequest = z.infer<typeof ApproveBatchRequest>;

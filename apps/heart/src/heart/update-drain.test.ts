@@ -195,20 +195,23 @@ describe("batched self-updates (FIX-75)", SLOW, () => {
     expect(t.restartedOn).toEqual([t.c.latest()]);
   });
 
-  it("batches the merge of a critical card that is not a fix, like any other", async () => {
+  it("applies the merge of a critical card of any type at once, and names the card (FIX-128)", async () => {
     const t = borosHeart({
       respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
       writes: { "notes/a.md": "a\n" },
     });
     t.settings.update({ scheduler: { updateBatchMinutes: 45 } });
+    const reasons: Array<string | undefined> = [];
+    const merged = t.heart.updater.merged.bind(t.heart.updater);
+    t.heart.updater.merged = (project, urgent) => {
+      reasons.push(urgent);
+      merged(project, urgent);
+    };
     await t.add("BOR-1", { type: "feat", priorityCritical: true });
     await t.heart.command("boros", "bite", "BOR-1");
-    await until(() => t.status("BOR-1") === "done", WAIT);
-    await t.heart.idle();
-    await t.heart.tick();
-    expect(t.restartedOn).toEqual([]);
-    expect(t.heart.updater.urgency()).toBeNull();
-    expect(t.heart.updater.batch()?.merges).toBe(1);
+    await until(() => t.restartedOn.length > 0, WAIT);
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+    expect(reasons).toEqual(["BOR-1 is a critical feat"]);
   });
 });
 

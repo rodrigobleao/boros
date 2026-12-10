@@ -27,6 +27,7 @@ import { useCurrentProject } from "../lib/project";
 import { agentState } from "../lib/status";
 import { updateLine } from "../lib/update";
 import { usageShort, usageText } from "../lib/usage";
+import { ApprovalModal } from "./ApprovalModal";
 import { ChatList } from "./ChatList";
 import { DigestNavLink } from "./DigestViews";
 import { MigrationBanner } from "./MigrationBanner";
@@ -200,6 +201,9 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
         <Link to="/prey" className={item}>
           Prey
         </Link>
+        <Link to="/approvals" className={item}>
+          Approvals
+        </Link>
         <Link to="/inbox" className={item}>
           Notifications
         </Link>
@@ -283,6 +287,7 @@ export function Shell() {
       </header>
       <OfflineBanner />
       <MigrationBanner />
+      <ApprovalModal />
       <UpdateBanner />
 
       <div className="flex min-h-0 flex-1">
