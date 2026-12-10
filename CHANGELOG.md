@@ -6,6 +6,21 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-10
+
+### Added
+
+- A fang proves its work before the pull request: one test per acceptance criterion, scope, lint and typecheck checked by the heart (HEART-115)
+
+### Changed
+
+- A card's next run reuses its worktree and node_modules instead of deleting and re-checking it out (HEART-111)
+
+### Fixed
+
+- Every pull request CI run is recorded and a confirmed flaky test is quarantined with an owner and an expiry (FIX-139)
+- ADR 0060 limits the batch-window exception to critical fixes (FIX-163)
+
 ## [0.4.4] - 2026-12-10
 
 ### Fixed
