@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { Connectivity, durationText, isNetworkError, probeInternet } from "./connectivity";
+import {
+  Connectivity,
+  durationText,
+  GitHubUnavailableError,
+  isNetworkError,
+  probeInternet,
+} from "./connectivity";
 
 const offlineError = () =>
   Object.assign(new Error("getaddrinfo ENOTFOUND api.github.com"), { code: "ENOTFOUND" });
@@ -179,6 +185,48 @@ describe("Connectivity", () => {
     expect(again.statusLine()).toMatch(/^Offline since \d\d:\d\d: running cards are held \(1\)/);
     again.release("app", "APP-1");
     expect(again.held()).toEqual([]);
+  });
+});
+
+describe("a GitHub server error (FIX-171)", () => {
+  const serverError = () => new GitHubUnavailableError(new Error("Server Error"));
+
+  it("is one outage with one notification, however many writes meet it, although the probe answers", async () => {
+    const t = harness({ up: true });
+    expect(await t.c.failed(serverError())).toBe("offline");
+    expect(await t.c.failed(serverError())).toBe("offline");
+    expect(t.c.githubDown()).toBe(true);
+    expect(t.sent.map((s) => s.title)).toEqual([expect.stringMatching(/^GitHub is failing since/)]);
+    expect(t.c.statusLine()).toMatch(/^GitHub server errors since/);
+    t.c.stop();
+  });
+
+  it("ends only once the queued writes succeed, and announces nothing in between", async () => {
+    let failing = 2;
+    const applied: string[] = [];
+    const t = harness({
+      up: true,
+      apply: async (w) => {
+        if (failing-- > 0) throw serverError();
+        applied.push(w);
+      },
+    });
+    await t.c.failed(serverError());
+    t.c.enqueue("status");
+    expect(await t.c.check()).toBe(false);
+    expect(await t.c.check()).toBe(false);
+    expect(t.sent).toHaveLength(1);
+    expect(await t.c.check()).toBe(true);
+    expect(applied).toEqual(["status"]);
+    expect(t.c.githubDown()).toBe(false);
+    expect(t.sent.map((s) => s.title)[1]).toBe("GitHub answers again");
+  });
+
+  it("is still known after a restart", async () => {
+    const t = harness({ up: true });
+    await t.c.failed(serverError());
+    t.c.stop();
+    expect(t.make().githubDown()).toBe(true);
   });
 });
 

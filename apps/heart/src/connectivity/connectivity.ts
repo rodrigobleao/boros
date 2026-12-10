@@ -4,6 +4,9 @@ import { z } from "zod";
  * Whether boros can reach the internet (FIX-77). Losing it is not a failure of any card: running cards are held where
  * they are, nothing new starts, GitHub writes wait in an ordered outbox, and everything resumes by itself when the
  * connection returns. One notification says boros went offline and one says it is back, with how long it lasted.
+ *
+ * GitHub answering board writes with server errors is handled the same way (FIX-171). It still answers the probe, so
+ * that outage ends only once the queued writes succeed.
  */
 
 /** Error codes of a connection that could not be made or was lost. */
@@ -46,6 +49,14 @@ export function isNetworkError(e: unknown): boolean {
   return false;
 }
 
+/** GitHub answered a card write with a server error (FIX-171): no fault of the card's, the write can be sent again. */
+export class GitHubUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super(`GitHub server error: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = "GitHubUnavailableError";
+  }
+}
+
 /** Local HH:MM of a moment. */
 export function clock(at: Date): string {
   return at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -86,7 +97,14 @@ export type HeldCard = z.infer<typeof HeldCard>;
 const SINCE_KEY = "connectivity.offlineSince";
 const HELD_KEY = "connectivity.held";
 const OUTBOX_KEY = "connectivity.outbox";
+const GITHUB_KEY = "connectivity.github";
 const PROBE_EVERY_MS = 30_000;
+
+/** How a pass over the queued writes ended: `outage` is what stopped it, if anything did. */
+interface Flushed {
+  applied: number;
+  outage: "network" | "github" | null;
+}
 
 /**
  * The heart's view of the connection. Its state, the held cards and the queued writes are kept in the database, so a
@@ -99,12 +117,15 @@ export class Connectivity<W> {
   private waiters: Array<() => void> = [];
   private listeners: Array<(online: boolean) => void> = [];
   private stopped = false;
-  private flushing: Promise<{ applied: number; offline: boolean }> | null = null;
+  private flushing: Promise<Flushed> | null = null;
+  /** The outage is GitHub's server errors, not the connection; stays true until its queued writes are applied. */
+  private github = false;
 
   constructor(private readonly d: ConnectivityDeps<W>) {
     const saved = d.kv.get(SINCE_KEY);
     const at = saved ? new Date(saved) : null;
     this.since = at && Number.isFinite(at.getTime()) ? at : null;
+    this.github = this.since !== null && d.kv.get(GITHUB_KEY) === "1";
   }
 
   /** Begin watching: a heart that boots during an outage probes until the connection returns. */
@@ -122,8 +143,8 @@ export class Connectivity<W> {
    */
   async drain(): Promise<number> {
     if (this.since) return 0;
-    const { applied, offline } = await this.flush();
-    if (offline) this.goOffline();
+    const { applied, outage } = await this.flush();
+    if (outage) this.goOffline(this.d.now(), true, outage === "github");
     return applied;
   }
 
@@ -142,12 +163,19 @@ export class Connectivity<W> {
     return this.since !== null;
   }
 
+  /** Whether GitHub is answering writes with server errors (FIX-171). */
+  githubDown(): boolean {
+    return this.github;
+  }
+
   /** The status line while offline, null while online. */
   statusLine(): string | null {
     if (!this.since) return null;
     const held = this.held().length;
     const queued = this.queued().length;
-    return `Offline since ${clock(this.since)}: running cards are held${held > 0 ? ` (${held})` : ""}, nothing new starts${queued > 0 ? `, ${queued} GitHub write(s) wait` : ""}; everything resumes by itself when the connection returns.`;
+    const what = this.github ? "GitHub server errors" : "Offline";
+    const until = this.github ? "GitHub answers again" : "the connection returns";
+    return `${what} since ${clock(this.since)}: running cards are held${held > 0 ? ` (${held})` : ""}, nothing new starts${queued > 0 ? `, ${queued} GitHub write(s) wait` : ""}; everything resumes by itself when ${until}.`;
   }
 
   /** Called with true when the connection returns (after the queued writes), false when it is lost. */
@@ -167,8 +195,14 @@ export class Connectivity<W> {
    * is no network error.
    */
   async failed(e: unknown): Promise<NetworkVerdict> {
-    if (!isNetworkError(e)) return "other";
+    const github = e instanceof GitHubUnavailableError;
+    if (!github && !isNetworkError(e)) return "other";
     if (this.since) return "offline";
+    if (github) {
+      // No probe: GitHub answers it while it refuses writes. Already known while the queued writes are applied.
+      if (!this.github) this.goOffline(this.d.now(), true, true);
+      return "offline";
+    }
     if (await this.probeOnce()) return "online";
     this.goOffline();
     return "offline";
@@ -219,10 +253,10 @@ export class Connectivity<W> {
   }
 
   /**
-   * Apply the queued writes in order. A network error stops there (boros is offline again) and keeps the rest; any
-   * other error drops that write with a log line, as it would never succeed.
+   * Apply the queued writes in order. A network or GitHub server error stops there and keeps the rest; any other
+   * error drops that write with a log line, as it would never succeed.
    */
-  private flush(): Promise<{ applied: number; offline: boolean }> {
+  private flush(): Promise<Flushed> {
     if (this.flushing) return this.flushing;
     const run = this.flushQueue().finally(() => {
       if (this.flushing === run) this.flushing = null;
@@ -231,16 +265,17 @@ export class Connectivity<W> {
     return run;
   }
 
-  private async flushQueue(): Promise<{ applied: number; offline: boolean }> {
+  private async flushQueue(): Promise<Flushed> {
     let applied = 0;
     for (;;) {
       const [next] = this.queued();
-      if (next === undefined || !this.d.apply) return { applied, offline: false };
+      if (next === undefined || !this.d.apply) return { applied, outage: null };
       try {
         await this.d.apply(next);
         applied++;
       } catch (e) {
-        if (isNetworkError(e)) return { applied, offline: true };
+        if (e instanceof GitHubUnavailableError) return { applied, outage: "github" };
+        if (isNetworkError(e)) return { applied, outage: "network" };
         this.d.log?.(`queued GitHub write dropped: ${e instanceof Error ? e.message : String(e)}`);
       }
       // Re-read: writes queued while this one was applied went after it, at the end.
@@ -261,15 +296,23 @@ export class Connectivity<W> {
     return p;
   }
 
-  private goOffline(at = this.d.now(), announce = true): void {
+  private goOffline(at = this.d.now(), announce = true, github = false): void {
     if (this.since) return;
     this.since = at;
+    this.github = github;
     this.d.kv.set(SINCE_KEY, at.toISOString());
-    this.d.log?.(`offline since ${at.toISOString()}`);
-    if (announce)
+    this.d.kv.set(GITHUB_KEY, github ? "1" : "");
+    this.d.log?.(`${github ? "GitHub unavailable" : "offline"} since ${at.toISOString()}`);
+    const every = Math.round(this.every() / 1000);
+    if (announce && github)
+      this.d.notify(
+        `GitHub is failing since ${clock(at)}`,
+        `GitHub answers board writes with server errors. The writes wait in order, cards that would start are held and nothing new starts; boros tries again every ${every} s and resumes everything by itself.`,
+      );
+    else if (announce)
       this.d.notify(
         `boros is offline since ${clock(at)}`,
-        `The internet connection dropped. Running cards are held where they are and nothing new starts; boros checks the connection every ${Math.round(this.every() / 1000)} s and resumes everything by itself when it returns.`,
+        `The internet connection dropped. Running cards are held where they are and nothing new starts; boros checks the connection every ${every} s and resumes everything by itself when it returns.`,
       );
     for (const l of this.listeners) l(false);
     this.schedule();
@@ -283,19 +326,22 @@ export class Connectivity<W> {
     this.timer = null;
     // The saved outage is cleared only once the queued writes are applied: a heart stopped during the flush boots
     // offline, probes and applies the rest when it finds the connection.
-    const { applied, offline } = await this.flush();
-    if (offline) {
-      // Lost again while applying the writes: still the same outage.
-      this.goOffline(since, false);
+    const { applied, outage } = await this.flush();
+    if (outage) {
+      // Lost again, or GitHub still failing, while applying the writes: still the same outage.
+      this.goOffline(since, false, outage === "github");
       return;
     }
+    const github = this.github;
+    this.github = false;
     this.d.kv.set(SINCE_KEY, "");
+    this.d.kv.set(GITHUB_KEY, "");
     const lasted = durationText(this.d.now().getTime() - since.getTime());
     this.d.log?.(`back online after ${lasted}`);
     const held = this.held().length;
     this.d.notify(
-      "boros is back online",
-      `Offline for ${lasted} (since ${clock(since)}).${applied > 0 ? ` ${applied} queued GitHub write(s) applied in order.` : ""}${held > 0 ? ` ${held} held card(s) resume.` : ""}`,
+      github ? "GitHub answers again" : "boros is back online",
+      `${github ? "GitHub failed" : "Offline"} for ${lasted} (since ${clock(since)}).${applied > 0 ? ` ${applied} queued GitHub write(s) applied in order.` : ""}${held > 0 ? ` ${held} held card(s) resume.` : ""}`,
     );
     for (const l of this.listeners) l(true);
     for (const w of this.waiters.splice(0)) w();

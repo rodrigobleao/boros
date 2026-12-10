@@ -1,4 +1,5 @@
 import type { Card, Project } from "@boros/shared";
+import { Connectivity } from "../../connectivity/connectivity";
 import type { Unavailable } from "../../sessions/availability";
 import type { FailOver, TurnResult } from "../../sessions/manager";
 import { parseFangReport } from "../../sessions/protocol";
@@ -99,6 +100,15 @@ export class RunnerTurns {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * Hold a starting card while GitHub refuses board writes (FIX-171): its status only waits in the outbox, and it
+   * starts once the writes succeed.
+   */
+  holdWhileGitHubFails(this: CardRunner): void {
+    const c = this.d.connectivity;
+    if (c instanceof Connectivity && c.githubDown()) throw new HeldOffline();
   }
 
   /**
