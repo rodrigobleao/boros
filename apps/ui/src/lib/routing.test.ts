@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   addChoices,
   cellChain,
+  cellName,
   cellRules,
   cellsUsing,
   moveLink,
@@ -32,6 +33,7 @@ const matrix: RoutingMatrix = {
   handoff: row({ default: ["codex", "sonnet"] }),
   mechanical: row({ default: ["haiku"] }),
   judge: row(),
+  rescue: row({ default: ["fable", "opus"] }),
 };
 const ai = (id: string, runtime: AiEntry["runtime"] = "claude"): AiEntry => ({
   id,
@@ -69,6 +71,12 @@ describe("the routing matrix editor", () => {
   it("moves links within their chain, never past its ends", () => {
     expect(moveLink(["a", "b"], 1, -1)).toEqual(["b", "a"]);
     expect(moveLink(["a", "b"], 0, -1)).toEqual(["a", "b"]);
+  });
+
+  it("shows the rescue row and lets its chain be reordered (HEART-112)", () => {
+    expect(cellName("rescue", null)).toBe("Rescue review round · row default");
+    const { chain } = cellChain(matrix, "rescue", "high");
+    expect(setCell(matrix, "rescue", null, moveLink(chain, 1, -1)).rescue.default).toEqual(["opus", "fable"]);
   });
 
   it("names the cells that use an AI before removing it", () => {

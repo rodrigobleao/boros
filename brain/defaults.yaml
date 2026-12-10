@@ -58,6 +58,13 @@ ais:
       sandbox: true
       web: true
       resume: true
+  # The strongest Claude model: the rescue round's first choice.
+  - id: claude-fable
+    runtime: claude
+    model: fable
+    family: anthropic
+    authKind: subscription
+    capabilities: *claude
   - id: claude-sonnet
     runtime: claude
     model: sonnet
@@ -126,6 +133,10 @@ routing:
       alternateFamily: false
     # The judge answers fangs' questions and autonomous interviews instead of you: the strongest model by default.
     judge: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    # When the review still requests changes after quality.maxReviewRounds, one third round goes to a stronger AI
+    # (HEART-112): it gets every review's findings, then a normal review decides. Never a fourth round.
+    rescue:
+      { default: [claude-fable, claude-opus], low: null, medium: null, high: null, alternateFamily: false }
 
 feast:
   stopAtUsage: 0.9

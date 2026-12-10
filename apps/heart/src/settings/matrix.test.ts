@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { tempDir } from "../../test/temp";
 import { resolveCell, resolveRole } from "../routing/resolve";
+import { NEW_ROLES } from "./matrix";
 import { SettingsStore } from "./store";
 
 const brain = join(import.meta.dirname, "../../../../brain");
@@ -100,6 +101,8 @@ function subsets<T>(items: T[]): T[][] {
 function expectSameAsList(s: SettingsStore, list: LegacyAiEntry[]) {
   const groups = [...new Set(list.map(group))];
   const families = [null, ...new Set(list.map((e) => e.family))];
+  // A role added after the list (HEART-112) has no answer of the list to agree with: the next tests cover it.
+  const roles = ROLES.filter((r) => !NEW_ROLES.includes(r) || list.some((e) => e.roles.includes(r)));
   let compared = 0;
   for (const codex of [false, true])
     for (const acp of [false, true]) {
@@ -108,7 +111,7 @@ function expectSameAsList(s: SettingsStore, list: LegacyAiEntry[]) {
       for (const isolatedOthers of [false, true]) {
         const isolated = (r: RuntimeId) => r === "claude" || r === "fake" || isolatedOthers;
         for (const resting of subsets(groups))
-          for (const role of ROLES)
+          for (const role of roles)
             for (const risk of [null, ...RISK_LEVELS])
               for (const avoidFamily of role === "chew" ? families : [null]) {
                 const w: World = {
@@ -178,5 +181,55 @@ describe("migrating the AI list to the routing matrix (ADR 0051)", () => {
     expect(resolveCell(s.get(), "judge", "high")).toMatchObject({ source: "row" });
     expect(resolveRole(s.get(), "judge", "high").model).toBe("sonnet");
     expect(resolveRole(s.get(), "chew", "high").model).toBe("opus");
+  });
+});
+
+describe("the rescue role (HEART-112)", () => {
+  it("defaults to fable, then opus, both in the AI list", () => {
+    const s = storeWith({});
+    expect(s.get().routing.matrix.rescue).toMatchObject({ default: ["claude-fable", "claude-opus"] });
+    expect(s.get().ais.find((e) => e.id === "claude-fable")).toMatchObject({
+      runtime: "claude",
+      model: "fable",
+    });
+    expect(resolveRole(s.get(), "rescue", "high").ai).toBe("claude-fable");
+  });
+
+  it("gives an old settings file of the AI list the default rescue row and its AIs", () => {
+    const s = storeWith({ ais: oldList });
+    expect(s.get().routing.matrix.rescue?.default).toEqual(["claude-fable", "claude-opus"]);
+    expect(s.get().ais.map((e) => e.id)).toContain("claude-fable");
+    expect(resolveRole(s.get(), "rescue", "medium").model).toBe("fable");
+  });
+
+  it("gives a settings file with its own AI list of today's shape the rescue AIs it lacks", () => {
+    const defaults = storeWith({})
+      .get()
+      .ais.filter((e) => e.id !== "claude-fable");
+    const s = storeWith({ ais: defaults });
+    expect(s.get().ais.map((e) => e.id)).toEqual([...defaults.map((e) => e.id), "claude-fable"]);
+    expect(resolveRole(s.get(), "rescue", "low").ai).toBe("claude-fable");
+  });
+
+  it("keeps a rescue row the file sets itself and adds nothing for it", () => {
+    const defaults = storeWith({})
+      .get()
+      .ais.filter((e) => e.id !== "claude-fable");
+    const s = storeWith({
+      ais: defaults,
+      routing: {
+        matrix: {
+          rescue: { default: ["claude-opus"], low: null, medium: null, high: null, alternateFamily: false },
+        },
+      },
+    });
+    expect(s.get().ais.map((e) => e.id)).not.toContain("claude-fable");
+    expect(resolveRole(s.get(), "rescue", "high").ai).toBe("claude-opus");
+  });
+
+  it("lets the user reorder the rescue chain", () => {
+    const s = storeWith({});
+    s.update({ routing: { matrix: { rescue: { default: ["claude-opus", "claude-fable"] } } } });
+    expect(resolveRole(s.get(), "rescue", "high").ai).toBe("claude-opus");
   });
 });

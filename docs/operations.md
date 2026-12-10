@@ -195,6 +195,7 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 | a card awaits your approval | it still waits, with the same pull request; no agent runs |
 | an approved card merges | it merges without asking again |
 | a card is blocked, even if its run has not let go of it yet | it stays blocked; an automatic retry still happens at the stored time |
+| a rescue round works, or its review | the card runs again on its branch; its rescue round is spent, so it never gets another one (ADR 0053) |
 | a `lick all` interview runs | the same chat and queue; an autonomous interview is told to continue |
 
 Agent sessions run in the **session supervisor** (ADR 0052), not in the heart, which is why they outlive it. If the
@@ -210,6 +211,15 @@ the older supervisor's, and a heart that cannot speak it refuses it with the rea
 **The crash-only suite** (`pnpm test:crash`, part of `pnpm check` and a CI job on every pull request) proves this:
 each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
 sends it SIGKILL in one of these states and starts another on the same folders.
+
+### The rescue round
+
+When the review still requests changes after `quality.maxReviewRounds` rounds, a stronger AI takes **one** third round
+(ADR 0053): the `rescue` role of Settings > AI (by default Fable, then Opus), briefed with every review's findings. A
+normal review follows. If it still requests changes the card is blocked for `review_exhausted` and the digest lists it
+with the three rounds summed up; there is never a fourth round, also after a restart or a retry. Cards already blocked
+for `review_exhausted` when this arrived are retried once automatically to get their rescue round. Reorder the rescue
+row to change which AI goes first.
 
 ## Losing the internet
 
