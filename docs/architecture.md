@@ -78,20 +78,29 @@ plain files to copy).
 
 ## The heart
 
-The heart is one Node process (`apps/heart`), started by launchd at login and restarted if it exits.
+The heart is one Node process (`apps/heart`), started by launchd at login and restarted if it exits. Agent sessions
+run outside it, in the session supervisor (`apps/supervisor`, ADR 0058): a process the heart starts detached and talks
+to over `supervisor.sock` in the state folder. It journals each session's output until the heart has stored it, so a
+heart that restarts attaches to its sessions again and loses none of their output; if the supervisor itself dies, its
+sessions are marked lost. Heads, the judge and rescue run there too: their inspector tools stay in the heart, which
+answers the calls the supervisor relays to it (a call waiting during a restart is answered by the next heart).
 
 - **Server** (`server/app.ts`): REST for the UI, one WebSocket for live updates, static PWA. Binds to `127.0.0.1`;
   `tailscale serve` is the only way in from other devices.
-- **Sessions** (`sessions/manager.ts`): starts an agent session on the runtime chosen by the role matrix, persists
+- **Sessions** (`sessions/manager.ts`): starts an agent session on the AI the routing matrix picks (`routing/`), persists
   every message, masks secrets in transcripts, tracks cost and usage, stops loops (same tool call repeated), and
-  lets the rest of the heart await each turn. A project has several head chats (Boros Head, card chats, free chats;
+  lets the rest of the heart await each turn. With the supervisor, it attaches again after a restart (`reattach`) and
+  marks sessions lost when the supervisor goes away. A project has several head chats (Boros Head, card chats, free chats;
   `sessions/chats.ts`, ADR 0027); head action results and pending actions are routed to the session that sent them.
 - **Interviews** (`interviews/queue.ts`): `lick all`, a persistent queue of backlog interviews per project (ADR 0030).
   It keeps `interview.maxParallel` card chats open, opens the next when one ends (card promoted or cancelled, chat
   dropped) or waits for the user, holds while the session window is at `feast.stopAtUsage`, and survives restarts.
-- **Runner** (`pipeline/runner.ts`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
+- **Runner** (`pipeline/runner.ts`, its methods by subject in `pipeline/runner/`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
   check, project lessons kept for later, push, PR, chew review rounds, approval for high risk, merge queue (rebase,
-  wait for CI, squash merge), card report on the issue, general lessons to the prey.
+  wait for CI, squash merge), card report on the issue, general lessons to the prey. Before the PR and before every
+  review round the branch is rebased onto the current default branch, its new migrations renumbered as at merge, and
+  conflicts go to the card's own fang in its session (early integration, ADR 0062); a card started from a queued
+  dependency's branch is integrated at its merge instead.
 - **Lessons** (`project/lessons.ts`): card branches carry no lessons. The heart keeps each repository's project
   lessons in `state.db`, deduplicated. When 10 wait, or the oldest has waited a day, and the economy allows the
   project to start a card, it appends them to `.claude/rules/lessons.md` on a branch of its own, as a `LESSONS-N`
@@ -103,14 +112,33 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
 - **Provisioning** (`provisioning/`): creating repositories (hatch), registering existing ones (coil), reference
   checkouts and prey proposals. Called only when a head asks.
 - **Prey service** (`prey/`): what fits a project, what it adopted, and the evidence for each item.
-- **Scheduler** (`scheduler/`): ready cards (dependencies done, contracts frozen), ordering (critical bugs → critical
-  path → lowest version → oldest), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
+- **Scheduler** (`scheduler/`): ready cards (dependencies done, contracts frozen), ordering (critical cards of any
+  type, a critical fix first → critical path → lowest version → oldest; ADR 0052), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
   `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs and `scheduler.mergeablePaths` never block; any other
   shared file takes up to `scheduler.sharedFileConcurrency` cards, and the conflict is resolved when the later card
   merges. Migrations, `scheduler.exclusivePaths`, a code symbol two cards' plans both name and refactors still lock. A
   card that waited more than 2 rounds goes ahead of later cards on the same file; the conflict-share feedback
   (`scheduler/feedback.ts`) lowers the limit by one while conflict rework exceeds `scheduler.maxConflictShare` of the
-  last 20 merges.
+  last 20 merges. Two write scopes overlap (`scheduler/scope.ts`) when they are in the same repository and some path
+  could match both: segments are compared from the root, plain names must be equal and a name with `*` or `?` must
+  be able to match the other (`apps/heart/vitest*.config.ts` never overlaps `apps/heart/src/git.ts`, FIX-150); a `**`
+  or bare `*` segment, other glob syntax, or a scope that ends first (a folder) counts as an overlap. Two scopes that
+  both lie in the exclusive paths (migrations, `scheduler.exclusivePaths`) still overlap when one's folder holds the
+  other (`scopesMeet` in `scheduler/concurrency.ts`), since those files are ordered by folder. An aged card's
+  reservation uses the same rule, so it holds only the files its globs can match.
+  Write scopes follow the code (FIX-107, `scheduler/scope-refresh*.ts`) and stay narrow (HEART-114): a merge that
+  splits a file into several in one folder adds `<dir>/**` to the scopes that held it, never the list of its
+  successors, and the refresh narrows it at once to the successors the card's text names (its title, description or
+  criteria, by path or file name). A card that names none keeps `<dir>/**` provisionally; when it starts, the judge
+  narrows it (its reason is posted, recorded as the card's decision and audited). A scope an earlier refresh expanded
+  with every successor of a split file is narrowed the same way, once per card. Each change goes in the undo log and
+  the card's lease follows its scope. A Ready card holds at most `scheduler.scopeCap` scope entries
+  (`scheduler/scope-cap.ts`): `create_cards` and `promote_card` refuse a card above it, naming the cap and the count,
+  and a Ready card above it that the scheduler would start is split first by a replan session
+  (`pipeline/replan.ts`, `brain/protocols/replan.md`): the card's issue keeps the first piece, the next pieces are new
+  cards chained by `dependsOn`, the last one produces what the card produced and the card's dependents depend on it,
+  so the pieces start in order. The split runs while the card counts as running, so the eat goes on and the first piece starts right after it. A split that fails twice lets the card start as it is. `replanCard` is the only
+  replan routine; other callers (the autopilot, nightly grooming) use the heart's `replan` hook.
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's
@@ -118,18 +146,24 @@ The heart is one Node process (`apps/heart`), started by launchd at login and re
   when there is something new, with its open and veto rates (ADR 0026).
 - **Settings** (`settings/`): defaults from `brain/defaults.yaml` merged with your overrides; validated, with a
   change log; invariants such as "every role has an enabled runtime" and "shares sum to 100".
-- **Heart loop** (`heart.ts`): every few seconds — asks the economy what may run, picks ready cards with the
-  scheduler and starts them; sends each project's digest when it is due.
+- **Heart loop** (`heart.ts`, its methods by subject in `heart/`): every few seconds — asks the economy what may
+  run, picks ready cards with the scheduler and starts them; sends each project's digest when it is due.
+
+`heart.ts` and `pipeline/runner.ts` only hold their class's state and wiring: each method lives in a mixin module of
+its subject (`heart/scheduling.ts`, `pipeline/runner/scope.ts`…), so cards on different subjects get write scopes
+that do not overlap and run at once. [module-map.md](module-map.md) lists every module and what moved there
+(HEART-106).
 
 ### Roles and runtimes
 
-Sessions have a role; the role matrix in Settings (**Models per action**) decides which runtime, model and effort play
-it. The first enabled entry that matches the card's risk wins. An entry names a tier (its model by default) and may
-pick a `model` of its own (from the tiers' and the runtime's `models` list, e.g. `fable`) and an `effort` (low, medium,
-high, xhigh, max), so the judge can run on fable/high and high-risk reviews on fable while high-risk implementation
-stays on opus/high. An entry with only a tier uses the tier's model at the runtime's default effort. The effort reaches
-runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort` option); the others
-ignore it and Settings says so. Every row of `llm_calls` records the model and effort the session asked for
+Sessions have a role; the routing matrix in **Settings > AI > Routing** decides which AI of the catalogue
+(`settings.ais`: runtime, model, family, capabilities, effort) plays it (ADR 0056). Each role has a row: a default chain
+and a chain per card risk (empty: the row default), plus a family-alternation toggle. `routing/resolve.ts` takes the
+first link of the cell's chain that is on an enabled runtime, has what the role needs, is isolated (executor roles),
+installed and not resting; every link it skips carries the rule that skipped it, shown in the Settings cell, in "Who
+takes this?" (`POST /api/routing/explain`) and in the session's log. An AI may set an `effort` (low, medium, high,
+xhigh, max); it reaches runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort`
+option) and the others ignore it. Every row of `llm_calls` records the model and effort the session asked for
 (`request_model`, `request_effort`).
 
 | Role | Does | Permission level |
@@ -137,7 +171,7 @@ ignore it and Settings says so. Every row of `llm_calls` records the model and e
 | head | The project chat: interview, planning, commands | planner (reads every repository, writes nothing) |
 | global head | The home chat: cross-project questions, `hatch`, `coil` | planner |
 | fang | Implements one card in its worktree | executor (edits, builds, tests) |
-| chew | Reviews a card's PR | investigator (reads, runs checks, no edits) |
+| chew | Reviews a card's PR; a second chew session (the verifier) checks its blocking findings | investigator (reads, runs checks, no edits) |
 | handoff | Writes the pack that lets another model continue a card | planner |
 | mechanical | Small deterministic chores | executor |
 
@@ -182,11 +216,19 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    your tap. Only that, an exhausted budget, a one-way door's irreversible final step and failures wait for you
    (`needs_decision`).
 6. The heart commits, rejects changes outside the write scope, pushes and opens the PR.
-7. A **chew** session reviews. Requested changes go back to the fang, up to the configured rounds.
+7. A **chew** session reviews. Only blocking findings that cite evidence or a rule, and that a separate verifier
+   session confirms against the code, go back to the fang, up to the configured rounds (ADR 0048). Nits are posted as
+   one comment on the PR, pre-existing problems become follow-up cards; neither starts a round.
 8. High-risk cards wait for your approval (Face ID / Touch ID). Paths that change boros's own safety (Constitution,
    defaults, migrations, sandbox, scheduler, merge rules, settings schema) are always high risk.
 9. The **merge queue** merges one PR at a time: it rebases the branch on the latest default branch, waits for CI and
-   squash-merges.
+   squash-merges. A red CI is classified from GitHub Actions' own records (`apps/heart/src/ci/`, FIX-97):
+   *infrastructure* (jobs that ran no step: billing, no runner, an outage) never blocks the card, it opens one CI
+   incident and the card waits with its PR, holding no agent slot; a *code* failure goes to the self-healing CI
+   (HEART-29). The same infrastructure failure or failing test on 2+ cards within 30 minutes is systemic: merges and
+   CI-only retries pause while cards keep coding up to their PR. The tick probes the open incident every 5 minutes:
+   when jobs start again it closes, waiting PRs re-run CI and cards blocked because CI never ran resume. A red main is
+   FIX-110's incident (critical fix first, then a revert of the culprit merge).
 10. The heart comments the card report on the issue, turns general lessons into a prey card, and moves the card
     to done. Project lessons are not in the card branch's diff: the PR description lists those the fang had reported
     when the PR was opened, and they reach the repository in a later lessons PR (see **Lessons** above).
@@ -207,9 +249,14 @@ implement the other option, and becomes a preference for later research of the s
 
 When cards cannot fix something (boros itself is broken, or a fix cannot wait), a **rescue** is an agent you talk to
 directly from the project's chat, shipped through review and CI. After any merge into boros, the heart updates its
-checkout and restarts on its own, and rolls back a version that cannot stay up (ADR 0014). While an update is due no
-new card or interview starts; once the running cards end it restarts, and past `scheduler.updateDrainMinutes` their
-work is checkpointed on their branches and they continue there after the restart (ADR 0038).
+checkout and restarts on its own, and rolls back a version that cannot stay up (ADR 0014). Agent sessions run in the
+session supervisor, a process of its own, so an update of the heart alone restarts it at once with no drain: no session
+is paused and the new heart attaches to every session again (ADR 0058). Only an update that replaces the supervisor
+(any module it loads, found from its entry's imports, the dependencies installed under it, or a protocol it can no
+longer speak) drains, the **drain before a supervisor update**: no new card or
+interview starts; once the running cards end it restarts, and past `scheduler.updateDrainMinutes` (10) their work is
+checkpointed on their branches and they resume in their own runtime session after the restart (ADR 0038). The heart
+and the supervisor agree on a protocol version when the heart attaches; a newer heart speaks an older supervisor's.
 
 ## Feast
 
@@ -242,7 +289,8 @@ work is checkpointed on their branches and they continue there after the restart
 `brain/` is boros's own rules: a small Constitution (universal safety rules; the project's own rules win on style
 and architecture), the head and global head rules, the fang and chew protocols, the control skills (interview,
 plan-cards, shed, evolve, hatch, coil, strike, milk) and the defaults. It is versioned with boros in
-`brain/CHANGELOG.md` and never copied into projects.
+`brain/CHANGELOG.md` (each card adds a fragment under `brain/changelog.d/`; a release assembles them) and never copied
+into projects.
 
 ## Data on the Mac
 
@@ -253,7 +301,8 @@ plan-cards, shed, evolve, hatch, coil, strike, milk) and the defaults. It is ver
 | `~/.boros/worktrees/` | One worktree per running card |
 | `~/.boros/references/` | Read-only checkouts of reference implementations, one per `repo@sha` |
 | `~/.boros/mounts/` | boros's control skills mounted into heads |
-| `~/.boros/logs/` | Heart logs |
+| `~/.boros/logs/` | Heart logs; `supervisor.log`, the session supervisor's |
+| `~/.boros/supervisor.sock` | The session supervisor's socket (owner only) |
 | `~/.boros/vapid.json` | Web Push keys |
 | `~/.boros/isolation.json` | Results of `boros doctor --isolation` |
 

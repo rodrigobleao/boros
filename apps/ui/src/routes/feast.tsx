@@ -1,9 +1,11 @@
 import { type FeastState, rebalanceShares } from "@boros/shared";
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { hoursLabel, useFeast, useHeart } from "../lib/hooks";
+import { usageText } from "../lib/usage";
 
 /** A mixer channel: the slider is the target share, the fill behind it is what the project actually used. */
 function Channel(props: {
@@ -115,13 +117,16 @@ export function FeastPage() {
     <div className="mx-auto max-w-5xl p-4">
       <div className="mb-6 flex flex-wrap items-baseline gap-x-6 gap-y-2">
         <h1 className="text-2xl font-semibold">Feast</h1>
+        <Link to="/usage" className="text-link underline hover:text-hover">
+          Usage
+        </Link>
         <p className="text-muted">
           {data ? `${data.agentsRunning} of ${data.agentsAllowed} agents running` : "Loading…"}
           {data?.limitedBy && ` · limited by ${data.limitedBy}`}
         </p>
         <p className="text-muted">
           {hoursLabel(main?.session.minutes ?? null)} window ({main?.runtime ?? "no runtime yet"}):{" "}
-          {main?.session.usedPct == null ? "unknown" : `${Math.round(main.session.usedPct)}% used`}
+          {usageText(main?.session)}
         </p>
       </div>
 

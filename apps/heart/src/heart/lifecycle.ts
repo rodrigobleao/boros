@@ -1,0 +1,490 @@
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { Card, CardStatus, ConnectivityState, EventName, HealthReport, Project } from "@boros/shared";
+import { clock } from "../connectivity/connectivity";
+import { Git } from "../git";
+import type { Heart } from "../heart";
+import { healthReport } from "../server/health";
+import type { Reattached } from "../sessions/manager";
+import { parseFangReport } from "../sessions/protocol";
+import { moveRestartsSessions } from "../update/supervisor-change";
+import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
+import { ADOPT, DRAIN_TURN_MS, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } from "./support";
+
+/** Set per project once the one-off scope refresh of FIX-107 ran. */
+export const SCOPE_REFRESH_ONCE = "scope-refresh.once";
+
+/** The cards the one-off refreshes: every planned card nobody works on. */
+const PLANNED: ReadonlySet<CardStatus> = new Set<CardStatus>(["backlog", "ready"]);
+
+/** Starting, recovering after a restart, stopping and draining the heart. */
+export class HeartLifecycle {
+  cardSessionProject(this: Heart, sessionId: string): string | null {
+    const info = this.sessions.get(sessionId);
+    return info && (info.kind === "fang" || info.kind === "chew") ? info.project : null;
+  }
+
+  /**
+   * A fang that waits for the user on the irreversible final step of a one-way door is time sensitive (ADR 0026):
+   * the runner's escalation of such a question is sent as card.one_way_door instead of card.needs_decision.
+   */
+  fangEvent(this: Heart, event: EventName, url?: string): EventName {
+    if (event !== "card.needs_decision" || !url) return event;
+    const match = /^\/p\/([^/]+)\/fang\/([^/]+)$/.exec(url);
+    const fang = match ? this.runner.fangOf(match[1] ?? "", match[2] ?? "") : null;
+    if (!fang) return event;
+    const last = this.sessions
+      .messages(fang)
+      .filter((m) => m.role === "assistant")
+      .at(-1);
+    const report = last ? parseFangReport(last.text) : null;
+    return report?.status === "needs_decision" && report.irreversible ? "card.one_way_door" : event;
+  }
+
+  // ---------- lifecycle ----------
+
+  start(this: Heart, tickMs = 5_000): void {
+    this.tickMs = tickMs;
+    // A heart that boots during an outage keeps probing until the connection returns.
+    this.connectivity.start();
+    this.updater.watchConnection(() => this.connectivity.isOffline());
+    // The move to the release checkout keeps the sessions of a supervisor the new heart can speak to (FIX-135).
+    const supervisor = this.d.supervisor;
+    if (supervisor)
+      this.updater.checkMoves((tag) =>
+        moveRestartsSessions(new Git(this.d.paths.repo), tag, () => supervisor.protocol()),
+      );
+    void this.recover()
+      // Once, on the first boot with FIX-107: every planned card's write scope follows the code as it is now. In the
+      // background: reading the history may take minutes, and neither the boot nor the tick waits for it (FIX-117).
+      .then(() => {
+        void this.refreshScopesOnce();
+      })
+      .then(() => this.readQuotas(true))
+      .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
+      // The first sweep removes the temp folders of sessions that did not outlive the restart; those reattached to
+      // under the supervisor are live, and their cards' folders are kept (ADR 0058).
+      .then(() => this.sweepDisk())
+      // Agent turns never hold up recovery: lick all resumes last, its interviews in the background.
+      .then(() => this.resumeInterviews())
+      .catch((e) => this.problem(e));
+    this.timer = setInterval(() => this.wake(), tickMs);
+    this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
+  }
+
+  /**
+   * The one-off of FIX-107, once per project: the write scopes of its backlog and Ready cards follow the default
+   * branch (paths split, moved or deleted by merges, files a release assembles). Each change is posted on its card
+   * and goes in the undo log. A project whose cards cannot be read is tried again at the next boot.
+   */
+  async refreshScopesOnce(this: Heart): Promise<void> {
+    for (const project of this.projects.list()) {
+      const key = `${SCOPE_REFRESH_ONCE}:${project.slug}`;
+      if (this.d.db.kvGet(key)) continue;
+      try {
+        const cards = await this.cards(project);
+        // The project's refresh pass: the tick starts no other one for it meanwhile (FIX-117).
+        await this.scopePass(
+          project,
+          async () => {
+            await this.refreshScopes(project, cards, PLANNED);
+            this.d.db.kvSet(key, this.now().toISOString());
+          },
+          true,
+        );
+      } catch (e) {
+        this.problem(e, `refreshing the write scopes of ${project.slug} once`);
+      }
+    }
+  }
+
+  /** One janitor sweep (principle 9); its failures are reported, never thrown. */
+  async sweepDisk(this: Heart): Promise<void> {
+    await this.janitor.sweep().catch((e: unknown) => this.problem(e, "janitor"));
+  }
+
+  /**
+   * The janitor's removal of a done or cancelled card's worktree: a cancelled card's work is kept on its branch
+   * first (and its worktree stays if that fails); a done card's work is merged, so its folder goes in any case.
+   */
+  async removeEndedWorktree(this: Heart, slug: string, id: string, path: string): Promise<void> {
+    const project = this.projects.list().find((p) => p.slug === slug);
+    const card = this.cachedCard(slug, id);
+    if (!project || !card) return;
+    if (card.status === "cancelled") {
+      await this.dropWorktree(project, card);
+      return;
+    }
+    const repo = project.repos.find((r) => r.name === card.repo);
+    if (repo) await new Git(repo.path).removeWorktree(path);
+    if (existsSync(path)) rmSync(path, { recursive: true, force: true, maxRetries: 3 });
+  }
+
+  /**
+   * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions,
+   * release its leases and put its cards back in Ready so they run again: on their branch when they have one (pushed
+   * or not: an interrupted run's local branch is kept), otherwise from the default branch. A card awaiting approval was
+   * not running: it waits for the approval again. A blocked card's run had ended, even if its lease was not released
+   * yet: it stays blocked, for its automatic retry or the user. The next tick starts the Ready ones again by itself,
+   * ahead of new cards and whether or not their project eats (see resumeRecovered).
+   *
+   * Sessions the session supervisor kept running are attached to again, with all their output (ADR 0058): chats go
+   * on; a card's fang finishes its turn first, and only then does its card go back to Ready. Every other session ends.
+   */
+  async recover(this: Heart): Promise<string[]> {
+    // Once the cards are back as they should be, the heads' unfinished actions go on (FIX-104).
+    const run = this.recoverCards().finally(() => this.resumeHeadBatches());
+    this.recovering = run.catch(() => {});
+    return run;
+  }
+
+  async recoverCards(this: Heart): Promise<string[]> {
+    const ended = this.now().toISOString();
+    const reattached = await this.sessions.reattach();
+    const kept = reattached.map((r) => r.info.id);
+    this.d.db.run(
+      `UPDATE sessions SET state = 'ended', ended_at = ? WHERE state != 'ended'${kept.length > 0 ? ` AND id NOT IN (${kept.map(() => "?").join(", ")})` : ""}`,
+      ended,
+      ...kept,
+    );
+    const fangs = new Map<string, Reattached>();
+    for (const r of reattached) {
+      if (r.info.kind === "fang" && r.info.project && r.info.cardId)
+        fangs.set(`${r.info.project}/${r.info.cardId}`, r);
+      else this.carryOn(r);
+    }
+    // Kept leases hold what their cards have now, even if GitHub cannot be listed below (FIX-136).
+    this.repairLeases();
+    const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
+    // A card whose fang is still working keeps its lease while the fang finishes its turn.
+    for (const l of leases)
+      if (!fangs.has(`${l.project}/${l.card_id}`))
+        this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", l.project, l.card_id);
+    const restarted: string[] = [];
+    // A card whose run ended without releasing its status holds no lease either: nothing runs it after a restart.
+    const orphans: Array<{ project: string; card_id: string }> = [];
+    for (const project of this.projects.list()) {
+      const cards = await this.cards(project).catch((e) => {
+        this.problem(e, `card list of ${project.slug}`);
+        return [] as Card[];
+      });
+      for (const c of cards)
+        if (
+          (c.status === "in_progress" ||
+            c.status === "review" ||
+            c.status === "awaiting_approval" ||
+            c.status === "merging") &&
+          !leases.some((l) => l.project === project.slug && l.card_id === c.id)
+        )
+          orphans.push({ project: project.slug, card_id: c.id });
+    }
+    for (const l of [...leases, ...orphans]) {
+      const project = this.projects.list().find((p) => p.slug === l.project);
+      if (!project) continue;
+      const card = (await this.cards(project)).find((c) => c.id === l.card_id);
+      if (!card || card.status === "done" || card.status === "cancelled" || card.status === "blocked")
+        continue;
+      // Held while offline (FIX-77): it stays in progress and resumes with its session once online.
+      if (this.connectivity.isHeld(project.slug, card.id)) continue;
+      if (
+        // Approved and merging when it stopped: the approval was recorded, so it merges without asking again.
+        (card.status === "awaiting_approval" || card.status === "merging") &&
+        !ADOPT.test(card.id) &&
+        !LESSONS.test(card.id) &&
+        !RESCUE.test(card.id) &&
+        this.runner.canResumeApproval(project.slug, card.id)
+      ) {
+        // Nothing of it was running: its work is pushed and its pull request waits for the user's approval.
+        this.resumeApproval(project, card);
+        continue;
+      }
+      if (ADOPT.test(card.id) || LESSONS.test(card.id)) {
+        // Cheap to do again: the head can ask for the same adoption, and the lessons are still waiting.
+        await this.setCardStatus(project, card, "cancelled");
+        continue;
+      }
+      if (RESCUE.test(card.id)) {
+        // A rescue is a conversation: it cannot resume by itself. Its work is kept on its branch.
+        await new Git(join(this.d.paths.worktrees, project.slug, card.id))
+          .commitAll(`wip(${card.id}): kept at restart`)
+          .catch(() => false);
+        await this.setCardStatus(project, card, "cancelled");
+        await this.backend
+          .comment(
+            project,
+            card,
+            "### boros restarted during this rescue\n\nIts work was kept on its branch. Start a new rescue to continue.",
+          )
+          .catch(() => {});
+        continue;
+      }
+      const fang = fangs.get(`${project.slug}/${card.id}`);
+      if (fang) {
+        fangs.delete(`${project.slug}/${card.id}`);
+        this.inBackground(this.drainFang(project, card, fang), `the fang of ${card.id} after the restart`);
+        continue;
+      }
+      // Its next run continues on its branch, even one the interrupted run never pushed (FIX-73).
+      const from = this.runner.isRetry(project.slug, card.id)
+        ? "continues on its branch"
+        : "continues on its branch if it has one, otherwise starts from the default branch";
+      await this.setCardStatus(project, card, "ready");
+      restarted.push(`${project.slug}/${card.id}`);
+      this.rememberResume(`${project.slug}/${card.id}`);
+      this.notify(
+        "card.handoff",
+        `${card.id} will start again`,
+        `boros restarted while this card was running. It starts again by itself and ${from}.`,
+        `/p/${project.slug}/board`,
+      );
+    }
+    // Fangs whose card does not run again (done, cancelled, blocked, awaiting approval) only finish their turn.
+    for (const r of fangs.values()) {
+      this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", r.info.project, r.info.cardId);
+      this.carryOn(r);
+    }
+    return restarted;
+  }
+
+  /**
+   * A session that outlived the restart: a chat goes on, and a turn it was taking is handled like any head turn when
+   * it ends. Any other session's owner did not survive the restart: it finishes its turn, then ends.
+   */
+  carryOn(this: Heart, r: Reattached): void {
+    const { info, turn } = r;
+    if (info.kind === "head" || info.kind === "global") {
+      if (info.kind === "global") this.heads.set("", info.id);
+      if (turn)
+        this.inBackground(
+          turn.then(async (t) => {
+            if (!t.isError) await this.handleHeadOutput(info.project, t.text, info.id);
+          }),
+          `the head turn of chat ${info.id} after the restart`,
+        );
+      return;
+    }
+    this.inBackground(
+      this.finishTurn(info.id, turn).then(() => {}),
+      `session ${info.id} after the restart`,
+    );
+  }
+
+  /** Wait for a reattached session's running turn (at most drainTurnMs), then end the session. */
+  async finishTurn(
+    this: Heart,
+    sessionId: string,
+    turn: Promise<unknown> | null,
+  ): Promise<"finished" | "stopped"> {
+    let outcome: "finished" | "stopped" = "finished";
+    if (turn) {
+      let timer: NodeJS.Timeout | undefined;
+      const limit = new Promise<"stopped">((resolve) => {
+        timer = setTimeout(() => resolve("stopped"), this.d.drainTurnMs ?? DRAIN_TURN_MS);
+      });
+      outcome = await Promise.race([turn.then(() => "finished" as const), limit]);
+      clearTimeout(timer);
+      if (outcome === "stopped")
+        await this.sessions
+          .interrupt(sessionId)
+          .catch((e: unknown) =>
+            this.d.log?.warn(
+              `session ${sessionId}: could not interrupt its turn after the restart; ending it anyway (${String(e)})`,
+            ),
+          );
+    }
+    this.sessions.end(sessionId);
+    return outcome;
+  }
+
+  /**
+   * A card whose fang outlived the restart: its turn ends first, so no work is cut; then the card goes back to Ready
+   * and continues on its branch, keeping what the fang wrote (the next run keeps a leftover worktree's changes).
+   */
+  async drainFang(this: Heart, project: Project, card: Card, fang: Reattached): Promise<void> {
+    const outcome = await this.finishTurn(fang.info.id, fang.turn);
+    this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
+    const current = this.cachedCard(project.slug, card.id) ?? card;
+    if (current.status !== "in_progress" && current.status !== "review") return;
+    await this.setCardStatus(project, current, "ready");
+    this.rememberResume(`${project.slug}/${card.id}`);
+    this.notify(
+      "card.handoff",
+      `${card.id} will start again`,
+      outcome === "finished"
+        ? "boros restarted while this card was running. Its fang finished its turn first; the card starts again by itself and continues on its branch."
+        : "boros restarted while this card was running. Its fang's turn did not finish in time and was stopped; the card starts again by itself and continues on its branch.",
+      `/p/${project.slug}/board`,
+    );
+  }
+
+  /** Cards a restart interrupted (project/card): the tick starts them again first. Kept across restarts. */
+  resumeList(this: Heart): string[] {
+    const raw = this.d.db.kvGet(RESUME_KEY);
+    if (!raw) return [];
+    try {
+      const value: unknown = JSON.parse(raw);
+      return Array.isArray(value) ? value.filter((k): k is string => typeof k === "string") : [];
+    } catch (e) {
+      this.problem(new Error(`unreadable ${RESUME_KEY}: ${e instanceof Error ? e.message : String(e)}`));
+      return [];
+    }
+  }
+
+  saveResumeList(this: Heart, keys: string[]): void {
+    this.d.db.kvSet(RESUME_KEY, keys.length > 0 ? JSON.stringify(keys) : "");
+  }
+
+  rememberResume(this: Heart, key: string): void {
+    const keys = this.resumeList();
+    if (!keys.includes(key)) this.saveResumeList([...keys, key]);
+  }
+
+  stop(this: Heart): void {
+    this.connectivity.stop();
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    if (this.janitorTimer) clearInterval(this.janitorTimer);
+    this.status.stop();
+    // Approval requests still waiting to be told: the next process asks again as their cards wait again.
+    this.approvalNotices.stop();
+  }
+
+  brainVersion(this: Heart): string {
+    return this.instructions.version();
+  }
+
+  /** The health contract the out-of-band watchdog polls (ADR 0041). */
+  async health(this: Heart): Promise<HealthReport> {
+    const build = await this.build;
+    return healthReport({
+      db: this.d.db,
+      build,
+      lastTickAt: this.lastTickAt,
+      updating: this.updater.holding(),
+      drainDeadline: this.updater.drain()?.deadline ?? null,
+      runningCards: this.busyCards().length,
+    });
+  }
+
+  /**
+   * Cards held while offline that no run of this process holds (it ended held, or the heart restarted meanwhile):
+   * each starts again, on its branch and in its worktree, and resumes its fang's session (FIX-77).
+   */
+  async resumeHeld(this: Heart): Promise<string[]> {
+    if (this.connectivity.isOffline()) return [];
+    const resumed: string[] = [];
+    for (const h of this.connectivity.held()) {
+      const key = `${h.project}/${h.card}`;
+      if (this.running.has(key)) continue;
+      const project = this.projects.list().find((p) => p.slug === h.project);
+      const card = project ? this.cachedCard(h.project, h.card) : null;
+      this.connectivity.release(h.project, h.card);
+      if (!project || !card || card.status === "done" || card.status === "cancelled") continue;
+      // An approved card held during its merge merges on; any other held card runs again from its session.
+      if (
+        (card.status === "awaiting_approval" || card.status === "merging") &&
+        this.runner.canResumeApproval(project.slug, card.id)
+      )
+        this.resumeApproval(project, card);
+      else this.launch(project, card);
+      resumed.push(key);
+    }
+    return resumed;
+  }
+
+  /** What the apps show about the connection (FIX-77). */
+  connectivityState(this: Heart): ConnectivityState {
+    const since = this.connectivity.offlineSince();
+    return {
+      offlineSince: since ? since.toISOString() : null,
+      offlineSinceClock: since ? clock(since) : null,
+      heldCards: this.connectivity.held().length,
+      queuedWrites: this.connectivity.queued().length,
+    };
+  }
+
+  /**
+   * After a self-update: report how it went once this boot is healthy, and run the doctor. A rollback by the
+   * deploy guard is reported at once.
+   */
+  afterBoot(this: Heart, doctor: () => Promise<{ ok: boolean; output: string }>): void {
+    const record = deployRecord(this.d.paths.home);
+    if (!record) return;
+    const rolled = record as typeof record & { rolledBack?: boolean };
+    if (rolled.rolledBack) {
+      this.d.db.kvSet("update.blocked", record.to);
+      clearDeploy(this.d.paths.home);
+      this.notify(
+        "heart.problem",
+        "boros rolled back an update",
+        `${record.to.slice(0, 7)} did not stay up; boros is back on ${record.from.slice(0, 7)}. Start a rescue to fix it.`,
+      );
+      return;
+    }
+    const timer = setTimeout(() => {
+      clearDeploy(this.d.paths.home);
+      void doctor().then((r) => {
+        if (r.ok)
+          this.notify(
+            "card.finished",
+            "boros updated itself",
+            `Now on ${record.to.slice(0, 7)}; boros doctor passed.`,
+          );
+        else this.notify("heart.problem", "boros updated, but boros doctor failed", r.output.slice(-300));
+      });
+    }, HEALTHY_AFTER_MS);
+    timer.unref?.();
+  }
+
+  /**
+   * A self-update past its drain deadline: keep every running card's work on its branch so it continues there after
+   * the restart. Holds the merge lock, so no merge starts while the restart is near.
+   */
+  async checkpointRunning(this: Heart): Promise<void> {
+    await this.mergeLock(async () => {
+      for (const { project: slug, card } of this.runner.activeCards()) {
+        if (this.runner.awaitingApproval(slug, card.id)) continue;
+        const project = this.projects.list().find((p) => p.slug === slug);
+        if (!project) continue;
+        await this.runner
+          .checkpoint(project, card)
+          .catch((e: unknown) => this.problem(e, `checkpoint of ${slug}/${card.id}`));
+      }
+    });
+  }
+
+  /** Card keys currently executing (project/card). */
+  runningCards(this: Heart): string[] {
+    return [...this.running.keys()];
+  }
+
+  /** Wait for every running card (tests). */
+  async idle(this: Heart): Promise<void> {
+    while (
+      this.running.size > 0 ||
+      this.adoptions.size > 0 ||
+      this.continuing.size > 0 ||
+      this.lessons.running().length > 0
+    )
+      await Promise.allSettled([
+        ...this.running.values(),
+        ...this.adoptions,
+        ...this.continuing,
+        ...this.lessons.running(),
+      ]);
+    await this.interviews.idle();
+  }
+
+  /** Scopes leased right now (for the UI). */
+  leases(this: Heart): Array<{ project: string; card: string; scopes: string[] }> {
+    return this.d.db
+      .all<{ project: string; card_id: string; scopes: string }>("SELECT * FROM leases")
+      .map((r) => ({
+        project: r.project,
+        card: r.card_id,
+        scopes: (JSON.parse(r.scopes) as Array<{ repo: string; glob: string }>).map(
+          (x) => `${x.repo}:${x.glob}`,
+        ),
+      }));
+  }
+}

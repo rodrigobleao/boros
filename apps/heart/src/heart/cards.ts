@@ -1,0 +1,294 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import type { Card, CardDetails, CardMigration, CardStatus, Project } from "@boros/shared";
+import { Git } from "../git";
+import type { Heart } from "../heart";
+import type { CardVersions } from "../reconcile/cached-backend";
+import { parseScope } from "../scheduler/scope";
+import { LESSONS, listedKey } from "./support";
+
+/** The card cache and card status changes: what the tick reads and every write goes through. */
+export class HeartCards {
+  /** The last status boros cached for a card, or null when it does not know it. */
+  cachedCard(this: Heart, project: string, id: string): Card | null {
+    const row = this.d.db.get<{ json: string }>(
+      "SELECT json FROM cards WHERE project = ? AND id = ?",
+      project,
+      id,
+    );
+    return row ? (JSON.parse(row.json) as Card) : null;
+  }
+
+  // ---------- projects ----------
+
+  /**
+   * A project's cards from the local cache, reconciled with GitHub first when its interval has passed or boros
+   * changed one of them (HEART-54). A failed reconcile keeps the last cache and is reported.
+   */
+  async cards(this: Heart, project: Project): Promise<Card[]> {
+    await this.reconciler.refresh(project);
+    return this.cachedCards(project.slug);
+  }
+
+  /**
+   * The board's cards (FIX-59): the cache as it is, at once, with any due reconcile running behind the answer; what
+   * it changes reaches the open board as `card.updated`. Only a project never listed yet waits for GitHub, and
+   * fails when that listing did, so an unknown board is never answered as an empty one.
+   */
+  async boardCards(this: Heart, project: Project): Promise<Card[]> {
+    const listed = () => this.d.db.kvGet(listedKey(project.slug)) !== null;
+    const known = listed() || this.cachedCards(project.slug).length > 0;
+    const refresh = this.reconciler.refresh(project);
+    if (known) {
+      void refresh.catch((e) => this.problem(e, `card reconcile of ${project.slug}`));
+      return this.cachedCards(project.slug);
+    }
+    await refresh;
+    const cards = this.cachedCards(project.slug);
+    if (cards.length === 0 && !listed())
+      throw new Error(`${project.slug}'s cards could not be listed on GitHub yet; boros will try again`);
+    return cards;
+  }
+
+  cachedCards(this: Heart, project: string): Card[] {
+    return this.d.db
+      .all<{ json: string }>("SELECT json FROM cards WHERE project = ? ORDER BY rowid", project)
+      .map((r) => JSON.parse(r.json) as Card);
+  }
+
+  /** GitHub is the source of truth: the cache becomes its list, in its order, and a card gone from it leaves. */
+  replaceCards(this: Heart, project: Project, cards: Card[]): void {
+    const gone = new Map(this.cachedCards(project.slug).map((c) => [c.id, c]));
+    const changed = cards.filter((c) => {
+      const before = gone.get(c.id);
+      gone.delete(c.id);
+      // Compared as stored: JSON drops the fields a listing leaves undefined.
+      return !isDeepStrictEqual(before, JSON.parse(JSON.stringify(c)));
+    });
+    this.keepCardVersions();
+    this.d.db.tx(() => {
+      for (const c of cards) this.backend.seen(project, c);
+      for (const id of gone.keys()) this.backend.forget(project, id);
+      this.d.db.run("DELETE FROM cards WHERE project = ?", project.slug);
+      for (const c of cards) this.cacheCard(project.slug, c);
+      this.d.db.kvSet(listedKey(project.slug), this.now().toISOString());
+    });
+    // A running card's own run works from the edited card too.
+    for (const c of changed) this.runner.amend(project.slug, c);
+    // Open boards hear what changed on GitHub; a card gone from it reads as cancelled.
+    const removed = [...gone.values()].map((c) => ({ ...c, status: "cancelled" as const }));
+    for (const c of [...changed, ...removed])
+      this.hub.publish(
+        { type: "card.updated", project: project.slug, cardId: c.id, status: c.status },
+        project.slug,
+      );
+  }
+
+  /** The versions boros's copies of each card were made from, kept across restarts (FIX-177). */
+  keepCardVersions(this: Heart): void {
+    const key = (project: string, id: string) => `card-versions:${project}/${id}`;
+    const store: CardVersions = {
+      get: (project, id) => JSON.parse(this.d.db.kvGet(key(project, id)) ?? "[]") as Card[],
+      set: (project, id, versions) => this.d.db.kvSet(key(project, id), JSON.stringify(versions)),
+      delete: (project, id) => void this.d.db.run("DELETE FROM kv WHERE key = ?", key(project, id)),
+      held: (project, id) =>
+        this.d.db.get("SELECT 1 FROM leases WHERE project = ? AND card_id = ?", project, id) !== undefined,
+    };
+    this.backend.keepVersions(store);
+  }
+
+  /** Card storage migrations not finished: `boros status` and the UI show them. */
+  cardMigrations(this: Heart): CardMigration[] {
+    const known = new Set(this.projects.list().map((p) => p.slug));
+    return this.migrationStore.unfinished().filter((m) => known.has(m.project));
+  }
+
+  /** Unfinished migrations that are due run again, without the tick waiting for them. */
+  resumeMigrations(this: Heart, projects: Project[]): void {
+    const now = this.now().getTime();
+    for (const m of this.cardMigrations()) {
+      const project = projects.find((p) => p.slug === m.project);
+      if (!project || (m.retryAt && Date.parse(m.retryAt) > now)) continue;
+      void this.d.backend
+        .resumeMigration?.(project)
+        .catch((e) => this.problem(e, `card migration of ${project.slug}`));
+    }
+  }
+
+  migrationLines(this: Heart, project: string): string[] {
+    const migration = this.cardMigrations().find((m) => m.project === project);
+    if (!migration) return [];
+    const { done, total, failures, retryAt } = migration;
+    const minutes = retryAt ? Math.ceil((Date.parse(retryAt) - this.now().getTime()) / 60_000) : 0;
+    return [
+      `- moving cards to GitHub fields: ${done}/${total} moved, ${failures.length} failed${minutes > 0 ? `, retrying in ${minutes} min` : ""}`,
+      ...failures.slice(0, 5).map((f) => `  - ${f.card}: ${f.error}`),
+      ...(failures.length > 5 ? [`  - and ${failures.length - 5} more`] : []),
+    ];
+  }
+
+  /**
+   * An event the loop acts on at once (a card moved or merged, an answer, a CI result): a tick now, while the loop
+   * runs (start). Before that, only the heart's own commands tick.
+   */
+  wake(this: Heart): void {
+    if (this.timer) this.tickSoon();
+  }
+
+  /**
+   * One tick now, or one more right after the running one: the loop's timer and every event tick through here, so
+   * they never overlap one another. A command (eat, resume) still awaits its own tick at once.
+   */
+  tickSoon(this: Heart): void {
+    if (this.ticking) {
+      this.tickAgain = true;
+      return;
+    }
+    this.ticking = true;
+    void this.tick()
+      .catch((e) => this.problem(e))
+      .finally(() => {
+        this.ticking = false;
+        if (!this.tickAgain) return;
+        this.tickAgain = false;
+        this.tickSoon();
+      });
+  }
+
+  /** The statuses of a project's cards as last cached: for views polled too often to ask GitHub. */
+  cardStatuses(this: Heart, project: string): CardStatus[] {
+    return this.d.db
+      .all<{ status: CardStatus }>("SELECT status FROM cards WHERE project = ?", project)
+      .map((r) => r.status);
+  }
+
+  /** A card and its live state, or null when there is no such project or card. */
+  async cardDetails(this: Heart, projectSlug: string, cardId: string): Promise<CardDetails | null> {
+    const project = this.projects.list().find((p) => p.slug === projectSlug);
+    if (!project) return null;
+    // Live updates ask often: only a card the cache does not know yet is looked up on GitHub.
+    const cached = await this.status.details(project.slug, cardId);
+    if (cached) return cached;
+    await this.cards(project);
+    return this.status.details(project.slug, cardId);
+  }
+
+  /**
+   * The local copy of a card (status files and the head's facts read it without calling GitHub). The card's lease, if
+   * it holds one, changes with it in the same transaction (FIX-136): whatever changed its write scope (a widening, a
+   * head's edit, a refresh, an edit on its issue), the scheduler plans from the paths the card has now.
+   */
+  cacheCard(this: Heart, project: string, c: Card): void {
+    // A savepoint, not Db.tx: it also nests inside the transaction of replaceCards.
+    this.d.db.raw.exec("SAVEPOINT cache_card");
+    try {
+      this.writeCachedCard(project, c);
+      this.syncLease(project, c);
+      this.d.db.raw.exec("RELEASE cache_card");
+    } catch (e) {
+      this.d.db.raw.exec("ROLLBACK TO cache_card; RELEASE cache_card");
+      throw e;
+    }
+    // An interview of lick all ends when its card leaves the backlog (promoted or cancelled).
+    this.interviews.cardChanged(project, c);
+    // A card chat leaves the sidebar with its card; it stays readable in History.
+    if (c.status === "done" || c.status === "cancelled") {
+      // A done or cancelled card is never retried automatically (ADR 0040).
+      this.recovery.drop(project, c.id);
+      const chat = this.sessions.chats.forCard(project, c.id);
+      if (chat) this.archiveChat(chat.sessionId);
+    }
+  }
+
+  writeCachedCard(this: Heart, project: string, c: Card): void {
+    this.d.db.run(
+      "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project, id) DO UPDATE SET status = excluded.status, risk = excluded.risk, json = excluded.json, updated_at = excluded.updated_at",
+      project,
+      c.id,
+      c.status,
+      c.risk,
+      JSON.stringify(c),
+      this.now().toISOString(),
+    );
+  }
+
+  /** The lease the card holds, if any, covers exactly its write scope; when it started is kept. */
+  syncLease(this: Heart, project: string, c: Card): void {
+    this.d.db.run(
+      "UPDATE leases SET scopes = ? WHERE project = ? AND card_id = ?",
+      JSON.stringify(c.writeScope.map((w) => parseScope(w, c.repo))),
+      project,
+      c.id,
+    );
+  }
+
+  /**
+   * Bring every lease up to date with its card as cached, without asking GitHub: a lease left with paths its card no
+   * longer has (by a heart before FIX-136) stops holding them without a restart of the card.
+   */
+  repairLeases(this: Heart): void {
+    // Called first thing at a restart: a write before the first listing merges over the versions kept before it.
+    this.keepCardVersions();
+    const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
+    for (const l of leases) {
+      const card = this.cachedCard(l.project, l.card_id);
+      if (card) this.syncLease(l.project, card);
+    }
+  }
+
+  /** `merged: false`: the card is done without a merge of its own, so the digest does not list it as merged. */
+  async setCardStatus(
+    this: Heart,
+    project: Project,
+    card: Card,
+    status: CardStatus,
+    { merged = true }: { merged?: boolean } = {},
+  ): Promise<void> {
+    await this.backend.setStatus(project, card, status);
+    // A cancelled card leaves no pull request open, whoever cancelled it; its branch keeps the work.
+    if (status === "cancelled") {
+      // A lessons card waiting for approval is no running card: release its wait, so it sees it was cancelled.
+      if (LESSONS.test(card.id)) this.runner.approve(project.slug, card.id);
+      // A running card's own run keeps its work and removes its worktree when it stops.
+      if (!this.running.has(`${project.slug}/${card.id}`)) await this.dropWorktree(project, card);
+      const closed = await this.backend
+        .closePullRequests(project, card, `Closed: card ${card.id} was cancelled. Its branch is kept.`)
+        .catch((e) => {
+          this.problem(e, `closing ${card.id}'s pull request`);
+          return [] as number[];
+        });
+      if (closed.length > 0)
+        await this.backend
+          .comment(project, card, `Closed its pull request(s): ${closed.map((n) => `#${n}`).join(", ")}.`)
+          .catch(() => {});
+    }
+    const row = this.d.db.get<{ json: string }>(
+      "SELECT json FROM cards WHERE project = ? AND id = ?",
+      project.slug,
+      card.id,
+    );
+    this.cacheCard(project.slug, { ...(row ? (JSON.parse(row.json) as Card) : card), status });
+    if (status === "done" && merged) this.digest.recordMerged(project.slug, card);
+    this.hub.publish({ type: "card.updated", project: project.slug, cardId: card.id, status }, project.slug);
+  }
+
+  /**
+   * A cancelled card nobody runs no longer needs its worktree: its unfinished work is kept (on its branch, or on its
+   * kept ref in the middle of a rebase or merge: see Git.keepWork), and the worktree goes.
+   */
+  async dropWorktree(this: Heart, project: Project, card: Card): Promise<void> {
+    const worktree = join(this.d.paths.worktrees, project.slug, card.id);
+    const repo = project.repos.find((r) => r.name === card.repo);
+    if (!repo || !existsSync(worktree)) return;
+    try {
+      // The branch the card's run recorded; without one (a rescue), the worktree's own branch names the work.
+      const branch = this.d.db.kvGet(`branch:${project.slug}/${card.id}`) || undefined;
+      await new Git(worktree).keepWork(`wip(${card.id}): kept when cancelled`, branch);
+      await new Git(repo.path).removeWorktree(worktree);
+    } catch (e) {
+      // Never remove a worktree whose work could not be kept.
+      this.problem(e, `keeping ${card.id}'s work before removing its worktree`);
+    }
+  }
+}

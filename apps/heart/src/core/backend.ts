@@ -1,4 +1,7 @@
-import type { Card, CardStatus, Project } from "@boros/shared";
+import type { Card, CardStatus, Project, RepoRef } from "@boros/shared";
+import { type CiInspection, inspectionFrom } from "../ci/classify";
+import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
+import type { FailedJob } from "../github/ci-log";
 import type { GitHub } from "../github/github";
 import type { MigrationStore } from "../github/migration-store";
 import { type CardChanges, type CardStoreHooks, GitHubCards } from "../github/native";
@@ -6,6 +9,16 @@ import { type CardChanges, type CardStoreHooks, GitHubCards } from "../github/na
 export type { CardChanges } from "../github/native";
 
 export type CheckState = "success" | "pending" | "failure" | "cancelled" | "none";
+
+/** One check run (a CI job) on a commit, as the latest run of each job reports it. `conclusion` is null while it runs. */
+export interface CheckRun {
+  id: number;
+  name: string;
+  sha: string;
+  conclusion: string | null;
+}
+/** `closed` is closed without a merge. */
+export type PullRequestState = "open" | "closed" | "merged";
 
 /** Where cards, pull requests and merges live. GitHub in production; in memory for tests and demos. */
 export interface CardsBackend {
@@ -24,6 +37,8 @@ export interface CardsBackend {
   /** Rewrite a card's issue (title, body, board fields, milestone, dependencies) from the card. */
   updateCard(project: Project, card: Card): Promise<void>;
   comment(project: Project, card: Card, body: string): Promise<void>;
+  /** Comment on one of the card's pull requests. */
+  commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void>;
   openPullRequest(
     project: Project,
     card: Card,
@@ -32,10 +47,38 @@ export interface CardsBackend {
     title: string,
     body: string,
   ): Promise<{ number: number; url: string }>;
+  pullRequestState(project: Project, card: Card, pr: number): Promise<PullRequestState>;
+  /** Open a closed, unmerged pull request again. False when GitHub refuses (e.g. its branch was recreated). */
+  reopenPullRequest(project: Project, card: Card, pr: number): Promise<boolean>;
   /** CI on a branch's latest commit. `cancelled`: a check was cancelled, often before it ran (no runner). */
   checks(project: Project, card: Card, branch: string): Promise<CheckState>;
-  /** Run the branch's cancelled CI again. */
+  /**
+   * The failed CI jobs of a branch's latest commit, with their raw logs. Absent: no log can be read. A read only:
+   * wrappers that cache writes need not forward it.
+   */
+  failedJobs?(project: Project, card: Card, branch: string): Promise<FailedJob[]>;
+  /** Run the branch's failed and cancelled CI jobs again: jobs that never started as well as cancelled ones. */
   rerunChecks(project: Project, card: Card, branch: string): Promise<void>;
+  /** Each job of CI on a branch's latest commit; null when the backend cannot tell jobs apart. */
+  checkRuns(project: Project, card: Card, branch: string): Promise<CheckRun[] | null>;
+  /** The log of one check run ("" when it has none). */
+  checkLog(project: Project, card: Card, runId: number): Promise<string>;
+  /** Run these check runs (jobs) again on the same commit. */
+  rerunCheckRuns(project: Project, card: Card, runIds: number[]): Promise<void>;
+  /**
+   * CI on a ref (a branch or a commit) of one of the project's repositories, by repository name: how boros watches
+   * main (FIX-110). Absent: main is never watched. A read only: wrappers that cache writes need not forward it.
+   */
+  refChecks?(project: Project, repo: string, ref: string): Promise<CheckState>;
+  /** The failed CI jobs of a repository's ref, with their raw logs (see failedJobs). */
+  refFailedJobs?(project: Project, repo: string, ref: string): Promise<FailedJob[]>;
+  /** Run the failed jobs of a repository's ref again: a failure that passes then is a flaky test (FIX-110). */
+  rerunFailedJobs?(project: Project, repo: string, ref: string): Promise<void>;
+  /**
+   * What GitHub Actions records about a ref's CI (jobs, their steps and annotations), for the CI classifier (FIX-97).
+   * Absent: CI is judged by its check state alone. Read through the raw backend: no card is written.
+   */
+  inspectCi?(repo: RepoRef, ref: string): Promise<CiInspection | null>;
   merge(project: Project, card: Card, pr: number, title: string): Promise<void>;
   /** Close the open pull requests of a card's branch, with a comment. Returns their numbers; branches are kept. */
   closePullRequests(project: Project, card: Card, comment: string): Promise<number[]>;
@@ -50,6 +93,33 @@ function repoOf(project: Project, card: Card): string {
   const repo = project.repos.find((r) => r.name === card.repo);
   if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
   return repo.github;
+}
+
+function repoNamed(project: Project, name: string): string {
+  const repo = project.repos.find((r) => r.name === name);
+  if (!repo) throw new Error(`project ${project.slug} has no repo "${name}"`);
+  return repo.github;
+}
+
+const GRAPHQL_SERVER_ERROR = /something went wrong while executing your query/i;
+
+/** Whether GitHub failed a request on its side. A lost connection is not one, although Octokit gives it status 500. */
+function isServerError(e: unknown): boolean {
+  if (!(e instanceof Error) || isNetworkError(e)) return false;
+  const status = "status" in e ? e.status : undefined;
+  return (typeof status === "number" && status >= 500) || GRAPHQL_SERVER_ERROR.test(e.message);
+}
+
+/**
+ * Run a GitHub call, naming a server error as a GitHub outage, as the card writes of GitHubCards do (FIX-171,
+ * FIX-173): boros then holds and queues instead of failing.
+ */
+async function onGitHub<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    throw isServerError(e) ? new GitHubUnavailableError(e) : e;
+  }
 }
 
 export class GitHubBackend implements CardsBackend {
@@ -87,7 +157,7 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async listCards(project: Project): Promise<Card[]> {
-    return (await this.cards()).listCards(project);
+    return onGitHub(async () => (await this.cards()).listCards(project));
   }
 
   async changes(project: Project, etags: Record<string, string>): Promise<CardChanges> {
@@ -107,7 +177,14 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async comment(project: Project, card: Card, body: string): Promise<void> {
-    if (card.issue) await (await this.gh()).comment(repoOf(project, card), card.issue.number, body);
+    const issue = card.issue;
+    if (!issue) return;
+    await onGitHub(async () => (await this.gh()).comment(repoOf(project, card), issue.number, body));
+  }
+
+  async commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void> {
+    // A pull request is an issue to GitHub's comment API.
+    await (await this.gh()).comment(repoOf(project, card), pr, body);
   }
 
   async openPullRequest(
@@ -121,12 +198,53 @@ export class GitHubBackend implements CardsBackend {
     return (await this.gh()).openPullRequest(repoOf(project, card), branch, base, title, body);
   }
 
+  async pullRequestState(project: Project, card: Card, pr: number): Promise<PullRequestState> {
+    return (await this.gh()).pullRequestState(repoOf(project, card), pr);
+  }
+
+  async reopenPullRequest(project: Project, card: Card, pr: number): Promise<boolean> {
+    return (await this.gh()).reopenPullRequest(repoOf(project, card), pr);
+  }
+
   async checks(project: Project, card: Card, branch: string): Promise<CheckState> {
     return (await this.gh()).checks(repoOf(project, card), branch);
   }
 
+  async failedJobs(project: Project, card: Card, branch: string): Promise<FailedJob[]> {
+    return (await this.gh()).failedJobs(repoOf(project, card), branch);
+  }
+
   async rerunChecks(project: Project, card: Card, branch: string): Promise<void> {
-    await (await this.gh()).rerunCancelled(repoOf(project, card), branch);
+    await (await this.gh()).rerunUnsuccessful(repoOf(project, card), branch);
+  }
+
+  async inspectCi(repo: RepoRef, ref: string): Promise<CiInspection | null> {
+    return inspectionFrom(await (await this.gh()).ciPayloads(repo.github, ref));
+  }
+
+  async checkRuns(project: Project, card: Card, branch: string): Promise<CheckRun[]> {
+    return (await this.gh()).checkRuns(repoOf(project, card), branch);
+  }
+
+  async checkLog(project: Project, card: Card, runId: number): Promise<string> {
+    return (await this.gh()).jobLog(repoOf(project, card), runId);
+  }
+
+  async rerunCheckRuns(project: Project, card: Card, runIds: number[]): Promise<void> {
+    const gh = await this.gh();
+    for (const id of runIds) await gh.rerunJob(repoOf(project, card), id);
+  }
+
+  async refChecks(project: Project, repo: string, ref: string): Promise<CheckState> {
+    return (await this.gh()).checks(repoNamed(project, repo), ref);
+  }
+
+  async refFailedJobs(project: Project, repo: string, ref: string): Promise<FailedJob[]> {
+    return (await this.gh()).failedJobs(repoNamed(project, repo), ref);
+  }
+
+  async rerunFailedJobs(project: Project, repo: string, ref: string): Promise<void> {
+    await (await this.gh()).rerunFailed(repoNamed(project, repo), ref);
   }
 
   async merge(project: Project, card: Card, pr: number, title: string): Promise<void> {
@@ -145,11 +263,29 @@ export class GitHubBackend implements CardsBackend {
 /** In-memory backend: used by the test suite and the offline demo. */
 export class MemoryBackend implements CardsBackend {
   cards = new Map<string, Card>();
-  prs: Array<{ card: string; branch: string; number: number; merged: boolean; closed?: boolean }> = [];
+  prs: Array<{
+    card: string;
+    branch: string;
+    number: number;
+    merged: boolean;
+    closed?: boolean;
+    /** Set by a test: GitHub would refuse to open it again. */
+    reopenRefused?: boolean;
+  }> = [];
   comments: Array<{ card: string; body: string }> = [];
+  prComments: Array<{ card: string; pr: number; body: string }> = [];
   /** CI states returned one per call, then `none`; branches whose CI was run again. */
   checkStates: CheckState[] = [];
   reruns: string[] = [];
+  /** Jobs returned one list per call; none left: the backend cannot tell jobs apart (null). */
+  jobRuns: CheckRun[][] = [];
+  /** Logs of check runs by id; check runs run again, by id. */
+  logs = new Map<number, string>();
+  rerunRuns: number[] = [];
+  /** What reading the failed jobs gives: their logs, or the error the read fails with. */
+  failedJobLogs: FailedJob[] | Error = [];
+  /** What GitHub would record about a ref's CI, by ref (a branch or a sha); absent refs have none. */
+  ciRecords = new Map<string, CiInspection>();
 
   private key(project: string, id: string) {
     return `${project}/${id}`;
@@ -182,22 +318,81 @@ export class MemoryBackend implements CardsBackend {
     this.comments.push({ card: card.id, body });
   }
 
+  async commentPullRequest(_project: Project, card: Card, pr: number, body: string): Promise<void> {
+    this.prComments.push({ card: card.id, pr, body });
+  }
+
   async openPullRequest(_project: Project, card: Card, branch: string) {
     const number = this.prs.length + 1;
     this.prs.push({ card: card.id, branch, number, merged: false });
     return { number, url: `memory://pr/${number}` };
   }
 
+  async pullRequestState(_project: Project, _card: Card, pr: number): Promise<PullRequestState> {
+    const p = this.prs.find((x) => x.number === pr);
+    if (!p) throw new Error(`no pull request #${pr}`);
+    if (p.merged) return "merged";
+    return p.closed ? "closed" : "open";
+  }
+
+  async reopenPullRequest(_project: Project, _card: Card, pr: number): Promise<boolean> {
+    const p = this.prs.find((x) => x.number === pr);
+    if (!p || p.merged || p.reopenRefused) return false;
+    p.closed = false;
+    return true;
+  }
+
   async checks(): Promise<CheckState> {
     return this.checkStates.shift() ?? "none";
+  }
+
+  async failedJobs(): Promise<FailedJob[]> {
+    if (this.failedJobLogs instanceof Error) throw this.failedJobLogs;
+    return this.failedJobLogs;
   }
 
   async rerunChecks(_project: Project, _card: Card, branch: string): Promise<void> {
     this.reruns.push(branch);
   }
 
+  async checkRuns(_project: Project, _card: Card, _branch: string): Promise<CheckRun[] | null> {
+    return this.jobRuns.shift() ?? null;
+  }
+
+  async checkLog(_project: Project, _card: Card, runId: number): Promise<string> {
+    return this.logs.get(runId) ?? "";
+  }
+
+  async rerunCheckRuns(_project: Project, _card: Card, runIds: number[]): Promise<void> {
+    this.rerunRuns.push(...runIds);
+  }
+
+  /** CI on a repository's ref (main's health): `none` unless a test sets it. */
+  refCheck: (repo: string, ref: string) => CheckState = () => "none";
+  /** The failed jobs of a repository's ref, and the refs whose failed jobs ran again. */
+  refFailedJobLogs: FailedJob[] = [];
+  refReruns: string[] = [];
+
+  async refChecks(_project: Project, repo: string, ref: string): Promise<CheckState> {
+    return this.refCheck(repo, ref);
+  }
+
+  async refFailedJobs(): Promise<FailedJob[]> {
+    return this.refFailedJobLogs;
+  }
+
+  async rerunFailedJobs(_project: Project, repo: string, ref: string): Promise<void> {
+    this.refReruns.push(`${repo}@${ref}`);
+  }
+
+  async inspectCi(_repo: RepoRef, ref: string): Promise<CiInspection | null> {
+    return this.ciRecords.get(ref) ?? null;
+  }
+
   async merge(_project: Project, _card: Card, pr: number): Promise<void> {
     const p = this.prs.find((x) => x.number === pr);
+    // As GitHub does.
+    if (p?.closed) throw new Error("Pull Request is not mergeable");
     if (p) p.merged = true;
   }
 

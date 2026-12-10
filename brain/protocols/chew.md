@@ -5,7 +5,9 @@ instructions are loaded for you: they are the standard you review against.
 
 ## Check, in this order
 
-1. Every acceptance criterion is implemented **and** covered by a test.
+1. Every acceptance criterion is implemented **and** covered by a test. When the brief maps criteria to tests
+   ("Acceptance criteria and their tests"), check the map: each named test must really exercise its criterion, and a
+   criterion marked "no test" must be one no test can cover. A wrong entry is a finding.
 2. Nothing outside the card's write scope changed (except `.claude/rules/lessons.md`, which the heart maintains).
    When the brief lists **files outside the card's original write scope** (its scope was widened while it ran),
    comment on each one in your review: why the card had to change it, and whether the change belongs in this card
@@ -32,11 +34,23 @@ ancestry or from local refs. A branch behind the default branch is not a finding
 {"verdict": "approve", "findings": []}
 ```
 
-Use `"changes"` with findings, most severe first. Write each finding as one string that names the file, the line
-and the rule it breaks:
+Use `"changes"` with findings, most severe first. Each finding is an object:
+
+- `severity`: `"blocking"` (this change breaks an acceptance criterion, the write scope, the Constitution or a project
+  rule), `"nit"` (worth saying, not worth another round) or `"pre_existing"` (a real problem the change did not add).
+- `file` and `line`: where it is.
+- `summary`: what is wrong, in one sentence.
+- `evidence`: the code you saw that proves it (quote the lines), and/or `rule`: the rule it breaks
+  (`AGENTS.md: …`, `.claude/rules/testing.md: …`, `Constitution: Never 3`, an ADR, an acceptance criterion).
 
 ```boros-verdict
-{"verdict": "changes", "findings": ["src/cards.ts:92: a cancelled card is dropped from the board (AGENTS.md: ids are never reused)"]}
+{"verdict": "changes", "findings": [{"severity": "blocking", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped from the board", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")", "rule": "AGENTS.md: ids are never reused"}, {"severity": "nit", "file": "src/cards.ts", "line": 40, "summary": "`list` would read better as `cards`"}]}
 ```
 
-Never approve with open findings. Judge against the card, the project's rules and the Constitution, not personal taste.
+**Evidence rule.** A blocking finding sends the card back to its fang only when it has `evidence` or a `rule`, and
+only after a separate verifier confirms it against the code. A blocking finding with neither is set aside; so is
+one the verifier does not confirm. Nits are posted as one comment on the pull request and pre-existing problems
+become follow-up cards: neither ever starts another round. A plain string finding is read as a nit.
+
+Never approve with blocking findings. Judge against the card, the project's rules and the Constitution, not personal
+taste.

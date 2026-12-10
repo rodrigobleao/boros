@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BacklogLane, Card, type CardStatus, DigestItem, Project } from "./domain";
-import { type EventName, type NotificationLevel, Role, RuntimeId, Tier } from "./settings";
+import { type EventName, type NotificationLevel, Risk, Role, RuntimeId, Tier } from "./settings";
 
 export const COMMANDS = [
   "bite",
@@ -272,11 +272,22 @@ export type OpenCardChatResponse = z.infer<typeof OpenCardChatResponse>;
  * and secondary limits, or any other runtime's, as long as the runtime reports them.
  */
 export const UsageWindow = z.object({
+  /** Percent used (0..100), from the runtime's fraction; null when unknown or the reading expired. */
   usedPct: z.number().nullable(),
   resetsAt: z.string().nullable(),
   /** Length of the window, when the runtime says it (e.g. 300 for a 5-hour window). */
   minutes: z.number().nullable(),
+  /** When the window was last read; null when never. */
+  readAt: z.string().nullable().optional(),
+  /** Where the last reading came from (e.g. `rate_limit_event`, `refusal`, `rate_limits`). */
+  source: z.string().nullable().optional(),
+  /**
+   * Set when the last reading expired (its reset time passed, or it is older than the window) and none came since:
+   * the use is unknown since then.
+   */
+  unknownSince: z.string().nullable().optional(),
 });
+export type UsageWindow = z.infer<typeof UsageWindow>;
 export const UsageSnapshot = z.object({
   runtime: RuntimeId,
   /** The short rolling window Feast plans around. */
@@ -286,6 +297,106 @@ export const UsageSnapshot = z.object({
   at: z.string(),
 });
 export type UsageSnapshot = z.infer<typeof UsageSnapshot>;
+
+/**
+ * One window's use and when boros forecasts it runs out. Everything unknown is null, never zero. Use outside boros is
+ * visible only through the provider's percentages: the forecast from boros's own cost cannot see it.
+ */
+export const UsageForecast = z.object({
+  runtime: RuntimeId,
+  window: z.enum(["session", "weekly"]),
+  usedPct: z.number().nullable(),
+  resetsAt: z.string().nullable(),
+  /** When the window is forecast to be used up at the last hour's burn; null when unknown or nothing burns. */
+  exhaustsAt: z.string().nullable(),
+  confidence: z.enum(["low", "medium", "high"]).nullable(),
+  /** What the forecast rests on: the learned capacity, or the provider's percentage over the last hour. */
+  basis: z.enum(["capacity", "provider"]).nullable(),
+  /** The learned capacity, API-equivalent USD; null before the first sample. */
+  capacityUsd: z.number().nullable(),
+  samples: z.number(),
+});
+export type UsageForecast = z.infer<typeof UsageForecast>;
+export const USAGE_FORECAST_NOTE =
+  "Use outside boros is visible only through the provider's percentages, not through the cost boros recorded.";
+
+/** The periods the usage screen reads (GET /api/usage?range=). */
+export const USAGE_RANGES = ["24h", "7d", "30d"] as const;
+export const UsageRange = z.enum(USAGE_RANGES);
+export type UsageRange = z.infer<typeof UsageRange>;
+export const DEFAULT_USAGE_RANGE: UsageRange = "7d";
+
+/** API-equivalent cost in USD; null when any call it covers has no known price: never a partial sum, never zero. */
+const UsageCost = z.number().nullable();
+
+/** What merged cards cost, for one group (a project, a model or a phase): per merged card and in total. */
+export const UsageCostGroup = z.object({
+  key: z.string(),
+  /** Merged cards of the period the group covers. */
+  cards: z.number(),
+  totalUsd: UsageCost,
+  perCardUsd: UsageCost,
+});
+export type UsageCostGroup = z.infer<typeof UsageCostGroup>;
+
+export const UsageQuotaUtilization = z.object({
+  runtime: RuntimeId,
+  window: z.enum(["session", "weekly"]),
+  /** Windows of the period that reached their reset, and that boros has a reading of. */
+  windows: z.number(),
+  /** Mean share of those windows used before they reset, in percent; null without a reading. */
+  usedPct: z.number().nullable(),
+  /** The rest, which expired unused, in percent. */
+  expiredUnusedPct: z.number().nullable(),
+});
+export type UsageQuotaUtilization = z.infer<typeof UsageQuotaUtilization>;
+
+/** GET /api/usage: the usage ledger and the quota readings over a period. Everything unknown is null, never zero. */
+export const UsageMetrics = z.object({
+  range: UsageRange,
+  since: z.string(),
+  until: z.string(),
+  /** Per runtime and window: used %, resetsAt, forecast exhaustion time and its confidence. */
+  quota: z.array(UsageForecast),
+  utilization: z.array(UsageQuotaUtilization),
+  /** API-equivalent cost per UTC day that has a call. */
+  costPerDay: z.array(z.object({ day: z.string(), costUsd: UsageCost, calls: z.number() })),
+  mergedCards: z.number(),
+  costPerCard: z.object({
+    overall: UsageCostGroup,
+    byProject: z.array(UsageCostGroup),
+    byModel: z.array(UsageCostGroup),
+    byPhase: z.array(UsageCostGroup),
+  }),
+  waste: z.object({
+    cancelledUsd: UsageCost,
+    failedAttemptsUsd: UsageCost,
+    totalUsd: UsageCost,
+  }),
+  /** Review, fix and retry cost over the implement cost of first attempts; null when that is zero or unknown. */
+  reworkRatio: z.number().nullable(),
+  /** Cache-read input tokens over all input tokens; null without input. */
+  cacheHitRatio: z.number().nullable(),
+  throughput: z.object({ merged: z.number(), perDay: z.number() }),
+  leadTime: z.object({ medianMs: z.number().nullable(), samples: z.number() }),
+});
+export type UsageMetrics = z.infer<typeof UsageMetrics>;
+
+/** GET /api/usage/cards/:project/:card: what a card actually cost so far, per phase. Never an estimate or a budget. */
+export const CardCost = z.object({
+  project: z.string(),
+  card: z.string(),
+  phases: z.array(
+    z.object({
+      phase: z.string(),
+      /** Null when the cost of any call of the phase is unknown. */
+      costUsd: z.number().nullable(),
+      calls: z.number(),
+      unknownCostCalls: z.number(),
+    }),
+  ),
+});
+export type CardCost = z.infer<typeof CardCost>;
 
 /** Headings that structure a card's issue body: inside a description they would rewrite other sections. */
 const ISSUE_HEADINGS = ["## Description", "## Acceptance criteria"];
@@ -355,6 +466,8 @@ export type ServerMessage =
   | { type: "interviews.updated"; project: string }
   | { type: "usage.updated"; usage: UsageSnapshot }
   | { type: "feast.updated"; feast: FeastState }
+  /** boros went offline or came back (FIX-77). */
+  | { type: "connectivity.updated"; connectivity: ConnectivityState }
   | {
       type: "notification";
       event: EventName;
@@ -365,6 +478,18 @@ export type ServerMessage =
     }
   | { type: "error"; message: string };
 
+/** Whether boros reaches the internet (FIX-77): offline, running cards are held and nothing new starts. */
+export interface ConnectivityState {
+  /** When boros went offline (ISO); null while online. */
+  offlineSince: string | null;
+  /** The same moment as the heart's local HH:MM, for status lines. */
+  offlineSinceClock: string | null;
+  /** Cards held until the connection returns. */
+  heldCards: number;
+  /** GitHub writes waiting to be applied in order. */
+  queuedWrites: number;
+}
+
 export interface FeastProject {
   project: string;
   share: number;
@@ -374,11 +499,25 @@ export interface FeastProject {
   state: "eating" | "paused" | "idle";
 }
 
+/**
+ * A self-update of boros waiting to apply (FIX-75). `batched`: merges are collected and cards keep starting until
+ * `applyAt`; `draining`: no new card starts but backfill, and cards still running at `applyAt` are checkpointed.
+ */
+export interface FeastUpdate {
+  state: "batched" | "draining";
+  /** ISO time the batch window closes, or the drain deadline. */
+  applyAt: string;
+  /** Merges and checkout moves collected in the batch. */
+  merges: number;
+}
+
 export interface FeastState {
   projects: FeastProject[];
   agentsRunning: number;
   agentsAllowed: number;
   limitedBy: string | null;
+  /** The self-update waiting to apply, or null when none is due. */
+  update: FeastUpdate | null;
   alwaysFeasting: {
     enabled: boolean;
     todayWeAreFeasting: boolean;
@@ -549,3 +688,86 @@ export const FlowMetrics = z.object({
   changeFail: FlowShare,
 });
 export type FlowMetrics = z.infer<typeof FlowMetrics>;
+
+/** Where a card stands in the merge queue (FIX-57). `approval`: a high-risk card waiting for the user's approval. */
+export const QueueState = z.enum(["approval", "queued", "testing", "merging"]);
+export type QueueState = z.infer<typeof QueueState>;
+
+/** A card in the merge queue, or waiting for the user's approval to join it. */
+export const QueueEntryView = z.object({
+  project: z.string(),
+  card: z.string(),
+  title: z.string(),
+  repo: z.string(),
+  risk: Risk,
+  /** Join order: lower joined earlier. */
+  seq: z.number(),
+  joinedAt: z.string(),
+  critical: z.boolean(),
+  /** A fix card: among critical cards, critical fixes merge first (ADR 0052). */
+  fix: z.boolean().optional(),
+  dependsOn: z.array(z.string()),
+  files: z.array(z.string()),
+  /** Lines its branch changes. */
+  diffSize: z.number(),
+  /** Its own CI must pass: it is never tested only together with other cards. */
+  solo: z.boolean().optional(),
+  pr: z.object({ number: z.number(), url: z.string() }).nullable(),
+  state: QueueState,
+  /** What it is doing now, in a few words ("tested with APP-3"). */
+  note: z.string().optional(),
+});
+export type QueueEntryView = z.infer<typeof QueueEntryView>;
+
+/** A card that left the merge queue, and why. */
+export const QueueRemoval = z.object({
+  project: z.string(),
+  card: z.string(),
+  title: z.string(),
+  at: z.string(),
+  outcome: z.enum(["merged", "dropped", "culprit", "left"]),
+  reason: z.string(),
+});
+export type QueueRemoval = z.infer<typeof QueueRemoval>;
+
+/**
+ * GET /api/projects/:slug/train (or /api/train for every project): the Approvals page. `waiting`: high-risk cards
+ * waiting for the user's approval; `queue`: every queued card, any risk, in merge order; `removed`: recent removals.
+ */
+export const ApprovalTrain = z.object({
+  waiting: z.array(QueueEntryView),
+  queue: z.array(QueueEntryView),
+  removed: z.array(QueueRemoval),
+});
+export type ApprovalTrain = z.infer<typeof ApprovalTrain>;
+
+/** Where a card the user drops from an approval batch goes. */
+export const DropTo = z.enum(["ready", "cancelled"]);
+export type DropTo = z.infer<typeof DropTo>;
+
+/** POST /api/train/approve: approve the kept cards and drop the others, with one biometric confirmation. */
+export const ApproveBatchRequest = z.object({
+  approve: z.array(z.object({ project: z.string(), card: z.string() })).max(200),
+  drop: z
+    .array(
+      z.object({
+        project: z.string(),
+        card: z.string(),
+        to: DropTo,
+        reason: z.string().max(500).optional(),
+      }),
+    )
+    .max(200)
+    .default([]),
+});
+export type ApproveBatchRequest = z.infer<typeof ApproveBatchRequest>;
+
+/**
+ * What `boros status` reads from GET /api/health: the build the heart booted on and the folder it runs from (null
+ * from a heart that does not say yet).
+ */
+export const HeartRuns = z.object({
+  heart: z.object({ version: z.string(), commit: z.string().nullable() }),
+  checkout: z.string().nullable().default(null),
+});
+export type HeartRuns = z.infer<typeof HeartRuns>;

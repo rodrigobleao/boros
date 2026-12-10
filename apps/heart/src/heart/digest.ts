@@ -1,0 +1,221 @@
+import type { Card, Digest } from "@boros/shared";
+import { type DigestSources, RELEASE_REF } from "../digest/digest";
+import { windowText } from "../feast/usage";
+import type { Heart } from "../heart";
+import { blockedWhy, digestWhy } from "../pipeline/recovery";
+import { NO_TOKENS, type RunFacts, runSummaryLine } from "../runs/summary";
+import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
+import { blockers, frozenContracts } from "../scheduler/select";
+import { DIGEST_STUCK, HEART_CARD } from "./support";
+
+/** The digest the user audits and the summaries of eat and lick all runs. */
+export class HeartDigest {
+  /** A project's digest as it stands; `opened` counts it as opened by the user. */
+  async digestOf(this: Heart, projectSlug: string, opened = false): Promise<Digest> {
+    const project = this.projects.get(projectSlug);
+    if (opened) this.digest.open(project.slug);
+    return this.digest.view(project.slug);
+  }
+
+  /**
+   * Act on an item of a project's digest: accept or swap its decision, undo its action, or only acknowledge it.
+   * Every verb also acknowledges the item. Resolves with what changed, in one line.
+   */
+  async digestAct(
+    this: Heart,
+    projectSlug: string,
+    itemId: number,
+    verb: "accept" | "swap" | "undo" | "acknowledge",
+    option?: string,
+  ): Promise<string> {
+    const project = this.projects.get(projectSlug);
+    await this.digest.sync(project.slug);
+    const item = this.digest.item(itemId);
+    if (!item || item.project !== project.slug || !item.open)
+      throw new Error(`#${itemId} is not an open item of ${project.slug}'s digest`);
+    let reply: string;
+    switch (verb) {
+      case "accept": {
+        if (item.kind !== "decision") throw new Error(`#${itemId} is not a decision`);
+        const d = this.decisions.accept(item.ref);
+        this.digest.recordAudit(project.slug, d.id, "accepted");
+        reply = `${d.id} accepted: ${d.choice}`;
+        break;
+      }
+      case "swap": {
+        if (item.kind !== "decision") throw new Error(`#${itemId} is not a decision`);
+        const r = await this.decisions.swap(item.ref, option);
+        this.digest.recordAudit(project.slug, r.old.id, "swapped");
+        reply = `${r.old.id} swapped for ${r.replacement.id}: ${r.replacement.choice}. Backlog card ${r.card.id} implements it.`;
+        break;
+      }
+      case "undo": {
+        if (item.kind !== "action") throw new Error(`#${itemId} is not an action`);
+        // A promotion of boros's own release to stable (HEART-110): the stable tag goes away.
+        if (item.ref.startsWith(RELEASE_REF)) {
+          reply = await this.undoRelease(item.ref);
+          break;
+        }
+        const entry = await this.undo(item.ref);
+        reply = `${entry.id} undone: ${entry.undoNote ?? ""}`;
+        break;
+      }
+      case "acknowledge":
+        reply = `#${itemId} acknowledged.`;
+        break;
+    }
+    if (this.digest.item(itemId)?.open) this.digest.acknowledge(project.slug, [itemId]);
+    this.hub.publish({ type: "digest.updated", project: project.slug }, project.slug);
+    return reply;
+  }
+
+  /** Acknowledge items of a project's digest, one by one, or every open one. */
+  acknowledgeDigest(this: Heart, projectSlug: string, items: number[] | "all"): number[] {
+    const project = this.projects.get(projectSlug);
+    const done = this.digest.acknowledge(project.slug, items);
+    this.hub.publish({ type: "digest.updated", project: project.slug }, project.slug);
+    return done;
+  }
+
+  /** What a project's digest is built from: the ledger, the undo log, the cards' cache, the scheduler and quota. */
+  async digestSources(this: Heart, projectSlug: string): Promise<DigestSources> {
+    const decisions = this.decisions
+      .list(projectSlug)
+      .filter((x) => x.status === "provisional" && !x.supersededBy);
+    const actions = this.undoLog.list(projectSlug, true);
+    const cards = this.d.db
+      .all<{ json: string }>("SELECT json FROM cards WHERE project = ?", projectSlug)
+      .map((r) => JSON.parse(r.json) as Card);
+    const stuck: DigestSources["stuck"] = [];
+    for (const card of cards.filter((c) => DIGEST_STUCK.includes(c.status))) {
+      const recovery = card.status === "blocked" ? this.recovery.get(projectSlug, card.id) : null;
+      // A card waiting for its automatic retry does not wait for the user.
+      if (recovery?.dueAt) continue;
+      if (recovery) {
+        stuck.push({ card, why: digestWhy(recovery).replace(/\s+/g, " ").slice(0, 300) });
+        continue;
+      }
+      const details = await this.status.details(projectSlug, card.id).catch(() => null);
+      const why =
+        card.status === "awaiting_approval"
+          ? "waiting for your Face ID to merge"
+          : (details?.question ?? details?.error ?? "no reason recorded");
+      stuck.push({ card, why: why.replace(/\s+/g, " ").slice(0, 300) });
+    }
+    const byId = new Map(cards.map((c) => [c.id, c]));
+    // lick all interviews that gave up after their retries (FIX-25).
+    for (const { card: id, why } of this.interviews.gaveUp(projectSlug)) {
+      const card = byId.get(id);
+      if (card) stuck.push({ card, why: `lick all gave up its interview: ${why}` });
+    }
+    const frozen = frozenContracts(cards);
+    const unproduced = unproducedContracts(cards);
+    const eat = this.economy.eatState(projectSlug);
+    const idle = cards
+      .filter(
+        (c) => c.status === "ready" && !HEART_CARD.test(c.id) && !this.running.has(`${projectSlug}/${c.id}`),
+      )
+      .map((c) => {
+        const missing = unproduced.get(c.id);
+        if (missing) return `${c.id} is skipped: ${unproducedReason(missing)}`;
+        const waits = blockers(c, byId, frozen);
+        if (waits.length > 0) return `${c.id} waits for ${waits.join(", ")}`;
+        if (eat.state !== "eating")
+          return `${c.id}: ${projectSlug} is not eating${eat.reason ? ` (${eat.reason})` : ""}`;
+        if (this.diskLow) return `${c.id}: no new card starts while the ${this.diskLow}`;
+        const scope = this.scopeWaits.reason(projectSlug, c.id);
+        if (scope) return `${c.id} waits for a write scope: ${scope}`;
+        return `${c.id}: no free agent or quota`;
+      });
+    const quota = this.usage
+      .all()
+      .map((u) => `${u.runtime} session ${windowText(u.session)}, weekly ${windowText(u.weekly)}`);
+    // The digest has no disk section: its last line (quota) carries the footprint too.
+    // Flaky tests in quarantine (FIX-139): each one a note until it leaves quarantine.
+    const quarantine = this.runner.ci.quarantined(projectSlug, this.now());
+    return { decisions, actions, stuck, idle, quota: [...quota, this.diskStatus()], quarantine };
+  }
+
+  /**
+   * A run ended: freeze its summary and send the notification that opens it (UI-35). Deferred, since the queue and
+   * the economy call in from inside database transactions; a run that was never recorded (started before an
+   * upgrade) gets the plain notification.
+   */
+  runEnded(this: Heart, project: string, kind: "eat" | "lick_all"): void {
+    const title = kind === "eat" ? `Eat finished for ${project}` : `lick all finished for ${project}`;
+    const event = kind === "eat" ? "eat.finished" : "lick.finished";
+    void Promise.resolve()
+      .then(() => this.runs.end(project, kind))
+      .then((summary) => {
+        if (summary) this.notify(event, title, runSummaryLine(summary), `/p/${project}/runs/${summary.id}`);
+        else
+          this.notify(
+            event,
+            title,
+            kind === "eat" ? "No more ready cards" : "Its interviews ended",
+            `/p/${project}`,
+          );
+      })
+      .catch((e: unknown) => {
+        this.problem(e, `run summary of ${project}`);
+        this.notify(event, title, "Its summary could not be built: see the digest", `/p/${project}`);
+      });
+  }
+
+  /** What a run summary is built from: the project now, and the merges, sessions and tokens of its window. */
+  async runFacts(this: Heart, project: string, window: { since: string; until: string }): Promise<RunFacts> {
+    const sources = await this.digestSources(project);
+    const cards = this.d.db
+      .all<{ json: string }>("SELECT json FROM cards WHERE project = ?", project)
+      .map((r) => JSON.parse(r.json) as Card);
+    const why: Record<string, string> = {};
+    for (const s of sources.stuck) why[s.card.id] ??= s.why;
+    // The digest leaves out a card waiting for its automatic retry; the run summary still says why it stopped.
+    for (const c of cards.filter((x) => x.status === "blocked" && !why[x.id])) {
+      const recovery = this.recovery.get(project, c.id);
+      if (recovery) why[c.id] = blockedWhy(recovery).replace(/\s+/g, " ").slice(0, 300);
+    }
+    // A card ran when a fang or a reviewer worked on it during the run.
+    const ran = this.d.db.all<{ card_id: string }>(
+      `SELECT DISTINCT card_id FROM sessions WHERE project = ? AND card_id IS NOT NULL AND kind IN ('fang', 'chew')
+         AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)`,
+      project,
+      window.until,
+      window.since,
+    );
+    const t = this.d.db.get<{
+      input: number;
+      output: number;
+      cache_read: number;
+      cache_write: number;
+      cost: number | null;
+    }>(
+      `SELECT COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output,
+         COALESCE(SUM(cache_read_input_tokens), 0) AS cache_read,
+         COALESCE(SUM(cache_creation_input_tokens), 0) AS cache_write, SUM(cost_usd) AS cost
+       FROM llm_calls WHERE project = ? AND at >= ? AND at <= ?`,
+      project,
+      window.since,
+      window.until,
+    );
+    const tokens = t
+      ? {
+          input: t.input,
+          output: t.output,
+          cacheRead: t.cache_read,
+          cacheWrite: t.cache_write,
+          total: t.input + t.output + t.cache_read + t.cache_write,
+          costUsd: t.cost,
+        }
+      : NO_TOKENS;
+    return {
+      cards,
+      decisions: this.decisions.list(project),
+      merged: this.digest.mergedBetween(project, window.since, window.until),
+      ran: ran.map((c) => c.card_id),
+      why,
+      tokens,
+      idle: sources.idle,
+    };
+  }
+}

@@ -222,7 +222,7 @@ export interface LessonsDeps {
   store: LessonStore;
   backend: CardsBackend;
   cardIds: CardIds;
-  runner: Pick<CardRunner, "review" | "waitForChecks" | "awaitApproval" | "awaitingApproval" | "endMerging">;
+  runner: Pick<CardRunner, "review" | "waitForChecks" | "awaitApproval" | "awaitingApproval" | "merging">;
   worktreesDir: string;
   projects: () => Project[];
   cards: (project: Project) => Promise<Card[]>;
@@ -396,7 +396,7 @@ export class LessonsService {
       );
       throw e;
     } finally {
-      this.d.runner.endMerging(project.slug, card.id);
+      this.d.runner.merging.delete(`${project.slug}/${card.id}`);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       await git.removeWorktree(worktree);
     }

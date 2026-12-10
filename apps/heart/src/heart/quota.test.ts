@@ -1,0 +1,624 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Card } from "@boros/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  approve,
+  chatSays,
+  createCards,
+  newCard,
+  replaceHeart,
+  report,
+  setup,
+  stopHeart,
+  until,
+} from "../../test/heart-setup";
+import { Heart } from "../heart";
+import type { FakeScript } from "../runtimes/fake";
+import type { QuotaReading } from "../runtimes/types";
+
+afterEach(stopHeart);
+
+describe("a runtime quota exhausted while a card's question is researched", () => {
+  const later = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  const answer = `\`\`\`boros-decision\n${JSON.stringify({
+    question: "Which database?",
+    options: ["sqlite", "postgres"],
+    choice: "postgres",
+    rationale: "it scales",
+    sources: [],
+    confidence: "medium",
+    reversalCost: "low",
+    door: "two-way",
+  })}\n\`\`\``;
+
+  /** One card whose fang asks for research, which the runtime refuses `refusals` times. */
+  function researchSetup(refusals: number) {
+    let left = refusals;
+    let asked = false;
+    const head = {
+      says: `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``,
+    };
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "planner") return head.says;
+        if (opts.allowWebSearch) return answer;
+        if (opts.level === "investigator") return approve;
+        if (asked) return report("done", { lessons: [] });
+        asked = true;
+        return report("research_request", { lessons: [], question: "Which database?" });
+      },
+      quota: (opts) =>
+        opts.allowWebSearch && opts.level !== "planner" && left-- > 0 ? { resetsAt: later(3.5) } : undefined,
+      writes: { "src/a.ts": "a\n" },
+    });
+    const start = async () => {
+      await createCards(t.heart, []);
+      await t.heart.command("app", "bite");
+    };
+    const pauses = () => t.heart.notifier.list().filter((n) => n.title.includes("APP-1 paused"));
+    const researched = () => t.heart.decisions.list("app", "APP-1").filter((d) => d.origin === "research");
+    return { ...t, head, start, pauses, researched, paused: () => until(() => pauses().length > 0) };
+  }
+
+  function expectResearched(t: ReturnType<typeof researchSetup>) {
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.researched()).toEqual([expect.objectContaining({ choice: "postgres" })]);
+  }
+
+  it("tries again every quotaRetryMinutes and tells the user of the pause once", async () => {
+    const t = researchSetup(2);
+    t.settings.update({ feast: { quotaRetryMinutes: 0.001 } });
+    await t.start();
+    await t.heart.idle();
+    expectResearched(t);
+    expect(t.pauses()).toHaveLength(1);
+    const fang = t.heart.sessions.list("app").find((s) => s.kind === "fang")?.id ?? "";
+    expect(chatSays(t.heart, fang, "Paused: the runtime's session quota is used up.")).toBe(true);
+    expect(chatSays(t.heart, fang, "Resumed: the runtime accepts work again.")).toBe(true);
+  });
+
+  it("continues on boros resume", async () => {
+    const t = researchSetup(1);
+    await t.start();
+    await t.paused();
+    expect(await t.heart.resumeQuota("app")).toContain("Resumed APP-1");
+    await t.heart.idle();
+    expectResearched(t);
+  });
+
+  it("continues when a reading shows the window reset early", async () => {
+    const t = researchSetup(1);
+    await t.start();
+    await t.paused();
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilization: null,
+      resetsAt: later(5),
+      rejected: false,
+      source: "test",
+    });
+    await t.heart.idle();
+    expectResearched(t);
+  });
+
+  it("stops waiting when its card is cancelled, and records no decision", async () => {
+    const t = researchSetup(1);
+    await t.start();
+    await t.paused();
+    t.head.says = `\`\`\`boros-action\n${JSON.stringify({ action: "cancel_card", card: "APP-1", reason: "not now" })}\n\`\`\``;
+    await t.heart.chat(t.heart.head("app").id, "cancel it");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("cancelled");
+    expect(t.researched()).toEqual([]);
+  });
+});
+
+describe("a runtime quota exhausted while a card runs", () => {
+  /** With `clock`, the heart runs on that injected clock and a test moves it with `advance`. */
+  function quotaSetup(refusals: number, resetsAt: () => string | null, clock?: { at: number }) {
+    let left = refusals;
+    const heard: string[] = [];
+    const t = setup(
+      {
+        respond: (opts, text) => {
+          if (opts.level === "planner")
+            return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+          if (opts.level === "investigator") return approve;
+          heard.push(text);
+          return report("done", { lessons: [] });
+        },
+        quota: (opts) => (opts.level === "executor" && left-- > 0 ? { resetsAt: resetsAt() } : undefined),
+        writes: { "src/a.ts": "a\n" },
+      },
+      undefined,
+      clock ? { now: () => new Date(clock.at) } : {},
+    );
+    /**
+     * Wait for the card's stored quota wake-up to be pending, then move the clock past any backoff and tick: the
+     * resumed card resends its message (HEART-23).
+     */
+    const resume = async () => {
+      // A wake-up due at once may be taken by the card's own check first: the card may be done already.
+      await until(
+        () =>
+          t.heart.wakeups.get("app", "APP-1")?.consumedAt === null ||
+          t.backend.cards.get("app/APP-1")?.status === "done",
+      );
+      if (clock) clock.at += 4 * 60_000;
+      await t.heart.tick();
+    };
+    return { ...t, heard, resume };
+  }
+
+  it("pauses the card until the quota resets and resends the same message, never blocking it", async () => {
+    // More refusals than quality.cardFailureLimit (2): a quota is not a failure of the agent.
+    const clock = { at: Date.now() };
+    const t = quotaSetup(3, () => new Date(clock.at - 1_000).toISOString(), clock);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    // The first resend is due at once; each resend refused at once backs off (HEART-23).
+    for (let n = 0; n < 3; n++) await t.resume();
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.heard).toEqual(["Implement this card now. Finish with the boros-report block."]);
+    expect(t.heart.sessions.list("app").filter((s) => s.kind === "fang")).toHaveLength(1);
+    expect(t.heart.notifier.list().some((n) => n.title.includes("APP-1 paused"))).toBe(true);
+  });
+
+  it("can be cancelled while it waits for the quota", async () => {
+    const t = quotaSetup(1, () => new Date(Date.now() + 3_600_000).toISOString());
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await until(() => t.heart.notifier.list().some((n) => n.title.includes("APP-1 paused")));
+    expect(t.heart.runner.cancel("app", "APP-1", "not now")).toBe(true);
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("cancelled");
+    expect(t.heard).toEqual([]);
+  });
+
+  const paused = (t: ReturnType<typeof quotaSetup>) =>
+    until(() => t.heart.notifier.list().some((n) => n.title.includes("APP-1 paused")));
+  const later = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+
+  it("tries again every quotaRetryMinutes, long before the stored reset, and notifies the pause once", async () => {
+    const clock = { at: Date.now() };
+    const t = quotaSetup(2, () => new Date(clock.at + 3.5 * 3_600_000).toISOString(), clock);
+    t.settings.update({ feast: { quotaRetryMinutes: 0.001 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    // The retry comes long before the stored reset; the resend refused at once backs off (HEART-23).
+    for (let n = 0; n < 2; n++) await t.resume();
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.heard).toEqual(["Implement this card now. Finish with the boros-report block."]);
+    expect(t.heart.notifier.list().filter((n) => n.title.includes("APP-1 paused"))).toHaveLength(1);
+    const fang = t.heart.sessions.list("app").find((s) => s.kind === "fang");
+    expect(fang && chatSays(t.heart, fang.id, "Resumed: the runtime accepts work again.")).toBe(true);
+  });
+
+  it("resumes a paused eat once a paused card's retry is accepted", async () => {
+    const t = quotaSetup(1, () => later(3.5));
+    t.settings.update({ feast: { quotaRetryMinutes: 0.001 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await paused(t);
+    t.heart.economy.setEat("app", "paused", "usage");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(
+      t.heart.notifier.list().some((n) => n.event === "eat.resumed" && n.body.includes("accepts work again")),
+    ).toBe(true);
+  });
+
+  it("resumes a paused card and a paused eat when a reading shows the window reset early", async () => {
+    const t = quotaSetup(1, () => later(3.5));
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await paused(t);
+    t.heart.economy.setEat("app", "paused", "usage");
+    // The first reading after the early reset: a later reset time and no percentage.
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilization: null,
+      resetsAt: later(5),
+      rejected: false,
+      source: "test",
+    });
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(1);
+    expect(t.heart.notifier.list().some((n) => n.event === "eat.resumed")).toBe(true);
+    expect(t.heart.sessions.list("app").filter((s) => s.kind === "fang")).toHaveLength(1);
+  });
+
+  it("ends every quota pause of the project on boros resume, keeping the card's session and branch", async () => {
+    const t = quotaSetup(1, () => later(3.5));
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await paused(t);
+    t.heart.economy.setEat("app", "paused", "usage");
+    const reply = await t.heart.resumeQuota("app");
+    expect(reply).toContain("Resumed APP-1");
+    expect(reply).toContain("The eat of app resumed");
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.heart.sessions.list("app").filter((s) => s.kind === "fang")).toHaveLength(1);
+    expect(t.backend.prs.map((p) => p.branch)).toEqual(["feat/APP-1-card-app-1"]);
+    expect(t.heart.notifier.list().some((n) => n.title.includes("APP-1 cancelled"))).toBe(false);
+  });
+
+  it("says when nothing of the project is paused for quota", async () => {
+    const t = quotaSetup(0, () => null);
+    expect(await t.heart.resumeQuota("app")).toBe("Nothing of app is paused for quota.");
+  });
+});
+
+describe("lick all across a quota pause (principle 5)", () => {
+  const judged = `Judged.\n\`\`\`boros-judgement\n${JSON.stringify({
+    answers: [
+      {
+        id: "db",
+        verdict: "decide",
+        choice: "SQLite",
+        rationale: "built in",
+        confidence: "high",
+        reversalCost: "low",
+        door: "two-way",
+      },
+    ],
+  })}\n\`\`\``;
+  const isJudge = (o: { instructions: string }) => o.instructions.includes("You are the boros judge");
+  const HOUR = 3_600_000;
+
+  /**
+   * Heads ask one question on `lick`, the judge answers it, and the head then promotes the card. While `limit.on`
+   * names who is refused, that agent's turns end with the runtime's limit: the head's turn after the judge's answer,
+   * or the judge's.
+   */
+  function limitedSetup(cards: number) {
+    let clock = Date.now();
+    const limit: { on: "head" | "judge" | null } = { on: "head" };
+    const env = setup(
+      {
+        quota: (opts, text) => {
+          const hit =
+            limit.on === "head"
+              ? opts.level === "planner" && text.includes("Which database for")
+              : limit.on === "judge" && isJudge(opts);
+          return hit ? { resetsAt: new Date(clock + HOUR).toISOString() } : undefined;
+        },
+        respond: (opts, text) => {
+          if (isJudge(opts)) return judged;
+          if (opts.level !== "planner") return "ok";
+          const answered = /Which database for (APP-\d+)\?: SQLite/.exec(text);
+          if (answered)
+            return `Summary.\n\`\`\`boros-action\n${JSON.stringify({
+              action: "promote_card",
+              card: answered[1],
+              fields: { risk: "low", writeScope: ["src/**"], acceptance: ["it works"], tokenBudget: 300000 },
+            })}\n\`\`\``;
+          // The first lick, or the heart asking for the questions again after a refused judge.
+          const id =
+            /lick (APP-\d+)/.exec(text)?.[1] ?? (text.includes("ask them again") ? "APP-1" : undefined);
+          if (!id) return "ok";
+          return `Questions.\n\`\`\`boros-questions\n${JSON.stringify({
+            groups: [
+              {
+                title: "db",
+                questions: [
+                  {
+                    id: "db",
+                    text: `Which database for ${id}?`,
+                    options: [{ label: "SQLite" }, { label: "Postgres" }],
+                    recommended: 0,
+                    reason: "simplest",
+                  },
+                ],
+              },
+            ],
+          })}\n\`\`\``;
+        },
+      },
+      undefined,
+      { now: () => new Date(clock) },
+    );
+    for (let n = 1; n <= cards; n++)
+      env.backend.cards.set(
+        `app/APP-${n}`,
+        Card.parse({
+          ...newCard(`APP-${n}`),
+          project: "app",
+          status: "backlog",
+          backlog: "near-term",
+          writeScope: [],
+          acceptance: [],
+          createdAt: `2026-01-${String(n).padStart(2, "0")}T00:00:00Z`,
+        }),
+      );
+    const states = () => env.heart.interviews.view("app")?.entries.map((e) => `${e.card}:${e.state}`) ?? [];
+    const paused = () =>
+      env.heart.interviews
+        .pausedByQuota()
+        .map((p) => p.card)
+        .sort();
+    const status = (n: number) => env.backend.cards.get(`app/APP-${n}`)?.status;
+    const allReady = () => Array.from({ length: cards }, (_, i) => status(i + 1)).every((s) => s === "ready");
+    const chatOf = (card: string) => env.heart.sessions.chats.latestForCard("app", card)?.sessionId ?? "";
+    const pauses = (card: string) =>
+      env.heart.sessions.messages(chatOf(card)).filter((m) => m.text.startsWith("Paused:")).length;
+    const advance = (ms: number) => {
+      clock += ms;
+    };
+    return { ...env, limit, states, paused, status, allReady, chatOf, pauses, advance, now: () => clock };
+  }
+
+  const five = ["APP-1", "APP-2", "APP-3", "APP-4", "APP-5"];
+
+  it("marks an interview whose head hit the limit as paused by quota, not answered", async () => {
+    const t = limitedSetup(7);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 5);
+
+    expect(t.paused()).toEqual(five);
+    expect(t.states()).toEqual([...five.map((c) => `${c}:open`), "APP-6:queued", "APP-7:queued"]);
+    expect(t.pauses("APP-1")).toBe(1);
+    await t.heart.tick();
+    await t.heart.idle();
+    expect(t.paused()).toEqual(five);
+  });
+
+  it("continues every paused interview when the window resets and finishes the queue", async () => {
+    const t = limitedSetup(7);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 5);
+
+    t.limit.on = null;
+    t.advance(HOUR + 1);
+    await t.heart.tick();
+    await until(() => t.allReady() && t.heart.interviews.view("app") === null);
+
+    expect(t.allReady()).toBe(true);
+    expect(t.heart.interviews.view("app")).toBeNull();
+    expect(t.paused()).toEqual([]);
+  });
+
+  it("tries again before the reset and stays paused while refused, saying so once", async () => {
+    const t = limitedSetup(1);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 1);
+    const asked = () =>
+      t.heart.sessions.messages(t.chatOf("APP-1")).filter((m) => m.text.includes("quota stopped your last"))
+        .length;
+
+    t.advance(16 * 60_000);
+    await t.heart.tick();
+    await until(() => asked() === 1);
+    await t.heart.idle();
+    expect(t.paused()).toEqual(["APP-1"]);
+    expect(t.pauses("APP-1")).toBe(1);
+
+    t.limit.on = null;
+    t.advance(16 * 60_000);
+    await t.heart.tick();
+    await until(() => t.status(1) === "ready");
+    expect(t.status(1)).toBe("ready");
+  });
+
+  it("pauses, instead of waiting for the user, when the judge hits the limit", async () => {
+    const t = limitedSetup(1);
+    t.limit.on = "judge";
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 1);
+
+    expect(t.states()).toEqual(["APP-1:open"]);
+    expect(t.heart.decisions.list("app", "interview")).toEqual([]);
+    expect(t.heart.notifier.list().map((n) => n.event)).not.toContain("head.question");
+
+    t.limit.on = null;
+    t.advance(HOUR + 1);
+    await t.heart.tick();
+    await until(() => t.status(1) === "ready");
+    expect(t.status(1)).toBe("ready");
+  });
+
+  it("keeps an interview paused across a restart and continues it once, after the reset", async () => {
+    const t = limitedSetup(1);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 1);
+    await t.heart.idle();
+    t.heart.stop();
+
+    const restarted = new Heart({
+      paths: t.paths,
+      db: t.db,
+      settings: t.settings,
+      backend: t.backend,
+      adapters: { fake: t.fake },
+      signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0, freeDiskGb: 100 }),
+      update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
+      agentTempDirs: [],
+      quotaMarginMs: 0,
+      now: () => new Date(t.now()),
+    });
+    replaceHeart(restarted);
+    await restarted.recover();
+    await restarted.resumeInterviews();
+    await restarted.idle();
+    const chat = t.chatOf("APP-1");
+    expect(chatSays(restarted, chat, "boros restarted during this interview")).toBe(false);
+
+    t.limit.on = null;
+    t.advance(HOUR + 1);
+    await restarted.tick();
+    await until(() => t.status(1) === "ready");
+    expect(t.status(1)).toBe("ready");
+  });
+
+  it("continues paused interviews at once on boros resume", async () => {
+    const t = limitedSetup(1);
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.paused().length === 1);
+
+    t.limit.on = null;
+    expect(await t.heart.resumeQuota("app")).toContain("APP-1");
+    await until(() => t.status(1) === "ready");
+    expect(t.status(1)).toBe("ready");
+  });
+
+  it("opens queued interviews once the window that held them has reset, with nothing running", async () => {
+    const t = limitedSetup(1);
+    t.limit.on = null;
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilization: 0.95,
+      resetsAt: new Date(t.now() + HOUR).toISOString(),
+      rejected: false,
+      source: "test",
+    });
+    await t.heart.command("app", "lick", "all");
+    expect(t.states()).toEqual(["APP-1:queued"]);
+
+    t.advance(HOUR + 1);
+    await t.heart.tick();
+    await until(() => t.status(1) === "ready");
+    expect(t.status(1)).toBe("ready");
+  });
+});
+
+describe("quota without probes (HEART-14)", () => {
+  const T0 = Date.parse("2026-12-09T10:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  function readerSetup(reading: FakeScript["quotaReading"]) {
+    let clock = T0;
+    const t = setup({ quotaReading: reading }, undefined, { now: () => new Date(clock) });
+    // A used-up session window, read at T0, and an eat paused for it.
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilization: 1,
+      resetsAt: iso(T0 + 3 * 3_600_000),
+      rejected: false,
+      source: "test",
+    });
+    t.heart.economy.setEat("app", "paused", "usage");
+    return {
+      ...t,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  }
+
+  const laterWindow = (): QuotaReading => ({
+    session: { usedPct: 5, windowMinutes: 300, resetsAt: iso(T0 + 8 * 3_600_000) },
+    weekly: null,
+  });
+
+  it("updates the usage and fires usage.reset from the reader when the stored reading is older than 5 minutes", async () => {
+    const t = readerSetup(laterWindow);
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(1);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(1);
+    expect(t.fake.sessions).toHaveLength(0);
+  });
+
+  it("does not read again while the stored reading is younger than 5 minutes", async () => {
+    const t = readerSetup(laterWindow);
+    t.advance(2 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(0);
+  });
+
+  it("does not read when no eat is paused for quota", async () => {
+    const t = readerSetup(laterWindow);
+    t.heart.economy.setEat("app", "idle", null);
+    t.advance(10 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(0);
+  });
+
+  it("keeps the reading, logs the runtime and the cause, and goes on when the reader fails", async () => {
+    const t = readerSetup(() => {
+      throw new Error("codex: command not found");
+    });
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(100);
+    expect(t.logged.some((l) => l.includes("fake") && l.includes("codex: command not found"))).toBe(true);
+    expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(0);
+  });
+
+  it("tries a failing reader once per 5 minutes, not on every tick", async () => {
+    const t = readerSetup(() => {
+      throw new Error("codex: command not found");
+    });
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    t.advance(10_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(1);
+    t.advance(5 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(2);
+  });
+
+  it("reads once when the heart boots, without starting a turn", async () => {
+    const t = readerSetup(laterWindow);
+    t.heart.start(1_000_000);
+    for (let i = 0; i < 200 && t.fake.quotaReads === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    t.heart.stop();
+    expect(t.fake.quotaReads).toBeGreaterThanOrEqual(1);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
+    expect(t.fake.sessions).toHaveLength(0);
+  });
+});
+
+describe("quota readings that expire or belong to an old plan (FIX-90)", () => {
+  const sessionReading = (utilization: number, resetsAt: string) => ({
+    type: "rate_limit" as const,
+    window: "session" as const,
+    windowMinutes: 300,
+    utilization,
+    resetsAt,
+    rejected: false,
+    source: "test",
+  });
+
+  it("clears the runtime's readings and notes it in the digest when the plan changes in Settings", async () => {
+    const t = setup({});
+    t.heart.usage.onRateLimit("fake", sessionReading(0.6, new Date(Date.now() + 3_600_000).toISOString()));
+    await t.heart.tick();
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(60);
+
+    t.settings.update({ runtimes: { fake: { plan: "team" } } });
+    await t.heart.tick();
+    expect(t.heart.usage.get("fake").session.usedPct).toBeNull();
+    const note = (await t.heart.digest.view("app")).items.find((i) => i.kind === "note");
+    expect(note?.title).toBe("fake: plan or limits changed");
+    expect(note?.detail).toContain("the plan changed in Settings from unset to team");
+  });
+
+  it("shows a window whose reading expired as unknown since its reset, in the head's status file and the digest", async () => {
+    let now = Date.parse("2026-12-05T13:30:00Z");
+    const t = setup({}, undefined, { now: () => new Date(now) });
+    t.heart.usage.onRateLimit("fake", sessionReading(0.6, "2026-12-05T14:00:00.000Z"));
+    now += 31 * 60_000;
+    await t.heart.status.write(t.heart.projects.get("app"));
+    const cards = readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8");
+    expect(cards).toContain("Quota: fake session unknown since 2026-12-05T14:00:00.000Z, weekly unknown");
+    expect((await t.heart.digest.view("app")).quota[0]).toBe(
+      "fake session unknown since 2026-12-05T14:00:00.000Z, weekly unknown",
+    );
+  });
+});

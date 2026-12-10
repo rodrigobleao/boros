@@ -1,9 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../test/temp";
-import { Git, unsafePush } from "./git";
+import { brokenWorktree, Git, setWorktreeAside, unsafePush } from "./git";
 import { cardStart } from "./pipeline/recovery";
 
 const git = (cwd: string, ...args: string[]) =>
@@ -21,6 +29,58 @@ function repo(): { code: string; remote: string } {
   git(code, "push", "-q", "origin", "main");
   return { code, remote };
 }
+
+/** Runs `body` with a fake `git` first on PATH: `script` handles a fetch, the real git everything else. */
+async function withFakeFetch(script: string, body: () => Promise<void>): Promise<void> {
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const bin = tempDir("fake-git");
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\nif [ "$1" = fetch ]; then\n${script}\nfi\nexec "${real}" "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    await body();
+  } finally {
+    process.env.PATH = path;
+  }
+}
+
+describe("fetching", () => {
+  it("runs two fetches of one repository, started together, one after the other", async () => {
+    const r = repo();
+    const worktree = join(r.code, "..", "worktree");
+    git(r.code, "worktree", "add", "-q", "--detach", worktree);
+    const log = join(r.code, "..", "fetches");
+    await withFakeFetch(`echo start >> "${log}"; sleep 0.3; echo end >> "${log}"`, async () => {
+      await Promise.all([
+        new Git(r.code).run("fetch", "origin"),
+        new Git(worktree).tryRun("fetch", "origin"),
+      ]);
+    });
+    expect(readFileSync(log, "utf8").split("\n")).toEqual(["start", "end", "start", "end", ""]);
+  });
+
+  it("fails with git's error once a ref stays locked", async () => {
+    const r = repo();
+    await withFakeFetch(`echo "error: cannot lock ref 'refs/remotes/origin/main'" >&2; exit 1`, async () => {
+      await expect(new Git(r.code).run("fetch", "origin")).rejects.toThrow("cannot lock ref");
+    });
+  });
+
+  it("gives up on a hung fetch, so the ones waiting behind it still run", async () => {
+    const r = repo();
+    const hung = join(r.code, "..", "hung");
+    await withFakeFetch(`if [ ! -e "${hung}" ]; then : > "${hung}"; exec sleep 30; fi`, async () => {
+      const first = new Git(r.code, { fetchTimeoutMs: 500 }).tryRun("fetch", "origin");
+      const second = new Git(r.code).tryRun("fetch", "origin");
+      expect(await first).toEqual({ ok: false, out: "git fetch timed out" });
+      expect((await second).ok).toBe(true);
+    });
+  });
+});
 
 describe("pushing", () => {
   it.each([["--force"], ["-f"], ["-uf"], ["--mirror"], ["--delete"]])("refuses `push %s`", async (flag) => {
@@ -194,5 +254,94 @@ describe("the heart's code", () => {
         .map(({ at }) => at),
     );
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("keeping a worktree's unfinished work (FIX-137)", () => {
+  const BRANCH = "card";
+
+  /** `card` and `main` that both changed a.ts and b.ts, with a merge of main into card stopped on conflicts. */
+  function merging() {
+    const code = tempDir("git-keep");
+    git(code, "init", "-q", "-b", "main");
+    git(code, "config", "user.name", "t");
+    git(code, "config", "user.email", "t@t");
+    const commit = (text: string) => {
+      writeFileSync(join(code, "a.ts"), `${text} a\n`);
+      writeFileSync(join(code, "b.ts"), `${text} b\n`);
+      git(code, "add", "-A");
+      git(code, "commit", "-qm", text);
+    };
+    commit("base");
+    git(code, "checkout", "-q", "-b", BRANCH);
+    commit("card");
+    git(code, "checkout", "-q", "main");
+    commit("main");
+    git(code, "checkout", "-q", BRANCH);
+    expect(() => git(code, "merge", "-q", "main")).toThrow();
+    return code;
+  }
+
+  it("concludes a fully resolved merge on the branch", async () => {
+    const code = merging();
+    writeFileSync(join(code, "a.ts"), "both a\n");
+    writeFileSync(join(code, "b.ts"), "both b\n");
+    git(code, "add", "-A");
+
+    expect(await new Git(code).keepWork("wip: kept")).toBe(true);
+
+    expect(git(code, "show", `${BRANCH}:a.ts`)).toBe("both a\n");
+    expect(git(code, "rev-list", "--merges", "--count", BRANCH).trim()).toBe("1");
+  });
+
+  it("snapshots a half resolved merge on a ref, leaving the merge as it is", async () => {
+    const code = merging();
+    writeFileSync(join(code, "a.ts"), "both a\n");
+    git(code, "add", "a.ts");
+    const before = git(code, "status", "--porcelain");
+
+    expect(await new Git(code).keepWork("wip: kept")).toBe(true);
+
+    expect(git(code, "status", "--porcelain")).toBe(before);
+    expect(git(code, "show", `refs/boros/kept/${BRANCH}:a.ts`)).toBe("both a\n");
+    expect(await new Git(code).readKept(BRANCH)).toMatchObject({ op: "merge", undecided: ["b.ts"] });
+  });
+
+  it("refuses a folder that is not a worktree of its own", async () => {
+    const code = merging();
+    mkdirSync(join(code, "inside"));
+
+    await expect(new Git(join(code, "inside")).keepWork("wip: kept")).rejects.toThrow("not a git worktree");
+  });
+});
+
+describe("a worktree whose repository is gone (FIX-130)", () => {
+  it("is told apart from a valid worktree and from a folder without a gitfile", () => {
+    const r = repo();
+    const worktree = join(r.code, "..", "wt");
+    git(r.code, "worktree", "add", "-q", worktree);
+    expect(brokenWorktree(worktree)).toBe(false);
+    expect(brokenWorktree(r.code)).toBe(false);
+    expect(brokenWorktree(join(r.code, "..", "none"))).toBe(false);
+
+    writeFileSync(join(worktree, ".git"), "gitdir: ../gone/.git/worktrees/wt\n");
+
+    expect(brokenWorktree(worktree)).toBe(true);
+  });
+
+  it("is moved aside without its dependencies, never following a link out of it", () => {
+    const root = tempDir("git-aside");
+    const from = join(root, "wt");
+    mkdirSync(join(from, "apps/a/node_modules"), { recursive: true });
+    mkdirSync(join(root, "elsewhere/node_modules"), { recursive: true });
+    writeFileSync(join(from, "apps/a/file.ts"), "kept\n");
+    symlinkSync(join(root, "elsewhere"), join(from, "link"));
+
+    setWorktreeAside(from, join(root, "salvage/wt"));
+
+    expect(existsSync(from)).toBe(false);
+    expect(readFileSync(join(root, "salvage/wt/apps/a/file.ts"), "utf8")).toBe("kept\n");
+    expect(existsSync(join(root, "salvage/wt/apps/a/node_modules"))).toBe(false);
+    expect(existsSync(join(root, "elsewhere/node_modules"))).toBe(true);
   });
 });

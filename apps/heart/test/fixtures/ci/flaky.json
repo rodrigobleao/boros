@@ -1,0 +1,58 @@
+{
+  "runs": {
+    "total_count": 1,
+    "workflow_runs": [
+      {
+        "id": 12733930000,
+        "name": "CI",
+        "head_branch": "feat/APP-5-thing",
+        "head_sha": "3333333333333333333333333333333333333333",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 2,
+        "created_at": "2026-12-07T17:00:00Z",
+        "run_started_at": "2026-12-07T17:08:00Z"
+      }
+    ]
+  },
+  "jobs": [
+    {
+      "total_count": 2,
+      "jobs": [
+        {
+          "id": 35718400001,
+          "run_id": 12733930000,
+          "run_attempt": 1,
+          "name": "e2e",
+          "status": "completed",
+          "conclusion": "failure",
+          "steps": [
+            { "name": "Set up job", "status": "completed", "conclusion": "success", "number": 1 },
+            { "name": "Run pnpm test:e2e", "status": "completed", "conclusion": "failure", "number": 6 }
+          ]
+        },
+        {
+          "id": 35718400002,
+          "run_id": 12733930000,
+          "run_attempt": 2,
+          "name": "e2e",
+          "status": "completed",
+          "conclusion": "success",
+          "steps": [
+            { "name": "Set up job", "status": "completed", "conclusion": "success", "number": 1 },
+            { "name": "Run pnpm test:e2e", "status": "completed", "conclusion": "success", "number": 6 }
+          ]
+        }
+      ]
+    }
+  ],
+  "annotations": {
+    "35718400001": [
+      {
+        "annotation_level": "failure",
+        "title": "test/e2e/eat.e2e.ts > eats a project",
+        "message": "Error: Test timed out in 30000ms."
+      }
+    ]
+  }
+}

@@ -10,6 +10,11 @@ export interface ReconcilerDeps {
   /** The heart's problem path. */
   problem: (e: unknown, where: string) => void;
   now: () => Date;
+  /**
+   * True while boros is offline or GitHub writes still wait in its outbox (FIX-77): GitHub is not asked, and its
+   * older state never replaces the cache's newer one.
+   */
+  paused?: () => boolean;
 }
 
 /**
@@ -74,6 +79,7 @@ export class Reconciler {
   async refresh(project: Project): Promise<void> {
     const running = this.running.get(project.slug);
     if (running) return running;
+    if (this.d.paused?.()) return;
     if (!this.due(project.slug)) return;
     const run = this.reconcile(project).finally(() => this.running.delete(project.slug));
     this.running.set(project.slug, run);

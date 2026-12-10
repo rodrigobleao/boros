@@ -1,12 +1,14 @@
 import type { Card } from "@boros/shared";
 import picomatch from "picomatch";
-import { type Scope, scopesOverlap, staticPrefix } from "./scope";
+import { isRegistry } from "../db/migration-numbering";
+import { foldersOverlap, type Scope, scopesOverlap, staticPrefix } from "./scope";
 
 /**
  * Optimistic concurrency (FIX-87). Two cards whose write scopes overlap may still run at once: most overlaps never
  * conflict, and those that do are resolved when the second card merges (the conflict remedy). Only overlaps that a
- * merge cannot resolve safely lock: migrations, exclusive paths, a symbol both cards' plans name, and refactors that
- * move or split files.
+ * merge cannot resolve safely lock: existing migrations, exclusive paths, a symbol both cards' plans name, and
+ * refactors that move or split files. Adding a migration never locks (FIX-108): new migrations are numbered when
+ * their card merges, and their registry merges like a changelog.
  */
 
 /** Files a merge always resolves by itself (lockfiles are regenerated, changelogs keep both sides): never a lock. */
@@ -28,7 +30,10 @@ export const NEVER_LOCK_PATHS = [
   "**/.changeset/**",
 ];
 
-/** Paths two cards never write at once, whatever the settings say: database migrations are ordered by nature. */
+/**
+ * Paths two cards never write at once, whatever the settings say: database migrations are ordered by nature. Adding a
+ * migration is the exception (see touchesExclusive): only existing ones lock.
+ */
 export const ALWAYS_EXCLUSIVE_PATHS = ["**/migrations/**", "**/migrations.*"];
 
 export interface ConcurrencyRules {
@@ -99,16 +104,68 @@ export function within(scope: Scope, globs: string[]): boolean {
 /**
  * Whether a region may write an exclusive path: it lies inside an exclusive glob, or it is a folder (or pattern) that
  * holds a tracked file matching one. With the repository's files unknown, any folder region may.
+ *
+ * Migrations are the exception when the repository's files are known (FIX-108): a numbered migration
+ * (`migrations/NNNN-what.ts`, or `migrations/*-what.ts`) that matches no tracked file only adds one, and a migration
+ * registry only lists them; neither locks. A wider pattern inside the migrations, or any existing migration, still does.
  */
 export function touchesExclusive(region: Scope, rules: ConcurrencyRules): boolean {
   if (rules.exclusive.length === 0) return false;
-  if (within(region, rules.exclusive)) return true;
   const glob = region.glob.replace(/^\.\//, "").replace(/\/+$/, "");
-  if (staticPrefix(glob).join("/") === glob) return false;
+  const exact = staticPrefix(glob).join("/") === glob;
   const files = rules.exclusiveFiles?.get(region.repo);
+  if (within(region, rules.exclusive)) {
+    if (!files || !onlyMigrations(region, rules)) return true;
+    if (exact && isRegistry(glob, files)) return false;
+    if (newMigrationName(glob) === null) return true;
+    const inRegion = exact ? (f: string) => f === glob : matcher(glob);
+    return files.some((f) => inRegion(f) && !isRegistry(f, files));
+  }
+  if (exact) return false;
   if (!files) return true;
   const inRegion = matcher(glob);
-  return files.some((f) => inRegion(f));
+  return files.some((f) => inRegion(f) && !isRegistry(f, files));
+}
+
+/** Whether a region lies inside the built-in migration globs only, not in a scheduler.exclusivePaths glob. */
+function onlyMigrations(region: Scope, rules: ConcurrencyRules): boolean {
+  const extra = rules.exclusive.filter((g) => !ALWAYS_EXCLUSIVE_PATHS.includes(g));
+  return within(region, ALWAYS_EXCLUSIVE_PATHS) && !within(region, extra);
+}
+
+/** Whether a glob names files of one folder: wildcards, if any, only in its last segment and never `**`. */
+function oneFolder(glob: string): boolean {
+  if (glob.includes("**")) return false;
+  const segments = glob.split("/");
+  return staticPrefix(glob).length >= segments.length - 1;
+}
+
+/**
+ * The name a scope gives a numbered migration after its number (`migrations/0020-what.ts` or `migrations/*-what.ts`
+ * → `what.ts`), or null when it names no single numbered migration (the layout boros renumbers at merge).
+ */
+function newMigrationName(glob: string): string | null {
+  if (!oneFolder(glob)) return null;
+  const segments = glob.split("/");
+  const last = segments.pop() ?? "";
+  if (segments.pop() !== "migrations") return null;
+  const m = /^(?:\d{4,}|\*)-(.+)$/.exec(last);
+  return m && !/[*?[\]{}!]/.test(m[1] as string) ? (m[1] as string) : null;
+}
+
+/**
+ * Whether two overlapping scopes only add or list migrations (FIX-108): both lie in the migration globs, neither may
+ * write an existing migration, and they are the registry or two new migrations of different names.
+ */
+function onlyNewMigrations(a: Scope, b: Scope, r: Scope, rules: ConcurrencyRules): boolean {
+  const files = rules.exclusiveFiles?.get(r.repo);
+  if (!files) return false;
+  for (const s of [a, b]) if (!onlyMigrations(s, rules) || touchesExclusive(s, rules)) return false;
+  const glob = r.glob.replace(/^\.\//, "");
+  if (isRegistry(glob, files)) return true;
+  const x = newMigrationName(a.glob);
+  const y = newMigrationName(b.glob);
+  return x !== null && y !== null && x !== y;
 }
 
 /** What an overlap between two cards' scopes does to the second card. */
@@ -142,8 +199,18 @@ export function symbolsOf(card: Card | undefined): Set<string> {
   return out;
 }
 
+/**
+ * Whether two scopes may write the same file under the rules: some path matches both (scopesOverlap), or both lie in
+ * the exclusive paths and share a folder (foldersOverlap), since exclusive files such as migrations are ordered by
+ * folder, not by name (FIX-150).
+ */
+export function scopesMeet(a: Scope, b: Scope, rules: ConcurrencyRules): boolean {
+  if (scopesOverlap(a, b)) return true;
+  return foldersOverlap(a, b) && within(a, rules.exclusive) && within(b, rules.exclusive);
+}
+
 /** The narrower of two overlapping scopes: what both may write. */
-function region(a: Scope, b: Scope): Scope {
+export function region(a: Scope, b: Scope): Scope {
   return staticPrefix(a.glob).length >= staticPrefix(b.glob).length ? a : b;
 }
 
@@ -159,10 +226,15 @@ export function overlapKind(
   rules: ConcurrencyRules,
   shared: Set<string> = sharedSymbols(ca.card, cb.card),
 ): OverlapKind {
-  if (!scopesOverlap(a, b)) return { kind: "none" };
+  if (!scopesMeet(a, b, rules)) return { kind: "none" };
   const r = region(a, b);
   if (within(r, rules.mergeable)) return { kind: "none" };
-  if (touchesExclusive(r, rules)) return { kind: "lock", region: r, why: "exclusive path" };
+  if (onlyNewMigrations(a, b, r, rules)) return { kind: "none" };
+  if (
+    touchesExclusive(r, rules) ||
+    (within(r, rules.exclusive) && (touchesExclusive(a, rules) || touchesExclusive(b, rules)))
+  )
+    return { kind: "lock", region: r, why: "exclusive path" };
   const refactor = [ca, cb].find((h) => h.card?.type === "refactor");
   if (refactor)
     return { kind: "lock", region: r, why: `${refactor.id} is a refactor that may move or split files` };
@@ -194,6 +266,7 @@ export function conflictWith(candidate: Holder, holders: Holder[], rules: Concur
         if (k.kind === "lock")
           return {
             regions: [k.region],
+            until: h.id,
             reason:
               rules.shared <= 1 && k.why === "shared file"
                 ? `its write scope overlaps ${h.id} (${k.region.glob})`
@@ -216,6 +289,7 @@ export function conflictWith(candidate: Holder, holders: Holder[], rules: Concur
         if (on.length >= rules.shared)
           return {
             regions: [k.region],
+            until: on.map((x) => x.id).join(" or "),
             reason: `${on.length} cards already write ${k.region.glob} (${on.map((x) => x.id).join(", ")}), the limit of scheduler.sharedFileConcurrency (${rules.shared})`,
           };
       }
@@ -226,5 +300,7 @@ export function conflictWith(candidate: Holder, holders: Holder[], rules: Concur
 export interface Conflict {
   /** What the card waits for: the files it would share beyond the rules. */
   regions: Scope[];
+  /** The running card (or cards, "A-1 or B-1") whose end frees what the card waits for. */
+  until: string;
   reason: string;
 }

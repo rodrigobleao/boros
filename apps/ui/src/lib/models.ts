@@ -1,7 +1,7 @@
 import {
+  type AiEntry,
   type Effort,
   type Role,
-  type RoleAssignment,
   type RuntimeId,
   type Settings,
   supportsEffort,
@@ -18,9 +18,19 @@ export const ACTION_LABELS: Record<Role, string> = {
   handoff: "Handoff",
   mechanical: "Mechanical tasks",
   judge: "Judge",
+  rescue: "Rescue review round",
 };
 
-/** The models a role on this runtime may pick: the tiers' own first, then the runtime's extra ones, once each. */
+/** The capabilities an entry switches on or off, as the Settings page names them (the context window is a number). */
+export const CAPABILITY_LABELS = {
+  toolUse: "tool use",
+  reasoning: "reasoning",
+  sandbox: "sandbox",
+  web: "web",
+  resume: "resume",
+} as const satisfies Partial<Record<keyof AiEntry["capabilities"], string>>;
+
+/** The models an entry on this runtime may pick: the tiers' own first, then the runtime's extra ones, once each. */
 export function modelChoices(runtimes: Settings["runtimes"], runtime: RuntimeId): string[] {
   const config = runtimes[runtime];
   return [...new Set([...TIERS.map((t) => config.tiers[t]), ...(config.models ?? [])])];
@@ -31,34 +41,19 @@ export function effortNote(runtime: RuntimeId): string | null {
   return supportsEffort(runtime) ? null : `${runtime} takes no effort level: it is ignored`;
 }
 
-/**
- * Choose a model for an assignment; an empty choice goes back to the tier's model. A chosen model stays pinned even
- * when it is the tier's, so a later change of the tier does not move the action.
- */
-export function withModel(a: RoleAssignment, model: string): RoleAssignment {
-  const { model: _model, ...rest } = a;
-  return model === "" ? rest : { ...rest, model };
+/** Choose a model for an entry. A tier it stood for no longer applies: the model is shown as chosen. */
+export function withModel(e: AiEntry, model: string): AiEntry {
+  const { tier: _tier, ...rest } = e;
+  return model.trim() === "" ? e : { ...rest, model };
 }
 
-/** Choose an effort for an assignment; an empty choice goes back to the runtime's default. */
-export function withEffort(a: RoleAssignment, effort: Effort | ""): RoleAssignment {
-  const { effort: _effort, ...rest } = a;
+/** Choose an effort for an entry; an empty choice goes back to the runtime's default. */
+export function withEffort(e: AiEntry, effort: Effort | ""): AiEntry {
+  const { effort: _effort, ...rest } = e;
   return effort === "" ? rest : { ...rest, effort };
 }
 
-/** Move an assignment to another runtime: a model chosen for the old one is dropped, as the new one may lack it. */
-export function withRuntime(
-  a: RoleAssignment,
-  runtimes: Settings["runtimes"],
-  runtime: RuntimeId,
-): RoleAssignment {
-  const { model, ...rest } = a;
-  const keep = model !== undefined && modelChoices(runtimes, runtime).includes(model);
-  return keep ? { ...rest, runtime, model } : { ...rest, runtime };
-}
-
-/** One line for an assignment: the model it runs and its effort. */
-export function describeAssignment(a: RoleAssignment, runtimes: Settings["runtimes"]): string {
-  const model = a.model ?? runtimes[a.runtime].tiers[a.tier];
-  return a.effort && supportsEffort(a.runtime) ? `${model}/${a.effort}` : model;
+/** One line for an entry: the model it runs and its effort. */
+export function describeEntry(e: AiEntry): string {
+  return e.effort && supportsEffort(e.runtime) ? `${e.model}/${e.effort}` : e.model;
 }

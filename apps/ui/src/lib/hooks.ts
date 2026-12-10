@@ -1,12 +1,14 @@
-import type {
-  Card,
-  ChatMessage,
-  FeastState,
-  InterviewQueueView,
-  ProjectInfo,
-  SessionInfo,
-  Settings,
-  UsageSnapshot,
+import {
+  type Card,
+  type ChatMessage,
+  type FeastState,
+  type InterviewQueueView,
+  type ProjectInfo,
+  type SessionInfo,
+  type Settings,
+  UsageMetrics,
+  type UsageRange,
+  type UsageSnapshot,
 } from "@boros/shared";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useSyncExternalStore } from "react";
@@ -102,6 +104,14 @@ export const useInterviewQueue = (project: string) =>
 
 export const useFeast = () =>
   useQuery({ queryKey: ["feast"], queryFn: () => api<FeastState>("GET", "/api/feast") });
+
+/** The usage screen's numbers for a period (GET /api/usage). */
+export const useUsageMetrics = (range: UsageRange) =>
+  useQuery({
+    queryKey: ["usage-metrics", range],
+    queryFn: async () => UsageMetrics.parse(await api("GET", `/api/usage?range=${range}`)),
+    refetchInterval: 60_000,
+  });
 
 export const useUsage = () => {
   const heart = useHeart();

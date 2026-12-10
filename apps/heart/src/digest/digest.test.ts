@@ -219,3 +219,27 @@ describe("the digest", () => {
     ]);
   });
 });
+
+describe("releases in the digest (HEART-110)", () => {
+  it("records a promotion as an action to undo and a major as a note, and a sync keeps them", async () => {
+    const t = setup();
+    t.digest.recordRelease("app", {
+      tag: "v0.4.0",
+      title: "v0.3.5 promoted to stable v0.4.0",
+      detail: "ran 96 hours healthy",
+      undoable: true,
+    });
+    t.digest.recordRelease("app", {
+      tag: "v1.0.0",
+      title: "Major release v1.0.0",
+      detail: "on your command",
+      undoable: false,
+    });
+    await t.digest.sync("app");
+    const view = await t.digest.view("app");
+    expect(view.items.map((i) => [i.kind, i.ref, i.verbs])).toEqual([
+      ["action", "release:v0.4.0", ["undo"]],
+      ["note", "release:v1.0.0", []],
+    ]);
+  });
+});

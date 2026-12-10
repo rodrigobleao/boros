@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { deployGuard, MAX_BOOT_ATTEMPTS } from "./deploy-guard";
-import { DEPLOY_FILE, Updater } from "./updater";
+import { DEPLOY_FILE, keepEnding, pnpmInstall, stepResult, Updater } from "./updater";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
@@ -73,8 +73,9 @@ const boros = (path: string) => ({
   repos: [{ name: "boros", path, github: "me/boros" }],
 });
 
-// Every test here runs many real git processes, which can take far longer than the 5 s default on a loaded machine.
-describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
+// The tests here run many real git processes (about 50 in one test), and on a loaded machine each can take more than a
+// second. So no test sets a timeout of its own: all get the 60 s of vitest.config.ts (FIX-125).
+describe("self-update (ADR 0014)", () => {
   it("updates after a merge in its own repository, then restarts", async () => {
     const c = checkout();
     const t = updater(c);
@@ -92,6 +93,19 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     });
   });
 
+  it("restarts once when two ticks reach a due update together, and never again after asking for it", async () => {
+    const c = checkout();
+    const t = updater(c);
+    t.u.merged(boros(c.repo));
+    // The loop's tick and a tick an event started overlap: the second runs after the first and finds nothing to do.
+    expect(await Promise.all([t.u.maybeUpdate(), t.u.maybeUpdate()])).toEqual(["restarting", "idle"]);
+    expect(t.restarts()).toBe(1);
+    // The process is ending: a later tick asks for nothing more.
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    expect(t.restarts()).toBe(1);
+  });
+
   it("waits while something runs", async () => {
     const c = checkout();
     const t = updater(c, { busy: true });
@@ -100,9 +114,13 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.from);
   });
 
-  /** An updater whose work and clock the test drives: `busy` cards, an `unsafe` merge, a drain of 10 ms of clock. */
-  function draining(c: ReturnType<typeof checkout>) {
-    const s = { busy: true, unsafe: false, now: 1_000, checkpoints: 0, restarts: 0 };
+  /**
+   * An updater whose work and clock the test drives: `busy` cards, an `unsafe` merge, a drain of 10 ms of clock. With
+   * `replaces`, it runs under a session supervisor and the update replaces it or not (ADR 0058); `steps` records the
+   * checkpoint, the supervisor's stop and the restart in order.
+   */
+  function draining(c: ReturnType<typeof checkout>, replaces?: boolean | "fails") {
+    const s = { busy: true, unsafe: false, now: 1_000, checkpoints: 0, restarts: 0, steps: [] as string[] };
     const u = new Updater({
       repoDir: c.repo,
       home: c.home,
@@ -110,14 +128,28 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
       unsafe: () => s.unsafe,
       checkpoint: async () => {
         s.checkpoints++;
+        s.steps.push("checkpoint");
       },
       drainMs: () => 10,
+      ...(replaces === undefined
+        ? {}
+        : {
+            replacesSupervisor: async (from: string, to: string) => {
+              s.steps.push(`decide ${from === c.from && to === c.to}`);
+              if (replaces === "fails") throw new Error("git failed");
+              return replaces;
+            },
+            stopSupervisor: async () => {
+              s.steps.push("stop supervisor");
+            },
+          }),
       now: () => s.now,
       notify: () => {},
       kvGet: () => null,
       kvSet: () => {},
       restart: () => {
         s.restarts++;
+        s.steps.push("restart");
       },
       smoke: async () => ({ ok: true, output: "" }),
       install: async () => ({ ok: true, output: "" }),
@@ -128,6 +160,57 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     });
     return { u, s };
   }
+
+  it("restarts a heart-only update at once with cards running: no drain, no checkpoint, the supervisor stays", async () => {
+    const c = checkout();
+    const { u, s } = draining(c, false);
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(u.drain()).toBeNull();
+    expect(s.steps).toEqual(["decide true", "restart"]);
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.to);
+  });
+
+  it("still waits for a merge under way before a heart-only update: a merge runs in the heart", async () => {
+    const c = checkout();
+    const { u, s } = draining(c, false);
+    s.unsafe = true;
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("waiting");
+    // Not a drain: no checkpoint deadline is shown.
+    expect(u.drain()).toBeNull();
+    s.unsafe = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.checkpoints).toBe(0);
+  });
+
+  it("drains an update that replaces the supervisor, then checkpoints and stops the supervisor before restarting", async () => {
+    const c = checkout();
+    const { u, s } = draining(c, true);
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("waiting");
+    expect(u.drain()).toEqual({ since: 1_000, deadline: 1_010 });
+    s.now = 1_011;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.steps).toEqual(["decide true", "checkpoint", "stop supervisor", "restart"]);
+  });
+
+  it("stops the supervisor it replaces even when nothing runs", async () => {
+    const c = checkout();
+    const { u, s } = draining(c, true);
+    s.busy = false;
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.steps).toEqual(["decide true", "stop supervisor", "restart"]);
+  });
+
+  it("drains when it cannot tell whether the update replaces the supervisor", async () => {
+    const c = checkout();
+    const { u } = draining(c, "fails");
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("waiting");
+    expect(u.drain()).toEqual({ since: 1_000, deadline: 1_010 });
+  });
 
   it("holds new work from the merge on and drains until the running work ends", async () => {
     const c = checkout();
@@ -325,5 +408,391 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     git(c.repo, "switch", "-q", "-c", "feature");
     await t.u.maybeUpdate();
     expect(stuck(t.notes)).toEqual([]);
+  });
+});
+
+describe("batched self-updates (FIX-75)", () => {
+  const MINUTE = 60_000;
+
+  /** An updater with a 45-minute batch window and a 30-minute drain, whose work, estimate and clock the test drives. */
+  function batching(c: ReturnType<typeof checkout>) {
+    const s = { busy: false, unsafe: false, endsBy: true, now: 0, checkpoints: 0, restarts: 0 };
+    const u = new Updater({
+      repoDir: c.repo,
+      home: c.home,
+      busy: () => s.busy,
+      unsafe: () => s.unsafe,
+      endsBy: () => s.endsBy,
+      checkpoint: async () => {
+        s.checkpoints++;
+      },
+      batchMs: () => 45 * MINUTE,
+      drainMs: () => 30 * MINUTE,
+      now: () => s.now,
+      notify: () => {},
+      kvGet: () => null,
+      kvSet: () => {},
+      restart: () => {
+        s.restarts++;
+      },
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      checkEveryMs: Number.POSITIVE_INFINITY,
+      fetchEveryMs: 0,
+      settleEveryMs: 0,
+    });
+    return { u, s };
+  }
+
+  /** Push one more commit to origin's main, changing `file`. */
+  function push(c: ReturnType<typeof checkout>, file = "a.txt") {
+    mkdirSync(join(c.seed, file, ".."), { recursive: true });
+    writeFileSync(join(c.seed, file), `${Date.now()}-${Math.random()}\n`);
+    git(c.seed, "add", "-A");
+    git(c.seed, "commit", "-qm", `change ${file}`);
+    git(c.seed, "push", "-q", "origin", "main");
+  }
+
+  it("collects merges every few minutes and restarts once, when the window closes; work keeps starting meanwhile", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    s.now = 1_000;
+    await u.maybeUpdate();
+    for (let i = 0; i < 8; i++) {
+      u.merged(boros(c.repo));
+      expect(await u.maybeUpdate()).toBe("batched");
+      expect(u.holding()).toBe(false);
+      s.now += 5 * MINUTE;
+    }
+    expect(u.batch()).toEqual({ since: 1_000, applyAt: 1_000 + 45 * MINUTE, merges: 8 });
+    expect(s.restarts).toBe(0);
+
+    s.now = 1_000 + 45 * MINUTE;
+    expect(u.holding()).toBe(true);
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.restarts).toBe(1);
+    expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.to);
+  });
+
+  it("applies a critical fix at the next safe point without waiting for the window", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("batched");
+    u.merged(boros(c.repo), "FIX-9 is a critical fix");
+    expect(u.urgency()).toBe("FIX-9 is a critical fix");
+    expect(u.holding()).toBe(true);
+    s.busy = true;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.busy = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.now).toBe(0);
+  });
+
+  for (const file of ["apps/heart/src/update/updater.ts", "apps/heart/src/pipeline/recovery.ts"])
+    it(`applies a change to ${file} without waiting for the window`, async () => {
+      const c = checkout();
+      const { u, s } = batching(c);
+      await u.maybeUpdate();
+      push(c, file);
+      u.merged(boros(c.repo));
+      expect(await u.maybeUpdate()).toBe("restarting");
+      expect(u.urgency()).toBeNull();
+      expect(s.restarts).toBe(1);
+    });
+
+  it("waits for the window when the change touches neither the update nor the recovery code", async () => {
+    const c = checkout();
+    const { u } = batching(c);
+    await u.maybeUpdate();
+    push(c, "apps/heart/src/pipeline/runner.ts");
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("batched");
+    expect(u.urgency()).toBeNull();
+  });
+
+  it("does not wait for cards that cannot end before the deadline: it checkpoints them at once", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo), "a rescue was merged");
+    s.busy = true;
+    s.endsBy = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.checkpoints).toBe(1);
+  });
+
+  it("waits for cards expected to end before the deadline, and checkpoints them once it passes", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo), "a rescue was merged");
+    s.busy = true;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    expect(u.drain()).toEqual({ since: 0, deadline: 30 * MINUTE });
+    s.now = 30 * MINUTE;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.checkpoints).toBe(1);
+  });
+
+  it("never checkpoints a card in review or merging, even past the deadline", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo), "a rescue was merged");
+    s.busy = true;
+    s.unsafe = true;
+    s.endsBy = false;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.now = 60 * MINUTE;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.unsafe = false;
+    s.busy = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.checkpoints).toBe(0);
+  });
+});
+
+describe("keepEnding", () => {
+  it("keeps a short note whole", () => {
+    expect(keepEnding("tries again in an hour.", 300)).toBe("tries again in an hour.");
+  });
+
+  it("drops the middle of a long note, never its conclusion", () => {
+    const path = `/var/folders/${"x".repeat(300)}/home/release`;
+    const note = keepEnding(
+      `it cannot prepare ${path}: ${path} exists and is not a git checkout. It keeps running from main and tries again in an hour.`,
+      300,
+    );
+    expect(note).toHaveLength(300);
+    expect(note.startsWith("it cannot prepare /var/folders/")).toBe(true);
+    expect(note).toContain("…");
+    expect(
+      note.endsWith(
+        "exists and is not a git checkout. It keeps running from main and tries again in an hour.",
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("a review that outlives the drain deadline (FIX-160)", () => {
+  const MINUTE = 60_000;
+
+  /** A due update, a card in review and other running work; the test drives the clock and the reviews. */
+  function reviewing(c: ReturnType<typeof checkout>, replaces: boolean) {
+    const s = { now: 0, reviews: ["boros/BOR-1"], running: false, checkpoints: 0, restarts: 0 };
+    const notes: string[] = [];
+    const u = new Updater({
+      repoDir: c.repo,
+      home: c.home,
+      busy: () => s.running || s.reviews.length > 0,
+      unsafe: () => s.reviews.length > 0,
+      blockers: () => s.reviews,
+      checkpoint: async () => {
+        s.checkpoints++;
+      },
+      replacesSupervisor: async () => replaces,
+      drainMs: () => 30 * MINUTE,
+      now: () => s.now,
+      notify: (_e, title, body) => notes.push(`${title}: ${body}`),
+      kvGet: () => null,
+      kvSet: () => {},
+      restart: () => {
+        s.restarts++;
+      },
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      checkEveryMs: Number.POSITIVE_INFINITY,
+    });
+    u.merged(boros(c.repo), "FIX-9 is a critical fix");
+    return { u, s, notes };
+  }
+
+  for (const replaces of [false, true]) {
+    const kind = replaces ? "supervisor-replacing" : "heart-only";
+    it(`stops holding at the deadline, then applies a ${kind} update when the review ends`, async () => {
+      const t = reviewing(checkout(), replaces);
+      expect(await t.u.maybeUpdate()).toBe("waiting");
+      t.s.now = 30 * MINUTE - 1;
+      expect(t.u.holding()).toBe(true);
+      t.s.now = 30 * MINUTE;
+      expect(t.u.holding()).toBe(false);
+      expect(t.u.drain()).toBeNull();
+      expect(await t.u.maybeUpdate()).toBe("waiting");
+      expect(t.u.isPending()).toBe(true);
+      expect(t.u.holding()).toBe(false);
+
+      // A card started meanwhile still runs when the review ends.
+      t.s.running = true;
+      t.s.reviews = [];
+      t.s.now = 45 * MINUTE;
+      expect(await t.u.maybeUpdate()).toBe("restarting");
+      expect(t.s.checkpoints).toBe(replaces ? 1 : 0);
+      expect(t.notes.at(-1)).toContain("It waited 45 min for boros/BOR-1.");
+    });
+  }
+
+  it("holds again for one window when another card reached review meanwhile", async () => {
+    const t = reviewing(checkout(), false);
+    await t.u.maybeUpdate();
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+
+    t.s.reviews = ["boros/BOR-1", "boros/BOR-2"];
+    expect(t.u.holding()).toBe(false);
+    t.s.reviews = ["boros/BOR-2"];
+    t.s.now = 40 * MINUTE;
+    expect(t.u.holding()).toBe(true);
+    // The next ticks reach the update, as they do in the heart.
+    expect(await t.u.maybeUpdate()).toBe("waiting");
+    t.s.now = 70 * MINUTE - 1;
+    expect(t.u.holding()).toBe(true);
+    t.s.now = 70 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+
+    t.s.reviews = [];
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(t.notes.at(-1)).toContain("It waited 70 min for boros/BOR-1, boros/BOR-2.");
+  });
+
+  it("says nothing about waiting when the review ends before the deadline", async () => {
+    const t = reviewing(checkout(), false);
+    await t.u.maybeUpdate();
+    t.s.reviews = [];
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(t.notes.at(-1)).not.toContain("It waited");
+  });
+});
+
+describe("a due update the tick never reaches (FIX-119)", () => {
+  const MINUTE = 60_000;
+
+  /** A due update whose `maybeUpdate` the test may never call, as when every tick fails before it. */
+  function stalled(c: ReturnType<typeof checkout>, drainMinutes = 30) {
+    const s = { now: 0, offline: false };
+    const notes: Array<{ event: string; title: string; body: string }> = [];
+    const u = new Updater({
+      repoDir: c.repo,
+      home: c.home,
+      busy: () => true,
+      drainMs: () => drainMinutes * MINUTE,
+      now: () => s.now,
+      notify: (event, title, body) => notes.push({ event, title, body }),
+      kvGet: () => null,
+      kvSet: () => {},
+      restart: () => {},
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      checkEveryMs: Number.POSITIVE_INFINITY,
+    });
+    u.watchConnection(() => s.offline);
+    u.merged(boros(c.repo), "FIX-9 is a critical fix");
+    return { u, s, notes };
+  }
+
+  it("stops holding new work after the drain deadline and reports why, once", () => {
+    const t = stalled(checkout());
+    expect(t.u.holding()).toBe(true);
+    t.s.now = 30 * MINUTE - 1;
+    expect(t.u.holding()).toBe(true);
+    expect(t.notes).toEqual([]);
+
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+    expect(t.u.holding()).toBe(false);
+    expect(t.notes).toHaveLength(1);
+    expect(t.notes[0]?.event).toBe("heart.problem");
+    expect(t.notes[0]?.body).toContain("FIX-9 is a critical fix");
+    expect(t.notes[0]?.body).toContain("no scheduling tick");
+  });
+
+  it("holds again once the tick reaches the update", async () => {
+    const t = stalled(checkout());
+    t.u.holding();
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+    // A card in the way: the update waits, as it did before.
+    expect(await t.u.maybeUpdate()).toBe("waiting");
+    expect(t.u.holding()).toBe(true);
+  });
+
+  it("does not count the time spent offline, when the tick skips the update on purpose", () => {
+    const t = stalled(checkout());
+    t.u.holding();
+    t.s.offline = true;
+    t.s.now = 10 * MINUTE;
+    t.u.drain();
+    t.s.offline = false;
+    t.s.now = 120 * MINUTE;
+    expect(t.u.holding()).toBe(true);
+    expect(t.notes).toEqual([]);
+  });
+
+  it("gives the tick a minute even with no drain time", () => {
+    const t = stalled(checkout(), 0);
+    expect(t.u.holding()).toBe(true);
+    t.s.now = MINUTE - 1;
+    expect(t.u.holding()).toBe(true);
+    t.s.now = MINUTE;
+    expect(t.u.holding()).toBe(false);
+  });
+});
+
+describe("an update step's result", () => {
+  it("says a step that timed out before printing anything timed out", () => {
+    expect(stepResult({ exitCode: undefined, signal: "SIGTERM", timedOut: true, all: "" }, 120_000)).toEqual({
+      ok: false,
+      output: "(timed out after 120 s)",
+    });
+  });
+
+  it("names the signal that killed a step", () => {
+    expect(stepResult({ exitCode: undefined, signal: "SIGKILL", all: "" }).output).toBe(
+      "(killed by SIGKILL)",
+    );
+  });
+
+  it("keeps a failed step's output and adds its exit code", () => {
+    expect(stepResult({ exitCode: 1, all: "Cannot find module\n" }).output).toBe(
+      "Cannot find module (exit code 1)",
+    );
+  });
+
+  it("says why a step that never started did not start", () => {
+    expect(stepResult({ shortMessage: "spawn pnpm ENOENT" }).output).toBe(
+      "(it did not start: spawn pnpm ENOENT)",
+    );
+  });
+
+  it("passes a step that exited with code 0", () => {
+    expect(stepResult({ exitCode: 0, all: "smoke ok\n" })).toEqual({ ok: true, output: "smoke ok" });
+  });
+});
+
+describe("the dependency install of an update", () => {
+  it("never waits for a confirmation it cannot get without a terminal", async () => {
+    // A pnpm that, like the real one, aborts without a TTY when it must remove node_modules and nothing allowed it.
+    const bin = tempDir("pnpm-bin");
+    writeFileSync(
+      join(bin, "pnpm"),
+      `#!/bin/sh
+case "$*" in
+  *--config.confirm-modules-purge=false*) echo "Done"; exit 0 ;;
+  *) echo "ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY"; exit 1 ;;
+esac
+`,
+    );
+    chmodSync(join(bin, "pnpm"), 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      expect(await pnpmInstall(tempDir("checkout"))).toEqual({ ok: true, output: "Done" });
+    } finally {
+      process.env.PATH = path;
+    }
   });
 });

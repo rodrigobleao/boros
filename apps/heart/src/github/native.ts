@@ -1,4 +1,5 @@
 import type { Card, CardStatus, Project } from "@boros/shared";
+import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
 import { Db } from "../db/database";
 import {
   BOARD_FIELDS,
@@ -55,6 +56,19 @@ interface Located {
 
 /** While the scope is missing, look again at most this often (the user may refresh the token meanwhile). */
 const SCOPE_RECHECK_MS = 10 * 60 * 1000;
+
+/** How GraphQL words a failure on GitHub's side, which it answers with HTTP 200. */
+const GRAPHQL_SERVER_ERROR = /something went wrong while executing your query/i;
+
+/**
+ * Whether GitHub failed a request on its side (FIX-171). A lost connection is not one, although Octokit gives it
+ * status 500.
+ */
+function isServerError(e: unknown): boolean {
+  if (!(e instanceof Error) || isNetworkError(e)) return false;
+  const status = "status" in e ? e.status : undefined;
+  return (typeof status === "number" && status >= 500) || GRAPHQL_SERVER_ERROR.test(e.message);
+}
 
 const FENCE = "```boros-card\n";
 
@@ -614,6 +628,8 @@ export class GitHubCards {
     return this.locked(project, [id], async () => {
       try {
         await write();
+      } catch (e) {
+        throw isServerError(e) ? new GitHubUnavailableError(e) : e;
       } finally {
         this.written(project).add(id);
       }

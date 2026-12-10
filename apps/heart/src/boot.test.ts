@@ -10,8 +10,9 @@ import {
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { tempDir } from "../test/temp";
-import { type BootGuardDeps, bootGuard, REFUSAL_NOTIFY_EVERY_MS } from "./boot";
+import { type BootDeps, type BootGuardDeps, boot, bootGuard, REFUSAL_NOTIFY_EVERY_MS } from "./boot";
 import { IDENTITY_FILE, readIdentity } from "./volume/home";
+import { readWaitStatus, VOLUME_RETRY_MS } from "./volume/wait";
 
 const ID = "4f0cdc99-fdf0-499a-9e2f-eacdc96ea99e";
 const readOnly: string[] = [];
@@ -156,5 +157,81 @@ describe("bootGuard", () => {
     bootGuard(t.home, t.deps);
     bootGuard(home, t.deps);
     expect(t.notes).toHaveLength(2);
+  });
+});
+
+describe("boot", () => {
+  function waiting() {
+    const root = tempDir("boot-wait");
+    const volumes = join(root, "Volumes");
+    mkdirSync(volumes);
+    const mounted = new Set<string>();
+    const events: string[] = [];
+    const statusFile = join(root, "support", "volume-wait.json");
+    const deps: BootDeps = {
+      volumes,
+      isMountPoint: (dir) => mounted.has(dir),
+      log: { info: (m) => events.push(`log ${m}`), error: (m) => events.push(`log ${m}`) },
+      notify: (title) => events.push(`notify ${title}`),
+      statusFile,
+      sleep: async (ms) => {
+        events.push(`sleep ${ms}`);
+        if (events.filter((e) => e.startsWith("sleep")).length === 2)
+          mounted.add(join(realpathSync(volumes), "borosEnv"));
+      },
+      start: async () => {
+        events.push(`start ${existsSync(statusFile) ? "with" : "without"} wait status`);
+      },
+    };
+    return { root, volumes, events, statusFile, deps };
+  }
+
+  it("starts the heart at once when the folders are on the local disk", async () => {
+    const t = waiting();
+    const r = await boot({ home: join(t.root, "home"), devRoot: join(t.root, "Dev") }, t.deps);
+    expect(r).toBe(true);
+    expect(t.events).toEqual(["start without wait status"]);
+  });
+
+  it("waits for the data folder's volume, creating nothing, then starts the heart without a restart", async () => {
+    const t = waiting();
+    const home = join(t.volumes, "borosEnv", "boros-home");
+    let during: ReturnType<typeof readWaitStatus> = null;
+    const r = await boot(
+      { home, devRoot: join(t.root, "Dev") },
+      {
+        ...t.deps,
+        sleep: async (ms) => {
+          during ??= readWaitStatus(t.statusFile);
+          await t.deps.sleep?.(ms);
+        },
+      },
+    );
+    expect(r).toBe(true);
+    expect(during).toMatchObject({ path: home });
+    expect(t.events.filter((e) => e.startsWith("notify"))).toHaveLength(1);
+    expect(t.events.filter((e) => e.startsWith("sleep"))).toEqual([
+      `sleep ${VOLUME_RETRY_MS}`,
+      `sleep ${VOLUME_RETRY_MS}`,
+    ]);
+    expect(t.events.at(-1)).toBe("start without wait status");
+    expect(existsSync(home)).toBe(false);
+  });
+
+  it("waits for the projects folder's volume too", async () => {
+    const t = waiting();
+    await boot({ home: join(t.root, "home"), devRoot: join(t.volumes, "borosEnv", "Dev") }, t.deps);
+    expect(t.events.filter((e) => e.startsWith("sleep"))).toHaveLength(2);
+    expect(t.events.at(-1)).toBe("start without wait status");
+  });
+
+  it("does not start the heart when stopped while waiting", async () => {
+    const t = waiting();
+    const r = await boot(
+      { home: join(t.volumes, "borosEnv", "boros-home"), devRoot: join(t.root, "Dev") },
+      { ...t.deps, stopped: () => t.events.some((e) => e.startsWith("sleep")) },
+    );
+    expect(r).toBe(false);
+    expect(t.events.some((e) => e.startsWith("start"))).toBe(false);
   });
 });

@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import type { Db } from "../db/database";
-import type { Git } from "../git";
+import { numberMigrations, type Renumbering, touchedRegistries } from "../db/migration-numbering";
+import { CONFLICT_MARKER, type Git } from "../git";
 
 /** Why the runner stopped a card (ADR 0040). A closed union: every stop names exactly one. */
 export const BLOCK_CAUSES = [
@@ -56,12 +57,22 @@ export const REMEDY: Record<BlockCause, string> = {
     "The run produced no changes. Read the reason below and implement the card, or report blocked with why.",
   fang_blocked:
     "The fang reported blocked. Read the reason below: do what is possible now, or report blocked again with what is missing.",
-  review_exhausted: "The review kept requesting changes.",
+  review_exhausted:
+    "The review kept requesting changes. Address the findings in the reason below. If the review still requests changes, a stronger AI takes one third round (the rescue role); after that the card goes to the digest.",
   quota_loop: "The run kept being refused for quota.",
   budget_exhausted: "The run used its token budget and its one extension.",
   stalled:
     "The run made no progress for too long, even after a nudge, so boros stopped it and kept its work on the branch. Check what is there and continue from it; avoid whatever hung (a command that never ends, a watcher, a prompt waiting for input).",
 };
+
+/** The note of a retry given back because main was red when the card stopped (FIX-110). */
+export const FREE_RETRY = "main was red when it stopped: retried without spending an attempt";
+
+/** The note of a card blocked by an exhausted review before the rescue round existed, retried once for it (HEART-112). */
+export const RESCUE_PICKUP = "blocked before the rescue round existed: retried once to give it one";
+
+/** The kv key that says a card's rescue round was spent: never a second one, also after a restart (HEART-112). */
+export const rescueKey = (project: string, card: string): string => `rescue-round:${project}/${card}`;
 
 /** The wait before the n-th automatic retry of a cause (n from 1): 10 s doubled each time, at most 5 minutes. */
 export function backoffMs(n: number): number {
@@ -165,8 +176,46 @@ export class RecoveryStore {
     return (this.get(project, card)?.dueAt ?? null) !== null;
   }
 
-  /** Retries whose time has come, oldest first. */
+  /** Whether the card's one rescue round (HEART-112) was spent. */
+  rescueUsed(project: string, card: string): boolean {
+    return this.db.kvGet(rescueKey(project, card)) !== null;
+  }
+
+  /** Spend the card's rescue round, before it starts: a restart never gives it a second one. */
+  spendRescue(project: string, card: string): void {
+    this.db.kvSet(rescueKey(project, card), this.now().toISOString());
+  }
+
+  /**
+   * Cards blocked by an exhausted review before the rescue round existed (HEART-112): each gets one automatic retry,
+   * due now, whose run ends in the rescue round. Counted as that cause's attempt, so it never happens twice. Returns
+   * the cards scheduled.
+   */
+  pickUpExhaustedReviews(): string[] {
+    const picked: string[] = [];
+    const rows = this.db.all<Row>(
+      "SELECT * FROM card_recovery WHERE cause = 'review_exhausted' AND due_at IS NULL",
+    );
+    for (const row of rows) {
+      const record = toRecord(row);
+      if (!record || (record.attempts.review_exhausted ?? 0) > 0) continue;
+      if (this.rescueUsed(record.project, record.card)) continue;
+      this.db.run(
+        "UPDATE card_recovery SET attempts = ?, due_at = ?, note = ? WHERE project = ? AND card_id = ?",
+        JSON.stringify({ ...record.attempts, review_exhausted: 1 }),
+        this.now().toISOString(),
+        RESCUE_PICKUP,
+        record.project,
+        record.card,
+      );
+      picked.push(`${record.project}/${record.card}`);
+    }
+    return picked;
+  }
+
+  /** Retries whose time has come, oldest first; cards blocked before the rescue round get theirs first. */
   due(): RecoveryRecord[] {
+    this.pickUpExhaustedReviews();
     return this.db
       .all<Row>(
         "SELECT * FROM card_recovery WHERE due_at IS NOT NULL AND due_at <= ? ORDER BY due_at",
@@ -186,6 +235,47 @@ export class RecoveryStore {
       project,
       card,
     );
+  }
+
+  /**
+   * Retry at once, without spending an attempt, a card stopped for one of `causes` at or after `since`: a stop main's
+   * red CI caused, not the card (FIX-110). The attempt its pending retry was charged is given back. Returns whether
+   * the card was retried.
+   */
+  retryFree(project: string, card: string, causes: readonly BlockCause[], since: string): boolean {
+    const record = this.get(project, card);
+    if (!record || !causes.includes(record.cause) || record.stoppedAt < since) return false;
+    const attempts: Attempts = { ...record.attempts };
+    if (record.dueAt !== null) attempts[record.cause] = Math.max(0, (attempts[record.cause] ?? 1) - 1);
+    this.db.run(
+      "UPDATE card_recovery SET attempts = ?, due_at = ?, note = ? WHERE project = ? AND card_id = ?",
+      JSON.stringify(attempts),
+      this.now().toISOString(),
+      FREE_RETRY,
+      project,
+      card,
+    );
+    return true;
+  }
+
+  /**
+   * The cause of these blocked cards is gone (CI runs again, FIX-97): their retry is due now, whatever their attempts
+   * so far, which stay counted. Returns the cards made due.
+   */
+  resumeNow(project: string, causes: readonly BlockCause[]): string[] {
+    const now = this.now().toISOString();
+    const cards = this.db
+      .all<Row>("SELECT * FROM card_recovery WHERE project = ?", project)
+      .filter((r) => (causes as readonly string[]).includes(r.cause))
+      .map((r) => r.card_id);
+    for (const card of cards)
+      this.db.run(
+        "UPDATE card_recovery SET due_at = ?, note = NULL WHERE project = ? AND card_id = ?",
+        now,
+        project,
+        card,
+      );
+    return cards;
   }
 
   /** Forget the card's recovery: it is done or cancelled, or the user retried it. */
@@ -283,7 +373,23 @@ export async function rebaseOnto(
   return { moved: true, conflicts };
 }
 
-const MARKER = /^(<{7}( |$)|={7}$|>{7}( |$))/m;
+/**
+ * Bring a card's branch onto `base` before its pull request and before each review round (early integration, FIX-138,
+ * ADR 0062): its new migrations are renumbered after `base`'s highest and their registries merge with git's union
+ * driver, as at merge (ADR 0057), then the branch is rebased as rebaseOnto does, stopping on its conflicts for the
+ * fang. Call it with `base` fetched and the worktree clean.
+ */
+export async function integrateOnto(
+  git: Git,
+  worktree: string,
+  base: string,
+  message: string,
+): Promise<{ moved: boolean; conflicts: string[]; renumbered: Renumbering[] }> {
+  const renumbered = await numberMigrations(git, worktree, base, message);
+  for (const registry of await touchedRegistries(git, worktree, base)) await git.unionMerge(registry);
+  const step = await rebaseOnto(git, base, message);
+  return { moved: step.moved || renumbered.length > 0, conflicts: step.conflicts, renumbered };
+}
 
 /**
  * Finish a rebase whose conflicts a fang resolved. Resolves with the files still unresolved (conflict markers left in
@@ -292,7 +398,7 @@ const MARKER = /^(<{7}( |$)|={7}$|>{7}( |$))/m;
 export async function finishRebase(git: Git, worktree: string, conflicts: string[]): Promise<string[]> {
   const marked = conflicts.filter((f) => {
     try {
-      return MARKER.test(readFileSync(join(worktree, f), "utf8"));
+      return CONFLICT_MARKER.test(readFileSync(join(worktree, f), "utf8"));
     } catch {
       // Deleted while resolving: a valid resolution.
       return false;
@@ -306,6 +412,37 @@ export async function finishRebase(git: Git, worktree: string, conflicts: string
     .split("\n")
     .filter((f) => f !== "");
   return left.length > 0 ? left : conflicts;
+}
+
+/**
+ * Give a worktree back the work kept for its branch (FIX-137): every path whose content on each side of the
+ * operation is what it was when kept gets its kept content, staged. Paths the default branch or the card changed
+ * since, and conflicts nobody had resolved, are left as they are. Returns the paths given back.
+ */
+export async function restoreKept(git: Git, branch: string): Promise<string[]> {
+  const kept = await git.readKept(branch);
+  if (!kept) return [];
+  const now = await git.sides();
+  const differing = async (side: string) =>
+    (await git.run("diff", "--name-only", "--no-renames", "-z", side, kept.ref, "--"))
+      .split("\0")
+      .filter((f) => f !== "");
+  const paths = new Set([...(await differing(kept.sides.main)), ...(await differing(kept.sides.card))]);
+  const blob = async (commit: string, path: string) =>
+    (await git.tryRun("rev-parse", "--verify", "--quiet", `${commit}:${path}`)).out;
+  const restored: string[] = [];
+  for (const path of paths) {
+    if (kept.undecided.includes(path)) continue;
+    let same = true;
+    for (const side of ["main", "card", "base"] as const)
+      same &&= (await blob(kept.sides[side], path)) === (await blob(now[side], path));
+    if (!same) continue;
+    const spec = `:(literal)${path}`;
+    if ((await blob(kept.ref, path)) === "") await git.run("rm", "-q", "-f", "--ignore-unmatch", "--", spec);
+    else await git.run("checkout", kept.ref, "--", spec);
+    restored.push(path);
+  }
+  return restored;
 }
 
 /** How each lockfile is regenerated from its manifest, keeping the default branch's resolutions (FIX-87). */

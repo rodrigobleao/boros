@@ -185,7 +185,7 @@ describe("prey evidence", () => {
 });
 
 describe("vendor-neutral quota", () => {
-  it("maps Codex primary and secondary limits to session and weekly windows", () => {
+  it("maps Codex primary and secondary limits to session and weekly windows, as fractions", () => {
     const now = Date.parse("2026-12-03T12:00:00Z");
     const events = rateLimits(
       {
@@ -202,17 +202,19 @@ describe("vendor-neutral quota", () => {
         type: "rate_limit",
         window: "session",
         windowMinutes: 300,
-        utilizationPct: 42,
+        utilization: 0.42,
         resetsAt: "2026-12-03T13:00:00.000Z",
         rejected: false,
+        source: "rate_limits",
       },
       {
         type: "rate_limit",
         window: "weekly",
         windowMinutes: 10080,
-        utilizationPct: 10,
+        utilization: 0.1,
         resetsAt: null,
         rejected: false,
+        source: "rate_limits",
       },
     ]);
   });

@@ -12,8 +12,14 @@ description: Use to close an interview (feature spec, architecture decision, bug
   card first (`produces`); cards on the other side `consume` it and wait for it.
 - Write scopes as narrow as possible; cards that can run in parallel never overlap. Cards whose write scopes overlap
   must have a dependency between them (direct or through other cards); never rely on the scheduler's queue order.
+- A Ready card's write scope holds at most `scheduler.scopeCap` entries (20 by default; a glob counts as one): the
+  heart refuses `create_cards` and `promote_card` for a wider card. Split wider work into cards under the cap, chained
+  by `dependsOn`. Name the files a card changes rather than a folder another merge split: `<dir>/**` holds every
+  module of that folder and makes the card wait for any card on it.
 - Order inside a version: contracts and data → walking skeleton (thinnest end-to-end flow with CI) → features →
   hardening. Records (ADRs, rules, prey adoptions) come first when later cards depend on them.
+- An ADR records a decision. A new ADR's number in a card is provisional: the merge assigns the final one (ADR 0065).
+  Name it in the write scope as `docs/adr/*-what.md`, and in other cards by its title until it merges.
 - Versions: `v0` walking skeleton, `v1` MVP, then increments.
 - Ids: the heart assigns them. Write placeholders, `<AREA>-?<label>` (`WEB-?1`), also in `dependsOn` between new
   cards, and take the final ids from the action's result.

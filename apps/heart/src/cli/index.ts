@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { join } from "node:path";
 import { execa } from "execa";
 import { Passkeys } from "../auth/passkeys";
+import { ConfigError, configFile } from "../config/config";
+import { GitHubBackend } from "../core/backend";
 import { Hub } from "../core/hub";
 import { Db } from "../db/database";
 import { EVAL_USAGE, formatSuite, parseEvalArgs } from "../evals/cli";
@@ -12,32 +13,50 @@ import { runEval } from "../evals/run";
 import { EvalStore } from "../evals/store";
 import { evalTempRoot } from "../evals/temp";
 import { Git } from "../git";
+import { GitHub } from "../github/github";
 import { pushHealth } from "../notifications/notifier";
-import { borosPaths } from "../paths";
+import { type BorosPaths, borosPaths, dataDir } from "../paths";
 import { loadPrey } from "../prey/prey";
-import { BOROS_SLUG, PREY_SLUG, Projects } from "../projects";
+import { Projects } from "../projects";
 import { replicaChecks, replicaDir } from "../replica/replica";
+import { AcpAdapter } from "../runtimes/acp";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
 import { FakeAdapter } from "../runtimes/fake";
+import { MacKeychain } from "../secrets/keys";
 import { Instructions } from "../sessions/instructions";
 import { SessionManager } from "../sessions/manager";
 import { SettingsStore, settingsPaths } from "../settings/store";
-import { ensureIdentity, isMountPoint, resolveHome, volumeOf } from "../volume/home";
-import { CONTROL_USAGE, controlRequest, sendControl } from "./control";
-import { expectedHomeId, stateVolumeChecks } from "./doctor";
+import { adoptRelease } from "../update/adopt";
+import { heartService } from "../update/heart-service";
+import { moveLogPath } from "../update/move-log";
+import { releaseStatus } from "../update/release-status";
+import { type LaunchdService, relaunchDetached } from "../update/service";
+import { readWaitStatus, waitingMessage, waitStatusFile } from "../volume/wait";
 import {
-  heartPlist,
-  imageForMount,
-  HEART_LABEL as LABEL,
-  MOUNT_SCRIPT,
-  PASSED_ENV,
-  VOLUME_LABEL,
-  volumePlist,
-} from "./install";
-import { runIsolationTest } from "./isolation";
+  CONTROL_USAGE,
+  type ControlDeps,
+  controlRequest,
+  noTokenMessage,
+  readHeartRuns,
+  runControl,
+  sendControl,
+} from "./control";
+import { expectedHomeId, homeChecks, homeProblem, installedHeartHome, stateVolumeChecks } from "./doctor";
+import { EVAL_CASES_USAGE, type EvalCasesCommand, parseEvalCaseArgs, runEvalCases } from "./eval-cases";
+import { INSTALL_USAGE, install, HEART_LABEL as LABEL, migrateInstall, plistPath } from "./install";
+import { type IsolatedRuntime, runIsolationTest } from "./isolation";
+import { KEY_USAGE, readHidden, runKeyCommand } from "./keys";
+import { MOVE_USAGE, move, parseMoveArgs, type ServiceController } from "./move";
+import {
+  formatWatchdogStatus,
+  installWatchdog,
+  readWatchdogStatus,
+  requestWatchdogRestart,
+  WATCHDOG_BUNDLER,
+  WATCHDOG_USAGE,
+} from "./watchdog";
 
-const paths = borosPaths();
 const say = (s: string) => process.stdout.write(`${s}\n`);
 const ok = (s: string) => say(`  [ok]   ${s}`);
 const warn = (s: string) => say(`  [warn] ${s}`);
@@ -47,174 +66,14 @@ async function has(cmd: string, args: string[] = ["--version"]): Promise<boolean
   return (await execa(cmd, args, { reject: false })).exitCode === 0;
 }
 
-function plistPath(label = LABEL) {
-  return join(homedir(), "Library/LaunchAgents", `${label}.plist`);
-}
-
-async function install() {
-  say("Installing boros");
-  // Never create the state folder where an unmounted volume should be: it would hide the real state.
-  const realHome = resolveHome(paths.home);
-  const volume = volumeOf(realHome);
-  if (volume && !isMountPoint(volume)) {
-    fail(`the volume ${volume} that holds ${realHome} is not mounted: mount it, then run install again`);
-    process.exitCode = 1;
-    return;
-  }
-  mkdirSync(paths.home, { recursive: true });
-  for (const d of [
-    paths.transcripts,
-    paths.mounts,
-    paths.worktrees,
-    paths.references,
-    paths.logs,
-    paths.stores,
-    paths.status,
-  ])
-    mkdirSync(d, { recursive: true });
-  const identity = ensureIdentity(paths.home);
-  ok(`state folder ${realHome} (identity ${identity.id})`);
-
-  // boros-settings: a private repo with your settings and project registry (decision 50).
-  mkdirSync(paths.settingsRepo, { recursive: true });
-  const sgit = new Git(paths.settingsRepo);
-  if (!existsSync(join(paths.settingsRepo, ".git"))) {
-    await sgit.run("init", "-q", "-b", "main");
-    writeFileSync(
-      join(paths.settingsRepo, "README.md"),
-      "# boros-settings\n\nYour boros settings and project registry. Committed automatically by boros.\n",
-    );
-    await sgit.commitAll("chore: init boros-settings");
-    if (await has("gh", ["auth", "status"])) {
-      const r = await execa(
-        "gh",
-        ["repo", "create", "boros-settings", "--private", "--source", paths.settingsRepo, "--push"],
-        { reject: false },
-      );
-      r.exitCode === 0
-        ? ok("created private GitHub repo boros-settings")
-        : warn(`could not create boros-settings on GitHub: ${r.stderr.trim()}`);
-    } else warn("gh is not logged in: boros-settings stays local until you run `gh auth login` and push it");
-  }
-  ok(`settings repo ${paths.settingsRepo}`);
-
-  // The eval suite (ADR 0034): a private repository no agent session can read or write.
-  const evalsDir = await ensureEvalsDir(
-    new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain)).get().evals.dir,
-  );
-  ok(`eval suite ${evalsDir}`);
-
-  // The heart clones private repositories (new projects, reference implementations) over HTTPS with gh's token.
-  if (await has("gh", ["auth", "status"])) {
-    (await execa("gh", ["auth", "setup-git"], { reject: false })).exitCode === 0
-      ? ok("git uses your GitHub login for HTTPS")
-      : warn("could not run `gh auth setup-git`: cloning private repositories may fail");
-  }
-
-  // The prey lives in its own repository (boros-prey), next to your projects.
-  if (!existsSync(paths.prey)) {
-    const r = await execa("gh", ["repo", "clone", "boros-prey", paths.prey], { reject: false });
-    r.exitCode === 0
-      ? ok(`cloned your boros-prey into ${paths.prey}`)
-      : warn(`no prey at ${paths.prey}: push the boros-prey repository to GitHub, then run install again`);
-  }
-
-  // Register boros and its prey as projects: they evolve through cards like any other.
-  const projects = new Projects(paths.projectsFile);
-  const github = async (dir: string, fallback: string) => {
-    const remote = await new Git(dir).tryRun("remote", "get-url", "origin");
-    return remote.ok ? (remote.out.match(/github\.com[:/](.+?)(\.git)?$/)?.[1] ?? fallback) : fallback;
-  };
-  if (!projects.list().some((p) => p.slug === BOROS_SLUG)) {
-    projects.upsert({
-      slug: BOROS_SLUG,
-      name: "boros",
-      repos: [{ name: "boros", path: paths.repo, github: await github(paths.repo, "me/boros") }],
-    });
-    ok("registered the boros project");
-  }
-  if (existsSync(paths.prey) && !projects.list().some((p) => p.slug === PREY_SLUG)) {
-    projects.upsert({
-      slug: PREY_SLUG,
-      name: "boros prey",
-      repos: [
-        {
-          name: "boros-prey",
-          path: paths.prey,
-          github: await github(paths.prey, "me/boros-prey"),
-        },
-      ],
-    });
-    ok("registered the prey project");
-  }
-
-  if (platform() === "darwin") {
-    const node = process.execPath;
-    const tsx = join(paths.repo, "apps/heart/node_modules/.bin/tsx");
-    const agents = join(homedir(), "Library/LaunchAgents");
-    mkdirSync(agents, { recursive: true });
-    const env: Record<string, string> = {
-      PATH: `${process.env.PATH}:${join(node, "..")}`,
-      NODE_OPTIONS: "--disable-warning=ExperimentalWarning",
-    };
-    for (const key of PASSED_ENV) {
-      const value = process.env[key];
-      if (value) env[key] = value;
-    }
-    writeFileSync(
-      plistPath(),
-      heartPlist({
-        program: [tsx, join(paths.repo, "apps/heart/src/main.ts")],
-        repo: paths.repo,
-        stateDir: realHome,
-        homeId: identity.id,
-        logs: paths.logs,
-        env,
-      }),
-    );
-    const domain = `gui/${process.getuid?.()}`;
-    await execa("launchctl", ["bootout", `${domain}/${LABEL}`], { reject: false });
-    await execa("launchctl", ["bootstrap", domain, plistPath()], { reject: false });
-    ok("heart installed as a launchd service (starts at login and when its state folder appears)");
-
-    if (volume) {
-      // The repository may live on the volume too: the agent's script and log stay outside it.
-      const info = await execa("hdiutil", ["info"], { reject: false });
-      const image = process.env.BOROS_VOLUME_IMAGE ?? imageForMount(info.stdout, volume);
-      const support = join(homedir(), "Library/Application Support/boros");
-      const script = join(support, "mount-volume.sh");
-      mkdirSync(support, { recursive: true });
-      copyFileSync(MOUNT_SCRIPT, script);
-      chmodSync(script, 0o755);
-      writeFileSync(
-        plistPath(VOLUME_LABEL),
-        volumePlist({ script, mount: volume, image, logs: join(homedir(), "Library/Logs") }),
-      );
-      await execa("launchctl", ["bootout", `${domain}/${VOLUME_LABEL}`], { reject: false });
-      await execa("launchctl", ["bootstrap", domain, plistPath(VOLUME_LABEL)], { reject: false });
-      image
-        ? ok(`volume agent mounts ${image} at ${volume} (at login and whenever a disk appears)`)
-        : warn(`no disk image found for ${volume}: the volume agent mounts it by name with diskutil`);
-    }
-  } else {
-    warn("not macOS: start the heart yourself with `pnpm boros start`");
-  }
-
-  await pair();
-  say(
-    "\nNext: expose the UI to your devices with  tailscale serve --bg 7414  and open the https://…ts.net address.",
-  );
-  await doctor(false);
-}
-
-async function pair() {
+async function pair(paths: BorosPaths) {
   const db = new Db(paths.db);
   const code = new Passkeys(db).newPairingCode();
   db.close();
   say(`\nPairing code for a new device: ${code} (valid 10 minutes)`);
 }
 
-async function doctor(withIsolation: boolean) {
+async function doctor(paths: BorosPaths, withIsolation: boolean) {
   say("\nboros doctor");
   let problems = 0;
   const check = (cond: boolean, good: string, bad: string, isWarning = false) => {
@@ -225,7 +84,11 @@ async function doctor(withIsolation: boolean) {
       problems++;
     }
   };
-  const volume = stateVolumeChecks(paths.home, { expectedId: expectedHomeId(process.env, plistPath()) });
+  for (const c of homeChecks(process.env, plistPath(homedir())))
+    check(c.status === "ok", c.text, c.text, c.status === "warn");
+  const volume = stateVolumeChecks(paths.home, {
+    expectedId: expectedHomeId(process.env, plistPath(homedir())),
+  });
   for (const c of volume) check(c.status === "ok", c.text, c.text, c.status === "warn");
   check(await has("git"), "git", "git is not installed");
   check(await has("gh"), "GitHub CLI", "gh is not installed: brew install gh");
@@ -304,8 +167,25 @@ async function doctor(withIsolation: boolean) {
     !codexEnabled,
   );
 
+  // An ACP agent (OpenCode…) plays fang or handoff only after it passes the isolation test below.
+  const acpConfig = settings?.get().runtimes.acp;
+  const acpEnabled = acpConfig?.enabled ?? false;
+  if (acpConfig) {
+    const acp = await new AcpAdapter({ config: () => acpConfig }).status();
+    check(
+      acp.installed || !acpEnabled,
+      acp.installed ? `ACP agent ${acp.version}` : "ACP agent disabled",
+      acp.detail,
+      !acpEnabled,
+    );
+  }
+
   if (withIsolation && settings) {
-    const runtimes: Array<"claude" | "codex"> = codexEnabled ? ["claude", "codex"] : ["claude"];
+    const runtimes: IsolatedRuntime[] = [
+      "claude",
+      ...(codexEnabled ? (["codex"] as const) : []),
+      ...(acpEnabled ? (["acp"] as const) : []),
+    ];
     for (const runtime of runtimes) {
       const r = await runIsolationTest(runtime, paths, settings);
       check(
@@ -321,14 +201,38 @@ async function doctor(withIsolation: boolean) {
   return problems;
 }
 
+/** `boros eval extract|seed …` (ADR 0034): cases made from the project's merged cards, read from GitHub. */
+async function evalCases(paths: BorosPaths, command: EvalCasesCommand): Promise<number> {
+  try {
+    const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
+    const projects = new Projects(paths.projectsFile);
+    say(
+      await runEvalCases(
+        {
+          project: (slug) => projects.get(slug),
+          backend: new GitHubBackend(() => GitHub.fromGhCli()),
+          evalsDir: settings.get().evals.dir,
+        },
+        command,
+      ),
+    );
+    return 0;
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
+}
+
 /**
  * `boros eval run …` (ADR 0034): runs the selection on this Mac with the current brain, with no GitHub backend, and
  * stores the results in the heart's database.
  */
-async function evals(args: string[]): Promise<number> {
+async function evals(paths: BorosPaths, args: string[]): Promise<number> {
+  const command = parseEvalCaseArgs(args);
+  if (command) return evalCases(paths, command);
   const parsed = parseEvalArgs(args);
   if (!parsed) {
-    say(`usage: ${EVAL_USAGE}`);
+    say(`usage: ${EVAL_USAGE}\n${EVAL_CASES_USAGE}`);
     return 1;
   }
   const { isolationResults } = await import("../main");
@@ -347,6 +251,7 @@ async function evals(args: string[]): Promise<number> {
         claude: new ClaudeAdapter(paths.mounts),
         codex: new CodexAdapter(),
         fake: new FakeAdapter(),
+        acp: new AcpAdapter({ config: () => settings.get().runtimes.acp }),
       },
       transcriptsDir: paths.transcripts,
       usage: { onRateLimit: () => {} },
@@ -380,22 +285,234 @@ async function evals(args: string[]): Promise<number> {
   }
 }
 
-async function upgrade() {
+/**
+ * Restarts the heart's agent from its plist file (launchd caches the definition it loaded). `bootout` returns before
+ * the job is gone, so a detached script waits for it and retries the `bootstrap` until the agent is loaded.
+ */
+function reloadAgent(paths: BorosPaths, service: LaunchdService): void {
+  const log = moveLogPath(paths.home);
+  relaunchDetached(service, { log, delaySeconds: 0 });
+  say(`Restarting the heart in the background; each step is logged in ${log}`);
+}
+
+/**
+ * Moves the heart to the newest release in the release checkout (ADR 0042). Returns false when there is no release
+ * yet, so the caller keeps the heart on main.
+ */
+async function toRelease(paths: BorosPaths): Promise<boolean> {
+  say(`
+Preparing the release checkout ${paths.release}`);
+  const r = await adoptRelease({
+    repo: paths.repo,
+    release: paths.release,
+    home: paths.home,
+    service: heartService(),
+    relaunch: async (service) => reloadAgent(paths, service),
+  });
+  if (r.status === "adopted") {
+    ok(`the heart runs ${r.tag} from ${paths.release}; merging into main no longer restarts it`);
+    return true;
+  }
+  if (r.status === "no-release")
+    warn("no vX.Y.Z release yet: the heart runs from main until the first release");
+  else warn(`the heart stays where it runs: ${r.why}`);
+  return false;
+}
+
+async function upgrade(paths: BorosPaths) {
   say("Upgrading boros");
+  // With releases, an upgrade is a move to the newest release; the development checkout is left as it is.
+  if (await toRelease(paths)) return;
   const git = new Git(paths.repo);
   await git.run("pull", "--ff-only");
   await execa("pnpm", ["install", "--frozen-lockfile"], { cwd: paths.repo, stdio: "inherit" });
   await execa("pnpm", ["build"], { cwd: paths.repo, stdio: "inherit" });
-  if (platform() === "darwin")
-    await execa("launchctl", ["kickstart", "-k", `gui/${process.getuid?.()}/${LABEL}`], { reject: false });
+  if (platform() === "darwin") {
+    const domain = `gui/${process.getuid?.()}`;
+    // An older install kept the locations in the heart's plist: move them to the config file and reload the agent.
+    const migration = migrateInstall({ userHome: homedir(), configFile: configFile() });
+    if (migration.status === "migrated") {
+      reloadAgent(paths, { label: LABEL, plist: plistPath(homedir()), domain });
+      ok(`the heart's locations are now in ${configFile()}; its logs go to ~/Library/Logs/boros`);
+    } else {
+      if (migration.status === "refused") {
+        for (const p of migration.problems) warn(p);
+        warn("the heart's plist was left as it is, so it keeps those folders");
+      }
+      await execa("launchctl", ["kickstart", "-k", `${domain}/${LABEL}`], { reject: false });
+    }
+  }
   ok("upgraded; the heart migrates its database on start");
 }
 
+/** Installs the watchdog's own copy and launchd agent (ADR 0041); macOS only. */
+async function setUpWatchdog(paths: BorosPaths): Promise<boolean> {
+  if (platform() !== "darwin") {
+    warn("not macOS: the watchdog runs only as a launchd agent");
+    return false;
+  }
+  const result = await installWatchdog({
+    paths,
+    port: new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain)).get().web.port,
+    uid: process.getuid?.() ?? 0,
+    userHome: homedir(),
+    nodePath: process.execPath,
+    bundle: async (out) => {
+      await execa(process.execPath, [WATCHDOG_BUNDLER, out]);
+    },
+    run: async (cmd, args) => {
+      const r = await execa(cmd, args, { reject: false });
+      return { exitCode: r.exitCode ?? 1, stdout: String(r.stdout), stderr: String(r.stderr) };
+    },
+  });
+  result.ok ? ok(result.text) : fail(result.text);
+  return result.ok;
+}
+
+/** `boros watchdog status|restart|install`: works without the heart. */
+async function watchdog(paths: BorosPaths, args: string[]): Promise<number> {
+  switch (args[0]) {
+    case "status":
+      say(formatWatchdogStatus(readWatchdogStatus(paths.home), new Date()));
+      return 0;
+    case "restart": {
+      const r = await requestWatchdogRestart({
+        home: paths.home,
+        now: () => new Date(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      });
+      r.ok ? ok(r.text) : fail(r.text);
+      return r.ok ? 0 : 1;
+    }
+    case "install":
+      return (await setUpWatchdog(paths)) ? 0 : 1;
+    default:
+      say(`usage: ${WATCHDOG_USAGE}`);
+      return 1;
+  }
+}
+
+async function runInstall(argv: string[]) {
+  const result = await install(argv, {
+    env: process.env,
+    input: process.stdin,
+    output: process.stdout,
+    userHome: homedir(),
+    configFile: configFile(),
+    platform: platform(),
+    run: async (cmd, args) => {
+      const r = await execa(cmd, args, { reject: false });
+      return { exitCode: r.exitCode ?? 1, stdout: String(r.stdout), stderr: String(r.stderr) };
+    },
+    nodePath: process.execPath,
+    uid: process.getuid?.() ?? 0,
+    ensureEvals: (paths) =>
+      ensureEvalsDir(new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain)).get().evals.dir),
+  });
+  if (!result.ok) {
+    process.exitCode = 1;
+    return;
+  }
+  await toRelease(result.paths);
+  if (platform() === "darwin") await setUpWatchdog(result.paths);
+  await pair(result.paths);
+  say(
+    "\nNext: expose the UI to your devices with  tailscale serve --bg 7414  and open the https://…ts.net address.",
+  );
+  await doctor(result.paths, false);
+}
+
+/** The heart's launchd agent: stopped with bootout, started again from its (possibly rewritten) plist. */
+function launchdService(): ServiceController {
+  const domain = `gui/${process.getuid?.()}`;
+  if (platform() !== "darwin")
+    return {
+      stop: async () => {
+        warn("not macOS: stop the heart yourself before the copy");
+      },
+      start: async () => {
+        warn("not macOS: start the heart yourself with `pnpm boros start`");
+      },
+    };
+  return {
+    // Not loaded is fine: the heart is stopped either way.
+    stop: async () => {
+      await execa("launchctl", ["bootout", `${domain}/${LABEL}`], { reject: false });
+    },
+    start: async () => {
+      const r = await execa("launchctl", ["bootstrap", domain, plistPath(homedir())], { reject: false });
+      if (r.exitCode !== 0) throw new Error(`launchctl bootstrap failed: ${String(r.stderr).trim()}`);
+    },
+  };
+}
+
+/** `boros move …`: relocates the data and/or projects folder (docs/operations.md). */
+async function runMove(argv: string[]): Promise<number> {
+  const result = await move(parseMoveArgs(argv), {
+    env: process.env,
+    configFile: configFile(),
+    userHome: homedir(),
+    service: launchdService(),
+    doctor: (paths) => doctor(paths, false),
+    say,
+  });
+  return result.status === "moved" ? 0 : 1;
+}
+
+/** The paths of this machine; an invalid config file stops every command with the file and the problem. */
+function loadPaths(): BorosPaths | null {
+  try {
+    return borosPaths();
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    fail(`${e.message}: fix or delete it, then run the command again`);
+    process.exitCode = 1;
+    return null;
+  }
+}
+
+/**
+ * What a control command needs to reach the running heart: its data folder (so BOROS_HOME, else the folder the
+ * installed heart uses), the CLI token there and the port.
+ */
+function controlTarget(paths: BorosPaths) {
+  const plist = plistPath(homedir());
+  const installed = process.env.BOROS_HOME === undefined ? installedHeartHome(process.env, plist) : null;
+  const { home, source } = installed ?? dataDir(process.env);
+  const at = borosPaths({ ...process.env, BOROS_HOME: home });
+  return {
+    home,
+    release: at.release,
+    homeProblem: () => homeProblem(process.env, plist),
+    deps: (): ControlDeps => {
+      if (!existsSync(at.cliToken))
+        throw new Error(noTokenMessage(at.cliToken, { source, config: paths.config, plist }));
+      const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
+      return { token: readFileSync(at.cliToken, "utf8").trim(), port: settings.get().web.port, fetch };
+    },
+  };
+}
+
+/** Runs a control command and prints its outcome. */
+async function control(command: string, deps: Parameters<typeof runControl>[1]): Promise<void> {
+  const outcome = await runControl(command, deps);
+  if (outcome.ok) say(outcome.text);
+  else {
+    fail(outcome.text);
+    process.exitCode = 1;
+  }
+}
+
+/** The only release command: the user's major (HEART-110). Daily, patch and stable releases need no command. */
+const RELEASE_USAGE = "boros release major          release the next major version (only you can)";
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
+  const paths = loadPaths();
+  if (!paths) return;
   switch (cmd) {
     case "install":
-      return install();
+      return runInstall(rest);
     case "start": {
       const { startHeart } = await import("../main");
       await startHeart({ demo: rest.includes("--demo") });
@@ -405,42 +522,91 @@ async function main() {
       await execa("launchctl", ["bootout", `gui/${process.getuid?.()}/${LABEL}`], { reject: false });
       return ok("heart stopped");
     case "pair":
-      return pair();
+      return pair(paths);
     case "doctor":
-      process.exitCode = (await doctor(rest.includes("--isolation"))) > 0 ? 1 : 0;
+      process.exitCode = (await doctor(paths, rest.includes("--isolation"))) > 0 ? 1 : 0;
       return;
     case "upgrade":
-      return upgrade();
+      return upgrade(paths);
     case "eval":
-      process.exitCode = await evals(rest);
+      process.exitCode = await evals(paths, rest);
+      return;
+    case "move":
+      process.exitCode = await runMove(rest);
+      return;
+    case "key":
+      process.exitCode = await runKeyCommand(rest, {
+        store: new MacKeychain(),
+        ais: () => new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain)).get().ais,
+        readSecret: readHidden,
+        say,
+      });
+      return;
+    case "release": {
+      // The major release happens only on the user's command (HEART-110, ADR 0061).
+      if (rest.length !== 1 || rest[0] !== "major") {
+        say(RELEASE_USAGE);
+        process.exitCode = 1;
+        return;
+      }
+      const target = controlTarget(paths);
+      return control("release", {
+        homeProblem: target.homeProblem,
+        waiting: () => readWaitStatus(waitStatusFile()),
+        send: async () => sendControl(target.deps(), { path: "/api/cli/release/major", body: {} }),
+      });
+    }
+    case "watchdog":
+      process.exitCode = await watchdog(paths, rest);
       return;
     default: {
       const request = controlRequest([cmd ?? "", ...rest]);
+      const waiting = () => readWaitStatus(waitStatusFile());
+      // `boros status` alone, while the boot step waits for its volume: say so rather than the usage.
+      const waitingNow = !request && cmd === "status" ? waiting() : null;
+      if (waitingNow) return say(waitingMessage(waitingNow));
+      // Which release the heart runs and the newest one (ADR 0042), before the project's status.
+      const target = controlTarget(paths);
+      if (cmd === "status") {
+        const wrongHome = target.homeProblem();
+        if (wrongHome) {
+          fail(wrongHome);
+          process.exitCode = 1;
+          return;
+        }
+        say(
+          await releaseStatus({
+            release: target.release,
+            home: target.home,
+            repo: paths.repo,
+            heart: async () => readHeartRuns(target.deps()),
+          }).catch((e: unknown) => `Release: unknown (${e instanceof Error ? e.message : String(e)})`),
+        );
+      }
+      if (!request && cmd === "status") return;
       if (!request) {
         say("usage: boros <install | start [--demo] | stop | pair | doctor [--isolation] | upgrade>");
         say(`       ${EVAL_USAGE}`);
+        say(`       ${EVAL_CASES_USAGE.replaceAll("\n", "\n       ")}`);
+        say(`       ${INSTALL_USAGE}`);
+        say(`       ${MOVE_USAGE}`);
+        say(`       ${KEY_USAGE}`);
+        say(`       ${RELEASE_USAGE}`);
+        say(`       ${WATCHDOG_USAGE}`);
         say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);
         return;
       }
-      if (!existsSync(paths.cliToken)) {
-        fail(`no CLI token at ${paths.cliToken}: start the heart once (it creates it)`);
-        process.exitCode = 1;
-        return;
-      }
-      const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
-      try {
-        say(
-          await sendControl(
-            { token: readFileSync(paths.cliToken, "utf8").trim(), port: settings.get().web.port, fetch },
-            request,
-          ),
-        );
-      } catch (e) {
-        fail(e instanceof Error ? e.message : String(e));
-        process.exitCode = 1;
-      }
+      // The token and the settings may be on a volume that is not mounted: runControl reports the wait then.
+      return control(cmd ?? "", {
+        homeProblem: target.homeProblem,
+        waiting,
+        send: async () => sendControl(target.deps(), request),
+      });
     }
   }
 }
 
-void main();
+main().catch((e: unknown) => {
+  fail(e instanceof Error ? e.message : String(e));
+  process.exitCode = 1;
+});
