@@ -55,7 +55,7 @@ export class SettingsStore {
 
   /**
    * Apply a partial update. Validates the whole result before writing anything. A patch of an older shape (the AI
-   * list's entries with roles, or the `roles` matrix) is converted to the routing matrix (ADR 0051).
+   * list's entries with roles, or the `roles` matrix) is converted to the routing matrix (ADR 0056).
    */
   update(patch: unknown): Settings {
     const next = SettingsSchema.parse(deepMerge(this.current, migrateRouting(patch, this.current)));

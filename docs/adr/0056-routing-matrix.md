@@ -1,4 +1,4 @@
-# 0051. Routing as an explicit role × risk matrix
+# 0056. Routing as an explicit role × risk matrix
 
 - Status: accepted
 - Date: 2026-12-09

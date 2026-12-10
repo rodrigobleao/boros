@@ -375,7 +375,7 @@ export class Heart extends mixins<HeartMethods>(
         agentTemp: this.agentTempDirs,
       },
       liveSessions: () => this.sessions.liveIds(),
-      // A session that outlived a restart (ADR 0052) still works in its card's folders, though the card is not running.
+      // A session that outlived a restart (ADR 0058) still works in its card's folders, though the card is not running.
       runningCards: () => new Set([...this.running.keys(), ...this.sessions.liveCards()]),
       cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
       removeWorktree: (project, card, path) => this.removeEndedWorktree(project, card, path),
@@ -608,7 +608,7 @@ export class Heart extends mixins<HeartMethods>(
         this.lessons.isBusy() || this.busyCards().some((key) => this.endsBefore(key, deadline)),
       checkpoint: () => this.checkpointRunning(),
       batchMs: () => d.settings.get().scheduler.updateBatchMinutes * 60_000,
-      // The drain happens only before an update that replaces the session supervisor (ADR 0052).
+      // The drain happens only before an update that replaces the session supervisor (ADR 0058).
       drainMs: () => d.settings.get().scheduler.updateDrainMinutes * 60_000,
       replacesSupervisor: async (from, to) => {
         const supervisor = d.supervisor;

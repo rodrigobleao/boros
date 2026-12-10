@@ -56,7 +56,7 @@ export class HeartLifecycle {
       .then(() => this.readQuotas(true))
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
       // The first sweep removes the temp folders of sessions that did not outlive the restart; those reattached to
-      // under the supervisor are live, and their cards' folders are kept (ADR 0052).
+      // under the supervisor are live, and their cards' folders are kept (ADR 0058).
       .then(() => this.sweepDisk())
       // Agent turns never hold up recovery: lick all resumes last, its interviews in the background.
       .then(() => this.resumeInterviews())
@@ -121,7 +121,7 @@ export class HeartLifecycle {
    * not released yet: it stays blocked, for its automatic retry or the user. The next tick starts the Ready ones again
    * by itself, ahead of new cards and whether or not their project eats (see resumeRecovered).
    *
-   * Sessions the session supervisor kept running are attached to again, with all their output (ADR 0052): chats go
+   * Sessions the session supervisor kept running are attached to again, with all their output (ADR 0058): chats go
    * on; a card's fang finishes its turn first, and only then does its card go back to Ready. Every other session ends.
    */
   async recover(this: Heart): Promise<string[]> {

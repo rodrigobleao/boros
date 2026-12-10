@@ -42,7 +42,7 @@ function repo(oldest: number, files: Record<string, string> = {}) {
 
 const speaks = (protocol: number) => async () => protocol;
 
-describe("whether a self-update replaces the session supervisor (ADR 0052)", { timeout: 30_000 }, () => {
+describe("whether a self-update replaces the session supervisor (ADR 0058)", { timeout: 30_000 }, () => {
   it("does not for a change to the heart alone", async () => {
     const r = repo(1);
     const to = r.commit("apps/heart/src/scheduler/next.ts");

@@ -220,7 +220,7 @@ export class UsageTracker {
   }
 
   /**
-   * Update from a runtime's read-only quota reader (ADR 0049), starting no model turn. With `maxAgeMs` a reading
+   * Update from a runtime's read-only quota reader (ADR 0055), starting no model turn. With `maxAgeMs` a reading
    * younger than that is kept. A failing reader leaves the reading as it was and is reported with its cause.
    */
   async refresh(

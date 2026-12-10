@@ -7,7 +7,7 @@ export type SectionStorage = Pick<Storage, "getItem" | "setItem">;
 // A getter, because merely reading `window.localStorage` throws when the browser blocks storage.
 const deviceStorage = (): SectionStorage => window.localStorage;
 
-/** The AI tab (ADR 0051): it replaced the Models, Roles, AI list and Routing sections. */
+/** The AI tab (ADR 0056): it replaced the Models, Roles, AI list and Routing sections. */
 export const AI_SECTION = "ai";
 
 /** Ids of the sections the AI tab replaced: a link or a saved state that names one opens the AI tab. */

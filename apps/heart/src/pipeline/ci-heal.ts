@@ -95,7 +95,7 @@ export class RunnerCi {
           if (hasRemote) {
             // Another card may have merged meanwhile: bring the branch up to date.
             await m.git.tryRun("fetch", "origin");
-            // New migrations take their numbers now, after those already merged (FIX-108, ADR 0052).
+            // New migrations take their numbers now, after those already merged (FIX-108, ADR 0057).
             const title = `${card.type}(${card.id}): ${card.title}`;
             if (!(await bringUpToDate(wt, worktree, base, title)).ok) return { kind: "conflict" };
             await wt.run("push", "--force-with-lease", "origin", branch);

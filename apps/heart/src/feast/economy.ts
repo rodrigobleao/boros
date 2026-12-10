@@ -34,7 +34,7 @@ export class Economy {
     },
   ) {}
 
-  /** The runtime whose quota Feast plans around: the first AI of the fang row's default chain (ADR 0051). */
+  /** The runtime whose quota Feast plans around: the first AI of the fang row's default chain (ADR 0056). */
   runtime(): RuntimeId {
     const s = this.d.settings.get();
     const fangs = s.routing.matrix.fang.default.flatMap((id) => s.ais.filter((e) => e.id === id));

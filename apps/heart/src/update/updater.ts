@@ -98,7 +98,7 @@ export interface UpdaterDeps {
   /** How long running work may keep the update waiting before it is checkpointed (ms). Defaults to 10 minutes. */
   drainMs?: () => number;
   /**
-   * Whether updating from commit `from` to `to` replaces the session supervisor (ADR 0052). Only then does the update
+   * Whether updating from commit `from` to `to` replaces the session supervisor (ADR 0058). Only then does the update
    * drain and checkpoint running work; otherwise the sessions keep running in the supervisor and the restarted heart
    * attaches to them again. Defaults to always: sessions that run in the heart's own process end with it.
    */
@@ -144,7 +144,7 @@ export interface UpdaterDeps {
  * minutes restart the heart once per window. A critical fix, a rescue or a change to the update or recovery code
  * skips the window. Then the heart starts no new card or interview (see `holding`). An update of the heart alone
  * restarts at once (only work a restart cannot checkpoint holds it): the sessions run in the session supervisor and
- * the next heart attaches to them again (ADR 0052). An update that replaces the supervisor drains: small cards that
+ * the next heart attaches to them again (ADR 0058). An update that replaces the supervisor drains: small cards that
  * fit before the deadline may still start (backfill), and the update runs as soon as nothing runs that may still end
  * in time. Past the drain deadline, running cards are checkpointed and resume after the restart, so a continuous eat
  * never keeps boros on old code (ADR 0038). Work a restart cannot checkpoint (a merge, a card in review) is always
@@ -338,7 +338,7 @@ export class Updater {
       this.drainSince = this.now();
     }
     // Work a restart cannot checkpoint holds every update. Running cards hold only one that replaces the supervisor
-    // (ADR 0052), while they may still end before the drain deadline; a heart-only update restarts at once.
+    // (ADR 0058), while they may still end before the drain deadline; a heart-only update restarts at once.
     const { replaces } = await this.decide(git);
     const deadline = this.drainSince + this.drainMs();
     if (this.d.busy() && (this.unsafe() || (replaces && this.now() < deadline && this.endsBy(deadline))))

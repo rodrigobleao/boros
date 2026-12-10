@@ -46,7 +46,7 @@ on it like on any other project (it is registered as the `boros` project).
   lines. Each migration is its own file `apps/heart/src/db/migrations/NNNN-what.ts`, listed in `db/migrations.ts`.
   To add one, take the next number free on your branch (also as its `version`) and append it to the registry; a
   card's write scope names it as `apps/heart/src/db/migrations/*-what.ts`. Cards adding migrations run in parallel
-  and the heart renumbers them in merge order (ADR 0052); editing or deleting an existing migration stays exclusive.
+  and the heart renumbers them in merge order (ADR 0057); editing or deleting an existing migration stays exclusive.
 - Runtimes report quota in the vendor-neutral shape (`session` and `weekly` windows); nothing outside a runtime
   adapter may assume a specific vendor's limits.
 - Projects must never depend on boros: nothing boros-specific is written into a project's repository.

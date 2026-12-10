@@ -41,7 +41,7 @@ const NO_CONTEXT = new Proxy(
 
 /**
  * The inspector tools the heart named, as this supervisor's code describes them, each answered by the attached heart
- * (ADR 0052). A name this code does not know (a newer heart) is left out: the agent is never offered a tool it cannot
+ * (ADR 0058). A name this code does not know (a newer heart) is left out: the agent is never offered a tool it cannot
  * describe.
  */
 export function relayedInspector(names: string[], heart: HeartTools): InspectorTool[] {

@@ -1,4 +1,4 @@
-# 0052. Migrations numbered at merge
+# 0057. Migrations numbered at merge
 
 - Status: accepted
 - Date: 2026-12-09

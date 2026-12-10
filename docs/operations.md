@@ -141,7 +141,7 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
    section of `brain/CHANGELOG.md` and removes them.
 4. boros tags it and publishes a GitHub release, whose notes include the `brain/CHANGELOG.md` section.
 5. The heart moves `~/.boros/release` to the tag and restarts. A release that changes only the heart restarts at once:
-   agent sessions keep running in the session supervisor and the new heart attaches to them (ADR 0052). A release
+   agent sessions keep running in the session supervisor and the new heart attaches to them (ADR 0058). A release
    that replaces the supervisor first drains, the **drain before a supervisor update**: no new card starts, and cards
    still running after `scheduler.updateDrainMinutes` (default 10) are checkpointed and resume in their own runtime
    session after the restart (ADR 0038).
@@ -149,7 +149,7 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
 **Batched self-updates (FIX-75).** While the heart still follows `main`, merges into boros are collected for
 `scheduler.updateBatchMinutes` (default 45) before the update applies, so merges every few minutes cost one restart
 per window and eat keeps starting cards meanwhile. Once the window closes, a heart-only update restarts at once; only
-one that replaces the supervisor drains (ADR 0052). The board and the head show `update batched: applies at HH:MM
+one that replaces the supervisor drains (ADR 0058). The board and the head show `update batched: applies at HH:MM
 (N merges)`. A `priority:critical` fix, a rescue, or a change to `apps/heart/src/update/**` or
 `apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead. A heart running releases is not
 batched: a new tag (already a batch, or a patch release for a critical fix or a rescue) applies at the next safe
@@ -167,7 +167,7 @@ point. During the drain before a supervisor update:
 
 **A rollback** returns to the previous tag by itself: a release that does not load is never started, and one that
 does not become healthy after the restart is undone by the boot guard (ADR 0014). A release that fails to install,
-load or build is tried again an hour later and blocked only after three failed tries (ADR 0053); one the boot guard
+load or build is tried again an hour later and blocked only after three failed tries (ADR 0059); one the boot guard
 undid is not tried again. Blocked tags are listed in `~/.boros/release-blocked.json`. To correct a release that runs
 but misbehaves, merge a `FIX` card or ship a rescue: it is released at once.
 
@@ -198,7 +198,7 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 | a rescue round works, or its review | the card runs again on its branch; its rescue round is spent, so it never gets another one (ADR 0053) |
 | a `lick all` interview runs | the same chat and queue; an autonomous interview is told to continue |
 
-Agent sessions run in the **session supervisor** (ADR 0052), not in the heart, which is why they outlive it. If the
+Agent sessions run in the **session supervisor** (ADR 0058), not in the heart, which is why they outlive it. If the
 supervisor itself dies (its log is `logs/supervisor.log`), the sessions it ran are **lost**: each one's chat says so, a
 `heart.problem` notification tells you, a card whose fang was lost stops its run with that error (its work stays
 on its branch), and the next session starts a new supervisor. A self-update that changes the supervisor's code
@@ -289,7 +289,7 @@ package manager before the fang sees what is left.
 - `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles and changelogs (`CHANGELOG.md`,
   `changelog.d/`, `.changeset/`).
 - `scheduler.exclusivePaths`: globs two cards never write at once, besides existing migrations (`migrations/`,
-  `migrations.*`). Adding a numbered migration never waits (ADR 0052): a scope naming a file that does not exist yet
+  `migrations.*`). Adding a numbered migration never waits (ADR 0057): a scope naming a file that does not exist yet
   (`db/migrations/0020-what.ts`, or `db/migrations/*-what.ts` for whichever number is free) and the registry next to
   the folder (`db/migrations.ts`) are shared by any number of cards. When a card merges, the heart renumbers its new
   migrations after the highest on the default branch (in merge order, their `version` and every reference with

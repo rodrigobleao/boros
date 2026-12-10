@@ -31,7 +31,7 @@ runtimes:
       # OpenCode asks before it edits, runs a command or fetches, so boros answers from the session's policy.
       OPENCODE_CONFIG_CONTENT: '{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}'
 
-# The AI catalogue (ADR 0051): every AI routing may use, with what it can do. Who plays which role at which risk is
+# The AI catalogue (ADR 0056): every AI routing may use, with what it can do. Who plays which role at which risk is
 # routing.matrix below. An entry may set `effort` (low, medium, high, xhigh, max); runtimes without effort ignore it.
 ais:
   - id: claude-opus
@@ -96,7 +96,7 @@ ais:
 routing:
   # An AI that failed for availability rests until its runtime's reset time; this long when the runtime gives none.
   cooldownMinutes: 30
-  # Who plays each role, at each card risk (ADR 0051). Each row has a default chain (also used for work without a
+  # Who plays each role, at each card risk (ADR 0056). Each row has a default chain (also used for work without a
   # card) and a chain per risk; null inherits the row default. A role goes to the first AI of its chain that is on an
   # enabled runtime, has what the role needs (fang and handoff: toolUse and sandbox), passed the isolation test (fang
   # and handoff), is installed and is not resting after an availability failure (a used-up quota, a failed login, an
@@ -164,7 +164,7 @@ scheduler:
   minFreeDiskGb: 5
   # Drain before a supervisor update: when a self-update replaces the session supervisor, no new card or interview
   # starts and running cards get this long to end before their work is checkpointed and they resume in their own
-  # runtime session after the restart. A heart-only update never drains (ADR 0052).
+  # runtime session after the restart. A heart-only update never drains (ADR 0058).
   updateDrainMinutes: 10
   # Merges into boros are collected this long before the self-update applies: frequent merges restart the heart once
   # per window while cards keep starting. A critical fix, a rescue or a change to the update or recovery code applies

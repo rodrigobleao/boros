@@ -53,7 +53,7 @@ function settingsWith(ais: AiEntry[], rows: Partial<Settings["routing"]["matrix"
   return s.get();
 }
 
-describe("the routing matrix (ADR 0051)", () => {
+describe("the routing matrix (ADR 0056)", () => {
   it("reviews a high-risk card with the AI of the high cell and a low-risk card with the low cell's", () => {
     // claude-fable is in the defaults' catalogue since the rescue role (HEART-112).
     const s = settingsWith([], {

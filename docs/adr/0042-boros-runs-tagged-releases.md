@@ -1,6 +1,6 @@
 # 0042. boros runs tagged releases; development stays on main
 
-- Status: accepted; superseded in part by [0053](0053-a-failed-release-is-tried-again.md) (a release that fails to load
+- Status: accepted; superseded in part by [0059](0059-a-failed-release-is-tried-again.md) (a release that fails to load
   is tried again before it is blocked)
 - Supersedes in part: [0014](0014-boros-repairs-itself.md) (the heart following `main`: self-update after each merge
   into boros) and [0017](0017-update-when-the-checkout-moves.md) (restarting whenever the development checkout moves)

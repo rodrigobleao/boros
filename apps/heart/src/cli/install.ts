@@ -75,7 +75,7 @@ export function heartEntry(repo: string): string {
  * The heart's agent. It runs the boot step and is always kept alive: while the data or projects folder's volume is
  * not mounted, the boot step waits for it and reports the wait, then starts the heart; the heart's boot guard
  * refuses anything else.
- * AbandonProcessGroup: when the heart exits, launchd leaves the session supervisor it started running (ADR 0052).
+ * AbandonProcessGroup: when the heart exits, launchd leaves the session supervisor it started running (ADR 0058).
  */
 export function heartPlist(o: HeartPlistOptions): string {
   const env: Record<string, string> = { ...o.env, BOROS_HOME_ID: o.homeId };
@@ -172,7 +172,7 @@ export function upgradeHeartPlist(plistXml: string, logs: string): string {
 
 /**
  * Brings the installed heart's plist up to date at boot with the settings a self-update cannot reach (only `boros
- * install` writes the whole file): AbandonProcessGroup (ADR 0052). Only the file changes: launchd reads it when it
+ * install` writes the whole file): AbandonProcessGroup (ADR 0058). Only the file changes: launchd reads it when it
  * next loads the agent, and the running heart is never unloaded. True when the file changed; throws for a file it
  * cannot read as a property list.
  */

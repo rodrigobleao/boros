@@ -1,4 +1,4 @@
-# 0049. Quota signals without probes
+# 0055. Quota signals without probes
 
 - Status: accepted
 - Date: 2026-12-09
