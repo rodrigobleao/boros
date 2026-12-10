@@ -10,7 +10,7 @@ import {
 } from "@boros/shared";
 import type { Heart } from "../heart";
 import { inspectorTools } from "../inspector/registry";
-import type { InspectorTool } from "../inspector/types";
+import type { InspectorContext, InspectorTool } from "../inspector/types";
 import { projectContext } from "../project/context";
 import { cardChatTitle, titleFromMessage } from "../sessions/chats";
 import { typedCommand } from "../sessions/protocol";
@@ -25,8 +25,13 @@ export class HeartHeads {
    * project, a global one (null) every project. Every read goes through the database's reads or a service's.
    */
   inspectorTools(this: Heart, project: string | null): InspectorTool[] {
+    return inspectorTools(this.inspectorContext(project));
+  }
+
+  /** What the inspector tools of a session of this project read: the heart's own reads and services. */
+  inspectorContext(this: Heart, project: string | null): InspectorContext {
     const db = this.d.db;
-    return inspectorTools({
+    return {
       project,
       db: {
         get: (sql, ...params) => db.get(sql, ...params),
@@ -69,7 +74,9 @@ export class HeartHeads {
       },
       paths: this.d.paths,
       now: this.now,
-    });
+      build: () => this.build,
+      footprint: () => this.janitor.footprint(),
+    };
   }
 
   /**
