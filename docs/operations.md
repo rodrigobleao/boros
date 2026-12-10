@@ -144,7 +144,8 @@ from which checkout: a release tag from the release checkout, or `main at <commi
 with the newest release and any refused one. When the heart does not answer, the line says it is a guess made from
 the checkouts.
 
-**A release** is cut by boros itself, once a day and at once (a patch release) when a rescue or `FIX` card merges:
+**A release** is cut by boros itself, once a day and at once (a patch release) when a rescue merges, or a `FIX` card or
+a `priority:critical` card of any type merges into boros:
 
 1. It starts only from a `main` commit whose checks are all green.
 2. It needs a `feat`, `fix` or `perf` commit (breaking or not) since the last tag; the version is
@@ -189,10 +190,10 @@ failures), and the old heart exits by itself only if the reload has not stopped 
 `scheduler.updateBatchMinutes` (default 45) before the update applies, so merges every few minutes cost one restart
 per window and eat keeps starting cards meanwhile. Once the window closes, a heart-only update restarts at once; only
 one that replaces the supervisor drains (ADR 0058). The board and the head show `update batched: applies at HH:MM
-(N merges)`. A `priority:critical` fix, a rescue, or a change to `apps/heart/src/update/**` or
-`apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead. A heart running releases is not
-batched: a new tag (already a batch, or a patch release for a critical fix or a rescue) applies at the next safe
-point. During the drain before a supervisor update:
+(N merges)`. A `priority:critical` card of any type, a rescue, or a change to `apps/heart/src/update/**` or
+`apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead, also when the heart restarts before the
+update applied (FIX-128). A heart running releases is not batched: a new tag (already a batch, or a patch release for a
+`FIX` card, a critical card or a rescue) applies at the next safe point. During the drain before a supervisor update:
 
 - the restart waits for running cards expected to end before the deadline (from their start and the p80 duration of
   the project's past runs of the same type and risk, falling back to the same type, the whole project, then 60
