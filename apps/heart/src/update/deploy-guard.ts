@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { logMove, moveLogPath } from "./move-log";
+import { recordFailedBoot, rollbackTarget, writeHeld } from "./rollback";
 import { type LaunchdService, relaunchDetached, restorePlist } from "./service";
 
 /**
@@ -31,6 +33,11 @@ interface GuardRecord {
 export interface GuardOptions {
   /** Restarts the heart's agent from its restored plist after an undone migration. Tests replace it. */
   relaunch?: (service: LaunchdService) => void;
+  /**
+   * Installs dependencies of the release rolled back to, and builds its UI unless it is the release that ran before
+   * (`previous`), whose build the update kept. Tests replace it.
+   */
+  prepare?: (repoDir: string, home: string, previous: boolean) => void;
 }
 
 /**
@@ -38,7 +45,9 @@ export interface GuardOptions {
  * healthy counts as an attempt; after MAX_BOOT_ATTEMPTS it goes back to what ran before and the process exits so
  * launchd starts the old version:
  * - along main, the checkout goes back to the previous commit;
- * - in the release checkout, it goes back to the previous tag, and the failed tag is blocked for good;
+ * - in the release checkout, it goes back to the previous release, and the failed tag is blocked for good; after two
+ *   consecutive failing dailies it goes back to the newest stable release, never to one older than the database's
+ *   schema floor (HEART-110): with none allowed it stays on the failing release, and the heart says so;
  * - after the move from main to the release checkout, the agent's previous plist comes back and the tag is blocked.
  * Uses only node built-ins and git, so a broken heart cannot break it. Returns true when the caller must exit.
  */
@@ -58,24 +67,46 @@ export function deployGuard(
   }
   if (record.rolledBack) return false;
   record.attempts += 1;
+  if (record.channel === "migration") {
+    const boot = record.attempts === 1 ? "first boot" : `boot ${record.attempts}`;
+    logMove(home, `${boot} after the move to ${record.toTag}, from ${repoDir}`);
+  }
+  // A boot after the first one means an earlier boot of this release did not become healthy: it is never promoted.
+  if (record.attempts >= 2 && record.toTag) recordFailedBoot(home, record.toTag);
   if (record.attempts <= MAX_BOOT_ATTEMPTS) {
     writeFileSync(file, JSON.stringify(record, null, 2));
     return false;
   }
   const toName = record.toTag ?? record.to.slice(0, 7);
-  log(
-    `boros ${toName} did not stay up after ${MAX_BOOT_ATTEMPTS} boots: rolling back to ${record.from.slice(0, 7)}`,
-  );
+  const target =
+    record.channel === "release" && record.toTag
+      ? rollbackTarget({
+          repoDir,
+          home,
+          failing: record.toTag,
+          from: record.from,
+          dbFile: join(home, "state.db"),
+        })
+      : { ref: record.from, why: `back to ${record.from.slice(0, 7)}` };
+  if ("held" in target) {
+    log(`boros ${toName} did not stay up after ${MAX_BOOT_ATTEMPTS} boots, but ${target.held}`);
+    writeHeld(home, toName, target.held);
+    rmSync(file, { force: true });
+    return false;
+  }
+  log(`boros ${toName} did not stay up after ${MAX_BOOT_ATTEMPTS} boots: rolling back, ${target.why}`);
   if (record.toTag) blockTag(home, record.toTag, log);
   try {
-    if (record.channel === "migration") undoMigration(record, log, options);
+    if (record.channel === "migration") undoMigration(record, home, log, options);
     else if (record.channel === "release") {
-      execFileSync("git", ["checkout", "-q", "--detach", "--force", record.from], {
+      execFileSync("git", ["checkout", "-q", "--detach", "--force", target.ref], {
         cwd: repoDir,
         stdio: "pipe",
       });
-      restoreUi(home, repoDir);
-      execFileSync("pnpm", [...PNPM_INSTALL_ARGS], { cwd: repoDir, stdio: "pipe" });
+      // The UI build kept by the update is the one of the release that ran before; any other release builds its own.
+      const previous = target.ref === record.from;
+      if (previous) restoreUi(home, repoDir);
+      (options.prepare ?? prepareCheckout)(repoDir, home, previous);
     } else {
       execFileSync("git", ["reset", "--hard", record.from], { cwd: repoDir, stdio: "pipe" });
       execFileSync("pnpm", [...PNPM_INSTALL_ARGS], { cwd: repoDir, stdio: "pipe" });
@@ -105,7 +136,12 @@ function blockTag(home: string, tag: string, log: (msg: string) => void): void {
 }
 
 /** The heart's agent starts again from the checkout it ran from before the move to releases. */
-function undoMigration(record: GuardRecord, log: (msg: string) => void, options: GuardOptions): void {
+function undoMigration(
+  record: GuardRecord,
+  home: string,
+  log: (msg: string) => void,
+  options: GuardOptions,
+): void {
   const service = record.service;
   if (!service) {
     log("the move to the release checkout left no previous plist: the agent stays as it is");
@@ -115,7 +151,10 @@ function undoMigration(record: GuardRecord, log: (msg: string) => void, options:
     log(`no previous plist at ${service.backup}: the agent stays as it is`);
     return;
   }
-  (options.relaunch ?? relaunchDetached)(service);
+  logMove(home, `plist switched back: ${service.plist} starts the heart from its previous checkout`);
+  const relaunch =
+    options.relaunch ?? ((s: LaunchdService) => relaunchDetached(s, { log: moveLogPath(home) }));
+  relaunch(service);
 }
 
 /** The UI build the update replaced comes back with the previous tag (see uiBuilder in updater.ts). */
@@ -125,4 +164,14 @@ function restoreUi(home: string, repoDir: string): void {
   const dist = join(repoDir, "apps/ui/dist");
   rmSync(dist, { recursive: true, force: true });
   renameSync(previous, dist);
+}
+
+/** Dependencies of the release rolled back to, and its UI when it is not the release that ran before. */
+function prepareCheckout(repoDir: string, _home: string, previous: boolean): void {
+  execFileSync("pnpm", [...PNPM_INSTALL_ARGS], { cwd: repoDir, stdio: "pipe" });
+  if (!previous)
+    execFileSync("pnpm", ["--filter", "@boros/ui", "exec", "vite", "build", "--emptyOutDir"], {
+      cwd: repoDir,
+      stdio: "pipe",
+    });
 }

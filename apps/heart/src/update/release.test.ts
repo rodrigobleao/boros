@@ -86,6 +86,7 @@ function updater(
     releaseDir: w.release,
     ...(opts.service ? { service: opts.service } : {}),
     relaunch: () => steps.push("relaunch"),
+    relaunchGraceMs: 0,
     busy: () => false,
     notify: (_e, title, body) => notes.push(`${title}: ${body}`),
     kvGet: (k) => kv.get(k) ?? null,

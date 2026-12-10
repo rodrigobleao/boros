@@ -13,6 +13,7 @@ Setup is in the [README](../README.md). This page covers running, updating and f
 | `boros doctor --isolation` | Also proves each runtime's sandbox (spends a few tokens) |
 | `boros upgrade` | Pull, install, build, restart; the database migrates on start. Moves the locations an older install kept in the heart's plist to the config file |
 | `boros move [--data-dir <dir>] [--dev-root <dir>]` | Moves the data and/or projects folder, with verification and rollback ([moving folders](#moving-the-data-or-projects-folder)) |
+| `boros watchdog status` / `restart` / `install` | The [watchdog](#watchdog)'s last health reading, last ladder steps and the heart's crash count; ask it to restart the heart; reinstall its copy and agent |
 
 The service is `dev.boros.heart` (launchd). It listens on `127.0.0.1:7414`; `tailscale serve --bg 7414` publishes it
 to your tailnet over HTTPS.
@@ -135,7 +136,8 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
 **A release** is cut by boros itself, once a day and at once (a patch release) when a rescue or `FIX` card merges:
 
 1. It starts only from a `main` commit whose checks are all green.
-2. The version follows semantic versioning, from the Conventional Commits since the last tag (the first is `v0.1.0`).
+2. It needs a `feat`, `fix` or `perf` commit (breaking or not) since the last tag; the version is
+   **MAJOR.STABLE.DAILY** (below).
 3. A `chore(release)` pull request updates `CHANGELOG.md` (Keep a Changelog) and merges after green CI. It runs
    `pnpm changelog release <x.y.z>`, which turns the fragments in `brain/changelog.d/` into the brain's version
    section of `brain/CHANGELOG.md` and removes them.
@@ -145,6 +147,32 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
    that replaces the supervisor first drains, the **drain before a supervisor update**: no new card starts, and cards
    still running after `scheduler.updateDrainMinutes` (default 10) are checkpointed and resume in their own runtime
    session after the restart (ADR 0038).
+
+**The move from main to the release checkout.** With the first release, a heart on main prepares
+`~/.boros/release` while it keeps running, points its launchd agent there and has launchd reload it, so it is down only
+as long as an ordinary self-update restart. Running agent sessions keep running in the session supervisor and the new
+heart attaches to them; they are restarted (after the usual drain) only when it cannot speak the running supervisor's
+protocol, and the notification says why. Every step is logged with its time in `logs/release-move.log` in the state
+folder: preparation, the plist switch, `bootout`, each `bootstrap` try, the first boot and the heart serving again. A
+long gap shows there. The reload retries `bootstrap` until the agent is loaded (a macOS notification after 5
+failures), and the old heart exits by itself only if the reload has not stopped it after a minute.
+
+**Release numbers: MAJOR.STABLE.DAILY (ADR 0061).**
+
+- **DAILY:** every daily or patch release bumps the third number, whatever its commits contain (`v0.3.2` → `v0.3.3`).
+  Daily releases are GitHub pre-releases. The first release ever is `v0.1.0`. `GET /api/health` reports the running
+  release's tag (without `v`), or `<latest tag>-dev+<short sha>` when the heart runs from `main`; every
+  `package.json` says `0.0.0`.
+- **STABLE:** a daily the heart ran for `release.stableAfterHours` (default 96) without a strike is promoted: boros
+  tags the same commit with the next stable version (`v0.3.5` → `v0.4.0`), publishes a GitHub release marked stable
+  (the latest) whose notes collect the entries of every daily since the previous stable, and records it in the
+  boros digest. A strike is any of: the release was rolled back, a rescue merged, a boot of it did not become healthy,
+  or `main` was red. Undo it from the digest (`boros digest boros undo <item>`) while no newer release exists: the tag
+  and its GitHub release are deleted and that daily is not promoted again. The next daily continues from the stable
+  one (`v0.4.1`), and its pull request adds the stable section to `CHANGELOG.md`.
+- **MAJOR:** only on your command: `boros release major` on this Mac, or **Settings → Releases → Release major**
+  (Face ID). boros releases `vN+1.0.0` once `main` is green, even with no new commit, and records it in the digest.
+  Breaking commits (`feat!`, `BREAKING CHANGE:`) never move it.
 
 **Batched self-updates (FIX-75).** While the heart still follows `main`, merges into boros are collected for
 `scheduler.updateBatchMinutes` (default 45) before the update applies, so merges every few minutes cost one restart
@@ -170,6 +198,19 @@ does not become healthy after the restart is undone by the boot guard (ADR 0014)
 load or build is tried again an hour later and blocked only after three failed tries (ADR 0059); one the boot guard
 undid is not tried again. Blocked tags are listed in `~/.boros/release-blocked.json`. To correct a release that runs
 but misbehaves, merge a `FIX` card or ship a rescue: it is released at once.
+
+- **Two consecutive failing dailies** (the failing release and the one before it were both rolled back) send the heart
+  back to the newest stable release instead, and it takes no daily older than the failing one again.
+- **Migrations are additive** (ADR 0061): they add tables, columns and indexes, so an older release runs on the newer
+  database and a rollback just works. A migration that drops or renames a table or column fails CI
+  (`apps/heart/src/db/additive.test.ts`) unless it is marked `breaking: { decision: "D-n" }` with your decision.
+- **The schema floor:** before a breaking migration runs, the heart backs up `state.db` next to it
+  (`state.before-NNNN.<time>.db`, the path in a notification and in the `schema.backup` kv key) and records the
+  migration as the database's schema floor. A rollback never goes to a release that lacks that migration: it takes the
+  newest older release that has it, and with none the heart stays on the failing release and sends a `heart.problem`
+  (time sensitive). **To restore the backup:** stop the heart (`boros stop`), copy the backup over `state.db` in the
+  state folder (remove `state.db-wal` and `state.db-shm` next to it), check out a release older than the breaking
+  migration in `~/.boros/release` if needed, and start the heart again.
 
 ## Updating
 
@@ -220,6 +261,44 @@ normal review follows. If it still requests changes the card is blocked for `rev
 with the three rounds summed up; there is never a fourth round, also after a restart or a retry. Cards already blocked
 for `review_exhausted` when this arrived are retried once automatically to get their rescue round. Reorder the rescue
 row to change which AI goes first.
+
+## Watchdog
+
+A separate program, `apps/watchdog`, supervises the heart from outside it (ADR 0041). It imports no heart code and
+uses only Node built-ins, `web-push` and the types of `@boros/shared` (a test fails on any other import).
+
+**Install.** `boros install` on macOS (or `boros watchdog install` later) bundles it into one self-contained file,
+checks that the file runs on its own, and installs it with its config in `<data folder>/watchdog/`
+(`watchdog.cjs`, `config.json`). The launchd agent `dev.boros.watchdog` (RunAtLoad, KeepAlive) runs that copy with
+the node binary of the install, so the watchdog keeps running when the boros checkout is broken or missing. It does
+not follow releases: reinstall it to update it. The config holds the heart's port at install time; run
+`boros watchdog install` again after changing `web.port`. Like the heart, the copy lives on the data folder's
+volume: while that volume is not mounted, launchd retries the agent until it is.
+
+**Health poll.** Every 30 seconds it reads `GET /api/health` with the CLI token. The heart is unhealthy when the
+endpoint does not answer within 10 seconds, or reports no completed tick for 5 minutes. It is left alone while it
+drains for an update, while its boot step waits for an unmounted volume (the wait-status file of HEART-73), and for
+up to a minute while it refuses connections (it may be restarting by itself).
+
+**Restart ladder.** For an unhealthy heart, mildest first:
+
+1. Graceful restart: `launchctl kill SIGTERM` (the heart checkpoints and exits; launchd starts it again) and
+   `launchctl kickstart gui/<uid>/dev.boros.heart` (starts it when it is not running).
+2. Still unhealthy 2 minutes later: forced restart, `launchctl kickstart -k`.
+3. Still unhealthy 2 minutes after that: it says it gives up, and starts again from step 1 after 30 minutes.
+
+Each step, and the heart becoming healthy again, is written to `~/Library/Logs/boros/watchdog.log` and notified:
+Web Push to the heart's devices, signed with the heart's VAPID keys, and a macOS notification. The heart writes its
+push subscriptions to `push-subscriptions.json` next to `vapid.json` whenever they change. A failed push is logged
+and never stops the ladder.
+
+**Crash count.** A heart process the watchdog did not restart whose previous exit was an error (launchd's last exit
+code or terminating signal) counts as a crash.
+
+**Commands.** `boros watchdog status` reads `<data folder>/watchdog/status.json`, so it works while the heart is
+down. `boros watchdog restart` leaves a request the watchdog takes within 5 seconds: a graceful restart, followed by
+the forced one if the heart is still unhealthy 2 minutes later. To stop the watchdog:
+`launchctl bootout gui/$(id -u)/dev.boros.watchdog`.
 
 ## Losing the internet
 

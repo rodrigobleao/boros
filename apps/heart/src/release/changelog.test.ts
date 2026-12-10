@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { brainEntries, CHANGELOG_HEADER, insertSection, releaseNotes, renderSection } from "./changelog";
+import {
+  brainEntries,
+  CHANGELOG_HEADER,
+  hasSection,
+  insertSection,
+  releaseNotes,
+  renderSection,
+  stableSection,
+} from "./changelog";
 
 const commit = (subject: string, body = "") => ({ sha: subject, subject, body });
 
@@ -85,5 +93,69 @@ describe("the brain entries of a release", () => {
       "## [0.1.0] - d\n\n### Fixed\n\n- x\n\n## Brain\n\n### Changed\n\n- a\n",
     );
     expect(releaseNotes("## [0.1.0] - d\n", "")).toBe("## [0.1.0] - d\n");
+  });
+});
+
+describe("a stable release's changelog section", () => {
+  const changelog = [
+    "# Changelog",
+    "",
+    "## [Unreleased]",
+    "",
+    "## [0.3.2] - 2026-12-12",
+    "",
+    "### Fixed",
+    "",
+    "- third (FIX-3)",
+    "",
+    "## [0.3.1] - 2026-12-11",
+    "",
+    "### Added",
+    "",
+    "- second (HEART-2)",
+    "",
+    "### Fixed",
+    "",
+    "- an older fix",
+    "  with a continuation line",
+    "",
+    "## [0.3.0] - 2026-12-10",
+    "",
+    "### Added",
+    "",
+    "- before the stable (HEART-1)",
+    "",
+  ].join("\n");
+
+  it("collects the entries of the dailies since the previous stable, oldest first", () => {
+    const section = stableSection(
+      changelog,
+      "0.4.0",
+      "2026-12-16",
+      { major: 0, minor: 3, patch: 0 },
+      { major: 0, minor: 4, patch: 0 },
+    );
+    expect(section).toBe(
+      [
+        "## [0.4.0] - 2026-12-16",
+        "",
+        "### Added",
+        "",
+        "- second (HEART-2)",
+        "",
+        "### Fixed",
+        "",
+        "- an older fix",
+        "  with a continuation line",
+        "- third (FIX-3)",
+        "",
+      ].join("\n"),
+    );
+    expect(section).not.toContain("before the stable");
+  });
+
+  it("knows which versions already have a section", () => {
+    expect(hasSection(changelog, "0.3.1")).toBe(true);
+    expect(hasSection(changelog, "0.4.0")).toBe(false);
   });
 });

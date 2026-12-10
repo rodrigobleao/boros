@@ -1,3 +1,4 @@
+import { numberedMigration } from "../db/migration-numbering";
 import { parseScope } from "./scope";
 
 /**
@@ -52,12 +53,18 @@ export function isGlob(path: string): boolean {
  * globs, paths of other repositories and `keep` (paths the judge chose to keep) stay as they are. A path a release
  * assembles is dropped; a path split or moved by a merge lists its successors; a path deleted with no successor is
  * dropped. Nothing is added but the successors of a path the card already had.
+ *
+ * A path that is not a migration never gains existing numbered migrations as successors (FIX-134): a merge that
+ * splits a migrations registry into `migrations/NNNN-what.ts` files would otherwise give the card every existing
+ * migration, and editing those is exclusive. The card gains a new-migration pattern instead,
+ * `migrations/*-<migrationName>.<ext>`, which only adds a migration and runs beside other cards (FIX-108).
  */
 export async function refreshScope(
   writeScope: string[],
   repo: string,
   history: ScopeHistory,
   keep: ReadonlySet<string> = new Set(),
+  migrationName = "new",
 ): Promise<ScopeRefresh> {
   const scope: string[] = [];
   const changes: ScopeChange[] = [];
@@ -77,7 +84,10 @@ export async function refreshScope(
       continue;
     }
     const fate = await history.fate(path);
-    const named = (paths: string[]) => paths.map((p) => (entry === glob ? p : `${entryRepo}:${p}`));
+    const successors = (paths: string[]) =>
+      numberedMigration(path) ? paths : newMigrationsFor(paths, migrationName);
+    const named = (paths: string[]) =>
+      successors(paths).map((p) => (entry === glob ? p : `${entryRepo}:${p}`));
     switch (fate.kind) {
       case "unchanged":
       case "new":
@@ -103,6 +113,20 @@ export async function refreshScope(
   // Only what the refresh took away can leave a card empty: a card planned without a scope stays as it was.
   const emptied = writeScope.length > 0 && scope.length === 0;
   return { scope, changes, ambiguous, emptied };
+}
+
+/**
+ * Successors with every existing numbered migration replaced by the pattern of a new one in the same folder
+ * (`<dir>/migrations/*-<name>.<ext>`), once per folder and extension, where the first of them stood.
+ */
+function newMigrationsFor(paths: string[], name: string): string[] {
+  const out: string[] = [];
+  for (const p of paths) {
+    const m = numberedMigration(p);
+    const next = m ? `${m.folder}/*-${name}${/\.[^.]+$/.exec(m.rest)?.[0] ?? ""}` : p;
+    if (!out.includes(next)) out.push(next);
+  }
+  return out;
 }
 
 /** One line per change, for the card's log and the undo log. */

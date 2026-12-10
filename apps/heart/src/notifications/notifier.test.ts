@@ -1,3 +1,4 @@
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDir } from "../../test/temp";
@@ -23,7 +24,7 @@ vi.mock("web-push", () => ({
   },
 }));
 
-const { Notifier, pushHealth } = await import("./notifier");
+const { Notifier, pushHealth, SUBSCRIPTIONS_FILE } = await import("./notifier");
 const brain = join(import.meta.dirname, "../../../../brain");
 
 function setup() {
@@ -43,7 +44,7 @@ function setup() {
     () => new Date(2026, 11, 7, 10, 0),
   );
   n.subscribe({ endpoint: "https://web.push.apple.com/device-1", keys: {} } as never);
-  return { n, db };
+  return { n, db, dir };
 }
 
 describe("push notifications", () => {
@@ -99,6 +100,47 @@ describe("push notifications", () => {
     sent.reply = [{ statusCode: 410, body: "gone" }];
     await n.emit("card.needs_decision", "APP-1 needs you", "Which database?");
     expect(pushHealth(db)).toEqual({ devices: 0, problems: [] });
+  });
+});
+
+describe("the subscriptions snapshot for the watchdog", () => {
+  const snapshot = (dir: string) =>
+    JSON.parse(readFileSync(join(dir, SUBSCRIPTIONS_FILE), "utf8")) as {
+      subscriptions: Array<{ endpoint: string }>;
+    };
+
+  it("is written next to vapid.json under the name the watchdog reads", () => {
+    expect(SUBSCRIPTIONS_FILE).toBe("push-subscriptions.json");
+    const { dir } = setup();
+    expect(snapshot(dir).subscriptions.map((s) => s.endpoint)).toEqual([
+      "https://web.push.apple.com/device-1",
+    ]);
+  });
+
+  it("follows a new subscription", () => {
+    const { n, dir } = setup();
+    n.subscribe({
+      endpoint: "https://fcm.googleapis.com/device-2",
+      keys: { p256dh: "p", auth: "a" },
+    } as never);
+    const subscriptions = snapshot(dir).subscriptions;
+    expect(subscriptions).toHaveLength(2);
+    expect(subscriptions).toContainEqual({
+      endpoint: "https://fcm.googleapis.com/device-2",
+      keys: { p256dh: "p", auth: "a" },
+    });
+  });
+
+  it("drops a device whose subscription expired", async () => {
+    const { n, dir } = setup();
+    sent.reply = [{ statusCode: 410, body: "gone" }];
+    await n.emit("card.needs_decision", "APP-1 needs you", "Which database?");
+    expect(snapshot(dir).subscriptions).toEqual([]);
+  });
+
+  it("is readable only by the user, since it holds the devices' push keys", () => {
+    const { dir } = setup();
+    expect(statSync(join(dir, SUBSCRIPTIONS_FILE)).mode & 0o777).toBe(0o600);
   });
 });
 

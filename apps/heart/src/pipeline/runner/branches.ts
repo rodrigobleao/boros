@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { branchName, type Card, type Project } from "@boros/shared";
-import { Git } from "../../git";
+import { Git, keptRef } from "../../git";
 import type { FangReport } from "../../sessions/protocol";
 import {
   abortRebase,
@@ -11,6 +11,7 @@ import {
   finishRebase,
   rebaseOnto,
   regenerateLockfiles,
+  restoreKept,
   unusedBranch,
 } from "../recovery";
 import type { CardRunner } from "../runner";
@@ -173,7 +174,9 @@ export class RunnerBranches {
     const earlier = this.branchOf(project, card);
     if (this.isRetry(project, card.id)) return earlier;
     const { ref, remote } = await findCardBranch(git, earlier);
-    const keep = remote !== null || (ref !== null && this.interrupted(project, card.id));
+    const keep =
+      remote !== null ||
+      (ref !== null && (this.interrupted(project, card.id) || this.holdsWork(project, card.id, earlier)));
     return keep ? earlier : branchName(card);
   }
 
@@ -198,19 +201,27 @@ export class RunnerBranches {
     // Recorded before the leftover worktree goes: a kill before the new one is added must not lose this.
     const marker = `interrupted:${project.slug}/${card.id}`;
     if (interrupted) this.d.db.kvSet(marker, "1");
-    // A run cut short by a restart leaves its worktree behind: keep what is in it, on its branch.
-    if (existsSync(worktree))
-      await this.keepWork(worktree, `wip(${card.id}): kept before ${retry ? "a retry" : "a new run"}`);
-    await git.removeWorktree(worktree);
+    // A run cut short by a restart leaves its worktree behind: keep what is in it before removing it.
+    const message = `wip(${card.id}): kept before ${retry ? "a retry" : "a new run"}`;
+    if (!(await this.releaseWorktree(project, card, git, worktree, message)))
+      throw new Error(`The work in ${worktree} could not be kept, so it is not removed`);
     if ((await git.tryRun("remote", "get-url", "origin")).ok) await git.tryRun("fetch", "--prune", "origin");
     // An interrupted run keeps a branch that was never pushed, like a retry.
-    const start = await cardStart(git, branch, { retry: retry !== null || interrupted, fresh: scratch });
+    // Nor is a branch holding the work of a run that ended blocked ever started over, however the card came back.
+    const holds = retry !== null || interrupted || this.holdsWork(project.slug, card.id, branch);
+    const start = await cardStart(git, branch, { retry: holds, fresh: scratch });
     if (start.kind === "resume") {
       if (start.ref.startsWith("refs/remotes/"))
         await git.run("branch", "--no-track", "-f", branch, start.ref);
       mkdirSync(dirname(worktree), { recursive: true });
       await git.run("worktree", "add", worktree, branch);
       this.d.db.kvSet(marker, "");
+      // Plain uncommitted work whose commit failed comes back at once; a resolution waits for the rebase.
+      const wt = new Git(worktree);
+      if ((await wt.readKept(branch))?.op === null) {
+        await restoreKept(wt, branch);
+        await wt.retireKept(branch);
+      }
       return { resumed: true, remote: start.remote, scratch: false, interrupted };
     }
     if (retry?.found) {
@@ -308,9 +319,72 @@ export class RunnerBranches {
     return "merged";
   }
 
-  /** Commit whatever is uncommitted in a worktree, so it stays on the card's branch. */
-  async keepWork(this: CardRunner, worktree: string, message: string): Promise<boolean> {
-    return new Git(worktree).commitAll(message);
+  /** Keep whatever is uncommitted in a worktree, on the card's branch or its kept ref (see Git.keepWork). */
+  async keepWork(this: CardRunner, worktree: string, message: string, branch?: string): Promise<boolean> {
+    return new Git(worktree).keepWork(message, branch);
+  }
+
+  /** Keep the card's work; false when it cannot be kept, which is reported with the card and the path. */
+  async keepOrReport(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    worktree: string,
+    message: string,
+  ): Promise<boolean> {
+    try {
+      // An empty folder holds no work, and is no worktree git could read.
+      if (existsSync(worktree) && readdirSync(worktree).length > 0)
+        await this.keepWork(worktree, message, this.branchOf(project.slug, card));
+      return true;
+    } catch (e) {
+      this.d.notify(
+        "heart.problem",
+        `Could not keep ${card.id}'s work`,
+        `Its worktree ${worktree} is not removed: ${errorText(e)}`.slice(0, 500),
+      );
+      return false;
+    }
+  }
+
+  /** Remove a card's worktree once its work is kept. False: it could not be, and the worktree stays. */
+  async releaseWorktree(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    git: Git,
+    worktree: string,
+    message: string,
+  ): Promise<boolean> {
+    if (!(await this.keepOrReport(project, card, worktree, message))) return false;
+    await git.removeWorktree(worktree);
+    return true;
+  }
+
+  /** Keep a stopped card's work and say where it is, for the issue and the notification. */
+  async keepStopped(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    worktree: string,
+    message: string,
+  ): Promise<string> {
+    const branch = this.branchOf(project.slug, card);
+    this.d.db.kvSet(`kept:${project.slug}/${card.id}`, branch);
+    if (!(await this.keepOrReport(project, card, worktree, message)))
+      return `Unfinished work could not be kept on a branch: it stays in \`${worktree}\`.`;
+    const repo = project.repos.find((r) => r.name === card.repo);
+    if (!repo) return "";
+    const git = new Git(repo.path);
+    const places: string[] = [];
+    if ((await findCardBranch(git, branch)).ref !== null) places.push(`branch \`${branch}\``);
+    if (await git.readKept(branch)) places.push(`ref \`${keptRef(branch)}\``);
+    return places.length > 0 ? `Unfinished work was kept on ${places.join(" and ")}.` : "";
+  }
+
+  /** Whether the branch holds the work of a run of this card that ended before finishing. */
+  holdsWork(this: CardRunner, project: string, cardId: string, branch: string): boolean {
+    return this.d.db.kvGet(`kept:${project}/${cardId}`) === branch;
   }
 
   /**
@@ -332,15 +406,35 @@ export class RunnerBranches {
     | { kind: "cancelled" }
   > {
     const wt = new Git(worktree);
+    const branch = this.branchOf(project.slug, card);
+    // Leaving a stopped rebase drops what was resolved in it: keep that first, or leave it where it is.
+    const abort = async () => {
+      const message = `wip(${card.id}): kept before the rebase was left`;
+      if (await this.keepOrReport(project, card, worktree, message)) await abortRebase(wt);
+    };
+    // The rebase is complete: what was kept for it has been given back.
+    const rebased = async (report: FangReport | null, moved = true) => {
+      await wt.retireKept(branch);
+      return { kind: "rebased" as const, moved, report };
+    };
     let step: { moved: boolean; conflicts: string[] };
     try {
       step = await rebaseOnto(wt, base, `${card.type}(${card.id}): ${card.title}`);
     } catch (e) {
       return { kind: "stopped", why: `Rebasing onto ${defaultBranch} failed: ${errorText(e)}` };
     }
-    if (step.conflicts.length === 0) return { kind: "rebased", moved: step.moved, report: null };
+    if (step.conflicts.length === 0) return rebased(null, step.moved);
+    // What an earlier run already resolved is not resolved again (FIX-137).
+    const restored = await restoreKept(wt, branch);
+    if (restored.length > 0)
+      this.d.tell(project.slug, sessionId, `Gave back the earlier resolution of ${restored.join(", ")}.`);
     // Lockfiles are regenerated by their package manager, never resolved by hand (FIX-87).
-    const lock = await regenerateLockfiles(wt, worktree, step.conflicts, this.d.lockfileExec);
+    const lock = await regenerateLockfiles(
+      wt,
+      worktree,
+      step.conflicts.filter((f) => !restored.includes(f)),
+      this.d.lockfileExec,
+    );
     if (lock.regenerated.length > 0)
       this.d.tell(
         project.slug,
@@ -349,12 +443,13 @@ export class RunnerBranches {
       );
     const conflicts = lock.left;
     if (conflicts.length === 0) {
-      const left = await finishRebase(wt, worktree, lock.regenerated);
-      if (left.length === 0) return { kind: "rebased", moved: true, report: null };
-      await abortRebase(wt);
+      const resolved = [...restored, ...lock.regenerated];
+      const left = await finishRebase(wt, worktree, resolved);
+      if (left.length === 0) return rebased(null);
+      await abort();
       return {
         kind: "stopped",
-        why: `Conflicts with ${defaultBranch} remain after regenerating ${lock.regenerated.join(", ")}: ${left.join(", ")}`,
+        why: `Conflicts with ${defaultBranch} remain after resolving ${resolved.join(", ")}: ${left.join(", ")}`,
       };
     }
     const report = await this.converse(
@@ -383,11 +478,11 @@ export class RunnerBranches {
       ].join("\n"),
     );
     if (!report || this.cancelledWhy(project, card)) {
-      await abortRebase(wt);
+      await abort();
       return { kind: "cancelled" };
     }
     if (report.status !== "done") {
-      await abortRebase(wt);
+      await abort();
       return {
         kind: "stopped",
         why: `The conflicts with ${defaultBranch} were not resolved: ${report.summary}`,
@@ -395,12 +490,12 @@ export class RunnerBranches {
     }
     const left = await finishRebase(wt, worktree, conflicts);
     if (left.length > 0) {
-      await abortRebase(wt);
+      await abort();
       return {
         kind: "stopped",
         why: `Conflicts with ${defaultBranch} remain after the fang's resolution in: ${left.join(", ")}`,
       };
     }
-    return { kind: "rebased", moved: true, report };
+    return rebased(report);
   }
 }

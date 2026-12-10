@@ -55,6 +55,7 @@ export class RunnerApproval {
     const key = `${project.slug}/${card.id}`;
     const worktree = join(this.d.worktreesDir, project.slug, card.id);
     let git: Git | null = null;
+    let merged = false;
     try {
       const parked = this.parkedApproval(project.slug, card.id);
       if (!parked) throw new Error(`${card.id} has no pull request or report to merge after its approval`);
@@ -100,8 +101,10 @@ export class RunnerApproval {
       if (hasRemote) await git.tryRun("fetch", "origin");
       const defaultBranch = await git.defaultBranch();
       const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
-      // The worktree of the interrupted run may be left behind: its work is on the branch already.
-      await git.removeWorktree(worktree).catch(() => {});
+      // The worktree of the interrupted run may be left behind: keep what is in it before removing it.
+      const before = `wip(${card.id}): kept before merging`;
+      if (!(await this.releaseWorktree(project, current, git, worktree, before)))
+        throw new Error(`The work in ${worktree} could not be kept, so it is not removed`);
       const { ref } = await findCardBranch(git, branch);
       if (!ref) {
         this.forgetApproval(project.slug, card.id);
@@ -141,6 +144,7 @@ export class RunnerApproval {
         windowStart: "unknown",
       });
       this.forgetApproval(project.slug, card.id);
+      merged = outcome === "merged";
       return outcome;
     } catch (e) {
       // Offline (FIX-77): held, its approval kept; it merges once the connection returns.
@@ -155,7 +159,12 @@ export class RunnerApproval {
       this.active.delete(key);
       this.merging.delete(key);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
-      await git?.removeWorktree(worktree).catch(() => {});
+      // Merged work is on the default branch; anything else is kept before the worktree goes.
+      if (git)
+        await (merged
+          ? git.removeWorktree(worktree)
+          : this.releaseWorktree(project, card, git, worktree, `wip(${card.id}): kept at the end of its run`)
+        ).catch(() => {});
     }
   }
 

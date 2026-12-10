@@ -13,7 +13,11 @@ export interface ConventionalCommit {
   summary: string;
 }
 
-export type Bump = "major" | "minor" | "patch";
+/**
+ * Which part of MAJOR.STABLE.DAILY a release moves (HEART-110): a daily or patch release the third, the promotion
+ * of a proven release the second, and only the user's command the first.
+ */
+export type ReleaseKind = "daily" | "stable" | "major";
 
 export interface Version {
   major: number;
@@ -44,20 +48,18 @@ export function parseCommit(commit: Pick<Commit, "subject" | "body">): Conventio
 }
 
 /**
- * The bump the commits call for: a breaking change bumps major, a feat minor, a fix or perf patch. Only other types
- * (docs, chore, test, ci, build, refactor) or no commit at all: null, no release.
+ * Whether the commits call for a release: a feat, fix or perf, breaking or not. Only other types (docs, chore, test,
+ * ci, build, refactor) or no commit at all: no release. What they contain never decides the number (HEART-110).
  */
-export function bumpOf(commits: Array<Pick<Commit, "subject" | "body">>): Bump | null {
-  let bump: Bump | null = null;
+export function releasable(commits: Array<Pick<Commit, "subject" | "body">>): boolean {
   for (const c of commits) {
     if (RELEASE_SUBJECT.test(c.subject)) continue;
     const parsed = parseCommit(c);
     if (!parsed) continue;
-    if (parsed.breaking) return "major";
-    if (parsed.type === "feat") bump = "minor";
-    else if ((parsed.type === "fix" || parsed.type === "perf") && bump === null) bump = "patch";
+    if (parsed.breaking || parsed.type === "feat" || parsed.type === "fix" || parsed.type === "perf")
+      return true;
   }
-  return bump;
+  return false;
 }
 
 /** `vX.Y.Z` read as a version; null for any other tag. */
@@ -85,10 +87,19 @@ export function latestTag(tags: string[]): { tag: string; version: Version } | n
   return best;
 }
 
-/** The next version: the first release is always v0.1.0; afterwards the bump applies to the last one. */
-export function nextVersion(last: Version | null, bump: Bump): Version {
-  if (!last) return FIRST_VERSION;
-  if (bump === "major") return { major: last.major + 1, minor: 0, patch: 0 };
-  if (bump === "minor") return { major: last.major, minor: last.minor + 1, patch: 0 };
+/** A stable release: MAJOR.STABLE.0, a promoted release, the first release or a major. */
+export function isStable(v: Version): boolean {
+  return v.patch === 0;
+}
+
+/**
+ * The next version (HEART-110, MAJOR.STABLE.DAILY): the first release is always v0.1.0; afterwards a daily or patch
+ * release bumps the third number, a promotion the second (on the same commit), and a major the first, only on the
+ * user's command.
+ */
+export function nextVersion(last: Version | null, kind: ReleaseKind): Version {
+  if (!last) return kind === "major" ? { major: 1, minor: 0, patch: 0 } : FIRST_VERSION;
+  if (kind === "major") return { major: last.major + 1, minor: 0, patch: 0 };
+  if (kind === "stable") return { major: last.major, minor: last.minor + 1, patch: 0 };
   return { major: last.major, minor: last.minor, patch: last.patch + 1 };
 }

@@ -36,6 +36,7 @@ import { maskSecrets } from "../transcripts/mask";
 import { PHASES } from "../usage/ledger";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
+import { releaseRoutes } from "./release";
 import { routingRoutes } from "./routing";
 
 const COOKIE = "boros_session";
@@ -801,6 +802,7 @@ export function createApp(d: AppDeps) {
     return c.json(await h.tick());
   });
 
+  releaseRoutes(app, { heart: h, elevated });
   routingRoutes(app, {
     heart: {
       get sessions() {

@@ -4,12 +4,11 @@ type EditField = keyof EditCardRequest;
 
 export const LANE_LABEL: Record<BacklogLane, string> = { "near-term": "Near-term", "long-term": "Long-term" };
 
-/** What the form holds; the token budget stays text until it is checked. */
+/** What the form holds. */
 export interface EditForm {
   title: string;
   description: string;
   lane: BacklogLane;
-  tokenBudget: string;
   priorityCritical: boolean;
 }
 
@@ -21,7 +20,7 @@ export function isEditable(card: Pick<Card, "status">): boolean {
 export function editFields(card: Pick<Card, "status">): EditField[] {
   return card.status === "backlog"
     ? ["title", "description", "lane"]
-    : ["title", "description", "tokenBudget", "priorityCritical"];
+    : ["title", "description", "priorityCritical"];
 }
 
 export function editForm(card: Card): EditForm {
@@ -29,7 +28,6 @@ export function editForm(card: Card): EditForm {
     title: card.title,
     description: card.description ?? "",
     lane: card.backlog ?? "near-term",
-    tokenBudget: String(card.tokenBudget),
     priorityCritical: card.priorityCritical,
   };
 }
@@ -56,12 +54,6 @@ export function checkEdit(card: Card, form: EditForm): { changes: EditCardReques
   text("description", "Description");
 
   if (fields.includes("lane") && form.lane !== before.lane) changes.lane = form.lane;
-  if (fields.includes("tokenBudget")) {
-    const raw = form.tokenBudget.trim();
-    const parsed = EditCardRequest.shape.tokenBudget.safeParse(/^\d+$/.test(raw) ? Number(raw) : Number.NaN);
-    if (!parsed.success) problems.push("Token budget must be a positive integer.");
-    else if (parsed.data !== card.tokenBudget) changes.tokenBudget = parsed.data;
-  }
   if (fields.includes("priorityCritical") && form.priorityCritical !== before.priorityCritical)
     changes.priorityCritical = form.priorityCritical;
 

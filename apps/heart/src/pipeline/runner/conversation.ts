@@ -84,6 +84,18 @@ export class RunnerConversation {
         if (!blocked) return null;
         message = `${await this.catchUp(worktree, yieldTo)}${blockedNote(blocked)} Then go on with this:\n\n${message}`;
       }
+      // A lost session takes no message: stop here, whether it was lost in a turn or between two (FIX-85).
+      if (this.d.sessions.isLost(sessionId)) {
+        this.freshStarts.delete(sessionId);
+        return this.heartStop("crash", {
+          status: "blocked",
+          summary:
+            "The fang's session was lost: the session supervisor that ran it stopped. The work it left in the worktree is kept on the card's branch.",
+          decisions: [],
+          lessons: [],
+          findings: [],
+        });
+      }
       const sentAt = this.clock().getTime();
       const turn = await this.watchedTurn(project, card, sessionId, message);
       if (this.cancelledWhy(project, card)) return null;

@@ -1,3 +1,4 @@
+import { RequestError } from "octokit";
 import type { GitHub } from "../github/github";
 
 export type CheckState = "success" | "pending" | "failure" | "cancelled" | "none";
@@ -26,7 +27,14 @@ export interface ReleaseHost {
   tagCommit(repo: string, tag: string): Promise<string | null>;
   createTag(repo: string, tag: string, sha: string): Promise<void>;
   hasRelease(repo: string, tag: string): Promise<boolean>;
-  createRelease(repo: string, tag: string, notes: string): Promise<void>;
+  /**
+   * Publish a GitHub release. A stable one (MAJOR.STABLE.0, HEART-110) is marked as the latest release; a daily one is
+   * a pre-release.
+   */
+  createRelease(repo: string, tag: string, notes: string, kind?: { stable: boolean }): Promise<void>;
+  /** Undo a promotion: delete a tag's GitHub release, then the tag. Absent: promotions cannot be undone. */
+  deleteRelease?(repo: string, tag: string): Promise<void>;
+  deleteTag?(repo: string, tag: string): Promise<void>;
 }
 
 /** The release host over the GitHub API. */
@@ -43,6 +51,33 @@ export function githubReleaseHost(github: () => Promise<GitHub>): ReleaseHost {
     tagCommit: async (repo, tag) => (await github()).tagCommit(repo, tag),
     createTag: async (repo, tag, sha) => (await github()).createTag(repo, tag, sha),
     hasRelease: async (repo, tag) => (await github()).hasRelease(repo, tag),
-    createRelease: async (repo, tag, notes) => (await github()).createRelease(repo, tag, notes),
+    createRelease: async (repo, tag, notes, kind) => {
+      const [owner = "", name = ""] = repo.split("/");
+      const stable = kind?.stable ?? false;
+      await (await github()).octokit.rest.repos.createRelease({
+        owner,
+        repo: name,
+        tag_name: tag,
+        name: tag,
+        body: notes,
+        prerelease: !stable,
+        make_latest: stable ? "true" : "false",
+      });
+    },
+    deleteRelease: async (repo, tag) => {
+      const [owner = "", name = ""] = repo.split("/");
+      const { octokit } = await github();
+      const found = await octokit.rest.repos
+        .getReleaseByTag({ owner, repo: name, tag })
+        .catch((e: unknown) => {
+          if (e instanceof RequestError && e.status === 404) return null;
+          throw e;
+        });
+      if (found) await octokit.rest.repos.deleteRelease({ owner, repo: name, release_id: found.data.id });
+    },
+    deleteTag: async (repo, tag) => {
+      const [owner = "", name = ""] = repo.split("/");
+      await (await github()).octokit.rest.git.deleteRef({ owner, repo: name, ref: `tags/${tag}` });
+    },
   };
 }

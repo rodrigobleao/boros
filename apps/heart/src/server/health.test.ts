@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HealthReport } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
@@ -85,6 +85,8 @@ describe("GET /api/health", () => {
     });
     expect(report.heart.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(report.heart.version).not.toBe("unknown");
+    expect(report.heart.version).not.toBe("1.0.0");
+    expect(report.heart.version).toMatch(/^\d+\.\d+\.\d+(-dev\+[0-9a-f]{7})?$/);
     expect(report.uptimeSeconds).toBeGreaterThanOrEqual(0);
   });
 
@@ -159,9 +161,19 @@ describe("the health report's build", () => {
     expect(await readBuild(dir)).toEqual({ version: "2.0.0", commit: git("rev-parse", "HEAD") });
   });
 
-  it("takes the package version outside a release", async () => {
+  it("says <latest tag>-dev+<short sha> on main past a release, never the package version", async () => {
     const { dir, git } = repo();
-    expect(await readBuild(dir)).toEqual({ version: "1.2.3", commit: git("rev-parse", "HEAD") });
+    git("tag", "v0.3.5");
+    git("tag", "v0.4.0");
+    git("commit", "-q", "--allow-empty", "-m", "fix: after the release");
+    const sha = git("rev-parse", "HEAD");
+    expect(await readBuild(dir)).toEqual({ version: `0.4.0-dev+${sha.slice(0, 7)}`, commit: sha });
+  });
+
+  it("says 0.0.0-dev+<short sha> before the first release", async () => {
+    const { dir, git } = repo();
+    const sha = git("rev-parse", "HEAD");
+    expect(await readBuild(dir)).toEqual({ version: `0.0.0-dev+${sha.slice(0, 7)}`, commit: sha });
   });
 
   it("says unknown for a folder that is no checkout", async () => {
@@ -172,5 +184,16 @@ describe("the health report's build", () => {
     const db = new Db(":memory:");
     db.close();
     expect(probeDatabase(db)).toMatchObject({ writable: false, error: expect.any(String) });
+  });
+});
+
+describe("package versions", () => {
+  it("are 0.0.0 in every package.json: the release tag is the version (HEART-110)", () => {
+    const root = join(import.meta.dirname, "../../../..");
+    const manifests = ["package.json", "apps/heart", "apps/ui", "apps/supervisor", "packages/shared"].map(
+      (p) => (p.endsWith(".json") ? join(root, p) : join(root, p, "package.json")),
+    );
+    for (const file of manifests)
+      expect([file, JSON.parse(readFileSync(file, "utf8")).version]).toEqual([file, "0.0.0"]);
   });
 });

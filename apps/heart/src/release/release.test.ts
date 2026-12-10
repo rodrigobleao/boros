@@ -5,7 +5,7 @@ import type { EventName } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import type { CheckState, ReleaseHost } from "./host";
-import { ReleaseService } from "./release";
+import { type ReleaseEvent, ReleaseService } from "./release";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
@@ -36,6 +36,7 @@ class FakeHost implements ReleaseHost {
     comments: string[];
   }> = [];
   releases = new Map<string, string>();
+  stable = new Set<string>();
 
   constructor(
     private readonly remote: string,
@@ -98,8 +99,16 @@ class FakeHost implements ReleaseHost {
   async hasRelease(_repo: string, tag: string) {
     return this.releases.has(tag);
   }
-  async createRelease(_repo: string, tag: string, notes: string) {
+  async createRelease(_repo: string, tag: string, notes: string, kind?: { stable: boolean }) {
     this.releases.set(tag, notes);
+    if (kind?.stable) this.stable.add(tag);
+  }
+  async deleteRelease(_repo: string, tag: string) {
+    this.releases.delete(tag);
+    this.stable.delete(tag);
+  }
+  async deleteTag(_repo: string, tag: string) {
+    git(this.remote, "tag", "-d", tag);
   }
 }
 
@@ -137,6 +146,13 @@ function setup(opts: { dailyAt?: string; now?: Date } = {}) {
   const notes: Array<{ event: EventName; title: string; body: string }> = [];
   const problems: unknown[] = [];
   const clock = { now: opts.now ?? new Date(2026, 11, 9, 19, 0) };
+  const health = {
+    running: null as string | null,
+    blocked: [] as string[],
+    bootFailed: [] as string[],
+    mainRed: false,
+  };
+  const events: ReleaseEvent[] = [];
   const service = () =>
     new ReleaseService({
       host,
@@ -151,8 +167,35 @@ function setup(opts: { dailyAt?: string; now?: Date } = {}) {
       checksPollMs: 1,
       checksTimeoutMs: 0,
       retryMs: 60_000,
+      stableAfterHours: () => 96,
+      running: async () => health.running,
+      blocked: () => health.blocked,
+      bootFailed: (tag) => health.bootFailed.includes(tag),
+      mainRed: () => health.mainRed,
+      record: (e) => events.push(e),
     });
-  return { root, remote, seed, commit, host, kv, notes, problems, clock, service, release: service() };
+  /** Tag main's tip on the remote, as an earlier release would have. */
+  const tag = (name: string) => {
+    git(seed, "pull", "-q", "--rebase", "origin", "main");
+    git(seed, "tag", name);
+    git(seed, "push", "-q", "origin", name);
+  };
+  return {
+    root,
+    remote,
+    seed,
+    commit,
+    tag,
+    host,
+    kv,
+    notes,
+    problems,
+    clock,
+    health,
+    events,
+    service,
+    release: service(),
+  };
 }
 
 describe("cutting a release", () => {
@@ -313,5 +356,149 @@ describe("when a release is due", () => {
     await t.release.settled();
     expect(t.host.releases.has("v0.1.0")).toBe(true);
     expect(t.problems).toEqual([]);
+  });
+});
+
+describe("release numbers: MAJOR.STABLE.DAILY (HEART-110)", () => {
+  it("bumps only the third number after v0.3.2, whatever mix of feat!, feat and fix", async () => {
+    const t = setup();
+    t.commit("feat: before");
+    t.tag("v0.3.2");
+    t.commit("feat(api)!: breaking");
+    t.commit("feat: a feature");
+    t.commit("fix: a fix", "fix-file", "BREAKING CHANGE: also breaking");
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v0.3.3" });
+    expect(t.host.stable.has("v0.3.3")).toBe(false);
+  });
+
+  it("marks the first release, v0.1.0, stable", async () => {
+    const t = setup();
+    t.commit("feat!: first");
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v0.1.0" });
+    expect(t.host.stable.has("v0.1.0")).toBe(true);
+  });
+
+  /** A heart running v0.3.5 (dailies v0.3.1… since the stable v0.3.0), and a service that saw it start. */
+  async function running(t: ReturnType<typeof setup>) {
+    t.commit("feat: stable base");
+    t.tag("v0.3.0");
+    t.commit("feat(HEART-1): first daily thing");
+    t.tag("v0.3.1");
+    t.commit("fix(FIX-2): second daily thing");
+    t.tag("v0.3.5");
+    // The changelog the dailies wrote, as it is at v0.3.5.
+    git(t.seed, "pull", "-q", "--rebase", "origin", "main");
+    writeFileSync(
+      join(t.seed, "CHANGELOG.md"),
+      "# Changelog\n\n## [Unreleased]\n\n## [0.3.5] - 2026-12-08\n\n### Fixed\n\n- second daily thing (FIX-2)\n\n## [0.3.1] - 2026-12-07\n\n### Added\n\n- first daily thing (HEART-1)\n\n## [0.3.0] - 2026-12-01\n\n### Added\n\n- stable base\n",
+    );
+    git(t.seed, "add", "-A");
+    git(t.seed, "commit", "-q", "-m", "chore(release): v0.3.5");
+    git(t.seed, "tag", "-f", "v0.3.5");
+    git(t.seed, "push", "-q", "-f", "origin", "main", "v0.3.5");
+    t.kv.set("release:last-at", t.clock.now.toISOString());
+    t.health.running = "v0.3.5";
+    const service = t.service();
+    await until(() => {
+      service.maybeRelease();
+      return service.window()?.tag === "v0.3.5";
+    });
+    return service;
+  }
+
+  /** Hours later; `quiet`: the day's release was already cut, so only the promotion runs. */
+  const later = (t: ReturnType<typeof setup>, hours: number, quiet = true) => {
+    t.clock.now = new Date(t.clock.now.getTime() + hours * 3_600_000);
+    if (quiet) t.kv.set("release:last-at", t.clock.now.toISOString());
+  };
+
+  it("promotes a daily that ran 96 hours healthy to the next stable on the same commit", async () => {
+    const t = setup();
+    const service = await running(t);
+    later(t, 94);
+    service.maybeRelease();
+    await service.settled();
+    expect(t.host.releases.has("v0.4.0")).toBe(false);
+
+    // The day's release is due but has nothing to release: the promotion still runs.
+    later(t, 2, false);
+    expect(service.due()).toBe(true);
+    service.maybeRelease();
+    await service.settled();
+    expect(t.problems).toEqual([]);
+    expect(git(t.remote, "rev-parse", "v0.4.0^{commit}")).toBe(git(t.remote, "rev-parse", "v0.3.5^{commit}"));
+    expect(t.host.stable.has("v0.4.0")).toBe(true);
+    const notes = t.host.releases.get("v0.4.0") ?? "";
+    expect(notes).toContain("## [0.4.0]");
+    expect(notes).toContain("- first daily thing (HEART-1)");
+    expect(notes).toContain("- second daily thing (FIX-2)");
+    expect(notes).not.toContain("stable base");
+    expect(t.events).toEqual([expect.objectContaining({ kind: "promoted", tag: "v0.4.0", from: "v0.3.5" })]);
+
+    // Promoted once only.
+    later(t, 24);
+    service.maybeRelease();
+    await service.settled();
+    expect(t.events).toHaveLength(1);
+
+    // The next daily continues from the stable one, and the changelog gets the stable section.
+    t.commit("fix: after the promotion");
+    t.kv.set("release:last-at", "");
+    expect(await service.run()).toEqual({ kind: "released", tag: "v0.4.1" });
+    const changelog = git(t.remote, "show", "main:CHANGELOG.md");
+    expect(changelog.indexOf("## [0.4.1]")).toBeLessThan(changelog.indexOf("## [0.4.0]"));
+    expect(changelog.indexOf("## [0.4.0]")).toBeLessThan(changelog.indexOf("## [0.3.5]"));
+  });
+
+  it.each([
+    ["rolled back", (t: ReturnType<typeof setup>) => t.health.blocked.push("v0.3.5")],
+    ["a rescue ran", (_t: ReturnType<typeof setup>, s: ReleaseService) => s.strike("a rescue was merged")],
+    ["a boot failed", (t: ReturnType<typeof setup>) => t.health.bootFailed.push("v0.3.5")],
+    ["main was red", (t: ReturnType<typeof setup>) => (t.health.mainRed = true)],
+  ])("does not promote a daily when %s within the window", async (_name, disprove) => {
+    const t = setup();
+    const service = await running(t);
+    later(t, 10);
+    disprove(t, service);
+    service.maybeRelease();
+    await service.settled();
+    t.health.mainRed = false;
+    later(t, 100);
+    service.maybeRelease();
+    await service.settled();
+    expect(t.host.releases.has("v0.4.0")).toBe(false);
+    expect(t.events).toEqual([]);
+    expect(service.window()?.strike).toBeTruthy();
+  });
+
+  it("undoes a promotion from the digest while no newer release exists", async () => {
+    const t = setup();
+    const service = await running(t);
+    later(t, 96);
+    service.maybeRelease();
+    await service.settled();
+    expect(await service.demote("v0.4.0")).toContain("v0.4.0 removed");
+    expect(await t.host.tagCommit("", "v0.4.0")).toBeNull();
+    expect(t.host.releases.has("v0.4.0")).toBe(false);
+    later(t, 96);
+    service.maybeRelease();
+    await service.settled();
+    expect(t.host.releases.has("v0.4.0")).toBe(false);
+  });
+
+  it("releases v1.0.0 on the user's command after v0.9.1, and records it in the digest", async () => {
+    const t = setup();
+    t.commit("feat: a");
+    t.tag("v0.9.1");
+    t.commit("docs: only docs since");
+    expect(await t.release.run()).toEqual({ kind: "nothing" });
+    expect(await t.release.requestMajor()).toBe("v1.0.0");
+    expect(t.release.due()).toBe(true);
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v1.0.0" });
+    expect(t.host.stable.has("v1.0.0")).toBe(true);
+    expect(t.release.majorDue()).toBe(false);
+    expect(t.events).toEqual([expect.objectContaining({ kind: "major", tag: "v1.0.0" })]);
+    t.commit("feat!: next");
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v1.0.1" });
   });
 });

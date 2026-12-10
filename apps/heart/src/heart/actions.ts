@@ -4,7 +4,6 @@ import { Git } from "../git";
 import type { Heart } from "../heart";
 import { PREY_SLUG } from "../projects";
 import { effectiveRisk } from "../scheduler/risk";
-import { parseScope } from "../scheduler/scope";
 import { type HeadAction, resolveCardRefs } from "../sessions/protocol";
 import { auditNote, BACKLOG_CHANGES, describeAction, describeNewCard } from "./support";
 
@@ -194,13 +193,7 @@ export class HeartActions {
         if (action.changes.consumes) this.refuseUnknownContracts(all, [updated]);
         await this.backend.updateCard(project, updated);
         this.cacheCard(project.slug, updated);
-        if (this.runner.amend(project.slug, updated) && action.changes.writeScope)
-          this.d.db.run(
-            "UPDATE leases SET scopes = ? WHERE project = ? AND card_id = ?",
-            JSON.stringify(updated.writeScope.map((w) => parseScope(w, updated.repo))),
-            project.slug,
-            updated.id,
-          );
+        this.runner.amend(project.slug, updated);
         const changed = Object.keys(action.changes).join(", ");
         await this.backend.comment(
           project,

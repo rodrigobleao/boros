@@ -4,6 +4,7 @@ import { BOROS_SLUG, type EventName, type Project } from "@boros/shared";
 import { execa } from "execa";
 import { Git } from "../git";
 import { PNPM_INSTALL_ARGS } from "./deploy-guard";
+import { logMove, moveLogPath } from "./move-log";
 import {
   blockedReleases,
   blockRelease,
@@ -47,6 +48,11 @@ export const RELEASE_TRIES = 3;
 const RETRY_MS = 3_600_000;
 /** A boot that stays up this long is healthy. */
 export const HEALTHY_AFTER_MS = 120_000;
+/** How long the heart waits for the relaunch to stop it before it exits by itself. */
+export const RELAUNCH_GRACE_MS = 60_000;
+
+/** Why moving to the release checkout at `tag` restarts the agent sessions; null when they keep running. */
+export type MoveCheck = (tag: string) => Promise<string | null>;
 
 /**
  * Changes that make an update due, collected for a while before the heart drains: merges every few minutes then cost
@@ -133,6 +139,8 @@ export interface UpdaterDeps {
   service?: LaunchdService;
   /** Restarts the agent from its rewritten plist. Tests replace it. */
   relaunch?: (service: LaunchdService) => void;
+  /** After a relaunch, how long to wait to be stopped by it before exiting. Tests set 0: at once. */
+  relaunchGraceMs?: number;
 }
 
 /**
@@ -177,7 +185,10 @@ export class Updater {
   /** After a newer release failed a try that may pass, when the release checkout looks for it again. */
   private releaseAfter = 0;
   /** The commit the due update goes to, and whether it replaces the session supervisor; null until decided. */
-  private plan: { to: string; replaces: boolean } | null = null;
+  private plan: { to: string; replaces: boolean; why?: string } | null = null;
+  /** The agent is being relaunched from the release checkout: this process updates nothing any more. */
+  private relaunching = false;
+  private moveCheck: MoveCheck | null = null;
   /** Since when a due update has been asked about without `maybeUpdate` completing (ms); null once it does. */
   private unreachedSince: number | null = null;
   /** The hold was given up on, and said so. */
@@ -214,6 +225,14 @@ export class Updater {
   /** While offline the heart skips `maybeUpdate` on purpose: that time never counts against the tick. */
   watchConnection(offline: () => boolean): void {
     this.offline = offline;
+  }
+
+  /**
+   * How a move to the release checkout decides whether the running sessions survive it (ADR 0058). Without it the
+   * move is treated as any update (`replacesSupervisor`).
+   */
+  checkMoves(check: MoveCheck): void {
+    this.moveCheck = check;
   }
 
   /**
@@ -310,7 +329,7 @@ export class Updater {
   }
 
   private async step(): Promise<"idle" | "batched" | "waiting" | "current" | "restarting" | "failed"> {
-    if (this.updating) return "idle";
+    if (this.updating || this.relaunching) return "idle";
     const git = new Git(this.d.repoDir);
     if (this.bootCommit === null) {
       this.bootCommit = await git.head();
@@ -393,11 +412,25 @@ export class Updater {
     await fetchTags(git);
   }
 
-  /** The newest release tag that is newer than the one this heart booted on and was never refused. */
+  /**
+   * The newest release tag that is newer than the one this heart booted on and was never refused. Only releases newer
+   * than the newest refused or rolled-back one count: after a rollback to the stable release (HEART-110), the dailies
+   * between it and the failing one are not taken again. A tag on the commit the heart runs (a promotion to stable) is
+   * the same code: no update.
+   */
   private async newerRelease(git: Git): Promise<string | null> {
     await this.fetchTagsSometimes(git);
-    const newest = newestRelease(await localTags(git), blockedReleases(this.d.home));
-    return newest && isNewer(newest, this.bootTag) ? newest : null;
+    const blocked = blockedReleases(this.d.home);
+    const hold = newestRelease(blocked, []);
+    const tags = (await localTags(git)).filter((t) => !hold || isNewer(t, hold));
+    const newest = newestRelease(tags, blocked);
+    if (!newest || !isNewer(newest, this.bootTag)) return null;
+    const commit = await git.tryRun("rev-parse", `${newest}^{commit}`);
+    if (commit.ok && commit.out.split("\n")[0]?.trim() === this.bootCommit) {
+      this.bootTag = newest;
+      return null;
+    }
+    return newest;
   }
 
   /** The release a heart on main moves to; with none yet, it says once that it keeps running from main. */
@@ -435,6 +468,7 @@ export class Updater {
     const dir = this.d.releaseDir;
     const service = this.d.service;
     if (!dir || !service) return "current";
+    logMove(this.d.home, `preparing ${dir} at ${tag}, while the heart keeps running`);
     const prepared = await withReleaseLock(this.d.home, () =>
       prepareRelease({ source: this.d.repoDir, dir, tag }),
     );
@@ -454,7 +488,10 @@ export class Updater {
     const b = await (this.d.build ?? uiBuilder(this.d.home))(dir);
     if (!b.ok) return refuse(`the UI of ${tag} does not build: ${b.output.slice(-200)}`);
 
-    await this.settle(this.plan?.replaces ?? true);
+    const replaces = this.plan?.replaces ?? true;
+    const why = this.plan?.why ?? "boros cannot attach them to the new heart";
+    logMove(this.d.home, `${dir} is ready at ${tag}`);
+    await this.settle(replaces);
     const from = this.bootCommit ?? (await git.head());
     const switched = switchService(service, { from: this.d.repoDir, to: dir, home: this.d.home });
     if (!switched.ok) return this.retryMigration(`it cannot point its agent at ${dir}: ${switched.why}`);
@@ -469,11 +506,32 @@ export class Updater {
       service: { ...service, backup: switched.backup },
     };
     writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
-    this.d.notify("card.handoff", "boros moves to its releases", `Restarting on ${tag} from ${dir}.`);
+    logMove(this.d.home, `plist switched: ${service.plist} starts the heart from ${dir}`);
+    const sessions = replaces
+      ? `Running agent sessions are restarted: ${why}.`
+      : "Running agent sessions keep running.";
+    this.d.notify(
+      "card.handoff",
+      "boros moves to its releases",
+      `Restarting on ${tag} from ${dir}. ${sessions}`,
+    );
     this.restarting = true;
-    (this.d.relaunch ?? relaunchDetached)(service);
-    this.d.restart();
+    this.relaunching = true;
+    this.relaunch(service);
     return "restarting";
+  }
+
+  /**
+   * Relaunches the agent from its rewritten plist and leaves the stopping to it: exiting first would let KeepAlive
+   * start the old definition again. If the relaunch has not stopped this heart in time, it exits by itself.
+   */
+  private relaunch(service: LaunchdService): void {
+    const relaunch =
+      this.d.relaunch ?? ((s: LaunchdService) => relaunchDetached(s, { log: moveLogPath(this.d.home) }));
+    relaunch(service);
+    const grace = this.d.relaunchGraceMs ?? RELAUNCH_GRACE_MS;
+    if (grace <= 0) this.d.restart();
+    else setTimeout(() => this.d.restart(), grace).unref();
   }
 
   /** A move to the release checkout failed for a reason that may pass: say why, and try again in an hour. */
@@ -487,6 +545,18 @@ export class Updater {
     if (this.plan) return this.plan;
     if (this.release !== null) {
       const tag = await git.tryRun("rev-parse", `${this.release}^{commit}`);
+      if (!this.onRelease() && this.moveCheck) {
+        const why = await this.moveCheck(this.release).catch(
+          (e: unknown) =>
+            `boros could not check the session supervisor: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        this.plan = {
+          to: tag.ok ? tag.out : this.release,
+          replaces: why !== null,
+          ...(why !== null ? { why } : {}),
+        };
+        return this.plan;
+      }
       // A tag it cannot read here: the update drains, the safe way.
       this.plan = tag.ok
         ? { to: tag.out, replaces: await this.replaces(this.bootCommit ?? tag.out, tag.out) }

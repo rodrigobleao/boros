@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryKeyStore } from "./keys";
-import { type Forward, isSessionToken, KeyProxy, type Serve, targetUrl } from "./proxy";
+import { type Forward, type GrantStore, isSessionToken, KeyProxy, type Serve, targetUrl } from "./proxy";
 
 const KEY = "sk-test-0123456789abcdef";
 const endpoint = {
@@ -141,5 +141,77 @@ describe("targetUrl", () => {
 
   it("refuses a base URL that is not HTTPS", () => {
     expect(targetUrl("http://api.example.com", "http://127.0.0.1:1/x")).toBeNull();
+  });
+});
+
+describe("the API key proxy across heart restarts", () => {
+  /** What outlives a heart, and a listener per heart that takes the port it is asked for unless it is busy. */
+  function machine() {
+    const busy: number[] = [];
+    let text: string | null = null;
+    let ephemeral = 7000;
+    const state: GrantStore = {
+      read: () => text,
+      write: (t) => {
+        text = t;
+      },
+    };
+    const serve: Serve = async (_handler, port) => {
+      if (busy.includes(port)) throw new Error("listen EADDRINUSE");
+      return { url: `http://127.0.0.1:${port || ++ephemeral}`, close: () => {} };
+    };
+    const heart = async () => {
+      const p = new KeyProxy({
+        keys: new MemoryKeyStore({ "remote-a": KEY }),
+        forward: async () => new Response("ok"),
+        serve,
+        state,
+      });
+      await p.listen();
+      return p;
+    };
+    return { heart, state, busy };
+  }
+
+  it("keeps a session's URL and token working on the next heart's proxy", async () => {
+    const m = machine();
+    const first = await m.heart();
+    const grant = first.issue("s1", "remote-a", endpoint);
+    first.close();
+    const next = await m.heart();
+    expect(next.url).toBe(grant.url);
+    expect((await call(next, { "x-api-key": grant.token })).status).toBe(200);
+  });
+
+  it("lets the next heart revoke a session it did not issue", async () => {
+    const m = machine();
+    const grant = (await m.heart()).issue("s1", "remote-a", endpoint);
+    const next = await m.heart();
+    next.revoke("s1");
+    expect((await call(next, { "x-api-key": grant.token })).status).toBe(401);
+    expect((await call(await m.heart(), { "x-api-key": grant.token })).status).toBe(401);
+  });
+
+  it("never saves a token or a key", async () => {
+    const m = machine();
+    const grant = (await m.heart()).issue("s1", "remote-a", endpoint);
+    expect(m.state.read()).not.toContain(grant.token);
+    expect(m.state.read()).not.toContain(KEY);
+  });
+
+  it("drops the earlier grants when their port is taken", async () => {
+    const m = machine();
+    const grant = (await m.heart()).issue("s1", "remote-a", endpoint);
+    m.busy.push(Number(new URL(grant.url).port));
+    const next = await m.heart();
+    expect(next.url).not.toBe(grant.url);
+    expect((await call(next, { "x-api-key": grant.token })).status).toBe(401);
+  });
+
+  it("starts empty when the saved state is not valid", async () => {
+    const m = machine();
+    m.state.write('{"port":"x"}');
+    const p = await m.heart();
+    expect(isSessionToken(p.issue("s1", "remote-a", endpoint).token)).toBe(true);
   });
 });
