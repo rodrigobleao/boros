@@ -14,8 +14,8 @@ import {
   restoreKept,
   unusedBranch,
 } from "../recovery";
+import { type CheckpointReason, checkpointMessage, checkpointReasonText } from "../resume";
 import type { CardRunner } from "../runner";
-import { DRAIN_REASON } from "./resume";
 import {
   ciLogKey,
   errorText,
@@ -95,26 +95,46 @@ export class RunnerBranches {
   }
 
   /**
-   * Before a restart that cannot wait for it (a self-update past its drain deadline): commit the card's work on its
-   * branch and record a retry, so after the restart it continues on that branch instead of starting over.
+   * Right before the heart's process ends on purpose (a self-update, SIGTERM, SIGINT): commit the card's work on its
+   * branch (`wip(<ID>): checkpoint before <reason>`, only when the worktree has changes) and store its checkpoint: the
+   * branch's head, the fang's runtime session and why. After the restart the card stays in progress and resumes that
+   * session in the same worktree (ADR 0031). The checkpoint is stored even when the commit fails, then the error is
+   * thrown: the next run finds the uncommitted work in the worktree.
    */
-  async checkpoint(this: CardRunner, project: Project, card: Card): Promise<void> {
+  async checkpoint(this: CardRunner, project: Project, card: Card, reason: CheckpointReason): Promise<void> {
     const worktree = join(this.d.worktreesDir, project.slug, card.id);
     // Its agents resume after the restart, told why it happened.
-    this.resumable.setReason(project.slug, card.id, DRAIN_REASON);
-    if (existsSync(worktree)) await this.keepWork(worktree, `wip(${card.id}): kept for a restart`);
-    // A retry already continues on its branch, with the reason it was retried.
-    if (this.isRetry(project.slug, card.id)) return;
-    const repo = project.repos.find((r) => r.name === card.repo);
-    if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
-    const branch = this.branchOf(project.slug, card);
-    const found = (await findCardBranch(new Git(repo.path), branch)).ref !== null;
-    this.saveRetry(project.slug, card.id, {
-      reason: "boros restarted to update itself while this card ran; it continues where it stopped.",
-      blocked: "It was not blocked: its run was checkpointed for a restart of boros.",
-      found,
-      branch,
-    });
+    this.resumable.setReason(project.slug, card.id, checkpointReasonText(reason));
+    const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
+    let headSha: string | null = null;
+    try {
+      if (existsSync(worktree)) {
+        await this.keepWork(worktree, checkpointMessage(card.id, reason));
+        headSha = await new Git(worktree).head();
+      }
+    } finally {
+      this.checkpoints.save(project.slug, card.id, {
+        headSha,
+        session: fang,
+        runtimeSessionId: fang ? this.runtimeSessionOf(fang) : null,
+        cwd: worktree,
+        reason,
+        question: fang ? (this.questions.get(fang) ?? null) : null,
+        at: this.clock().toISOString(),
+      });
+    }
+  }
+
+  /** The runtime's id of one of the heart's sessions: live, or as stored when it was first reported. */
+  runtimeSessionOf(this: CardRunner, session: string): string | null {
+    const live = this.d.sessions.runtimeSessionId(session);
+    if (live) return live;
+    return (
+      this.d.db.get<{ runtime_session_id: string | null }>(
+        "SELECT runtime_session_id FROM sessions WHERE id = ?",
+        session,
+      )?.runtime_session_id ?? null
+    );
   }
 
   isRetry(this: CardRunner, project: string, cardId: string): boolean {
@@ -162,7 +182,20 @@ export class RunnerBranches {
    */
   interrupted(this: CardRunner, project: string, cardId: string): boolean {
     if (existsSync(join(this.d.worktreesDir, project, cardId))) return true;
+    if (this.checkpoints.has(project, cardId)) return true;
     return Boolean(this.d.db.kvGet(`interrupted:${project}/${cardId}`));
+  }
+
+  /** The fang session a checkpoint stored for the card's run in this worktree, to resume; null without one. */
+  checkpointed(
+    this: CardRunner,
+    project: string,
+    cardId: string,
+    worktree: string,
+  ): { session: string; runtimeSessionId: string } | null {
+    const c = this.checkpoints.get(project, cardId);
+    if (!c?.session || !c.runtimeSessionId || c.cwd !== worktree) return null;
+    return { session: c.session, runtimeSessionId: c.runtimeSessionId };
   }
 
   /**

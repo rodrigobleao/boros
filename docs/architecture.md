@@ -237,10 +237,11 @@ checkout and restarts on its own, and rolls back a version that cannot stay up (
 session supervisor, a process of its own, so an update of the heart alone restarts it at once with no drain: no session
 is paused and the new heart attaches to every session again (ADR 0058). Only an update that replaces the supervisor
 (any module it loads, found from its entry's imports, the dependencies installed under it, or a protocol it can no
-longer speak) drains, the **drain before a supervisor update**: no new card or
-interview starts; once the running cards end it restarts, and past `scheduler.updateDrainMinutes` (10) their work is
-checkpointed on their branches and they resume in their own runtime session after the restart (ADR 0038). The heart
-and the supervisor agree on a protocol version when the heart attaches; a newer heart speaks an older supervisor's.
+longer speak) drains, the **drain before a supervisor update**: no new card or interview starts; it waits only for
+agent turns running now (at most `scheduler.updateDrainMinutes`, capped at 10, then it aborts them), checkpoints every
+running card on its branch and restarts. After any restart, a checkpoint or a crash, an interrupted card keeps its
+status and resumes its agent session in its worktree (ADR 0031). The heart and the supervisor agree on a protocol
+version when the heart attaches; a newer heart speaks an older supervisor's.
 
 ## Feast
 

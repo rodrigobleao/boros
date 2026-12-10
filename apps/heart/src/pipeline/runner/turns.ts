@@ -12,6 +12,71 @@ import { errorText, HELD_NOTE, HeldOffline, OFFLINE_REASON } from "./support";
  */
 export class RunnerTurns {
   /**
+   * Once the heart's process is about to end (a checkpoint for a restart, ADR 0031), a card's run waits here forever
+   * instead of starting another turn: the process exits and the next one resumes the card from its checkpoint. If the
+   * restart is called off (unhalt), the run goes on; true when it waited.
+   */
+  async untilRestart(this: CardRunner): Promise<boolean> {
+    if (!this.halted) return false;
+    await new Promise<void>((resolve) => this.haltWaiters.push(resolve));
+    return true;
+  }
+
+  /** Stop every card's run before its next turn: the process is about to end. */
+  halt(this: CardRunner): void {
+    this.halted = true;
+  }
+
+  /**
+   * The restart did not happen after all (a self-update that failed after its checkpoint): the runs go on in this
+   * process, and the checkpoints of the cards still running are dropped, since their sessions continue here.
+   */
+  unhalt(this: CardRunner): void {
+    if (!this.halted) return;
+    this.halted = false;
+    for (const { project, card } of this.activeCards()) {
+      this.checkpoints.clear(project, card.id);
+      this.resumable.takeReason(project, card.id);
+    }
+    const waiters = this.haltWaiters;
+    this.haltWaiters = [];
+    for (const wake of waiters) wake();
+  }
+
+  /** The fang sessions of running cards that are in the middle of an agent turn (not waiting for anyone). */
+  turningSessions(this: CardRunner): string[] {
+    const out: string[] = [];
+    for (const entry of this.active.values()) {
+      const fang = entry.fang;
+      if (fang && !this.questions.has(fang) && this.d.sessions.get(fang)?.state === "running") out.push(fang);
+    }
+    return out;
+  }
+
+  /** Whether any running card's agent is in the middle of a turn: a self-update waits for it (ADR 0031). */
+  turning(this: CardRunner): boolean {
+    return this.turningSessions().length > 0;
+  }
+
+  /** Halt every card's run and interrupt the turns still running, before a restart that cannot wait longer. */
+  async abortTurns(this: CardRunner): Promise<void> {
+    this.halt();
+    await Promise.all(
+      this.turningSessions().map((id) =>
+        this.d.sessions
+          .interrupt(id)
+          .catch((e: unknown) =>
+            this.d.notify(
+              "heart.problem",
+              "Could not interrupt a turn before a restart",
+              `${id}: ${errorText(e)}`,
+            ),
+          ),
+      ),
+    );
+  }
+
+  /**
    * Send a fang a message and wait for its turn, watching for a stall (HEART-66): a turn whose agent shows no progress
    * for `cards.stallMinutes` is interrupted and the fang is nudged once to continue; if it shows none for as long
    * again, the turn is given up and "stalled" returned. Only a running turn is watched: quota pauses, questions to the

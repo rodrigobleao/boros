@@ -38,6 +38,9 @@ export function isolationResults(home: string): Partial<Record<RuntimeId, boolea
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
 }
 
+/** How long the checkpoint of running cards may hold an exit on SIGTERM or SIGINT (launchd kills after 20 s). */
+const SHUTDOWN_CHECKPOINT_MS = 15_000;
+
 /** How long a runtime's status (installed, version) is trusted before Settings asks the runtime again. */
 const STATUS_TTL_MS = 60_000;
 
@@ -230,7 +233,17 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
       log.info(`No device paired yet. Pairing code: ${passkeys.newPairingCode()} (valid 10 minutes)`);
   });
   injectWebSocket(server);
-  const shutdown = async () => {
+  const shutdown = async (signal: "SIGTERM" | "SIGINT") => {
+    // Every running card's work and session are checkpointed before the process exits (ADR 0031); a checkpoint that
+    // hangs never keeps the process from exiting.
+    await Promise.race([
+      heart
+        .checkpointForExit(signal)
+        .catch((e: unknown) =>
+          log.error(`checkpoint before ${signal} failed: ${e instanceof Error ? e.message : e}`),
+        ),
+      new Promise((r) => setTimeout(r, SHUTDOWN_CHECKPOINT_MS).unref()),
+    ]);
     heart.stop();
     // The sessions keep running in the supervisor for the next heart.
     heart.sessions.detach();
@@ -241,8 +254,8 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     db.close();
     process.exit(0);
   };
-  process.on("SIGINT", () => void shutdown());
-  process.on("SIGTERM", () => void shutdown());
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
   return heart;
 }
 

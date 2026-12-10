@@ -387,6 +387,8 @@ export class Heart extends mixins<HeartMethods>(
       liveSessions: () => this.sessions.liveIds(),
       // A session that outlived a restart (ADR 0058) still works in its card's folders, though the card is not running.
       runningCards: () => new Set([...this.running.keys(), ...this.sessions.liveCards()]),
+      // A checkpointed card resumes in its worktree after the restart (ADR 0031).
+      checkpointed: () => new Set(this.runner.checkpoints.keys()),
       cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
       removeWorktree: (project, card, path) => this.removeEndedWorktree(project, card, path),
       pruneTranscripts: () => this.sessions.pruneTranscripts(),
@@ -637,10 +639,12 @@ export class Heart extends mixins<HeartMethods>(
       // A card in review or merging is never checkpointed (FIX-75): the restart waits for it.
       unsafe: () =>
         this.merging > 0 || this.rescue.isActive() || this.adopt.isActive() || this.inReview().length > 0,
-      // The drain waits only for work expected to end before its deadline; the rest is checkpointed at once.
-      endsBy: (deadline) =>
-        this.lessons.isBusy() || this.busyCards().some((key) => this.endsBefore(key, deadline)),
-      checkpoint: () => this.checkpointRunning(),
+      // The drain waits only for agent turns running now (at most 10 minutes, ADR 0031); every card is checkpointed.
+      turning: () => this.lessons.isBusy() || this.runner.turning(),
+      abortTurns: () => this.runner.abortTurns(),
+      checkpoint: () => this.checkpointRunning("self-update"),
+      // The update failed after its checkpoint: the cards go on here instead of waiting for a restart.
+      resume: () => this.runner.unhalt(),
       batchMs: () => d.settings.get().scheduler.updateBatchMinutes * 60_000,
       // The drain happens only before an update that replaces the session supervisor (ADR 0058).
       drainMs: () => d.settings.get().scheduler.updateDrainMinutes * 60_000,

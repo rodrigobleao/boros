@@ -235,6 +235,11 @@ describe("retrying a blocked card", () => {
       expect(files).toContain("src/second.ts");
       expect(t.backend.prs).toEqual([expect.objectContaining({ branch: BRANCH, merged: true })]);
     };
+    /** After a restart the card keeps its status and the first tick resumes it (ADR 0031). */
+    const resume = async (t: Awaited<ReturnType<typeof pushedCard>>) => {
+      await t.heart.tick();
+      await t.heart.idle();
+    };
     const backTo = async (t: Awaited<ReturnType<typeof pushedCard>>, status: "in_progress" | "review") => {
       const card = t.backend.cards.get("app/APP-1");
       if (!card) throw new Error("APP-1 is missing");
@@ -248,7 +253,7 @@ describe("retrying a blocked card", () => {
         "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-1', '[]', '2026-01-01')",
       );
       expect(await t.heart.recover()).toEqual(["app/APP-1"]);
-      await t.rerun();
+      await resume(t);
       expect(t.brief()).toContain(`existing branch \`${BRANCH}\``);
       continuedOnRemote(t);
     });
@@ -257,7 +262,7 @@ describe("retrying a blocked card", () => {
       const t = await pushedCard();
       await backTo(t, "review");
       expect(await t.heart.recover()).toEqual(["app/APP-1"]);
-      await t.rerun();
+      await resume(t);
       continuedOnRemote(t);
     });
 
@@ -274,7 +279,7 @@ describe("retrying a blocked card", () => {
       rename(t);
       await backTo(t, "review");
       await t.heart.recover();
-      await t.rerun();
+      await resume(t);
       continuedOnRemote(t);
     });
 

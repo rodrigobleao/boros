@@ -74,11 +74,17 @@ export const URGENT_PATHS: ReadonlyArray<(file: string) => boolean> = [
   (f) => f === "apps/heart/src/pipeline/recovery.ts",
 ];
 
-/** An update that replaces the session supervisor, waiting for running work to end; no new card or interview starts. */
+/** The longest a due update waits for running agent turns before it aborts them (ADR 0031). */
+export const TURN_WAIT_CAP_MS = 10 * 60_000;
+
+/**
+ * An update that replaces the session supervisor, waiting for running agent turns to end; no new card or interview
+ * starts meanwhile.
+ */
 export interface Drain {
   /** When the update became due (ms). */
   since: number;
-  /** When running cards are checkpointed so the restart goes ahead (ms). */
+  /** When turns still running are aborted, every card is checkpointed and the restart goes ahead (ms). */
   deadline: number;
 }
 
@@ -94,15 +100,26 @@ export interface UpdaterDeps {
    */
   unsafe?: () => boolean;
   /**
-   * Whether some running work is expected to end by `deadline` (ms): the drain waits for it. Work that is not
-   * expected to end in time is checkpointed at once instead of holding the restart. Defaults to true.
+   * Whether a running card's agent is in the middle of a turn (ADR 0031): the drain waits for it until its deadline,
+   * then aborts it. A card between turns (waiting for the user, for quota, for CI) never holds the restart: it is
+   * checkpointed. Defaults to false.
    */
-  endsBy?: (deadline: number) => boolean;
+  turning?: () => boolean;
+  /** Interrupts the turns still running at the deadline, and starts no new one. */
+  abortTurns?: () => Promise<void>;
   /** How long changes are collected before the drain starts (ms). Defaults to 0: the drain starts at once. */
   batchMs?: () => number;
   /** Keeps the work of every running card so it resumes after the restart; called right before it. */
   checkpoint?: () => Promise<void>;
-  /** How long running work may keep the update waiting before it is checkpointed (ms). Defaults to 10 minutes. */
+  /**
+   * The restart did not happen after the checkpoint (it failed): the halted cards go on in this process. Never
+   * leaves the runner halted, which would freeze every card until the next restart.
+   */
+  resume?: () => void;
+  /**
+   * How long running turns may keep the update waiting before they are aborted (ms). Defaults to, and is capped at,
+   * 10 minutes.
+   */
   drainMs?: () => number;
   /**
    * Whether updating from commit `from` to `to` replaces the session supervisor (ADR 0058). Only then does the update
@@ -151,13 +168,13 @@ export interface UpdaterDeps {
  *
  * Changes are batched first (FIX-75): for `batchMs` after the first one cards keep starting, so merges every few
  * minutes restart the heart once per window. A critical card, a rescue or a change to the update or recovery code
- * skips the window, also after a restart that came before it applied (see UrgencyStore). Then the heart starts no new card or interview (see `holding`). An update of the heart alone
- * restarts at once (only work a restart cannot checkpoint holds it): the sessions run in the session supervisor and
- * the next heart attaches to them again (ADR 0058). An update that replaces the supervisor drains: small cards that
- * fit before the deadline may still start (backfill), and the update runs as soon as nothing runs that may still end
- * in time. Past the drain deadline, running cards are checkpointed and resume after the restart, so a continuous eat
- * never keeps boros on old code (ADR 0038). Work a restart cannot checkpoint (a merge, a card in review) is always
- * waited for.
+ * skips the window, also after a restart that came before it applied (see UrgencyStore). Then the heart starts no new
+ * card or interview (see `holding`). An update of the heart alone restarts at once (only work a restart cannot
+ * checkpoint holds it): the sessions run in the session supervisor and the next heart attaches to them again (ADR
+ * 0058). An update that replaces the supervisor drains: small cards that fit before the deadline may still start
+ * (backfill), and it waits only for the agent turns running now, at most 10 minutes, then aborts them. Every card is
+ * checkpointed and resumes its session after the restart (ADR 0031): the update never waits for cards to finish.
+ * Work a restart cannot checkpoint (a merge, a card in review) is always waited for.
  */
 export class Updater {
   private pending = false;
@@ -315,7 +332,7 @@ export class Updater {
   }
 
   private drainMs(): number {
-    return this.d.drainMs?.() ?? 10 * 60_000;
+    return Math.min(this.d.drainMs?.() ?? TURN_WAIT_CAP_MS, TURN_WAIT_CAP_MS);
   }
 
   private batchMs(): number {
@@ -369,11 +386,12 @@ export class Updater {
       // From here no new work starts (holding; backfill only while a supervisor update drains).
       this.drainSince = this.now();
     }
-    // Work a restart cannot checkpoint holds every update. Running cards hold only one that replaces the supervisor
-    // (ADR 0058), while they may still end before the drain deadline; a heart-only update restarts at once.
+    // Work a restart cannot checkpoint holds every update. A running agent turn holds only one that replaces the
+    // supervisor (ADR 0058), until the drain deadline (ADR 0031); cards between turns never do: they are checkpointed.
+    // A heart-only update restarts at once.
     const { replaces } = await this.decide(git);
     const deadline = this.drainSince + this.drainMs();
-    if (this.d.busy() && (this.unsafe() || (replaces && this.now() < deadline && this.endsBy(deadline))))
+    if (this.d.busy() && (this.unsafe() || (replaces && this.now() < deadline && this.turning())))
       return "waiting";
     this.updating = true;
     const moved = this.moved;
@@ -537,34 +555,54 @@ export class Updater {
     const replaces = this.plan?.replaces ?? true;
     const why = this.plan?.why ?? "boros cannot attach them to the new heart";
     logMove(this.d.home, `${dir} is ready at ${tag}`);
-    await this.settle(replaces);
-    const from = this.bootCommit ?? (await git.head());
-    const switched = switchService(service, { from: this.d.repoDir, to: dir, home: this.d.home });
-    if (!switched.ok) return this.retryMigration(`it cannot point its agent at ${dir}: ${switched.why}`);
-    const record: DeployRecord = {
-      from,
-      to: prepared.commit,
-      at: new Date().toISOString(),
-      attempts: 0,
-      channel: "migration",
-      fromTag: null,
-      toTag: tag,
-      service: { ...service, backup: switched.backup },
-    };
-    writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
-    logMove(this.d.home, `plist switched: ${service.plist} starts the heart from ${dir}`);
-    const sessions = replaces
-      ? `Running agent sessions are restarted: ${why}.`
-      : "Running agent sessions keep running.";
-    this.d.notify(
-      "card.handoff",
-      "boros moves to its releases",
-      `Restarting on ${tag} from ${dir}. ${sessions}`,
-    );
-    this.restarting = true;
-    this.relaunching = true;
-    this.relaunch(service);
-    return "restarting";
+    return this.settledRestart(replaces, async () => {
+      const from = this.bootCommit ?? (await git.head());
+      const switched = switchService(service, { from: this.d.repoDir, to: dir, home: this.d.home });
+      if (!switched.ok) return this.retryMigration(`it cannot point its agent at ${dir}: ${switched.why}`);
+      const record: DeployRecord = {
+        from,
+        to: prepared.commit,
+        at: new Date().toISOString(),
+        attempts: 0,
+        channel: "migration",
+        fromTag: null,
+        toTag: tag,
+        service: { ...service, backup: switched.backup },
+      };
+      writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
+      logMove(this.d.home, `plist switched: ${service.plist} starts the heart from ${dir}`);
+      const sessions = replaces
+        ? `Running agent sessions are restarted: ${why}.`
+        : "Running agent sessions keep running.";
+      this.d.notify(
+        "card.handoff",
+        "boros moves to its releases",
+        `Restarting on ${tag} from ${dir}. ${sessions}`,
+      );
+      this.restarting = true;
+      this.relaunching = true;
+      this.relaunch(service);
+      return "restarting";
+    });
+  }
+
+  /**
+   * Settle (abort turns, checkpoint cards when the update replaces the supervisor), then restart with `go`. When the
+   * restart does not happen (`go` fails or throws, or settling throws), the halted cards go on in this process: a
+   * failed update never freezes them.
+   */
+  private async settledRestart(
+    replaces: boolean,
+    go: () => Promise<"restarting" | "failed">,
+  ): Promise<"restarting" | "failed"> {
+    let outcome: "restarting" | "failed" = "failed";
+    try {
+      await this.settle(replaces);
+      outcome = await go();
+      return outcome;
+    } finally {
+      if (outcome !== "restarting") this.d.resume?.();
+    }
   }
 
   /**
@@ -634,8 +672,8 @@ export class Updater {
     return (this.d.unsafe ?? this.d.busy)();
   }
 
-  private endsBy(deadline: number): boolean {
-    return this.d.endsBy?.(deadline) ?? true;
+  private turning(): boolean {
+    return this.d.turning?.() ?? false;
   }
 
   /**
@@ -658,13 +696,14 @@ export class Updater {
   }
 
   /**
-   * Right before the restart: wait for work a restart cannot checkpoint (a merge that started meanwhile), then keep
-   * the work of every card still running.
+   * Right before the restart: wait for work a restart cannot checkpoint (a merge that started meanwhile), abort the
+   * agent turns still running, then checkpoint every card still running.
    */
   private async settle(replaces: boolean): Promise<void> {
     if (this.d.busy()) {
       while (this.unsafe()) await new Promise((r) => setTimeout(r, this.d.settleEveryMs ?? 1_000));
-      // A heart-only update keeps every session running in the supervisor: nothing to checkpoint.
+      // A heart-only update keeps every session running in the supervisor: nothing to abort or checkpoint.
+      if (replaces && this.turning()) await this.d.abortTurns?.();
       if (replaces && this.d.busy()) await this.d.checkpoint?.();
     }
     if (replaces) await this.d.stopSupervisor?.();
@@ -808,13 +847,20 @@ export class Updater {
     const b = await (this.d.build ?? uiBuilder(this.d.home))(this.d.repoDir);
     if (!b.ok) return refuse(`the UI does not build: ${b.output.slice(-200)}`);
 
-    await this.settle(replaces);
-    const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0, ...(release ?? {}) };
-    writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
-    this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${toName}.`);
-    this.restarting = true;
-    this.d.restart();
-    return "restarting";
+    return this.settledRestart(replaces, async () => {
+      const record: DeployRecord = {
+        from,
+        to,
+        at: new Date().toISOString(),
+        attempts: 0,
+        ...(release ?? {}),
+      };
+      writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
+      this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${toName}.`);
+      this.restarting = true;
+      this.d.restart();
+      return "restarting";
+    });
   }
 }
 

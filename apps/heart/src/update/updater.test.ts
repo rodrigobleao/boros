@@ -101,20 +101,39 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
   });
 
   /**
-   * An updater whose work and clock the test drives: `busy` cards, an `unsafe` merge, a drain of 10 ms of clock. With
-   * `replaces`, it runs under a session supervisor and the update replaces it or not (ADR 0058); `steps` records the
-   * checkpoint, the supervisor's stop and the restart in order.
+   * An updater whose work and clock the test drives: `busy` cards whose agents are `turning`, an `unsafe` merge, a
+   * drain of 10 ms of clock. With `replaces`, it runs under a session supervisor and the update replaces it or not
+   * (ADR 0058); `steps` records the checkpoint, the supervisor's stop and the restart in order.
    */
   function draining(c: ReturnType<typeof checkout>, replaces?: boolean | "fails") {
-    const s = { busy: true, unsafe: false, now: 1_000, checkpoints: 0, restarts: 0, steps: [] as string[] };
+    const s = {
+      busy: true,
+      turning: true,
+      unsafe: false,
+      now: 1_000,
+      checkpoints: 0,
+      aborts: 0,
+      restarts: 0,
+      resumes: 0,
+      restartFails: false,
+      steps: [] as string[],
+    };
     const u = new Updater({
       repoDir: c.repo,
       home: c.home,
       busy: () => s.busy,
       unsafe: () => s.unsafe,
+      turning: () => s.turning,
+      abortTurns: async () => {
+        s.aborts++;
+        s.turning = false;
+      },
       checkpoint: async () => {
         s.checkpoints++;
         s.steps.push("checkpoint");
+      },
+      resume: () => {
+        s.resumes++;
       },
       drainMs: () => 10,
       ...(replaces === undefined
@@ -134,6 +153,7 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
       kvGet: () => null,
       kvSet: () => {},
       restart: () => {
+        if (s.restartFails) throw new Error("the restart failed");
         s.restarts++;
         s.steps.push("restart");
       },
@@ -213,16 +233,30 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     expect(u.drain()).toBeNull();
   });
 
-  it("checkpoints running cards past the drain deadline and restarts", async () => {
+  it("aborts the turns still running past the drain deadline, checkpoints the cards and restarts", async () => {
     const c = checkout();
     const { u, s } = draining(c);
     u.merged(boros(c.repo));
     expect(await u.maybeUpdate()).toBe("waiting");
     s.now = 1_010;
     expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.aborts).toBe(1);
     expect(s.checkpoints).toBe(1);
     expect(s.restarts).toBe(1);
+    expect(s.resumes).toBe(0);
     expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.to);
+  });
+
+  it("lets the checkpointed cards go on when the restart fails after the checkpoint", async () => {
+    const c = checkout();
+    const { u, s } = draining(c);
+    s.restartFails = true;
+    u.merged(boros(c.repo));
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.now = 1_010;
+    await expect(u.maybeUpdate()).rejects.toThrow("the restart failed");
+    expect(s.checkpoints).toBe(1);
+    expect(s.resumes).toBe(1);
   });
 
   it("waits for a merge past the drain deadline: a merge is never checkpointed", async () => {
@@ -400,15 +434,21 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
 describe("batched self-updates (FIX-75)", { timeout: 30_000 }, () => {
   const MINUTE = 60_000;
 
-  /** An updater with a 45-minute batch window and a 30-minute drain, whose work, estimate and clock the test drives. */
+  /**
+   * An updater with a 45-minute batch window and a 30-minute drain setting (capped at 10), whose work, running turns
+   * and clock the test drives.
+   */
   function batching(c: ReturnType<typeof checkout>) {
-    const s = { busy: false, unsafe: false, endsBy: true, now: 0, checkpoints: 0, restarts: 0 };
+    const s = { busy: false, unsafe: false, turning: true, now: 0, checkpoints: 0, aborts: 0, restarts: 0 };
     const u = new Updater({
       repoDir: c.repo,
       home: c.home,
       busy: () => s.busy,
       unsafe: () => s.unsafe,
-      endsBy: () => s.endsBy,
+      turning: () => s.turning,
+      abortTurns: async () => {
+        s.aborts++;
+      },
       checkpoint: async () => {
         s.checkpoints++;
       },
@@ -499,27 +539,46 @@ describe("batched self-updates (FIX-75)", { timeout: 30_000 }, () => {
     expect(u.urgency()).toBeNull();
   });
 
-  it("does not wait for cards that cannot end before the deadline: it checkpoints them at once", async () => {
+  it("never waits for cards between agent turns (waiting for the user, quota or CI): it checkpoints them at once", async () => {
     const c = checkout();
     const { u, s } = batching(c);
     await u.maybeUpdate();
     u.merged(boros(c.repo), "a rescue was merged");
     s.busy = true;
-    s.endsBy = false;
+    s.turning = false;
     expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.aborts).toBe(0);
     expect(s.checkpoints).toBe(1);
   });
 
-  it("waits for cards expected to end before the deadline, and checkpoints them once it passes", async () => {
+  it("waits for running agent turns at most 10 minutes, then aborts them and checkpoints every card", async () => {
     const c = checkout();
     const { u, s } = batching(c);
     await u.maybeUpdate();
     u.merged(boros(c.repo), "a rescue was merged");
     s.busy = true;
     expect(await u.maybeUpdate()).toBe("waiting");
-    expect(u.drain()).toEqual({ since: 0, deadline: 30 * MINUTE });
-    s.now = 30 * MINUTE;
+    // The 30-minute drain setting is capped at 10 minutes.
+    expect(u.drain()).toEqual({ since: 0, deadline: 10 * MINUTE });
+    s.now = 10 * MINUTE - 1;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.now = 10 * MINUTE;
     expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.aborts).toBe(1);
+    expect(s.checkpoints).toBe(1);
+  });
+
+  it("restarts as soon as the running turns end, without waiting for the cards to finish", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo), "a rescue was merged");
+    s.busy = true;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.turning = false;
+    s.now = MINUTE;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.aborts).toBe(0);
     expect(s.checkpoints).toBe(1);
   });
 
@@ -530,7 +589,7 @@ describe("batched self-updates (FIX-75)", { timeout: 30_000 }, () => {
     u.merged(boros(c.repo), "a rescue was merged");
     s.busy = true;
     s.unsafe = true;
-    s.endsBy = false;
+    s.turning = false;
     expect(await u.maybeUpdate()).toBe("waiting");
     s.now = 60 * MINUTE;
     expect(await u.maybeUpdate()).toBe("waiting");

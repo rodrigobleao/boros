@@ -5,8 +5,8 @@ import { endsBy, estimateMinutes, type RunSample, runHistory } from "../schedule
 import { anyOverlap, parseScope, type Scope } from "../scheduler/scope";
 
 /**
- * A batched self-update and its drain (FIX-75): what the restart waits for, which running cards end in time, which
- * cards may still start (backfill), and what the board and the head show meanwhile.
+ * A batched self-update and its drain (FIX-75, ADR 0031): what the restart waits for, which cards may still start
+ * (backfill), and what the board and the head show meanwhile.
  */
 export class HeartUpdateDrain {
   /** Running cards in review: a restart cannot checkpoint them, so it waits for them. */
@@ -24,23 +24,6 @@ export class HeartUpdateDrain {
     const history = runHistory(this.d.db, project);
     memo?.set(project, history);
     return history;
-  }
-
-  /** Whether a running card is expected to end by `deadline` (ms), from its start and the p80 of past runs. */
-  endsBefore(this: Heart, key: string, deadline: number): boolean {
-    const slash = key.indexOf("/");
-    const project = key.slice(0, slash);
-    const id = key.slice(slash + 1);
-    const card = this.runner.activeCards().find((a) => a.project === project && a.card.id === id)?.card;
-    const lease = this.d.db.get<{ started_at: string }>(
-      "SELECT started_at FROM leases WHERE project = ? AND card_id = ?",
-      project,
-      id,
-    );
-    if (!card || !lease) return false;
-    const started = Date.parse(lease.started_at);
-    if (!Number.isFinite(started)) return false;
-    return endsBy(started, estimateMinutes(card, this.runSamples(project)), this.now().getTime(), deadline);
   }
 
   /** Whether a card started now is expected to end by `deadline` (ms): only those start during a drain. */
@@ -95,6 +78,6 @@ export class HeartUpdateDrain {
     if (running === 0 || !drain)
       return "Update: boros is updating itself; new cards and interviews start after it.";
     const left = Math.max(0, Math.ceil((drain.deadline - this.now().getTime()) / 60_000));
-    return `Update pending: no new card or interview starts; draining ${running} running card(s). In ${left} min any still running are checkpointed and continue after the restart.`;
+    return `Update pending: no new card or interview starts; waiting for the agent turns of ${running} running card(s). In ${left} min at most, turns still running are aborted, every card is checkpointed and resumes its session after the restart.`;
   }
 }
