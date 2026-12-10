@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EventName } from "@boros/shared";
 import { describe, expect, it } from "vitest";
@@ -500,5 +500,54 @@ describe("release numbers: MAJOR.STABLE.DAILY (HEART-110)", () => {
     expect(t.events).toEqual([expect.objectContaining({ kind: "major", tag: "v1.0.0" })]);
     t.commit("feat!: next");
     expect(await t.release.run()).toEqual({ kind: "released", tag: "v1.0.1" });
+  });
+});
+
+/**
+ * Puts a fake `git` first on PATH that fails the first fetch made in `cwdName` as a concurrent fetch makes git fail,
+ * and runs the real one for everything else. Returns the file that marks the failure and a way to put PATH back.
+ */
+function lockedFetchOnce(root: string, cwdName: string): { failed: string; restore: () => void } {
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"]).toString().trim();
+  const bin = join(root, "bin");
+  const failed = join(root, "fetch-failed");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh
+if [ "$1" = fetch ] && [ "$(basename "$PWD")" = "${cwdName}" ] && [ ! -e "${failed}" ]; then
+  : > "${failed}"
+  echo "error: cannot lock ref 'refs/remotes/origin/main': is at 1111111 but expected 2222222" >&2
+  exit 1
+fi
+exec "${real}" "$@"
+`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  return {
+    failed,
+    restore: () => {
+      process.env.PATH = path;
+    },
+  };
+}
+
+describe("a fetch that meets another one", () => {
+  it("releases after one 'cannot lock ref', without a notification", async () => {
+    const t = setup();
+    t.commit("fix: a bug");
+    const fake = lockedFetchOnce(t.root, "checkout");
+    try {
+      t.release.maybeRelease();
+      await t.release.settled();
+    } finally {
+      fake.restore();
+    }
+    expect(existsSync(fake.failed)).toBe(true);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    expect(t.notes).toEqual([]);
+    expect(t.problems).toEqual([]);
   });
 });

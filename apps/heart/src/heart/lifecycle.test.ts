@@ -44,10 +44,11 @@ describe("write scopes follow the code on first boot (FIX-107)", () => {
     await t.heart.refreshScopesOnce();
 
     const [card] = await t.backend.listCards(t.project);
-    expect(card?.writeScope).toEqual(["src/big/alpha.ts", "src/big/beta.ts", "src/new.ts"]);
+    // The split's folder, never the list of its successors (HEART-114): the card names none of them.
+    expect(card?.writeScope).toEqual(["src/big/**", "src/new.ts"]);
     const log = t.backend.comments.filter((c) => c.card === "APP-1").map((c) => c.body);
     expect(log).toHaveLength(1);
-    expect(log[0]).toContain("src/big.ts: moved by a merge to src/big/alpha.ts, src/big/beta.ts");
+    expect(log[0]).toContain("src/big.ts: moved by a merge to src/big/**");
     expect(log[0]).toContain("brain/CHANGELOG.md: dropped, a release assembles it from fragments");
     expect(t.heart.undoLog.list("app").map((e) => [e.card, e.action])).toEqual([["APP-1", "update_card"]]);
     expect(t.db.kvGet(`${SCOPE_REFRESH_ONCE}:app`)).not.toBeNull();
@@ -71,5 +72,27 @@ describe("write scopes follow the code on first boot (FIX-107)", () => {
     const [card] = await t.backend.listCards(t.project);
     expect(card?.writeScope).toEqual(["src/big.ts", "brain/CHANGELOG.md", "src/new.ts"]);
     expect(t.heart.undoLog.list("app")).toEqual([]);
+  });
+});
+
+describe("the restart notification (FIX-80)", () => {
+  it("says a restarted card continues on its branch if it has one, pushed or not", async () => {
+    const t = setup({ respond: () => "ok" });
+    const project = t.heart.projects.get("app");
+    if (!project) throw new Error("no project");
+    const card = Card.parse({
+      ...newCard("APP-1"),
+      project: "app",
+      status: "in_progress",
+      createdAt: "2026-01-01T00:00:00Z",
+    });
+    await t.backend.createCard(project, card);
+
+    await t.heart.recover();
+
+    const notice = t.heart.notifier.list().find((n) => n.event === "card.handoff");
+    expect(notice?.body).toContain(
+      "continues on its branch if it has one, otherwise starts from the default branch",
+    );
   });
 });

@@ -10,7 +10,8 @@ import { refreshHeartPlist } from "./cli/install";
 import { probeInternet } from "./connectivity/connectivity";
 import { GitHubBackend, MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
-import { GitHub } from "./github/github";
+import { GitHub, sharedGitHub } from "./github/github";
+import { DbOutbox } from "./github/outbox";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
 import { Replicator, replicaDir, restoreState } from "./replica/replica";
@@ -37,9 +38,6 @@ export function isolationResults(home: string): Partial<Record<RuntimeId, boolea
   const file = join(home, "isolation.json");
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
 }
-
-/** How long the checkpoint of running cards may hold an exit on SIGTERM or SIGINT (launchd kills after 20 s). */
-const SHUTDOWN_CHECKPOINT_MS = 15_000;
 
 /** How long a runtime's status (installed, version) is trusted before Settings asks the runtime again. */
 const STATUS_TTL_MS = 60_000;
@@ -119,13 +117,24 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   } catch (e) {
     log.error(`the API key proxy did not start: ${e instanceof Error ? e.message : String(e)}`);
   }
-  let gh: GitHub | null = null;
   // The backend is built before the heart it reports to (ADR 0037).
   let heartRef: Heart | null = null;
-  const github = async () => {
-    if (!gh) gh = await GitHub.fromGhCli();
+  // One GitHub client for the whole heart (ADR 0067): its queue's limits follow the settings, and comments go through
+  // the outbox, whose entries a killed heart left are sent once GitHub is first reached. Built once even when the
+  // backend and the heart ask at the same time: two clients would mean two queues and two replays.
+  const github = sharedGitHub(async () => {
+    const gh = await GitHub.fromGhCli({ limits: () => settings.get().github, outbox: new DbOutbox(db) });
+    void gh.replayOutbox().then(
+      (r) => {
+        if (r.sent + r.found + r.dropped > 0 || r.failed.length > 0)
+          log.info(
+            `GitHub outbox replayed: ${r.sent} sent, ${r.found} already on GitHub, ${r.dropped} dropped${r.failed.length > 0 ? `; kept for the next start: ${r.failed.join("; ")}` : ""}`,
+          );
+      },
+      (e: unknown) => log.error(`GitHub outbox replay failed: ${e instanceof Error ? e.message : String(e)}`),
+    );
     return gh;
-  };
+  });
 
   // Agent sessions run in the session supervisor, so this process can restart at any time (ADR 0058). The demo
   // keeps them in process.
@@ -233,17 +242,7 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
       log.info(`No device paired yet. Pairing code: ${passkeys.newPairingCode()} (valid 10 minutes)`);
   });
   injectWebSocket(server);
-  const shutdown = async (signal: "SIGTERM" | "SIGINT") => {
-    // Every running card's work and session are checkpointed before the process exits (ADR 0031); a checkpoint that
-    // hangs never keeps the process from exiting.
-    await Promise.race([
-      heart
-        .checkpointForExit(signal)
-        .catch((e: unknown) =>
-          log.error(`checkpoint before ${signal} failed: ${e instanceof Error ? e.message : e}`),
-        ),
-      new Promise((r) => setTimeout(r, SHUTDOWN_CHECKPOINT_MS).unref()),
-    ]);
+  const shutdown = async () => {
     heart.stop();
     // The sessions keep running in the supervisor for the next heart.
     heart.sessions.detach();
@@ -254,8 +253,8 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     db.close();
     process.exit(0);
   };
-  process.on("SIGINT", () => void shutdown("SIGINT"));
-  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
   return heart;
 }
 

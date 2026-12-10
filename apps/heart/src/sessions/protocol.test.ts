@@ -382,3 +382,21 @@ describe("the verifier's answer", () => {
     expect(parseVerification('```boros-verification\n{"findings":[{"finding":"one"}]}\n```')).toBeNull();
   });
 });
+
+describe("a fang's criteria map", () => {
+  const read = (criteria: unknown) =>
+    parseFangReport(
+      `\`\`\`boros-report\n${JSON.stringify({ status: "done", summary: "s", criteria })}\n\`\`\``,
+    );
+
+  it("is kept as written, so a bad map never voids the report", () => {
+    expect(read([{ criterion: 1, untested: "docs" }])?.criteria).toEqual([
+      { criterion: 1, untested: "docs" },
+    ]);
+    expect(read("everything")?.status).toBe("done");
+  });
+
+  it("is absent from the report of an older brain", () => {
+    expect(read(undefined)?.criteria).toBeUndefined();
+  });
+});

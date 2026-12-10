@@ -41,6 +41,17 @@ export interface ScopeRefresh {
   ambiguous: Array<{ path: string; candidates: string[] }>;
   /** The refresh left the card without any path: the judge decides what happens to it. */
   emptied: boolean;
+  /**
+   * The folders a split's successors went to, each written as `<dir>/**` instead of the list (HEART-114), with the
+   * successors it stands for: narrowed to those the card names (narrowScope), or by the judge when it starts.
+   */
+  families: Family[];
+}
+
+/** A split's successors in one folder (`members`), written in a write scope as `glob` (`<dir>/**`). */
+export interface Family {
+  glob: string;
+  members: string[];
 }
 
 /** Whether a scope entry is a glob: a pattern for files that may not exist yet, never refreshed. */
@@ -69,6 +80,7 @@ export async function refreshScope(
   const scope: string[] = [];
   const changes: ScopeChange[] = [];
   const ambiguous: ScopeRefresh["ambiguous"] = [];
+  const families: Family[] = [];
   const add = (...paths: string[]) => {
     for (const p of paths) if (!scope.includes(p)) scope.push(p);
   };
@@ -88,19 +100,29 @@ export async function refreshScope(
       numberedMigration(path) ? paths : newMigrationsFor(paths, migrationName);
     const named = (paths: string[]) =>
       successors(paths).map((p) => (entry === glob ? p : `${entryRepo}:${p}`));
+    // A split's successors in one folder are that folder, never the list of its files (HEART-114).
+    const grouped = (paths: string[]) => {
+      const g = groupSuccessors(named(paths));
+      for (const f of g.families) if (!families.some((x) => x.glob === f.glob)) families.push(f);
+      return g.paths;
+    };
     switch (fate.kind) {
       case "unchanged":
       case "new":
         add(entry);
         break;
-      case "split":
-        add(entry, ...named(fate.into));
-        changes.push({ path: entry, kind: "split", into: named(fate.into) });
+      case "split": {
+        const into = grouped(fate.into);
+        add(entry, ...into);
+        changes.push({ path: entry, kind: "split", into });
         break;
-      case "moved":
-        add(...named(fate.to));
-        changes.push({ path: entry, kind: "moved", to: named(fate.to) });
+      }
+      case "moved": {
+        const to = grouped(fate.to);
+        add(...to);
+        changes.push({ path: entry, kind: "moved", to });
         break;
+      }
       case "deleted":
         changes.push({ path: entry, kind: "deleted" });
         break;
@@ -112,7 +134,107 @@ export async function refreshScope(
   }
   // Only what the refresh took away can leave a card empty: a card planned without a scope stays as it was.
   const emptied = writeScope.length > 0 && scope.length === 0;
-  return { scope, changes, ambiguous, emptied };
+  return { scope, changes, ambiguous, emptied, families };
+}
+
+/**
+ * Successors with every folder that took two or more of them written as `<dir>/**` (HEART-114), where the first of
+ * them stood; a lone successor, a glob (a new-migration pattern) and files at the repository's root stay as they are.
+ */
+export function groupSuccessors(paths: string[]): { paths: string[]; families: Family[] } {
+  const byDir = new Map<string, string[]>();
+  for (const p of paths) {
+    if (isGlob(p)) continue;
+    const dir = dirOf(p);
+    if (dir === null) continue;
+    byDir.set(dir, [...(byDir.get(dir) ?? []), p]);
+  }
+  const families: Family[] = [];
+  const out: string[] = [];
+  for (const p of paths) {
+    const dir = isGlob(p) ? null : dirOf(p);
+    const members = dir === null ? undefined : byDir.get(dir);
+    if (dir === null || !members || members.length < 2) {
+      if (!out.includes(p)) out.push(p);
+      continue;
+    }
+    const glob = `${dir}/**`;
+    if (!out.includes(glob)) {
+      out.push(glob);
+      families.push({ glob, members });
+    }
+  }
+  return { paths: out, families };
+}
+
+/** A path's folder, keeping a repository prefix (`web:src`); null at the repository's root. */
+function dirOf(path: string): string | null {
+  const at = path.lastIndexOf("/");
+  return at <= 0 || path.slice(0, at).endsWith(":") ? null : path.slice(0, at);
+}
+
+/** What a card says it is about: the text its successors are named in. */
+export function cardText(card: { title: string; description?: string; acceptance: string[] }): string {
+  return [card.title, card.description ?? "", ...card.acceptance].join("\n");
+}
+
+/**
+ * The members of a family a card's text names: by path (`src/heart/actions.ts`), by a path's end
+ * (`heart/actions.ts`) or by file name (`actions.ts`). A repository prefix is ignored.
+ */
+export function namedMembers(text: string, members: string[]): string[] {
+  const tokens = new Set(
+    (text.match(/[\w@.-]+(?:\/[\w@.-]+)*\.\w+/g) ?? []).map((t) => t.replace(/^\.\//, "")),
+  );
+  return members.filter((m) => {
+    const path = m.replace(/^[^:/]+:/, "");
+    for (const t of tokens) if (path === t || path.endsWith(`/${t}`)) return true;
+    return false;
+  });
+}
+
+/** A family narrowed in a write scope, or left as `<dir>/**` because the card names none of it. */
+export type Narrowing =
+  | { kind: "narrowed"; glob: string; to: string[] }
+  | { kind: "provisional"; family: Family };
+
+/**
+ * Narrow a write scope that holds a family (its `<dir>/**`, or every one of its members) to the members the card's
+ * text names (HEART-114), in the family's place; the card's other paths stay. A card that names none keeps the
+ * family as `<dir>/**`, provisionally: the judge narrows it when the card starts.
+ */
+export function narrowScope(
+  writeScope: string[],
+  text: string,
+  families: Family[],
+): { scope: string[]; narrowings: Narrowing[] } {
+  let scope = [...writeScope];
+  const narrowings: Narrowing[] = [];
+  for (const family of families) {
+    const holdsGlob = scope.includes(family.glob);
+    const holdsAll = family.members.length > 0 && family.members.every((m) => scope.includes(m));
+    if (!holdsGlob && !holdsAll) continue;
+    const named = namedMembers(text, family.members);
+    const replaced = new Set([family.glob, ...(holdsAll ? family.members : [])]);
+    const at = scope.findIndex((p) => replaced.has(p));
+    const rest = scope.filter((p) => !replaced.has(p));
+    const put = named.length > 0 ? named : [family.glob];
+    const before = scope.slice(0, at).filter((p) => !replaced.has(p)).length;
+    scope = [...rest.slice(0, before), ...put.filter((p) => !rest.includes(p)), ...rest.slice(before)];
+    narrowings.push(
+      named.length > 0 ? { kind: "narrowed", glob: family.glob, to: named } : { kind: "provisional", family },
+    );
+  }
+  return { scope, narrowings };
+}
+
+/** One line per narrowing, for the card's log and the undo log. */
+export function describeNarrowings(narrowings: Narrowing[]): string[] {
+  return narrowings.map((n) =>
+    n.kind === "narrowed"
+      ? `${n.glob}: narrowed to what the card names, ${n.to.join(", ")}`
+      : `${n.family.glob}: kept for now, the card names none of its ${n.family.members.length} files; the judge narrows it when the card starts`,
+  );
 }
 
 /**

@@ -709,3 +709,77 @@ describe("card branches", () => {
     expect(isCardBranch("feat/XAPP-1-other", "APP-1")).toBe(false);
   });
 });
+
+describe("a card edited on GitHub while it runs (FIX-177)", () => {
+  /** APP-1 as the heart listed it, holding its lease, with `copy` as a run's own copy of it. */
+  async function running() {
+    const t = setup({ respond: () => "ok" });
+    const project = t.heart.projects.get("app");
+    const card = Card.parse({
+      ...newCard("APP-1"),
+      project: "app",
+      status: "in_progress",
+      writeScope: ["src/**"],
+      createdAt: "2026-12-01T00:00:00Z",
+    });
+    await t.backend.createCard(project, card);
+    const copy = (await t.heart.cards(project))[0] as Card;
+    t.heart.d.db.run(
+      "INSERT INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
+      "app",
+      "APP-1",
+      "[]",
+      "2026-12-01T00:00:00Z",
+    );
+    const edit = () => {
+      const current = t.backend.cards.get("app/APP-1") as Card;
+      t.backend.cards.set("app/APP-1", { ...current, writeScope: ["src/**", "docs/**"] });
+    };
+    const leased = () =>
+      t.heart.d.db
+        .get<{ scopes: string }>("SELECT scopes FROM leases WHERE card_id = ?", "APP-1")
+        ?.scopes.match(/"glob":"[^"]*"/g);
+    return { ...t, project, copy, edit, leased };
+  }
+
+  const wanted = ["src/**", "docs/**", "lib/a.ts"];
+
+  it("keeps the edit, and the lease follows it, when the heart widens the scope before listing it", async () => {
+    const t = await running();
+    t.edit();
+    const widened = await t.heart.widenScope(t.project, t.copy, ["lib/a.ts"], "needed");
+    expect(widened.writeScope).toEqual(wanted);
+    expect(t.backend.cards.get("app/APP-1")).toMatchObject({ status: "in_progress", writeScope: wanted });
+    expect(t.heart.cachedCard("app", "APP-1")?.writeScope).toEqual(wanted);
+    expect(t.leased()).toEqual(wanted.map((g) => `"glob":"${g}"`));
+  });
+
+  it("keeps the edit when the run's copy is older than the heart's listing of it", async () => {
+    const t = await running();
+    t.edit();
+    t.heart.reconciler.touched("app");
+    await t.heart.cards(t.project);
+    expect(t.leased()).toHaveLength(2);
+    await t.heart.widenScope(t.project, t.copy, ["lib/a.ts"], "needed");
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(wanted);
+    expect(t.leased()).toEqual(wanted.map((g) => `"glob":"${g}"`));
+  });
+
+  it("keeps a second edit made after the listing the run's copy came from", async () => {
+    const t = await running();
+    const list = async () => {
+      t.heart.reconciler.touched("app");
+      return (await t.heart.cards(t.project))[0] as Card;
+    };
+    const change = (changes: Partial<Card>) =>
+      t.backend.cards.set("app/APP-1", { ...(t.backend.cards.get("app/APP-1") as Card), ...changes });
+    change({ title: "First", writeScope: ["src/**", "docs/**"] });
+    const amended = await list();
+    change({ title: "Second", writeScope: ["src/**"] });
+    await t.heart.widenScope(t.project, amended, ["lib/a.ts"], "needed");
+    expect(t.backend.cards.get("app/APP-1")).toMatchObject({
+      title: "Second",
+      writeScope: ["src/**", "lib/a.ts"],
+    });
+  });
+});

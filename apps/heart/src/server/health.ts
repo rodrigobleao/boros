@@ -10,7 +10,8 @@ import { maskSecrets } from "../transcripts/mask";
  */
 export const HEALTH_PROBE_TIMEOUT_MS = 1_000;
 
-export type Build = HealthReport["heart"];
+/** The booted build and the folder it runs from (`boros status`). */
+export type Build = HealthReport["heart"] & { checkout?: string };
 
 /**
  * What the heart runs: read it once at boot, because the checkout may move afterwards. The version is the release tag
@@ -24,11 +25,11 @@ export async function readBuild(repo: string): Promise<Build> {
     return r.exitCode === 0 ? String(r.stdout).trim() : "";
   };
   const commit = (await git("rev-parse", "HEAD")) || null;
-  if (!commit) return { version: "unknown", commit: null };
+  if (!commit) return { version: "unknown", commit: null, checkout: repo };
   const release = newestRelease(await git("tag", "--points-at", "HEAD"));
-  if (release) return { version: release, commit };
+  if (release) return { version: release, commit, checkout: repo };
   const latest = newestRelease(await git("tag", "--merged", "HEAD", "--list", "v*")) ?? "0.0.0";
-  return { version: `${latest}-dev+${commit.slice(0, 7)}`, commit };
+  return { version: `${latest}-dev+${commit.slice(0, 7)}`, commit, checkout: repo };
 }
 
 /** The newest `vX.Y.Z` of git's tag list, without `v`; null when it has none. */
@@ -64,8 +65,8 @@ export interface HealthSources {
   runningCards: number;
 }
 
-export function healthReport(s: HealthSources): HealthReport {
-  return HealthReport.parse({
+export function healthReport(s: HealthSources): HealthReport & { checkout?: string } {
+  const report = HealthReport.parse({
     contract: HEALTH_CONTRACT_VERSION,
     heart: s.build,
     uptimeSeconds: Math.floor(process.uptime()),
@@ -77,4 +78,6 @@ export function healthReport(s: HealthSources): HealthReport {
     },
     runningCards: s.runningCards,
   });
+  // Added beside the version 1 contract, whose readers ignore it.
+  return { ...report, checkout: s.build.checkout };
 }

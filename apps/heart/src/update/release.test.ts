@@ -408,26 +408,97 @@ describe("a heart still running from ~/Dev/boros", { timeout: 60_000 }, () => {
 });
 
 describe("boros status", { timeout: 60_000 }, () => {
-  it("shows the release the heart runs and the newest available", async () => {
+  /** The heart's answer: the build it booted on and the folder it runs from. */
+  const answers =
+    (version: string, checkout: string, commit = "0123456789abcdef") =>
+    async () => ({
+      heart: { version, commit },
+      checkout,
+    });
+  const silent = async (): Promise<never> => {
+    throw new Error("fetch failed");
+  };
+
+  it("names the release the heart runs, its checkout and the newest available", async () => {
     const w = world();
     await releaseAt(w, "v0.1.0");
-    const status = (remote: string[] | null) =>
-      releaseStatus({ release: w.release, home: w.home, repo: w.dev, remoteTags: async () => remote });
-    expect(await status(["v0.1.0", "v0.2.0", "v0.3.0"])).toBe(
-      `Release: the heart runs v0.1.0 from ${w.release} (newest release v0.3.0).`,
+    const status = (tag: string, remote: string[] | null) =>
+      releaseStatus({
+        release: w.release,
+        home: w.home,
+        repo: w.dev,
+        remoteTags: async () => remote,
+        heart: answers(tag, w.release),
+      });
+    expect(await status("0.1.0", ["v0.1.0", "v0.2.0", "v0.3.0"])).toBe(
+      `Release: the heart runs v0.1.0 from the release checkout ${w.release} (newest release v0.3.0).`,
     );
     blockRelease(w.home, "v0.3.0");
-    expect(await status(null)).toBe(
-      `Release: the heart runs v0.1.0 from ${w.release} (newest release v0.2.0).`,
+    expect(await status("0.1.0", null)).toBe(
+      `Release: the heart runs v0.1.0 from the release checkout ${w.release} (newest release v0.2.0; release v0.3.0 was refused).`,
     );
-    git(w.release, "checkout", "-q", "--detach", "v0.2.0");
-    expect(await status(null)).toBe(`Release: the heart runs v0.2.0 from ${w.release} (up to date).`);
   });
 
-  it("says the heart runs main while there is no release checkout", async () => {
+  it("says the release the heart booted on, not what the checkout moved to since", async () => {
+    const w = world();
+    await releaseAt(w, "v0.2.0");
+    expect(
+      await releaseStatus({
+        release: w.release,
+        home: w.home,
+        repo: w.dev,
+        remoteTags: async () => null,
+        heart: answers("0.1.0", w.release),
+      }),
+    ).toBe(`Release: the heart runs v0.1.0 from the release checkout ${w.release} (newest release v0.2.0).`);
+  });
+
+  it("says a heart whose release was refused runs main from the development checkout", async () => {
+    const w = world();
+    await releaseAt(w, "v0.2.0");
+    blockRelease(w.home, "v0.2.0");
+    expect(
+      await releaseStatus({
+        release: w.release,
+        home: w.home,
+        repo: w.dev,
+        remoteTags: async () => null,
+        heart: answers("0.2.0-dev+0123456", w.dev),
+      }),
+    ).toBe(
+      `Release: the heart runs main at 0123456 from the development checkout ${w.dev} (newest release v0.1.0; release v0.2.0 was refused).`,
+    );
+  });
+
+  it("names no folder when an older heart does not say where it runs", async () => {
     const w = world();
     expect(
-      await releaseStatus({ release: w.release, home: w.home, repo: w.dev, remoteTags: async () => null }),
-    ).toBe(`Release: the heart runs main from ${w.dev} (newest release v0.2.0).`);
+      await releaseStatus({
+        release: w.release,
+        home: w.home,
+        repo: w.dev,
+        remoteTags: async () => null,
+        heart: async () => ({ heart: { version: "0.2.0", commit: "abcdef0123456" }, checkout: null }),
+      }),
+    ).toBe("Release: the heart runs v0.2.0 (up to date).");
+  });
+
+  it("says it is a guess when the heart does not answer", async () => {
+    const w = world();
+    const status = () =>
+      releaseStatus({
+        release: w.release,
+        home: w.home,
+        repo: w.dev,
+        remoteTags: async () => null,
+        heart: silent,
+      });
+    expect(await status()).toBe(
+      `Release: the heart did not answer (fetch failed), so this is a guess: it runs main from ${w.dev} (newest release v0.2.0).`,
+    );
+    await releaseAt(w, "v0.1.0");
+    expect(await status()).toBe(
+      `Release: the heart did not answer (fetch failed), so this is a guess: it runs v0.1.0 from ${w.release} (newest release v0.2.0).`,
+    );
   });
 });

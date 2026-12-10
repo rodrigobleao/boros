@@ -164,15 +164,12 @@ export class HeartCommands {
       ...by("blocked").map((c) => `- blocked: ${c.id} ${c.title}`),
       ...by("awaiting_approval").map((c) => `- awaiting approval: ${c.id} ${c.title}`),
       // Every card produces, whatever its status: only the Ready cards that are skipped are listed.
-      // Cards a restart interrupted wait to resume like Ready ones (ADR 0031).
-      ...this.asPlanned(project.slug, cards)
-        .filter((c) => c.status === "ready")
-        .flatMap((c) => {
-          const missing = unproduced.get(c.id);
-          if (missing) return [`- skipped: ${c.id}: ${unproducedReason(missing)}`];
-          const scope = this.scopeWaits.reason(project.slug, c.id);
-          return scope ? [`- waits: ${c.id}: ${scope}`] : [];
-        }),
+      ...by("ready").flatMap((c) => {
+        const missing = unproduced.get(c.id);
+        if (missing) return [`- skipped: ${c.id}: ${unproducedReason(missing)}`];
+        const scope = this.scopeWaits.reason(project.slug, c.id);
+        return scope ? [`- waits: ${c.id}: ${scope}`] : [];
+      }),
       ...this.migrationLines(project.slug),
     ];
     const machine = this.machineStatus();

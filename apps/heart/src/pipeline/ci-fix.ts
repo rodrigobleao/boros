@@ -84,18 +84,64 @@ export function isTestFile(path: string): boolean {
   );
 }
 
+/** The ranges of `from`'s lines that differ in `to`, as [start, end) offsets; an insertion is empty (start = end). */
+async function changedRanges(git: Git, from: string, to: string, file: string): Promise<[number, number][]> {
+  const diff = await git.run(
+    "diff",
+    "-U0",
+    "--text",
+    "--no-renames",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    from,
+    to,
+    "--",
+    file,
+  );
+  return [...diff.matchAll(/^@@ -(\d+)(?:,(\d+))? /gm)].map((m) => {
+    const line = Number(m[1]);
+    const count = Number(m[2] ?? 1);
+    // With no lines of `from` in the hunk, `line` is the one the insertion follows.
+    return count === 0 ? [line, line] : [line - 1, line - 1 + count];
+  });
+}
+
 /**
- * The test files present on `base` that a fix changed or deleted: those that differ between the commit before the
- * fix and the fix, and between `base` and the fix (so what the default branch changed itself never counts).
+ * `before` as it would be on today's `base` (a tree), so that both are compared with the same lines even when the
+ * branch was rebased onto a default branch that moved. A conflicted file keeps its markers, which only rejects more.
+ */
+async function onBase(git: Git, base: string, before: string): Promise<string> {
+  const merged = await git.tryRun("merge-tree", "--write-tree", base, before);
+  const tree = merged.out.split("\n")[0] ?? "";
+  if (!/^[0-9a-f]{40,}$/.test(tree)) throw new Error(`Could not merge ${before} into ${base}: ${merged.out}`);
+  return tree;
+}
+
+/**
+ * The test files present on `base` where a fix changed or deleted lines that are not the card's own. Line by line:
+ * everything in which the fixed file differs from `base` must lie where the card's file already differed before the
+ * fix, so the card's lines may be rewritten while the base lines stay as they were and none are added among them.
+ * Only files the fix touched count (so what the default branch changed itself never does).
  */
 export async function touchedBaseTests(git: Git, base: string, before: string): Promise<string[]> {
   const names = async (...args: string[]) =>
     (await git.run("diff", "--name-only", "--no-renames", ...args)).split("\n").filter((f) => f !== "");
   const byFix = new Set(await names(before, "HEAD"));
-  const touched: string[] = [];
+  const candidates: string[] = [];
   for (const file of await names(base, "HEAD")) {
     if (!byFix.has(file) || !isTestFile(file)) continue;
-    if ((await git.tryRun("cat-file", "-e", `${base}:${file}`)).ok) touched.push(file);
+    if ((await git.tryRun("cat-file", "-e", `${base}:${file}`)).ok) candidates.push(file);
+  }
+  if (candidates.length === 0) return [];
+  const unfixed = await onBase(git, base, before);
+  const touched: string[] = [];
+  for (const file of candidates) {
+    const kept = (await git.tryRun("cat-file", "-e", `HEAD:${file}`)).ok;
+    const own = await changedRanges(git, base, unfixed, file);
+    const now = await changedRanges(git, base, "HEAD", file);
+    const inOwn = ([start, end]: [number, number]) => own.some(([s, e]) => s <= start && end <= e);
+    if (!kept || !now.every(inOwn)) touched.push(file);
   }
   return touched;
 }

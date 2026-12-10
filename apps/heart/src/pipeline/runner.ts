@@ -126,14 +126,8 @@ export class CardRunner extends mixins<RunnerMethods>(
   freshStarts = new Map<string, () => Promise<string>>();
   /** Fang sessions started fresh after a failed resume: if they fail too, every resume path failed (ADR 0031). */
   freshened = new Set<string>();
-  /** Blocked reports for a card none of whose resume paths worked: why it goes to the digest. */
-  resumeFailed = new WeakMap<FangReport, string>();
   /** The checkpoints running cards leave when the heart's process ends on purpose (ADR 0031). */
   readonly checkpoints: CardCheckpoints;
-  /** Set once the heart's process is about to end: no card starts another agent turn in it. */
-  halted = false;
-  /** The runs waiting at untilRestart: released if the restart is called off (unhalt). */
-  haltWaiters: Array<() => void> = [];
 
   /** Running cards whose last CI wait ended because a CI incident holds them (project/card, FIX-97). */
   ciWaits = new Set<string>();

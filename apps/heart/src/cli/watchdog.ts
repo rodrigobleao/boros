@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { SUBSCRIPTIONS_FILE } from "../notifications/notifier";
 import type { BorosPaths } from "../paths";
 import { waitStatusFile } from "../volume/wait";
@@ -94,9 +95,42 @@ export interface InstallWatchdogDeps {
   bundle: (out: string) => Promise<void>;
   /** Runs node and launchctl; never throws for a non-zero exit. */
   run: (cmd: string, args: string[]) => Promise<CommandResult>;
+  /** Waits between launchctl calls (tests). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export type InstallWatchdogResult = { ok: true; text: string } | { ok: false; text: string };
+
+/** How often `bootstrap` is tried before the install reports a failure. */
+const BOOTSTRAP_TRIES = 5;
+/** How long, in polls of GONE_POLL_MS, a retry waits for the old job to be gone. */
+const GONE_POLLS = 40;
+const GONE_POLL_MS = 500;
+
+/**
+ * Loads the agent from its plist file (launchd caches the definition it loaded, so the old job is booted out first).
+ * `bootout` returns before the job is gone, and a `bootstrap` meanwhile fails (error 5 or 37) and would leave the
+ * watchdog unloaded: after a failure this waits for the job to go and tries again.
+ */
+async function reloadWatchdog(d: InstallWatchdogDeps, plistFile: string): Promise<CommandResult> {
+  const sleep = d.sleep ?? ((ms: number) => delay(ms));
+  const domain = `gui/${d.uid}`;
+  const service = `${domain}/${WATCHDOG_LABEL}`;
+  const bootstrap = () => d.run("launchctl", ["bootstrap", domain, plistFile]);
+  // Not loaded yet is fine: bootout only makes launchd read the new plist.
+  await d.run("launchctl", ["bootout", service]);
+  let boot = await bootstrap();
+  for (let tries = 1; boot.exitCode !== 0 && tries < BOOTSTRAP_TRIES; tries++) {
+    for (let poll = 0; poll < GONE_POLLS; poll++) {
+      // `print` fails once launchd no longer knows the job.
+      if ((await d.run("launchctl", ["print", service])).exitCode !== 0) break;
+      await sleep(GONE_POLL_MS);
+    }
+    await sleep(tries * 1000);
+    boot = await bootstrap();
+  }
+  return boot;
+}
 
 /**
  * Installs a self-contained copy of the watchdog under the data folder and its launchd agent. The copy is proved to
@@ -132,10 +166,7 @@ export async function installWatchdog(d: InstallWatchdogDeps): Promise<InstallWa
   const plistFile = plistPath(d.userHome, WATCHDOG_LABEL);
   mkdirSync(dirname(plistFile), { recursive: true });
   writeFileSync(plistFile, watchdogPlist({ node: d.nodePath, script, config, dir, logs }));
-  const domain = `gui/${d.uid}`;
-  // Not loaded yet is fine: bootout only makes launchd read the new plist.
-  await d.run("launchctl", ["bootout", `${domain}/${WATCHDOG_LABEL}`]);
-  const boot = await d.run("launchctl", ["bootstrap", domain, plistFile]);
+  const boot = await reloadWatchdog(d, plistFile);
   if (boot.exitCode !== 0)
     return { ok: false, text: `launchctl bootstrap of the watchdog failed: ${boot.stderr.trim()}` };
   return {

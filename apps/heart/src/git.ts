@@ -1,13 +1,16 @@
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { execa } from "execa";
 import { z } from "zod";
 
@@ -53,22 +56,135 @@ export function unsafePush(args: readonly string[]): string | null {
   return bad === undefined ? null : `git push ${bad} is refused: use --force-with-lease`;
 }
 
+/**
+ * Whether `path` holds a `.git` file pointing to a repository that is not there (FIX-130): git can read nothing of
+ * such a worktree, so its work can only be kept as files.
+ */
+export function brokenWorktree(path: string): boolean {
+  const dir = linkedGitDir(path);
+  return dir !== null && !existsSync(join(dir, "HEAD"));
+}
+
+/** The git folder a linked worktree's `.git` file points to; null when `path` is no linked worktree. */
+function linkedGitDir(path: string): string | null {
+  const file = join(path, ".git");
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return null;
+  const gitdir = /^gitdir: (.+)$/m.exec(readFileSync(file, "utf8"))?.[1]?.trim();
+  return gitdir === undefined ? null : resolve(path, gitdir);
+}
+
+/** In a rested worktree's git folder: the commit it was left at, with all its work kept (HEART-111). */
+const RESTED = "boros-rested";
+
+/** Whether a run ended and left this worktree for the card's next one (see Git.rest): nothing cut it short. */
+export function restedWorktree(path: string): boolean {
+  const dir = linkedGitDir(path);
+  return dir !== null && existsSync(join(dir, RESTED));
+}
+
+/**
+ * Move a worktree git cannot read to `to`, with every file it holds except installed dependencies (`node_modules`),
+ * which a package manager brings back and which would fill the disk.
+ */
+export function setWorktreeAside(path: string, to: string): void {
+  mkdirSync(dirname(to), { recursive: true });
+  renameSync(path, to);
+  removeDependencies(to);
+}
+
+function removeDependencies(dir: string): void {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    // A link is not a directory here: nothing outside the folder is ever followed.
+    if (!entry.isDirectory()) continue;
+    const path = join(dir, entry.name);
+    if (entry.name === "node_modules") rmSync(path, { recursive: true, force: true, maxRetries: 3 });
+    else removeDependencies(path);
+  }
+}
+
+/** How long to wait before each retry of a fetch that met a locked ref. */
+const LOCKED_REF_RETRY_MS = [100, 500, 2000];
+/** A fetch that takes this long is hung: it is killed so the ones queued behind it run. */
+const FETCH_TIMEOUT_MS = 10 * 60_000;
+
+/** The last fetch queued of each repository, by its common git folder. */
+const fetches = new Map<string, Promise<unknown>>();
+
+/** The folder holding the refs `cwd` fetches into, which a repository's worktrees share. */
+function repositoryOf(cwd: string): string {
+  const real = (path: string) => (existsSync(path) ? realpathSync(path) : path);
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const dot = join(dir, ".git");
+    const gitDir =
+      linkedGitDir(dir) ?? (lstatSync(dot, { throwIfNoEntry: false })?.isDirectory() ? dot : null);
+    if (gitDir !== null) {
+      const common = join(gitDir, "commondir");
+      return real(existsSync(common) ? resolve(gitDir, readFileSync(common, "utf8").trim()) : gitDir);
+    }
+    // A bare repository, or no repository at all: git says which.
+    if (dirname(dir) === dir) return real(resolve(cwd));
+  }
+}
+
+/** Runs `work` once everything queued before it under `key` has ended. */
+function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const result = (fetches.get(key) ?? Promise.resolve()).then(work);
+  const ended = result.then(
+    () => {},
+    () => {},
+  );
+  fetches.set(key, ended);
+  void ended.then(() => {
+    if (fetches.get(key) === ended) fetches.delete(key);
+  });
+  return result;
+}
+
 /** Thin wrapper over the git CLI (decision: no abstraction layer; worktrees are native to git). */
 export class Git {
-  constructor(private readonly cwd: string) {}
+  constructor(
+    private readonly cwd: string,
+    private readonly options: { fetchTimeoutMs?: number } = {},
+  ) {}
 
   async run(...args: string[]): Promise<string> {
     const refused = unsafePush(args);
     if (refused) throw new Error(refused);
-    const { stdout } = await execa("git", args, { cwd: this.cwd });
-    return stdout.trim();
+    const r = await this.exec(args);
+    if (r.failed) throw r;
+    return r.stdout.trim();
   }
 
   async tryRun(...args: string[]): Promise<{ ok: boolean; out: string }> {
     const refused = unsafePush(args);
     if (refused) return { ok: false, out: refused };
-    const r = await execa("git", args, { cwd: this.cwd, reject: false });
+    const r = await this.exec(args);
+    if (r.timedOut) return { ok: false, out: `git ${args[0]} timed out` };
     return { ok: r.exitCode === 0, out: `${r.stdout}\n${r.stderr}`.trim() };
+  }
+
+  /**
+   * Runs git. Fetches of one repository run one at a time, and one that meets a ref locked or moved by a fetch from
+   * outside this process is tried again (FIX-178).
+   */
+  private async exec(args: string[]) {
+    const fetching = args[0] === "fetch";
+    const once = () =>
+      execa("git", args, {
+        cwd: this.cwd,
+        reject: false,
+        ...(fetching ? { timeout: this.options.fetchTimeoutMs ?? FETCH_TIMEOUT_MS } : {}),
+      });
+    if (!fetching) return once();
+    return inTurn(repositoryOf(this.cwd), async () => {
+      let r = await once();
+      for (const wait of LOCKED_REF_RETRY_MS) {
+        if (!r.failed || !r.stderr.includes("cannot lock ref")) break;
+        await new Promise((done) => setTimeout(done, wait));
+        r = await once();
+      }
+      return r;
+    });
   }
 
   async head(): Promise<string> {
@@ -97,6 +213,56 @@ export class Git {
     await this.tryRun("worktree", "prune");
   }
 
+  /** Whether `path` is a worktree of this repository that git can read. */
+  async ownsWorktree(path: string): Promise<boolean> {
+    if (linkedGitDir(path) === null || brokenWorktree(path)) return false;
+    const args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    const mine = await this.tryRun(...args);
+    const theirs = await new Git(path).tryRun(...args);
+    return mine.ok && theirs.ok && realpathSync(mine.out) === realpathSync(theirs.out);
+  }
+
+  /**
+   * Leave this worktree for the card's next run, once its work is kept: detached, so its branch is free for any other
+   * checkout, and holding only tracked files and installed dependencies.
+   */
+  async rest(): Promise<void> {
+    await this.detach();
+    await this.removeUntracked();
+    const dir = await this.run("rev-parse", "--absolute-git-dir");
+    writeFileSync(join(dir, RESTED), `${await this.head()}\n`);
+  }
+
+  /** Detach HEAD where it is, leaving any rebase or merge and every uncommitted change: keep the work first. */
+  async detach(): Promise<void> {
+    rmSync(join(await this.run("rev-parse", "--absolute-git-dir"), RESTED), { force: true });
+    const op = await this.operation();
+    if (op !== null) await this.run(op, "--abort");
+    await this.run("checkout", "-f", "--detach", "HEAD");
+  }
+
+  /**
+   * Switch a detached worktree to `branch` (made anew from `base` when given), leaving it as a new checkout would be,
+   * except for the ignored `node_modules` folders it already has.
+   */
+  async switchTo(branch: string, base: string | null): Promise<void> {
+    await this.run("checkout", "-f", ...(base === null ? [branch] : ["--no-track", "-B", branch, base]));
+    await this.removeUntracked();
+  }
+
+  private async removeUntracked(): Promise<void> {
+    // First what is not ignored (also a `node_modules` this commit does not ignore), then the ignored rest.
+    await this.run("clean", "-ffdq");
+    await this.run("clean", "-ffdqX", "-e", "!node_modules");
+  }
+
+  /** Rested, and untouched since: everything it held was kept when it was left. */
+  private async atRest(): Promise<boolean> {
+    const file = join(await this.run("rev-parse", "--absolute-git-dir"), RESTED);
+    if (!existsSync(file) || readFileSync(file, "utf8").trim() !== (await this.head())) return false;
+    return (await this.currentBranch()) === null && (await this.operation()) === null && this.isClean();
+  }
+
   /**
    * Keep everything uncommitted in this worktree (FIX-137), so removing it loses nothing: committed on its branch, or
    * (in the middle of a rebase or merge, or when the commit fails) snapshotted on `keptRef(branch)` without touching
@@ -106,6 +272,7 @@ export class Git {
     // Git walks up from a folder that is no worktree: never keep (or lose) another repository's state.
     if (realpathSync(await this.run("rev-parse", "--show-toplevel")) !== realpathSync(this.cwd))
       throw new Error(`${this.cwd} is not a git worktree`);
+    if (await this.atRest()) return false;
     const op = await this.operation();
     const on = await this.currentBranch();
     const name = branch ?? on ?? `detached/${basename(this.cwd)}`;

@@ -137,7 +137,8 @@ export class HeartLifecycle {
    * Every other session ends.
    */
   async recover(this: Heart): Promise<string[]> {
-    const run = this.recoverCards();
+    // Once the cards are back as they should be, the heads' unfinished actions go on (FIX-104).
+    const run = this.recoverCards().finally(() => this.resumeHeadBatches());
     this.recovering = run.catch(() => {});
     return run;
   }
@@ -303,7 +304,9 @@ export class HeartLifecycle {
     const current = this.cachedCard(project.slug, card.id) ?? card;
     if (current.status !== "in_progress" && current.status !== "review") return;
     if (outcome === "stopped")
-      this.d.log?.warn(`${card.id}: its fang's turn did not finish in time after the restart and was stopped`);
+      this.d.log?.warn(
+        `${card.id}: its fang's turn did not finish in time after the restart and was stopped`,
+      );
     this.rememberResume(`${project.slug}/${card.id}`);
     await this.noteResuming(project, current);
   }
@@ -467,13 +470,12 @@ export class HeartLifecycle {
   }
 
   /**
-   * Right before the process ends on purpose (a self-update, SIGTERM, SIGINT): no card starts another agent turn, and
-   * every running card's work is committed on its branch with its checkpoint stored, so it resumes its session after
-   * the restart (ADR 0031). A card awaiting approval runs nothing: it waits for the approval again. Holds the merge
-   * lock, so no merge starts while the restart is near.
+   * Right before the process ends on purpose (a self-update past its drain deadline): every running card's work is
+   * committed on its branch with its checkpoint stored, so it resumes its session in the same worktree after the
+   * restart (ADR 0031). A card awaiting approval runs nothing: it waits for the approval again. Holds the merge lock,
+   * so no merge starts while the restart is near.
    */
-  async checkpointRunning(this: Heart, reason: CheckpointReason): Promise<void> {
-    this.runner.halt();
+  async checkpointRunning(this: Heart, reason: CheckpointReason = "self-update"): Promise<void> {
     await this.mergeLock(() => this.checkpointCards(reason));
   }
 
@@ -482,7 +484,6 @@ export class HeartLifecycle {
    * signal may be followed by a kill). A merge cut short is recovered at the next boot like a crash.
    */
   async checkpointForExit(this: Heart, signal: "SIGTERM" | "SIGINT"): Promise<void> {
-    this.runner.halt();
     await this.checkpointCards(signal);
   }
 

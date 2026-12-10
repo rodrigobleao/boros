@@ -1,50 +1,104 @@
 name: CI
-# Runs on the self-hosted runners on the boros Mac (label 'boros'): GitHub-hosted minutes are not needed.
-# Setup and maintenance: docs/operations.md, section 'CI runners'.
+# Every check is its own job, in parallel, on GitHub-hosted runners (ADR 0064): CI stays under five minutes and off the
+# machine that runs the heart and its agents. The `CI passed` job sums them up and is the one check a merge needs.
+# Runners: docs/operations.md, section 'CI runners'.
 on:
   push: { branches: [main] }
   pull_request:
 jobs:
-  check:
-    runs-on: [self-hosted, boros]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
-        with: { dest: "${{ runner.temp }}/setup-pnpm" }
-      - uses: actions/setup-node@v4
-        with: { node-version-file: .nvmrc }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
-      # HEART-93: delete state.db in a temporary folder and restore it from its replica, as its own visible step.
-      - name: State restore test
-        run: pnpm --filter @boros/heart exec vitest run src/replica
-      - run: pnpm build
-  e2e:
-    runs-on: [self-hosted, boros]
+  lint:
+    name: lint + typecheck
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
-        with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
-        with: { node-version-file: .nvmrc }
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+  unit:
+    name: unit (shared, ui, supervisor, watchdog)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:packages
+  heart-unit:
+    name: unit (heart)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      # Every heart test but the heart's integration suite (heart.test.ts and src/heart/), which has its own job.
+      - run: pnpm test:heart-unit
+      # HEART-93: delete state.db in a temporary folder and restore it from its replica, as its own visible step.
+      - name: State restore test
+        run: pnpm --filter @boros/heart exec vitest run src/replica
+  heart:
+    name: heart.test.ts (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The longest suite, split by file in two halves so that neither holds the pull request past five minutes.
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      # src/heart.test.ts and the modules split from it (src/heart/*.test.ts): a fake heart against real git.
+      - run: pnpm test:heart --shard=${{ matrix.shard }}/2
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:e2e
   # Crash-only (HEART-94): kill -9 the heart in every card state. No path filter, so no pull request that touches
   # apps/heart (or what it is built from) can skip it.
   crash:
-    runs-on: [self-hosted, boros]
+    name: crash
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
-        with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
-        with: { node-version-file: .nvmrc }
+        with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:crash
+  # The one check branch protection requires: green only when every job above succeeded. It runs even when one failed
+  # or was cancelled, so a red job never leaves the gate pending.
+  ci:
+    name: CI passed
+    needs: [lint, unit, heart-unit, heart, e2e, crash]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every check succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then echo "a check did not succeed: $r" >&2; exit 1; fi
+          done

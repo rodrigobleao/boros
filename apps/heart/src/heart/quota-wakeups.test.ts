@@ -106,21 +106,19 @@ describe("persisted quota wake-ups (HEART-23)", () => {
     const t = wakeupSetup(() => undefined);
     interrupted(t, t.at(-MINUTE));
     await t.heart.recover();
-    // It keeps its status while it resumes (ADR 0031).
-    expect(t.status()).toBe("in_progress");
+    expect(t.status()).toBe("ready");
     await t.heart.tick();
     expect(t.running()).toBe(true);
     await t.heart.idle();
     expect(t.status()).toBe("done");
   });
 
-  it("holds a card with a pending wake-up after a restart until wake_at, and says so in the status file", async () => {
+  it("keeps a card with a pending wake-up in Ready after a restart until wake_at, and says so in the status file", async () => {
     const t = wakeupSetup(() => undefined);
     interrupted(t, t.at(2 * HOUR));
     await t.heart.recover();
     await t.heart.tick();
-    // It keeps its status while it waits to resume (ADR 0031).
-    expect(t.status()).toBe("in_progress");
+    expect(t.status()).toBe("ready");
     expect(t.running()).toBe(false);
     await t.heart.status.write(t.heart.projects.get("app"));
     const cards = readFileSync(join(t.heart.status.dir("app"), "cards.md"), "utf8");

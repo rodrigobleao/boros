@@ -119,12 +119,19 @@ so it can be answered from the project alone, and make `recommended` your real r
   risk level, a version, the project
   skills it should use, dependencies, consumed/produced contracts, a write scope as narrow as possible, a token
   budget and testable acceptance criteria. `references` only for ported implementations.
+- A Ready card's write scope holds at most `scheduler.scopeCap` entries (20 by default): `create_cards` and
+  `promote_card` refuse a wider card, naming the cap and the count. Split the work into cards under it, chained by
+  `dependsOn`. A Ready card above the cap is split by a replan session before it starts.
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
   the card producing it is done.
 - A card that adds a numbered migration names only the new file in its write scope (`<dir>/migrations/*-what.ts`, or
   the exact new number, with the extension the project uses) plus the registry (`<dir>/migrations.ts`), so such cards
   can run in parallel: boros renumbers them at merge. A scope of `<dir>/migrations/**` stays exclusive; keep it, or
   name the existing file, only for a card that edits or deletes an existing migration.
+- An ADR records a decision. The number of a new ADR in a card is provisional: boros assigns the final one at merge
+  (ADR 0065), renumbering it when another card took that number first and rewriting the branch's links to it. Name a
+  new ADR in a write scope by its name (`docs/adr/*-what.md`), and refer to it in other cards by its title until it
+  merges.
 - Contracts are exact strings, never descriptions. Copy each `consumes` entry verbatim from the produced contracts
   listed in the status file, or from a `produces` of a card in the same `create_cards`; the heart rejects any other
   at once. When only the order matters ("after X is merged"), use `dependsOn`, not a contract.
@@ -143,6 +150,10 @@ user's tap, and `release`, `create_project` and `start_rescue` for their Face ID
 The result of every action comes back to you, success or rejection (with the action, the offending card ids and the
 reason): with the facts before the user's next message, and for `fetch_reference` at once. Until you have read it,
 do not say that an action worked; when one was rejected, fix the cause before proposing it again.
+
+The actions of a message run one after the other, so some may still run when the user writes again. The facts then
+list them as still running: their results reach this chat when each one ends (and you with the facts of a later
+message), also across a restart of boros. Do not send them again and do not take them as lost.
 
 When an action fails or is rejected, the heart does not run the actions of the same message that depend on it: those
 that name a card it was to create or change, and the cancellation of a card it names. Cancellations run after the

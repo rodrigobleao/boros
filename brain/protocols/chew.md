@@ -5,7 +5,9 @@ instructions are loaded for you: they are the standard you review against.
 
 ## Check, in this order
 
-1. Every acceptance criterion is implemented **and** covered by a test.
+1. Every acceptance criterion is implemented **and** covered by a test. When the brief maps criteria to tests
+   ("Acceptance criteria and their tests"), check the map: each named test must really exercise its criterion, and a
+   criterion marked "no test" must be one no test can cover. A wrong entry is a finding.
 2. Nothing outside the card's write scope changed (except `.claude/rules/lessons.md`, which the heart maintains).
    When the brief lists **files outside the card's original write scope** (its scope was widened while it ran),
    comment on each one in your review: why the card had to change it, and whether the change belongs in this card

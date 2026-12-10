@@ -19,11 +19,12 @@ import type { CardsBackend, MemoryBackend } from "./core/backend";
 import { Heart } from "./heart";
 import type { ReleaseHost } from "./release/host";
 import { FakeAdapter } from "./runtimes/fake";
-import type { AgentSession, StartOptions } from "./runtimes/types";
+import type { AgentSession, LlmCall, StartOptions } from "./runtimes/types";
 import { AGED_ROUNDS } from "./scheduler/select";
 import { MemoryKeyStore } from "./secrets/keys";
 import { KeyProxy } from "./secrets/proxy";
 import { createApp } from "./server/app";
+import { PRICE_TABLE_VERSION } from "./usage/prices";
 
 afterEach(stopHeart);
 
@@ -1413,5 +1414,42 @@ describe("API keys through the heart's proxy (HEART-57)", () => {
     for (const { name } of t.db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'"))
       expect(JSON.stringify(t.db.all(`SELECT * FROM "${name}"`))).not.toContain(KEY);
     expect(t.logged.join("\n")).not.toContain(KEY);
+  });
+});
+
+describe("a provider cost far from the price table (FIX-45)", () => {
+  it("notifies heart.problem once for each model, naming the price table version", async () => {
+    const call: LlmCall = {
+      provider: "anthropic",
+      responseModel: null,
+      latencyMs: 700,
+      inputTokens: 1_000,
+      outputTokens: 200,
+      cacheReadInputTokens: 0,
+      cacheCreationInputTokens: 0,
+      cacheCreation1hInputTokens: 0,
+      reasoningOutputTokens: 0,
+      webSearchRequests: 0,
+    };
+    const models = ["claude-sonnet-5-5", "claude-opus-5-5"];
+    const t = setup({
+      calls: () => models.map((responseModel) => ({ ...call, responseModel })),
+      models: () => models.map((model) => ({ provider: "anthropic", model, costUsd: 9, usage: call })),
+    });
+    const head = t.heart.head("app");
+    await t.heart.sessions.send(head.id, "hello");
+    await t.heart.sessions.send(head.id, "again");
+
+    const problems = () => t.heart.notifier.list().filter((n) => n.event === "heart.problem");
+    await expect.poll(() => problems().length).toBe(2);
+    expect(problems().map((n) => n.title)).toEqual(Array(2).fill("Problem in usage ledger"));
+    expect(
+      problems()
+        .map((n) => n.body.split(":")[0])
+        .sort(),
+    ).toEqual([
+      `price table ${PRICE_TABLE_VERSION} is off for claude-opus-5-5`,
+      `price table ${PRICE_TABLE_VERSION} is off for claude-sonnet-5-5`,
+    ]);
   });
 });

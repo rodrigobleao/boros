@@ -73,8 +73,9 @@ const boros = (path: string) => ({
   repos: [{ name: "boros", path, github: "me/boros" }],
 });
 
-// Every test here runs many real git processes, which can take far longer than the 5 s default on a loaded machine.
-describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
+// The tests here run many real git processes (about 50 in one test), and on a loaded machine each can take more than a
+// second. So no test sets a timeout of its own: all get the 60 s of vitest.config.ts (FIX-125).
+describe("self-update (ADR 0014)", () => {
   it("updates after a merge in its own repository, then restarts", async () => {
     const c = checkout();
     const t = updater(c);
@@ -92,6 +93,19 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     });
   });
 
+  it("restarts once when two ticks reach a due update together, and never again after asking for it", async () => {
+    const c = checkout();
+    const t = updater(c);
+    t.u.merged(boros(c.repo));
+    // The loop's tick and a tick an event started overlap: the second runs after the first and finds nothing to do.
+    expect(await Promise.all([t.u.maybeUpdate(), t.u.maybeUpdate()])).toEqual(["restarting", "idle"]);
+    expect(t.restarts()).toBe(1);
+    // The process is ending: a later tick asks for nothing more.
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    expect(t.restarts()).toBe(1);
+  });
+
   it("waits while something runs", async () => {
     const c = checkout();
     const t = updater(c, { busy: true });
@@ -101,39 +115,20 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
   });
 
   /**
-   * An updater whose work and clock the test drives: `busy` cards whose agents are `turning`, an `unsafe` merge, a
-   * drain of 10 ms of clock. With `replaces`, it runs under a session supervisor and the update replaces it or not
-   * (ADR 0058); `steps` records the checkpoint, the supervisor's stop and the restart in order.
+   * An updater whose work and clock the test drives: `busy` cards, an `unsafe` merge, a drain of 10 ms of clock. With
+   * `replaces`, it runs under a session supervisor and the update replaces it or not (ADR 0058); `steps` records the
+   * checkpoint, the supervisor's stop and the restart in order.
    */
   function draining(c: ReturnType<typeof checkout>, replaces?: boolean | "fails") {
-    const s = {
-      busy: true,
-      turning: true,
-      unsafe: false,
-      now: 1_000,
-      checkpoints: 0,
-      aborts: 0,
-      restarts: 0,
-      resumes: 0,
-      restartFails: false,
-      steps: [] as string[],
-    };
+    const s = { busy: true, unsafe: false, now: 1_000, checkpoints: 0, restarts: 0, steps: [] as string[] };
     const u = new Updater({
       repoDir: c.repo,
       home: c.home,
       busy: () => s.busy,
       unsafe: () => s.unsafe,
-      turning: () => s.turning,
-      abortTurns: async () => {
-        s.aborts++;
-        s.turning = false;
-      },
       checkpoint: async () => {
         s.checkpoints++;
         s.steps.push("checkpoint");
-      },
-      resume: () => {
-        s.resumes++;
       },
       drainMs: () => 10,
       ...(replaces === undefined
@@ -153,7 +148,6 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
       kvGet: () => null,
       kvSet: () => {},
       restart: () => {
-        if (s.restartFails) throw new Error("the restart failed");
         s.restarts++;
         s.steps.push("restart");
       },
@@ -233,30 +227,16 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     expect(u.drain()).toBeNull();
   });
 
-  it("aborts the turns still running past the drain deadline, checkpoints the cards and restarts", async () => {
+  it("checkpoints running cards past the drain deadline and restarts", async () => {
     const c = checkout();
     const { u, s } = draining(c);
     u.merged(boros(c.repo));
     expect(await u.maybeUpdate()).toBe("waiting");
     s.now = 1_010;
     expect(await u.maybeUpdate()).toBe("restarting");
-    expect(s.aborts).toBe(1);
     expect(s.checkpoints).toBe(1);
     expect(s.restarts).toBe(1);
-    expect(s.resumes).toBe(0);
     expect(git(c.repo, "rev-parse", "HEAD")).toBe(c.to);
-  });
-
-  it("lets the checkpointed cards go on when the restart fails after the checkpoint", async () => {
-    const c = checkout();
-    const { u, s } = draining(c);
-    s.restartFails = true;
-    u.merged(boros(c.repo));
-    expect(await u.maybeUpdate()).toBe("waiting");
-    s.now = 1_010;
-    await expect(u.maybeUpdate()).rejects.toThrow("the restart failed");
-    expect(s.checkpoints).toBe(1);
-    expect(s.resumes).toBe(1);
   });
 
   it("waits for a merge past the drain deadline: a merge is never checkpointed", async () => {
@@ -431,24 +411,18 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
   });
 });
 
-describe("batched self-updates (FIX-75)", { timeout: 30_000 }, () => {
+describe("batched self-updates (FIX-75)", () => {
   const MINUTE = 60_000;
 
-  /**
-   * An updater with a 45-minute batch window and a 30-minute drain setting (capped at 10), whose work, running turns
-   * and clock the test drives.
-   */
+  /** An updater with a 45-minute batch window and a 30-minute drain, whose work, estimate and clock the test drives. */
   function batching(c: ReturnType<typeof checkout>) {
-    const s = { busy: false, unsafe: false, turning: true, now: 0, checkpoints: 0, aborts: 0, restarts: 0 };
+    const s = { busy: false, unsafe: false, endsBy: true, now: 0, checkpoints: 0, restarts: 0 };
     const u = new Updater({
       repoDir: c.repo,
       home: c.home,
       busy: () => s.busy,
       unsafe: () => s.unsafe,
-      turning: () => s.turning,
-      abortTurns: async () => {
-        s.aborts++;
-      },
+      endsBy: () => s.endsBy,
       checkpoint: async () => {
         s.checkpoints++;
       },
@@ -539,46 +513,27 @@ describe("batched self-updates (FIX-75)", { timeout: 30_000 }, () => {
     expect(u.urgency()).toBeNull();
   });
 
-  it("never waits for cards between agent turns (waiting for the user, quota or CI): it checkpoints them at once", async () => {
+  it("does not wait for cards that cannot end before the deadline: it checkpoints them at once", async () => {
     const c = checkout();
     const { u, s } = batching(c);
     await u.maybeUpdate();
     u.merged(boros(c.repo), "a rescue was merged");
     s.busy = true;
-    s.turning = false;
+    s.endsBy = false;
     expect(await u.maybeUpdate()).toBe("restarting");
-    expect(s.aborts).toBe(0);
     expect(s.checkpoints).toBe(1);
   });
 
-  it("waits for running agent turns at most 10 minutes, then aborts them and checkpoints every card", async () => {
+  it("waits for cards expected to end before the deadline, and checkpoints them once it passes", async () => {
     const c = checkout();
     const { u, s } = batching(c);
     await u.maybeUpdate();
     u.merged(boros(c.repo), "a rescue was merged");
     s.busy = true;
     expect(await u.maybeUpdate()).toBe("waiting");
-    // The 30-minute drain setting is capped at 10 minutes.
-    expect(u.drain()).toEqual({ since: 0, deadline: 10 * MINUTE });
-    s.now = 10 * MINUTE - 1;
-    expect(await u.maybeUpdate()).toBe("waiting");
-    s.now = 10 * MINUTE;
+    expect(u.drain()).toEqual({ since: 0, deadline: 30 * MINUTE });
+    s.now = 30 * MINUTE;
     expect(await u.maybeUpdate()).toBe("restarting");
-    expect(s.aborts).toBe(1);
-    expect(s.checkpoints).toBe(1);
-  });
-
-  it("restarts as soon as the running turns end, without waiting for the cards to finish", async () => {
-    const c = checkout();
-    const { u, s } = batching(c);
-    await u.maybeUpdate();
-    u.merged(boros(c.repo), "a rescue was merged");
-    s.busy = true;
-    expect(await u.maybeUpdate()).toBe("waiting");
-    s.turning = false;
-    s.now = MINUTE;
-    expect(await u.maybeUpdate()).toBe("restarting");
-    expect(s.aborts).toBe(0);
     expect(s.checkpoints).toBe(1);
   });
 
@@ -589,7 +544,7 @@ describe("batched self-updates (FIX-75)", { timeout: 30_000 }, () => {
     u.merged(boros(c.repo), "a rescue was merged");
     s.busy = true;
     s.unsafe = true;
-    s.turning = false;
+    s.endsBy = false;
     expect(await u.maybeUpdate()).toBe("waiting");
     s.now = 60 * MINUTE;
     expect(await u.maybeUpdate()).toBe("waiting");
@@ -619,6 +574,96 @@ describe("keepEnding", () => {
         "exists and is not a git checkout. It keeps running from main and tries again in an hour.",
       ),
     ).toBe(true);
+  });
+});
+
+describe("a review that outlives the drain deadline (FIX-160)", () => {
+  const MINUTE = 60_000;
+
+  /** A due update, a card in review and other running work; the test drives the clock and the reviews. */
+  function reviewing(c: ReturnType<typeof checkout>, replaces: boolean) {
+    const s = { now: 0, reviews: ["boros/BOR-1"], running: false, checkpoints: 0, restarts: 0 };
+    const notes: string[] = [];
+    const u = new Updater({
+      repoDir: c.repo,
+      home: c.home,
+      busy: () => s.running || s.reviews.length > 0,
+      unsafe: () => s.reviews.length > 0,
+      blockers: () => s.reviews,
+      checkpoint: async () => {
+        s.checkpoints++;
+      },
+      replacesSupervisor: async () => replaces,
+      drainMs: () => 30 * MINUTE,
+      now: () => s.now,
+      notify: (_e, title, body) => notes.push(`${title}: ${body}`),
+      kvGet: () => null,
+      kvSet: () => {},
+      restart: () => {
+        s.restarts++;
+      },
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      checkEveryMs: Number.POSITIVE_INFINITY,
+    });
+    u.merged(boros(c.repo), "FIX-9 is a critical fix");
+    return { u, s, notes };
+  }
+
+  for (const replaces of [false, true]) {
+    const kind = replaces ? "supervisor-replacing" : "heart-only";
+    it(`stops holding at the deadline, then applies a ${kind} update when the review ends`, async () => {
+      const t = reviewing(checkout(), replaces);
+      expect(await t.u.maybeUpdate()).toBe("waiting");
+      t.s.now = 30 * MINUTE - 1;
+      expect(t.u.holding()).toBe(true);
+      t.s.now = 30 * MINUTE;
+      expect(t.u.holding()).toBe(false);
+      expect(t.u.drain()).toBeNull();
+      expect(await t.u.maybeUpdate()).toBe("waiting");
+      expect(t.u.isPending()).toBe(true);
+      expect(t.u.holding()).toBe(false);
+
+      // A card started meanwhile still runs when the review ends.
+      t.s.running = true;
+      t.s.reviews = [];
+      t.s.now = 45 * MINUTE;
+      expect(await t.u.maybeUpdate()).toBe("restarting");
+      expect(t.s.checkpoints).toBe(replaces ? 1 : 0);
+      expect(t.notes.at(-1)).toContain("It waited 45 min for boros/BOR-1.");
+    });
+  }
+
+  it("holds again for one window when another card reached review meanwhile", async () => {
+    const t = reviewing(checkout(), false);
+    await t.u.maybeUpdate();
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+
+    t.s.reviews = ["boros/BOR-1", "boros/BOR-2"];
+    expect(t.u.holding()).toBe(false);
+    t.s.reviews = ["boros/BOR-2"];
+    t.s.now = 40 * MINUTE;
+    expect(t.u.holding()).toBe(true);
+    // The next ticks reach the update, as they do in the heart.
+    expect(await t.u.maybeUpdate()).toBe("waiting");
+    t.s.now = 70 * MINUTE - 1;
+    expect(t.u.holding()).toBe(true);
+    t.s.now = 70 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+
+    t.s.reviews = [];
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(t.notes.at(-1)).toContain("It waited 70 min for boros/BOR-1, boros/BOR-2.");
+  });
+
+  it("says nothing about waiting when the review ends before the deadline", async () => {
+    const t = reviewing(checkout(), false);
+    await t.u.maybeUpdate();
+    t.s.reviews = [];
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(t.notes.at(-1)).not.toContain("It waited");
   });
 });
 
@@ -665,7 +710,7 @@ describe("a due update the tick never reaches (FIX-119)", () => {
     expect(t.notes[0]?.body).toContain("no scheduling tick");
   });
 
-  it("holds again once the tick reaches the update", { timeout: 30_000 }, async () => {
+  it("holds again once the tick reaches the update", async () => {
     const t = stalled(checkout());
     t.u.holding();
     t.s.now = 30 * MINUTE;

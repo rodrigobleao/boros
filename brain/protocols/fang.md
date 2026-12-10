@@ -13,8 +13,9 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 4. If the card adopts or updates a boros prey item, copy its `files/` from the prey into the repository,
    following the item's install notes: merge with what exists, never delete the project's own content.
 5. Write tests from the acceptance criteria first, then implement.
-6. Run the project's quality gates that exist (format, lint, type-check, tests). Fix until green.
-7. Finish with the report block.
+6. Run the project's quality gates that exist (format, lint, type-check). Run only the tests of the modules you
+   touched, not the whole suite: CI runs everything on the pull request. Fix until green.
+7. Finish with the report block, with its `criteria` map.
 
 ## Hard rules
 
@@ -33,6 +34,28 @@ heart commits, pushes, opens the pull request and merges — you only change fil
   it as the migration's version, and append it at the end of the registry (`<dir>/migrations.<ext>`); never edit or
   delete an existing migration unless the card says so. Another card may take the same number meanwhile: boros
   renumbers your migration when the card merges, so never renumber it yourself and never escalate a taken number.
+
+## Prove your work (`criteria`)
+
+A `done` report maps every acceptance criterion, numbered from 1 in the card's order, to the test that covers it:
+`file` is the test file's path from the repository root, `test` the test's name as written there
+(`describe name > it name`). A criterion no test can cover (a wording of a document, "the checks pass") says why in
+`untested` instead; the reviewer checks it.
+
+```boros-report
+{"status": "done", "summary": "…", "criteria": [{"criterion": 1, "file": "src/auth.test.ts", "test": "rejects an expired token"}, {"criterion": 2, "untested": "wording of the README"}]}
+```
+
+Before it opens the pull request, boros looks up each named test in your branch and runs the `lint` and `typecheck`
+scripts of the packages you touched. If something is missing or fails, you get one message naming it: fix it and report
+again with the complete map.
+
+## Conflicts with the default branch
+
+When you finish, and before every review round, boros brings your branch onto the current default branch (ADR 0062,
+early integration), renumbering your new migrations as the merge does. When that rebase stops with conflicts, boros
+sends them to you in this same session with the conflict protocol: resolve them in your worktree and report again.
+If you cannot, report `blocked` with why: the card stops for `conflict` with your report as the reason.
 
 ## After a failed CI
 
@@ -171,7 +194,7 @@ Report nothing rather than something vague.
 ## Report (always the last thing in your final message)
 
 ```boros-report
-{"status": "done", "summary": "what changed, in two or three sentences", "decisions": ["decision — why"], "lessons": [{"text": "Run `docker compose up db` before the integration tests", "scope": "project"}, {"text": "Read screen size with useWindowDimensions, never Dimensions.get at module level", "scope": "general", "applies": ["react-native"]}], "commitMessage": "feat(WEB-12): password reset"}
+{"status": "done", "summary": "what changed, in two or three sentences", "decisions": ["decision — why"], "criteria": [{"criterion": 1, "file": "src/reset.test.ts", "test": "mails a reset link"}], "lessons": [{"text": "Run `docker compose up db` before the integration tests", "scope": "project"}, {"text": "Read screen size with useWindowDimensions, never Dimensions.get at module level", "scope": "general", "applies": ["react-native"]}], "commitMessage": "feat(WEB-12): password reset"}
 ```
 
 `status` is one of `done`, `blocked`, `needs_decision`, `research_request`, `write_request`, `report_bug`. For

@@ -37,20 +37,34 @@ export async function changedSince(git: Git, lastGreen: string | null, head: str
   return r.ok ? r.out.split("\n").filter((f) => f !== "") : [];
 }
 
-const TEST_FILE = /(?:^|[\s(/"'`])((?:[\w@.-]+\/)*[\w@.-]+\.(?:test|spec|e2e)\.[cm]?[jt]sx?)\b/g;
+const TEST_FILE = /(?:^|[\s(/"'`=])((?:[\w@.-]+\/)*[\w@.-]+\.(?:test|spec|e2e)\.[cm]?[jt]sx?)\b/g;
+/** A line saying something failed: FAIL, ×, an error annotation, or vitest's count of a file's failed tests. */
+const FAILED_LINE = /\bFAIL(?:ED)?\b|×|::error\b|##\[error\]|\|\s*\d+ failed\b/;
+/** A runner's line for what passed, with or without a workspace prefix (`apps/heart test: ✓ …`). */
+const PASSED_LINE = /^(?:[^✓]*:)?\s*✓/;
 
-/**
- * The tracked test files a CI log names: a runner prints paths relative to its package, so a path matches the
- * tracked file it ends with.
- */
-export function testFilesIn(log: string, tracked: readonly string[]): string[] {
+function trackedIn(lines: readonly string[], tracked: readonly string[]): string[] {
   const found = new Set<string>();
-  for (const m of log.matchAll(TEST_FILE)) {
+  for (const m of lines.join("\n").matchAll(TEST_FILE)) {
     const named = (m[1] ?? "").replace(/^\.\//, "");
     const file = tracked.find((t) => t === named || t.endsWith(`/${named}`));
     if (file) found.add(file);
   }
   return [...found];
+}
+
+/**
+ * The tracked test files a CI log reports as failing: a runner prints paths relative to its package, so a path
+ * matches the tracked file it ends with. Without a failure line naming one (a crash, a cut log), every test file
+ * named outside the lines of what passed.
+ */
+export function testFilesIn(log: string, tracked: readonly string[]): string[] {
+  const lines = log.split("\n").filter((l) => !PASSED_LINE.test(l));
+  const failed = trackedIn(
+    lines.filter((l) => FAILED_LINE.test(l)),
+    tracked,
+  );
+  return failed.length > 0 ? failed : trackedIn(lines, tracked);
 }
 
 /** The critical fix's write scope: the files changed since the last green main and the failing tests; else all. */

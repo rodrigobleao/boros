@@ -11,7 +11,7 @@ Setup is in the [README](../README.md). This page covers running, updating and f
 | `boros pair` | New pairing code for another device (valid 10 minutes) |
 | `boros doctor` | Checks the state volume (mounted, writable, identity file, free space), git, GitHub CLI and its scopes, Tailscale, settings, Claude Code, Codex |
 | `boros doctor --isolation` | Also proves each runtime's sandbox (spends a few tokens) |
-| `boros upgrade` | Pull, install, build, restart; the database migrates on start. Moves the locations an older install kept in the heart's plist to the config file |
+| `boros upgrade` | Moves the heart to the newest [release](#releases-and-rollback) and restarts it; the database migrates on start. With no release yet (or when the move fails): pull, install, build and restart, moving the locations an older install kept in the heart's plist to the config file |
 | `boros move [--data-dir <dir>] [--dev-root <dir>]` | Moves the data and/or projects folder, with verification and rollback ([moving folders](#moving-the-data-or-projects-folder)) |
 | `boros watchdog status` / `restart` / `install` | The [watchdog](#watchdog)'s last health reading, last ladder steps and the heart's crash count; ask it to restart the heart; reinstall its copy and agent |
 
@@ -46,6 +46,12 @@ devRoot: /Volumes/Env/Dev          # the projects folder (projects, boros-settin
 - **Sandboxes** get the real path of every folder (a data or projects folder reached through a symbolic link is
   resolved), and no agent may read `state.db` (with `-wal` and `-shm`), `vapid.json`, `cli-token`, `transcripts`
   and the logs at their configured locations.
+
+**The CLI and the running heart.** A control command (`boros status`, `eat`, `say`, `release major`, …) reads the
+CLI token from the data folder the installed heart uses (the `BOROS_HOME` of an older heart plist, else the config
+file's, else `~/.boros`). With a `BOROS_HOME` that is missing or is another folder, it sends nothing and names the
+heart's folder; `boros doctor` reports the same. A missing token names where its folder came from (the environment,
+the plist, the config file or the default).
 
 To move the data or projects folder, use [`boros move`](#moving-the-data-or-projects-folder).
 
@@ -125,15 +131,28 @@ for the scope. Once the scope is there, the first time boros lists a project's c
 milestones and dependencies, deletes its `status:*`, `type:*`, `risk:*`, `version:*`, `backlog:*` and
 `priority:critical` labels, and adds one entry to the project's digest.
 
+The heart and the operator share that token, so they share its GitHub rate limits: 5,000 GraphQL points an hour and
+a secondary limit on bursts of calls. Scripts and agents that loop over `gh` on the same account (reading many
+issues, editing many board fields) can push the heart past the secondary limit; the card reconcile then fails every
+minute with "API rate limit already exceeded" until GitHub lets the account through again, and the heart works from
+its last cached cards meanwhile (seen on 2026-12-10). Space bulk `gh` work out, check `gh api rate_limit` first, and
+prefer the heart's CLI (`boros status`, `boros bite`, `boros retry`) over raw `gh` calls when the heart is running.
+
 ## Releases and rollback
 
 The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release` (`release/` in the state folder).
 `~/Dev/boros` stays on `main` for development, and merging into `main` does not restart the heart (ADR 0042).
 
-> HEART-50 (release checkout) and HEART-64 (releases) bring this in. Until they merge, the heart runs from
-> `~/Dev/boros` and restarts when its `main` moves (ADR 0014, ADR 0017).
+`boros upgrade` moves the heart to the newest release by hand (never one that was refused or rolled back) and leaves
+`~/Dev/boros` as it is; `boros status` prints the release line.
 
-**A release** is cut by boros itself, once a day and at once (a patch release) when a rescue or `FIX` card merges:
+**What the heart runs.** `boros status` asks the running heart (`GET /api/health`) which build it booted on and
+from which checkout: a release tag from the release checkout, or `main at <commit>` from the development checkout,
+with the newest release and any refused one. When the heart does not answer, the line says it is a guess made from
+the checkouts.
+
+**A release** is cut by boros itself, once a day and at once (a patch release) when a rescue merges, or a `FIX` card or
+a `priority:critical` card of any type merges into boros:
 
 1. It starts only from a `main` commit whose checks are all green.
 2. It needs a `feat`, `fix` or `perf` commit (breaking or not) since the last tag; the version is
@@ -178,15 +197,19 @@ failures), and the old heart exits by itself only if the reload has not stopped 
 `scheduler.updateBatchMinutes` (default 45) before the update applies, so merges every few minutes cost one restart
 per window and eat keeps starting cards meanwhile. Once the window closes, a heart-only update restarts at once; only
 one that replaces the supervisor drains (ADR 0058). The board and the head show `update batched: applies at HH:MM
-(N merges)`. A `priority:critical` fix, a rescue, or a change to `apps/heart/src/update/**` or
-`apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead. A heart running releases is not
-batched: a new tag (already a batch, or a patch release for a critical fix or a rescue) applies at the next safe
-point. During the drain before a supervisor update:
+(N merges)`. A `priority:critical` card of any type, a rescue, or a change to `apps/heart/src/update/**` or
+`apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead, also when the heart restarts before the
+update applied (FIX-128). A heart running releases is not batched: a new tag (already a batch, or a patch release for a
+`FIX` card, a critical card or a rescue) applies at the next safe point. During the drain before a supervisor update:
 
 - the restart waits for running cards expected to end before the deadline (from their start and the p80 duration of
   the project's past runs of the same type and risk, falling back to the same type, the whole project, then 60
   minutes); the others are checkpointed at once;
 - a card in review or merging is never checkpointed: the restart waits for it, even past the deadline;
+- that wait holds new cards for at most `scheduler.updateDrainMinutes`: past the deadline Ready cards start again
+  while the update stays pending (the same for a heart-only update, and while a rescue or an adoption runs). When what
+  it waited for ends, the update applies as usual and its notification says how long it waited and for what. If other
+  cards reached review meanwhile, new starts are held again for one more window (at least a minute);
 - free slots take small Ready cards whose p80 fits before the deadline, never one whose write scope overlaps a running
   card's; each says `backfill: fits before the update at HH:MM` on its issue;
 - after the restart, the checkpointed cards start again on the first tick, whether or not the project is eating.
@@ -348,6 +371,14 @@ Every value is in **Settings** in the app. Only the values you change are stored
 committed automatically a few minutes after the last change. To go back to a default, use **Reset** next to the
 value. The change log is at the bottom of the page and in `changelog.jsonl`.
 
+A change made in **Settings** applies at once. A hand edit of `boros-settings/settings.yaml` is read only when the
+heart starts: restart the heart (or let the next self-update do it) for it to apply.
+
+`scheduler.maxAgents` caps the cards that eat starts; `boros bite <project> <card>` starts a card beside that cap
+(never past a reserved or overlapping write scope, which it reports instead). Each fang runs its own checks, so on an
+8 GB machine every card above the cap costs about a gigabyte of memory and fills swap quickly: bite a few cards past
+the cap only to push a priority through, and watch `sysctl vm.swapusage`.
+
 **AI** has two tabs. **Tools** lists each runtime (enabled, installed, logged in, isolated, the models it offers) and
 the AIs of the catalogue with their health and quota; **Add AI** offers installed subscription or local runtimes only,
 and removing an AI names the cells that use it. **Routing** is the role × risk matrix: tap a cell to edit its chain; a
@@ -470,19 +501,27 @@ reservation that waits on a card which itself waits on the card held back (a cyc
 
 ## CI runners
 
-CI runs on three self-hosted GitHub Actions runners on the boros Mac (label `boros`), so it does not depend on
-GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs for the private repo: billing limit).
+CI runs on GitHub-hosted runners (`ubuntu-latest`), never on the machine that runs the heart: agent sessions and CI
+jobs competing for the same CPU and memory starved the scheduler (2026-12-10: load above 90 with six self-hosted
+runners, no card could start). macOS-only tools (launchctl, hdiutil, diskutil, Keychain) are stubbed in the tests, as
+they were before the self-hosted period (2026-12-08 to 2026-12-10).
 
-- Location: `/Volumes/borosEnv/actions-runner/r1`, `r2`, `r3` (on the state volume). Each runs as a login
-  LaunchAgent `actions.runner.rodrigobleao-boros.boros-mac-N`; the pnpm store and caches are in
-  `/Volumes/borosEnv/actions-runner/pnpm-store` and `cache` (set in each runner's `.env`).
-- Status: `gh api repos/rodrigobleao/boros/actions/runners --jq '.runners[]|"\(.name) \(.status)"'`.
-- Restart one: `cd /Volumes/borosEnv/actions-runner/rN && ./svc.sh stop && ./svc.sh start`.
-- Update: the runner updates itself; to reinstall, `./svc.sh uninstall`, `./config.sh remove`, then configure again
-  with a token from `gh api -X POST repos/rodrigobleao/boros/actions/runners/registration-token`.
-- The runners need the state volume mounted; while it is not, jobs wait in the queue.
-- The runners share the Mac with each other and with card sessions, so a test's wall-clock time can be many times its
-  time alone. `apps/ui` runs its tests with two workers (`--maxWorkers=2`) for that reason.
+Each check is its own job, in parallel (ADR 0064): `lint + typecheck`, `unit (shared, ui, supervisor, watchdog)`,
+`unit (heart)`, `heart.test.ts (1/2)` and `(2/2)`, `e2e` and `crash`. The `CI passed` job needs all of them and is the
+one check branch protection requires (Settings → Branches → `main` → required status checks: `CI passed` only).
+Locally, `pnpm check` still runs every check in one command; each job also has its own script (`pnpm test:packages`,
+`test:heart-unit`, `test:heart`, `test:e2e`, `test:crash`) to run one part alone.
+
+- **The Mac runs no CI job** (zero, so never more than one at a time): its CPU belongs to the card sessions. When CI
+  ran there, the tests and the agents slowed each other down and timeouts under load became the main source of
+  flaky tests.
+- A public repository has unlimited hosted minutes. If a job ever needs real macOS, use `runs-on: macos-latest` for
+  that job only.
+- No workflow may use the `self-hosted` label: on a public repository a pull request from a fork would run on the
+  operator's machine. `gh api repos/<owner>/<repo>/actions/runners` must list no runner; the LaunchAgents
+  `actions.runner.rodrigobleao-boros.boros-mac-N` that existed until 2026-12-10 are retired.
+- Hosted runners have 4 cores: a test that passes on the Mac and fails there has a timing race (FIX-164 found one in
+  the updater). Fix the race, never the timeout.
 
 ## CI that did not run
 
@@ -500,10 +539,30 @@ closes, every waiting pull request runs CI again and cards blocked because CI ne
 failing-test incident with no new occurrence for 30 minutes closes by itself. The incident is kept in the state
 database (`kv` key `ci.incident.<project>`): it survives a restart.
 
+## Flaky tests in quarantine
+
+Every CI run of a card's pull request the heart reads is kept in the state database (`ci_runs`), with the tests the
+failed jobs name (from GitHub's annotations, or from the job's log): also a run the card then waits on or runs again
+(FIX-139). A test that failed and then passed on the same commit is flaky, on evidence only, and is **quarantined**:
+
+- It stays in quarantine for `quality.flakyQuarantineDays` (default 14; 0 turns quarantine off), kept in the
+  `ci_quarantine` table.
+- It gets one owner FIX card, `Flaky test: <test>`, filed as a follow-up of the card that saw it and deduplicated
+  against the open cards: the owner makes the test deterministic, never by skipping or weakening it. A test whose name
+  carries no file (jest, go, cargo) is quarantined without an owner.
+- A CI failure whose failed tests are all quarantined runs the failed jobs once more on the same commit. A green re-run
+  counts as green; a second failure of only those tests does not block the card (it merges) and is appended to the
+  owner card with the count of flaky failures so far.
+- A failure that includes any test outside quarantine is handled as before: the fang fixes it, and the card is
+  blocked for `ci_failed` after the failed attempts.
+- When the expiry passes the test leaves quarantine and counts again. Its next flaky failure quarantines it again,
+  with the same owner card, which hears that it is back with the counts (flaky failures, times quarantined).
+- The digest lists each quarantined test as a note (owner, expiry, flaky failures) until it leaves quarantine.
+
 ### Self-hosted runner for a project (optional)
 
-Projects run CI on GitHub-hosted runners (`runs-on: ubuntu-latest`), and that stays the default; boros's own
-repository uses the runners above. When hosted minutes are not available to a project (billing, spending limit) a
+Projects run CI on GitHub-hosted runners (`runs-on: ubuntu-latest`), and that stays the default, as for boros's own
+repository ([CI runners](#ci-runners)). When hosted minutes are not available to a project (billing, spending limit) a
 self-hosted runner on the Mac keeps its CI going:
 
 1. In the repository on GitHub: **Settings → Actions → Runners → New self-hosted runner**, choose macOS and follow the

@@ -20,10 +20,37 @@ export const report = (status: string, extra: Record<string, unknown> = {}) =>
   `Working on it.\n\`\`\`boros-report\n${JSON.stringify({ status, summary: "did it", decisions: ["used X"], lessons: ["remember Y"], ...extra })}\n\`\`\``;
 export const approve = '```boros-verdict\n{"verdict":"approve","findings":[]}\n```';
 
-/** Wait for a condition instead of a fixed delay: real git is slower on some machines. */
-export async function until(cond: () => boolean, timeoutMs = 25_000): Promise<void> {
+/**
+ * Wait for a condition instead of a fixed delay: real git is slower on some machines. Throws when it never holds, so a
+ * test fails where it waited. The default fits a loaded CI runner and stays below the suite's 60 s test timeout.
+ */
+export async function until(cond: () => boolean, timeoutMs = 45_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  while (!cond()) {
+    if (Date.now() >= deadline)
+      throw new Error(`until() timed out after ${timeoutMs} ms waiting for: ${cond}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+/**
+ * Wait for a condition like `until`, with a richer error when it never holds: it says what was awaited and, from
+ * `state`, what the heart looked like at the deadline, so a Linux-only timeout shows where the run stood (FIX-164).
+ */
+export async function waitFor(
+  what: string,
+  cond: () => boolean,
+  opts: { timeoutMs?: number; state?: () => unknown } = {},
+): Promise<void> {
+  const started = Date.now();
+  const deadline = started + (opts.timeoutMs ?? 45_000);
+  while (!cond()) {
+    if (Date.now() >= deadline) {
+      const state = opts.state ? `\n${JSON.stringify(opts.state(), null, 1)}` : "";
+      throw new Error(`Timed out after ${Date.now() - started} ms waiting for ${what}.${state}`);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+  }
 }
 
 export type HeartUpdate = NonNullable<ConstructorParameters<typeof Heart>[0]["update"]>;

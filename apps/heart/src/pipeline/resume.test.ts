@@ -1,21 +1,27 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { Card, type CardStatus } from "@boros/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { approve, newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
+import { Heart } from "../heart";
 import { claudeOptions, TRANSCRIPT_DAYS } from "../runtimes/claude";
+import type { FakeAdapter, FakeScript } from "../runtimes/fake";
 import type { StartOptions } from "../runtimes/types";
 import {
   CardCheckpoints,
   type Checkpoint,
   checkpointMessage,
+  checkpointReasonText,
   lastReport,
   resumedPrompt,
   resumeSeed,
   seededPrompt,
   transcriptTail,
 } from "./resume";
+import { CRASH_REASON } from "./runner/resume";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
@@ -208,5 +214,253 @@ describe("a Claude transcript after a quota refusal mid-turn", () => {
     expect(tail.quotaRefused).toBe(false);
     expect(tail.refusal).toBeNull();
     expect(tail.sessionIds).toEqual(["s"]);
+  });
+});
+
+describe("resuming a card on boot (ADR 0031)", () => {
+  afterEach(stopHeart);
+
+  /** The fake runtime's fang sessions, with their index and the messages sent to each. */
+  function fangs(fake: FakeAdapter) {
+    return fake.sessions.flatMap((opts, index) =>
+      opts.level === "executor"
+        ? [{ opts, index, messages: fake.messages.filter((m) => m.session === index).map((m) => m.text) }]
+        : [],
+    );
+  }
+
+  const hangsFirst: FakeScript["hang"] = (opts, text) =>
+    opts.level === "executor" && text.startsWith("Implement this card now");
+
+  /** A heart running APP-1, and a way to boot the heart that follows a restart on the same state. */
+  async function running(script: FakeScript) {
+    const env = setup({ writes: { "src/work.md": "half done\n" }, ...script });
+    const project = env.heart.projects.get("app");
+    await env.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1", { writeScope: ["src/**"] }),
+        project: "app",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "ready",
+      }),
+    );
+    await env.heart.command("app", "bite", "APP-1");
+    const status = () => env.backend.cards.get("app/APP-1")?.status;
+    const restart = () => {
+      const again = new Heart({
+        paths: env.paths,
+        db: env.db,
+        settings: env.settings,
+        backend: env.backend,
+        adapters: { fake: env.fake },
+        signals: () => ({
+          cpu: 0.1,
+          memory: 0.1,
+          rateLimitedRecently: false,
+          mergeQueue: 0,
+          freeDiskGb: 100,
+        }),
+        quotaMarginMs: 0,
+        checksPollMs: 1,
+        agentTempDirs: [],
+        approvalBatchMs: 0,
+        queueNoneGraceMs: 0,
+        combinedCi: false,
+        update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
+      });
+      stopHeart();
+      replaceHeart(again);
+      again.projects.upsert({ slug: "app", name: "App", repos: project.repos });
+      return again;
+    };
+    /** Every status the card takes on the new heart. */
+    const statusesOn = (h: Heart): CardStatus[] => {
+      const seen: CardStatus[] = [];
+      h.hub.subscribe("*", (m) => {
+        if (m.type === "card.updated" && m.cardId === "APP-1") seen.push(m.status);
+      });
+      return seen;
+    };
+    const branch = () => env.db.kvGet("branch:app/APP-1") ?? "";
+    return { ...env, project, status, restart, statusesOn, branch };
+  }
+
+  /** A card whose fang asked the user a question when the heart was stopped (SIGTERM), booted again. */
+  async function askedThenStopped(script: FakeScript = {}) {
+    let turns = 0;
+    const t = await running({
+      respond: (opts) => {
+        if (opts.level === "investigator") return approve;
+        turns++;
+        return turns === 1
+          ? report("needs_decision", {
+              question: "Which library?",
+              options: ["a", "b"],
+              recommendation: "a",
+              irreversible: true,
+            })
+          : report("done");
+      },
+      ...script,
+    });
+    await until(() => t.status() === "needs_decision");
+    await t.heart.checkpointForExit("SIGTERM");
+    const h = t.restart();
+    expect(await h.recover()).toEqual(["app/APP-1"]);
+    expect(t.status()).toBe("needs_decision");
+    const answer = async (text: string) => {
+      await h.tick();
+      await until(() => h.runner.fangOf("app", "APP-1") !== null);
+      await h.chat(h.runner.fangOf("app", "APP-1") ?? "", text);
+      await h.idle();
+    };
+    return { ...t, h, answer };
+  }
+
+  it("resumes a checkpointed card's session in its worktree, citing the interruption, never putting it back in Ready", async () => {
+    const t = await running({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      hang: hangsFirst,
+    });
+    await until(() => fangs(t.fake)[0]?.messages.length === 1);
+    await t.heart.checkpointForExit("SIGTERM");
+    expect(t.heart.runner.checkpoints.get("app", "APP-1")).toMatchObject({
+      runtimeSessionId: "fake-1",
+      reason: "SIGTERM",
+    });
+    expect(git(t.code, "log", "-1", "--format=%s", t.branch())).toBe("wip(APP-1): checkpoint before SIGTERM");
+
+    const h = t.restart();
+    const statuses = t.statusesOn(h);
+    expect(await h.recover()).toEqual(["app/APP-1"]);
+    expect(t.status()).toBe("in_progress");
+    expect(
+      t.backend.comments.some((c) => c.card === "APP-1" && c.body.includes("boros is resuming this card")),
+    ).toBe(true);
+    await h.tick();
+    expect(h.runningCards()).toEqual(["app/APP-1"]);
+    await h.idle();
+    expect(t.status()).toBe("done");
+    expect(statuses).not.toContain("ready");
+
+    const [before, after, ...more] = fangs(t.fake);
+    expect(more).toEqual([]);
+    expect(after?.opts.resume).toBe("fake-1");
+    expect(after?.opts.cwd).toBe(before?.opts.cwd);
+    expect(after?.messages[0]).toContain(checkpointReasonText("SIGTERM"));
+    expect(after?.messages[0]).toContain("Your last command may not have finished: run `git status` first");
+    expect(h.runner.checkpoints.keys()).toEqual([]);
+  });
+
+  it("resumes a card interrupted by a crash from its stored session and worktree", async () => {
+    const t = await running({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      hang: hangsFirst,
+    });
+    await until(() => fangs(t.fake)[0]?.messages.length === 1);
+
+    const h = t.restart();
+    const statuses = t.statusesOn(h);
+    expect(await h.recover()).toEqual(["app/APP-1"]);
+    expect(t.status()).toBe("in_progress");
+    await h.tick();
+    await h.idle();
+    expect(t.status()).toBe("done");
+    expect(statuses).not.toContain("ready");
+
+    const [before, after, ...more] = fangs(t.fake);
+    expect(more).toEqual([]);
+    expect(after?.opts.resume).toBe("fake-1");
+    expect(after?.opts.cwd).toBe(before?.opts.cwd);
+    expect(after?.messages[0]).toContain(CRASH_REASON);
+    expect(after?.messages[0]).toContain("run `git status` first");
+    expect(git(t.code, "show", `${t.branch()}:src/work.md`)).toBe("half done");
+  });
+
+  it("starts a fresh session in the same worktree, seeded with the work and the last report, when the resume fails", async () => {
+    const t = await askedThenStopped({ refuseResume: () => true });
+    await t.answer("use a");
+    expect(t.status()).toBe("done");
+
+    const [, refused, fresh, ...more] = fangs(t.fake);
+    expect(more).toEqual([]);
+    expect(refused?.opts.resume).toBe("fake-1");
+    expect(fresh?.opts.resume).toBeUndefined();
+    expect(fresh?.opts.cwd).toBe(refused?.opts.cwd);
+    const first = fresh?.messages[0] ?? "";
+    expect(first).toContain("The earlier agent session could not be resumed");
+    expect(first).toContain("wip(APP-1): checkpoint before SIGTERM");
+    expect(first).toContain("src/work.md");
+    expect(first).toContain("Which library?");
+    expect(first).toContain("The user answered the earlier question: use a");
+  });
+
+  it("seeds a fresh session in the same worktree when the crashed session's transcript cannot be found", async () => {
+    const t = await running({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      hang: hangsFirst,
+    });
+    await until(() => fangs(t.fake)[0]?.messages.length === 1);
+    // The runtime never reported its session's id: there is nothing to resume.
+    t.db.run("UPDATE sessions SET runtime_session_id = NULL WHERE card_id = 'APP-1'");
+
+    const h = t.restart();
+    await h.recover();
+    await h.tick();
+    await h.idle();
+    expect(t.status()).toBe("done");
+    const [before, fresh, ...more] = fangs(t.fake);
+    expect(more).toEqual([]);
+    expect(fresh?.opts.resume).toBeUndefined();
+    expect(fresh?.opts.cwd).toBe(before?.opts.cwd);
+    expect(fresh?.messages[0]).toContain("The earlier agent session could not be resumed");
+    expect(fresh?.messages[0]).toContain("src/work.md");
+    expect(fresh?.messages[0]).toContain("The earlier session wrote no report.");
+    // Never from the default branch: the work it left is on the branch it continued.
+    expect(git(t.code, "show", `${t.branch()}:src/work.md`)).toBe("half done");
+  });
+
+  it("blocks the card for the digest, its branch kept, when every resume path fails", async () => {
+    const t = await askedThenStopped({
+      refuseResume: () => true,
+      fail: (opts, text) =>
+        opts.level === "executor" && text.startsWith("### boros restarted while this card ran")
+          ? "the runtime crashed"
+          : undefined,
+    });
+    const tip = git(t.code, "rev-parse", t.branch());
+    t.settings.update({ quality: { cardFailureLimit: 1 } });
+    await t.answer("use a");
+    expect(t.status()).toBe("blocked");
+    expect(git(t.code, "rev-parse", t.branch())).toBe(tip);
+    const stuck = (await t.h.digestSources("app")).stuck.find((s) => s.card.id === "APP-1");
+    expect(stuck?.why).toContain("every resume path failed after a restart");
+  });
+
+  it("clears the checkpoint of a card cancelled while boros was down", async () => {
+    const t = await running({
+      respond: (opts) =>
+        opts.level === "investigator"
+          ? approve
+          : report("needs_decision", {
+              question: "Which library?",
+              options: ["a", "b"],
+              recommendation: "a",
+              irreversible: true,
+            }),
+    });
+    await until(() => t.status() === "needs_decision");
+    await t.heart.checkpointForExit("SIGTERM");
+    expect(t.heart.runner.checkpoints.keys()).toEqual(["app/APP-1"]);
+    const card = t.backend.cards.get("app/APP-1");
+    if (!card) throw new Error("APP-1 is missing");
+    await t.backend.setStatus(t.project, card, "cancelled");
+
+    const h = t.restart();
+    await h.recover();
+    await h.tick();
+    expect(h.runningCards()).toEqual([]);
+    expect(h.runner.checkpoints.keys()).toEqual([]);
   });
 });

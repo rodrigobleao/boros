@@ -27,6 +27,14 @@ export interface DigestSources {
   idle: string[];
   /** One line per runtime. */
   quota: string[];
+  /** Flaky tests quarantined now (FIX-139); absent: none. */
+  quarantine?: Array<{
+    repo: string;
+    test: string;
+    owner: string | null;
+    expiresAt: string;
+    failures: number;
+  }>;
 }
 
 export interface DigestDeps {
@@ -71,6 +79,8 @@ const EXTENSION_REF = "budget:";
  */
 export const RELEASE_REF = "release:";
 /** Refs a sync leaves alone: recorded when they happen, never read from the undo log. */
+/** Refs of quarantined flaky tests (FIX-139): notes synced from the CI record, resolved when the test leaves it. */
+export const QUARANTINE_REF = "quarantine:";
 const recorded = (ref: string) => ref.startsWith(EXTENSION_REF) || ref.startsWith(RELEASE_REF);
 /** Days of rates a digest shows. */
 const STAT_DAYS = 7;
@@ -198,16 +208,26 @@ export class DigestService {
         title: `${card.id} ${card.title} (${card.status})`,
         detail: why,
       })),
+      ...(sources.quarantine ?? []).map((q) => ({
+        kind: "note" as const,
+        ref: `${QUARANTINE_REF}${q.repo}:${q.test}`,
+        card: q.owner,
+        title: `Quarantined flaky test ${q.test} (${q.repo})`,
+        detail: `Until ${q.expiresAt.slice(0, 10)}, owned by ${q.owner ?? "no card"}; ${q.failures} flaky failure${q.failures === 1 ? "" : "s"} so far. A CI failure of only quarantined tests runs once more and never blocks a card.`,
+      })),
     ];
     const at = this.d.now().toISOString();
     this.d.db.tx(() => {
-      for (const kind of ["decision", "action", "failure", "parked"] as const) {
+      // Notes are synced only for quarantined tests: every other note is recorded once, when it happens.
+      for (const kind of ["decision", "action", "failure", "parked", "note"] as const) {
         const now = new Map(current.filter((c) => c.kind === kind).map((c) => [c.ref, c]));
-        const rows = this.d.db.all<{ ref: string; acknowledged_at: string | null; resolved: number }>(
-          "SELECT ref, acknowledged_at, resolved FROM digest_items WHERE project = ? AND kind = ?",
-          project,
-          kind,
-        );
+        const rows = this.d.db
+          .all<{ ref: string; acknowledged_at: string | null; resolved: number }>(
+            "SELECT ref, acknowledged_at, resolved FROM digest_items WHERE project = ? AND kind = ?",
+            project,
+            kind,
+          )
+          .filter((r) => kind !== "note" || r.ref.startsWith(QUARANTINE_REF));
         const known = new Map(rows.map((r) => [r.ref, r]));
         for (const [ref, c] of now) {
           const row = known.get(ref);

@@ -1,4 +1,5 @@
 import type { Card, Project } from "@boros/shared";
+import { Connectivity } from "../../connectivity/connectivity";
 import type { Unavailable } from "../../sessions/availability";
 import type { FailOver, TurnResult } from "../../sessions/manager";
 import { parseFangReport } from "../../sessions/protocol";
@@ -12,68 +13,40 @@ import { errorText, HELD_NOTE, HeldOffline, OFFLINE_REASON } from "./support";
  */
 export class RunnerTurns {
   /**
-   * Once the heart's process is about to end (a checkpoint for a restart, ADR 0031), a card's run waits here forever
-   * instead of starting another turn: the process exits and the next one resumes the card from its checkpoint. If the
-   * restart is called off (unhalt), the run goes on; true when it waited.
+   * A fang's turn, watched for a stall (watchedTurn). A session started fresh after a failed resume (ADR 0031) that
+   * completes a turn is resumed for good: a later failure is an ordinary one, not a failed resume.
    */
-  async untilRestart(this: CardRunner): Promise<boolean> {
-    if (!this.halted) return false;
-    await new Promise<void>((resolve) => this.haltWaiters.push(resolve));
-    return true;
-  }
-
-  /** Stop every card's run before its next turn: the process is about to end. */
-  halt(this: CardRunner): void {
-    this.halted = true;
+  async watchedTurn(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    message: string,
+  ): Promise<TurnResult | "stalled"> {
+    const turn = await this.stallWatchedTurn(project, card, sessionId, message);
+    if (turn !== "stalled" && !turn.isError) this.freshened.delete(sessionId);
+    return turn;
   }
 
   /**
-   * The restart did not happen after all (a self-update that failed after its checkpoint): the runs go on in this
-   * process, and the checkpoints of the cards still running are dropped, since their sessions continue here.
+   * Wait for the user's answer to a question the fang asked before a restart (ADR 0031): the card stays in
+   * needs_decision, and the answer resumes the same session. Null when the card was cancelled meanwhile.
    */
-  unhalt(this: CardRunner): void {
-    if (!this.halted) return;
-    this.halted = false;
-    for (const { project, card } of this.activeCards()) {
-      this.checkpoints.clear(project, card.id);
-      this.resumable.takeReason(project, card.id);
-    }
-    const waiters = this.haltWaiters;
-    this.haltWaiters = [];
-    for (const wake of waiters) wake();
-  }
-
-  /** The fang sessions of running cards that are in the middle of an agent turn (not waiting for anyone). */
-  turningSessions(this: CardRunner): string[] {
-    const out: string[] = [];
-    for (const entry of this.active.values()) {
-      const fang = entry.fang;
-      if (fang && !this.questions.has(fang) && this.d.sessions.get(fang)?.state === "running") out.push(fang);
-    }
-    return out;
-  }
-
-  /** Whether any running card's agent is in the middle of a turn: a self-update waits for it (ADR 0031). */
-  turning(this: CardRunner): boolean {
-    return this.turningSessions().length > 0;
-  }
-
-  /** Halt every card's run and interrupt the turns still running, before a restart that cannot wait longer. */
-  async abortTurns(this: CardRunner): Promise<void> {
-    this.halt();
-    await Promise.all(
-      this.turningSessions().map((id) =>
-        this.d.sessions
-          .interrupt(id)
-          .catch((e: unknown) =>
-            this.d.notify(
-              "heart.problem",
-              "Could not interrupt a turn before a restart",
-              `${id}: ${errorText(e)}`,
-            ),
-          ),
-      ),
-    );
+  async awaitAnswer(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    question: string,
+  ): Promise<string | null> {
+    this.escalated.add(sessionId);
+    this.d.sessions.setState(sessionId, "waiting_user");
+    this.questions.set(sessionId, question);
+    const reply = await new Promise<string>((resolve) => this.replyWaiters.set(sessionId, resolve));
+    this.questions.delete(sessionId);
+    if (/^cancel\b/i.test(reply.trim()) || this.cancelledWhy(project, card)) return null;
+    await this.d.setCardStatus(project, card, "in_progress");
+    return reply;
   }
 
   /**
@@ -82,7 +55,7 @@ export class RunnerTurns {
    * again, the turn is given up and "stalled" returned. Only a running turn is watched: quota pauses, questions to the
    * user, CI and merges happen between turns and never count; nor does a turn waiting on a used-up quota window.
    */
-  async watchedTurn(
+  async stallWatchedTurn(
     this: CardRunner,
     project: Project,
     card: Card,
@@ -164,6 +137,15 @@ export class RunnerTurns {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * Hold a starting card while GitHub refuses board writes (FIX-171): its status only waits in the outbox, and it
+   * starts once the writes succeed.
+   */
+  holdWhileGitHubFails(this: CardRunner): void {
+    const c = this.d.connectivity;
+    if (c instanceof Connectivity && c.githubDown()) throw new HeldOffline();
   }
 
   /**

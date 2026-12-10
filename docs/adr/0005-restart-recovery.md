@@ -1,6 +1,6 @@
 # 0005. Cards restart after a heart restart
 
-- Status: superseded by [0031](0031-durable-resume-after-restart.md)
+- Status: accepted
 - Date: 2026-12-03
 
 ## Context
@@ -14,6 +14,3 @@ On start, the heart ends the previous sessions, releases their leases and puts t
 ## Consequences
 
 Half-done work of an interrupted card is redone; no resume in v1.
-
-Superseded by [ADR 0031](0031-durable-resume-after-restart.md): an interrupted card keeps its status and resumes its
-agent session in its worktree.

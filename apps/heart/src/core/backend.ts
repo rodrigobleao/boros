@@ -1,5 +1,6 @@
 import type { Card, CardStatus, Project, RepoRef } from "@boros/shared";
 import { type CiInspection, inspectionFrom } from "../ci/classify";
+import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
 import type { FailedJob } from "../github/ci-log";
 import type { GitHub } from "../github/github";
 import type { MigrationStore } from "../github/migration-store";
@@ -100,6 +101,27 @@ function repoNamed(project: Project, name: string): string {
   return repo.github;
 }
 
+const GRAPHQL_SERVER_ERROR = /something went wrong while executing your query/i;
+
+/** Whether GitHub failed a request on its side. A lost connection is not one, although Octokit gives it status 500. */
+function isServerError(e: unknown): boolean {
+  if (!(e instanceof Error) || isNetworkError(e)) return false;
+  const status = "status" in e ? e.status : undefined;
+  return (typeof status === "number" && status >= 500) || GRAPHQL_SERVER_ERROR.test(e.message);
+}
+
+/**
+ * Run a GitHub call, naming a server error as a GitHub outage, as the card writes of GitHubCards do (FIX-171,
+ * FIX-173): boros then holds and queues instead of failing.
+ */
+async function onGitHub<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    throw isServerError(e) ? new GitHubUnavailableError(e) : e;
+  }
+}
+
 export class GitHubBackend implements CardsBackend {
   private store: { gh: GitHub; cards: GitHubCards } | null = null;
   private migrations: { store: MigrationStore; now: () => Date } | null = null;
@@ -135,7 +157,7 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async listCards(project: Project): Promise<Card[]> {
-    return (await this.cards()).listCards(project);
+    return onGitHub(async () => (await this.cards()).listCards(project));
   }
 
   async changes(project: Project, etags: Record<string, string>): Promise<CardChanges> {
@@ -155,7 +177,9 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async comment(project: Project, card: Card, body: string): Promise<void> {
-    if (card.issue) await (await this.gh()).comment(repoOf(project, card), card.issue.number, body);
+    const issue = card.issue;
+    if (!issue) return;
+    await onGitHub(async () => (await this.gh()).comment(repoOf(project, card), issue.number, body));
   }
 
   async commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void> {

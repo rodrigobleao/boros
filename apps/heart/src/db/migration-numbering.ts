@@ -69,11 +69,16 @@ async function migrationsAt(git: Git, ref: string): Promise<NumberedMigration[]>
     .filter((m): m is NumberedMigration => m !== null);
 }
 
-/** The numbered migrations a branch adds since it left `base`. */
+/**
+ * The numbered migrations a branch adds since it left `base`. A file `base` already holds with the same content is not
+ * added: the branch was built on a commit that has since been squash-merged, so the merge base predates it.
+ */
 export async function addedMigrations(git: Git, base: string): Promise<NumberedMigration[]> {
   const out = await git.run("diff", "--name-only", "--diff-filter=A", `${base}...HEAD`);
+  const differs = new Set((await git.run("diff", "--name-only", "--no-renames", base, "HEAD")).split("\n"));
   return out
     .split("\n")
+    .filter((path) => differs.has(path))
     .map(numberedMigration)
     .filter((m): m is NumberedMigration => m !== null);
 }

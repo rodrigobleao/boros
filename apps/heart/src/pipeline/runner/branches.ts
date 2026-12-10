@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { branchName, type Card, type Project } from "@boros/shared";
-import { Git, keptRef } from "../../git";
+import { brokenWorktree, Git, keptRef, restedWorktree, setWorktreeAside } from "../../git";
 import type { FangReport } from "../../sessions/protocol";
 import {
   abortRebase,
@@ -9,7 +9,7 @@ import {
   cardStart,
   findCardBranch,
   finishRebase,
-  rebaseOnto,
+  integrateOnto,
   regenerateLockfiles,
   restoreKept,
   unusedBranch,
@@ -108,7 +108,8 @@ export class RunnerBranches {
     const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
     let headSha: string | null = null;
     try {
-      if (existsSync(worktree)) {
+      // A broken worktree is left as it is: the next run sets it aside with its files.
+      if (existsSync(worktree) && !brokenWorktree(worktree)) {
         await this.keepWork(worktree, checkpointMessage(card.id, reason));
         headSha = await new Git(worktree).head();
       }
@@ -123,6 +124,17 @@ export class RunnerBranches {
         at: this.clock().toISOString(),
       });
     }
+  }
+
+  /** The heart's id of the card's latest fang session, or null when it never had one. */
+  lastFangSession(this: CardRunner, project: string, cardId: string): string | null {
+    return (
+      this.d.db.get<{ id: string }>(
+        "SELECT id FROM sessions WHERE project = ? AND card_id = ? AND kind = 'fang' ORDER BY started_at DESC, rowid DESC LIMIT 1",
+        project,
+        cardId,
+      )?.id ?? null
+    );
   }
 
   /** The runtime's id of one of the heart's sessions: live, or as stored when it was first reported. */
@@ -177,11 +189,12 @@ export class RunnerBranches {
   }
 
   /**
-   * Whether the card's last run was cut short (the heart was killed): it left its worktree, or the next run was
-   * killed too while reopening it (`interrupted:`). A run that ends removes its worktree itself.
+   * Whether the card's last run was cut short (the heart was killed): it left its worktree in use, or the next run was
+   * killed too while reopening it (`interrupted:`). A run that ends removes its worktree or rests it.
    */
   interrupted(this: CardRunner, project: string, cardId: string): boolean {
-    if (existsSync(join(this.d.worktreesDir, project, cardId))) return true;
+    const worktree = join(this.d.worktreesDir, project, cardId);
+    if (existsSync(worktree) && !restedWorktree(worktree)) return true;
     if (this.checkpoints.has(project, cardId)) return true;
     return Boolean(this.d.db.kvGet(`interrupted:${project}/${cardId}`));
   }
@@ -217,7 +230,8 @@ export class RunnerBranches {
    * The card's worktree. A run continues on the card's existing branch whenever that branch is on the remote (its
    * pull request is never overwritten, FIX-63), the card is retried or its last run was interrupted (its branch may
    * hold the only copy of its work); otherwise it starts the branch from the default branch. Only a restart from scratch (a retry `scratch`) starts over, on a new branch. A retry whose branch is
-   * gone says so on the issue.
+   * gone says so on the issue. The worktree an earlier run left is switched to the branch in place, keeping its
+   * installed dependencies (HEART-111). Reads the refs last fetched.
    */
   async openWorktree(
     this: CardRunner,
@@ -234,20 +248,21 @@ export class RunnerBranches {
     // Recorded before the leftover worktree goes: a kill before the new one is added must not lose this.
     const marker = `interrupted:${project.slug}/${card.id}`;
     if (interrupted) this.d.db.kvSet(marker, "1");
-    // A run cut short by a restart leaves its worktree behind: keep what is in it before removing it.
+    // A run cut short by a restart leaves its work uncommitted: keep it before anything touches the worktree. One
+    // git cannot read is set aside or removed, and made again.
     const message = `wip(${card.id}): kept before ${retry ? "a retry" : "a new run"}`;
-    if (!(await this.releaseWorktree(project, card, git, worktree, message)))
-      throw new Error(`The work in ${worktree} could not be kept, so it is not removed`);
-    if ((await git.tryRun("remote", "get-url", "origin")).ok) await git.tryRun("fetch", "--prune", "origin");
+    const reusable = await git.ownsWorktree(worktree);
+    const kept = reusable
+      ? await this.keepOrReport(project, card, worktree, message)
+      : await this.releaseWorktree(project, card, git, worktree, message);
+    if (!kept) throw new Error(`The work in ${worktree} could not be kept, so it is not removed`);
     // An interrupted run keeps a branch that was never pushed, like a retry.
     // Nor is a branch holding the work of a run that ended blocked ever started over, however the card came back.
     const holds = retry !== null || interrupted || this.holdsWork(project.slug, card.id, branch);
     const start = await cardStart(git, branch, { retry: holds, fresh: scratch });
     if (start.kind === "resume") {
-      if (start.ref.startsWith("refs/remotes/"))
-        await git.run("branch", "--no-track", "-f", branch, start.ref);
-      mkdirSync(dirname(worktree), { recursive: true });
-      await git.run("worktree", "add", worktree, branch);
+      const from = start.ref.startsWith("refs/remotes/") ? start.ref : null;
+      await this.checkOutCard(card, git, worktree, reusable, { branch, from });
       this.d.db.kvSet(marker, "");
       // Plain uncommitted work whose commit failed comes back at once; a resolution waits for the rebase.
       const wt = new Git(worktree);
@@ -265,11 +280,76 @@ export class RunnerBranches {
       );
       this.saveRetry(project.slug, card.id, { ...retry, found: false });
     }
-    await git.addWorktree(worktree, branch, base);
+    await this.checkOutCard(card, git, worktree, reusable, { branch, base });
     this.d.db.kvSet(marker, "");
     // The new branch exists now: a later restart continues on it.
     if (retry && scratch) this.saveRetry(project.slug, card.id, { ...retry, scratch: false });
     return { resumed: false, remote: null, scratch, interrupted };
+  }
+
+  /**
+   * Check the card's branch out: in the worktree it left when that works, otherwise in a new one. `from` moves the
+   * branch to the remote's before it is checked out; `base` starts the branch anew from there.
+   */
+  async checkOutCard(
+    this: CardRunner,
+    card: Card,
+    git: Git,
+    worktree: string,
+    reusable: boolean,
+    to: { branch: string; from: string | null } | { branch: string; base: string },
+  ): Promise<void> {
+    const move = async () => {
+      if ("from" in to && to.from !== null) await git.run("branch", "--no-track", "-f", to.branch, to.from);
+    };
+    if (reusable) {
+      try {
+        const wt = new Git(worktree);
+        await wt.detach();
+        await move();
+        await wt.switchTo(to.branch, "base" in to ? to.base : null);
+        return;
+      } catch (e) {
+        // Its work is kept already, so a worktree that cannot be switched (a stale lock, say) is made again.
+        this.d.notify(
+          "heart.problem",
+          `Could not reuse ${card.id}'s worktree`,
+          `${worktree} is made again: ${errorText(e)}`.slice(0, 500),
+        );
+        await git.removeWorktree(worktree);
+        rmSync(worktree, { recursive: true, force: true, maxRetries: 3 });
+      }
+    }
+    if ("base" in to) return git.addWorktree(worktree, to.branch, to.base);
+    await move();
+    mkdirSync(dirname(worktree), { recursive: true });
+    await git.run("worktree", "add", worktree, to.branch);
+  }
+
+  /**
+   * End a run's use of its worktree: its work is kept and the folder stays for the card's next run, which reuses its
+   * installed dependencies (HEART-111). One whose work cannot be kept is left exactly as it is.
+   */
+  async restWorktree(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    git: Git,
+    worktree: string,
+    message: string,
+  ): Promise<void> {
+    if (!(await this.keepOrReport(project, card, worktree, message))) return;
+    if (!(await git.ownsWorktree(worktree))) return git.removeWorktree(worktree);
+    try {
+      await new Git(worktree).rest();
+    } catch (e) {
+      this.d.notify(
+        "heart.problem",
+        `Could not keep ${card.id}'s worktree for its next run`,
+        `${worktree} is removed, its work kept: ${errorText(e)}`.slice(0, 500),
+      );
+      await git.removeWorktree(worktree);
+    }
   }
 
   /**
@@ -366,8 +446,9 @@ export class RunnerBranches {
     message: string,
   ): Promise<boolean> {
     try {
+      if (brokenWorktree(worktree)) await this.salvage(project, card, worktree);
       // An empty folder holds no work, and is no worktree git could read.
-      if (existsSync(worktree) && readdirSync(worktree).length > 0)
+      else if (existsSync(worktree) && readdirSync(worktree).length > 0)
         await this.keepWork(worktree, message, this.branchOf(project.slug, card));
       return true;
     } catch (e) {
@@ -378,6 +459,24 @@ export class RunnerBranches {
       );
       return false;
     }
+  }
+
+  /**
+   * Keep the files of a worktree whose repository is gone (FIX-130) in a salvage folder beside the worktrees, and
+   * name it on the card's issue. The next worktree is made from the card's branch.
+   */
+  async salvage(this: CardRunner, project: Project, card: Card, worktree: string): Promise<void> {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const folder = join(dirname(this.d.worktreesDir), "salvage", project.slug, `${card.id}-${stamp}`);
+    setWorktreeAside(worktree, folder);
+    const branch = this.branchOf(project.slug, card);
+    const body = `### boros set a broken worktree aside\n\nThe card's worktree pointed to a repository that is not there. Its files, committed or not (without \`node_modules\`), are kept in \`${folder}\`. The card's worktree is made again from branch \`${branch}\`.`;
+    // The files are safe by now: a comment that fails must not stop the card.
+    await this.d.backend
+      .comment(project, card, body)
+      .catch((e: unknown) =>
+        this.d.notify("heart.problem", `Could not comment on ${card.id}`, `${folder}: ${errorText(e)}`),
+      );
   }
 
   /** Remove a card's worktree once its work is kept. False: it could not be, and the worktree stays. */
@@ -433,6 +532,8 @@ export class RunnerBranches {
     worktree: string,
     base: string,
     defaultBranch: string,
+    /** The conflict protocol goes with the conflicts: the fang's instructions do not hold it (early integration). */
+    withProtocol = false,
   ): Promise<
     | { kind: "rebased"; moved: boolean; report: FangReport | null }
     | { kind: "stopped"; why: string }
@@ -452,7 +553,8 @@ export class RunnerBranches {
     };
     let step: { moved: boolean; conflicts: string[] };
     try {
-      step = await rebaseOnto(wt, base, `${card.type}(${card.id}): ${card.title}`);
+      // New migrations are renumbered like at merge, so a branch that sits on the default branch is the one that merges.
+      step = await integrateOnto(wt, worktree, base, `${card.type}(${card.id}): ${card.title}`);
     } catch (e) {
       return { kind: "stopped", why: `Rebasing onto ${defaultBranch} failed: ${errorText(e)}` };
     }
@@ -507,8 +609,11 @@ export class RunnerBranches {
             ]
           : []),
         "",
-        "Resolve every conflict following the conflict protocol in your instructions: keep both sides' intent, remove every conflict marker, and run the project's checks. Do not run git rebase, commit or push: boros finishes the rebase. Finish with the boros-report block (status done, or blocked with why).",
-      ].join("\n"),
+        `Resolve every conflict following the conflict protocol ${withProtocol ? "below" : "in your instructions"}: keep both sides' intent, remove every conflict marker, and run the project's checks. Do not run git rebase, commit or push: boros finishes the rebase. Finish with the boros-report block (status done, or blocked with why).`,
+        ...(withProtocol ? ["", this.d.conflictProtocol?.() ?? ""] : []),
+      ]
+        .join("\n")
+        .trim(),
     );
     if (!report || this.cancelledWhy(project, card)) {
       await abort();
@@ -530,5 +635,48 @@ export class RunnerBranches {
       };
     }
     return rebased(report);
+  }
+
+  /**
+   * Early integration (FIX-138, ADR 0062): bring the card's branch onto the current default branch before its pull
+   * request and before each review round, so it is reviewed as it would merge. Conflicts go to the card's own fang,
+   * in its session; a conflict it cannot resolve stops the card for `conflict` with its report as the reason. A card
+   * that started from a queued dependency's branch is left for its merge, which brings it up to date once that
+   * dependency merged. The caller pushes a branch that moved.
+   */
+  async integrate(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    to: { base: string; defaultBranch: string; hasRemote: boolean },
+  ): Promise<
+    { kind: "integrated"; moved: boolean; report: FangReport | null } | { kind: "stopped"; outcome: Outcome }
+  > {
+    if (this.queueBaseOf(project.slug, card.id)) return { kind: "integrated", moved: false, report: null };
+    const wt = new Git(worktree);
+    // The default branch as it is now: another card may have merged since the last fetch.
+    if (to.hasRemote) await wt.tryRun("fetch", "--prune", "origin");
+    // A retry for a conflict or a failed CI has the protocol in its fang's instructions already.
+    const cause = this.retryOf(project.slug, card.id)?.cause;
+    const withProtocol = cause !== "conflict" && cause !== "ci_failed";
+    const step = await this.rebaseRetry(
+      project,
+      card,
+      sessionId,
+      worktree,
+      to.base,
+      to.defaultBranch,
+      withProtocol,
+    );
+    if (step.kind === "cancelled")
+      return { kind: "stopped", outcome: await this.cancelled(project, card, sessionId, worktree) };
+    if (step.kind === "stopped")
+      return {
+        kind: "stopped",
+        outcome: await this.stop(project, card, sessionId, worktree, step.why, "conflict"),
+      };
+    return { kind: "integrated", moved: step.moved, report: step.report };
   }
 }

@@ -62,6 +62,71 @@ describe("a CI fix", () => {
     expect(await touchedBaseTests(new Git(r.dir), "main", r.before)).toEqual([]);
   });
 
+  describe("in a test file of the default branch the card added lines to", () => {
+    const BASE = 'it("adds", () => {\n  expect(add(1, 1)).toBe(2);\n});\n';
+    const CARD = `${BASE}\nit("subtracts", () => {\n  const x = sub(2,1); expect(x).toBe(1);\n});\n`;
+
+    /** A repository whose card appended a test to `src/a.test.ts`, which the default branch has. */
+    function appended() {
+      const r = repo();
+      r.git("checkout", "-q", "main");
+      writeFileSync(join(r.dir, "src/a.test.ts"), BASE);
+      r.commit();
+      r.git("checkout", "-q", "card");
+      r.git("merge", "-q", "--no-edit", "main");
+      writeFileSync(join(r.dir, "src/a.test.ts"), CARD);
+      r.commit();
+      const before = r.git("rev-parse", "HEAD");
+      const fix = async (content: string) => {
+        writeFileSync(join(r.dir, "src/a.test.ts"), content);
+        r.commit();
+        return touchedBaseTests(new Git(r.dir), "main", before);
+      };
+      return { ...r, before, fix };
+    }
+
+    const reformatted = `${BASE}\nit("subtracts", () => {\n  const difference = sub(2, 1);\n  expect(difference).toBe(1);\n});\n`;
+
+    it("may reformat and rename the card's own lines", async () => {
+      expect(await appended().fix(reformatted)).toEqual([]);
+    });
+
+    it("may not change a base line", async () => {
+      expect(await appended().fix(CARD.replace("toBe(2)", "toBeDefined()"))).toEqual(["src/a.test.ts"]);
+    });
+
+    it("may not delete a base line", async () => {
+      expect(await appended().fix(CARD.replace("  expect(add(1, 1)).toBe(2);\n", ""))).toEqual([
+        "src/a.test.ts",
+      ]);
+    });
+
+    it("may not add lines among the base lines", async () => {
+      expect(
+        await appended().fix(CARD.replace('it("adds"', 'it.skip("none", () => {});\nit("adds"')),
+      ).toEqual(["src/a.test.ts"]);
+    });
+
+    it("may not delete the file", async () => {
+      const r = appended();
+      rmSync(join(r.dir, "src/a.test.ts"));
+      r.commit();
+      expect(await touchedBaseTests(new Git(r.dir), "main", r.before)).toEqual(["src/a.test.ts"]);
+    });
+
+    it("may still change its own lines after the branch is rebased onto a default branch that moved", async () => {
+      const r = appended();
+      r.git("checkout", "-q", "main");
+      writeFileSync(join(r.dir, "src/a.test.ts"), `// main's header\n${BASE}`);
+      r.commit();
+      r.git("checkout", "-q", "card");
+      writeFileSync(join(r.dir, "src/a.test.ts"), reformatted);
+      r.commit();
+      r.git("rebase", "-q", "main");
+      expect(await touchedBaseTests(new Git(r.dir), "main", r.before)).toEqual([]);
+    });
+  });
+
   it("knows test files across common stacks", () => {
     for (const f of [
       "src/a.test.ts",

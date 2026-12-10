@@ -180,12 +180,18 @@ scheduler:
   mergeablePaths: []
   # Globs two cards never write at once, besides migrations.
   exclusivePaths: []
+  # The most entries a Ready card's write scope may hold: create_cards and promote_card refuse a card above it, and a
+  # Ready card above it is split by a replan session into chained cards under it before it starts.
+  scopeCap: 20
 
 quality:
   maxReviewRounds: 2
   cardFailureLimit: 2
   loopDetection: 3
   approvalRisks: [high]
+  # A test that failed and then passed on the same commit is quarantined this long, with one owner FIX card: a CI
+  # failure of only quarantined tests re-runs once and never blocks a card (FIX-139).
+  flakyQuarantineDays: 14
 
 cards:
   defaultTokenBudget: 300000
@@ -317,8 +323,14 @@ web:
 # The tick decides from boros's local card cache; each project's cards are reconciled with GitHub this often (a longer
 # x-poll-interval from GitHub wins). A reconcile lists the cards only when the issues' ETag or the board's
 # fingerprint changed (board moves and deleted issues included), and in full every 10 intervals in any case.
+# Every GitHub call of the heart goes through one client (ADR 0067): one request at a time, writes first and at least
+# writeSpacingMs apart, the whole queue paused on retry-after or an exhausted rate limit (each request retried up to
+# rateLimitRetries times), and reads refused while a rate budget is down to readReserve, kept for writes.
 github:
   reconcileSeconds: 60
+  writeSpacingMs: 1000
+  rateLimitRetries: 3
+  readReserve: 100
 
 # boros's own releases (ADR 0042, numbering ADR 0061), numbered MAJOR.STABLE.DAILY: once a day after dailyAt (local
 # HH:MM) when main is green and has feat, fix, perf or breaking commits since the last vX.Y.Z tag, bumping the third

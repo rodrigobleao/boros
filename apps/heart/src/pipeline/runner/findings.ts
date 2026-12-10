@@ -7,13 +7,54 @@ import {
   type FollowUp,
   parseDuplicates,
 } from "../../sessions/protocol";
+import { checkCriteria, type ProofEntry, quickChecks, sandboxedCheckExec } from "../proof";
 import type { BlockCause, RecoveryPlan } from "../recovery";
 import type { CardRunner } from "../runner";
 import { classifyWidening, isFree, protectedPatterns, wideningReason } from "../scope-widening";
 import { baseOf, blockedNote } from "./support";
 
-/** Findings and bugs the fang reports, and the recovery plan of a blocked card. */
+/** What a fang proves and reports: its criteria map and checks, findings, bugs, and a blocked card's recovery plan. */
 export class RunnerFindings {
+  /**
+   * What is still missing before the pull request (HEART-115): criteria the report's map does not cover with a test in
+   * the tree, and lint or typecheck of a touched package failing in the heart's own run. The commit being proved is
+   * HEAD: anything the checks write is thrown away.
+   */
+  async proveWork(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    changed: string[],
+    report: FangReport,
+  ): Promise<{ missing: string[]; failures: string[]; entries: ProofEntry[] }> {
+    const git = new Git(worktree);
+    const map =
+      report.criteria === undefined
+        ? { entries: [], problems: [] }
+        : await checkCriteria(git, card.acceptance, report.criteria);
+    const exec = this.d.lockfileExec ?? sandboxedCheckExec(this.d.settings.get(), worktree);
+    const checks = await quickChecks(worktree, changed, exec);
+    if ((await git.run("status", "--porcelain")) !== "") {
+      await git.run("checkout", "--", ".");
+      await git.run("clean", "-fdq");
+    }
+    if (report.criteria === undefined)
+      this.d.tell(
+        project.slug,
+        sessionId,
+        "Warning: the report has no `criteria` map, so no test is checked against the acceptance criteria.",
+      );
+    if (checks.skipped.length > 0)
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `Warning: not checked by boros before the pull request (CI still is): ${checks.skipped.join("; ")}`,
+      );
+    return { missing: map.problems, failures: checks.failures, entries: map.entries };
+  }
+
   /**
    * File findings (a fang report's, or a review's pre-existing ones) as cards, deduplicated against the open cards by
    * `sessionId`'s fang; resolves with the ids of the cards that track them.

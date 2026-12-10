@@ -1,6 +1,7 @@
 import { realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, Project } from "@boros/shared";
+import { isBudgetRefusal } from "../../connectivity/connectivity";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
 import { LESSONS_FILE } from "../../project/lessons";
@@ -8,6 +9,7 @@ import { effectiveRisk, needsApproval } from "../../scheduler/risk";
 import { parseScope } from "../../scheduler/scope";
 import type { StartSession } from "../../sessions/manager";
 import type { FangReport } from "../../sessions/protocol";
+import { proofMessage, proofSection } from "../proof";
 import { type BlockCause, stopComment } from "../recovery";
 import { answeredAfterRestart, lastReport, resumedPrompt, resumeSeed, seededPrompt } from "../resume";
 import type { CardRunner } from "../runner";
@@ -53,6 +55,12 @@ export class RunnerRun {
         outcome = "held";
         return outcome;
       }
+      // GitHub refused a read for its rate budget (FIX-181): no fault of the card's, and a block would only retry it
+      // into the same refusal. It goes back to Ready, its work kept, and starts again once the budget resets.
+      if (isBudgetRefusal(e)) {
+        outcome = await this.budgetRefused(project, card, e);
+        return outcome;
+      }
       // A run that crashed leaves nobody to move its card on: it is blocked with the error as its reason.
       await this.blockCrashed(project, card, e);
       throw e;
@@ -79,12 +87,30 @@ export class RunnerRun {
     }
   }
 
+  /**
+   * A run GitHub's read budget refused (FIX-181): its card goes back to Ready with no block and no recovery entry; the
+   * scheduler holds every start until the budget resets, and the tick says so once. Its worktree's work is kept.
+   */
+  async budgetRefused(this: CardRunner, project: Project, card: Card, error: unknown): Promise<Outcome> {
+    const why = `GitHub's read budget is in reserve: ${error instanceof Error ? error.message : String(error)}`;
+    const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
+    if (fang) {
+      this.d.tell(project.slug, fang, `Back to Ready: ${why}. Its next run continues on its branch.`);
+      this.d.sessions.end(fang);
+    }
+    // A write: the reserve is kept for writes, so it goes through.
+    await this.d.setCardStatus(project, this.current(project, card), "ready");
+    return "dropped";
+  }
+
   /** Block a card whose run threw, unless it already ended; never throws, the caller reports the error. */
   async blockCrashed(this: CardRunner, project: Project, card: Card, error: unknown): Promise<void> {
     const why = `The run crashed: ${error instanceof Error ? error.message : String(error)}`;
     const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
     try {
-      const now = (await this.d.backend.listCards(project)).find((c) => c.id === card.id);
+      // A GitHub that cannot be listed must not leave the card in progress: the cached card decides (FIX-171).
+      const cards = await this.d.backend.listCards(project).catch(() => [this.current(project, card)]);
+      const now = cards.find((c) => c.id === card.id);
       if (now && (now.status === "done" || now.status === "cancelled")) return;
       const worktree = join(this.d.worktreesDir, project.slug, card.id);
       const kept = await this.keepStopped(project, card, worktree, `wip(${card.id}): crashed`).catch(
@@ -152,6 +178,7 @@ export class RunnerRun {
     const checkpoint = this.checkpoints.get(project.slug, card.id);
     try {
       if (!checkpoint?.question) await this.d.setCardStatus(project, card, "in_progress");
+      this.holdWhileGitHubFails();
       this.d.db.kvSet(`branch:${project.slug}/${card.id}`, branch);
       // A card whose dependency waits in the merge queue starts from that card's branch (FIX-57).
       const from = await this.queueStart(project, card, git, hasRemote);
@@ -175,6 +202,8 @@ export class RunnerRun {
           : null;
       // Without a session to resume, an interrupted run starts a fresh one seeded with the work so far.
       const seeded = start.interrupted && cause === undefined && !retry && !previous;
+      // The fang session the interrupted run used, whose last report seeds a fresh one (read before it is replaced).
+      const earlier = start.interrupted ? this.lastFangSession(project.slug, card.id) : null;
       const question = previous ? (checkpoint?.question ?? null) : null;
       if (checkpoint?.question && !question) await this.d.setCardStatus(project, card, "in_progress");
       this.d.notify("card.started", `${card.id} started`, card.title, `/p/${project.slug}`);
@@ -198,7 +227,8 @@ export class RunnerRun {
         instructions: this.d.instructions.fang(
           [
             brief,
-            await this.relatedFacts(project, card, worktree),
+            // Fetched just above, once for the whole start of the run.
+            await this.relatedFacts(project, card, worktree, { fetch: false }),
             retry
               ? retryBrief(retry, start, branch, defaultBranch)
               : start.resumed
@@ -229,7 +259,7 @@ export class RunnerRun {
       let answered: string | null = null;
       const seed = async () => {
         const said = this.d.sessions
-          .messages(fang.id)
+          .messages(earlier ?? fang.id)
           .filter((m) => m.role === "assistant")
           .map((m) => m.text);
         const prompt = seededPrompt(
@@ -297,7 +327,8 @@ export class RunnerRun {
         cause === "conflict" || cause === "ci_cancelled"
           ? (resolution ?? unchangedReport(cause, defaultBranch))
           : await this.converse(project, card, fang.id, worktree, first);
-      this.freshened.delete(fang.id);
+      // A fresh session that replaced the interrupted one never got through a turn: every way to resume failed.
+      const resumeFailed = this.freshened.delete(fang.id) && report?.status === "blocked";
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
       await this.followUp(project, card, report.findings, fang.id, worktree, work);
       if (report.status === "blocked")
@@ -306,38 +337,91 @@ export class RunnerRun {
           card,
           fang.id,
           worktree,
-          report.summary,
+          resumeFailed
+            ? `boros could not resume this card after a restart: its agent session could not be resumed and a fresh session in its worktree failed too (${report.summary}). Its branch is kept.`
+            : report.summary,
           this.blockCause(report),
           [],
           "",
-          this.resumeFailed.get(report),
+          resumeFailed ? "every resume path failed after a restart" : undefined,
         );
 
-      // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
-      card = this.current(project, card);
-      const inScope = scopeMatcher(card);
-      const wt = new Git(worktree);
-      await wt.commitAll(report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`);
-      const changed = await wt.changedFiles(work);
-      // Lessons the heart committed to this branch, before they left card branches, are not the fang's changes.
-      const heartLessons =
-        start.resumed &&
-        changed.includes(LESSONS_FILE) &&
-        (await branchHasOnlyHeartLessons(wt, card.id, work, heartLessonDiffs));
-      const outside = changed.filter((f) => !inScope(f) && !(heartLessons && f === LESSONS_FILE));
-      if (outside.length > 0) {
-        return await this.stop(
-          project,
-          card,
-          fang.id,
-          worktree,
-          `Changed files outside the write scope: ${outside.join(", ")}`,
-          "out_of_scope",
-          outside,
-        );
+      // The pull request waits until the work is proven (HEART-115): each turn of this loop commits what the fang did,
+      // brings it onto the default branch, holds it to the write scope and checks its proof.
+      let proof = "";
+      // A report the heart wrote, or a resolution alone, implemented nothing: there is nothing new to prove.
+      const implemented = cause !== "conflict" && cause !== "ci_cancelled";
+      let commitMessage = report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`;
+      let changed: string[] = [];
+      for (let asked = 0; ; asked++) {
+        // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
+        card = this.current(project, card);
+        const inScope = scopeMatcher(card);
+        const wt = new Git(worktree);
+        await wt.commitAll(commitMessage);
+        // Early integration (ADR 0062): the pull request opens on the current default branch, its conflicts resolved
+        // by this fang. Before the scope check, so a resolution is held to the write scope too. A squash loses the
+        // heart's lessons commits: keep their diffs first.
+        if (start.resumed && heartLessonDiffs.length === 0)
+          heartLessonDiffs = await lessonDiffs(wt, card.id, base);
+        const integrated = await this.integrate(project, card, fang.id, worktree, {
+          base,
+          defaultBranch,
+          hasRemote,
+        });
+        if (integrated.kind === "stopped") return integrated.outcome;
+        changed = await wt.changedFiles(work);
+        // Lessons the heart committed to this branch, before they left card branches, are not the fang's changes.
+        const heartLessons =
+          start.resumed &&
+          changed.includes(LESSONS_FILE) &&
+          (await branchHasOnlyHeartLessons(wt, card.id, work, heartLessonDiffs));
+        const outside = changed.filter((f) => !inScope(f) && !(heartLessons && f === LESSONS_FILE));
+        if (outside.length > 0) {
+          return await this.stop(
+            project,
+            card,
+            fang.id,
+            worktree,
+            `Changed files outside the write scope: ${outside.join(", ")}`,
+            "out_of_scope",
+            outside,
+          );
+        }
+        if (changed.length === 0)
+          return await this.stop(project, card, fang.id, worktree, "No changes were produced.", "no_changes");
+        if (!implemented) break;
+        const proven = await this.proveWork(project, card, fang.id, worktree, changed, report);
+        if (this.cancelledWhy(project, card)) return await cancelled();
+        if (proven.missing.length === 0 && proven.failures.length === 0) {
+          proof = proofSection(card.acceptance, proven.entries);
+          break;
+        }
+        const message = proofMessage(proven.missing, proven.failures);
+        if (asked >= s.quality.cardFailureLimit)
+          return await this.stop(
+            project,
+            card,
+            fang.id,
+            worktree,
+            `The work is still not proven after ${asked} messages to the fang:\n${[...proven.missing, ...proven.failures].join("\n")}`,
+            "fang_blocked",
+          );
+        const next = await this.converse(project, card, fang.id, worktree, message);
+        if (!next || this.cancelledWhy(project, card)) return await cancelled();
+        await this.followUp(project, card, next.findings, fang.id, worktree, work);
+        if (next.status === "blocked")
+          return await this.stop(project, card, fang.id, worktree, next.summary, this.blockCause(next));
+        // The first report describes the change; the later one adds to it and replaces its map.
+        report = {
+          ...report,
+          decisions: [...new Set([...report.decisions, ...next.decisions])],
+          lessons: [...report.lessons, ...next.lessons],
+          criteria: next.criteria ?? report.criteria,
+        };
+        commitMessage = next.commitMessage ?? `fix(${card.id}): prove the acceptance criteria`;
       }
-      if (changed.length === 0)
-        return await this.stop(project, card, fang.id, worktree, "No changes were produced.", "no_changes");
+      const wt = new Git(worktree);
       // Only a report whose work stands: a card stopped for its scope keeps no decisions.
       await this.recordDecisions(project, card, report, fang.id);
       this.keepLessons(project, card, report);
@@ -352,7 +436,12 @@ export class RunnerRun {
         branch,
         base: defaultBranch,
         title: `${card.type}(${card.id}): ${card.title}`,
-        body: prBody(card, report, references, this.d.decisions?.assumptions(project.slug, card.id) ?? []),
+        body: [
+          prBody(card, report, references, this.d.decisions?.assumptions(project.slug, card.id) ?? []),
+          proof,
+        ]
+          .filter((x) => x !== "")
+          .join("\n\n"),
       });
       this.d.notify("card.pr_opened", `${card.id}: PR opened`, pr.url, `/p/${project.slug}`);
       await this.d.setCardStatus(project, card, "review");
@@ -369,6 +458,8 @@ export class RunnerRun {
         references,
         pr: pr.number,
         push: true,
+        integrate: { base, defaultBranch },
+        proof,
       });
       if (reviewed.kind === "stopped") return reviewed.outcome;
       const rounds = reviewed.rounds;
@@ -419,14 +510,19 @@ export class RunnerRun {
     } finally {
       this.merging.delete(`${project.slug}/${card.id}`);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
-      // A held card's worktree holds its work in progress: its next run continues in it.
+      // A held card's worktree holds its work in progress: its next run continues in it. Any other unfinished card
+      // keeps its worktree too, with its dependencies, for its next run.
       if (!this.heldRuns.has(`${project.slug}/${card.id}`)) {
         // Merged work is on the default branch; anything else is kept before the worktree goes.
         const message = `wip(${card.id}): kept at the end of its run`;
         await (merged
           ? git.removeWorktree(worktree)
-          : this.releaseWorktree(project, card, git, worktree, message)
-        ).catch(() => {});
+          : this.cancelledWhy(project, card)
+            ? this.releaseWorktree(project, card, git, worktree, message)
+            : this.restWorktree(project, card, git, worktree, message)
+        ).catch((e: unknown) =>
+          this.d.notify("heart.problem", `Could not tidy up ${card.id}'s worktree`, errorText(e)),
+        );
       }
     }
   }

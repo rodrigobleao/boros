@@ -399,12 +399,22 @@ export const SettingsSchema = z.object({
     mergeablePaths: z.array(z.string().min(1)),
     /** Globs two cards never write at once, besides migrations (always exclusive). */
     exclusivePaths: z.array(z.string().min(1)),
+    /**
+     * The most entries a Ready card's write scope may hold (HEART-114): create_cards and promote_card refuse a card
+     * above it, and a Ready card above it is split by a replan session before it starts.
+     */
+    scopeCap: z.number().int().min(1).default(20),
   }),
   quality: z.object({
     maxReviewRounds: z.number().int().min(1),
     cardFailureLimit: z.number().int().min(1),
     loopDetection: z.number().int().min(2),
     approvalRisks: z.array(Risk),
+    /**
+     * How many days a test that failed and then passed on the same commit stays quarantined (FIX-139): a CI failure of
+     * only quarantined tests re-runs once and never blocks a card. After it, the test counts again.
+     */
+    flakyQuarantineDays: z.number().min(0),
   }),
   cards: z.object({
     defaultTokenBudget: z.number().int().positive(),
@@ -467,6 +477,15 @@ export const SettingsSchema = z.object({
      * 0 reconciles every time cards are read (tests).
      */
     reconcileSeconds: z.number().min(0),
+    /**
+     * The heart's one GitHub client (ADR 0067) sends one request at a time: least milliseconds between two writes
+     * (GitHub asks for one second between mutating requests).
+     */
+    writeSpacingMs: z.number().int().min(0).max(60_000).default(1_000),
+    /** Times one request is sent again after a rate-limit answer (it waits `retry-after` first). */
+    rateLimitRetries: z.number().int().min(0).max(10).default(3),
+    /** Requests of a rate budget kept for writes: below it, reads fail at once until the budget resets. */
+    readReserve: z.number().int().min(0).max(5_000).default(100),
   }),
   /**
    * boros's own releases (ADR 0042, numbering ADR 0061): a daily release, a patch release at once after a rescue or a

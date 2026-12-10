@@ -54,11 +54,6 @@ export interface HeartPlistOptions {
   /** The tsx binary and the heart's entry point. */
   program: string[];
   repo: string;
-  /**
-   * The real state folder. No longer part of the plist: the boot step waits for its volume (HEART-73), so launchd
-   * keeps the agent alive at all times.
-   */
-  stateDir?: string;
   /** The state folder's identity, which the heart checks at boot (BOROS_HOME_ID). */
   homeId: string;
   /** Folder of heart.log and heart.err.log (~/Library/Logs/boros). */

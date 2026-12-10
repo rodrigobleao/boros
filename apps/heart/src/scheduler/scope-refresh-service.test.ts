@@ -1,3 +1,5 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Card, CardStatus, Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { Db } from "../db/database";
@@ -5,7 +7,7 @@ import type { JudgeAsk } from "../judge/judge";
 import type { JudgeAnswer } from "../sessions/protocol";
 import type { PathFate } from "./scope-refresh";
 import { type ScopeRefreshDeps, ScopeRefresher } from "./scope-refresh-service";
-import { lines, tempRepo, text } from "./scope-refresh-testing";
+import { fakeHistory, lines, tempRepo, text } from "./scope-refresh-testing";
 
 function card(p: Partial<Card> & { id: string }): Card {
   return {
@@ -86,7 +88,7 @@ async function until(check: () => boolean): Promise<void> {
 }
 
 describe("write scopes follow the code (FIX-107)", () => {
-  it("lists the successors of a file a later merge split, and says so on the card", async () => {
+  it("writes the folder a later merge split a file into, and says so on the card (HEART-114)", async () => {
     const r = tempRepo("refresher-split");
     r.write("src/big.ts", text(lines("alpha", 15), lines("beta", 15)));
     r.commit("init");
@@ -99,12 +101,10 @@ describe("write scopes follow the code (FIX-107)", () => {
 
     const [after] = await t.refresher.refreshAll(t.project, [before], new Set(["ready"]));
 
-    expect(after?.writeScope).toEqual(["src/big/alpha.ts", "src/big/beta.ts", "src/new.ts"]);
+    expect(after?.writeScope).toEqual(["src/big/**", "src/new.ts"]);
     expect(t.saved.map((c) => c.writeScope)).toEqual([after?.writeScope]);
     expect(t.comments).toHaveLength(1);
-    expect(t.comments[0]?.body).toContain(
-      "src/big.ts: moved by a merge to src/big/alpha.ts, src/big/beta.ts",
-    );
+    expect(t.comments[0]?.body).toContain("src/big.ts: moved by a merge to src/big/**");
     expect(t.audits).toEqual([{ card: "A-1", summary: expect.stringContaining("src/big.ts"), before }]);
   });
 
@@ -288,5 +288,140 @@ describe("one refresh pass (FIX-117)", () => {
     await t.refresher.refreshAll(t.project, cards, new Set(["ready"]));
 
     expect(reads).toEqual(["src/shared.ts", "src/shared.ts"]);
+  });
+});
+
+/** Today's successors of a file HEART-106 split: the modules of its folder in this repository (tests left out). */
+function successorsOf(folder: string): string[] {
+  return readdirSync(join(__dirname, "..", folder))
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+    .sort()
+    .map((f) => `apps/heart/src/${folder}/${f}`);
+}
+
+const HEART = "apps/heart/src/heart.ts";
+const RUNNER = "apps/heart/src/pipeline/runner.ts";
+
+/** A refresher whose default branch split heart.ts and runner.ts as HEART-106 did. */
+function splitSetup(judge?: (ask: JudgeAsk) => Promise<JudgeAnswer[]>) {
+  const heart = successorsOf("heart");
+  const runner = successorsOf("pipeline/runner");
+  const history = fakeHistory({
+    [HEART]: { kind: "split", into: heart },
+    [RUNNER]: { kind: "split", into: runner },
+  });
+  const t = setup("/unused", judge, {
+    history: async () => history,
+    head: async () => ({ ref: "origin/main", sha: "a".repeat(40) }),
+  });
+  return { ...t, heart, runner };
+}
+
+describe("expanded write scopes are narrowed (HEART-114)", () => {
+  it("narrows every successor of a split file to those the card names, keeping its other paths", async () => {
+    const t = splitSetup();
+    expect(t.heart).toContain("apps/heart/src/heart/card-changes.ts");
+    expect(t.runner.length).toBeGreaterThan(1);
+    const before = card({
+      id: "A-1",
+      acceptance: ["The refresh in card-changes.ts and pipeline/runner/merging.ts narrows scopes"],
+      writeScope: [HEART, ...t.heart, RUNNER, ...t.runner, "docs/architecture.md"],
+    });
+
+    const [after] = await t.refresher.refreshAll(t.project, [before], new Set(["ready"]));
+
+    expect(after?.writeScope).toEqual([
+      HEART,
+      "apps/heart/src/heart/card-changes.ts",
+      RUNNER,
+      "apps/heart/src/pipeline/runner/merging.ts",
+      "docs/architecture.md",
+    ]);
+    expect(t.audits).toEqual([
+      { card: "A-1", summary: expect.stringContaining("narrowed to what the card names"), before },
+    ]);
+    expect(t.comments[0]?.body).toContain("apps/heart/src/heart/**: narrowed to what the card names");
+  });
+
+  it("keeps the folder provisionally when the card names no successor, and narrows once", async () => {
+    const t = splitSetup();
+    const before = card({ id: "A-2", acceptance: ["works"], writeScope: [HEART, ...t.heart] });
+
+    const [after] = await t.refresher.refreshAll(t.project, [before], new Set(["ready"]));
+    expect(after?.writeScope).toEqual([HEART, "apps/heart/src/heart/**"]);
+    expect(t.refresher.families("app", "A-2")).toEqual([
+      { glob: "apps/heart/src/heart/**", members: t.heart },
+    ]);
+
+    // A second refresh changes nothing: the one-off runs once and the folder is never listed again.
+    const again = await t.refresher.refreshAll(t.project, [after ?? before], new Set(["ready"]));
+    expect(again[0]?.writeScope).toEqual([HEART, "apps/heart/src/heart/**"]);
+    expect(t.saved).toHaveLength(1);
+  });
+
+  it("has the judge narrow a provisional folder when the card starts, and records its reason", async () => {
+    const t = splitSetup(async (ask) =>
+      ask.questions.map((q) => ({
+        ...decide(q.id, "Narrow to: apps/heart/src/heart/actions.ts, cards.ts"),
+        rationale: "the card changes head actions",
+      })),
+    );
+    const [ready] = await t.refresher.refreshAll(
+      t.project,
+      [card({ id: "A-3", writeScope: [HEART, ...t.heart, "docs/a.md"] })],
+      new Set(["ready"]),
+    );
+    if (!ready) throw new Error("no card");
+
+    const start = await t.refresher.narrowAtStart(t.project, ready);
+    expect(start.writeScope).toEqual(ready.writeScope);
+    expect(t.refresher.pending("app", "A-3")).toBe(true);
+    await until(() => !t.refresher.pending("app", "A-3"));
+
+    const last = t.saved.at(-1);
+    expect(last?.writeScope).toEqual([
+      HEART,
+      "apps/heart/src/heart/actions.ts",
+      "apps/heart/src/heart/cards.ts",
+      "docs/a.md",
+    ]);
+    expect(t.asked[0]?.questions[0]?.kind).toBe("write-scope");
+    expect(t.comments.at(-1)?.body).toContain("decided by the judge: the card changes head actions");
+    expect(t.audits.at(-1)?.summary).toContain("the card changes head actions");
+    expect(t.refresher.families("app", "A-3")).toEqual([]);
+    // The next refresh keeps the judge's narrowing: the split's folder is never listed again.
+    const [later] = await t.refresher.refreshAll(t.project, [last ?? ready], new Set(["ready"]));
+    expect(later?.writeScope).toEqual(last?.writeScope);
+  });
+
+  it("keeps the folder when the judge names a path outside it", async () => {
+    const t = splitSetup(async (ask) =>
+      ask.questions.map((q) => decide(q.id, "Narrow to: src/elsewhere.ts")),
+    );
+    const [ready] = await t.refresher.refreshAll(
+      t.project,
+      [card({ id: "A-4", writeScope: [HEART, ...t.heart] })],
+      new Set(["ready"]),
+    );
+    if (!ready) throw new Error("no card");
+    await t.refresher.narrowAtStart(t.project, ready);
+    await until(() => !t.refresher.pending("app", "A-4"));
+    expect(t.saved.at(-1)?.writeScope).toEqual([HEART, "apps/heart/src/heart/**"]);
+    expect(t.comments.at(-1)?.body).toContain("The judge did not narrow");
+  });
+
+  it("narrows by the card's text at start without asking the judge", async () => {
+    const t = splitSetup(async () => {
+      throw new Error("not asked");
+    });
+    const [ready] = await t.refresher.refreshAll(
+      t.project,
+      [card({ id: "A-5", writeScope: [HEART, ...t.heart] })],
+      new Set(["ready"]),
+    );
+    if (!ready) throw new Error("no card");
+    const start = await t.refresher.narrowAtStart(t.project, { ...ready, acceptance: ["digest.ts changes"] });
+    expect(start.writeScope).toEqual([HEART, "apps/heart/src/heart/digest.ts"]);
+    expect(t.asked).toEqual([]);
   });
 });

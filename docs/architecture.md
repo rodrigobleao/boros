@@ -97,7 +97,10 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   dropped) or waits for the user, holds while the session window is at `feast.stopAtUsage`, and survives restarts.
 - **Runner** (`pipeline/runner.ts`, its methods by subject in `pipeline/runner/`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
   check, project lessons kept for later, push, PR, chew review rounds, approval for high risk, merge queue (rebase,
-  wait for CI, squash merge), card report on the issue, general lessons to the prey.
+  wait for CI, squash merge), card report on the issue, general lessons to the prey. Before the PR and before every
+  review round the branch is rebased onto the current default branch, its new migrations renumbered as at merge, and
+  conflicts go to the card's own fang in its session (early integration, ADR 0062); a card started from a queued
+  dependency's branch is integrated at its merge instead.
 - **Lessons** (`project/lessons.ts`): card branches carry no lessons. The heart keeps each repository's project
   lessons in `state.db`, deduplicated. When 10 wait, or the oldest has waited a day, and the economy allows the
   project to start a card, it appends them to `.claude/rules/lessons.md` on a branch of its own, as a `LESSONS-N`
@@ -123,6 +126,19 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   both lie in the exclusive paths (migrations, `scheduler.exclusivePaths`) still overlap when one's folder holds the
   other (`scopesMeet` in `scheduler/concurrency.ts`), since those files are ordered by folder. An aged card's
   reservation uses the same rule, so it holds only the files its globs can match.
+  Write scopes follow the code (FIX-107, `scheduler/scope-refresh*.ts`) and stay narrow (HEART-114): a merge that
+  splits a file into several in one folder adds `<dir>/**` to the scopes that held it, never the list of its
+  successors, and the refresh narrows it at once to the successors the card's text names (its title, description or
+  criteria, by path or file name). A card that names none keeps `<dir>/**` provisionally; when it starts, the judge
+  narrows it (its reason is posted, recorded as the card's decision and audited). A scope an earlier refresh expanded
+  with every successor of a split file is narrowed the same way, once per card. Each change goes in the undo log and
+  the card's lease follows its scope. A Ready card holds at most `scheduler.scopeCap` scope entries
+  (`scheduler/scope-cap.ts`): `create_cards` and `promote_card` refuse a card above it, naming the cap and the count,
+  and a Ready card above it that the scheduler would start is split first by a replan session
+  (`pipeline/replan.ts`, `brain/protocols/replan.md`): the card's issue keeps the first piece, the next pieces are new
+  cards chained by `dependsOn`, the last one produces what the card produced and the card's dependents depend on it,
+  so the pieces start in order. The split runs while the card counts as running, so the eat goes on and the first piece starts right after it. A split that fails twice lets the card start as it is. `replanCard` is the only
+  replan routine; other callers (the autopilot, nightly grooming) use the heart's `replan` hook.
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's
@@ -237,11 +253,10 @@ checkout and restarts on its own, and rolls back a version that cannot stay up (
 session supervisor, a process of its own, so an update of the heart alone restarts it at once with no drain: no session
 is paused and the new heart attaches to every session again (ADR 0058). Only an update that replaces the supervisor
 (any module it loads, found from its entry's imports, the dependencies installed under it, or a protocol it can no
-longer speak) drains, the **drain before a supervisor update**: no new card or interview starts; it waits only for
-agent turns running now (at most `scheduler.updateDrainMinutes`, capped at 10, then it aborts them), checkpoints every
-running card on its branch and restarts. After any restart, a checkpoint or a crash, an interrupted card keeps its
-status and resumes its agent session in its worktree (ADR 0031). The heart and the supervisor agree on a protocol
-version when the heart attaches; a newer heart speaks an older supervisor's.
+longer speak) drains, the **drain before a supervisor update**: no new card or
+interview starts; once the running cards end it restarts, and past `scheduler.updateDrainMinutes` (10) their work is
+checkpointed on their branches and they resume in their own runtime session after the restart (ADR 0038). The heart
+and the supervisor agree on a protocol version when the heart attaches; a newer heart speaks an older supervisor's.
 
 ## Feast
 

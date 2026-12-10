@@ -5,7 +5,6 @@ import { Git } from "../../git";
 import { type RelatedCard, relatedCardIds, relatedCardsBrief } from "../../project/brief";
 import { type FangReport, parseFangReport } from "../../sessions/protocol";
 import type { BlockCause } from "../recovery";
-import { RESTART_CALLED_OFF } from "../resume";
 import type { CardRunner } from "../runner";
 import { switchedNote } from "./failover";
 import { blockedNote, onlyTheUser, questionText, withFacts } from "./support";
@@ -15,12 +14,18 @@ export class RunnerConversation {
   /**
    * Fetch the default branch for the card's agents, whose sandbox cannot, and tell them where the cards their card
    * names stand: status from the backend, merged or not from the default branch (squash merges leave the branch's
-   * own commits off it). Empty when the card names no other card.
+   * own commits off it). Empty when the card names no other card. `fetch: false` right after the caller fetched.
    */
-  async relatedFacts(this: CardRunner, project: Project, card: Card, worktree: string): Promise<string> {
+  async relatedFacts(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    worktree: string,
+    { fetch = true }: { fetch?: boolean } = {},
+  ): Promise<string> {
     const git = new Git(worktree);
     const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
-    if (hasRemote) await git.tryRun("fetch", "--prune", "origin");
+    if (fetch && hasRemote) await git.tryRun("fetch", "--prune", "origin");
     const ids = relatedCardIds(card);
     if (ids.length === 0) return "";
     const defaultBranch = await git.defaultBranch();
@@ -85,7 +90,6 @@ export class RunnerConversation {
         if (!blocked) return null;
         message = `${await this.catchUp(worktree, yieldTo)}${blockedNote(blocked)} Then go on with this:\n\n${message}`;
       }
-      await this.untilRestart();
       // A lost session takes no message: stop here, whether it was lost in a turn or between two (FIX-85).
       if (this.d.sessions.isLost(sessionId)) {
         this.freshStarts.delete(sessionId);
@@ -100,14 +104,7 @@ export class RunnerConversation {
       }
       const sentAt = this.clock().getTime();
       const turn = await this.watchedTurn(project, card, sessionId, message);
-      // The heart's process is about to end: what the turn left is checkpointed, and nothing more is sent.
-      const waited = await this.untilRestart();
       if (this.cancelledWhy(project, card)) return null;
-      // The restart was called off after this turn was aborted for it: the fang continues in the same session.
-      if (waited && turn !== "stalled" && (turn.isError || !parseFangReport(turn.text))) {
-        message = RESTART_CALLED_OFF;
-        continue;
-      }
       if (turn === "stalled") {
         this.freshStarts.delete(sessionId);
         const minutes = this.d.settings.get().cards.stallMinutes;
@@ -165,20 +162,6 @@ export class RunnerConversation {
           continue;
         }
       }
-      // A fresh session that replaced an interrupted one failed too: every way to resume the card failed.
-      if (turn.isError && this.freshened.has(sessionId)) {
-        this.freshened.delete(sessionId);
-        const report = this.heartStop("crash", {
-          status: "blocked",
-          summary: `boros could not resume this card after a restart: its session could not be resumed and a fresh session in its worktree failed too (${turn.text.slice(-300) || "no output"}). Its branch is kept.`,
-          decisions: [],
-          lessons: [],
-          findings: [],
-        });
-        this.resumeFailed.set(report, "every resume path failed after a restart");
-        return report;
-      }
-      if (!turn.isError) this.freshened.delete(sessionId);
       // A turn accepted again ends the card's quota episode, also one a restart carried over.
       if (!turn.isError) this.d.wakeups?.clear(project.slug, card.id);
       if (paused && !turn.isError) {
@@ -291,27 +274,6 @@ export class RunnerConversation {
         await this.relatedFacts(project, card, worktree),
       );
     }
-  }
-
-  /**
-   * Wait for the user's answer to a question the fang asked before a restart (ADR 0031): the card stays in
-   * needs_decision, and the answer resumes the same session. Null when the card was cancelled meanwhile.
-   */
-  async awaitAnswer(
-    this: CardRunner,
-    project: Project,
-    card: Card,
-    sessionId: string,
-    question: string,
-  ): Promise<string | null> {
-    this.escalated.add(sessionId);
-    this.d.sessions.setState(sessionId, "waiting_user");
-    this.questions.set(sessionId, question);
-    const reply = await new Promise<string>((resolve) => this.replyWaiters.set(sessionId, resolve));
-    this.questions.delete(sessionId);
-    if (/^cancel\b/i.test(reply.trim()) || this.cancelledWhy(project, card)) return null;
-    await this.d.setCardStatus(project, card, "in_progress");
-    return reply;
   }
 
   /** The tokens this run may use: the card's budget, or what it was extended to if that is more. */

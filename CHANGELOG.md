@@ -6,6 +6,67 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-10
+
+### Added
+
+- One GitHub client for the whole heart: serial queue, spaced writes, retry-after, rate budget from headers, write outbox (HEART-95)
+- Write scope hygiene: expanded scopes are narrowed, a size cap is enforced and an oversized card is split before it starts (HEART-114)
+
+### Fixed
+
+- Module map does not list heart/head-batches.ts (FIX-174)
+
+## [0.4.6] - 2026-12-10
+
+### Changed
+
+- CI under five minutes and off the agents' CPU: parallel jobs per check, hosted runners for pull requests (HEART-116)
+
+### Fixed
+
+- CI-fix guard rejects edits to the card's own lines in a test file that exists on main (FIX-167)
+- A GitHub server error on a board write crashes and blocks the card instead of holding it until GitHub answers (FIX-171)
+- Flaky-CI cards list passed test files as failing (FIX-144)
+- boros upgrade runs launchctl bootstrap right after bootout, which can leave the heart's agent unloaded (FIX-151)
+- Closing a rescue removes its worktree even when keeping the work failed (FIX-143)
+- ADR numbers are unique: renumber the duplicates and number new ADRs at merge, like migrations (HEART-113)
+- Pass the usage ledger's problem callback to SessionManager (FIX-45)
+- Operations doc still says the heart runs from ~/Dev/boros until HEART-50 merges (FIX-105)
+- CI-fix rejection message still says any change to a base test file is refused (FIX-172)
+- A GitHub server error on an issue comment or a card listing is not treated as a GitHub outage (FIX-173)
+- Operations doc says only a critical fix skips the update batch window (FIX-162)
+- Watchdog install runs bootstrap right after bootout without retrying (FIX-175)
+- HeartPlistOptions still declares the unused stateDir option (FIX-142)
+- Crash suite quota-paused case times out under load (FIX-169)
+- Every cancel_card gets a result: cancellations ran or were dropped without being reported (FIX-104)
+
+## [0.4.5] - 2026-12-10
+
+### Added
+
+- A fang proves its work before the pull request: one test per acceptance criterion, scope, lint and typecheck checked by the heart (HEART-115)
+
+### Changed
+
+- A card's next run reuses its worktree and node_modules instead of deleting and re-checking it out (HEART-111)
+
+### Fixed
+
+- Every pull request CI run is recorded and a confirmed flaky test is quarantined with an owner and an expiry (FIX-139)
+- ADR 0060 limits the batch-window exception to critical fixes (FIX-163)
+
+## [0.4.4] - 2026-12-10
+
+### Fixed
+
+- A pending self-update holds every new card start for as long as a review runs, far past the drain deadline (FIX-160)
+- until() in heart test setup times out silently (FIX-145)
+- A card's branch is brought onto the default branch before its pull request and before every review round, by the same fang (FIX-138)
+- A broken card worktree is recreated from the card's branch instead of crashing the run (FIX-130)
+- The boros CLI uses the running heart's home and token, and its Release line says what the heart really runs (FIX-129)
+- The heart test suite is not green on ubuntu-latest: the approval-crash retry test times out on Linux (FIX-164)
+
 ## [0.4.3] - 2026-12-10
 
 ### Added

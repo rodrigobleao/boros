@@ -25,7 +25,6 @@ describe("heartPlist", () => {
   const xml = heartPlist({
     program: ["/repo/apps/heart/node_modules/.bin/tsx", "/repo/apps/heart/src/main.ts"],
     repo: "/repo",
-    stateDir: "/Volumes/borosEnv/boros-home",
     homeId: "abc-123",
     logs: "/Volumes/borosEnv/boros-home/logs",
     env: { PATH: "/usr/bin:/bin", BOROS_DEV_ROOT: "/Volumes/borosEnv/Dev & more" },
@@ -46,7 +45,6 @@ describe("heartPlist", () => {
     const escaped = heartPlist({
       program: ["/t"],
       repo: "/r & co",
-      stateDir: "/s",
       homeId: "x",
       logs: "/l",
       env: {},
@@ -313,7 +311,6 @@ describe("install", () => {
     const xml = heartPlist({
       program: ["/t"],
       repo: "/r",
-      stateDir: "/s",
       homeId: "x",
       logs: "/l",
       env: {},
@@ -413,7 +410,6 @@ describe("migrateInstall", () => {
     const xml = heartPlist({
       program: ["/t"],
       repo: "/r",
-      stateDir: "/s",
       homeId: "x",
       logs: join(userHome, "Library/Logs/boros"),
       env: {},

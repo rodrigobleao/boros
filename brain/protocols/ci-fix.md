@@ -14,9 +14,10 @@ The card merges only after the jobs that failed pass on your fix.
 1. Read the log. Find the first error, not the last one; reproduce it locally with the project's own command
    (format, lint, type-check, tests).
 2. Fix the cause in the code, inside the write scope. Run the project's checks again until they pass.
-3. Never modify or delete a test file that exists on the default branch, and never skip, disable or weaken a test or a
-   lint rule to make CI pass: boros rejects such a fix and counts it as a failed attempt. Tests your card added
-   itself may change. A test that fails on every run is a real failure, never flaky.
+3. In a test file that exists on the default branch, change only the lines your card added: boros rejects a fix that
+   changes, deletes or adds lines among the default branch's own, and counts it as a failed attempt. Test files your
+   card added may change. Never skip, disable or weaken a test or a lint rule to make CI pass. A test that fails on
+   every run is a real failure, never flaky.
 4. Do not run `git commit`, `git push`, `git rebase` or `git merge`: boros commits, reviews and pushes your fix.
 
 ## When the failure is not yours

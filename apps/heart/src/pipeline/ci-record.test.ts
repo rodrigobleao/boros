@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Db } from "../db/database";
-import { CiRecord, failedTests } from "./ci-record";
+import { CiRecord, failedTests, testFile } from "./ci-record";
 
 const SHA = "a".repeat(40);
 
@@ -69,6 +69,57 @@ describe("the CI record", () => {
       [],
     );
     expect(ci.isFlakyJob("app", "web", "test")).toBe(false);
+  });
+});
+
+describe("the quarantine of flaky tests (FIX-139)", () => {
+  const T0 = new Date("2026-12-08T10:00:00Z");
+  const days = (n: number) => new Date(T0.getTime() + n * 24 * 60 * 60_000);
+  const TEST = "src/a.test.ts > adds";
+
+  it("says which tests a run found flaky, and only once for the same evidence", () => {
+    const ci = record();
+    ci.recordRuns("app", "web", "APP-1", "b", [run(1, "test", "failure", [TEST])]);
+    expect(ci.recordRuns("app", "web", "APP-1", "b", [run(2, "test", "success")]).tests).toEqual([
+      { test: TEST, job: "test", sha: SHA },
+    ]);
+    expect(ci.recordRuns("app", "web", "APP-1", "b", [run(2, "test", "success")]).tests).toEqual([]);
+  });
+
+  it("keeps a test quarantined until its expiry, then lets it out", () => {
+    const ci = record();
+    expect(ci.quarantine("app", "web", TEST, "FIX-1", T0, days(14)).entered).toBe(true);
+    expect(ci.isQuarantined("app", "web", TEST, days(13))).toBe(true);
+    expect(ci.quarantined("app", days(13)).map((q) => [q.test, q.owner])).toEqual([[TEST, "FIX-1"]]);
+    expect(ci.isQuarantined("app", "web", TEST, days(14))).toBe(false);
+    expect(ci.quarantined("app", days(14))).toEqual([]);
+  });
+
+  it("does not quarantine again a test already in quarantine", () => {
+    const ci = record();
+    ci.quarantine("app", "web", TEST, "FIX-1", T0, days(14));
+    const again = ci.quarantine("app", "web", TEST, "FIX-2", days(1), days(15));
+    expect(again.entered).toBe(false);
+    expect(again.quarantine).toMatchObject({ owner: "FIX-1", entries: 1, expiresAt: days(14).toISOString() });
+  });
+
+  it("re-enters an expired test with its owner kept and its counts carried on", () => {
+    const ci = record();
+    ci.quarantine("app", "web", TEST, "FIX-1", T0, days(14));
+    ci.countFailure("app", "web", TEST);
+    const again = ci.quarantine("app", "web", TEST, null, days(20), days(34));
+    expect(again.entered).toBe(true);
+    expect(again.quarantine).toMatchObject({ owner: "FIX-1", entries: 2, failures: 3 });
+    expect(ci.isQuarantined("app", "web", TEST, days(21))).toBe(true);
+  });
+
+  it("reads the file of a test name, or none when it names no safe path", () => {
+    expect(testFile("src/a.test.ts > math > adds")).toBe("src/a.test.ts");
+    expect(testFile("tests/test_api.py::test_login")).toBe("tests/test_api.py");
+    expect(testFile("Button › renders")).toBeNull();
+    expect(testFile("TestParse")).toBeNull();
+    expect(testFile("../etc/passwd.ts > x")).toBeNull();
+    expect(testFile("/abs/a.test.ts > x")).toBeNull();
   });
 });
 
