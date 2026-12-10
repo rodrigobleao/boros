@@ -18,7 +18,7 @@
     "test:heart": "pnpm --filter @boros/heart test:heart",
     "test:e2e": "pnpm --filter @boros/heart test:e2e",
     "test:crash": "pnpm --filter @boros/heart test:crash",
-    "lint": "biome check --error-on-warnings . && node scripts/changelog.mjs check",
+    "lint": "biome check --error-on-warnings . && node scripts/changelog.mjs check && node scripts/adr-numbers.mjs check",
     "format": "biome format --write .",
     "changelog": "node scripts/changelog.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e && pnpm test:crash",
