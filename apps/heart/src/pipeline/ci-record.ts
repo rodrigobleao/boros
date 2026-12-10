@@ -32,6 +32,42 @@ interface Row {
 
 const Tests = z.array(z.string());
 
+/** A flaky test in quarantine (FIX-139), active until `expiresAt`. */
+export interface Quarantine {
+  repo: string;
+  test: string;
+  /** The FIX card that makes the test deterministic; null when none could be filed. */
+  owner: string | null;
+  since: string;
+  expiresAt: string;
+  /** How many times it entered quarantine. */
+  entries: number;
+  /** Flaky failures seen, the one that quarantined it included. */
+  failures: number;
+}
+
+interface QuarantineRow {
+  repo: string;
+  test: string;
+  owner_card: string | null;
+  since: string;
+  expires_at: string;
+  entries: number;
+  failures: number;
+}
+
+function toQuarantine(r: QuarantineRow): Quarantine {
+  return {
+    repo: r.repo,
+    test: r.test,
+    owner: r.owner_card,
+    since: r.since,
+    expiresAt: r.expires_at,
+    entries: r.entries,
+    failures: r.failures,
+  };
+}
+
 /**
  * The CI record of the heart (HEART-29): every finished check run of a card's pull request, and the jobs and tests
  * found flaky. A job is flaky only on evidence: it failed and then passed on the same commit. A test that fails on
@@ -54,14 +90,38 @@ export class CiRecord {
     branch: string,
     runs: Array<{ runId: number; job: string; sha: string; conclusion: string; failedTests: string[] }>,
   ): string[] {
+    return this.recordRuns(project, repo, card, branch, runs).jobs;
+  }
+
+  /**
+   * Store finished check runs, as record() does, and say which jobs and tests this call found flaky: a job's success
+   * already stored is not new evidence, so reading the same CI again finds nothing new.
+   */
+  recordRuns(
+    project: string,
+    repo: string,
+    card: string,
+    branch: string,
+    runs: Array<{ runId: number; job: string; sha: string; conclusion: string; failedTests: string[] }>,
+  ): { jobs: string[]; tests: Array<{ test: string; job: string; sha: string }> } {
     const at = this.now().toISOString();
-    const flaky: string[] = [];
+    const jobs: string[] = [];
+    const tests: Array<{ test: string; job: string; sha: string }> = [];
     for (const r of runs) {
+      const before = this.db.get<{ conclusion: string }>(
+        "SELECT conclusion FROM ci_runs WHERE project = ? AND repo = ? AND run_id = ?",
+        project,
+        repo,
+        r.runId,
+      );
+      // A run read again without test names (its log expired, or read from GitHub's annotations first) keeps the
+      // names it was recorded with.
       this.db.run(
         `INSERT INTO ci_runs (project, repo, run_id, card_id, branch, sha, job, conclusion, failed_tests, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(project, repo, run_id) DO UPDATE SET conclusion = excluded.conclusion,
-           failed_tests = excluded.failed_tests, recorded_at = excluded.recorded_at`,
+           failed_tests = CASE WHEN excluded.failed_tests = '[]' THEN ci_runs.failed_tests ELSE excluded.failed_tests END,
+           recorded_at = excluded.recorded_at`,
         project,
         repo,
         r.runId,
@@ -73,9 +133,91 @@ export class CiRecord {
         JSON.stringify(r.failedTests.slice(0, MAX_TESTS)),
         at,
       );
-      if (r.conclusion === "success" && this.markIfFlaky(project, repo, r.job, r.sha, at)) flaky.push(r.job);
+      if (r.conclusion !== "success" || before?.conclusion === "success") continue;
+      const flaky = this.markIfFlaky(project, repo, r.job, r.sha, at);
+      if (!flaky) continue;
+      if (!jobs.includes(r.job)) jobs.push(r.job);
+      for (const test of flaky)
+        if (!tests.some((t) => t.test === test)) tests.push({ test, job: r.job, sha: r.sha });
     }
-    return flaky;
+    return { jobs, tests };
+  }
+
+  /** Whether a test is quarantined now (FIX-139): entered quarantine and its expiry has not passed. */
+  isQuarantined(project: string, repo: string, test: string, now: Date): boolean {
+    const row = this.quarantineRow(project, repo, test);
+    return row !== undefined && Date.parse(row.expires_at) > now.getTime();
+  }
+
+  /** A test's quarantine, active or expired; undefined when it never entered one. */
+  quarantineOf(project: string, repo: string, test: string): Quarantine | undefined {
+    const row = this.quarantineRow(project, repo, test);
+    return row ? toQuarantine(row) : undefined;
+  }
+
+  /**
+   * Put a flaky test in quarantine until `expiresAt`, owned by `owner` (kept from an earlier quarantine when null).
+   * Returns the quarantine, and whether it entered now: a test already quarantined stays as it is.
+   */
+  quarantine(
+    project: string,
+    repo: string,
+    test: string,
+    owner: string | null,
+    now: Date,
+    expiresAt: Date,
+  ): { quarantine: Quarantine; entered: boolean } {
+    const before = this.quarantineRow(project, repo, test);
+    if (before && Date.parse(before.expires_at) > now.getTime())
+      return { quarantine: toQuarantine(before), entered: false };
+    this.db.run(
+      `INSERT INTO ci_quarantine (project, repo, test, owner_card, since, expires_at, entries, failures)
+       VALUES (?, ?, ?, ?, ?, ?, 1, 1)
+       ON CONFLICT(project, repo, test) DO UPDATE SET owner_card = COALESCE(excluded.owner_card, ci_quarantine.owner_card),
+         since = excluded.since, expires_at = excluded.expires_at, entries = ci_quarantine.entries + 1,
+         failures = ci_quarantine.failures + 1`,
+      project,
+      repo,
+      test,
+      owner,
+      now.toISOString(),
+      expiresAt.toISOString(),
+    );
+    return {
+      quarantine: toQuarantine(this.quarantineRow(project, repo, test) as QuarantineRow),
+      entered: true,
+    };
+  }
+
+  /** Count one more flaky failure of a quarantined test; returns its quarantine. */
+  countFailure(project: string, repo: string, test: string): Quarantine | undefined {
+    this.db.run(
+      "UPDATE ci_quarantine SET failures = failures + 1 WHERE project = ? AND repo = ? AND test = ?",
+      project,
+      repo,
+      test,
+    );
+    return this.quarantineOf(project, repo, test);
+  }
+
+  /** The tests of a project quarantined now, soonest expiry first. */
+  quarantined(project: string, now: Date): Quarantine[] {
+    return this.db
+      .all<QuarantineRow>(
+        "SELECT * FROM ci_quarantine WHERE project = ? AND expires_at > ? ORDER BY expires_at, repo, test",
+        project,
+        now.toISOString(),
+      )
+      .map(toQuarantine);
+  }
+
+  private quarantineRow(project: string, repo: string, test: string): QuarantineRow | undefined {
+    return this.db.get<QuarantineRow>(
+      "SELECT * FROM ci_quarantine WHERE project = ? AND repo = ? AND test = ?",
+      project,
+      repo,
+      test,
+    );
   }
 
   /** Every check run recorded for a card, oldest first. */
@@ -111,8 +253,11 @@ export class CiRecord {
     );
   }
 
-  /** Mark a job flaky when it both failed and passed on `sha`, with the tests its failures named. */
-  private markIfFlaky(project: string, repo: string, job: string, sha: string, at: string): boolean {
+  /**
+   * Mark a job flaky when it both failed and passed on `sha`, with the tests its failures named. Returns those tests
+   * (empty when the failures named none), or null when the job did not fail on `sha`.
+   */
+  private markIfFlaky(project: string, repo: string, job: string, sha: string, at: string): string[] | null {
     const failures = this.db
       .all<Row>(
         "SELECT run_id, card_id, branch, sha, job, conclusion, failed_tests FROM ci_runs WHERE project = ? AND repo = ? AND job = ? AND sha = ?",
@@ -123,7 +268,7 @@ export class CiRecord {
       )
       .map(toRecord)
       .filter((r) => failedConclusion(r.conclusion));
-    if (failures.length === 0) return false;
+    if (failures.length === 0) return null;
     const mark = (kind: "job" | "test", name: string) =>
       this.db.run(
         "INSERT OR IGNORE INTO ci_flaky (project, repo, kind, name, sha, marked_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -135,8 +280,9 @@ export class CiRecord {
         at,
       );
     mark("job", job);
-    for (const test of new Set(failures.flatMap((f) => f.failedTests))) mark("test", test);
-    return true;
+    const tests = [...new Set(failures.flatMap((f) => f.failedTests))];
+    for (const test of tests) mark("test", test);
+    return tests;
   }
 }
 
@@ -202,4 +348,14 @@ export function failedTests(log: string): string[] {
     if (found.size >= MAX_TESTS) break;
   }
   return [...found];
+}
+
+/**
+ * The file a failed test's name starts with (vitest's `src/a.test.ts > suite > name`, pytest's `tests/a.py::test`), or
+ * null when the name carries none (jest, go, cargo): a quarantine's owner card needs a file to fix.
+ */
+export function testFile(test: string): string | null {
+  const head = test.split(/\s+>\s+|::/)[0]?.trim() ?? "";
+  if (head.startsWith("/") || head.split("/").includes("..")) return null;
+  return /^[\w.@/-]+\.[A-Za-z0-9]+$/.test(head) ? head : null;
 }

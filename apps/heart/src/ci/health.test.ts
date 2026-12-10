@@ -4,6 +4,7 @@ import type { Card, Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
+import { CiRecord } from "../pipeline/ci-record";
 import { type CiInspection, classify, inspectionFrom } from "./classify";
 import { CiHealth, PROBE_EVERY_MS, SYSTEMIC_WINDOW_MS } from "./health";
 
@@ -66,8 +67,9 @@ function setup() {
   const logs: string[] = [];
   /** Errors the fake GitHub throws, until cleared. */
   const fail = { rerun: null as string | null };
+  const db = new Db(join(tempDir("ci-health"), "state.db"));
   const health = new CiHealth({
-    db: new Db(join(tempDir("ci-health"), "state.db")),
+    db,
     now: () => now,
     notify: (event, title, body) => notes.push({ event, title, body }),
     inspect: async (_repo, ref) => refs.get(ref) ?? null,
@@ -84,6 +86,7 @@ function setup() {
     log: (m) => logs.push(m),
   });
   return {
+    db,
     health,
     refs,
     notes,
@@ -99,6 +102,19 @@ function setup() {
 }
 
 describe("CI health", () => {
+  it("records a failed pull request CI run with its failed tests when it reads a card's checks", async () => {
+    const t = setup();
+    t.refs.set("feat/APP-4-thing", recorded("code"));
+    await t.health.inspectCard(project, card("APP-4"), "feat/APP-4-thing");
+    const runs = new CiRecord(t.db, () => new Date()).runs("app", "APP-4");
+    expect(runs.map((r) => [r.runId, r.conclusion])).toEqual([
+      [35718300001, "failure"],
+      [35718300002, "failure"],
+    ]);
+    expect(runs[1]?.failedTests.length).toBeGreaterThan(0);
+    expect(runs[1]?.failedTests[0]).toContain("apps/heart/src/scheduler/select.test.ts");
+  });
+
   it("opens one incident with one notification for an infrastructure failure, and the card waits", () => {
     const t = setup();
     const billing = classify(recorded("billing"));

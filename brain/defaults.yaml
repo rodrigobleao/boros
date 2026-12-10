@@ -186,6 +186,9 @@ quality:
   cardFailureLimit: 2
   loopDetection: 3
   approvalRisks: [high]
+  # A test that failed and then passed on the same commit is quarantined this long, with one owner FIX card: a CI
+  # failure of only quarantined tests re-runs once and never blocks a card (FIX-139).
+  flakyQuarantineDays: 14
 
 cards:
   defaultTokenBudget: 300000

@@ -14,7 +14,7 @@ import {
   saysUnrelated,
   touchedBaseTests,
 } from "./ci-fix";
-import { failedConclusion, failedTests } from "./ci-record";
+import { failedConclusion, failedTests, testFile } from "./ci-record";
 import type { BlockCause, RecoveryPlan } from "./recovery";
 import type { CardRunner } from "./runner";
 import { bringUpToDate } from "./runner/merging";
@@ -94,6 +94,10 @@ export class RunnerCi {
     let rejected: string | undefined;
     const evidence: string[] = [];
     let red: CiRead | null = null;
+    /** A failed job whose failed tests are all quarantined (FIX-139): it never blocks the card on its own. */
+    const quarantinedOnly = (r: CiRead["runs"][number]) =>
+      r.failedTests.length > 0 &&
+      r.failedTests.every((t) => this.ci.isQuarantined(project.slug, card.repo, t, this.clock()));
     for (;;) {
       if (this.cancelledWhy(project, card))
         return await ended(this.cancelled(project, card, m.fang, worktree));
@@ -126,10 +130,22 @@ export class RunnerCi {
           const finished = await this.finishedCi(project, card, branch, stale);
           stale = new Set();
           if (finished.state === "cancelled") return { kind: "ci_cancelled" };
-          if (finished.state === "failure") return { kind: "ci_failed", ci: finished.ci };
+          if (finished.state === "failure") {
+            // Failed again after its one re-run, only in quarantined tests (FIX-139): it counts as green, and the
+            // failure goes to the tests' owner cards.
+            const ci = finished.ci;
+            const failedRuns = ci?.runs.filter((r) => failedConclusion(r.conclusion)) ?? [];
+            if (!ci || !rerunOn.has(ci.sha) || failedRuns.length === 0 || !failedRuns.every(quarantinedOnly))
+              return { kind: "ci_failed", ci };
+            await this.quarantinedAgain(project, card, ci.sha, failedRuns);
+          }
           if (mustPass.length > 0) {
             const passed = new Set(
-              (finished.ci?.runs ?? []).filter((r) => r.conclusion === "success").map((r) => r.job),
+              (finished.ci?.runs ?? [])
+                .filter(
+                  (r) => r.conclusion === "success" || (failedConclusion(r.conclusion) && quarantinedOnly(r)),
+                )
+                .map((r) => r.job),
             );
             const missing = mustPass.filter((job) => !passed.has(job));
             if (missing.length > 0) return { kind: "unverified", missing, sha: finished.ci?.sha ?? "" };
@@ -159,20 +175,27 @@ export class RunnerCi {
           step.kind === "ci_failed"
             ? (step.ci?.runs.filter((r) => failedConclusion(r.conclusion)) ?? [])
             : [];
-        if (step.kind !== "ci_failed" || !step.ci || !m.fix || failed.length === 0)
+        if (step.kind !== "ci_failed" || !step.ci || failed.length === 0)
+          return { kind: "unmerged", why: step.kind };
+        // Without a live fang only a failure of quarantined tests alone is handled here: it runs once more.
+        if (!m.fix && (rerunOn.has(step.ci.sha) || !failed.every(quarantinedOnly)))
           return { kind: "unmerged", why: step.kind };
         red = step.ci;
       }
       const failed = red.runs.filter((r) => failedConclusion(r.conclusion));
       const seen = `Commit ${red.sha.slice(0, 12)}:\n${failedJobsText(failed)}`;
       if (evidence.at(-1) !== seen) evidence.push(seen);
-      // Only known flaky jobs failed: they run once more on the same commit instead of starting a fix.
-      if (!rerunOn.has(red.sha) && failed.every((r) => this.ci.isFlakyJob(project.slug, card.repo, r.job))) {
+      // Only known flaky jobs, or quarantined tests (FIX-139), failed: they run once more on the same commit instead of
+      // starting a fix.
+      if (
+        !rerunOn.has(red.sha) &&
+        failed.every((r) => this.ci.isFlakyJob(project.slug, card.repo, r.job) || quarantinedOnly(r))
+      ) {
         rerunOn.add(red.sha);
         this.d.tell(
           project.slug,
           m.fang,
-          `CI failed only in known flaky jobs (${failed.map((r) => r.job).join(", ")}): boros runs them once more on ${red.sha.slice(0, 12)}.`,
+          `CI failed only in known flaky jobs or quarantined tests (${failed.map((r) => r.job).join(", ")}): boros runs them once more on ${red.sha.slice(0, 12)}.`,
         );
         await this.d.backend.rerunCheckRuns(
           project,
@@ -189,6 +212,7 @@ export class RunnerCi {
         failedFixes++;
         rejected = "CI still failed on it.";
       }
+      if (!m.fix) return { kind: "unmerged", why: "ci_failed" };
       if (failedFixes >= MAX_CI_FIXES)
         return await ended(this.stopCiFixes(project, card, m.fang, worktree, evidence));
       firstPass = false;
@@ -328,15 +352,126 @@ export class RunnerCi {
         log,
       });
     }
-    const flaky = this.ci.record(project.slug, card.repo, card.id, branch, read);
+    const flaky = this.ci.recordRuns(project.slug, card.repo, card.id, branch, read);
     const fang = this.fangOf(project.slug, card.id);
-    if (flaky.length > 0 && fang)
+    if (flaky.jobs.length > 0 && fang)
       this.d.tell(
         project.slug,
         fang,
-        `Marked flaky (failed, then passed on the same commit): ${flaky.join(", ")}.`,
+        `Marked flaky (failed, then passed on the same commit): ${flaky.jobs.join(", ")}.`,
       );
+    if (flaky.tests.length > 0) await this.quarantineTests(project, card, flaky.tests);
     return { sha: runs.find((r) => r.sha)?.sha ?? "", runs: read };
+  }
+
+  /**
+   * Quarantine tests that failed, then passed on the same commit (FIX-139), until the configured number of days from
+   * now, each with one owner FIX card: an earlier quarantine's owner is kept (and hears that the test is back, with its
+   * count); a new one is filed as a follow-up of this card, deduplicated against the open cards. A test already
+   * quarantined stays as it is. Never fails the card: a failure to file or comment is reported as a heart problem.
+   */
+  async quarantineTests(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    tests: Array<{ test: string; job: string; sha: string }>,
+  ): Promise<void> {
+    const days = this.d.settings.get().quality.flakyQuarantineDays;
+    if (days <= 0) return;
+    const now = this.clock();
+    const until = new Date(now.getTime() + days * 24 * 60 * 60_000);
+    const fang = this.fangOf(project.slug, card.id);
+    for (const t of tests) {
+      if (this.ci.isQuarantined(project.slug, card.repo, t.test, now)) continue;
+      const known = this.ci.quarantineOf(project.slug, card.repo, t.test);
+      const owner = known?.owner ?? (await this.fileQuarantineOwner(project, card, t, until, fang ?? ""));
+      const { quarantine } = this.ci.quarantine(project.slug, card.repo, t.test, owner, now, until);
+      if (fang)
+        this.d.tell(
+          project.slug,
+          fang,
+          `Quarantined until ${until.toISOString().slice(0, 10)} (failed, then passed on ${t.sha.slice(0, 12)}): ${t.test}${owner ? `, owned by ${owner}` : ""}.`,
+        );
+      if (known && owner)
+        await this.commentOwner(
+          project,
+          owner,
+          `### Flaky again: back in quarantine\n\n\`${t.test}\` failed, then passed on commit ${t.sha.slice(0, 12)} (job ${t.job}, card ${card.id}) after its quarantine expired. It is quarantined again until ${until.toISOString().slice(0, 10)}.\n\n- Flaky failures so far: ${quarantine.failures}\n- Times quarantined: ${quarantine.entries}`,
+        );
+    }
+  }
+
+  /** File the owner card of a new quarantine as a follow-up finding; null when the test names no file or filing fails. */
+  async fileQuarantineOwner(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    t: { test: string; job: string; sha: string },
+    until: Date,
+    fang: string,
+  ): Promise<string | null> {
+    const path = testFile(t.test);
+    if (!path || !this.d.followUps) return null;
+    const finding = {
+      title: `Flaky test: ${t.test}`.slice(0, 120),
+      path,
+      detail:
+        `\`${t.test}\` failed, then passed on the same commit ${t.sha.slice(0, 12)} (CI job ${t.job}, card ${card.id}). boros quarantined it until ${until.toISOString().slice(0, 10)}: a CI failure of only quarantined tests runs once more and never blocks a card, and each one is added to this card. Make the test deterministic (find what it races on or depends on) without skipping or weakening it.`.slice(
+          0,
+          2_000,
+        ),
+    };
+    const ids = await this.d.followUps(project, card, [finding], fang, "none").catch((e: unknown) => {
+      this.d.notify(
+        "heart.problem",
+        `Could not file the owner card of a flaky test of ${card.id}`,
+        `${t.test}: ${errorText(e)}`.slice(0, 200),
+      );
+      return [] as string[];
+    });
+    return ids[0] ?? null;
+  }
+
+  /**
+   * CI failed again after its one re-run, only in quarantined tests (FIX-139): each test counts one more flaky failure,
+   * and its owner card hears of it, with the count.
+   */
+  async quarantinedAgain(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sha: string,
+    runs: CiRead["runs"],
+  ): Promise<void> {
+    const fang = this.fangOf(project.slug, card.id);
+    const tests = [...new Set(runs.flatMap((r) => r.failedTests))];
+    if (fang)
+      this.d.tell(
+        project.slug,
+        fang,
+        `CI failed again on ${sha.slice(0, 12)} only in quarantined tests (${tests.join(", ")}): it does not block this card.`,
+      );
+    for (const r of runs)
+      for (const test of r.failedTests) {
+        const q = this.ci.countFailure(project.slug, card.repo, test);
+        if (!q?.owner) continue;
+        await this.commentOwner(
+          project,
+          q.owner,
+          `### Flaky again in quarantine\n\n\`${test}\` failed twice on commit ${sha.slice(0, 12)} (job ${r.job}, card ${card.id}); the card was not blocked, since the test is quarantined until ${q.expiresAt.slice(0, 10)}.\n\n- Flaky failures so far: ${q.failures}`,
+        );
+      }
+  }
+
+  /** Comment on a card by id; a failure is reported as a heart problem, never thrown. */
+  async commentOwner(this: CardRunner, project: Project, owner: string, body: string): Promise<void> {
+    try {
+      const card = (await this.d.backend.listCards(project)).find((c) => c.id === owner);
+      if (!card) throw new Error(`card ${owner} not found`);
+      await this.d.backend.comment(project, card, body);
+    } catch (e) {
+      this.d.notify("heart.problem", `Could not comment on ${owner}`, errorText(e).slice(0, 200));
+    }
   }
 
   /**
