@@ -6,6 +6,26 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-10
+
+### Fixed
+
+- Flaky test: updater keeps the old version times out (FIX-125)
+- Cache-read budget test fails under load on its 10 s deadline (FIX-140)
+- Restart message says an unpushed card starts from the default branch (FIX-80)
+- Dropping a cancelled card's worktree can lose work mid-rebase (FIX-152)
+- The heart overwrites a card edited on GitHub with its cached copy (FIX-177)
+- Migration renumbering duplicates a migration already merged from an inherited commit (FIX-179)
+- A concurrent git fetch makes the release fail with 'cannot lock ref' (FIX-178)
+- When the GitHub budget is in reserve the scheduler keeps starting cards that crash in a loop (FIX-181)
+- Warm-cache test in heart.test.ts has a 300 ms wall-clock limit (FIX-100)
+- The head cannot add to a card's description without its current text (FIX-93)
+- The disk footprint counts every worktree's node_modules in full: pnpm clones files on APFS, not hard links (FIX-180)
+- No regression test for migrations inherited from a squash-merged commit (FIX-182)
+- Lessons cards stay awaiting_approval while they merge (FIX-89)
+- inspect_scheduler does not show the GitHub read-budget hold (FIX-183)
+- No regression test for closing a rescue whose work cannot be kept (FIX-153)
+
 ## [0.4.7] - 2026-12-10
 
 ### Added
