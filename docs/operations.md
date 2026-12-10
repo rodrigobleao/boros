@@ -405,6 +405,38 @@ GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs fo
 - The runners share the Mac with each other and with card sessions, so a test's wall-clock time can be many times its
   time alone. `apps/ui` runs its tests with two workers (`--maxWorkers=2`) for that reason.
 
+## CI that did not run
+
+boros tells CI that did not run apart from CI that failed (FIX-97), from GitHub Actions' own records of the jobs. A
+job that ran no step (GitHub billing or the Actions spending limit, no runner for its `runs-on` label, an outage) is
+an **infrastructure** failure: no card is blocked for it. The first one opens a CI incident for the project with one
+`machine.problem` notification naming the cause and what to do; the card waits with its pull request and frees its
+agent slot. When the same infrastructure failure or the same failing test hits 2 or more cards within 30 minutes,
+the incident is **systemic**: merges and retries that only re-run CI pause, while other cards keep coding up to their
+pull request. A red default branch is handled as [a red main](#a-red-main) above.
+
+Nothing needs a command to recover. Every 5 minutes the heart looks at the default branch and, while an
+infrastructure incident is open, asks a waiting pull request's CI to run again. As soon as jobs start, the incident
+closes, every waiting pull request runs CI again and cards blocked because CI never ran retry by themselves. A
+failing-test incident with no new occurrence for 30 minutes closes by itself. The incident is kept in the state
+database (`kv` key `ci.incident.<project>`): it survives a restart.
+
+### Self-hosted runner for a project (optional)
+
+Projects run CI on GitHub-hosted runners (`runs-on: ubuntu-latest`), and that stays the default; boros's own
+repository uses the runners above. When hosted minutes are not available to a project (billing, spending limit) a
+self-hosted runner on the Mac keeps its CI going:
+
+1. In the repository on GitHub: **Settings → Actions → Runners → New self-hosted runner**, choose macOS and follow the
+   download and `./config.sh --url https://github.com/<owner>/<repo> --token <token>` steps it shows, in a folder
+   outside `~/Dev` (for example `~/Library/Application Support/actions-runner`).
+2. Run it as a service so it survives a restart: `./svc.sh install && ./svc.sh start`.
+3. Point the workflow's jobs at it in a pull request: `runs-on: [self-hosted, macOS]` instead of `ubuntu-latest`.
+   Revert that line to go back to hosted runners.
+
+A self-hosted runner runs the repository's workflow code on the Mac with your user's rights: use it only for private
+repositories you own. If it goes offline, jobs wait for a runner and boros reports a `no runner` incident.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -414,6 +446,7 @@ GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs fo
 | A runtime never executes cards | `boros doctor --isolation`: a runtime that failed the test only plans and reviews |
 | Cards stay in Ready | **Feast**: the project may be paused, at 90% of the window, or limited by CPU or memory |
 | No push on iPhone | boros must be opened from the Home Screen icon; then Inbox → Enable push on this device |
+| A "CI did not run" notification | Do what it says (billing, runner); boros re-runs CI and continues by itself when jobs start again ([CI incidents](#ci-incidents-and-runners)) |
 | GitHub errors | `gh auth status`; the token needs the `project` scope (`gh auth refresh -s project`) |
 | Cloning a private repository fails (new project, strike) | `gh auth setup-git` (done by `boros install`) |
 | The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays` |

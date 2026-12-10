@@ -108,6 +108,16 @@ describe("what follows a stop", () => {
     expect(recovery.get("app", "APP-1")?.attempts).toEqual({ conflict: 1 });
   });
 
+  it("makes cards blocked by a cause that went away due now, past their attempt limit (FIX-97)", () => {
+    const { recovery } = store();
+    for (let i = 0; i < 4; i++) block(recovery, "ci_cancelled");
+    expect(recovery.pending("app", "APP-1")).toBe(false);
+    expect(recovery.resumeNow("app", ["ci_failed"])).toEqual([]);
+    expect(recovery.resumeNow("app", ["ci_cancelled"])).toEqual(["APP-1"]);
+    expect(recovery.due().map((r) => r.card)).toEqual(["APP-1"]);
+    expect(recovery.get("app", "APP-1")?.attempts).toEqual({ ci_cancelled: 3 });
+  });
+
   it("forgets everything when dropped", () => {
     const { recovery } = store();
     block(recovery, "crash");

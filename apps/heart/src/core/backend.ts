@@ -1,4 +1,5 @@
-import type { Card, CardStatus, Project } from "@boros/shared";
+import type { Card, CardStatus, Project, RepoRef } from "@boros/shared";
+import { type CiInspection, inspectionFrom } from "../ci/classify";
 import type { FailedJob } from "../github/ci-log";
 import type { GitHub } from "../github/github";
 import type { MigrationStore } from "../github/migration-store";
@@ -55,7 +56,7 @@ export interface CardsBackend {
    * wrappers that cache writes need not forward it.
    */
   failedJobs?(project: Project, card: Card, branch: string): Promise<FailedJob[]>;
-  /** Run the branch's cancelled CI again. */
+  /** Run the branch's failed and cancelled CI jobs again: jobs that never started as well as cancelled ones. */
   rerunChecks(project: Project, card: Card, branch: string): Promise<void>;
   /** Each job of CI on a branch's latest commit; null when the backend cannot tell jobs apart. */
   checkRuns(project: Project, card: Card, branch: string): Promise<CheckRun[] | null>;
@@ -72,6 +73,11 @@ export interface CardsBackend {
   refFailedJobs?(project: Project, repo: string, ref: string): Promise<FailedJob[]>;
   /** Run the failed jobs of a repository's ref again: a failure that passes then is a flaky test (FIX-110). */
   rerunFailedJobs?(project: Project, repo: string, ref: string): Promise<void>;
+  /**
+   * What GitHub Actions records about a ref's CI (jobs, their steps and annotations), for the CI classifier (FIX-97).
+   * Absent: CI is judged by its check state alone. Read through the raw backend: no card is written.
+   */
+  inspectCi?(repo: RepoRef, ref: string): Promise<CiInspection | null>;
   merge(project: Project, card: Card, pr: number, title: string): Promise<void>;
   /** Close the open pull requests of a card's branch, with a comment. Returns their numbers; branches are kept. */
   closePullRequests(project: Project, card: Card, comment: string): Promise<number[]>;
@@ -185,7 +191,11 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async rerunChecks(project: Project, card: Card, branch: string): Promise<void> {
-    await (await this.gh()).rerunCancelled(repoOf(project, card), branch);
+    await (await this.gh()).rerunUnsuccessful(repoOf(project, card), branch);
+  }
+
+  async inspectCi(repo: RepoRef, ref: string): Promise<CiInspection | null> {
+    return inspectionFrom(await (await this.gh()).ciPayloads(repo.github, ref));
   }
 
   async checkRuns(project: Project, card: Card, branch: string): Promise<CheckRun[]> {
@@ -250,6 +260,8 @@ export class MemoryBackend implements CardsBackend {
   rerunRuns: number[] = [];
   /** What reading the failed jobs gives: their logs, or the error the read fails with. */
   failedJobLogs: FailedJob[] | Error = [];
+  /** What GitHub would record about a ref's CI, by ref (a branch or a sha); absent refs have none. */
+  ciRecords = new Map<string, CiInspection>();
 
   private key(project: string, id: string) {
     return `${project}/${id}`;
@@ -347,6 +359,10 @@ export class MemoryBackend implements CardsBackend {
 
   async rerunFailedJobs(_project: Project, repo: string, ref: string): Promise<void> {
     this.refReruns.push(`${repo}@${ref}`);
+  }
+
+  async inspectCi(_repo: RepoRef, ref: string): Promise<CiInspection | null> {
+    return this.ciRecords.get(ref) ?? null;
   }
 
   async merge(_project: Project, _card: Card, pr: number): Promise<void> {

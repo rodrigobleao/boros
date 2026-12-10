@@ -17,6 +17,9 @@ function logText(data: unknown): string {
   throw new Error("GitHub returned no log text");
 }
 
+/** Conclusions of a check or run that did not pass. */
+const UNSUCCESSFUL = new Set(["failure", "cancelled", "timed_out", "startup_failure"]);
+
 /**
  * Every GitHub operation goes through the heart, never through an agent: agents hold no GitHub credentials
  * (decision 35). The token is the one the GitHub CLI already has (`gh auth token`).
@@ -213,20 +216,23 @@ export class GitHub {
     );
   }
 
-  /** Run again the workflow runs behind a ref's cancelled checks. */
-  async rerunCancelled(fullName: string, ref: string): Promise<void> {
+  /**
+   * Run again the failed and cancelled jobs of the workflow runs behind a ref's unsuccessful checks: jobs that never
+   * started (no runner, billing) as well as a failure that may be flaky (FIX-97).
+   */
+  async rerunUnsuccessful(fullName: string, ref: string): Promise<void> {
     const { owner, repo } = this.split(fullName);
     const { data } = await this.octokit.rest.checks.listForRef({ owner, repo, ref });
     const suites = new Set(
       data.check_runs
-        .filter((r) => r.conclusion === "cancelled")
+        .filter((r) => UNSUCCESSFUL.has(r.conclusion ?? ""))
         .flatMap((r) => (r.check_suite ? [r.check_suite.id] : [])),
     );
     for (const check_suite_id of suites) {
       const runs = await this.octokit.rest.actions.listWorkflowRunsForRepo({ owner, repo, check_suite_id });
       for (const run of runs.data.workflow_runs)
-        if (run.conclusion === "cancelled")
-          await this.octokit.rest.actions.reRunWorkflow({ owner, repo, run_id: run.id });
+        if (UNSUCCESSFUL.has(run.conclusion ?? ""))
+          await this.octokit.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
     }
   }
 
@@ -245,6 +251,47 @@ export class GitHub {
         if (run.conclusion === "failure" || run.conclusion === "timed_out")
           await this.octokit.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
     }
+  }
+
+  /**
+   * The raw GitHub records of a ref's CI (its commit's workflow runs, their jobs of every attempt and the annotations
+   * of the jobs that did not pass), for the CI classifier (ci/classify.ts), which validates them.
+   */
+  async ciPayloads(fullName: string, ref: string): Promise<unknown> {
+    const { owner, repo } = this.split(fullName);
+    const sha = /^[0-9a-f]{40}$/.test(ref)
+      ? ref
+      : (await this.octokit.rest.repos.getCommit({ owner, repo, ref })).data.sha;
+    const runs = (
+      await this.octokit.rest.actions.listWorkflowRunsForRepo({ owner, repo, head_sha: sha, per_page: 20 })
+    ).data;
+    // The latest run of each workflow: older ones were superseded by a push or a re-run.
+    const seen = new Set<number>();
+    const current = runs.workflow_runs.filter((r) => {
+      if (seen.has(r.workflow_id)) return false;
+      seen.add(r.workflow_id);
+      return true;
+    });
+    const jobs = [];
+    const annotations: Record<string, unknown[]> = {};
+    for (const run of current) {
+      const page = (
+        await this.octokit.rest.actions.listJobsForWorkflowRun({
+          owner,
+          repo,
+          run_id: run.id,
+          filter: "all",
+          per_page: 100,
+        })
+      ).data;
+      jobs.push(page);
+      for (const job of page.jobs)
+        if (job.status === "completed" && job.conclusion !== "success" && job.conclusion !== "skipped")
+          annotations[String(job.id)] = (
+            await this.octokit.rest.checks.listAnnotations({ owner, repo, check_run_id: job.id })
+          ).data;
+    }
+    return { runs: { ...runs, workflow_runs: current }, jobs, annotations };
   }
 
   /**

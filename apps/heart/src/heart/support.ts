@@ -60,6 +60,8 @@ export interface HeartDeps {
   >;
   /** How often to look at CI while waiting to merge (tests shorten it). */
   checksPollMs?: number;
+  /** How often the tick looks at default branches and open CI incidents (FIX-97); tests set 0. */
+  ciProbeMs?: number;
   /**
    * boros's own releases (ADR 0042). The host defaults to GitHub when `github` is given; without a host, boros cuts no
    * release. Tests shorten the waits.
