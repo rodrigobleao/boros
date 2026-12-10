@@ -80,13 +80,21 @@ export class RunnerApproval {
       );
       const branch = parked.pr.branch;
       if (!(await this.approvedBefore(project.slug, card.id, git, branch))) {
-        // Stopped between the tap and recording it, or the branch changed since: the approval is asked again.
+        // Stopped between the tap and recording it, or the branch changed since: the approval is asked again. Its
+        // place in the Approvals page was kept in the database.
         if (card.status !== "awaiting_approval")
           await this.d.setCardStatus(project, card, "awaiting_approval");
+        if (this.d.queue && !this.d.queue.isWaiting(project.slug, card.id))
+          this.d.queue.awaitApproval(this.restoredEntry(project, card, parked.pr));
         await this.awaitApproval(project.slug, card.id);
+        const dropped = this.takeDrop(project.slug, card.id);
+        if (dropped !== null) return await this.dropToReady(project, card, parked.fang, dropped);
         if (!this.cancelledWhy(project, card)) await this.keepApproval(project.slug, card.id, git, branch);
       }
-      if (!this.cancelledWhy(project, card)) await this.startMerging(project, this.current(project, card));
+      if (!this.cancelledWhy(project, card)) {
+        this.d.queue?.approved(project.slug, card.id);
+        await this.startMerging(project, this.current(project, card));
+      }
       const current = this.current(project, card);
       const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
       if (hasRemote) await git.tryRun("fetch", "origin");
@@ -142,6 +150,8 @@ export class RunnerApproval {
       await this.blockCrashed(project, card, e);
       throw e;
     } finally {
+      // Out of the merge queue (a merged card left it already). A restart never gets here: its place is kept.
+      this.d.queue?.leave(project.slug, card.id, "its merge ended");
       this.active.delete(key);
       this.merging.delete(key);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
@@ -254,6 +264,13 @@ export class RunnerApproval {
       const failedResolution = merged.why === "ci_failed" && m.cause === "conflict";
       // Read outside the merge lock: other cards' merges do not wait for a log.
       let ci: CiFailure | null = null;
+      // The merge queue found it the culprit of a red batch (FIX-57): the failing checks are its blocked cause.
+      if (merged.queue) {
+        const checks = merged.queue.length > 0 ? merged.queue.join(", ") : "a check";
+        const why = `CI failed in the merge queue: ${checks} failed with this card on top of ${defaultBranch} and the cards ahead of it, which passed without it.`;
+        this.d.db.kvSet(ciLogKey(project.slug, card.id), `### Failing CI log\n\n${why}`);
+        return await this.stop(project, card, m.fang, worktree, why, "ci_failed");
+      }
       if (merged.why === "ci_failed") {
         const read = this.d.failedJobs;
         ci = await readCiFailure(read && (() => read(project, card, branch)));

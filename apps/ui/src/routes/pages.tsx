@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useCallback, useEffect, useState } from "react";
+import { ApprovalBatch, useTrain } from "../components/ApprovalBatch";
 import { BoardBody } from "../components/BoardBody";
 import { BoardNotices, CardActions, CardDetailsModal, Loader } from "../components/CardDetails";
 import { Chat } from "../components/Chat";
@@ -11,6 +12,7 @@ import { Inbox } from "../components/Inbox";
 import { InterviewQueue } from "../components/InterviewQueue";
 import { NotificationModal } from "../components/NotificationModal";
 import { PendingActionItem } from "../components/PendingAction";
+import { QueueList } from "../components/QueueList";
 import { RiskChip } from "../components/RiskChip";
 import { RunSummaryModal } from "../components/RunSummary";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
@@ -474,37 +476,11 @@ export function NotificationRoute() {
 }
 
 /** A merge waiting for the user. The heart names only the card, so its risk comes from the project's cards. */
-function MergeApproval({
-  project,
-  card,
-  onApprove,
-}: {
-  project: string;
-  card: string;
-  onApprove: () => void;
-}) {
-  const risk = useCards(project).data?.find((c) => c.id === card)?.risk;
-  return (
-    <li className="flex items-center justify-between gap-3 rounded-xl bg-surface px-4 py-3">
-      <span>
-        Merge card {card} in {project} {risk && <RiskChip risk={risk} />}
-      </span>
-      <button
-        type="button"
-        className="rounded-lg bg-warning px-3 py-1 text-on-warning hover:bg-accent-hover transition-colors"
-        onClick={onApprove}
-      >
-        Approve merge
-      </button>
-    </li>
-  );
-}
-
 export function ApprovalsPage() {
   const heart = useHeart();
-  const qc = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
-  const refresh = () => qc.invalidateQueries({ queryKey: ["state"] });
+  const train = useTrain();
+  const waiting = train.data?.waiting ?? [];
+  const actions = heart.data?.pendingActions ?? [];
   return (
     <div className="mx-auto max-w-3xl p-4">
       <h1 className="mb-1 text-xl font-semibold">Approvals</h1>
@@ -512,35 +488,28 @@ export function ApprovalsPage() {
         Merges and writes ask for Face ID or Touch ID. A head's card actions need only a tap, here or in its
         chat.
       </p>
-      {error && <p className="mb-3 text-danger">{error}</p>}
-      <ul className="flex flex-col gap-2">
-        {heart.data?.approvals.map((key) => {
-          const [project = "", card = ""] = key.split("/");
-          return (
-            <MergeApproval
-              key={key}
-              project={project}
-              card={card}
-              onApprove={async () => {
-                try {
-                  await api("POST", `/api/cards/${project}/${card}/approve`);
-                  await refresh();
-                } catch (e) {
-                  setError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-            />
-          );
-        })}
-        {heart.data?.pendingActions.map((a) => (
-          <li key={a.id}>
-            <PendingActionItem action={a} />
-          </li>
-        ))}
-        {(heart.data?.approvals.length ?? 0) + (heart.data?.pendingActions.length ?? 0) === 0 && (
-          <p className="text-muted">Nothing waiting for you.</p>
+      {train.error && <p className="mb-3 text-danger">{String(train.error)}</p>}
+      <section aria-labelledby="waiting-for-you" className="mb-6">
+        <h2 id="waiting-for-you" className="mb-2 text-lg font-semibold">
+          Waiting for you
+        </h2>
+        <ApprovalBatch waiting={waiting} />
+        {actions.length > 0 && (
+          <ul className="mt-3 flex flex-col gap-2">
+            {actions.map((a) => (
+              <li key={a.id}>
+                <PendingActionItem action={a} />
+              </li>
+            ))}
+          </ul>
         )}
-      </ul>
+      </section>
+      <section aria-labelledby="merge-queue">
+        <h2 id="merge-queue" className="mb-2 text-lg font-semibold">
+          Merge queue
+        </h2>
+        <QueueList queue={train.data?.queue ?? []} removed={train.data?.removed ?? []} />
+      </section>
     </div>
   );
 }

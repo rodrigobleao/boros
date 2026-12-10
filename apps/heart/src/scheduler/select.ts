@@ -29,6 +29,8 @@ export interface SchedulingInput {
    * a reservation that waits for one of them while it holds back what that one waits for is a cycle (FIX-110).
    */
   waitsOn?: ReadonlyMap<string, readonly string[]>;
+  /** Cards approved and waiting in the merge queue: a card depending on one of them may start from its branch. */
+  queued?: ReadonlySet<string>;
 }
 
 /** A reservation held longer than this is released, with a log line (FIX-110). */
@@ -57,12 +59,21 @@ export function frozenContracts(cards: Card[]): Set<string> {
   return new Set(cards.flatMap((c) => c.consumes).filter((id) => !pending.has(id)));
 }
 
-/** What a card waits for: each dependency that is not done, each consumed contract that is not frozen. */
-export function blockers(card: Card, byId: Map<string, Card>, frozen: Set<string>): string[] {
-  const deps = card.dependsOn
+/**
+ * What a card waits for: each dependency that is not done, each consumed contract that is not frozen. A single
+ * dependency waiting in the merge queue (`queued`, FIX-57) does not hold it: the card starts from that card's branch.
+ */
+export function blockers(
+  card: Card,
+  byId: Map<string, Card>,
+  frozen: Set<string>,
+  queued: ReadonlySet<string> = new Set(),
+): string[] {
+  const open = card.dependsOn
     .map((id) => ({ id, status: byId.get(id)?.status }))
-    .filter((d) => d.status !== "done")
-    .map((d) => `${d.id} (${d.status ?? "no such card"})`);
+    .filter((d) => d.status !== "done");
+  const fromQueue = open.length === 1 && open[0] !== undefined && queued.has(open[0].id);
+  const deps = (fromQueue ? [] : open).map((d) => `${d.id} (${d.status ?? "no such card"})`);
   const contracts = card.consumes
     .filter((c) => !frozen.has(c))
     .map((c) => `contract ${c} (produced by an unfinished card)`);
@@ -70,8 +81,13 @@ export function blockers(card: Card, byId: Map<string, Card>, frozen: Set<string
 }
 
 /** A card is ready when its status is ready and nothing blocks it: every dependency done, every contract frozen. */
-export function isReady(card: Card, byId: Map<string, Card>, frozen: Set<string>): boolean {
-  return card.status === "ready" && blockers(card, byId, frozen).length === 0;
+export function isReady(
+  card: Card,
+  byId: Map<string, Card>,
+  frozen: Set<string>,
+  queued?: ReadonlySet<string>,
+): boolean {
+  return card.status === "ready" && blockers(card, byId, frozen, queued).length === 0;
 }
 
 /** How many open cards depend on this one, directly or transitively (the critical path weight). */
@@ -136,7 +152,7 @@ export function orderReady(ready: Card[], all: Card[]): Card[] {
 /** Ready cards in selection order. */
 export function readyQueue(input: SchedulingInput): Card[] {
   const byId = new Map(input.cards.map((c) => [c.id, c]));
-  const ready = input.cards.filter((c) => isReady(c, byId, input.frozenContracts));
+  const ready = input.cards.filter((c) => isReady(c, byId, input.frozenContracts, input.queued));
   return orderReady(ready, input.cards);
 }
 

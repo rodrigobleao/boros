@@ -66,6 +66,8 @@ export class RunnerRun {
         this.resumable.forget("fang", project.slug, card.id);
         // Nor any quota wake-up: a parked card's stays until it is due.
         this.d.wakeups?.clear(project.slug, card.id);
+        // Nor a place in the merge queue (a merged card left it already).
+        this.d.queue?.leave(project.slug, card.id, `its run ended: ${outcome ?? "it crashed"}`);
       }
       this.restarts.delete(key);
       this.active.delete(key);
@@ -139,7 +141,12 @@ export class RunnerRun {
     try {
       await this.d.setCardStatus(project, card, "in_progress");
       this.d.db.kvSet(`branch:${project.slug}/${card.id}`, branch);
-      const start = await this.openWorktree(project, card, git, worktree, branch, base);
+      // A card whose dependency waits in the merge queue starts from that card's branch (FIX-57).
+      const from = await this.queueStart(project, card, git, hasRemote);
+      const start = await this.openWorktree(project, card, git, worktree, branch, from?.ref ?? base);
+      if (from && !start.resumed) this.recordQueueBase(project.slug, card.id, from);
+      // What the card itself changed is read against where it started: its queued dependency's work is not its own.
+      const work = this.queueBaseOf(project.slug, card.id)?.sha ?? base;
       const retry = this.retryOf(project.slug, card.id);
       const startSha = await new Git(worktree).head();
       // Read in every run, so a reason recorded for a run that never restarted does not outlive it.
@@ -247,7 +254,7 @@ export class RunnerRun {
                 : implement,
             );
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
-      await this.followUp(project, card, report.findings, fang.id, worktree, base);
+      await this.followUp(project, card, report.findings, fang.id, worktree, work);
       if (report.status === "blocked")
         return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
 
@@ -256,12 +263,12 @@ export class RunnerRun {
       const inScope = scopeMatcher(card);
       const wt = new Git(worktree);
       await wt.commitAll(report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`);
-      const changed = await wt.changedFiles(base);
+      const changed = await wt.changedFiles(work);
       // Lessons the heart committed to this branch, before they left card branches, are not the fang's changes.
       const heartLessons =
         start.resumed &&
         changed.includes(LESSONS_FILE) &&
-        (await branchHasOnlyHeartLessons(wt, card.id, base, heartLessonDiffs));
+        (await branchHasOnlyHeartLessons(wt, card.id, work, heartLessonDiffs));
       const outside = changed.filter((f) => !inScope(f) && !(heartLessons && f === LESSONS_FILE));
       if (outside.length > 0) {
         return await this.stop(
@@ -300,7 +307,7 @@ export class RunnerRun {
         card,
         risk,
         worktree,
-        base,
+        base: work,
         branch,
         hasRemote,
         fang: fang.id,
@@ -315,19 +322,17 @@ export class RunnerRun {
       const firstPass = !retry && rounds === 1 && !this.escalated.has(fang.id);
       this.escalated.delete(fang.id);
       // Approval for high risk (decision 23).
+      // It holds no agent slot while it waits, and joins the merge queue once approved (FIX-57).
       if (needsApproval(risk, s.quality.approvalRisks)) {
-        if (!(await this.approvedBefore(project.slug, card.id, git, branch))) {
-          await this.d.setCardStatus(project, card, "awaiting_approval");
-          this.d.notify(
-            "card.high_risk_approval",
-            `${card.id} needs your approval`,
-            `High-risk change ready to merge: ${pr.url}`,
-            `/p/${project.slug}/board`,
-          );
-          await this.awaitApproval(project.slug, card.id);
-          if (!this.cancelledWhy(project, card)) await this.keepApproval(project.slug, card.id, git, branch);
-        }
-        if (!this.cancelledWhy(project, card)) await this.startMerging(project, card);
+        const approval = await this.waitForApproval(project, card, {
+          git,
+          worktree: wt,
+          base: work,
+          branch,
+          pr,
+        });
+        if (approval.kind === "dropped")
+          return await this.dropToReady(project, card, fang.id, approval.reason);
       }
       const outcome = await this.swallow({
         project,

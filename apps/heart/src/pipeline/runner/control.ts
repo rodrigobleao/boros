@@ -29,6 +29,8 @@ export class RunnerControl {
     if (!entry) return false;
     entry.cancelled = reason;
     entry.pauseFor = null;
+    // Out of the merge queue at once: a card waiting for its turn never holds the cards behind it.
+    this.d.queue?.leave(project, cardId, `cancelled: ${reason}`);
     this.pauses.get(key)?.wake();
     this.wakeParked(key);
     if (entry.fang) {

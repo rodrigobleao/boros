@@ -36,7 +36,9 @@ type MergeStep =
   | { kind: "conflict" }
   | { kind: "ci_cancelled" }
   | { kind: "ci_failed"; ci: CiRead | null }
-  | { kind: "unverified"; missing: string[]; sha: string };
+  | { kind: "unverified"; missing: string[]; sha: string }
+  /** It turned a merge queue batch red (FIX-57): these checks failed with it on top of the cards ahead. */
+  | { kind: "queue_red"; checks: string[] };
 
 /** What a swallow needs to merge a card, or to heal its red pull request first. */
 export interface HealInput {
@@ -60,7 +62,12 @@ export interface HealInput {
 export type HealOutcome =
   | { kind: "merged"; firstPass: boolean }
   | { kind: "ended"; outcome: Outcome }
-  | { kind: "unmerged"; why: "conflict" | "ci_cancelled" | "ci_failed" };
+  | {
+      kind: "unmerged";
+      why: "conflict" | "ci_cancelled" | "ci_failed";
+      /** Set when the merge queue found it the culprit of a red batch: the checks that failed. */
+      queue?: string[];
+    };
 
 /** Self-healing CI (HEART-29): the merge of a card whose pull request may be red, and the fixes that heal it. */
 export class RunnerCi {
@@ -90,15 +97,28 @@ export class RunnerCi {
       if (this.cancelledWhy(project, card))
         return await ended(this.cancelled(project, card, m.fang, worktree));
       if (!red) {
-        const step: MergeStep = await this.d.mergeLock(async (): Promise<MergeStep> => {
+        const lockStep = async (tested: boolean): Promise<MergeStep> => {
           if (this.cancelledWhy(project, card)) return { kind: "cancelled" };
+          const title = `${card.type}(${card.id}): ${card.title}`;
           if (hasRemote) {
             // Another card may have merged meanwhile: bring the branch up to date.
             await m.git.tryRun("fetch", "origin");
+            // Started from a queued dependency that was dropped since: its work leaves this branch (FIX-57).
+            if (!(await this.offDroppedBase(project, card, wt, base))) return { kind: "conflict" };
             // New migrations take their numbers now, after those already merged (FIX-108, ADR 0052).
-            const title = `${card.type}(${card.id}): ${card.title}`;
             if (!(await bringUpToDate(wt, worktree, base, title)).ok) return { kind: "conflict" };
             await wt.run("push", "--force-with-lease", "origin", branch);
+          }
+          // CI passed on it together with the cards ahead (FIX-57): it merges without waiting for its own run, unless
+          // the repository requires one, which it then waits for.
+          if (tested) {
+            this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
+            if (this.cancelledWhy(project, card)) return { kind: "cancelled" };
+            const merged = await this.d.backend
+              .merge(project, card, pr.number, title)
+              .then(() => true)
+              .catch(() => false);
+            if (merged) return { kind: "merged" };
           }
           const finished = await this.finishedCi(project, card, branch, stale);
           stale = new Set();
@@ -114,9 +134,11 @@ export class RunnerCi {
           // CI passed: an earlier failure's log no longer says anything about the work.
           this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
           if (this.cancelledWhy(project, card)) return { kind: "cancelled" };
-          await this.d.backend.merge(project, card, pr.number, `${card.type}(${card.id}): ${card.title}`);
+          await this.d.backend.merge(project, card, pr.number, title);
           return { kind: "merged" };
-        });
+        };
+        const step: MergeStep = await this.queueTurn(m, lockStep, mustPass.length > 0);
+        if (step.kind === "queue_red") return { kind: "unmerged", why: "ci_failed", queue: step.checks };
         if (step.kind === "merged") return { kind: "merged", firstPass };
         if (step.kind === "cancelled") return await ended(this.cancelled(project, card, m.fang, worktree));
         if (step.kind === "unverified")
@@ -215,6 +237,34 @@ export class RunnerCi {
       fixPushed = true;
       red = null;
     }
+  }
+
+  /**
+   * The card's turn in the merge queue (FIX-57): its merge step runs once the cards ahead of it merged, or together
+   * with the cards it was tested with. Without a queue, the step only takes the merge lock. `solo`: its own CI must
+   * pass (jobs that failed before a fix), so it is never tested only in a batch.
+   */
+  async queueTurn(
+    this: CardRunner,
+    m: HealInput,
+    lockStep: (tested: boolean) => Promise<MergeStep>,
+    solo: boolean,
+  ): Promise<MergeStep> {
+    const queue = this.d.queue;
+    if (!queue) return await this.d.mergeLock(() => lockStep(false));
+    const { project, card } = m;
+    // Its files are its own work: read against its queued dependency's commit when it started from one.
+    const from = this.queueBaseOf(project.slug, card.id)?.sha ?? m.base;
+    const entry = await this.queueEntry(project, card, new Git(m.worktree), from, m.pr, solo);
+    const turn = await queue.turn(entry, lockStep, (r) =>
+      r.kind === "merged" ? null : `it did not merge: ${r.kind.replace("_", " ")}`,
+    );
+    if (turn.kind === "ran") return turn.result;
+    if (turn.kind === "red") return { kind: "queue_red", checks: turn.checks };
+    // Left the queue before its turn: only a cancellation (or a drop, which cancels) takes it out.
+    const active = this.active.get(`${project.slug}/${card.id}`);
+    if (active && !active.cancelled) active.cancelled = turn.reason;
+    return { kind: "cancelled" };
   }
 
   /**
@@ -397,20 +447,16 @@ export class RunnerCi {
     if (m.hasRemote) await wt.push(m.branch, { rewritten: true });
     // A high-risk card merges only the files the user approved: a fix changes them, so it asks again.
     if (needsApproval(m.risk, this.d.settings.get().quality.approvalRisks)) {
-      if (!(await this.approvedBefore(project.slug, card.id, m.git, m.branch))) {
-        await this.d.setCardStatus(project, this.current(project, card), "awaiting_approval");
-        this.d.notify(
-          "card.high_risk_approval",
-          `${card.id} needs your approval`,
-          "CI failed and was fixed: the fixed change is ready to merge",
-          `/p/${project.slug}/board`,
-        );
-        await this.awaitApproval(project.slug, card.id);
-        if (this.cancelledWhy(project, card))
-          return stopped(await this.cancelled(project, card, fang, worktree));
-        await this.keepApproval(project.slug, card.id, m.git, m.branch);
-      }
-      await this.startMerging(project, this.current(project, card));
+      const approval = await this.waitForApproval(project, card, {
+        git: m.git,
+        worktree: wt,
+        base,
+        branch: m.branch,
+        pr: m.pr,
+      });
+      if (approval.kind === "dropped")
+        return stopped(await this.dropToReady(project, card, fang, approval.reason));
+      if (approval.kind === "cancelled") return stopped(await this.cancelled(project, card, fang, worktree));
     } else await this.d.setCardStatus(project, this.current(project, card), "review");
     return { kind: "pushed" };
   }

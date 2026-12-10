@@ -1,8 +1,16 @@
 import { cpus, loadavg, tmpdir } from "node:os";
-import { type Card, type FeastState, type Project, RUNTIMES } from "@boros/shared";
+import {
+  type ApproveBatchRequest,
+  type Card,
+  type FeastState,
+  type Project,
+  type QueueEntryView,
+  RUNTIMES,
+} from "@boros/shared";
 import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
 import { FREE_RETRY } from "../pipeline/recovery";
+import { type Combined, testCombined } from "../queue/combined";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
 import { freeDiskGb } from "../scheduler/environment";
 import type { RunSample } from "../scheduler/estimate";
@@ -72,6 +80,12 @@ export class HeartScheduling {
       waited: this.scopeWaits.waited(slug),
       released,
       waitsOn: this.runningWaits(),
+      queued: new Set(
+        this.queue
+          .view(slug)
+          .queue.filter((e) => e.state !== "approval")
+          .map((e) => e.card),
+      ),
     };
   }
 
@@ -304,6 +318,47 @@ export class HeartScheduling {
     return { ...card, title, description, tokenBudget, priorityCritical };
   }
 
+  /** Run CI on merge queue cards together on top of their repository's default branch (FIX-57). */
+  async testCombined(this: Heart, slug: string, cards: QueueEntryView[]): Promise<Combined> {
+    const project = this.projects.list().find((p) => p.slug === slug);
+    if (!project) return { state: "none" };
+    return await testCombined(
+      {
+        backend: this.d.backend,
+        worktreesDir: this.d.paths.worktrees,
+        branchOf: (p, card) => this.d.db.kvGet(`branch:${p}/${card}`),
+        ...(this.d.checksPollMs !== undefined ? { pollMs: this.d.checksPollMs } : {}),
+        ...(this.d.queueNoneGraceMs !== undefined ? { noneGraceMs: this.d.queueNoneGraceMs } : {}),
+      },
+      project,
+      cards,
+    );
+  }
+
+  /**
+   * The user's answer to an approval batch, after one biometric confirmation: every kept card is approved and merges
+   * through the queue; every dropped card goes back to Ready (or Cancelled) with the reason. Returns the cards that
+   * were no longer waiting.
+   */
+  approveBatch(
+    this: Heart,
+    request: ApproveBatchRequest,
+  ): { approved: string[]; dropped: string[]; gone: string[] } {
+    const approved: string[] = [];
+    const dropped: string[] = [];
+    const gone: string[] = [];
+    for (const d of request.drop) {
+      const reason = d.reason?.trim() || "dropped by the user from the approval batch";
+      if (this.runner.drop(d.project, d.card, d.to, reason)) dropped.push(`${d.project}/${d.card}`);
+      else gone.push(`${d.project}/${d.card}`);
+    }
+    for (const a of request.approve) {
+      if (this.runner.approve(a.project, a.card)) approved.push(`${a.project}/${a.card}`);
+      else gone.push(`${a.project}/${a.card}`);
+    }
+    return { approved, dropped, gone };
+  }
+
   async mergeLock<T>(this: Heart, fn: () => Promise<T>): Promise<T> {
     this.merging++;
     const next = this.mergeChain.then(fn, fn).finally(() => {
@@ -319,7 +374,8 @@ export class HeartScheduling {
       cpu: Math.min(1, (loadavg()[0] ?? 0) / Math.max(1, cpus().length)),
       memory: memoryInUse(),
       rateLimitedRecently: this.usage.rateLimitedRecently(),
-      mergeQueue: 0,
+      // A long merge queue lowers parallelism: more cards would only wait there (FIX-57).
+      mergeQueue: this.queue.view().queue.length,
       freeDiskGb: freeDiskGb([this.d.paths.worktrees, tmpdir(), ...this.agentTempDirs]),
     };
   }
@@ -351,7 +407,12 @@ export class HeartScheduling {
   /** Running cards that hold an agent slot: neither parked (their slot is free) nor in the express slot. */
   activeCount(this: Heart): number {
     const parked = new Set(this.runner.parkedCards().map((p) => `${p.project}/${p.card}`));
-    return [...this.running.keys()].filter((k) => !parked.has(k) && k !== this.express).length;
+    // A card waiting for the user's approval holds no agent slot (FIX-57): its work is done until it merges.
+    return [...this.running.keys()].filter((k) => {
+      if (parked.has(k) || k === this.express) return false;
+      const slash = k.indexOf("/");
+      return !this.runner.awaitingApproval(k.slice(0, slash), k.slice(slash + 1));
+    }).length;
   }
 
   /** Whether a critical fix (never another type: the slot is for bugs) runs in the express slot now (a parked one leaves it free). */

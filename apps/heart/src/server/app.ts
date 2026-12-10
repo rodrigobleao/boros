@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AcknowledgeDigestRequest,
+  ApproveBatchRequest,
   ClientMessage,
   Command,
   CreateChatRequest,
@@ -659,6 +660,27 @@ export function createApp(d: AppDeps) {
       console.error(`approve ${project}/${id}: reading the card failed`, e);
     }
     return c.json({ ok: status === "merging" || status === "done" });
+  });
+  // The Approvals page (FIX-57): cards waiting for the user's approval and the merge queue, per project or for all.
+  app.get("/api/projects/:slug/train", (c) => c.json(h.queue.view(c.req.param("slug"))));
+  app.get("/api/train", (c) => c.json(h.queue.view()));
+  // An approval batch: every kept card approved, every dropped card back to Ready or Cancelled, one Face ID.
+  app.post("/api/train/approve", async (c) => {
+    const denied = requireElevation(c);
+    if (denied) return denied;
+    const raw = await c.req.text();
+    let body: ApproveBatchRequest;
+    try {
+      body = ApproveBatchRequest.parse(raw ? JSON.parse(raw) : {});
+    } catch (e) {
+      return c.json({ error: `invalid approval batch: ${e instanceof Error ? e.message : String(e)}` }, 400);
+    }
+    const result = h.approveBatch(body);
+    for (const key of result.approved) {
+      const slash = key.indexOf("/");
+      tapped(key.slice(0, slash), key.slice(slash + 1), "approval");
+    }
+    return c.json(result);
   });
   // Retrying a blocked card is a card action: the passkey session's tap is enough, as in the chat.
   app.post("/api/cards/:project/:id/retry", async (c) => {
