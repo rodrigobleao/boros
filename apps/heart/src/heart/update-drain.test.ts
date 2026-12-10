@@ -21,6 +21,14 @@ import type { FakeAdapter, FakeScript } from "../runtimes/fake";
 
 afterEach(stopHeart);
 
+/**
+ * Every test runs real git (clones, worktrees, merges) behind a heart: on a loaded CI runner a single wait took
+ * longer than until()'s 25-second default, which then failed with a misleading assertion (FIX-127). Waits and tests
+ * get room for that; a heart that never gets there still fails.
+ */
+const WAIT = 120_000;
+const SLOW = { timeout: 180_000 };
+
 /** boros's own checkout, cloned from a bare origin: each squash merge of a boros card adds one commit to main. */
 function borosCheckout() {
   const root = tempDir("update-drain");
@@ -150,7 +158,7 @@ const asksFirst = (opts: { level: string; instructions: string; resume?: string 
         })
       : report("done");
 
-describe("batched self-updates (FIX-75)", () => {
+describe("batched self-updates (FIX-75)", SLOW, () => {
   it("keeps starting cards while merges are batched, and says when they apply", async () => {
     const t = borosHeart({
       respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
@@ -162,7 +170,7 @@ describe("batched self-updates (FIX-75)", () => {
     await t.add("BOR-3");
 
     await t.heart.command("boros", "eat");
-    await until(() => t.status("BOR-3") === "done");
+    await until(() => t.status("BOR-3") === "done", WAIT);
     await t.heart.idle();
     // Three merges, no restart: every card started while the window was open.
     expect([t.status("BOR-1"), t.status("BOR-2"), t.status("BOR-3")]).toEqual(["done", "done", "done"]);
@@ -183,7 +191,7 @@ describe("batched self-updates (FIX-75)", () => {
     t.settings.update({ scheduler: { updateBatchMinutes: 45 } });
     await t.add("BOR-1", { type: "fix", priorityCritical: true });
     await t.heart.command("boros", "bite", "BOR-1");
-    await until(() => t.restartedOn.length > 0);
+    await until(() => t.restartedOn.length > 0, WAIT);
     expect(t.restartedOn).toEqual([t.c.latest()]);
   });
 
@@ -195,7 +203,7 @@ describe("batched self-updates (FIX-75)", () => {
     t.settings.update({ scheduler: { updateBatchMinutes: 45 } });
     await t.add("BOR-1", { type: "feat", priorityCritical: true });
     await t.heart.command("boros", "bite", "BOR-1");
-    await until(() => t.status("BOR-1") === "done");
+    await until(() => t.status("BOR-1") === "done", WAIT);
     await t.heart.idle();
     await t.heart.tick();
     expect(t.restartedOn).toEqual([]);
@@ -204,19 +212,24 @@ describe("batched self-updates (FIX-75)", () => {
   });
 });
 
-describe("the drain of a self-update (FIX-75)", () => {
+describe("the drain of a self-update (FIX-75)", SLOW, () => {
   /**
    * BOR-1 runs (it waits for the user) while an update drains: past fixes took 5 minutes, features two hours. Ready: a
    * small fix, a long feature, and a small fix whose write scope overlaps BOR-1's.
    */
   async function draining() {
-    const t = borosHeart({ respond: asksFirst, writes: { "notes/a.md": "a\n" } });
+    // Each card writes inside its own write scope: a file outside it blocks the card instead of finishing it.
+    const t = borosHeart({
+      respond: asksFirst,
+      writes: (opts): Record<string, string> =>
+        opts.instructions.includes("Card BOR-2") ? { "docs/a.md": "a\n" } : { "notes/a.md": "a\n" },
+    });
     t.settings.update({ scheduler: { maxAgents: 4 } });
     await history(t, "fix", 5, 5, 6);
     await history(t, "feat", 120, 120, 130);
     await t.add("BOR-1", { type: "fix" });
     await t.heart.command("boros", "bite", "BOR-1");
-    await until(() => t.status("BOR-1") === "needs_decision");
+    await until(() => t.status("BOR-1") === "needs_decision", WAIT);
     await t.add("BOR-2", { type: "fix", writeScope: ["docs/**"] });
     await t.add("BOR-3", { type: "feat", writeScope: ["other/**"] });
     await t.add("BOR-4", { type: "fix", writeScope: ["notes/**"] });
@@ -231,7 +244,8 @@ describe("the drain of a self-update (FIX-75)", () => {
     const drain = t.heart.updater.drain();
     expect(drain).not.toBeNull();
     await t.heart.command("boros", "eat");
-    await until(() => t.status("BOR-2") === "done");
+    await until(() => t.status("BOR-2") === "done", WAIT);
+    expect(t.status("BOR-2")).toBe("done");
     const note = t.backend.comments.find((c) => c.card === "BOR-2" && c.body.includes("backfill"));
     expect(note?.body).toContain(
       `backfill: fits before the update at ${clock(new Date(drain?.deadline ?? 0))}`,
@@ -243,7 +257,8 @@ describe("the drain of a self-update (FIX-75)", () => {
   it("never backfills a card whose write scope overlaps a running card's", async () => {
     const t = await draining();
     await t.heart.command("boros", "eat");
-    await until(() => t.status("BOR-2") === "done");
+    await until(() => t.status("BOR-2") === "done", WAIT);
+    expect(t.status("BOR-2")).toBe("done");
     await t.heart.tick();
     expect(t.status("BOR-4")).toBe("ready");
     expect(t.db.all("SELECT id FROM sessions WHERE card_id = 'BOR-4'")).toEqual([]);
@@ -255,7 +270,7 @@ describe("the drain of a self-update (FIX-75)", () => {
     await history(t, "feat", 120, 120, 130);
     await t.add("BOR-1");
     await t.heart.command("boros", "bite", "BOR-1");
-    await until(() => t.status("BOR-1") === "needs_decision");
+    await until(() => t.status("BOR-1") === "needs_decision", WAIT);
     t.c.merge("another merge");
     t.heart.updater.merged(t.project);
     await t.heart.tick();
@@ -275,7 +290,7 @@ describe("the drain of a self-update (FIX-75)", () => {
     await history(t, "feat", 5, 5, 5);
     await t.add("BOR-1");
     await t.heart.command("boros", "bite", "BOR-1");
-    await until(() => t.status("BOR-1") === "needs_decision");
+    await until(() => t.status("BOR-1") === "needs_decision", WAIT);
     t.c.merge("another merge");
     t.heart.updater.merged(t.project);
     await t.heart.tick();
@@ -292,7 +307,7 @@ describe("the drain of a self-update (FIX-75)", () => {
     t.settings.update({ scheduler: { updateDrainMinutes: 0 } });
     await t.add("BOR-1");
     await t.heart.command("boros", "bite", "BOR-1");
-    await until(() => agents(t.fake, "investigator")[0]?.messages.length === 1);
+    await until(() => agents(t.fake, "investigator")[0]?.messages.length === 1, WAIT);
     expect(t.status("BOR-1")).toBe("review");
     t.c.merge("another merge");
     t.heart.updater.merged(t.project);
