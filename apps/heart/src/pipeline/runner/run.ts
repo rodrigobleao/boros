@@ -82,7 +82,9 @@ export class RunnerRun {
     const why = `The run crashed: ${error instanceof Error ? error.message : String(error)}`;
     const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
     try {
-      const now = (await this.d.backend.listCards(project)).find((c) => c.id === card.id);
+      // A GitHub that cannot be listed must not leave the card in progress: the cached card decides (FIX-171).
+      const cards = await this.d.backend.listCards(project).catch(() => [this.current(project, card)]);
+      const now = cards.find((c) => c.id === card.id);
       if (now && (now.status === "done" || now.status === "cancelled")) return;
       const worktree = join(this.d.worktreesDir, project.slug, card.id);
       const kept = await this.keepStopped(project, card, worktree, `wip(${card.id}): crashed`).catch(
@@ -148,6 +150,7 @@ export class RunnerRun {
     let merged = false;
     try {
       await this.d.setCardStatus(project, card, "in_progress");
+      this.holdWhileGitHubFails();
       this.d.db.kvSet(`branch:${project.slug}/${card.id}`, branch);
       // A card whose dependency waits in the merge queue starts from that card's branch (FIX-57).
       const from = await this.queueStart(project, card, git, hasRemote);
