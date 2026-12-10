@@ -19,10 +19,11 @@ function proofSetup(maps: unknown[], lint: boolean[] = []) {
   const checks: string[] = [];
   let turn = 0;
   const backend = new MemoryBackend();
+  const open: CardsBackend["openPullRequest"] = backend.openPullRequest.bind(backend);
   const recording: CardsBackend = Object.assign(backend, {
     openPullRequest: async (...args: Parameters<CardsBackend["openPullRequest"]>) => {
-      bodies.push(args[2].body);
-      return MemoryBackend.prototype.openPullRequest.apply(backend, args);
+      bodies.push(args[5]);
+      return open(...args);
     },
   });
   const t = setup(
