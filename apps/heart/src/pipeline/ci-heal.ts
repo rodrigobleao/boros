@@ -476,8 +476,9 @@ export class RunnerCi {
 
   /**
    * One attempt to fix a red pull request, outside the merge lock: the fang gets the failed jobs and their logs. A
-   * fix that changes or deletes a test file of the default branch, or changes nothing, is rejected and undone; one
-   * that stands is reviewed and pushed. The fang may report the failure unrelated to its change instead.
+   * fix that, in a test file of the default branch, changes, deletes or adds lines among the default branch's own (the
+   * card's own lines may be rewritten), or a fix that changes nothing, is rejected and undone; one that stands is
+   * reviewed and pushed. The fang may report the failure unrelated to its change instead.
    */
   async fixCi(
     this: CardRunner,
@@ -560,7 +561,7 @@ export class RunnerCi {
       const tests = await touchedBaseTests(wt, base, before);
       if (tests.length > 0)
         return await undo(
-          `it modifies or deletes test files of the default branch (${tests.join(", ")}). Fix the code, never the tests.`,
+          `it modifies or deletes test files of the default branch (${tests.join(", ")}): in them it changes, deletes or adds lines among the default branch's own. Fix the code; in those files change only the lines your card added.`,
         );
       return null;
     };
