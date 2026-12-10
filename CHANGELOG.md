@@ -6,6 +6,16 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-10
+
+### Added
+
+- Merge queue for every card: each merge is tested on top of main and the cards ahead; high-risk cards join it only after a durable approval; a red batch drops the culprit by itself (FIX-57)
+
+### Fixed
+
+- An update's urgency survives a heart restart: a critical merge never falls back into the batch window (FIX-128)
+
 ## [0.4.2] - 2026-12-10
 
 ### Added
