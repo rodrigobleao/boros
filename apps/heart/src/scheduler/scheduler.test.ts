@@ -338,6 +338,18 @@ describe("reservations that cannot clear (FIX-110)", () => {
     expect(plan.broken).toEqual([{ by: "OLD-1", card: "NEW-1", until: "X-1" }]);
   });
 
+  it("reserves only the files an aged card's globs can match, never their whole folder (FIX-150)", () => {
+    const cards = [
+      card({ id: "OLD-1", writeScope: ["src/a.ts", "src/b*.test.ts"] }),
+      card({ id: "NEW-1", writeScope: ["src/c.ts"] }),
+      card({ id: "NEW-2", writeScope: ["src/b-levels.test.ts"] }),
+    ];
+    const plan = planBatch({ ...board(), cards }, 4);
+    expect(plan.picked.map((c) => c.id)).toEqual(["NEW-1"]);
+    expect(plan.reserved.get("NEW-2")).toMatchObject({ by: "OLD-1", until: "X-1" });
+    expect(plan.reserved.has("NEW-1")).toBe(false);
+  });
+
   it("lets other cards take the files of a released reservation, the aged card still first", () => {
     const plan = planBatch({ ...board(), released: new Set(["OLD-1"]) }, 4);
     expect(plan.picked.map((c) => c.id)).toEqual(["NEW-1"]);

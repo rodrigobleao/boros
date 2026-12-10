@@ -1,7 +1,7 @@
 import type { Card } from "@boros/shared";
 import picomatch from "picomatch";
 import { isRegistry } from "../db/migration-numbering";
-import { type Scope, scopesOverlap, staticPrefix } from "./scope";
+import { foldersOverlap, type Scope, scopesOverlap, staticPrefix } from "./scope";
 
 /**
  * Optimistic concurrency (FIX-87). Two cards whose write scopes overlap may still run at once: most overlaps never
@@ -199,6 +199,16 @@ export function symbolsOf(card: Card | undefined): Set<string> {
   return out;
 }
 
+/**
+ * Whether two scopes may write the same file under the rules: some path matches both (scopesOverlap), or both lie in
+ * the exclusive paths and share a folder (foldersOverlap), since exclusive files such as migrations are ordered by
+ * folder, not by name (FIX-150).
+ */
+export function scopesMeet(a: Scope, b: Scope, rules: ConcurrencyRules): boolean {
+  if (scopesOverlap(a, b)) return true;
+  return foldersOverlap(a, b) && within(a, rules.exclusive) && within(b, rules.exclusive);
+}
+
 /** The narrower of two overlapping scopes: what both may write. */
 export function region(a: Scope, b: Scope): Scope {
   return staticPrefix(a.glob).length >= staticPrefix(b.glob).length ? a : b;
@@ -216,7 +226,7 @@ export function overlapKind(
   rules: ConcurrencyRules,
   shared: Set<string> = sharedSymbols(ca.card, cb.card),
 ): OverlapKind {
-  if (!scopesOverlap(a, b)) return { kind: "none" };
+  if (!scopesMeet(a, b, rules)) return { kind: "none" };
   const r = region(a, b);
   if (within(r, rules.mergeable)) return { kind: "none" };
   if (onlyNewMigrations(a, b, r, rules)) return { kind: "none" };

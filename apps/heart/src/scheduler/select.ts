@@ -5,9 +5,10 @@ import {
   type Holder,
   region,
   STRICT_RULES,
+  scopesMeet,
   within,
 } from "./concurrency";
-import { parseScope, type Scope, scopesOverlap } from "./scope";
+import { parseScope, type Scope } from "./scope";
 
 export interface SchedulingInput {
   cards: Card[];
@@ -272,7 +273,7 @@ function reservationOn(
   for (const h of held) {
     if (h.by === me.id) continue;
     for (const s of me.scopes) {
-      if (!scopesOverlap(s, h.region)) continue;
+      if (!scopesMeet(s, h.region, rules)) continue;
       const shared = region(s, h.region);
       if (!within(shared, rules.mergeable)) return { reservation: h, glob: shared.glob };
     }

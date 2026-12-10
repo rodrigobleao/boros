@@ -116,7 +116,13 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   merges. Migrations, `scheduler.exclusivePaths`, a code symbol two cards' plans both name and refactors still lock. A
   card that waited more than 2 rounds goes ahead of later cards on the same file; the conflict-share feedback
   (`scheduler/feedback.ts`) lowers the limit by one while conflict rework exceeds `scheduler.maxConflictShare` of the
-  last 20 merges.
+  last 20 merges. Two write scopes overlap (`scheduler/scope.ts`) when they are in the same repository and some path
+  could match both: segments are compared from the root, plain names must be equal and a name with `*` or `?` must
+  be able to match the other (`apps/heart/vitest*.config.ts` never overlaps `apps/heart/src/git.ts`, FIX-150); a `**`
+  or bare `*` segment, other glob syntax, or a scope that ends first (a folder) counts as an overlap. Two scopes that
+  both lie in the exclusive paths (migrations, `scheduler.exclusivePaths`) still overlap when one's folder holds the
+  other (`scopesMeet` in `scheduler/concurrency.ts`), since those files are ordered by folder. An aged card's
+  reservation uses the same rule, so it holds only the files its globs can match.
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's
