@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
@@ -32,7 +32,7 @@ const card = (id: string, extra: Partial<Card> = {}): Card => ({
 
 const project = { slug: "app", name: "App" } as Project;
 
-function cardsFile(cards: Card[]): Promise<string> {
+function board(cards: Card[]) {
   const root = tempDir("board");
   const db = new Db(":memory:");
   for (const c of cards)
@@ -45,7 +45,7 @@ function cardsFile(cards: Card[]): Promise<string> {
       JSON.stringify(c),
       c.createdAt,
     );
-  const board = new StatusBoard({
+  return new StatusBoard({
     db,
     sessions: { messages: () => [], tokens: () => 0 } as unknown as SessionManager,
     runner: { fangOf: () => null, question: () => null } as unknown as CardRunner,
@@ -53,7 +53,11 @@ function cardsFile(cards: Card[]): Promise<string> {
     worktreesDir: join(root, "worktrees"),
     now: () => new Date("2026-12-09T00:00:00Z"),
   });
-  return board.write(project).then(() => readFileSync(join(board.dir("app"), "cards.md"), "utf8"));
+}
+
+function cardsFile(cards: Card[]): Promise<string> {
+  const b = board(cards);
+  return b.write(project).then(() => readFileSync(join(b.dir("app"), "cards.md"), "utf8"));
 }
 
 describe("critical priority in the status file", () => {
@@ -72,5 +76,22 @@ describe("critical priority in the status file", () => {
     const file = await cardsFile([card("APP-1", { type: "fix" })]);
     expect(file).toContain("- status: ready\n");
     expect(file).not.toContain("priority: critical");
+  });
+});
+
+describe("a stopped status board", () => {
+  it("writes nothing for a refresh scheduled after it stopped", async () => {
+    const b = board([card("APP-1")]);
+    b.stop();
+    b.schedule(project, 0);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(existsSync(b.dir("app"))).toBe(false);
+  });
+
+  it("writes nothing when asked to write after it stopped", async () => {
+    const b = board([card("APP-1")]);
+    b.stop();
+    await b.write(project);
+    expect(existsSync(b.dir("app"))).toBe(false);
   });
 });
