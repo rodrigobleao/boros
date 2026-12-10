@@ -60,10 +60,7 @@ describe("expectedHomeId", () => {
     const dir = tempDir("doctor");
     const plist = join(dir, "dev.boros.heart.plist");
     expect(expectedHomeId({}, plist)).toBeUndefined();
-    writeFileSync(
-      plist,
-      heartPlist({ program: ["tsx"], repo: "/r", stateDir: "/s", homeId: ID, logs: "/l", env: {} }),
-    );
+    writeFileSync(plist, heartPlist({ program: ["tsx"], repo: "/r", homeId: ID, logs: "/l", env: {} }));
     expect(expectedHomeId({}, plist)).toBe(ID);
     expect(expectedHomeId({ BOROS_HOME_ID: "env-id" }, plist)).toBe("env-id");
   });
