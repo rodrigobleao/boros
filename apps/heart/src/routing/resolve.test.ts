@@ -55,7 +55,8 @@ function settingsWith(ais: AiEntry[], rows: Partial<Settings["routing"]["matrix"
 
 describe("the routing matrix (ADR 0051)", () => {
   it("reviews a high-risk card with the AI of the high cell and a low-risk card with the low cell's", () => {
-    const s = settingsWith([ai("claude-fable", { model: "fable" })], {
+    // claude-fable is in the defaults' catalogue since the rescue role (HEART-112).
+    const s = settingsWith([], {
       chew: row({ default: ["claude-opus"], high: ["claude-fable"], low: ["codex"] }),
     });
     expect(resolveRole(s, "chew", "high")).toMatchObject({

@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type CardDetails,
+  ROLES,
   RoutingExplanation,
   RoutingPreview,
   type RoutingRow,
@@ -128,7 +129,7 @@ describe("POST /api/routing/explain", () => {
     const r = await call("POST", "/api/routing/explain", { project: "app", card: "APP-1" });
     const explanation = RoutingExplanation.parse(r.body);
     expect(explanation.risk).toBe("high");
-    expect(explanation.roles.map((c) => c.role)).toHaveLength(8);
+    expect(explanation.roles.map((c) => c.role)).toEqual([...ROLES]);
     const handoff = explanation.roles.find((c) => c.role === "handoff");
     expect(handoff?.pick).toBe("claude-sonnet");
     expect(handoff?.chain[0]).toMatchObject({

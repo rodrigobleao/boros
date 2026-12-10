@@ -31,3 +31,7 @@ roles:
   mechanical: [{ runtime: claude, tier: fast }]
   # Answers fangs' questions and autonomous interviews instead of you: the runtime's strongest model by default.
   judge: [{ runtime: claude, tier: reasoning }]
+  # Added with the rescue role (HEART-112), so the old shape still converts to a complete matrix.
+  rescue:
+    - { runtime: claude, tier: reasoning, model: fable }
+    - { runtime: claude, tier: reasoning }
