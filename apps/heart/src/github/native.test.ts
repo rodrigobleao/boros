@@ -632,6 +632,44 @@ describe("GitHub conditional requests on cards", () => {
   });
 });
 
+describe("listing only what changed", () => {
+  async function listed() {
+    const { gh, store } = nativeStore();
+    await store.createCard(project, card({}));
+    await store.createCard(project, card({ id: "WEB-2" }));
+    await store.createCard(project, card({ id: "API-1", repo: "api" }));
+    await store.listCards(project);
+    const from = gh.queries.length;
+    return { gh, store, queries: () => gh.queries.slice(from).map((q) => q.name) };
+  }
+
+  it("keeps the order of the cards, a change among them or not", async () => {
+    const { gh, store, queries } = await listed();
+    await gh.updateIssue("acme/web", 1, { title: "WEB-1 Sign in" });
+    const cards = await store.listCards(project);
+    expect(cards.map((c) => [c.id, c.title])).toEqual([
+      ["WEB-1", "Sign in"],
+      ["WEB-2", "Login"],
+      ["API-1", "Login"],
+    ]);
+    expect(queries()).toEqual(["changedIssues acme/web", "changedIssues acme/api"]);
+  });
+
+  it("includes a card created since the last listing", async () => {
+    const { store, queries } = await listed();
+    await store.createCard(project, card({ id: "WEB-3" }));
+    expect((await store.listCards(project)).map((c) => c.id)).toEqual(["WEB-1", "WEB-2", "WEB-3", "API-1"]);
+    expect(queries()).not.toContain("listIssues acme/web");
+  });
+
+  it("reads every issue again after being asked for changes without ETags", async () => {
+    const { store, queries } = await listed();
+    await store.changes(project, {});
+    await store.listCards(project);
+    expect(queries()).toContain("listIssues acme/web");
+  });
+});
+
 const serverError = () => Object.assign(new Error("Server Error"), { status: 500 });
 
 /** Make the fake GitHub's next `fail.next` issue writes throw `error`. */
