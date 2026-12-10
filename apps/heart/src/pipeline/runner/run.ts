@@ -189,7 +189,8 @@ export class RunnerRun {
         instructions: this.d.instructions.fang(
           [
             brief,
-            await this.relatedFacts(project, card, worktree),
+            // Fetched just above, once for the whole start of the run.
+            await this.relatedFacts(project, card, worktree, { fetch: false }),
             retry
               ? retryBrief(retry, start, branch, defaultBranch)
               : start.resumed
@@ -435,14 +436,19 @@ export class RunnerRun {
     } finally {
       this.merging.delete(`${project.slug}/${card.id}`);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
-      // A held card's worktree holds its work in progress: its next run continues in it.
+      // A held card's worktree holds its work in progress: its next run continues in it. Any other unfinished card
+      // keeps its worktree too, with its dependencies, for its next run.
       if (!this.heldRuns.has(`${project.slug}/${card.id}`)) {
         // Merged work is on the default branch; anything else is kept before the worktree goes.
         const message = `wip(${card.id}): kept at the end of its run`;
         await (merged
           ? git.removeWorktree(worktree)
-          : this.releaseWorktree(project, card, git, worktree, message)
-        ).catch(() => {});
+          : this.cancelledWhy(project, card)
+            ? this.releaseWorktree(project, card, git, worktree, message)
+            : this.restWorktree(project, card, git, worktree, message)
+        ).catch((e: unknown) =>
+          this.d.notify("heart.problem", `Could not tidy up ${card.id}'s worktree`, errorText(e)),
+        );
       }
     }
   }

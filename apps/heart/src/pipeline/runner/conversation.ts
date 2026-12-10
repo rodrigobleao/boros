@@ -14,12 +14,18 @@ export class RunnerConversation {
   /**
    * Fetch the default branch for the card's agents, whose sandbox cannot, and tell them where the cards their card
    * names stand: status from the backend, merged or not from the default branch (squash merges leave the branch's
-   * own commits off it). Empty when the card names no other card.
+   * own commits off it). Empty when the card names no other card. `fetch: false` right after the caller fetched.
    */
-  async relatedFacts(this: CardRunner, project: Project, card: Card, worktree: string): Promise<string> {
+  async relatedFacts(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    worktree: string,
+    { fetch = true }: { fetch?: boolean } = {},
+  ): Promise<string> {
     const git = new Git(worktree);
     const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
-    if (hasRemote) await git.tryRun("fetch", "--prune", "origin");
+    if (fetch && hasRemote) await git.tryRun("fetch", "--prune", "origin");
     const ids = relatedCardIds(card);
     if (ids.length === 0) return "";
     const defaultBranch = await git.defaultBranch();
