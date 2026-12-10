@@ -187,6 +187,10 @@ point. During the drain before a supervisor update:
   the project's past runs of the same type and risk, falling back to the same type, the whole project, then 60
   minutes); the others are checkpointed at once;
 - a card in review or merging is never checkpointed: the restart waits for it, even past the deadline;
+- that wait holds new cards for at most `scheduler.updateDrainMinutes`: past the deadline Ready cards start again
+  while the update stays pending (the same for a heart-only update, and while a rescue or an adoption runs). When what
+  it waited for ends, the update applies as usual and its notification says how long it waited and for what. If other
+  cards reached review meanwhile, new starts are held again for one more window (at least a minute);
 - free slots take small Ready cards whose p80 fits before the deadline, never one whose write scope overlaps a running
   card's; each says `backfill: fits before the update at HH:MM` on its issue;
 - after the restart, the checkpointed cards start again on the first tick, whether or not the project is eating.
