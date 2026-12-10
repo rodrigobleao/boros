@@ -8,6 +8,7 @@ import { effectiveRisk, needsApproval } from "../../scheduler/risk";
 import { parseScope } from "../../scheduler/scope";
 import type { StartSession } from "../../sessions/manager";
 import type { FangReport } from "../../sessions/protocol";
+import { proofMessage, proofSection } from "../proof";
 import { type BlockCause, stopComment } from "../recovery";
 import type { CardRunner } from "../runner";
 import { scopeMatcher } from "../write-request";
@@ -270,42 +271,82 @@ export class RunnerRun {
       if (report.status === "blocked")
         return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
 
-      // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
-      card = this.current(project, card);
-      const inScope = scopeMatcher(card);
-      const wt = new Git(worktree);
-      await wt.commitAll(report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`);
-      // Early integration (ADR 0062): the pull request opens on the current default branch, its conflicts resolved by
-      // this fang. Before the scope check, so a resolution is held to the write scope too. A squash loses the heart's
-      // lessons commits: keep their diffs first.
-      if (start.resumed && heartLessonDiffs.length === 0)
-        heartLessonDiffs = await lessonDiffs(wt, card.id, base);
-      const integrated = await this.integrate(project, card, fang.id, worktree, {
-        base,
-        defaultBranch,
-        hasRemote,
-      });
-      if (integrated.kind === "stopped") return integrated.outcome;
-      const changed = await wt.changedFiles(work);
-      // Lessons the heart committed to this branch, before they left card branches, are not the fang's changes.
-      const heartLessons =
-        start.resumed &&
-        changed.includes(LESSONS_FILE) &&
-        (await branchHasOnlyHeartLessons(wt, card.id, work, heartLessonDiffs));
-      const outside = changed.filter((f) => !inScope(f) && !(heartLessons && f === LESSONS_FILE));
-      if (outside.length > 0) {
-        return await this.stop(
-          project,
-          card,
-          fang.id,
-          worktree,
-          `Changed files outside the write scope: ${outside.join(", ")}`,
-          "out_of_scope",
-          outside,
-        );
+      // The pull request waits until the work is proven (HEART-115): each turn of this loop commits what the fang did,
+      // brings it onto the default branch, holds it to the write scope and checks its proof.
+      let proof = "";
+      // A report the heart wrote, or a resolution alone, implemented nothing: there is nothing new to prove.
+      const implemented = cause !== "conflict" && cause !== "ci_cancelled";
+      let commitMessage = report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`;
+      let changed: string[] = [];
+      for (let asked = 0; ; asked++) {
+        // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
+        card = this.current(project, card);
+        const inScope = scopeMatcher(card);
+        const wt = new Git(worktree);
+        await wt.commitAll(commitMessage);
+        // Early integration (ADR 0062): the pull request opens on the current default branch, its conflicts resolved
+        // by this fang. Before the scope check, so a resolution is held to the write scope too. A squash loses the
+        // heart's lessons commits: keep their diffs first.
+        if (start.resumed && heartLessonDiffs.length === 0)
+          heartLessonDiffs = await lessonDiffs(wt, card.id, base);
+        const integrated = await this.integrate(project, card, fang.id, worktree, {
+          base,
+          defaultBranch,
+          hasRemote,
+        });
+        if (integrated.kind === "stopped") return integrated.outcome;
+        changed = await wt.changedFiles(work);
+        // Lessons the heart committed to this branch, before they left card branches, are not the fang's changes.
+        const heartLessons =
+          start.resumed &&
+          changed.includes(LESSONS_FILE) &&
+          (await branchHasOnlyHeartLessons(wt, card.id, work, heartLessonDiffs));
+        const outside = changed.filter((f) => !inScope(f) && !(heartLessons && f === LESSONS_FILE));
+        if (outside.length > 0) {
+          return await this.stop(
+            project,
+            card,
+            fang.id,
+            worktree,
+            `Changed files outside the write scope: ${outside.join(", ")}`,
+            "out_of_scope",
+            outside,
+          );
+        }
+        if (changed.length === 0)
+          return await this.stop(project, card, fang.id, worktree, "No changes were produced.", "no_changes");
+        if (!implemented) break;
+        const proven = await this.proveWork(project, card, fang.id, worktree, changed, report);
+        if (this.cancelledWhy(project, card)) return await cancelled();
+        if (proven.missing.length === 0 && proven.failures.length === 0) {
+          proof = proofSection(card.acceptance, proven.entries);
+          break;
+        }
+        const message = proofMessage(proven.missing, proven.failures);
+        if (asked >= s.quality.cardFailureLimit)
+          return await this.stop(
+            project,
+            card,
+            fang.id,
+            worktree,
+            `The work is still not proven after ${asked} messages to the fang:\n${[...proven.missing, ...proven.failures].join("\n")}`,
+            "fang_blocked",
+          );
+        const next = await this.converse(project, card, fang.id, worktree, message);
+        if (!next || this.cancelledWhy(project, card)) return await cancelled();
+        await this.followUp(project, card, next.findings, fang.id, worktree, work);
+        if (next.status === "blocked")
+          return await this.stop(project, card, fang.id, worktree, next.summary, this.blockCause(next));
+        // The first report describes the change; the later one adds to it and replaces its map.
+        report = {
+          ...report,
+          decisions: [...new Set([...report.decisions, ...next.decisions])],
+          lessons: [...report.lessons, ...next.lessons],
+          criteria: next.criteria ?? report.criteria,
+        };
+        commitMessage = next.commitMessage ?? `fix(${card.id}): prove the acceptance criteria`;
       }
-      if (changed.length === 0)
-        return await this.stop(project, card, fang.id, worktree, "No changes were produced.", "no_changes");
+      const wt = new Git(worktree);
       // Only a report whose work stands: a card stopped for its scope keeps no decisions.
       await this.recordDecisions(project, card, report, fang.id);
       this.keepLessons(project, card, report);
@@ -320,7 +361,12 @@ export class RunnerRun {
         branch,
         base: defaultBranch,
         title: `${card.type}(${card.id}): ${card.title}`,
-        body: prBody(card, report, references, this.d.decisions?.assumptions(project.slug, card.id) ?? []),
+        body: [
+          prBody(card, report, references, this.d.decisions?.assumptions(project.slug, card.id) ?? []),
+          proof,
+        ]
+          .filter((x) => x !== "")
+          .join("\n\n"),
       });
       this.d.notify("card.pr_opened", `${card.id}: PR opened`, pr.url, `/p/${project.slug}`);
       await this.d.setCardStatus(project, card, "review");
@@ -338,6 +384,7 @@ export class RunnerRun {
         pr: pr.number,
         push: true,
         integrate: { base, defaultBranch },
+        proof,
       });
       if (reviewed.kind === "stopped") return reviewed.outcome;
       const rounds = reviewed.rounds;

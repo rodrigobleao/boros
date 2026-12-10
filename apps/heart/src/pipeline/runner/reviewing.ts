@@ -131,6 +131,8 @@ export class RunnerReviewing {
        * reads the change as it would merge. Absent: rounds review the branch where it is.
        */
       integrate?: { base: string; defaultBranch: string };
+      /** The fang's criteria map (HEART-115), added to the reviewer's brief. */
+      proof?: string;
     },
   ): Promise<
     { kind: "approved"; rounds: number; report: FangReport | null } | { kind: "stopped"; outcome: Outcome }
@@ -149,10 +151,13 @@ export class RunnerReviewing {
       const ready = await this.integrateRound(r);
       if (ready) return ready;
       // The card may have changed while the fang worked (a widened scope, new criteria): review the current one.
-      const reviewBrief = cardBrief(
-        project,
-        { ...this.current(project, card), risk },
-        { references: r.references, preyDir: this.d.preyDir },
+      const reviewBrief = withFacts(
+        cardBrief(
+          project,
+          { ...this.current(project, card), risk },
+          { references: r.references, preyDir: this.d.preyDir },
+        ),
+        r.proof ?? "",
       );
       const widened = await this.widenedFiles(project, this.current(project, card), worktree, base);
       const findings = await this.reviewRound(
@@ -259,10 +264,9 @@ export class RunnerReviewing {
     const ready = await this.integrateRound(r);
     if (ready) return ready;
     const current = this.current(project, card);
-    const reviewBrief = cardBrief(
-      project,
-      { ...current, risk },
-      { references: r.references, preyDir: this.d.preyDir },
+    const reviewBrief = withFacts(
+      cardBrief(project, { ...current, risk }, { references: r.references, preyDir: this.d.preyDir }),
+      r.proof ?? "",
     );
     const widened = await this.widenedFiles(project, current, worktree, base);
     const findings = await this.reviewRound(
