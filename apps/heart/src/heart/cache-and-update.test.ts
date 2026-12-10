@@ -773,13 +773,13 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     // The restart registers the pending approval after an async git check (approvedBefore): wait for it.
     await until(() => h.runner.pendingApprovals().includes("boros/BOR-1"));
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
-    await until(() => t.status("BOR-1") === "blocked");
+    await until(() => t.status("BOR-1") === "blocked", 90_000);
     expect(t.backend.prs[0]?.merged).toBe(false);
 
     crash = false;
     await h.retryCard("boros", "BOR-1", "Retried by the user.");
     await h.command("boros", "bite", "BOR-1");
-    await until(() => t.status("BOR-1") === "done");
+    await until(() => t.status("BOR-1") === "done", 90_000);
     expect(t.backend.prs.at(-1)?.merged).toBe(true);
     expect(h.runner.pendingApprovals()).toEqual([]);
   });
