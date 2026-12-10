@@ -6,7 +6,7 @@ import type { FailedJob } from "../github/ci-log";
 import { bringUpToDate } from "../pipeline/runner/merging";
 
 /** The branch a combined run is pushed to, one per repository, reused by every batch. */
-export const QUEUE_BRANCH = "boros/queue";
+export const QUEUE_BRANCH = "merge-queue";
 
 /** How a batch's combined run on top of the default branch ended. */
 export type Combined =

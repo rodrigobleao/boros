@@ -63,7 +63,7 @@ export function setup(
     /** How long approval requests wait to be told together (FIX-57). */
     approvalBatchMs?: number;
     /**
-     * Test merge queue batches together on the boros/queue branch (FIX-57). Off by default: the in-memory backend
+     * Test merge queue batches together on the merge queue branch (FIX-57). Off by default: the in-memory backend
      * shows no CI on refs, which the queue reads as CI that did not run and waits on.
      */
     combinedCi?: boolean;

@@ -96,9 +96,16 @@ export class RunnerQueueing {
   ): Promise<boolean> {
     const from = this.queueBaseOf(project.slug, card.id);
     if (!from) return true;
+    // Still queued ahead of it: not dropped, it merges first (the queue's order puts dependencies first).
+    if (this.d.queue?.isQueued(project.slug, from.dep)) return true;
     const dep = (await this.d.backend.listCards(project)).find((c) => c.id === from.dep);
+    // Merged just before it in the same batch: its status may not say done yet, its removal does.
+    const merged =
+      dep?.status === "done" ||
+      (this.d.queue?.view(project.slug).removed.some((r) => r.card === from.dep && r.outcome === "merged") ??
+        false);
     this.d.db.run("DELETE FROM kv WHERE key = ?", queueBaseKey(project.slug, card.id));
-    if (dep?.status === "done") return true;
+    if (merged) return true;
     const moved = await wt.tryRun("rebase", "--onto", base, from.sha);
     if (!moved.ok) {
       await wt.tryRun("rebase", "--abort");
