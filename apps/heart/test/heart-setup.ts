@@ -33,6 +33,26 @@ export async function until(cond: () => boolean, timeoutMs = 45_000): Promise<vo
   }
 }
 
+/**
+ * Wait for a condition like `until`, with a richer error when it never holds: it says what was awaited and, from
+ * `state`, what the heart looked like at the deadline, so a Linux-only timeout shows where the run stood (FIX-164).
+ */
+export async function waitFor(
+  what: string,
+  cond: () => boolean,
+  opts: { timeoutMs?: number; state?: () => unknown } = {},
+): Promise<void> {
+  const started = Date.now();
+  const deadline = started + (opts.timeoutMs ?? 45_000);
+  while (!cond()) {
+    if (Date.now() >= deadline) {
+      const state = opts.state ? `\n${JSON.stringify(opts.state(), null, 1)}` : "";
+      throw new Error(`Timed out after ${Date.now() - started} ms waiting for ${what}.${state}`);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
 export type HeartUpdate = NonNullable<ConstructorParameters<typeof Heart>[0]["update"]>;
 
 let heart: Heart | null = null;

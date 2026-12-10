@@ -13,6 +13,7 @@ import {
   setup,
   stopHeart,
   until,
+  waitFor,
 } from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
 import type { CardsBackend } from "../core/backend";
@@ -315,6 +316,7 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     const restart = (connectivity?: { probe: () => Promise<boolean>; probeEveryMs?: number }) => {
       const again = new Heart({
         ...(connectivity ? { connectivity } : {}),
+        log: { warn: (m: string) => env.logged.push(`warn ${m}`) },
         paths: env.paths,
         db: env.db,
         settings: env.settings,
@@ -713,11 +715,35 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       }),
     );
     await t.heart.command("boros", "bite", "BOR-1");
-    await until(() => t.status("BOR-1") === "awaiting_approval");
+    await waitFor("BOR-1 to await approval", () => t.status("BOR-1") === "awaiting_approval", {
+      timeoutMs: 60_000,
+      state: () => ({ status: t.status("BOR-1"), logged: t.logged.slice(-20) }),
+    });
     const branch = t.db.kvGet("branch:boros/BOR-1") ?? "";
     const pushed = () => git(t.c.repo, "ls-remote", "origin", `refs/heads/${branch}`).trim();
     return { ...t, pushed };
   }
+
+  /** What the restarted heart shows of BOR-1, for a wait that fails. */
+  const heartState = (t: Awaited<ReturnType<typeof awaitingApproval>>, h: Heart) => () => ({
+    status: t.status("BOR-1"),
+    pending: h.runner.pendingApprovals(),
+    active: h.runner.activeCards().map((a) => `${a.project}/${a.card.id}`),
+    running: h.runningCards(),
+    leases: h.leases(),
+    prs: t.backend.prs,
+    comments: t.backend.comments.slice(-4).map((c) => c.body.slice(0, 400)),
+    logged: t.logged.slice(-20),
+  });
+
+  /**
+   * After a restart the heart registers a card's pending approval only once its resumed run gets there: a tap that
+   * comes first finds nothing to approve (FIX-161). Wait for it, as the app does by showing the button.
+   */
+  const restoredApproval = (t: Awaited<ReturnType<typeof awaitingApproval>>, h: Heart) =>
+    waitFor("the restored approval of BOR-1", () => h.runner.pendingApprovals().includes("boros/BOR-1"), {
+      state: heartState(t, h),
+    });
 
   it("keeps a card awaiting approval across a restart, its pull request untouched; approving it merges it", async () => {
     const t = await awaitingApproval();
@@ -730,8 +756,7 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(t.backend.prs).toEqual([expect.objectContaining({ card: "BOR-1", merged: false })]);
     expect(t.backend.prs[0]?.closed).toBeUndefined();
     expect(t.pushed()).toBe(before);
-    // The restart registers the pending approval after an async git check (approvedBefore): wait for it.
-    await until(() => h.runner.pendingApprovals().includes("boros/BOR-1"));
+    await restoredApproval(t, h);
     expect(h.runner.pendingApprovals()).toEqual(["boros/BOR-1"]);
 
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
@@ -771,18 +796,27 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       if (crash) throw new Error("ENOSPC: no space left on device");
       return checks(...args);
     };
-    // The restart registers the pending approval after an async git check (approvedBefore): wait for it.
-    await until(() => h.runner.pendingApprovals().includes("boros/BOR-1"));
+    const state = heartState(t, h);
+    await restoredApproval(t, h);
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
-    await until(() => t.status("BOR-1") === "blocked", 60_000);
+    await waitFor("BOR-1 blocked by its crashed merge", () => t.status("BOR-1") === "blocked", {
+      timeoutMs: 60_000,
+      state,
+    });
     // The card shows as blocked before its run ends: a bite while it still holds the lease starts nothing.
     await h.idle();
     expect(t.backend.prs[0]?.merged).toBe(false);
+    expect(h.leases()).toEqual([]);
 
     crash = false;
     await h.retryCard("boros", "BOR-1", "Retried by the user.");
-    await h.command("boros", "bite", "BOR-1");
-    await until(() => t.status("BOR-1") === "done", 120_000);
+    expect(t.status("BOR-1")).toBe("ready");
+    // A bite that starts nothing says why: the card would then wait for ever.
+    expect(await h.command("boros", "bite", "BOR-1")).toMatch(/^Next: BOR-1 /);
+    await waitFor("BOR-1 merged after its retry", () => t.status("BOR-1") === "done", {
+      timeoutMs: 120_000,
+      state,
+    });
     expect(t.status("BOR-1")).toBe("done");
     expect(t.backend.prs.at(-1)?.merged).toBe(true);
     expect(h.runner.pendingApprovals()).toEqual([]);
@@ -798,8 +832,7 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       if (!up) throw Object.assign(new Error("getaddrinfo ENOTFOUND api.github.com"), { code: "ENOTFOUND" });
       return checks(...args);
     };
-    // The restart registers the pending approval after an async git check (approvedBefore): wait for it.
-    await until(() => h.runner.pendingApprovals().includes("boros/BOR-1"));
+    await restoredApproval(t, h);
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
     await until(() => h.connectivity.isHeld("boros", "BOR-1"));
     expect(h.connectivity.isOffline()).toBe(true);
@@ -827,8 +860,7 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     const h = t.restart();
     await h.recover();
     expect(t.status("BOR-1")).toBe("awaiting_approval");
-    // The restart registers the pending approval after an async git check (approvedBefore): wait for it.
-    await until(() => h.runner.pendingApprovals().includes("boros/BOR-1"));
+    await restoredApproval(t, h);
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
     await until(() => t.status("BOR-1") === "done");
     expect(t.backend.prs[0]?.merged).toBe(true);
