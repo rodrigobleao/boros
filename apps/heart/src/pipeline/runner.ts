@@ -4,6 +4,7 @@ import { type FangReport, findingText } from "../sessions/protocol";
 import { RunnerCi } from "./ci-heal";
 import { CiRecord } from "./ci-record";
 import type { BlockCause } from "./recovery";
+import { CardCheckpoints } from "./resume";
 import { RunnerApproval } from "./runner/approval";
 import { RunnerBranches } from "./runner/branches";
 import { RunnerCiGate } from "./runner/ci-gate";
@@ -123,6 +124,10 @@ export class CardRunner extends mixins<RunnerMethods>(
    * refuses the resume.
    */
   freshStarts = new Map<string, () => Promise<string>>();
+  /** Fang sessions started fresh after a failed resume: if they fail too, every resume path failed (HEART-22). */
+  freshened = new Set<string>();
+  /** The checkpoints running cards leave when the heart's process ends on purpose (HEART-22). */
+  readonly checkpoints: CardCheckpoints;
 
   /** Running cards whose last CI wait ended because a CI incident holds them (project/card, FIX-97). */
   ciWaits = new Set<string>();
@@ -132,6 +137,7 @@ export class CardRunner extends mixins<RunnerMethods>(
   constructor(readonly d: RunnerDeps) {
     super();
     this.resumable = new ResumableSessions(d.db);
+    this.checkpoints = new CardCheckpoints(d.db);
     this.ci = new CiRecord(d.db);
   }
 

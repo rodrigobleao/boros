@@ -13,12 +13,49 @@ import { errorText, HELD_NOTE, HeldOffline, OFFLINE_REASON } from "./support";
  */
 export class RunnerTurns {
   /**
+   * A fang's turn, watched for a stall (watchedTurn). A session started fresh after a failed resume (HEART-22) that
+   * completes a turn is resumed for good: a later failure is an ordinary one, not a failed resume.
+   */
+  async watchedTurn(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    message: string,
+  ): Promise<TurnResult | "stalled"> {
+    const turn = await this.stallWatchedTurn(project, card, sessionId, message);
+    if (turn !== "stalled" && !turn.isError) this.freshened.delete(sessionId);
+    return turn;
+  }
+
+  /**
+   * Wait for the user's answer to a question the fang asked before a restart (HEART-22): the card stays in
+   * needs_decision, and the answer resumes the same session. Null when the card was cancelled meanwhile.
+   */
+  async awaitAnswer(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    question: string,
+  ): Promise<string | null> {
+    this.escalated.add(sessionId);
+    this.d.sessions.setState(sessionId, "waiting_user");
+    this.questions.set(sessionId, question);
+    const reply = await new Promise<string>((resolve) => this.replyWaiters.set(sessionId, resolve));
+    this.questions.delete(sessionId);
+    if (/^cancel\b/i.test(reply.trim()) || this.cancelledWhy(project, card)) return null;
+    await this.d.setCardStatus(project, card, "in_progress");
+    return reply;
+  }
+
+  /**
    * Send a fang a message and wait for its turn, watching for a stall (HEART-66): a turn whose agent shows no progress
    * for `cards.stallMinutes` is interrupted and the fang is nudged once to continue; if it shows none for as long
    * again, the turn is given up and "stalled" returned. Only a running turn is watched: quota pauses, questions to the
    * user, CI and merges happen between turns and never count; nor does a turn waiting on a used-up quota window.
    */
-  async watchedTurn(
+  async stallWatchedTurn(
     this: CardRunner,
     project: Project,
     card: Card,

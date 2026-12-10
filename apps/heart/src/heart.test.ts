@@ -420,7 +420,7 @@ describe("scheduling safety", () => {
     expect(h.sessions.messages(head.id).at(-1)?.text).toBe("ack: again");
   });
 
-  it("puts cards that were running back in Ready after a restart", async () => {
+  it("keeps cards that were running in progress after a restart, saying they resume (HEART-22)", async () => {
     const {
       heart: h,
       backend,
@@ -440,7 +440,10 @@ describe("scheduling safety", () => {
       "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-9', '[]', '2026-01-01')",
     );
     expect(await h.recover()).toEqual(["app/APP-9"]);
-    expect(backend.cards.get("app/APP-9")?.status).toBe("ready");
+    expect(backend.cards.get("app/APP-9")?.status).toBe("in_progress");
+    expect(
+      backend.comments.some((c) => c.card === "APP-9" && c.body.includes("boros is resuming this card")),
+    ).toBe(true);
     expect(h.leases()).toEqual([]);
     expect(h.sessions.list("app").every((s) => s.state === "ended")).toBe(true);
   });
@@ -612,7 +615,7 @@ describe("scheduling safety", () => {
     await env.heart.tick();
     await env.heart.tick();
     expect(env.heart.runningCards()).toEqual([]);
-    expect(env.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("in_progress");
   });
 
   it("reports a card list it cannot read while resuming a card after a restart", async () => {
@@ -730,14 +733,14 @@ describe("scheduling safety", () => {
     env.heart.projects.list = () => list().filter((p) => p.slug !== "app");
     await env.heart.tick();
     expect(env.heart.runningCards()).toEqual([]);
-    // Registered again later, the card is no longer resumed by itself: it waits for an eat or a bite.
+    // Registered again later, the card is no longer resumed by itself: the next restart finds it orphaned.
     env.heart.projects.list = list;
     await env.heart.tick();
     expect(env.heart.runningCards()).toEqual([]);
-    expect(env.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("in_progress");
   });
 
-  it("puts an orphaned review card with no lease back in Ready at boot", async () => {
+  it("resumes an orphaned review card with no lease at boot, keeping its status (HEART-22)", async () => {
     const env = setup({ respond: () => "still working" });
     const project = env.heart.projects.get("app");
     await env.backend.createCard(
@@ -759,8 +762,8 @@ describe("scheduling safety", () => {
       }),
     );
     expect((await env.heart.recover()).sort()).toEqual(["app/APP-1", "app/APP-2"]);
-    expect(env.backend.cards.get("app/APP-1")?.status).toBe("ready");
-    expect(env.backend.cards.get("app/APP-2")?.status).toBe("ready");
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("review");
+    expect(env.backend.cards.get("app/APP-2")?.status).toBe("awaiting_approval");
   });
 
   it("strikes: ports a reference implementation pinned to a commit", async () => {

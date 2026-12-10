@@ -151,6 +151,16 @@ describe("Janitor hourly leftovers", () => {
     expect(env.removedWorktrees.sort()).toEqual(["app/APP-1", "app/APP-2"]);
   });
 
+  it("never removes the worktree of a card with a stored checkpoint, whatever its status", async () => {
+    const env = setup({
+      cardStatus: () => "cancelled",
+      checkpointed: () => new Set(["app/APP-1"]),
+    });
+    for (const id of ["APP-1", "APP-2"]) mkdirSync(join(env.dirs.worktrees, "app", id), { recursive: true });
+    await env.janitor.sweep();
+    expect(env.removedWorktrees).toEqual(["app/APP-2"]);
+  });
+
   it("prunes transcripts through the sessions' retention rule and reports what went", async () => {
     let asked = 0;
     const env = setup({

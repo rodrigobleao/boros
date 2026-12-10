@@ -11,9 +11,10 @@ import type { StartSession } from "../../sessions/manager";
 import type { FangReport } from "../../sessions/protocol";
 import { proofMessage, proofSection } from "../proof";
 import { type BlockCause, stopComment } from "../recovery";
+import { answeredAfterRestart, lastReport, resumedPrompt, resumeSeed, seededPrompt } from "../resume";
 import type { CardRunner } from "../runner";
 import { scopeMatcher } from "../write-request";
-import { fangRestartMessage, freshAfterRestartMessage, freshSessionNote } from "./resume";
+import { freshSessionNote } from "./resume";
 import {
   branchHasOnlyHeartLessons,
   ciLogKey,
@@ -72,6 +73,8 @@ export class RunnerRun {
       // The run ended in this process: nothing of it is left for a restart to resume, unless it is held.
       if (outcome !== "held") {
         this.resumable.forget("fang", project.slug, card.id);
+        // Nor its checkpoint: its worktree is no longer kept for a resume (HEART-22).
+        this.checkpoints.clear(project.slug, card.id);
         // Nor any quota wake-up: a parked card's stays until it is due.
         this.d.wakeups?.clear(project.slug, card.id);
         // Nor a place in the merge queue (a merged card left it already).
@@ -171,8 +174,10 @@ export class RunnerRun {
       new Date().toISOString(),
     );
     let merged = false;
+    // A card checkpointed while it waited for the user keeps waiting for the answer (HEART-22).
+    const checkpoint = this.checkpoints.get(project.slug, card.id);
     try {
-      await this.d.setCardStatus(project, card, "in_progress");
+      if (!checkpoint?.question) await this.d.setCardStatus(project, card, "in_progress");
       this.holdWhileGitHubFails();
       this.d.db.kvSet(`branch:${project.slug}/${card.id}`, branch);
       // A card whose dependency waits in the merge queue starts from that card's branch (FIX-57).
@@ -192,8 +197,15 @@ export class RunnerRun {
       // remedies first (a rebase) starts a fresh fang, as any retry does.
       const previous =
         start.interrupted && cause === undefined
-          ? this.resumable.interrupted("fang", project.slug, card.id, worktree)
+          ? (this.resumable.interrupted("fang", project.slug, card.id, worktree) ??
+            this.checkpointed(project.slug, card.id, worktree))
           : null;
+      // Without a session to resume, an interrupted run starts a fresh one seeded with the work so far.
+      const seeded = start.interrupted && cause === undefined && !retry && !previous;
+      // The fang session the interrupted run used, whose last report seeds a fresh one (read before it is replaced).
+      const earlier = start.interrupted ? this.lastFangSession(project.slug, card.id) : null;
+      const question = previous ? (checkpoint?.question ?? null) : null;
+      if (checkpoint?.question && !question) await this.d.setCardStatus(project, card, "in_progress");
       this.d.notify("card.started", `${card.id} started`, card.title, `/p/${project.slug}`);
 
       const references = await this.d.references.checkoutAll(card.references);
@@ -243,6 +255,23 @@ export class RunnerRun {
       );
       this.resumable.remember("fang", project.slug, card.id, fang.id, worktree);
       const implement = "Implement this card now. Finish with the boros-report block.";
+      /** The user's answer to the question the card waited on across the restart, once given. */
+      let answered: string | null = null;
+      const seed = async () => {
+        const said = this.d.sessions
+          .messages(earlier ?? fang.id)
+          .filter((m) => m.role === "assistant")
+          .map((m) => m.text);
+        const prompt = seededPrompt(
+          restartReason,
+          implement,
+          await resumeSeed(worktree, base, lastReport(said)),
+        );
+        this.freshened.add(fang.id);
+        return answered === null
+          ? prompt
+          : `${prompt}\n\nThe user answered the earlier question: ${answered}`;
+      };
       if (previous)
         this.freshStarts.set(fang.id, async () => {
           await this.d.backend
@@ -252,7 +281,7 @@ export class RunnerRun {
             );
           this.d.sessions.end(fang.id);
           this.d.sessions.start({ ...fangSpec, id: fang.id });
-          return freshAfterRestartMessage(restartReason, implement);
+          return await seed();
         });
       const entry = this.active.get(`${project.slug}/${card.id}`);
       if (entry) {
@@ -280,23 +309,42 @@ export class RunnerRun {
         // the local branch ahead of the remote one instead of resetting it to the pre-rebase remote branch.
         if (hasRemote && rebased) await new Git(worktree).push(branch, { rewritten: true });
       }
+      // A card checkpointed while it waited for the user resumes its session with the answer.
+      if (question !== null) {
+        answered = await this.awaitAnswer(project, card, fang.id, question);
+        if (answered === null) return await cancelled();
+      }
+      let first = implement;
+      if (previous) {
+        const head = await restartHead(worktree, branch, base);
+        first =
+          answered === null
+            ? resumedPrompt(restartReason, head)
+            : answeredAfterRestart(restartReason, head, answered);
+      } else if (seeded) first = await seed();
       // A conflict or a cancelled CI says nothing against the change: it is not implemented again.
       let report =
         cause === "conflict" || cause === "ci_cancelled"
           ? (resolution ?? unchangedReport(cause, defaultBranch))
-          : await this.converse(
-              project,
-              card,
-              fang.id,
-              worktree,
-              previous
-                ? fangRestartMessage(restartReason, await restartHead(worktree, branch, base))
-                : implement,
-            );
+          : await this.converse(project, card, fang.id, worktree, first);
+      // A fresh session that replaced the interrupted one never got through a turn: every way to resume failed.
+      const resumeFailed = this.freshened.delete(fang.id) && report?.status === "blocked";
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
       await this.followUp(project, card, report.findings, fang.id, worktree, work);
       if (report.status === "blocked")
-        return await this.stop(project, card, fang.id, worktree, report.summary, this.blockCause(report));
+        return await this.stop(
+          project,
+          card,
+          fang.id,
+          worktree,
+          resumeFailed
+            ? `boros could not resume this card after a restart: its agent session could not be resumed and a fresh session in its worktree failed too (${report.summary}). Its branch is kept.`
+            : report.summary,
+          this.blockCause(report),
+          [],
+          "",
+          resumeFailed ? "every resume path failed after a restart" : undefined,
+        );
 
       // The pull request waits until the work is proven (HEART-115): each turn of this loop commits what the fang did,
       // brings it onto the default branch, holds it to the write scope and checks its proof.

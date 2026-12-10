@@ -4,6 +4,8 @@ import type { Card, CardStatus, ConnectivityState, EventName, HealthReport, Proj
 import { clock } from "../connectivity/connectivity";
 import { Git } from "../git";
 import type { Heart } from "../heart";
+import { type CheckpointReason, checkpointReasonText } from "../pipeline/resume";
+import { CRASH_REASON } from "../pipeline/runner/resume";
 import { healthReport } from "../server/health";
 import type { Reattached } from "../sessions/manager";
 import { parseFangReport } from "../sessions/protocol";
@@ -14,6 +16,8 @@ import { ADOPT, DRAIN_TURN_MS, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } f
 /** Set per project once the one-off scope refresh of FIX-107 ran. */
 export const SCOPE_REFRESH_ONCE = "scope-refresh.once";
 
+/** Statuses of a card whose run is over: it never resumes, so its checkpoint is cleared (HEART-22). */
+const ENDED: ReadonlySet<CardStatus> = new Set<CardStatus>(["done", "cancelled", "blocked"]);
 /** The cards the one-off refreshes: every planned card nobody works on. */
 const PLANNED: ReadonlySet<CardStatus> = new Set<CardStatus>(["backlog", "ready"]);
 
@@ -121,15 +125,16 @@ export class HeartLifecycle {
   }
 
   /**
-   * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions,
-   * release its leases and put its cards back in Ready so they run again: on their branch when they have one (pushed
-   * or not: an interrupted run's local branch is kept), otherwise from the default branch. A card awaiting approval was
-   * not running: it waits for the approval again. A blocked card's run had ended, even if its lease was not released
-   * yet: it stays blocked, for its automatic retry or the user. The next tick starts the Ready ones again by itself,
-   * ahead of new cards and whether or not their project eats (see resumeRecovered).
+   * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions and
+   * release its leases. Each card it interrupted keeps its status (never back in Ready, HEART-22), says it is resuming,
+   * and the next tick runs it again in its worktree, resuming its agent session from its checkpoint or, after a crash,
+   * from the session it stored; ahead of new cards and whether or not its project eats (see resumeRecovered). A card
+   * awaiting approval was not running: it waits for the approval again. A blocked card's run had ended, even if its
+   * lease was not released yet: it stays blocked, for its automatic retry or the user.
    *
    * Sessions the session supervisor kept running are attached to again, with all their output (ADR 0058): chats go
-   * on; a card's fang finishes its turn first, and only then does its card go back to Ready. Every other session ends.
+   * on; a card's fang finishes its turn first, and only then does its card resume its session the same way.
+   * Every other session ends.
    */
   async recover(this: Heart): Promise<string[]> {
     // Once the cards are back as they should be, the heads' unfinished actions go on (FIX-104).
@@ -224,25 +229,18 @@ export class HeartLifecycle {
         this.inBackground(this.drainFang(project, card, fang), `the fang of ${card.id} after the restart`);
         continue;
       }
-      // Its next run continues on its branch, even one the interrupted run never pushed (FIX-73).
-      const from = this.runner.isRetry(project.slug, card.id)
-        ? "continues on its branch"
-        : "continues on its branch if it has one, otherwise starts from the default branch";
-      await this.setCardStatus(project, card, "ready");
+      // Its run resumes in the same worktree and session (HEART-22): it keeps its status and is never put back in
+      // Ready. The first tick starts it again, ahead of new cards.
       restarted.push(`${project.slug}/${card.id}`);
       this.rememberResume(`${project.slug}/${card.id}`);
-      this.notify(
-        "card.handoff",
-        `${card.id} will start again`,
-        `boros restarted while this card was running. It starts again by itself and ${from}.`,
-        `/p/${project.slug}/board`,
-      );
+      await this.noteResuming(project, card);
     }
     // Fangs whose card does not run again (done, cancelled, blocked, awaiting approval) only finish their turn.
     for (const r of fangs.values()) {
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", r.info.project, r.info.cardId);
       this.carryOn(r);
     }
+    await this.forgetStaleCheckpoints();
     return restarted;
   }
 
@@ -297,24 +295,63 @@ export class HeartLifecycle {
   }
 
   /**
-   * A card whose fang outlived the restart: its turn ends first, so no work is cut; then the card goes back to Ready
-   * and continues on its branch, keeping what the fang wrote (the next run keeps a leftover worktree's changes).
+   * A card whose fang outlived the restart: its turn ends first, so no work is cut. Then, like any card a restart
+   * interrupted, it keeps its status and resumes that session in the same worktree on the next tick (HEART-22).
    */
   async drainFang(this: Heart, project: Project, card: Card, fang: Reattached): Promise<void> {
     const outcome = await this.finishTurn(fang.info.id, fang.turn);
     this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
     const current = this.cachedCard(project.slug, card.id) ?? card;
     if (current.status !== "in_progress" && current.status !== "review") return;
-    await this.setCardStatus(project, current, "ready");
+    if (outcome === "stopped")
+      this.d.log?.warn(
+        `${card.id}: its fang's turn did not finish in time after the restart and was stopped`,
+      );
     this.rememberResume(`${project.slug}/${card.id}`);
-    this.notify(
-      "card.handoff",
-      `${card.id} will start again`,
-      outcome === "finished"
-        ? "boros restarted while this card was running. Its fang finished its turn first; the card starts again by itself and continues on its branch."
-        : "boros restarted while this card was running. Its fang's turn did not finish in time and was stopped; the card starts again by itself and continues on its branch.",
-      `/p/${project.slug}/board`,
-    );
+    await this.noteResuming(project, current);
+  }
+
+  /**
+   * A checkpoint is cleared when its card's run ends (HEART-22). A card that will never resume ends its run here: it
+   * was done, cancelled or blocked while boros was down, it is gone, or its project was removed. Its checkpoint is
+   * cleared, so the janitor may remove its worktree (principle 9).
+   */
+  async forgetStaleCheckpoints(this: Heart): Promise<void> {
+    for (const key of this.runner.checkpoints.keys()) {
+      const slash = key.indexOf("/");
+      const slug = key.slice(0, slash);
+      const id = key.slice(slash + 1);
+      const project = this.projects.list().find((p) => p.slug === slug);
+      if (!project) {
+        this.runner.checkpoints.clear(slug, id);
+        continue;
+      }
+      const cards = await this.cards(project).catch((e: unknown) => {
+        // Unknown for now: the checkpoint is kept, and the card's resume decides later.
+        this.problem(e, `card list of ${slug} to check the checkpoint of ${id}`);
+        return null;
+      });
+      if (!cards) continue;
+      const card = cards.find((c) => c.id === id);
+      if (!card || ENDED.has(card.status)) this.runner.checkpoints.clear(slug, id);
+    }
+  }
+
+  /** Say on the card and to the user that a card a restart interrupted resumes where it stopped. */
+  async noteResuming(this: Heart, project: Project, card: Card): Promise<void> {
+    const checkpoint = this.runner.checkpoints.get(project.slug, card.id);
+    const why = checkpoint ? checkpointReasonText(checkpoint.reason) : CRASH_REASON;
+    // Without its worktree (it never got that far, or it was lost) it continues on its branch, never over it.
+    const worktree = existsSync(join(this.d.paths.worktrees, project.slug, card.id));
+    const waiting = checkpoint?.question
+      ? "It still waits for your answer; the answer resumes its agent session."
+      : worktree
+        ? "It resumes its agent session in the same worktree, on its branch."
+        : "It continues on its branch if it has one, otherwise starts from the default branch.";
+    await this.backend
+      .comment(project, card, `### boros is resuming this card\n\n${why}\n\n${waiting}`)
+      .catch((e: unknown) => this.problem(e, `resuming note on ${card.id}`));
+    this.notify("card.handoff", `${card.id} is resuming`, `${why} ${waiting}`, `/p/${project.slug}/board`);
   }
 
   /** Cards a restart interrupted (project/card): the tick starts them again first. Kept across restarts. */
@@ -437,20 +474,32 @@ export class HeartLifecycle {
   }
 
   /**
-   * A self-update past its drain deadline: keep every running card's work on its branch so it continues there after
-   * the restart. Holds the merge lock, so no merge starts while the restart is near.
+   * Right before the process ends on purpose (a self-update past its drain deadline): every running card's work is
+   * committed on its branch with its checkpoint stored, so it resumes its session in the same worktree after the
+   * restart (HEART-22). A card awaiting approval runs nothing: it waits for the approval again. Holds the merge lock,
+   * so no merge starts while the restart is near.
    */
-  async checkpointRunning(this: Heart): Promise<void> {
-    await this.mergeLock(async () => {
-      for (const { project: slug, card } of this.runner.activeCards()) {
-        if (this.runner.awaitingApproval(slug, card.id)) continue;
-        const project = this.projects.list().find((p) => p.slug === slug);
-        if (!project) continue;
-        await this.runner
-          .checkpoint(project, card)
-          .catch((e: unknown) => this.problem(e, `checkpoint of ${slug}/${card.id}`));
-      }
-    });
+  async checkpointRunning(this: Heart, reason: CheckpointReason = "self-update"): Promise<void> {
+    await this.mergeLock(() => this.checkpointCards(reason));
+  }
+
+  /**
+   * On SIGTERM or SIGINT: checkpoint every running card before the process exits, without waiting for a merge (the
+   * signal may be followed by a kill). A merge cut short is recovered at the next boot like a crash.
+   */
+  async checkpointForExit(this: Heart, signal: "SIGTERM" | "SIGINT"): Promise<void> {
+    await this.checkpointCards(signal);
+  }
+
+  async checkpointCards(this: Heart, reason: CheckpointReason): Promise<void> {
+    for (const { project: slug, card } of this.runner.activeCards()) {
+      if (this.runner.awaitingApproval(slug, card.id)) continue;
+      const project = this.projects.list().find((p) => p.slug === slug);
+      if (!project) continue;
+      await this.runner
+        .checkpoint(project, card, reason)
+        .catch((e: unknown) => this.problem(e, `checkpoint of ${slug}/${card.id}`));
+    }
   }
 
   /** Card keys currently executing (project/card). */

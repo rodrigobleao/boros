@@ -18,7 +18,8 @@ import {
 import { tempDir } from "../../test/temp";
 import type { CardsBackend } from "../core/backend";
 import { Heart } from "../heart";
-import { CRASH_REASON, DRAIN_REASON } from "../pipeline/runner/resume";
+import { checkpointReasonText } from "../pipeline/resume";
+import { CRASH_REASON } from "../pipeline/runner/resume";
 import type { FakeAdapter, FakeScript } from "../runtimes/fake";
 
 afterEach(stopHeart);
@@ -106,9 +107,15 @@ describe("card cache and reconcile with GitHub (HEART-54)", () => {
     const project = t.heart.projects.get("app");
     await t.seed("app", "APP-1", "in_progress");
     await t.heart.cards(project);
-    // After a restart the orphaned card goes back to Ready through the backend.
+    // After a restart the orphaned card keeps its status and says on its issue that it resumes (HEART-22).
     await t.heart.recover();
     expect(t.listed).toEqual(["app"]);
+    expect(t.heart.cardStatuses("app")).toEqual(["in_progress"]);
+    expect(t.backend.comments.some((c) => c.body.includes("boros is resuming this card"))).toBe(true);
+    // Boros moving a card reconciles its project right away.
+    const card = (await t.heart.cards(project))[0];
+    if (!card) throw new Error("APP-1 is missing");
+    await t.heart.setCardStatus(project, card, "ready");
     expect(t.heart.cardStatuses("app")).toEqual(["ready"]);
     await t.heart.cards(project);
     expect(t.listed).toEqual(["app", "app"]);
@@ -144,12 +151,17 @@ describe("card cache and reconcile with GitHub (HEART-54)", () => {
     t.heart.hub.subscribe("*", (m) => {
       if (m.type === "feast.updated") feasts += 1;
     });
-    // At start, recovery puts the orphaned card back in Ready: that write wakes the loop.
-    await t.seed("app", "APP-1", "in_progress");
+    await t.seed("app", "APP-1", "ready");
     t.heart.start(60 * 60 * 1000);
-    await until(() => feasts > 0);
-    expect(t.heart.cardStatuses("app")).toEqual(["ready"]);
-    expect(feasts).toBeGreaterThan(0);
+    await t.heart.recovering;
+    const ticks = feasts;
+    // Boros moving a card wakes the loop at once.
+    const project = t.heart.projects.get("app");
+    const card = (await t.heart.cards(project))[0];
+    if (!card) throw new Error("APP-1 is missing");
+    await t.heart.setCardStatus(project, card, "backlog");
+    await until(() => feasts > ticks);
+    expect(t.heart.cardStatuses("app")).toEqual(["backlog"]);
   });
 
   /** Count the heart's ticks in `timeline`, whoever starts them. */
@@ -443,7 +455,7 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(t.status("BOR-2")).toBe("ready");
   });
 
-  it("checkpoints a card still running past the drain deadline; it continues on its branch after the restart", async () => {
+  it("checkpoints a card still running past the drain deadline; it resumes its session in its worktree after the restart", async () => {
     let turns = 0;
     const t = borosHeart({
       respond: (opts) => {
@@ -475,13 +487,17 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
 
     const h = t.restart();
     expect(await h.recover()).toEqual(["boros/BOR-1"]);
-    expect(t.status("BOR-1")).toBe("ready");
+    // Never back in Ready: it still waits for its answer (HEART-22).
+    expect(t.status("BOR-1")).toBe("needs_decision");
     // No bite: the first tick after the restart starts it again, though its project does not eat.
     await h.tick();
     expect(h.runningCards()).toEqual(["boros/BOR-1"]);
+    await until(() => h.runner.fangOf("boros", "BOR-1") !== null);
+    await h.chat(h.runner.fangOf("boros", "BOR-1") ?? "", "use a");
     await h.idle();
     expect(t.status("BOR-1")).toBe("done");
     const fang = t.fake.sessions.filter((s) => s.level === "executor").at(-1);
+    expect(fang?.resume).toBeDefined();
     expect(fang?.instructions).toContain(`Your worktree is on the card's existing branch \`${branch}\``);
   });
 
@@ -526,21 +542,28 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     const branch = t.db.kvGet("branch:boros/BOR-1") ?? "";
     // Where the branch stands after the restart, with the checkpoint's commit.
     const tip = git(t.c.repo, "rev-parse", branch).trim();
-    return { ...t, h, branch, tip };
+    /** Resume it (it still waits for its answer, HEART-22) and answer its question. */
+    const answer = async (text: string) => {
+      await h.tick();
+      await until(() => h.runner.fangOf("boros", "BOR-1") !== null);
+      await h.chat(h.runner.fangOf("boros", "BOR-1") ?? "", text);
+      await h.idle();
+    };
+    return { ...t, h, branch, tip, answer };
   }
 
   it("resumes the fang's own runtime session after a drain restart, told why and at which HEAD", async () => {
     const t = await drained();
-    await t.h.command("boros", "bite", "BOR-1");
-    await t.h.idle();
+    await t.answer("use a");
     expect(t.status("BOR-1")).toBe("done");
 
     const [before, after, ...more] = agents(t.fake, "executor");
     expect(more).toEqual([]);
     expect(after?.opts.resume).toBe(`fake-${(before?.index ?? 0) + 1}`);
     expect(after?.opts.cwd).toBe(before?.opts.cwd);
-    expect(after?.messages[0]).toContain(DRAIN_REASON);
+    expect(after?.messages[0]).toContain(checkpointReasonText("self-update"));
     expect(after?.messages[0]).toContain(t.tip);
+    expect(after?.messages[0]).toContain("The user answered: use a");
     // The heart's session carries on too: one fang session for the card, its history and cost kept.
     const fangs = t.db.all<{ id: string; cost_usd: number }>(
       "SELECT id, cost_usd FROM sessions WHERE card_id = 'BOR-1' AND kind = 'fang'",
@@ -552,8 +575,7 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
 
   it("counts a resumed fang's earlier turns once in its cost and tokens", async () => {
     const t = await drained();
-    await t.h.command("boros", "bite", "BOR-1");
-    await t.h.idle();
+    await t.answer("use a");
     const fang = t.db.get<{ id: string; cost_usd: number }>(
       "SELECT id, cost_usd FROM sessions WHERE card_id = 'BOR-1' AND kind = 'fang'",
     );
@@ -569,10 +591,9 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(runs.map((r) => r.input_tokens)).toEqual(runs.map((_, i) => 100 * (i + 1)));
   });
 
-  it("falls back to a fresh fang with the retry brief when the runtime refuses the resume, and says so on the issue", async () => {
+  it("falls back to a fresh fang seeded with the work when the runtime refuses the resume, and says so on the issue", async () => {
     const t = await drained({ refuseResume: () => true });
-    await t.h.command("boros", "bite", "BOR-1");
-    await t.h.idle();
+    await t.answer("use a");
     expect(t.status("BOR-1")).toBe("done");
 
     const [, refused, fresh, ...more] = agents(t.fake, "executor");
@@ -580,8 +601,9 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(refused?.opts.resume).toBeDefined();
     expect(fresh?.opts.resume).toBeUndefined();
     expect(fresh?.opts.cwd).toBe(refused?.opts.cwd);
-    expect(fresh?.opts.instructions).toContain("### Retry of a blocked card");
-    expect(fresh?.messages[0]).toContain(DRAIN_REASON);
+    expect(fresh?.messages[0]).toContain(checkpointReasonText("self-update"));
+    expect(fresh?.messages[0]).toContain("wip(BOR-1): checkpoint before self-update");
+    expect(fresh?.messages[0]).toContain("The user answered the earlier question: use a");
     expect(fresh?.messages[0]).toContain("Implement this card now.");
     expect(
       t.backend.comments.some((c) => c.body.includes("could not resume this card's agent session")),
@@ -601,7 +623,7 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
 
     const h = t.restart();
     expect(await h.recover()).toEqual(["boros/BOR-1"]);
-    await h.command("boros", "bite", "BOR-1");
+    await h.tick();
     await h.idle();
     expect(t.status("BOR-1")).toBe("done");
 
@@ -629,7 +651,9 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
 
     const h = t.restart();
     await h.recover();
-    await h.command("boros", "bite", "BOR-1");
+    // It keeps its review status while it resumes (HEART-22).
+    expect(t.status("BOR-1")).toBe("review");
+    await h.tick();
     await h.idle();
     expect(t.status("BOR-1")).toBe("done");
 
@@ -684,11 +708,16 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     h.start(60 * 60 * 1000);
     await h.tick();
     h.stop();
-    // Both take their slots back ahead of BOR-3, and the eat that was on is still on.
+    // Both take their slots back ahead of BOR-3, still waiting for their answers, and the eat that was on is still on.
     expect(h.runningCards().sort()).toEqual(["boros/BOR-1", "boros/BOR-2"]);
+    expect([t.status("BOR-1"), t.status("BOR-2")]).toEqual(["needs_decision", "needs_decision"]);
     expect(t.status("BOR-3")).toBe("ready");
     expect(h.economy.eatState("boros").state).toBe("eating");
-    await h.idle();
+    for (const id of ["BOR-1", "BOR-2"]) {
+      await until(() => h.runner.fangOf("boros", id) !== null);
+      await h.chat(h.runner.fangOf("boros", id) ?? "", "use a");
+    }
+    await until(() => t.status("BOR-1") === "done" && t.status("BOR-2") === "done");
     expect([t.status("BOR-1"), t.status("BOR-2")]).toEqual(["done", "done"]);
     const fangs = t.fake.sessions.filter((s) => s.level === "executor").slice(-2);
     for (const branch of branches)
