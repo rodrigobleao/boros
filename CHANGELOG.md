@@ -6,6 +6,18 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- Third review round by a stronger AI: a rescue role (Fable first) for review_exhausted (HEART-112)
+
+### Fixed
+
+- Flaky test: apps/ui icons.test.ts "referenced PNGs > have the size the manifest declares" times out under load (FIX-112)
+- An existing install gets HEART-102's launchd settings: the heart refreshes its own plist so restarts keep the session supervisor (FIX-119)
+- never merge before a pushed commit's CI has appeared (#558) (heart)
+
 ## [0.1.0] - 2026-12-09
 
 ### Added
