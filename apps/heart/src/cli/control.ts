@@ -1,3 +1,5 @@
+import { HeartRuns } from "@boros/shared";
+import type { HomeSource } from "../paths";
 import { type WaitStatus, waitingMessage } from "../volume/wait";
 
 /** A request to the heart's local control endpoints (ADR 0022). */
@@ -127,7 +129,35 @@ export async function sendControl(deps: ControlDeps, request: ControlRequest): P
   return field("reply") || "ok";
 }
 
+/** What the running heart says it runs (GET /api/health); rejects when it does not answer. */
+export async function readHeartRuns(deps: ControlDeps): Promise<HeartRuns> {
+  const res = await deps.fetch(`http://127.0.0.1:${deps.port}/api/health`, {
+    headers: { authorization: `Bearer ${deps.token}` },
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!res.ok) throw new Error(`the heart answered ${res.status}`);
+  const parsed = HeartRuns.safeParse(await res.json());
+  if (!parsed.success) throw new Error("the heart's health report could not be read");
+  return parsed.data;
+}
+
+/** The error for a CLI token that is not there, naming where its folder came from. */
+export function noTokenMessage(
+  file: string,
+  from: { source: HomeSource; config: string; plist: string },
+): string {
+  const where: Record<HomeSource, string> = {
+    env: "BOROS_HOME in the environment",
+    plist: `BOROS_HOME in ${from.plist}`,
+    config: `dataDir in ${from.config}`,
+    default: "the default data folder",
+  };
+  return `no CLI token at ${file} (its folder comes from ${where[from.source]}): start the heart once (it creates it)`;
+}
+
 export interface RunControlDeps {
+  /** Why this environment's BOROS_HOME cannot control the heart, or null; nothing is sent then. */
+  homeProblem?: () => string | null;
   /** Reads the CLI token and the port and sends the request; rejects when the heart cannot be reached. */
   send: () => Promise<string>;
   /** The boot step's wait status (readWaitStatus(waitStatusFile())), or null when it is not waiting. */
@@ -144,6 +174,8 @@ export type ControlOutcome = { ok: true; text: string } | { ok: false; text: str
  * any other command fails with it. An error the heart answered with is always reported as it is.
  */
 export async function runControl(command: string, deps: RunControlDeps): Promise<ControlOutcome> {
+  const wrongHome = deps.homeProblem?.();
+  if (wrongHome) return { ok: false, text: wrongHome };
   try {
     return { ok: true, text: await deps.send() };
   } catch (e) {

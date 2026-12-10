@@ -1,5 +1,17 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { controlRequest, HeartAnswerError, runControl, sendControl } from "./control";
+import { tempDir } from "../../test/temp";
+import {
+  controlRequest,
+  HeartAnswerError,
+  noTokenMessage,
+  readHeartRuns,
+  runControl,
+  sendControl,
+} from "./control";
+import { homeProblem } from "./doctor";
+import { heartPlist } from "./install";
 
 describe("boros control commands", () => {
   it("turns eat, bite, bask and status into heart commands", () => {
@@ -184,5 +196,77 @@ describe("runControl", () => {
       waiting: () => status,
     });
     expect(r).toEqual({ ok: false, text: "unknown project" });
+  });
+});
+
+describe("a BOROS_HOME the installed heart does not use", () => {
+  function installed() {
+    const root = tempDir("control");
+    const home = join(root, "home");
+    const other = join(root, "other");
+    mkdirSync(home);
+    mkdirSync(other);
+    const plist = join(root, "heart.plist");
+    const xml = heartPlist({ program: ["tsx"], repo: root, homeId: "id", logs: root, env: {} });
+    // An older plist names the data folder itself.
+    writeFileSync(
+      plist,
+      xml.replace("<key>BOROS_HOME_ID</key>", `<key>BOROS_HOME</key><string>${home}</string>$&`),
+    );
+    return { root, home, other, plist };
+  }
+
+  it.each(["eat", "bite", "bask", "status", "say", "retry", "release"])(
+    "stops %s before anything is sent and names the heart's folder",
+    async (command) => {
+      const w = installed();
+      for (const env of [w.other, join(w.root, "absent")]) {
+        const send = vi.fn(async () => "ok");
+        const outcome = await runControl(command, {
+          homeProblem: () =>
+            homeProblem({ BOROS_HOME: env, BOROS_CONFIG: join(w.root, "config.yaml") }, w.plist),
+          send,
+          waiting: () => null,
+        });
+        expect(outcome).toEqual({ ok: false, text: expect.stringContaining(w.home) });
+        expect(outcome.text).toContain(`BOROS_HOME=${env}`);
+        expect(outcome.text).not.toContain("start the heart once");
+        expect(send).not.toHaveBeenCalled();
+      }
+    },
+  );
+});
+
+describe("the missing CLI token", () => {
+  it.each([
+    ["env", "BOROS_HOME in the environment"],
+    ["config", "dataDir in /c.yaml"],
+    ["plist", "BOROS_HOME in /h.plist"],
+    ["default", "the default data folder"],
+  ] as const)("says its path came from %s", (source, words) => {
+    const text = noTokenMessage("/d/cli-token", { source, config: "/c.yaml", plist: "/h.plist" });
+    expect(text).toContain("no CLI token at /d/cli-token");
+    expect(text).toContain(words);
+  });
+});
+
+describe("readHeartRuns", () => {
+  const body = { contract: 1, heart: { version: "0.1.0", commit: "abc" }, checkout: "/r" };
+
+  it("asks the heart's health endpoint with the CLI token", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json(body));
+    expect(await readHeartRuns({ token: "t", port: 7414, fetch })).toEqual({
+      heart: body.heart,
+      checkout: "/r",
+    });
+    expect(fetch.mock.calls[0]?.[0]).toBe("http://127.0.0.1:7414/api/health");
+    expect(fetch.mock.calls[0]?.[1].headers).toEqual({ authorization: "Bearer t" });
+  });
+
+  it("rejects an answer that is not a health report", async () => {
+    const refuse = async () => Response.json({ error: "unauthenticated" }, { status: 401 });
+    await expect(readHeartRuns({ token: "t", port: 1, fetch: refuse })).rejects.toThrow("401");
+    const junk = async () => Response.json({ hello: "world" });
+    await expect(readHeartRuns({ token: "t", port: 1, fetch: junk })).rejects.toThrow();
   });
 });
