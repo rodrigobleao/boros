@@ -237,7 +237,7 @@ The state database (`state.db`) is copied continuously to another disk (ADR 0047
 
 - **Replica**: a few seconds (`state.replicaSeconds`, default 5) after any change, the heart writes a whole,
   consistent copy to `state.replicaDir` (default `~/Library/Application Support/boros/replica`, on the Mac's internal
-  disk while the state lives on the borosEnv volume), and once more at a clean stop. `replica.json` there records when.
+  disk; set it to another disk to survive the loss of the disk the state lives on), and once more at a clean stop. `replica.json` there records when.
 - **Restore**: when the heart starts and `state.db` is missing, it copies the replica back before opening the
   database (or the newest snapshot, when the replica is unusable) and logs it. Leftover `state.db-wal`/`-shm` files are
   moved aside as `*.orphan-<time>`, never applied. To start over with an empty database on purpose, stop the heart
@@ -382,14 +382,14 @@ reservation that waits on a card which itself waits on the card held back (a cyc
 CI runs on three self-hosted GitHub Actions runners on the boros Mac (label `boros`), so it does not depend on
 GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs for the private repo: billing limit).
 
-- Location: `/Volumes/borosEnv/actions-runner/r1`, `r2`, `r3` (on the state volume). Each runs as a login
-  LaunchAgent `actions.runner.rodrigobleao-boros.boros-mac-N`; the pnpm store and caches are in
-  `/Volumes/borosEnv/actions-runner/pnpm-store` and `cache` (set in each runner's `.env`).
+- Location: `~/actions-runner/r1`, `r2`, `r3` on the Mac's internal disk (CI is the heaviest disk user: an external
+  disk made the heart unresponsive on 2026-12-09). Each runs as a login LaunchAgent
+  `actions.runner.rodrigobleao-boros.boros-mac-N`; the pnpm store and caches are in `~/actions-runner/pnpm-store`
+  and `cache` (set in each runner's `.env`).
 - Status: `gh api repos/rodrigobleao/boros/actions/runners --jq '.runners[]|"\(.name) \(.status)"'`.
-- Restart one: `cd /Volumes/borosEnv/actions-runner/rN && ./svc.sh stop && ./svc.sh start`.
+- Restart one: `cd ~/actions-runner/rN && ./svc.sh stop && ./svc.sh start`.
 - Update: the runner updates itself; to reinstall, `./svc.sh uninstall`, `./config.sh remove`, then configure again
   with a token from `gh api -X POST repos/rodrigobleao/boros/actions/runners/registration-token`.
-- The runners need the state volume mounted; while it is not, jobs wait in the queue.
 - The runners share the Mac with each other and with card sessions, so a test's wall-clock time can be many times its
   time alone. `apps/ui` runs its tests with two workers (`--maxWorkers=2`) for that reason.
 
