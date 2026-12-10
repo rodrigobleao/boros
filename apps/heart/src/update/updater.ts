@@ -37,6 +37,13 @@ export interface DeployRecord {
 }
 
 export const DEPLOY_FILE = "deploy.json";
+
+/**
+ * How many times a release may fail to install, load or build before it is blocked for good. A single failure can be
+ * the machine's (a cold first load under load, a killed process), not the release's: it is tried again an hour later.
+ */
+export const RELEASE_TRIES = 3;
+const RETRY_MS = 3_600_000;
 /** A boot that stays up this long is healthy. */
 export const HEALTHY_AFTER_MS = 120_000;
 
@@ -166,6 +173,8 @@ export class Updater {
   private bootTag: string | null = null;
   /** After a move to the release checkout failed for a reason that may pass (clone, agent), when to try again. */
   private migrateAfter = 0;
+  /** After a newer release failed a try that may pass, when the release checkout looks for it again. */
+  private releaseAfter = 0;
   /** The commit the due update goes to, and whether it replaces the session supervisor; null until decided. */
   private plan: { to: string; replaces: boolean } | null = null;
   /** Since when a due update has been asked about without `maybeUpdate` completing (ms); null once it does. */
@@ -363,6 +372,7 @@ export class Updater {
    */
   private async look(git: Git): Promise<boolean> {
     if (this.onRelease()) {
+      if (this.now() < this.releaseAfter) return false;
       this.release = await this.newerRelease(git);
       return this.release !== null;
     }
@@ -417,8 +427,8 @@ export class Updater {
 
   /**
    * From main: prepare the release checkout at `tag` (clone, install, prove it loads, build the UI), point the heart's
-   * agent at it and restart there. Any failure leaves the heart on main and says why; a release that cannot load is
-   * never tried again.
+   * agent at it and restart there. Any failure leaves the heart on main and says why; a release that fails to install,
+   * load or build RELEASE_TRIES times is never tried again.
    */
   private async migrate(git: Git, tag: string): Promise<"current" | "restarting" | "failed"> {
     const dir = this.d.releaseDir;
@@ -431,6 +441,8 @@ export class Updater {
     if (prepared === null) return "current";
     if (!prepared.ok) return this.retryMigration(`it cannot prepare ${dir} at ${tag}: ${prepared.why}`);
     const refuse = (why: string) => {
+      const tries = this.triedRelease(tag);
+      if (tries < RELEASE_TRIES) return this.retryMigration(`${why} (try ${tries} of ${RELEASE_TRIES})`);
       blockRelease(this.d.home, tag);
       return this.fail(`${why}. boros keeps running from main; ${tag} is not retried.`);
     };
@@ -465,7 +477,7 @@ export class Updater {
 
   /** A move to the release checkout failed for a reason that may pass: say why, and try again in an hour. */
   private retryMigration(why: string): "failed" {
-    this.migrateAfter = this.now() + 3_600_000;
+    this.migrateAfter = this.now() + RETRY_MS;
     return this.fail(`${why}. It keeps running from main and tries again in an hour.`);
   }
 
@@ -583,6 +595,14 @@ export class Updater {
     );
   }
 
+  /** Counts one more failed try of release `tag` and returns how many there were. */
+  private triedRelease(tag: string): number {
+    const key = `update.releaseTries.${tag}`;
+    const tries = Number(this.d.kvGet(key) ?? "0") + 1;
+    this.d.kvSet(key, String(tries));
+    return tries;
+  }
+
   private fail(why: string): "failed" {
     this.d.notify("heart.problem", "boros did not update itself", keepEnding(why, 300));
     return "failed";
@@ -646,8 +666,17 @@ export class Updater {
         await git.run("reset", "--hard", before);
         if (depsChanged) await install(this.d.repoDir);
       }
+      if (release) {
+        const tries = this.triedRelease(release.toTag);
+        if (tries < RELEASE_TRIES) {
+          this.releaseAfter = this.now() + RETRY_MS;
+          return this.fail(
+            `${why}. boros keeps running ${fromName} and tries ${toName} again in an hour (try ${tries} of ${RELEASE_TRIES}).`,
+          );
+        }
+        blockRelease(this.d.home, release.toTag);
+      }
       this.d.kvSet("update.blocked", to);
-      if (release) blockRelease(this.d.home, release.toTag);
       return this.fail(
         `${why}. boros keeps running ${fromName}; ${toName} is not retried. Start a rescue to fix it.`,
       );
@@ -672,9 +701,41 @@ export class Updater {
   }
 }
 
-export async function pnpmInstall(repoDir: string): Promise<{ ok: boolean; output: string }> {
+/** How a step of an update (install, smoke test, UI build) ended; on a failure, `output` ends with how it ended. */
+export interface StepResult {
+  ok: boolean;
+  output: string;
+}
+
+/** The parts of a finished child process that say how it ended. */
+export interface Ended {
+  exitCode?: number | undefined;
+  signal?: string | undefined;
+  timedOut?: boolean;
+  all?: string | undefined;
+  shortMessage?: string | undefined;
+}
+
+/**
+ * A finished step as a StepResult. A failed one says how it ended (exit code, signal, timeout): a process killed or
+ * timed out before it printed anything otherwise leaves an empty reason.
+ */
+export function stepResult(r: Ended, timeoutMs?: number): StepResult {
+  const output = (r.all ?? "").trimEnd();
+  if (r.exitCode === 0 && !r.timedOut && !r.signal) return { ok: true, output };
+  const how = r.timedOut
+    ? `timed out after ${Math.round((timeoutMs ?? 0) / 1000)} s`
+    : r.signal
+      ? `killed by ${r.signal}`
+      : r.exitCode !== undefined
+        ? `exit code ${r.exitCode}`
+        : `it did not start: ${r.shortMessage ?? "no reason given"}`;
+  return { ok: false, output: output ? `${output} (${how})` : `(${how})` };
+}
+
+export async function pnpmInstall(repoDir: string): Promise<StepResult> {
   const r = await execa("pnpm", ["install", "--frozen-lockfile"], { cwd: repoDir, reject: false, all: true });
-  return { ok: r.exitCode === 0, output: r.all ?? "" };
+  return stepResult(r);
 }
 
 /**
@@ -691,15 +752,17 @@ export function keepEnding(text: string, max: number): string {
   return `${text.slice(0, max - 1 - tail)}…${text.slice(text.length - tail)}`;
 }
 
-export function uiBuilder(home: string): (repoDir: string) => Promise<{ ok: boolean; output: string }> {
+export function uiBuilder(home: string): (repoDir: string) => Promise<StepResult> {
   return async (repoDir: string) => {
     const next = join(home, "ui-next");
+    const timeout = 300_000;
     const r = await execa(
       "pnpm",
       ["--filter", "@boros/ui", "exec", "vite", "build", "--outDir", next, "--emptyOutDir"],
-      { cwd: repoDir, reject: false, all: true, timeout: 300_000 },
+      { cwd: repoDir, reject: false, all: true, timeout },
     );
-    if (r.exitCode !== 0) return { ok: false, output: r.all ?? "" };
+    const built = stepResult(r, timeout);
+    if (!built.ok) return built;
     const dist = join(repoDir, "apps/ui/dist");
     const previous = join(home, "ui-previous");
     rmSync(previous, { recursive: true, force: true });
@@ -710,14 +773,15 @@ export function uiBuilder(home: string): (repoDir: string) => Promise<{ ok: bool
 }
 
 /** Loads every heart module and the settings in a separate process, without starting anything. */
-export async function smokeTest(repoDir: string): Promise<{ ok: boolean; output: string }> {
+export async function smokeTest(repoDir: string): Promise<StepResult> {
+  const timeout = 120_000;
   const r = await execa("pnpm", ["--filter", "@boros/heart", "exec", "tsx", "src/update/smoke.ts"], {
     cwd: repoDir,
     reject: false,
     all: true,
-    timeout: 120_000,
+    timeout,
   });
-  return { ok: r.exitCode === 0, output: r.all ?? "" };
+  return stepResult(r, timeout);
 }
 
 /** After an update the new heart reports it is healthy, or how it went. */
