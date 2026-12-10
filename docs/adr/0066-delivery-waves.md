@@ -1,4 +1,4 @@
-# 0065. Delivery order in waves: milestones v0.N, wide cards parked
+# 0066. Delivery order in waves: milestones v0.N, wide cards parked
 
 - Status: accepted
 - Date: 2026-12-10
