@@ -253,15 +253,17 @@ export class HeartCards {
   }
 
   /**
-   * A cancelled card nobody runs no longer needs its worktree: its unfinished work is committed to its branch, which
-   * is kept, and the worktree goes.
+   * A cancelled card nobody runs no longer needs its worktree: its unfinished work is kept (on its branch, or on its
+   * kept ref in the middle of a rebase or merge: see Git.keepWork), and the worktree goes.
    */
   async dropWorktree(this: Heart, project: Project, card: Card): Promise<void> {
     const worktree = join(this.d.paths.worktrees, project.slug, card.id);
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo || !existsSync(worktree)) return;
     try {
-      await new Git(worktree).commitAll(`wip(${card.id}): kept when cancelled`);
+      // The branch the card's run recorded; without one (a rescue), the worktree's own branch names the work.
+      const branch = this.d.db.kvGet(`branch:${project.slug}/${card.id}`) || undefined;
+      await new Git(worktree).keepWork(`wip(${card.id}): kept when cancelled`, branch);
       await new Git(repo.path).removeWorktree(worktree);
     } catch (e) {
       // Never remove a worktree whose work could not be kept.
