@@ -92,6 +92,19 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
     });
   });
 
+  it("restarts once when two ticks reach a due update together, and never again after asking for it", async () => {
+    const c = checkout();
+    const t = updater(c);
+    t.u.merged(boros(c.repo));
+    // The loop's tick and a tick an event started overlap: the second runs after the first and finds nothing to do.
+    expect(await Promise.all([t.u.maybeUpdate(), t.u.maybeUpdate()])).toEqual(["restarting", "idle"]);
+    expect(t.restarts()).toBe(1);
+    // The process is ending: a later tick asks for nothing more.
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    expect(t.restarts()).toBe(1);
+  });
+
   it("waits while something runs", async () => {
     const c = checkout();
     const t = updater(c, { busy: true });

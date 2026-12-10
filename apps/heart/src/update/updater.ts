@@ -163,6 +163,9 @@ export interface UpdaterDeps {
  * update stays pending. Once that work ends the heart holds again, so cards that reached review meanwhile get one more
  * window instead of postponing the update for ever.
  */
+/** What a look for an update did: nothing, collected a change, waited for work, updated, asked a restart, or failed. */
+export type UpdateOutcome = "idle" | "batched" | "waiting" | "current" | "restarting" | "failed";
+
 export class Updater {
   private pending = false;
   private batchSince: number | null = null;
@@ -175,6 +178,8 @@ export class Updater {
   private moved: string | null = null;
   private drainSince: number | null = null;
   private updating = false;
+  /** The steps of overlapping ticks run one at a time, in order. */
+  private queue: Promise<unknown> = Promise.resolve();
   /** The restart was asked for: nothing new starts in this process any more. */
   private restarting = false;
   /** The commit this heart booted from: the code it runs, whatever the checkout says now. */
@@ -381,15 +386,20 @@ export class Updater {
    * notices when the checkout moved on its default branch by any other means (a merge with `gh`, a `git pull`),
    * so the running heart never stays behind its own code. Updates only once nothing would be interrupted.
    */
-  async maybeUpdate(): Promise<"idle" | "batched" | "waiting" | "current" | "restarting" | "failed"> {
-    const outcome = await this.step();
+  async maybeUpdate(): Promise<UpdateOutcome> {
+    // Ticks overlap (the loop's tick and one an event started): steps run one after the other, each with a fresh
+    // look, so a due update never restarts the heart twice (seen on 4-core CI runners, FIX-164).
+    const run = this.queue.then(() => this.step());
+    this.queue = run.catch(() => undefined);
+    const outcome = await run;
     this.unreachedSince = null;
     this.released = false;
     return outcome;
   }
 
-  private async step(): Promise<"idle" | "batched" | "waiting" | "current" | "restarting" | "failed"> {
-    if (this.updating || this.relaunching) return "idle";
+  private async step(): Promise<UpdateOutcome> {
+    // A restart was asked for: this process only waits for it.
+    if (this.updating || this.relaunching || this.restarting) return "idle";
     const git = new Git(this.d.repoDir);
     if (this.bootCommit === null) {
       this.bootCommit = await git.head();

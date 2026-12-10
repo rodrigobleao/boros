@@ -1,17 +1,14 @@
 name: CI
-# Runs on the self-hosted runners on the boros Mac (label 'boros'): GitHub-hosted minutes are not needed.
-# Setup and maintenance: docs/operations.md, section 'CI runners'.
+# Runs on GitHub-hosted runners, off the machine that runs the heart and its agents (see docs/operations.md, 'CI runners').
 on:
   push: { branches: [main] }
   pull_request:
 jobs:
   check:
-    runs-on: [self-hosted, boros]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
-        with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc }
       - run: pnpm install --frozen-lockfile
@@ -23,13 +20,11 @@ jobs:
         run: pnpm --filter @boros/heart exec vitest run src/replica
       - run: pnpm build
   e2e:
-    runs-on: [self-hosted, boros]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
-        with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc }
       - run: pnpm install --frozen-lockfile
@@ -37,13 +32,11 @@ jobs:
   # Crash-only (HEART-94): kill -9 the heart in every card state. No path filter, so no pull request that touches
   # apps/heart (or what it is built from) can skip it.
   crash:
-    runs-on: [self-hosted, boros]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        # One folder per job: the three runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
-        with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc }
       - run: pnpm install --frozen-lockfile

@@ -730,6 +730,8 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(t.backend.prs).toEqual([expect.objectContaining({ card: "BOR-1", merged: false })]);
     expect(t.backend.prs[0]?.closed).toBeUndefined();
     expect(t.pushed()).toBe(before);
+    // The restart registers the pending approval after an async git check (approvedBefore): wait for it.
+    await until(() => h.runner.pendingApprovals().includes("boros/BOR-1"));
     expect(h.runner.pendingApprovals()).toEqual(["boros/BOR-1"]);
 
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
@@ -769,6 +771,8 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       if (crash) throw new Error("ENOSPC: no space left on device");
       return checks(...args);
     };
+    // The restart registers the pending approval after an async git check (approvedBefore): wait for it.
+    await until(() => h.runner.pendingApprovals().includes("boros/BOR-1"));
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
     await until(() => t.status("BOR-1") === "blocked", 60_000);
     // The card shows as blocked before its run ends: a bite while it still holds the lease starts nothing.
@@ -794,6 +798,8 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       if (!up) throw Object.assign(new Error("getaddrinfo ENOTFOUND api.github.com"), { code: "ENOTFOUND" });
       return checks(...args);
     };
+    // The restart registers the pending approval after an async git check (approvedBefore): wait for it.
+    await until(() => h.runner.pendingApprovals().includes("boros/BOR-1"));
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
     await until(() => h.connectivity.isHeld("boros", "BOR-1"));
     expect(h.connectivity.isOffline()).toBe(true);
@@ -821,6 +827,8 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     const h = t.restart();
     await h.recover();
     expect(t.status("BOR-1")).toBe("awaiting_approval");
+    // The restart registers the pending approval after an async git check (approvedBefore): wait for it.
+    await until(() => h.runner.pendingApprovals().includes("boros/BOR-1"));
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
     await until(() => t.status("BOR-1") === "done");
     expect(t.backend.prs[0]?.merged).toBe(true);

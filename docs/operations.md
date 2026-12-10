@@ -474,19 +474,18 @@ reservation that waits on a card which itself waits on the card held back (a cyc
 
 ## CI runners
 
-CI runs on three self-hosted GitHub Actions runners on the boros Mac (label `boros`), so it does not depend on
-GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs for the private repo: billing limit).
+CI runs on GitHub-hosted runners (`ubuntu-latest`), never on the machine that runs the heart: agent sessions and CI
+jobs competing for the same CPU and memory starved the scheduler (2026-12-10: load above 90 with six self-hosted
+runners, no card could start). macOS-only tools (launchctl, hdiutil, diskutil, Keychain) are stubbed in the tests, as
+they were before the self-hosted period (2026-12-08 to 2026-12-10).
 
-- Location: `/Volumes/borosEnv/actions-runner/r1`, `r2`, `r3` (on the state volume). Each runs as a login
-  LaunchAgent `actions.runner.rodrigobleao-boros.boros-mac-N`; the pnpm store and caches are in
-  `/Volumes/borosEnv/actions-runner/pnpm-store` and `cache` (set in each runner's `.env`).
-- Status: `gh api repos/rodrigobleao/boros/actions/runners --jq '.runners[]|"\(.name) \(.status)"'`.
-- Restart one: `cd /Volumes/borosEnv/actions-runner/rN && ./svc.sh stop && ./svc.sh start`.
-- Update: the runner updates itself; to reinstall, `./svc.sh uninstall`, `./config.sh remove`, then configure again
-  with a token from `gh api -X POST repos/rodrigobleao/boros/actions/runners/registration-token`.
-- The runners need the state volume mounted; while it is not, jobs wait in the queue.
-- The runners share the Mac with each other and with card sessions, so a test's wall-clock time can be many times its
-  time alone. `apps/ui` runs its tests with two workers (`--maxWorkers=2`) for that reason.
+- A public repository has unlimited hosted minutes. If a job ever needs real macOS, use `runs-on: macos-latest` for
+  that job only.
+- No workflow may use the `self-hosted` label: on a public repository a pull request from a fork would run on the
+  operator's machine. `gh api repos/<owner>/<repo>/actions/runners` must list no runner; the LaunchAgents
+  `actions.runner.rodrigobleao-boros.boros-mac-N` that existed until 2026-12-10 are retired.
+- Hosted runners have 4 cores: a test that passes on the Mac and fails there has a timing race (FIX-164 found one in
+  the updater). Fix the race, never the timeout.
 
 ## CI that did not run
 
