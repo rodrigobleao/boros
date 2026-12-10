@@ -33,6 +33,23 @@ export async function until(cond: () => boolean, timeoutMs = 45_000): Promise<vo
   }
 }
 
+/**
+ * Wait for a condition like `until`, but fail when it never holds: the error says what was awaited and, from
+ * `state`, what the heart looked like then. A wait that silently gives up only surfaces later as a test timeout that
+ * names no step (FIX-164).
+ */
+export async function waitFor(
+  what: string,
+  cond: () => boolean,
+  opts: { timeoutMs?: number; state?: () => unknown } = {},
+): Promise<void> {
+  const started = Date.now();
+  await until(cond, opts.timeoutMs);
+  if (cond()) return;
+  const state = opts.state ? `\n${JSON.stringify(opts.state(), null, 1)}` : "";
+  throw new Error(`Timed out after ${Date.now() - started} ms waiting for ${what}.${state}`);
+}
+
 export type HeartUpdate = NonNullable<ConstructorParameters<typeof Heart>[0]["update"]>;
 
 let heart: Heart | null = null;
