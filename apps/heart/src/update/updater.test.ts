@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { deployGuard, MAX_BOOT_ATTEMPTS } from "./deploy-guard";
-import { DEPLOY_FILE, keepEnding, Updater } from "./updater";
+import { DEPLOY_FILE, keepEnding, pnpmInstall, stepResult, Updater } from "./updater";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
@@ -635,5 +635,60 @@ describe("a due update the tick never reaches (FIX-119)", () => {
     expect(t.u.holding()).toBe(true);
     t.s.now = MINUTE;
     expect(t.u.holding()).toBe(false);
+  });
+});
+
+describe("an update step's result", () => {
+  it("says a step that timed out before printing anything timed out", () => {
+    expect(stepResult({ exitCode: undefined, signal: "SIGTERM", timedOut: true, all: "" }, 120_000)).toEqual({
+      ok: false,
+      output: "(timed out after 120 s)",
+    });
+  });
+
+  it("names the signal that killed a step", () => {
+    expect(stepResult({ exitCode: undefined, signal: "SIGKILL", all: "" }).output).toBe(
+      "(killed by SIGKILL)",
+    );
+  });
+
+  it("keeps a failed step's output and adds its exit code", () => {
+    expect(stepResult({ exitCode: 1, all: "Cannot find module\n" }).output).toBe(
+      "Cannot find module (exit code 1)",
+    );
+  });
+
+  it("says why a step that never started did not start", () => {
+    expect(stepResult({ shortMessage: "spawn pnpm ENOENT" }).output).toBe(
+      "(it did not start: spawn pnpm ENOENT)",
+    );
+  });
+
+  it("passes a step that exited with code 0", () => {
+    expect(stepResult({ exitCode: 0, all: "smoke ok\n" })).toEqual({ ok: true, output: "smoke ok" });
+  });
+});
+
+describe("the dependency install of an update", () => {
+  it("never waits for a confirmation it cannot get without a terminal", async () => {
+    // A pnpm that, like the real one, aborts without a TTY when it must remove node_modules and nothing allowed it.
+    const bin = tempDir("pnpm-bin");
+    writeFileSync(
+      join(bin, "pnpm"),
+      `#!/bin/sh
+case "$*" in
+  *--config.confirm-modules-purge=false*) echo "Done"; exit 0 ;;
+  *) echo "ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY"; exit 1 ;;
+esac
+`,
+    );
+    chmodSync(join(bin, "pnpm"), 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      expect(await pnpmInstall(tempDir("checkout"))).toEqual({ ok: true, output: "Done" });
+    } finally {
+      process.env.PATH = path;
+    }
   });
 });
