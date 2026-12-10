@@ -131,6 +131,13 @@ for the scope. Once the scope is there, the first time boros lists a project's c
 milestones and dependencies, deletes its `status:*`, `type:*`, `risk:*`, `version:*`, `backlog:*` and
 `priority:critical` labels, and adds one entry to the project's digest.
 
+The heart and the operator share that token, so they share its GitHub rate limits: 5,000 GraphQL points an hour and
+a secondary limit on bursts of calls. Scripts and agents that loop over `gh` on the same account (reading many
+issues, editing many board fields) can push the heart past the secondary limit; the card reconcile then fails every
+minute with "API rate limit already exceeded" until GitHub lets the account through again, and the heart works from
+its last cached cards meanwhile (seen on 2026-12-10). Space bulk `gh` work out, check `gh api rate_limit` first, and
+prefer the heart's CLI (`boros status`, `boros bite`, `boros retry`) over raw `gh` calls when the heart is running.
+
 ## Releases and rollback
 
 The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release` (`release/` in the state folder).
@@ -363,6 +370,14 @@ minute or three intervals, when the replica is on the same disk as the state fol
 Every value is in **Settings** in the app. Only the values you change are stored, in `boros-settings/settings.yaml`,
 committed automatically a few minutes after the last change. To go back to a default, use **Reset** next to the
 value. The change log is at the bottom of the page and in `changelog.jsonl`.
+
+A change made in **Settings** applies at once. A hand edit of `boros-settings/settings.yaml` is read only when the
+heart starts: restart the heart (or let the next self-update do it) for it to apply.
+
+`scheduler.maxAgents` caps the cards that eat starts; `boros bite <project> <card>` starts a card beside that cap
+(never past a reserved or overlapping write scope, which it reports instead). Each fang runs its own checks, so on an
+8 GB machine every card above the cap costs about a gigabyte of memory and fills swap quickly: bite a few cards past
+the cap only to push a priority through, and watch `sysctl vm.swapusage`.
 
 **AI** has two tabs. **Tools** lists each runtime (enabled, installed, logged in, isolated, the models it offers) and
 the AIs of the catalogue with their health and quota; **Add AI** offers installed subscription or local runtimes only,
