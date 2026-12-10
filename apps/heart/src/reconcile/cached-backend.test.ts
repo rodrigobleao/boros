@@ -103,6 +103,17 @@ describe("CachedBackend", () => {
       t.inner.cards.set("app/APP-1", { ...current, ...changes });
     };
 
+    /** From here on a run holds every card. */
+    const hold = (t: ReturnType<typeof setup>) => {
+      const versions = new Map<string, Card[]>([["APP-1", [t.inner.cards.get("app/APP-1") as Card]]]);
+      t.backend.keepVersions({
+        get: (_p, id) => versions.get(id) ?? [],
+        set: (_p, id, kept) => void versions.set(id, kept),
+        delete: (_p, id) => void versions.delete(id),
+        held: () => true,
+      });
+    };
+
     it("keeps the edit under the heart's own change, and brings the writer's copy up to date", async () => {
       const t = setup();
       const created = await t.backend.createCard(project, card);
@@ -121,17 +132,38 @@ describe("CachedBackend", () => {
     it("keeps the edit under a write made from a copy older than the last listing of a running card", async () => {
       const t = setup();
       const created = await t.backend.createCard(project, card);
+      hold(t);
       edit(t, { writeScope: ["docs/**"] });
-      t.backend.seen(project, t.inner.cards.get("app/APP-1") as Card, { held: true });
+      t.backend.seen(project, t.inner.cards.get("app/APP-1") as Card);
       await t.backend.updateCard(project, { ...created, writeScope: ["src/**", "lib/a.ts"] });
       expect(t.inner.cards.get("app/APP-1")?.writeScope).toEqual(["docs/**", "lib/a.ts"]);
+    });
+
+    it("keeps an edit made after the listing the writer's copy came from", async () => {
+      const t = setup();
+      await t.backend.createCard(project, card);
+      hold(t);
+      const list = () => {
+        const listed = t.inner.cards.get("app/APP-1") as Card;
+        t.backend.seen(project, listed);
+        return listed;
+      };
+      edit(t, { title: "First", writeScope: ["src/**", "docs/**"] });
+      const copy = list();
+      edit(t, { title: "Second", writeScope: ["src/**"] });
+      list();
+      await t.backend.updateCard(project, { ...copy, writeScope: [...copy.writeScope, "lib/a.ts"] });
+      expect(t.inner.cards.get("app/APP-1")).toMatchObject({
+        title: "Second",
+        writeScope: ["src/**", "lib/a.ts"],
+      });
     });
 
     it("lets a write undo an edit listed for a card nothing runs", async () => {
       const t = setup();
       const created = await t.backend.createCard(project, card);
       edit(t, { title: "Edited" });
-      t.backend.seen(project, t.inner.cards.get("app/APP-1") as Card, { held: false });
+      t.backend.seen(project, t.inner.cards.get("app/APP-1") as Card);
       await t.backend.updateCard(project, created);
       expect(t.inner.cards.get("app/APP-1")?.title).toBe("Card APP-1");
     });
@@ -139,7 +171,7 @@ describe("CachedBackend", () => {
     it("moves a status with the card as last listed, not the writer's older copy", async () => {
       const t = setup();
       const created = await t.backend.createCard(project, card);
-      t.backend.seen(project, { ...created, risk: "high" }, { held: true });
+      t.backend.seen(project, { ...created, risk: "high" });
       const sent: Card[] = [];
       const real = t.inner.setStatus.bind(t.inner);
       t.inner.setStatus = async (p, c, s) => {

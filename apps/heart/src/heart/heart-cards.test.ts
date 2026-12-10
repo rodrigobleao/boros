@@ -764,4 +764,22 @@ describe("a card edited on GitHub while it runs (FIX-177)", () => {
     expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(wanted);
     expect(t.leased()).toEqual(wanted.map((g) => `"glob":"${g}"`));
   });
+
+  it("keeps a second edit made after the listing the run's copy came from", async () => {
+    const t = await running();
+    const list = async () => {
+      t.heart.reconciler.touched("app");
+      return (await t.heart.cards(t.project))[0] as Card;
+    };
+    const change = (changes: Partial<Card>) =>
+      t.backend.cards.set("app/APP-1", { ...(t.backend.cards.get("app/APP-1") as Card), ...changes });
+    change({ title: "First", writeScope: ["src/**", "docs/**"] });
+    const amended = await list();
+    change({ title: "Second", writeScope: ["src/**"] });
+    await t.heart.widenScope(t.project, amended, ["lib/a.ts"], "needed");
+    expect(t.backend.cards.get("app/APP-1")).toMatchObject({
+      title: "Second",
+      writeScope: ["src/**", "lib/a.ts"],
+    });
+  });
 });

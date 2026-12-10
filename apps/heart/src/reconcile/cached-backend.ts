@@ -39,23 +39,54 @@ export function mergeCard(base: Card, ours: Card, theirs: Card): Card {
   return merged as Card;
 }
 
-/** Where each card's base version is kept: what GitHub held when boros's copies of the card were made. */
-export interface BaseStore {
-  get(project: string, id: string): Card | null;
-  set(project: string, id: string, card: Card): void;
+/** How many of a held card's versions are kept: far more than a run sees edits. */
+const KEPT_VERSIONS = 20;
+
+/**
+ * The versions of each card that copies boros still holds may have been made from, oldest first; the last one is the
+ * card as GitHub last listed it or as boros last wrote it.
+ */
+export interface CardVersions {
+  get(project: string, id: string): Card[];
+  set(project: string, id: string, versions: Card[]): void;
   delete(project: string, id: string): void;
+  /** Whether a run holds the card: it may still write a copy made from an older version. */
+  held(project: string, id: string): boolean;
 }
 
-function memoryBases(): BaseStore {
+function memoryVersions(): CardVersions {
   const cards = new Map<string, string>();
   return {
-    get: (p, id) => {
-      const json = cards.get(`${p}/${id}`);
-      return json ? (JSON.parse(json) as Card) : null;
-    },
-    set: (p, id, card) => void cards.set(`${p}/${id}`, JSON.stringify(card)),
+    get: (p, id) => JSON.parse(cards.get(`${p}/${id}`) ?? "[]") as Card[],
+    set: (p, id, versions) => void cards.set(`${p}/${id}`, JSON.stringify(versions)),
     delete: (p, id) => void cards.delete(`${p}/${id}`),
+    held: () => false,
   };
+}
+
+/** How many edits separate two versions of a card: a field each, or an entry each for the lists in SET_FIELDS. */
+function distance(a: Card, b: Card): number {
+  const [x, y] = [a, b] as Record<string, unknown>[];
+  let edits = 0;
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    // Copies carry the status boros last knew, and the issue is no edit: neither tells where a copy came from.
+    if (key === "status" || key === "issue" || isDeepStrictEqual(x?.[key], y?.[key])) continue;
+    if (!SET_FIELDS.has(key)) edits += 1;
+    else {
+      const [left, right] = [x?.[key], y?.[key]] as string[][];
+      edits += (left ?? []).filter((v) => !right?.includes(v)).length;
+      edits += (right ?? []).filter((v) => !left?.includes(v)).length;
+    }
+  }
+  return edits;
+}
+
+/** The version `copy` was made from: the one fewest edits away, the newest of those that tie. */
+function ancestor(copy: Card, versions: Card[]): Card | undefined {
+  let best: Card | undefined;
+  for (const version of [...versions].reverse())
+    if (!best || distance(copy, version) < distance(copy, best)) best = version;
+  return best;
 }
 
 /** Where writes wait while boros is offline. */
@@ -85,9 +116,7 @@ export interface CacheWrites {
  */
 export class CachedBackend implements CardsBackend {
   readonly changes?: (project: Project, etags: Record<string, string>) => Promise<CardChanges>;
-  private bases = memoryBases();
-  /** Each card as GitHub last listed it, or as boros last wrote it. */
-  private readonly latest = new Map<string, Card>();
+  private versions = memoryVersions();
 
   constructor(
     private readonly inner: CardsBackend,
@@ -103,34 +132,30 @@ export class CachedBackend implements CardsBackend {
     return this.inner.listCards(project);
   }
 
-  /** Keep the base versions in `store`, so a restart still knows what boros's copies started from. */
-  keepBases(store: BaseStore): void {
-    this.bases = store;
+  /** Keep the card versions in `store`, so a restart still knows what boros's copies were made from. */
+  keepVersions(store: CardVersions): void {
+    this.versions = store;
   }
 
-  /**
-   * GitHub listed a card. It becomes the card's base, unless a run holds the card (`held`): that run may still write
-   * a copy made before this listing, so the older base stays until boros next writes the card.
-   */
-  seen(project: Project, card: Card, { held }: { held: boolean }): void {
-    this.latest.set(`${project.slug}/${card.id}`, structuredClone(card));
-    if (!held || !this.bases.get(project.slug, card.id)) this.bases.set(project.slug, card.id, card);
+  /** GitHub listed a card, or boros wrote it. Versions before it are kept only while a run holds the card. */
+  seen(project: Project, card: Card): void {
+    const kept = this.versions.held(project.slug, card.id) ? this.versions.get(project.slug, card.id) : [];
+    // A status is never merged from an old copy: every version carries the one the card has now.
+    const older = kept
+      .map((v) => ({ ...v, status: card.status }))
+      .filter((v) => distance(v, card) > 0)
+      .slice(1 - KEPT_VERSIONS);
+    this.versions.set(project.slug, card.id, [...older, card]);
   }
 
   /** A card gone from GitHub. */
   forget(project: Project, id: string): void {
-    this.latest.delete(`${project.slug}/${id}`);
-    this.bases.delete(project.slug, id);
-  }
-
-  private wrote(project: Project, card: Card): void {
-    this.latest.set(`${project.slug}/${card.id}`, structuredClone(card));
-    this.bases.set(project.slug, card.id, card);
+    this.versions.delete(project.slug, id);
   }
 
   async createCard(project: Project, card: Card): Promise<Card> {
     const created = await this.inner.createCard(project, card);
-    this.wrote(project, created);
+    this.seen(project, created);
     this.on.card(project, created);
     this.on.changed(project);
     return created;
@@ -138,32 +163,34 @@ export class CachedBackend implements CardsBackend {
 
   async setStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
     // A status write rewrites other board fields too: they come from GitHub's latest card, not an older copy.
-    const key = `${project.slug}/${card.id}`;
-    const current = this.latest.get(key) ?? card;
+    const current = this.versions.get(project.slug, card.id).at(-1) ?? card;
     await this.write({ kind: "setStatus", project: project.slug, card: current, status }, () =>
       this.inner.setStatus(project, current, status),
     );
-    const base = this.bases.get(project.slug, card.id);
-    if (base) this.bases.set(project.slug, card.id, { ...base, status });
-    const latest = this.latest.get(key);
-    if (latest) this.latest.set(key, { ...latest, status });
+    const versions = this.versions.get(project.slug, card.id);
+    if (versions.length > 0)
+      this.versions.set(
+        project.slug,
+        card.id,
+        versions.map((v) => ({ ...v, status })),
+      );
     this.on.status(project, card, status);
     this.on.changed(project);
   }
 
   /**
-   * Rewrite a card on GitHub without losing what was edited there (FIX-177): `card` is merged with GitHub's version
-   * over the card's base, and `card` itself is brought up to date with what was written, for whoever holds it.
+   * Rewrite a card on GitHub without losing what was edited there (FIX-177): `card` is merged with GitHub's card
+   * over the version it was made from, and `card` itself is brought up to date with what was written.
    */
   async updateCard(project: Project, card: Card): Promise<void> {
-    const base = this.bases.get(project.slug, card.id) ?? undefined;
+    const base = ancestor(card, this.versions.get(project.slug, card.id));
     let written = structuredClone(card);
     await this.write({ kind: "updateCard", project: project.slug, card: written, base }, async () => {
       written = await this.rewrite(project, card, base);
     });
     for (const key of Object.keys(card)) if (!(key in written)) delete card[key as keyof Card];
     Object.assign(card, written);
-    this.wrote(project, card);
+    this.seen(project, structuredClone(card));
     this.on.card(project, card);
     this.on.changed(project);
   }
@@ -203,7 +230,7 @@ export class CachedBackend implements CardsBackend {
   /** Apply a write the outbox kept, to GitHub only (the cache took it when it was queued). */
   async apply(project: Project, w: QueuedWrite): Promise<void> {
     if (w.kind === "setStatus") await this.inner.setStatus(project, w.card, w.status);
-    else if (w.kind === "updateCard") this.wrote(project, await this.rewrite(project, w.card, w.base));
+    else if (w.kind === "updateCard") this.seen(project, await this.rewrite(project, w.card, w.base));
     else await this.inner.comment(project, w.card, w.body);
     this.on.changed(project);
   }
