@@ -18,6 +18,7 @@ import { migration as m17 } from "./migrations/0017-quota-fractions";
 import { migration as m18 } from "./migrations/0018-quota-wakeups";
 import { migration as m19 } from "./migrations/0019-window-capacity";
 import { migration as m20 } from "./migrations/0020-ci-record";
+import { migration as m21 } from "./migrations/0021-ledger-indexes";
 import type { Migration } from "./migrations/migration";
 
 export type { Migration } from "./migrations/migration";
@@ -49,4 +50,5 @@ export const MIGRATIONS: Migration[] = [
   m18,
   m19,
   m20,
+  m21,
 ].sort((a, b) => a.version - b.version);

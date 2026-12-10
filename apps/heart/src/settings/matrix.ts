@@ -82,6 +82,16 @@ function rowOf(list: Array<LegacyAiEntry | AiEntry>, role: Role, base: RoutingRo
   };
 }
 
+/**
+ * Roles added after settings files could already name their own AI list (HEART-112): a file that predates one has no
+ * row for it, and its list may lack the role's AIs. Such a file takes the defaults' row and those AIs.
+ */
+export const NEW_ROLES: readonly Role[] = ["rescue"];
+
+/** Whether no entry of an older list plays the role: the list predates it. */
+const unplayed = (list: Array<LegacyAiEntry | AiEntry>, role: Role) =>
+  NEW_ROLES.includes(role) && !list.some((e) => isLegacy(e) && (e as LegacyAiEntry).roles.includes(role));
+
 /** The matrix of an ordered list, for the given roles; the other roles keep the base's rows. */
 function matrixOf(
   list: Array<LegacyAiEntry | AiEntry>,
@@ -89,8 +99,43 @@ function matrixOf(
   base: RoutingMatrix | undefined,
 ): RoutingMatrix {
   const out: Partial<RoutingMatrix> = { ...base };
-  for (const role of roles) out[role] = rowOf(list, role, base?.[role]);
+  for (const role of roles) {
+    const kept = base?.[role];
+    out[role] = kept && unplayed(list, role) ? kept : rowOf(list, role, kept);
+  }
   return out as RoutingMatrix;
+}
+
+/** Every AI a row names, at any risk. */
+const rowAis = (row: RoutingRow): string[] => [
+  ...row.default,
+  ...(row.low ?? []),
+  ...(row.medium ?? []),
+  ...(row.high ?? []),
+];
+
+/**
+ * A catalogue completed with the base's AIs that the new roles' rows name and it lacks, for the rows the file does not
+ * set itself (HEART-112): an older file's AI list then still holds every AI its matrix names.
+ */
+function withNewRoleAis(
+  catalogue: AiEntry[],
+  matrix: RoutingMatrix | undefined,
+  setRows: Record<string, unknown>,
+  base: Base,
+): AiEntry[] {
+  if (!base || !matrix) return catalogue;
+  const out = [...catalogue];
+  for (const role of NEW_ROLES) {
+    const row = matrix[role];
+    if (!row || setRows[role] !== undefined) continue;
+    for (const id of rowAis(row)) {
+      if (out.some((e) => e.id === id)) continue;
+      const entry = base.ais.find((e) => e.id === id);
+      if (entry) out.push(entry);
+    }
+  }
+  return out;
 }
 
 /** Add AIs to a catalogue, reusing an entry identical but for its id; returns the id each one got. */
@@ -129,7 +174,15 @@ type Base = Pick<Settings, "ais" | "runtimes" | "routing"> | null;
 export function migrateRouting(raw: unknown, base: Base, cooldownMinutes = 30): unknown {
   if (!isObject(raw)) return raw;
   const legacyList = Array.isArray(raw.ais) && raw.ais.some(isLegacy);
-  if (!legacyList && raw.roles === undefined) return raw;
+  const routingIn = isObject(raw.routing) ? raw.routing : {};
+  const setRows = isObject(routingIn.matrix) ? routingIn.matrix : {};
+  if (!legacyList && raw.roles === undefined) {
+    // A list of today's shape written before a new role: it gets that role's AIs (its row comes from the base).
+    if (!Array.isArray(raw.ais) || !base) return raw;
+    const ais = raw.ais as AiEntry[];
+    const completed = withNewRoleAis(ais, base.routing.matrix, setRows, base);
+    return completed.length === ais.length ? raw : { ...raw, ais: completed };
+  }
   const { roles, ...rest } = raw;
   let catalogue: AiEntry[] = base?.ais ?? [];
   let matrix: RoutingMatrix | undefined = base?.routing.matrix;
@@ -162,6 +215,7 @@ export function migrateRouting(raw: unknown, base: Base, cooldownMinutes = 30): 
     );
   }
 
+  catalogue = withNewRoleAis(catalogue, matrix, setRows, base);
   const routing = isObject(rest.routing) ? rest.routing : {};
   const out: Record<string, unknown> = {
     ...rest,

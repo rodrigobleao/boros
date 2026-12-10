@@ -6,6 +6,7 @@ import { execa } from "execa";
 import pino from "pino";
 import { Passkeys } from "./auth/passkeys";
 import { bootGuard } from "./boot";
+import { refreshHeartPlist } from "./cli/install";
 import { probeInternet } from "./connectivity/connectivity";
 import { GitHubBackend, MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
@@ -27,6 +28,7 @@ import { ensureCliToken } from "./server/cli-token";
 import { SettingsStore, settingsPaths } from "./settings/store";
 import { SettingsAutoCommit } from "./settings/sync";
 import { deployGuard } from "./update/deploy-guard";
+import { heartService } from "./update/heart-service";
 import { notifyMac } from "./volume/notify";
 
 export function isolationResults(home: string): Partial<Record<RuntimeId, boolean>> {
@@ -156,6 +158,17 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   });
   heartRef = heart;
   heart.start();
+  // An older install's agent gets the settings added since it was installed.
+  const service = opts.demo ? null : heartService();
+  if (service)
+    try {
+      refreshHeartPlist({
+        plist: service.plist,
+        notify: (title, body) => heart.notify("card.handoff", title, body),
+      });
+    } catch (e) {
+      heart.problem(e, "launchd agent");
+    }
   if (!opts.demo)
     heart.afterBoot(async () => {
       const r = await execa("pnpm", ["boros", "doctor"], { cwd: paths.repo, reject: false, all: true });

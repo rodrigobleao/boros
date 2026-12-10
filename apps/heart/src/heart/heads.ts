@@ -51,9 +51,43 @@ export class HeartHeads {
       usage: this.usage,
       updater: this.updater,
       settings: () => this.d.settings.get(),
+      scheduling: {
+        input: (cards) => this.schedulingInput(cards),
+        load: () => ({
+          active: this.activeCount(),
+          resuming: this.resumeList().length,
+          signals: this.signals(),
+        }),
+        allows: (slug, card) => this.economy.hungry(slug) && this.economy.eligible(slug)(card),
+        hold: (slug, card) => this.cardHold(slug, card),
+      },
+      // The inner backend, not the cached one: a finished state read there wakes the heart, and an inspector only reads.
+      checks: async (slug, card, branch) => {
+        const found = this.projects.list().find((p) => p.slug === slug);
+        if (!found) throw new Error(`project ${slug} is not registered`);
+        return this.d.backend.checks(found, card, branch);
+      },
       paths: this.d.paths,
       now: this.now,
     });
+  }
+
+  /**
+   * Why a Ready card may not start for a reason outside the scheduler's own functions: the same checks the tick makes
+   * (HeartScheduling.startable and tick), told in words. Null when none holds it.
+   */
+  cardHold(this: Heart, project: string, card: Card): string | null {
+    const key = `${project}/${card.id}`;
+    if (this.running.has(key)) return "it is starting now";
+    if (this.editing.has(key)) return "it is being edited";
+    if (this.scopePending(project, card.id)) return "the judge is deciding its refreshed write scope";
+    const wake = this.wakeups.holding(project, card.id, this.now());
+    if (wake) return `quota: paused for the ${wake.window} window until ${wake.wakeAt}`;
+    const main = this.mainHold(project, card);
+    if (main) return main;
+    if (this.connectivity.isOffline()) return "offline: nothing new starts until the connection is back";
+    if (this.updater.holding()) return "a self-update is due: new cards wait for the restart";
+    return null;
   }
 
   // ---------- heads ----------

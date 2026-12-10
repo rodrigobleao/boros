@@ -273,7 +273,7 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
   }
 
   /** A heart whose own project is `boros`, with a fake restart that records the commit it restarts on. */
-  function borosHeart(script: FakeScript) {
+  function borosHeart(script: FakeScript, extra: { now?: () => Date } = {}) {
     const c = borosCheckout();
     const restartedOn: string[] = [];
     const update: HeartUpdate = {
@@ -283,7 +283,7 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       build: async () => ({ ok: true, output: "" }),
       settleEveryMs: 0,
     };
-    const env = setup(script, undefined, { repoDir: c.repo, update });
+    const env = setup(script, undefined, { repoDir: c.repo, update, ...extra });
     // Each merge applies at once here; the batch window has its own tests (FIX-75).
     env.settings.update({ scheduler: { updateBatchMinutes: 0 } });
     env.heart.projects.upsert({
@@ -367,6 +367,31 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       expect(t.status(next)).toBe("done");
       expect(t.restartedOn.at(-1)).toBe(t.c.latest());
     }
+  });
+
+  it("starts cards again when no tick reaches the due update within the drain deadline (FIX-119)", async () => {
+    let now = new Date("2026-12-08T10:00:00Z");
+    const t = borosHeart(
+      {
+        respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+        writes: { "notes/a.md": "a\n" },
+      },
+      { now: () => now },
+    );
+    await t.add("BOR-1");
+    t.heart.updater.merged(t.project, "a critical fix");
+    // Every tick fails before it gets to the self-update.
+    t.heart.continuePausedInterviews = () => {
+      throw new Error("broken tick step");
+    };
+    await expect(t.heart.tick()).rejects.toThrow("broken tick step");
+    expect(await t.heart.command("boros", "bite", "BOR-1")).toContain("BOR-1 waits");
+
+    now = new Date(now.getTime() + 11 * 60_000);
+    expect(await t.heart.command("boros", "bite", "BOR-1").catch(String)).not.toContain("BOR-1 waits");
+    await t.heart.idle();
+    expect(t.status("BOR-1")).toBe("done");
+    expect(t.restartedOn).toEqual([]);
   });
 
   /** Fixture history: finished runs of boros cards of `type`, each taking the given minutes (FIX-75). */

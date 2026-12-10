@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { deployGuard, MAX_BOOT_ATTEMPTS } from "./deploy-guard";
-import { DEPLOY_FILE, keepEnding, Updater } from "./updater";
+import { DEPLOY_FILE, keepEnding, pnpmInstall, stepResult, Updater } from "./updater";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
@@ -560,5 +560,135 @@ describe("keepEnding", () => {
         "exists and is not a git checkout. It keeps running from main and tries again in an hour.",
       ),
     ).toBe(true);
+  });
+});
+
+describe("a due update the tick never reaches (FIX-119)", () => {
+  const MINUTE = 60_000;
+
+  /** A due update whose `maybeUpdate` the test may never call, as when every tick fails before it. */
+  function stalled(c: ReturnType<typeof checkout>, drainMinutes = 30) {
+    const s = { now: 0, offline: false };
+    const notes: Array<{ event: string; title: string; body: string }> = [];
+    const u = new Updater({
+      repoDir: c.repo,
+      home: c.home,
+      busy: () => true,
+      drainMs: () => drainMinutes * MINUTE,
+      now: () => s.now,
+      notify: (event, title, body) => notes.push({ event, title, body }),
+      kvGet: () => null,
+      kvSet: () => {},
+      restart: () => {},
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      checkEveryMs: Number.POSITIVE_INFINITY,
+    });
+    u.watchConnection(() => s.offline);
+    u.merged(boros(c.repo), "FIX-9 is a critical fix");
+    return { u, s, notes };
+  }
+
+  it("stops holding new work after the drain deadline and reports why, once", () => {
+    const t = stalled(checkout());
+    expect(t.u.holding()).toBe(true);
+    t.s.now = 30 * MINUTE - 1;
+    expect(t.u.holding()).toBe(true);
+    expect(t.notes).toEqual([]);
+
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+    expect(t.u.holding()).toBe(false);
+    expect(t.notes).toHaveLength(1);
+    expect(t.notes[0]?.event).toBe("heart.problem");
+    expect(t.notes[0]?.body).toContain("FIX-9 is a critical fix");
+    expect(t.notes[0]?.body).toContain("no scheduling tick");
+  });
+
+  it("holds again once the tick reaches the update", { timeout: 30_000 }, async () => {
+    const t = stalled(checkout());
+    t.u.holding();
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+    // A card in the way: the update waits, as it did before.
+    expect(await t.u.maybeUpdate()).toBe("waiting");
+    expect(t.u.holding()).toBe(true);
+  });
+
+  it("does not count the time spent offline, when the tick skips the update on purpose", () => {
+    const t = stalled(checkout());
+    t.u.holding();
+    t.s.offline = true;
+    t.s.now = 10 * MINUTE;
+    t.u.drain();
+    t.s.offline = false;
+    t.s.now = 120 * MINUTE;
+    expect(t.u.holding()).toBe(true);
+    expect(t.notes).toEqual([]);
+  });
+
+  it("gives the tick a minute even with no drain time", () => {
+    const t = stalled(checkout(), 0);
+    expect(t.u.holding()).toBe(true);
+    t.s.now = MINUTE - 1;
+    expect(t.u.holding()).toBe(true);
+    t.s.now = MINUTE;
+    expect(t.u.holding()).toBe(false);
+  });
+});
+
+describe("an update step's result", () => {
+  it("says a step that timed out before printing anything timed out", () => {
+    expect(stepResult({ exitCode: undefined, signal: "SIGTERM", timedOut: true, all: "" }, 120_000)).toEqual({
+      ok: false,
+      output: "(timed out after 120 s)",
+    });
+  });
+
+  it("names the signal that killed a step", () => {
+    expect(stepResult({ exitCode: undefined, signal: "SIGKILL", all: "" }).output).toBe(
+      "(killed by SIGKILL)",
+    );
+  });
+
+  it("keeps a failed step's output and adds its exit code", () => {
+    expect(stepResult({ exitCode: 1, all: "Cannot find module\n" }).output).toBe(
+      "Cannot find module (exit code 1)",
+    );
+  });
+
+  it("says why a step that never started did not start", () => {
+    expect(stepResult({ shortMessage: "spawn pnpm ENOENT" }).output).toBe(
+      "(it did not start: spawn pnpm ENOENT)",
+    );
+  });
+
+  it("passes a step that exited with code 0", () => {
+    expect(stepResult({ exitCode: 0, all: "smoke ok\n" })).toEqual({ ok: true, output: "smoke ok" });
+  });
+});
+
+describe("the dependency install of an update", () => {
+  it("never waits for a confirmation it cannot get without a terminal", async () => {
+    // A pnpm that, like the real one, aborts without a TTY when it must remove node_modules and nothing allowed it.
+    const bin = tempDir("pnpm-bin");
+    writeFileSync(
+      join(bin, "pnpm"),
+      `#!/bin/sh
+case "$*" in
+  *--config.confirm-modules-purge=false*) echo "Done"; exit 0 ;;
+  *) echo "ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY"; exit 1 ;;
+esac
+`,
+    );
+    chmodSync(join(bin, "pnpm"), 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      expect(await pnpmInstall(tempDir("checkout"))).toEqual({ ok: true, output: "Done" });
+    } finally {
+      process.env.PATH = path;
+    }
   });
 });

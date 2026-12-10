@@ -8,7 +8,7 @@ import { deployGuard, MAX_BOOT_ATTEMPTS } from "./deploy-guard";
 import { blockedReleases, blockRelease, newestRelease, prepareRelease } from "./release-checkout";
 import { releaseStatus } from "./release-status";
 import { type LaunchdService, pointPlistAt } from "./service";
-import { DEPLOY_FILE, type DeployRecord, Updater } from "./updater";
+import { DEPLOY_FILE, type DeployRecord, RELEASE_TRIES, Updater } from "./updater";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
@@ -75,7 +75,7 @@ function agent(w: World, repo: string): LaunchdService {
 function updater(
   w: World,
   repoDir: string,
-  opts: { smoke?: boolean; service?: LaunchdService; batchMs?: number } = {},
+  opts: { smoke?: boolean; service?: LaunchdService; batchMs?: number; now?: () => number } = {},
 ) {
   const kv = new Map<string, string>();
   const notes: string[] = [];
@@ -105,6 +105,7 @@ function updater(
     },
     checkEveryMs: 0,
     fetchEveryMs: 0,
+    ...(opts.now ? { now: opts.now } : {}),
     ...(opts.batchMs !== undefined ? { batchMs: () => opts.batchMs ?? 0 } : {}),
   });
   return { u, kv, notes, steps };
@@ -245,15 +246,35 @@ describe("a heart running releases", { timeout: 60_000 }, () => {
     expect(t.steps.at(-1)).toBe("restart");
   });
 
-  it("stays on its tag when the new one does not load, says why and never retries it", async () => {
+  it("stays on its tag when the new one does not load and tries it again an hour later", async () => {
     const w = world();
     await releaseAt(w, "v0.2.0");
-    const t = updater(w, w.release, { smoke: false });
+    let now = 0;
+    const t = updater(w, w.release, { smoke: false, now: () => now });
     expect(await t.u.maybeUpdate()).toBe("idle");
     w.commit("a.txt", "3\n", "v0.3.0");
     expect(await t.u.maybeUpdate()).toBe("failed");
     expect(git(w.release, "rev-parse", "HEAD")).toBe(w.v2);
     expect(t.steps).not.toContain("restart");
+    expect(t.notes.at(-1)).toContain(`tries v0.3.0 again in an hour (try 1 of ${RELEASE_TRIES})`);
+    expect(blockedReleases(w.home)).toEqual([]);
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    now += 3_600_000;
+    expect(await t.u.maybeUpdate()).toBe("failed");
+    expect(t.notes.at(-1)).toContain(`(try 2 of ${RELEASE_TRIES})`);
+  });
+
+  it("blocks a new tag that fails to load on every try", async () => {
+    const w = world();
+    await releaseAt(w, "v0.2.0");
+    let now = 0;
+    const t = updater(w, w.release, { smoke: false, now: () => now });
+    await t.u.maybeUpdate();
+    w.commit("a.txt", "3\n", "v0.3.0");
+    for (let i = 0; i < RELEASE_TRIES; i++) {
+      expect(await t.u.maybeUpdate()).toBe("failed");
+      now += 3_600_000;
+    }
     expect(t.notes.at(-1)).toContain("boros keeps running v0.2.0; v0.3.0 is not retried");
     expect(blockedReleases(w.home)).toEqual(["v0.3.0"]);
     expect(await t.u.maybeUpdate()).toBe("idle");
@@ -322,14 +343,35 @@ describe("a heart still running from ~/Dev/boros", { timeout: 60_000 }, () => {
     expect(blockedReleases(w.home)).toEqual(["v0.2.0"]);
   });
 
-  it("stays on main when the release does not load, and says so", async () => {
+  it("stays on main when the release does not load, says so and tries it again an hour later", async () => {
     const w = world();
     const service = agent(w, w.dev);
-    const t = updater(w, w.dev, { service, smoke: false });
+    let now = 0;
+    const t = updater(w, w.dev, { service, smoke: false, now: () => now });
     expect(await t.u.maybeUpdate()).toBe("failed");
     expect(t.steps).not.toContain("restart");
     expect(readFileSync(service.plist, "utf8")).toContain(`<string>${w.dev}</string>`);
+    expect(t.notes.at(-1)).toContain(`(try 1 of ${RELEASE_TRIES})`);
+    expect(t.notes.at(-1)).toContain("tries again in an hour");
+    expect(blockedReleases(w.home)).toEqual([]);
+    expect(await t.u.maybeUpdate()).toBe("idle");
+    now += 3_600_000;
+    expect(await t.u.maybeUpdate()).toBe("failed");
+    expect(t.notes.at(-1)).toContain(`(try 2 of ${RELEASE_TRIES})`);
+  });
+
+  it("blocks a release that fails to load on every try of the move", async () => {
+    const w = world();
+    const service = agent(w, w.dev);
+    let now = 0;
+    const t = updater(w, w.dev, { service, smoke: false, now: () => now });
+    for (let i = 0; i < RELEASE_TRIES; i++) {
+      expect(await t.u.maybeUpdate()).toBe("failed");
+      now += 3_600_000;
+    }
     expect(t.notes.at(-1)).toContain("boros keeps running from main; v0.2.0 is not retried");
+    expect(blockedReleases(w.home)).toEqual(["v0.2.0"]);
+    expect(readFileSync(service.plist, "utf8")).toContain(`<string>${w.dev}</string>`);
   });
 
   it("stays on main when the release checkout cannot be prepared, and tries again only an hour later", async () => {

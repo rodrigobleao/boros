@@ -33,7 +33,10 @@ export function supportsEffort(runtime: RuntimeId): boolean {
   return EFFORT_RUNTIMES.includes(runtime);
 }
 
-/** `judge` answers fangs' and autonomous interviews' questions instead of the user (brain/protocols/judge.md). */
+/**
+ * `judge` answers fangs' and autonomous interviews' questions instead of the user (brain/protocols/judge.md).
+ * `rescue` takes one third round, by a stronger AI, when the review kept requesting changes (HEART-112).
+ */
 export const ROLES = [
   "head",
   "interview",
@@ -43,6 +46,7 @@ export const ROLES = [
   "handoff",
   "mechanical",
   "judge",
+  "rescue",
 ] as const;
 export const Role = z.enum(ROLES);
 export type Role = z.infer<typeof Role>;
@@ -187,10 +191,11 @@ export const ROLE_CAPABILITIES: Record<Role, readonly Exclude<Capability, "conte
   handoff: ["toolUse", "sandbox"],
   mechanical: [],
   judge: [],
+  rescue: ["toolUse", "sandbox"],
 };
 
 /** Roles whose sessions execute a card's work: their runtime must also pass the isolation test (ADR 0003). */
-export const EXECUTOR_ROLES: readonly Role[] = ["fang", "handoff"];
+export const EXECUTOR_ROLES: readonly Role[] = ["fang", "handoff", "rescue"];
 
 const aiId = z.string().regex(/^[a-z0-9][a-z0-9._-]*$/, "lower-case id: letters, digits, . _ -");
 

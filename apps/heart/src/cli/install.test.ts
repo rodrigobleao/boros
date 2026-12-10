@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ import {
   parseInstallArgs,
   plistEnv,
   plistPath,
+  refreshHeartPlist,
   volumePlist,
 } from "./install";
 
@@ -421,5 +422,61 @@ describe("migrateInstall", () => {
     expect(migrateInstall({ userHome, configFile })).toEqual({ status: "unchanged" });
     expect(readFileSync(plistPath(userHome), "utf8")).toBe(xml);
     expect(existsSync(configFile)).toBe(false);
+  });
+});
+
+describe("refreshHeartPlist", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** A temporary LaunchAgents folder holding `xml`, and a `launchctl` on PATH that records every call. */
+  function agent(xml: string | null) {
+    const { root, userHome } = folders();
+    mkdirSync(join(userHome, "Library/LaunchAgents"), { recursive: true });
+    const file = plistPath(userHome);
+    if (xml !== null) writeFileSync(file, xml);
+    const calls = join(root, "launchctl.calls");
+    const fake = join(root, "launchctl");
+    writeFileSync(fake, `#!/bin/sh\necho "$@" >> "${calls}"\n`);
+    chmodSync(fake, 0o755);
+    vi.stubEnv("PATH", `${root}:${process.env.PATH}`);
+    const notes: string[] = [];
+    const refresh = () =>
+      refreshHeartPlist({ plist: file, notify: (title, body) => notes.push(`${title}: ${body}`) });
+    return { file, calls, notes, refresh };
+  }
+
+  const current = heartPlist({ program: ["/t"], repo: "/r", homeId: "x", logs: "/l", env: { PATH: "/p" } });
+  const older = current.replace("<key>AbandonProcessGroup</key><true/>", "");
+
+  it("adds AbandonProcessGroup to an older install's plist and says so, without touching launchd", () => {
+    const t = agent(older);
+    expect(t.refresh()).toBe(true);
+    const xml = readFileSync(t.file, "utf8");
+    expect(flat(xml)).toContain("<key>AbandonProcessGroup</key><true/></dict></plist>");
+    expect(flat(xml).replace("<key>AbandonProcessGroup</key><true/>", "")).toBe(flat(older));
+    expect(plistEnv(xml, "BOROS_HOME_ID")).toBe("x");
+    expect(t.notes).toHaveLength(1);
+    expect(t.notes[0]).toContain("AbandonProcessGroup");
+    expect(existsSync(t.calls)).toBe(false);
+  });
+
+  it("changes nothing in a plist that has it, so the next boot stays quiet", () => {
+    const t = agent(current);
+    expect(t.refresh()).toBe(false);
+    expect(readFileSync(t.file, "utf8")).toBe(current);
+    expect(t.notes).toEqual([]);
+  });
+
+  it("creates no agent where none is installed", () => {
+    const t = agent(null);
+    expect(t.refresh()).toBe(false);
+    expect(existsSync(t.file)).toBe(false);
+    expect(t.notes).toEqual([]);
+  });
+
+  it("refuses a file that is not a property list, leaving it as it is", () => {
+    const t = agent("not a plist");
+    expect(() => t.refresh()).toThrow(t.file);
+    expect(readFileSync(t.file, "utf8")).toBe("not a plist");
   });
 });

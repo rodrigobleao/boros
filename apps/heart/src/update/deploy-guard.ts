@@ -3,6 +3,17 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from "node:path";
 import { type LaunchdService, relaunchDetached, restorePlist } from "./service";
 
+/**
+ * How boros installs a checkout's dependencies, with no terminal: when pnpm must recreate node_modules (another pnpm
+ * or settings than the last install), it asks for a confirmation it cannot get without a TTY and aborts, unless told
+ * not to ask. Defined here because the guard must not import the updater.
+ */
+export const PNPM_INSTALL_ARGS: readonly string[] = [
+  "install",
+  "--frozen-lockfile",
+  "--config.confirm-modules-purge=false",
+];
+
 /** Boots allowed for a new version before the guard rolls it back. */
 export const MAX_BOOT_ATTEMPTS = 3;
 
@@ -64,10 +75,10 @@ export function deployGuard(
         stdio: "pipe",
       });
       restoreUi(home, repoDir);
-      execFileSync("pnpm", ["install", "--frozen-lockfile"], { cwd: repoDir, stdio: "pipe" });
+      execFileSync("pnpm", [...PNPM_INSTALL_ARGS], { cwd: repoDir, stdio: "pipe" });
     } else {
       execFileSync("git", ["reset", "--hard", record.from], { cwd: repoDir, stdio: "pipe" });
-      execFileSync("pnpm", ["install", "--frozen-lockfile"], { cwd: repoDir, stdio: "pipe" });
+      execFileSync("pnpm", [...PNPM_INSTALL_ARGS], { cwd: repoDir, stdio: "pipe" });
     }
   } catch (e) {
     log(`rollback failed: ${e instanceof Error ? e.message : String(e)}`);

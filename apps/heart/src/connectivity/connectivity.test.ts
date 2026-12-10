@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { Connectivity, durationText, isNetworkError } from "./connectivity";
+import { Connectivity, durationText, isNetworkError, probeInternet } from "./connectivity";
 
 const offlineError = () =>
   Object.assign(new Error("getaddrinfo ENOTFOUND api.github.com"), { code: "ENOTFOUND" });
@@ -187,5 +187,50 @@ describe("durationText", () => {
     expect(durationText(4 * 60_000)).toBe("4 min");
     expect(durationText(72 * 60_000)).toBe("1 h 12 min");
     expect(durationText(10_000)).toBe("less than a minute");
+  });
+});
+
+describe("probeInternet", () => {
+  const clock = () => {
+    let t = 0;
+    return { now: () => t, advance: (ms: number) => (t += ms) };
+  };
+
+  it("is online when the network answers", async () => {
+    const c = clock();
+    expect(await probeInternet("u", 5_000, { now: c.now, fetch: async () => ({}) })).toBe(true);
+  });
+
+  it("is offline when the probe fails on time", async () => {
+    const c = clock();
+    const fetch = async () => {
+      c.advance(5_000);
+      throw new Error("timeout");
+    };
+    expect(await probeInternet("u", 5_000, { now: c.now, fetch })).toBe(false);
+  });
+
+  it("tries again when a failure ends long after the timeout, because the heart itself stalled", async () => {
+    const c = clock();
+    let calls = 0;
+    const fetch = async () => {
+      calls++;
+      if (calls === 1) {
+        c.advance(60_000);
+        throw new Error("timeout");
+      }
+      return {};
+    };
+    expect(await probeInternet("u", 5_000, { now: c.now, fetch })).toBe(true);
+    expect(calls).toBe(2);
+  });
+
+  it("never calls boros offline for a stall of its own that outlasts every try", async () => {
+    const c = clock();
+    const fetch = async () => {
+      c.advance(60_000);
+      throw new Error("timeout");
+    };
+    expect(await probeInternet("u", 5_000, { now: c.now, fetch })).toBe(true);
   });
 });

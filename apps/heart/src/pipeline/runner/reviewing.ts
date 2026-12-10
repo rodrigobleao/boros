@@ -13,6 +13,7 @@ import type { CheckedOutReferences } from "../ci-heal";
 import { confirmed, findingWithEvidence, followUpsOf, reviewComment, triage, verifierList } from "../review";
 import type { CardRunner } from "../runner";
 import { sameFamilyComment } from "./failover";
+import { type ReviewRoundFindings, rescueRound, roundsAppendix, roundsSummary } from "./rescue-round";
 import { CRASH_REASON, chewRestartMessage, freshSessionNote } from "./resume";
 import { type ChewReview, errorText, type Outcome, restartHead, withFacts } from "./support";
 
@@ -133,6 +134,10 @@ export class RunnerReviewing {
     const wt = new Git(worktree);
     const stopped = (outcome: Outcome) => ({ kind: "stopped" as const, outcome });
     let report: FangReport | null = null;
+    const asked: ReviewRoundFindings[] = [];
+    // A card retried because its review was exhausted before the rescue round existed goes to it at once (HEART-112).
+    const retry = this.retryOf(project.slug, card.id);
+    const pickedUp = retry?.cause === "review_exhausted";
     for (let round = 1; ; round++) {
       if (this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
@@ -154,7 +159,16 @@ export class RunnerReviewing {
         fang,
       );
       if (findings.length === 0) return { kind: "approved", rounds: round, report };
-      if (round >= this.d.settings.get().quality.maxReviewRounds) {
+      asked.push({ round, findings });
+      const exhausted = round >= this.d.settings.get().quality.maxReviewRounds;
+      if ((exhausted || pickedUp) && !(this.d.recovery?.rescueUsed(project.slug, card.id) ?? true)) {
+        const rescued = await this.rescue(r, asked, pickedUp ? (retry?.blocked ?? null) : null);
+        if (rescued.kind === "stopped") return rescued;
+        return rescued.approved
+          ? { kind: "approved", rounds: round + 1, report: rescued.report }
+          : stopped(rescued.outcome);
+      }
+      if (exhausted) {
         return stopped(
           await this.stop(
             project,
@@ -195,6 +209,59 @@ export class RunnerReviewing {
       await wt.commitAll(`fix(${card.id}): address review findings`);
       if (r.hasRemote && r.push) await wt.push(r.branch, { rewritten: true });
     }
+  }
+
+  /**
+   * The rescue round and the review after it (HEART-112): a stronger AI fixes what every review asked, then a normal
+   * review decides. Still requesting changes, the card stops for `review_exhausted` and goes to the digest with the
+   * rounds summed up: there is never a fourth round.
+   */
+  async rescue(
+    this: CardRunner,
+    r: Parameters<CardRunner["reviewRounds"]>[0],
+    asked: ReviewRoundFindings[],
+    earlier: string | null,
+  ): Promise<
+    | { kind: "done"; approved: true; report: FangReport }
+    | { kind: "done"; approved: false; outcome: Outcome }
+    | { kind: "stopped"; outcome: Outcome }
+  > {
+    const { project, card, risk, worktree, base, fang } = r;
+    const fixed = await rescueRound(this, { ...r, rounds: asked, earlier });
+    if (fixed.kind === "stopped") return fixed;
+    if (this.cancelledWhy(project, card))
+      return { kind: "stopped", outcome: await this.cancelled(project, card, fang, worktree) };
+    const current = this.current(project, card);
+    const reviewBrief = cardBrief(
+      project,
+      { ...current, risk },
+      { references: r.references, preyDir: this.d.preyDir },
+    );
+    const widened = await this.widenedFiles(project, current, worktree, base);
+    const findings = await this.reviewRound(
+      project,
+      card,
+      risk,
+      worktree,
+      base,
+      widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
+      r.pr,
+      fang,
+    );
+    if (findings.length === 0) return { kind: "done", approved: true, report: fixed.report };
+    const rounds = [...asked, { round: (asked.at(-1)?.round ?? 0) + 1, findings }];
+    const outcome = await this.stop(
+      project,
+      card,
+      fang,
+      worktree,
+      roundsSummary(rounds, fixed.ai),
+      "review_exhausted",
+      [],
+      roundsAppendix(rounds),
+      "the rescue round was its last chance: no fourth round",
+    );
+    return { kind: "done", approved: false, outcome };
   }
 
   /**
