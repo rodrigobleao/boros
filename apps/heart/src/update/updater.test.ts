@@ -632,6 +632,8 @@ describe("a review that outlives the drain deadline (FIX-160)", { timeout: 30_00
     t.s.reviews = ["boros/BOR-2"];
     t.s.now = 40 * MINUTE;
     expect(t.u.holding()).toBe(true);
+    // The next ticks reach the update, as they do in the heart.
+    expect(await t.u.maybeUpdate()).toBe("waiting");
     t.s.now = 70 * MINUTE - 1;
     expect(t.u.holding()).toBe(true);
     t.s.now = 70 * MINUTE;
