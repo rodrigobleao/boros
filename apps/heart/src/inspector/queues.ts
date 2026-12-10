@@ -1,21 +1,9 @@
-import { cpus, loadavg, tmpdir } from "node:os";
 import type { Card } from "@boros/shared";
 import { z } from "zod";
-import { concurrencyRules } from "../scheduler/concurrency";
-import { freeDiskGb } from "../scheduler/environment";
-import { memoryInUse } from "../scheduler/machine";
-import { decideParallelism, type LoadSignals } from "../scheduler/parallel";
+import { decideParallelism } from "../scheduler/parallel";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
-import type { Scope } from "../scheduler/scope";
-import {
-  blockers,
-  frozenContracts,
-  holder,
-  planBatch,
-  readyQueue,
-  type SchedulingInput,
-} from "../scheduler/select";
+import { blockers, planBatch, readyQueue } from "../scheduler/select";
 import { projectsOf } from "./scope";
 import { defineTool, type InspectorContext } from "./types";
 
@@ -54,47 +42,10 @@ function eatOf(ctx: InspectorContext, slug: string): Eat {
   );
 }
 
-/** What the heart's own records give the scheduler's input: the leases of every running card, the rules in force. */
-function schedulingInput(ctx: InspectorContext, cards: Card[]): SchedulingInput {
-  const byKey = new Map(cards.map((c) => [`${c.project}/${c.id}`, c]));
-  const leased = ctx.db
-    .all<{ project: string; card_id: string; scopes: string }>("SELECT project, card_id, scopes FROM leases")
-    .map((r) => {
-      const known = byKey.get(`${r.project}/${r.card_id}`);
-      let scopes: Scope[];
-      try {
-        scopes = JSON.parse(r.scopes) as Scope[];
-      } catch {
-        // As the heart reads an unreadable lease: the whole repository.
-        scopes = [{ repo: known?.repo ?? "", glob: "**" }];
-      }
-      return holder(r.card_id, scopes, known);
-    });
-  const s = ctx.settings().scheduler;
-  return {
-    cards,
-    frozenContracts: frozenContracts(cards),
-    leased,
-    rules: concurrencyRules(s, s.sharedFileConcurrency),
-  };
-}
-
-/** The load as the heart reads it for its own tick (Heart.signals): the same sources, so the same limit follows. */
-function signalsOf(ctx: InspectorContext): LoadSignals {
-  if (ctx.signals) return ctx.signals();
-  return {
-    cpu: Math.min(1, (loadavg()[0] ?? 0) / Math.max(1, cpus().length)),
-    memory: memoryInUse(),
-    rateLimitedRecently: ctx.usage.rateLimitedRecently(),
-    mergeQueue: 0,
-    freeDiskGb: freeDiskGb([ctx.paths.worktrees, tmpdir()]),
-  };
-}
-
 /** Why the eat state keeps a card of this risk from starting, or null. */
 function eatReason(ctx: InspectorContext, slug: string, card: Card): string | null {
+  if (ctx.scheduling.allows(slug, card)) return null;
   const eat = eatOf(ctx, slug);
-  if (eat.state === "eating") return null;
   if (eat.state === "paused") return `eat paused${eat.reason ? `: ${eat.reason}` : ""}`;
   const af = ctx.settings().alwaysFeasting;
   const risk = effectiveRisk(card, slug);
@@ -107,28 +58,36 @@ function eatReason(ctx: InspectorContext, slug: string, card: Card): string | nu
 
 interface Verdict {
   card: Card;
-  /** Null: the card starts at the next tick. */
+  /** Null: nothing holds the card but, maybe, a free slot. */
   why: string | null;
 }
 
-/** A project's Ready cards in pick order, each with what keeps it from starting, from the scheduler's own functions. */
-function verdicts(ctx: InspectorContext, slug: string, cards: Card[]): Verdict[] {
-  const input = schedulingInput(ctx, cards);
+/**
+ * A project's Ready cards in the scheduler's order, each with what keeps it from starting, and the ids it would
+ * start now, in the order it takes them.
+ */
+function verdicts(
+  ctx: InspectorContext,
+  slug: string,
+  cards: Card[],
+): { verdicts: Verdict[]; picks: string[] } {
+  const input = ctx.scheduling.input(cards);
   const byId = new Map(cards.map((c) => [c.id, c]));
   const unproduced = unproducedContracts(cards);
   const ordered = readyQueue(input);
   const queued = new Set(ordered.map((c) => c.id));
-  const gated = (c: Card) =>
-    HEART_CARD.test(c.id) || unproduced.has(c.id) || eatReason(ctx, slug, c) !== null;
-  const plan = planBatch(input, Number.MAX_SAFE_INTEGER, (c) => !gated(c));
+  const gate = (c: Card): string | null => {
+    if (HEART_CARD.test(c.id)) return "the heart runs it itself; the scheduler never picks it";
+    const missing = unproduced.get(c.id);
+    if (missing) return `unproduced contract: ${unproducedReason(missing)}`;
+    return ctx.scheduling.hold(slug, c) ?? eatReason(ctx, slug, c);
+  };
+  const plan = planBatch(input, Number.MAX_SAFE_INTEGER, (c) => gate(c) === null);
   const out: Verdict[] = ordered.map((card) => {
-    const missing = unproduced.get(card.id);
-    if (missing) return { card, why: `unproduced contract: ${unproducedReason(missing)}` };
-    const eat = eatReason(ctx, slug, card);
-    if (eat) return { card, why: eat };
+    const held = gate(card);
+    if (held) return { card, why: held };
     const overlap = plan.waiting.get(card.id);
-    if (overlap) return { card, why: `scope overlap: ${overlap}` };
-    return { card, why: null };
+    return { card, why: overlap ? `scope overlap: ${overlap}` : null };
   });
   // Ready by status, yet held by what it waits for: the scheduler's queue leaves these out.
   for (const card of cards.filter((c) => c.status === "ready" && !queued.has(c.id)))
@@ -136,42 +95,44 @@ function verdicts(ctx: InspectorContext, slug: string, cards: Card[]): Verdict[]
       card,
       why: `unmet dependency: ${blockers(card, byId, input.frozenContracts).join(", ")}`,
     });
-  return out;
+  return { verdicts: out, picks: plan.picked.map((c) => c.id) };
 }
 
 const inspectScheduler = defineTool({
   name: "inspect_scheduler",
   description:
-    "Show what the scheduler sees now: each project's Ready cards in the order it picks them, which start at the next tick, and for each one that does not, why (unmet dependency, unproduced contract, scope overlap with a named card, parallelism limit, eat paused or off).",
+    "Show what the scheduler sees now: each project's Ready cards in the order it picks them, which start at the next tick, and for each one that does not, why (unmet dependency, unproduced contract, scope overlap with a named card, parallelism limit, quota, eat paused or off, or another hold of the heart).",
   input: { project },
   run(ctx, input) {
     const slugs = reachable(ctx, input.project);
     if (typeof slugs === "string") return slugs;
     const s = ctx.settings().scheduler;
-    const running = ctx.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM leases")?.n ?? 0;
+    const { active, resuming, signals } = ctx.scheduling.load();
     const perProject = slugs.map((slug) => ({
       slug,
-      verdicts: verdicts(
+      ...verdicts(
         ctx,
         slug,
         ctx.cards.list(slug).map((c) => c.card),
       ),
     }));
-    const startable = perProject.reduce((n, p) => n + p.verdicts.filter((v) => v.why === null).length, 0);
-    const decision = decideParallelism(running, startable, signalsOf(ctx), s);
-    let free = Math.max(0, decision.allowed - running);
+    const startable = perProject.reduce((n, p) => n + p.picks.length, 0);
+    const decision = decideParallelism(active, startable + resuming, signals, s);
+    let free = Math.max(0, decision.allowed - active);
     const limit = decision.limitedBy ?? `scheduler.maxAgents (${s.maxAgents})`;
     const lines = [
-      `Running: ${running} card(s); the scheduler allows ${decision.allowed} in all${decision.limitedBy ? ` (limited by ${decision.limitedBy})` : ""}.`,
+      `Running: ${active} card(s); the scheduler allows ${decision.allowed} in all${decision.limitedBy ? ` (limited by ${decision.limitedBy})` : ""}.`,
     ];
     for (const p of perProject) {
       lines.push(`Project ${p.slug}: ${p.verdicts.length} Ready card(s), in pick order.`);
+      const starting = new Set<string>();
+      for (const id of p.picks) {
+        if (free === 0) break;
+        starting.add(id);
+        free--;
+      }
       p.verdicts.forEach((v, i) => {
-        let why = v.why;
-        if (why === null) {
-          if (free > 0) free--;
-          else why = `parallelism limit: ${limit}`;
-        }
+        const why = v.why ?? (starting.has(v.card.id) ? null : `parallelism limit: ${limit}`);
         lines.push(
           `${i + 1}. ${p.slug}/${v.card.id} ${v.card.title} — ${why === null ? "starts at the next tick" : `waits: ${why}`}`,
         );

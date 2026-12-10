@@ -8,6 +8,7 @@ import type { InterviewQueue } from "../interviews/queue";
 import type { Notifier } from "../notifications/notifier";
 import type { BorosPaths } from "../paths";
 import type { LoadSignals } from "../scheduler/parallel";
+import type { SchedulingInput } from "../scheduler/select";
 import type { SessionManager } from "../sessions/manager";
 import type { Updater } from "../update/updater";
 
@@ -53,15 +54,23 @@ export interface InspectorContext {
   usage: Pick<UsageTracker, "get" | "all" | "currentSessionPct" | "rateLimitedRecently">;
   updater: Pick<Updater, "isPending" | "holding" | "drain">;
   settings: () => Settings;
-  /**
-   * The machine's load as the scheduler reads it; absent, the tools read the operating system's own figures. The
-   * parallelism limit they report is decided from these (decideParallelism).
-   */
-  signals?: () => LoadSignals;
+  scheduling: SchedulingView;
   /** CI on a branch, as the merge reads it; absent, the merge queue says the state is not readable here. */
   checks?: (project: string, card: Card, branch: string) => Promise<CheckState>;
   paths: BorosPaths;
   now: () => Date;
+}
+
+/** The scheduler as the heart's own tick sees it, so the tools never keep a copy of what the heart decides. */
+export interface SchedulingView {
+  /** What the scheduler plans one project's cards from. */
+  input(cards: Card[]): SchedulingInput;
+  /** What the parallelism limit is decided from: running cards, interrupted ones to resume, the machine's load. */
+  load(): { active: number; resuming: number; signals: LoadSignals };
+  /** Whether the project's eat state, or Always Feasting, lets this card start now. */
+  allows(project: string, card: Card): boolean;
+  /** Why the heart holds the card for a reason the scheduler's functions do not know, or null. */
+  hold(project: string, card: Card): string | null;
 }
 
 /** One tool of a group, before the registry adds paging, masking and input validation. */
