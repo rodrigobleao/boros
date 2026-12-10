@@ -894,4 +894,14 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     await until(() => t.status("BOR-1") === "done");
     expect(t.backend.prs[0]?.merged).toBe(true);
   });
+
+  it("restarts once, onto the latest commit, when two ticks overlap on a due update (FIX-168)", async () => {
+    // Freeing a card's slot starts a tick of its own, which may meet the next one in the self-update: both used to
+    // fast-forward the checkout at once, one failed, and its tick returned before the heart had restarted.
+    const t = await awaitingApproval();
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await Promise.all([t.heart.tick(), t.heart.tick()]);
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+  });
 });
