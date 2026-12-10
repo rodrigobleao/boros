@@ -776,6 +776,41 @@ export class SessionManager {
       .map((r) => this.withMode(toInfo(r)));
   }
 
+  /** The session's last `limit` messages, oldest first, without reading the ones before them. */
+  recentMessages(sessionId: string, limit: number): ChatMessage[] {
+    const kind = this.get(sessionId)?.kind;
+    return this.deps.db
+      .all<ChatMessage>(
+        "SELECT id, session_id AS sessionId, role, text, at FROM messages WHERE session_id = ? ORDER BY at DESC, rowid DESC LIMIT ?",
+        sessionId,
+        limit,
+      )
+      .reverse()
+      .map((m) => withQuestions(m, kind));
+  }
+
+  /**
+   * What a card's status needs from its fang's messages: the system messages and the reports, written at `since` or
+   * later, oldest first. Everything else stays unread.
+   */
+  statusMessages(sessionId: string, since: string): Array<{ role: ChatMessage["role"]; text: string }> {
+    return this.deps.db.all<{ role: ChatMessage["role"]; text: string }>(
+      `SELECT role, text FROM messages WHERE session_id = ? AND at >= ?
+         AND (role = 'system' OR (role = 'assistant' AND instr(text, 'boros-report') > 0))
+       ORDER BY at, rowid`,
+      sessionId,
+      since,
+    );
+  }
+
+  /** The session's newest message, to tell whether it has anything new; undefined when it has none. */
+  lastMessageMark(sessionId: string): { at: string; seq: number } | undefined {
+    return this.deps.db.get<{ at: string; seq: number }>(
+      "SELECT at, rowid AS seq FROM messages WHERE session_id = ? ORDER BY at DESC, rowid DESC LIMIT 1",
+      sessionId,
+    );
+  }
+
   messages(sessionId: string): ChatMessage[] {
     const kind = this.get(sessionId)?.kind;
     return this.deps.db
