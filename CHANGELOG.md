@@ -6,6 +6,19 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- Inspector: machine, economy and heart tools (quota, disk, version, updater, logs) (HEART-85)
+
+### Fixed
+
+- SessionManager lets buildPolicy pick the state paths itself (FIX-78)
+- The write scope refresh expands the migrations registry into every existing migration (FIX-134)
+- Heart tests can read the machine's real boros config file (FIX-79)
+- A card whose fang session is lost mid-run stays in_progress until the next restart (FIX-85)
+
 ## [0.3.1] - 2026-12-10
 
 ### Fixed
