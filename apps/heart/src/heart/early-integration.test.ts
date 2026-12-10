@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, git, newCard, report, setup, stopHeart } from "../../test/heart-setup";
-import type { CardsBackend } from "../core/backend";
 import type { FakeScript } from "../runtimes/fake";
 
 afterEach(stopHeart);
@@ -38,7 +37,7 @@ describe("early integration of a card's branch", () => {
     // What the remote branch holds when the pull request opens.
     const atPr: { branch: string; files: string[] }[] = [];
     const open = env.backend.openPullRequest.bind(env.backend);
-    env.backend.openPullRequest = async (...args: Parameters<CardsBackend["openPullRequest"]>) => {
+    env.backend.openPullRequest = async (...args: Parameters<typeof open>) => {
       const branch = args[2];
       const files = git(remote, "ls-tree", "-r", "--name-only", branch).trim().split("\n");
       atPr.push({ branch, files });

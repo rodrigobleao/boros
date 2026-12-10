@@ -3,6 +3,8 @@
 - Status: accepted
 - Date: 2026-12-08
 - Amended by: [the note on self-healing CI](#note-self-healing-ci-heart-29) (`ci_failed`)
+- Superseded in part by: [0062](0062-early-integration.md) (the remedy of the `conflict` cause: a conflict is found
+  and resolved within the run, by the card's own fang, before the pull request and each review round)
 
 ## Context
 
