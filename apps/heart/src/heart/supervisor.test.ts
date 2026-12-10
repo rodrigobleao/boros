@@ -61,7 +61,7 @@ class GatedRuntime implements RuntimeAdapter {
   }
 }
 
-describe("a heart restart under the session supervisor (ADR 0052)", () => {
+describe("a heart restart under the session supervisor (ADR 0058)", () => {
   function supervised() {
     const runtime = new GatedRuntime();
     const host = new SupervisorHost({ runtimes: { fake: hosted(runtime) }, version: "test" });

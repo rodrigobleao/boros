@@ -35,7 +35,7 @@ export const Request = z.discriminatedUnion("op", [
   z.object({ op: z.literal("interrupt"), id: z.number().int(), sessionId: SessionId }),
   /** End a session: its agent stops and its journal goes. */
   z.object({ op: z.literal("close"), id: z.number().int(), sessionId: SessionId }),
-  /** Stop the supervisor and every session it runs: a release replaces it (ADR 0052). */
+  /** Stop the supervisor and every session it runs: a release replaces it (ADR 0058). */
   z.object({ op: z.literal("shutdown"), id: z.number().int() }),
   /** The heart has stored every entry up to `seq`: the journal drops them. No reply. */
   z.object({ op: z.literal("ack"), sessionId: SessionId, seq: z.number().int().nonnegative() }),

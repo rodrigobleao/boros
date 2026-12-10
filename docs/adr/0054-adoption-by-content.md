@@ -1,4 +1,4 @@
-# 0046. Prey adoption is recognised by content, not by a key in the file
+# 0054. Prey adoption is recognised by content, not by a key in the file
 
 - Status: accepted
 - Date: 2026-12-08

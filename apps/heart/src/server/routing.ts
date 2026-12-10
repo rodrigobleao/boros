@@ -28,7 +28,7 @@ export interface RoutingDeps {
   isolated?: (runtime: RuntimeId) => boolean;
 }
 
-/** The routing matrix API (ADR 0051). Saving the matrix stays PUT /api/settings, which asks for Face ID. */
+/** The routing matrix API (ADR 0056). Saving the matrix stays PUT /api/settings, which asks for Face ID. */
 export function routingRoutes(app: Hono, d: RoutingDeps): void {
   const facts = async (): Promise<RoutingFacts> => ({
     status: (await d.runtimeStatus?.()) ?? {},

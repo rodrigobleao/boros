@@ -1,4 +1,4 @@
-# 0052. Agent sessions run under a session supervisor
+# 0058. Agent sessions run under a session supervisor
 
 - Status: accepted
 - Date: 2026-12-08

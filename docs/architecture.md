@@ -79,7 +79,7 @@ plain files to copy).
 ## The heart
 
 The heart is one Node process (`apps/heart`), started by launchd at login and restarted if it exits. Agent sessions
-run outside it, in the session supervisor (`apps/supervisor`, ADR 0052): a process the heart starts detached and talks
+run outside it, in the session supervisor (`apps/supervisor`, ADR 0058): a process the heart starts detached and talks
 to over `supervisor.sock` in the state folder. It journals each session's output until the heart has stored it, so a
 heart that restarts attaches to its sessions again and loses none of their output; if the supervisor itself dies, its
 sessions are marked lost. Heads, the judge and rescue run there too: their inspector tools stay in the heart, which
@@ -135,7 +135,7 @@ that do not overlap and run at once. [module-map.md](module-map.md) lists every 
 ### Roles and runtimes
 
 Sessions have a role; the routing matrix in **Settings > AI > Routing** decides which AI of the catalogue
-(`settings.ais`: runtime, model, family, capabilities, effort) plays it (ADR 0051). Each role has a row: a default chain
+(`settings.ais`: runtime, model, family, capabilities, effort) plays it (ADR 0056). Each role has a row: a default chain
 and a chain per card risk (empty: the row default), plus a family-alternation toggle. `routing/resolve.ts` takes the
 first link of the cell's chain that is on an enabled runtime, has what the role needs, is isolated (executor roles),
 installed and not resting; every link it skips carries the rule that skipped it, shown in the Settings cell, in "Who
@@ -229,7 +229,7 @@ When cards cannot fix something (boros itself is broken, or a fix cannot wait), 
 directly from the project's chat, shipped through review and CI. After any merge into boros, the heart updates its
 checkout and restarts on its own, and rolls back a version that cannot stay up (ADR 0014). Agent sessions run in the
 session supervisor, a process of its own, so an update of the heart alone restarts it at once with no drain: no session
-is paused and the new heart attaches to every session again (ADR 0052). Only an update that replaces the supervisor
+is paused and the new heart attaches to every session again (ADR 0058). Only an update that replaces the supervisor
 (any module it loads, found from its entry's imports, the dependencies installed under it, or a protocol it can no
 longer speak) drains, the **drain before a supervisor update**: no new card or
 interview starts; once the running cards end it restarts, and past `scheduler.updateDrainMinutes` (10) their work is

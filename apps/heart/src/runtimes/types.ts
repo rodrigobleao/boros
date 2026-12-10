@@ -131,7 +131,7 @@ export interface RuntimeAdapter {
   status(): Promise<RuntimeStatus>;
   start(opts: StartOptions): AgentSession;
   /**
-   * Optional read-only quota reader (ADR 0049): reads the plan's windows without starting a model turn. It throws
+   * Optional read-only quota reader (ADR 0055): reads the plan's windows without starting a model turn. It throws
    * when it cannot read (binary missing, timeout, unknown shape); a runtime with no such source leaves it out.
    */
   readQuota?(): Promise<QuotaReading>;
@@ -168,7 +168,7 @@ export class Channel<T> implements AsyncIterable<T> {
 }
 
 /**
- * Runs agent sessions outside the heart (the session supervisor, ADR 0052): they outlive a heart restart, and the next
+ * Runs agent sessions outside the heart (the session supervisor, ADR 0058): they outlive a heart restart, and the next
  * heart attaches to them by the heart's own session id.
  */
 export interface SessionSupervisor {
@@ -184,7 +184,7 @@ export interface SessionSupervisor {
   discard(sessionId: string): Promise<void>;
   /** The supervisor went away: the sessions attached to it are lost. */
   onLost(listener: (sessionIds: string[]) => void): void;
-  /** The protocol version agreed with the running supervisor at attach (ADR 0052). */
+  /** The protocol version agreed with the running supervisor at attach (ADR 0058). */
   protocol(): Promise<number>;
   /** Stop the supervisor and every session it runs: a release replaces it. The next session starts a new one. */
   shutdown(): Promise<void>;

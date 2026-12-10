@@ -68,7 +68,7 @@ function linkRules(settings: Settings, role: Role, e: AiEntry, o: ResolveOptions
 }
 
 /**
- * Resolve one cell of the routing matrix (ADR 0051): the role's chain for this risk (the cell's, or the row default
+ * Resolve one cell of the routing matrix (ADR 0056): the role's chain for this risk (the cell's, or the row default
  * when the cell is empty or there is no risk), then the first link that is in the catalogue, on an enabled runtime,
  * has what the role needs, is isolated (executor roles), installed and not resting. When every such link rests, the
  * first one (the work waits on it). A row that alternates families prefers a link of another family than the

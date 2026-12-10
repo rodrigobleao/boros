@@ -60,7 +60,7 @@ export function setup(
     connectivity?: { probe: () => Promise<boolean>; probeEveryMs?: number };
     /** boros's own releases (HEART-64): absent, boros cuts none. */
     release?: HeartDeps["release"];
-    /** Runs the heart's sessions outside it (ADR 0052). */
+    /** Runs the heart's sessions outside it (ADR 0058). */
     supervisor?: HeartDeps["supervisor"];
   } = {},
 ) {

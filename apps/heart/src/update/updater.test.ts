@@ -102,7 +102,7 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
 
   /**
    * An updater whose work and clock the test drives: `busy` cards, an `unsafe` merge, a drain of 10 ms of clock. With
-   * `replaces`, it runs under a session supervisor and the update replaces it or not (ADR 0052); `steps` records the
+   * `replaces`, it runs under a session supervisor and the update replaces it or not (ADR 0058); `steps` records the
    * checkpoint, the supervisor's stop and the restart in order.
    */
   function draining(c: ReturnType<typeof checkout>, replaces?: boolean | "fails") {

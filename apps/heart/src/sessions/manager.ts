@@ -58,7 +58,7 @@ export interface StartSession {
   /** Folders this session must not read on top of the usual ones (an eval case's source repository, ADR 0034). */
   hiddenDirs?: string[];
   override?: { runtime: RuntimeId; tier: Tier };
-  /** A review: prefer an AI of another family than this one, the author's, when its row alternates (ADR 0051). */
+  /** A review: prefer an AI of another family than this one, the author's, when its row alternates (ADR 0056). */
   avoidFamily?: string | null;
   resume?: string;
   /** Start again an existing session (a head chat after a restart or a model switch): same id, same history. */
@@ -227,7 +227,7 @@ export class SessionManager {
       /** The heart's API-key proxy (HEART-57): sessions on `apiKey` AIs get its URL and a token of their own. */
       apiKeys?: ApiKeyGate;
       /**
-       * Runs the sessions outside the heart (ADR 0052). Absent, sessions run in the heart's process and end with it.
+       * Runs the sessions outside the heart (ADR 0058). Absent, sessions run in the heart's process and end with it.
        */
       supervisor?: SessionSupervisor;
       /** A session was lost: its supervisor went away while it ran. */
@@ -278,7 +278,7 @@ export class SessionManager {
     return this.clock().toISOString();
   }
 
-  /** The routing matrix's cell for a session, resolved now (ADR 0051): its pick and why earlier links were skipped. */
+  /** The routing matrix's cell for a session, resolved now (ADR 0056): its pick and why earlier links were skipped. */
   private cellFor(spec: StartSession): CellResolution {
     return resolveCell(this.deps.settings.get(), spec.role, spec.risk, {
       isolated: this.deps.isolated,

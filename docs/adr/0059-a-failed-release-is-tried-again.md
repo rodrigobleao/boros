@@ -1,4 +1,4 @@
-# 0053. A release that fails to load is tried again before it is blocked
+# 0059. A release that fails to load is tried again before it is blocked
 
 - Status: accepted
 - Supersedes in part: [0042](0042-boros-runs-tagged-releases.md) (a version that failed is never retried)
