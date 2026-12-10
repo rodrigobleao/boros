@@ -126,6 +126,19 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   both lie in the exclusive paths (migrations, `scheduler.exclusivePaths`) still overlap when one's folder holds the
   other (`scopesMeet` in `scheduler/concurrency.ts`), since those files are ordered by folder. An aged card's
   reservation uses the same rule, so it holds only the files its globs can match.
+  Write scopes follow the code (FIX-107, `scheduler/scope-refresh*.ts`) and stay narrow (HEART-114): a merge that
+  splits a file into several in one folder adds `<dir>/**` to the scopes that held it, never the list of its
+  successors, and the refresh narrows it at once to the successors the card's text names (its title, description or
+  criteria, by path or file name). A card that names none keeps `<dir>/**` provisionally; when it starts, the judge
+  narrows it (its reason is posted, recorded as the card's decision and audited). A scope an earlier refresh expanded
+  with every successor of a split file is narrowed the same way, once per card. Each change goes in the undo log and
+  the card's lease follows its scope. A Ready card holds at most `scheduler.scopeCap` scope entries
+  (`scheduler/scope-cap.ts`): `create_cards` and `promote_card` refuse a card above it, naming the cap and the count,
+  and a Ready card above it that the scheduler would start is split first by a replan session
+  (`pipeline/replan.ts`, `brain/protocols/replan.md`): the card's issue keeps the first piece, the next pieces are new
+  cards chained by `dependsOn`, the last one produces what the card produced and the card's dependents depend on it,
+  so the pieces start in order. The split runs while the card counts as running, so the eat goes on and the first piece starts right after it. A split that fails twice lets the card start as it is. `replanCard` is the only
+  replan routine; other callers (the autopilot, nightly grooming) use the heart's `replan` hook.
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's

@@ -1,18 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { describeChanges, refreshScope, type ScopeHistory } from "./scope-refresh";
+import {
+  describeChanges,
+  groupSuccessors,
+  namedMembers,
+  narrowScope,
+  refreshScope,
+  type ScopeHistory,
+} from "./scope-refresh";
 import { fakeHistory } from "./scope-refresh-testing";
 
 describe("refreshing a write scope (FIX-107)", () => {
-  it("lists the successors of a file a merge split, keeping the file", async () => {
+  it("writes the folder a merge split a file into, never the list of its successors (HEART-114)", async () => {
     const r = await refreshScope(
       ["src/heart.ts", "src/x.ts"],
       "web",
       fakeHistory({ "src/heart.ts": { kind: "split", into: ["src/heart/a.ts", "src/heart/b.ts"] } }),
     );
-    expect(r.scope).toEqual(["src/heart.ts", "src/heart/a.ts", "src/heart/b.ts", "src/x.ts"]);
-    expect(describeChanges(r.changes)).toEqual([
-      "src/heart.ts: split by a merge, now also src/heart/a.ts, src/heart/b.ts",
-    ]);
+    expect(r.scope).toEqual(["src/heart.ts", "src/heart/**", "src/x.ts"]);
+    expect(describeChanges(r.changes)).toEqual(["src/heart.ts: split by a merge, now also src/heart/**"]);
+    expect(r.families).toEqual([{ glob: "src/heart/**", members: ["src/heart/a.ts", "src/heart/b.ts"] }]);
+  });
+
+  it("keeps a lone successor in a folder as its path", async () => {
+    const r = await refreshScope(
+      ["src/big.ts"],
+      "web",
+      fakeHistory({ "src/big.ts": { kind: "moved", to: ["src/big/a.ts", "src/b.ts"] } }),
+    );
+    expect(r.scope).toEqual(["src/big/a.ts", "src/b.ts"]);
+    expect(r.families).toEqual([]);
   });
 
   it("replaces a moved file with where its content went", async () => {
@@ -117,5 +133,48 @@ describe("refreshing a write scope (FIX-107)", () => {
       }),
     );
     expect(r.scope).toEqual(["src/db/migrations/0003-cards.ts"]);
+  });
+});
+
+describe("narrowing an expanded write scope (HEART-114)", () => {
+  const members = ["src/heart/actions.ts", "src/heart/cards.ts", "src/heart/digest.ts"];
+  const family = { glob: "src/heart/**", members };
+
+  it("groups successors by folder and keeps the repository prefix", () => {
+    expect(groupSuccessors(["web:src/a/x.ts", "web:src/a/y.ts", "web:src/b.ts"])).toEqual({
+      paths: ["web:src/a/**", "web:src/b.ts"],
+      families: [{ glob: "web:src/a/**", members: ["web:src/a/x.ts", "web:src/a/y.ts"] }],
+    });
+  });
+
+  it("finds members by path, by a path's end and by file name", () => {
+    expect(namedMembers("Change heart/actions.ts and digest.ts", members)).toEqual([
+      "src/heart/actions.ts",
+      "src/heart/digest.ts",
+    ]);
+    expect(namedMembers("src/other/cards.ts and cards.tsx", members)).toEqual([]);
+  });
+
+  it("narrows every member of a family to those the card names, keeping its other paths", () => {
+    const r = narrowScope(["src/heart.ts", ...members, "docs/a.md"], "Add a check in cards.ts", [family]);
+    expect(r.scope).toEqual(["src/heart.ts", "src/heart/cards.ts", "docs/a.md"]);
+    expect(r.narrowings).toEqual([{ kind: "narrowed", glob: "src/heart/**", to: ["src/heart/cards.ts"] }]);
+  });
+
+  it("narrows a family's folder glob the same way", () => {
+    const r = narrowScope(["src/heart/**", "docs/a.md"], "see src/heart/digest.ts", [family]);
+    expect(r.scope).toEqual(["src/heart/digest.ts", "docs/a.md"]);
+  });
+
+  it("keeps the folder glob, provisionally, when the card names no member", () => {
+    const r = narrowScope(["a.ts", ...members], "nothing named here", [family]);
+    expect(r.scope).toEqual(["a.ts", "src/heart/**"]);
+    expect(r.narrowings).toEqual([{ kind: "provisional", family }]);
+  });
+
+  it("leaves a scope that holds only some members of a family as it is", () => {
+    const r = narrowScope(["src/heart/cards.ts"], "cards.ts", [family]);
+    expect(r.scope).toEqual(["src/heart/cards.ts"]);
+    expect(r.narrowings).toEqual([]);
   });
 });

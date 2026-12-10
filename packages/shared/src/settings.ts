@@ -399,6 +399,11 @@ export const SettingsSchema = z.object({
     mergeablePaths: z.array(z.string().min(1)),
     /** Globs two cards never write at once, besides migrations (always exclusive). */
     exclusivePaths: z.array(z.string().min(1)),
+    /**
+     * The most entries a Ready card's write scope may hold (HEART-114): create_cards and promote_card refuse a card
+     * above it, and a Ready card above it is split by a replan session before it starts.
+     */
+    scopeCap: z.number().int().min(1).default(20),
   }),
   quality: z.object({
     maxReviewRounds: z.number().int().min(1),

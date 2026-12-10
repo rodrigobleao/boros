@@ -4,8 +4,15 @@ import type { Db } from "../db/database";
 import { Git } from "../git";
 import type { JudgeAsk, JudgeQuestion } from "../judge/judge";
 import type { JudgeAnswer } from "../sessions/protocol";
+import { parseScope } from "./scope";
 import {
+  cardText,
   describeChanges,
+  describeNarrowings,
+  type Family,
+  isGlob,
+  namedMembers,
+  narrowScope,
   type PathFate,
   refreshScope,
   type ScopeHistory,
@@ -47,6 +54,12 @@ const Refreshed = z.object({
 type Refreshed = z.infer<typeof Refreshed>;
 
 export const refreshedKey = (project: string, card: string): string => `scope-refresh:${project}/${card}`;
+/** A card whose write scope was checked once for every successor of a split file (HEART-114). */
+export const narrowedKey = (project: string, card: string): string => `scope-narrowed:${project}/${card}`;
+/** The `<dir>/**` families a card keeps provisionally, for the judge to narrow when it starts (HEART-114). */
+export const familiesKey = (project: string, card: string): string => `scope-families:${project}/${card}`;
+
+const Families = z.array(z.object({ glob: z.string(), members: z.array(z.string()) }));
 
 const KEEP = "Keep it as it is";
 const DROP = "Drop it";
@@ -199,6 +212,17 @@ export class ScopeRefresher {
     at: { ref: string; sha: string },
     pass: RefreshPass,
   ): Promise<Card> {
+    const narrowed = await this.narrowOnce(project, card, repoPath, at, pass);
+    return this.refreshSince(project, narrowed, repoPath, at, pass);
+  }
+
+  private async refreshSince(
+    project: Project,
+    card: Card,
+    repoPath: string,
+    at: { ref: string; sha: string },
+    pass: RefreshPass,
+  ): Promise<Card> {
     const last = this.last(project.slug, card.id);
     const same = last !== null && JSON.stringify(last.scope) === JSON.stringify(card.writeScope);
     if (same && last.sha === at.sha) return card;
@@ -218,12 +242,16 @@ export class ScopeRefresher {
       return card;
     }
     // A backlog card is planned again when promoted: an unclear path is dropped rather than asked about.
-    const scope =
+    const refreshed =
       card.status === "backlog"
         ? result.scope.filter((p) => !result.ambiguous.some((a) => a.path === p))
         : result.scope;
+    // A split's folder is narrowed at once to the successors the card names (HEART-114).
+    const narrowing = narrowScope(refreshed, cardText(card), result.families);
+    const scope = narrowing.scope;
     const lines = [
       ...describeChanges(result.changes),
+      ...describeNarrowings(narrowing.narrowings),
       ...(card.status === "backlog"
         ? result.ambiguous.map(
             (a) =>
@@ -233,7 +261,185 @@ export class ScopeRefresher {
     ];
     const updated = await this.apply(project, card, scope, lines, "boros refreshed");
     this.remember(project.slug, card.id, { sha: at.sha, scope: updated.writeScope, keep: [...keep] });
+    this.recordFamilies(project.slug, updated, result.families);
     return updated;
+  }
+
+  /**
+   * Once per card (HEART-114): a write scope an earlier refresh expanded with every successor of a split file is
+   * narrowed to the successors the card's text names, plus its other paths; one that names none keeps the folder as
+   * `<dir>/**`, provisionally, and the judge narrows it when the card starts (narrowAtStart). Read over the whole
+   * history since the card was planned. A failure leaves the card as it is and is tried again at the next refresh.
+   */
+  private async narrowOnce(
+    project: Project,
+    card: Card,
+    repoPath: string,
+    at: { ref: string; sha: string },
+    pass: RefreshPass,
+  ): Promise<Card> {
+    const key = narrowedKey(project.slug, card.id);
+    if (this.d.db.kvGet(key) !== null) return card;
+    if (!mayHoldFamily(card)) {
+      this.d.db.kvSet(key, at.sha);
+      return card;
+    }
+    const history = await this.history(pass, repoPath, {
+      ref: at.ref,
+      sinceSha: null,
+      sinceDate: card.createdAt,
+    });
+    const split = await refreshScope(card.writeScope, card.repo, history, new Set(), card.id.toLowerCase());
+    const narrowing = narrowScope(card.writeScope, cardText(card), split.families);
+    const updated = await this.apply(
+      project,
+      card,
+      narrowing.scope,
+      describeNarrowings(narrowing.narrowings),
+      "boros narrowed",
+    );
+    this.recordFamilies(project.slug, updated, split.families);
+    this.d.db.kvSet(key, at.sha);
+    return updated;
+  }
+
+  /** Keep the families whose `<dir>/**` the card's scope still holds, for the judge when it starts. */
+  private recordFamilies(project: string, card: Card, found: Family[]): void {
+    const all = [...this.families(project, card.id)];
+    for (const f of found) if (!all.some((x) => x.glob === f.glob)) all.push(f);
+    const kept = all.filter((f) => card.writeScope.includes(f.glob));
+    if (kept.length > 0) this.d.db.kvSet(familiesKey(project, card.id), JSON.stringify(kept));
+    else this.d.db.run("DELETE FROM kv WHERE key = ?", familiesKey(project, card.id));
+  }
+
+  /** The provisional families recorded for a card. */
+  families(project: string, card: string): Family[] {
+    const raw = this.d.db.kvGet(familiesKey(project, card));
+    if (!raw) return [];
+    try {
+      const parsed = Families.safeParse(JSON.parse(raw));
+      return parsed.success ? parsed.data : [];
+    } catch {
+      // Unreadable: nothing is narrowed at start, the card keeps its folder globs.
+      return [];
+    }
+  }
+
+  /**
+   * A card about to start that keeps a split's folder provisionally (HEART-114): narrowed to the successors its text
+   * names now, or else by the judge, in the background; the card does not start until it has decided (pending). The
+   * judge's reason is posted on the card, recorded as its decision and in the undo log. Resolves with the card.
+   */
+  async narrowAtStart(project: Project, card: Card): Promise<Card> {
+    const families = this.families(project.slug, card.id).filter((f) => card.writeScope.includes(f.glob));
+    if (families.length === 0) return card;
+    const text = narrowScope(card.writeScope, cardText(card), families);
+    const named = text.narrowings.filter((n) => n.kind === "narrowed");
+    if (named.length > 0) {
+      const updated = await this.apply(
+        project,
+        card,
+        text.scope,
+        describeNarrowings(named),
+        "boros narrowed",
+      );
+      this.rememberNarrowed(project.slug, card, updated);
+      this.recordFamilies(project.slug, updated, []);
+      if (named.length === families.length) return updated;
+      return this.narrowAtStart(project, updated);
+    }
+    const key = `${project.slug}/${card.id}`;
+    if (this.asking.has(key)) return card;
+    this.asking.add(key);
+    void this.judgeFamilies(project, card, families)
+      .catch((e: unknown) =>
+        this.d.warn(
+          `The judge's narrowing of ${card.id}'s write scope failed: ${e instanceof Error ? e.message : String(e)}`,
+        ),
+      )
+      // Asked once: whatever the judge said, the card starts with the scope it then has.
+      .finally(() => {
+        this.d.db.run("DELETE FROM kv WHERE key = ?", familiesKey(project.slug, card.id));
+        this.asking.delete(key);
+      });
+    return card;
+  }
+
+  /** The judge's question for each provisional family of a card. */
+  static familyQuestions(card: Card, families: Family[]): JudgeQuestion[] {
+    return families.map((f, i) => ({
+      id: `f${i + 1}`,
+      text: [
+        `${card.id}'s write scope holds ${f.glob}: a merge split a file into these ${f.members.length} files, and the card's text names none of them.`,
+        `Which of them does ${card.id} write? Answer "${NARROW}: <path>, <path>" with the paths it needs (only paths of the list below), or "${keepGlob(f.glob)}" when it needs the whole folder.`,
+        "",
+        ...f.members.map((m) => `- ${m}`),
+      ].join("\n"),
+      options: [...f.members.map((m) => `${NARROW}: ${m}`), keepGlob(f.glob)],
+      kind: "write-scope",
+    }));
+  }
+
+  private async judgeFamilies(project: Project, card: Card, families: Family[]): Promise<void> {
+    const questions = ScopeRefresher.familyQuestions(card, families);
+    const answers = this.d.judge
+      ? await this.d.judge({ project, card, risk: card.risk, questions })
+      : questions.map((q): JudgeAnswer => ({ id: q.id, verdict: "user", why: "boros has no judge" }));
+    let scope = [...card.writeScope];
+    const lines: string[] = [];
+    const left: string[] = [];
+    for (const [i, q] of questions.entries()) {
+      const family = families[i];
+      if (!family) continue;
+      const a = answers.find((x) => x.id === q.id);
+      const to = a?.verdict === "decide" ? narrowChoice(a.choice, family) : null;
+      if (a?.verdict !== "decide" || to === null) {
+        const why = a === undefined || a.verdict === "decide" ? "no clear choice" : a.why || a.verdict;
+        left.push(`${family.glob}: kept (${why})`);
+        continue;
+      }
+      await this.d
+        .recordJudged?.(project, card, q, a)
+        .catch((e: unknown) =>
+          this.d.warn(
+            `The judge's decision on ${card.id}'s write scope could not be recorded: ${e instanceof Error ? e.message : String(e)}`,
+          ),
+        );
+      if (to.length === 0) {
+        lines.push(`${family.glob}: kept, decided by the judge: ${a.rationale}`);
+        continue;
+      }
+      const at = scope.indexOf(family.glob);
+      const rest = scope.filter((p) => p !== family.glob);
+      scope = [
+        ...rest.slice(0, Math.max(0, at)),
+        ...to.filter((p) => !rest.includes(p)),
+        ...rest.slice(Math.max(0, at)),
+      ];
+      lines.push(`${family.glob}: narrowed to ${to.join(", ")}, decided by the judge: ${a.rationale}`);
+    }
+    if (left.length > 0) {
+      await this.post(
+        project,
+        card,
+        `### Write scope: folder kept\n\nThe judge did not narrow:\n\n${left.map((l) => `- ${l}`).join("\n")}`,
+      );
+      this.d.note(project.slug, `${card.id} keeps its folder write scope: ${left.join("; ")}`);
+    }
+    if (lines.length > 0 && JSON.stringify(scope) === JSON.stringify(card.writeScope))
+      await this.post(project, card, `### Write scope kept\n\n${lines.map((l) => `- ${l}`).join("\n")}`);
+    const updated = await this.apply(project, card, scope, lines, "boros and its judge narrowed");
+    this.rememberNarrowed(project.slug, card, updated);
+  }
+
+  /**
+   * A scope narrowed at start counts as the one the last refresh left: the next refresh reads only later merges, and
+   * never lists the split's folder again.
+   */
+  private rememberNarrowed(project: string, before: Card, after: Card): void {
+    const last = this.last(project, before.id);
+    if (last && JSON.stringify(last.scope) === JSON.stringify(before.writeScope))
+      this.remember(project, before.id, { ...last, scope: after.writeScope });
   }
 
   /** Save a new write scope: posted on the card and recorded in the undo log. Unchanged, nothing happens. */
@@ -412,7 +618,45 @@ export class ScopeRefresher {
     }
     const updated = await this.apply(project, card, scope, lines, "boros and its judge refreshed");
     this.remember(project.slug, card.id, { sha, scope: updated.writeScope, keep: [...kept] });
+    this.recordFamilies(project.slug, updated, result.families);
   }
+}
+
+const NARROW = "Narrow to";
+const keepGlob = (glob: string): string => `Keep ${glob}`;
+
+/**
+ * The members a judge's choice narrows a family to: `[]` to keep the folder, null when the choice is unclear or names
+ * a path outside the family (nothing is added to a scope without a decision).
+ */
+export function narrowChoice(choice: string, family: Family): string[] | null {
+  if (same(choice, keepGlob(family.glob))) return [];
+  const m = /^\s*narrow to:?\s*(.+)$/is.exec(choice);
+  if (!m?.[1]) return null;
+  const asked = m[1]
+    .split(/[,\n]/)
+    .map((p) => p.trim().replace(/^[-*`\s]+|[`.\s]+$/g, ""))
+    .filter((p) => p !== "");
+  const to = asked.map((p) => family.members.find((x) => x === p) ?? namedMembers(p, family.members)[0]);
+  if (to.length === 0 || to.some((p) => p === undefined)) return null;
+  return [...new Set(to as string[])];
+}
+
+/**
+ * Whether a write scope may hold every successor of a split file: two or more plain paths of the card's repository
+ * in one folder. Others are never read for it.
+ */
+function mayHoldFamily(card: Card): boolean {
+  const dirs = new Map<string, number>();
+  for (const entry of card.writeScope) {
+    const { repo, glob } = parseScope(entry, card.repo);
+    if (repo !== card.repo || isGlob(glob)) continue;
+    const dir = glob.includes("/") ? glob.slice(0, glob.lastIndexOf("/")) : "";
+    const n = (dirs.get(dir) ?? 0) + 1;
+    if (n >= 2) return true;
+    dirs.set(dir, n);
+  }
+  return false;
 }
 
 function same(a: string, b: string): boolean {
