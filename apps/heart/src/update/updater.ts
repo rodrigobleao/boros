@@ -178,8 +178,8 @@ export class Updater {
   private moved: string | null = null;
   private drainSince: number | null = null;
   private updating = false;
-  /** The step running now, shared by overlapping ticks. */
-  private inFlight: Promise<UpdateOutcome> | null = null;
+  /** The steps of overlapping ticks run one at a time, in order. */
+  private queue: Promise<unknown> = Promise.resolve();
   /** The restart was asked for: nothing new starts in this process any more. */
   private restarting = false;
   /** The commit this heart booted from: the code it runs, whatever the checkout says now. */
@@ -387,23 +387,19 @@ export class Updater {
    * so the running heart never stays behind its own code. Updates only once nothing would be interrupted.
    */
   async maybeUpdate(): Promise<UpdateOutcome> {
-    // Ticks overlap (the loop's tick and one an event started): one step runs at a time and every caller gets its
-    // outcome, so a due update never restarts the heart twice (seen on 4-core CI runners, FIX-164).
-    if (this.inFlight === null) {
-      this.inFlight = this.step().finally(() => {
-        this.inFlight = null;
-      });
-    }
-    const outcome = await this.inFlight;
+    // Ticks overlap (the loop's tick and one an event started): steps run one after the other, each with a fresh
+    // look, so a due update never restarts the heart twice (seen on 4-core CI runners, FIX-164).
+    const run = this.queue.then(() => this.step());
+    this.queue = run.catch(() => undefined);
+    const outcome = await run;
     this.unreachedSince = null;
     this.released = false;
     return outcome;
   }
 
   private async step(): Promise<UpdateOutcome> {
-    // The restart was asked for: this process only waits for it.
-    if (this.restarting) return "restarting";
-    if (this.updating || this.relaunching) return "idle";
+    // A restart was asked for: this process only waits for it.
+    if (this.updating || this.relaunching || this.restarting) return "idle";
     const git = new Git(this.d.repoDir);
     if (this.bootCommit === null) {
       this.bootCommit = await git.head();
