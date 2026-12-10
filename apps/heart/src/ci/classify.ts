@@ -1,0 +1,253 @@
+import { z } from "zod";
+
+/**
+ * Why CI failed, from GitHub Actions' own records (FIX-97). A red check says nothing by itself: jobs that never got a
+ * runner (billing, no runner, an outage) are not the code's fault, a job that passes on a rerun of the same commit is
+ * flaky, and only what remains is a code failure.
+ */
+
+// ---------- GitHub API payloads (validated at the boundary) ----------
+
+const Step = z.object({ name: z.string(), conclusion: z.string().nullable().optional() });
+
+const Job = z.object({
+  id: z.number(),
+  run_id: z.number(),
+  run_attempt: z.number().optional(),
+  name: z.string(),
+  status: z.string(),
+  conclusion: z.string().nullable(),
+  started_at: z.string().nullable().optional(),
+  steps: z.array(Step).optional(),
+});
+
+const Run = z.object({
+  id: z.number(),
+  name: z.string().nullable().optional(),
+  head_sha: z.string(),
+  run_attempt: z.number().optional(),
+  status: z.string().nullable(),
+  conclusion: z.string().nullable(),
+  run_started_at: z.string().nullable().optional(),
+  created_at: z.string(),
+});
+
+const Annotation = z.object({
+  annotation_level: z.string().nullable().optional(),
+  title: z.string().nullable().optional(),
+  message: z.string().nullable().optional(),
+});
+
+/** What the GitHub API returns about the CI of one commit: its workflow runs, their jobs (all attempts) and notes. */
+export const CiPayloads = z.object({
+  /** GET /repos/{o}/{r}/actions/runs?head_sha= */
+  runs: z.object({ workflow_runs: z.array(Run) }),
+  /** GET /repos/{o}/{r}/actions/runs/{id}/jobs?filter=all, one per run */
+  jobs: z.array(z.object({ jobs: z.array(Job) })),
+  /** GET /repos/{o}/{r}/check-runs/{job id}/annotations, keyed by job id */
+  annotations: z.record(z.string(), z.array(Annotation)),
+});
+export type CiPayloads = z.infer<typeof CiPayloads>;
+
+// ---------- the inspection: what the classifier reads ----------
+
+export interface CiJob {
+  name: string;
+  run: number;
+  attempt: number;
+  status: string;
+  conclusion: string | null;
+  /** Steps the job ran: 0 when no runner ever picked it up. */
+  steps: number;
+  failedSteps: string[];
+  /** Annotation texts (the reason GitHub gives for a job that did not start, test failures…). */
+  messages: string[];
+  /** Annotations of failure level: failing tests, when the test reporter writes them. */
+  failures: string[];
+}
+
+export interface CiInspection {
+  sha: string | null;
+  /** When the latest attempt of the commit's runs started; null without runs. */
+  startedAt: string | null;
+  jobs: CiJob[];
+}
+
+/** Turn raw GitHub payloads into an inspection. Throws when they do not have the expected shape. */
+export function inspectionFrom(raw: unknown): CiInspection {
+  const p = CiPayloads.parse(raw);
+  const runs = p.runs.workflow_runs;
+  const attemptOf = new Map(runs.map((r) => [r.id, r.run_attempt ?? 1]));
+  const jobs: CiJob[] = p.jobs.flatMap((page) =>
+    page.jobs.map((j) => {
+      const notes = p.annotations[String(j.id)] ?? [];
+      const steps = j.steps ?? [];
+      return {
+        name: j.name,
+        run: j.run_id,
+        attempt: j.run_attempt ?? attemptOf.get(j.run_id) ?? 1,
+        status: j.status,
+        conclusion: j.conclusion,
+        steps: steps.length,
+        failedSteps: steps.filter((s) => s.conclusion === "failure").map((s) => s.name),
+        messages: notes.map((a) => [a.title, a.message].filter(Boolean).join(": ")).filter((m) => m !== ""),
+        failures: notes
+          .filter(
+            (a) =>
+              a.annotation_level === "failure" &&
+              !INFRA_TEXT.test(`${a.message ?? ""}`) &&
+              !GENERIC.test(`${a.message ?? ""}`),
+          )
+          .map((a) => (a.title || a.message || "").split("\n")[0]?.trim() ?? "")
+          .filter((m) => m !== ""),
+      };
+    }),
+  );
+  const started = runs
+    .map((r) => r.run_started_at ?? r.created_at)
+    .sort()
+    .at(-1);
+  return { sha: runs[0]?.head_sha ?? null, startedAt: started ?? null, jobs };
+}
+
+// ---------- the verdict ----------
+
+/** Why jobs did not run. */
+export type InfraCause = "billing" | "no_runner" | "runner_lost" | "not_started";
+
+export type CiVerdict =
+  | { kind: "none" }
+  | { kind: "pending" }
+  | { kind: "success" }
+  /** Red, but nothing ran: never the card's fault. `action` is what the user can do about it. */
+  | {
+      kind: "infrastructure";
+      cause: InfraCause;
+      detail: string;
+      action: string;
+      signature: string;
+      startedAt: string | null;
+    }
+  /** A job failed on an attempt and passed on another of the same commit. `green`: the latest attempt passed. */
+  | { kind: "flaky"; green: boolean; jobs: string[]; signature: string; startedAt: string | null }
+  /** The code failed: `failing` names the failing tests (or jobs and steps when no test is named). */
+  | { kind: "code"; failing: string[]; signature: string; startedAt: string | null };
+
+const GOOD = new Set(["success", "skipped", "neutral"]);
+
+const BILLING = /spending limit|payments? (have|has) failed|billing/i;
+const NO_RUNNER =
+  /no runner|could not find any runners|waiting for a runner|not acquired by runner|no hosted runner|runner .*offline|not been able to find a runner/i;
+const RUNNER_LOST = /lost communication with the server|shutdown signal|runner .*(lost|stopped)/i;
+const INFRA_TEXT = new RegExp(
+  `${BILLING.source}|${NO_RUNNER.source}|${RUNNER_LOST.source}|job was not started`,
+  "i",
+);
+
+/** GitHub's own note on any failed step: it names no test. */
+const GENERIC = /^Process completed with exit code \d+\.?$/;
+
+const ACTION: Record<InfraCause, string> = {
+  billing:
+    "Fix GitHub billing: Settings → Billing and plans (payment method or the Actions spending limit), or run CI on a self-hosted runner (docs/operations.md). boros re-runs CI by itself when jobs start again.",
+  no_runner:
+    "Check that a runner for the workflow's `runs-on` label is online (a self-hosted runner may be stopped). boros re-runs CI by itself when jobs start again.",
+  runner_lost:
+    "Usually a GitHub Actions hiccup; check https://www.githubstatus.com. boros re-runs CI by itself when jobs start again.",
+  not_started:
+    "GitHub Actions did not start the jobs: check https://www.githubstatus.com and the repository's Actions settings. boros re-runs CI by itself when jobs start again.",
+};
+
+function infraCause(job: CiJob): InfraCause | null {
+  const text = job.messages.join("\n");
+  if (BILLING.test(text)) return "billing";
+  if (NO_RUNNER.test(text)) return "no_runner";
+  if (RUNNER_LOST.test(text)) return "runner_lost";
+  if (job.steps === 0) return job.conclusion === "cancelled" ? "no_runner" : "not_started";
+  if (job.conclusion === "startup_failure") return "not_started";
+  return null;
+}
+
+/** The latest attempt of every run. */
+function latest(jobs: CiJob[]): CiJob[] {
+  const top = new Map<number, number>();
+  for (const j of jobs) top.set(j.run, Math.max(top.get(j.run) ?? 0, j.attempt));
+  return jobs.filter((j) => j.attempt === top.get(j.run));
+}
+
+/** Classify the CI of one commit. */
+export function classify(inspection: CiInspection | null): CiVerdict {
+  if (!inspection || inspection.jobs.length === 0) return { kind: "none" };
+  const current = latest(inspection.jobs);
+  if (current.some((j) => j.status !== "completed")) return { kind: "pending" };
+  const bad = current.filter((j) => !GOOD.has(j.conclusion ?? ""));
+  const earlier = inspection.jobs.filter((j) => !current.includes(j));
+  const passedOnce = (name: string) =>
+    inspection.jobs.some((j) => j.name === name && j.conclusion === "success");
+  if (bad.length === 0) {
+    const flaky = [
+      ...new Set(
+        earlier
+          .filter((j) => j.conclusion === "failure" && infraCause(j) === null && passedOnce(j.name))
+          .map((j) => j.name),
+      ),
+    ].sort();
+    return flaky.length > 0
+      ? {
+          kind: "flaky",
+          green: true,
+          jobs: flaky,
+          signature: `flaky:${flaky.join(",")}`,
+          startedAt: inspection.startedAt,
+        }
+      : { kind: "success" };
+  }
+  const infra = bad.map((j) => ({ job: j, cause: infraCause(j) }));
+  const code = infra.filter((x) => x.cause === null).map((x) => x.job);
+  if (code.length === 0) {
+    const causes = infra.map((x) => x.cause as InfraCause);
+    const cause = (["billing", "no_runner", "runner_lost", "not_started"] as const).find((c) =>
+      causes.includes(c),
+    ) as InfraCause;
+    const said = [...new Set(bad.flatMap((j) => j.messages).filter((m) => INFRA_TEXT.test(m)))];
+    const detail =
+      said[0] ??
+      `${bad.length} job${bad.length === 1 ? "" : "s"} (${bad.map((j) => j.name).join(", ")}) ended ${bad[0]?.conclusion ?? "failed"} without running a step.`;
+    return {
+      kind: "infrastructure",
+      cause,
+      detail,
+      action: ACTION[cause],
+      signature: `infra:${cause}`,
+      startedAt: inspection.startedAt,
+    };
+  }
+  if (code.every((j) => passedOnce(j.name))) {
+    const names = [...new Set(code.map((j) => j.name))].sort();
+    return {
+      kind: "flaky",
+      green: false,
+      jobs: names,
+      signature: `flaky:${names.join(",")}`,
+      startedAt: inspection.startedAt,
+    };
+  }
+  const tests = [...new Set(code.flatMap((j) => j.failures))].sort();
+  const failing =
+    tests.length > 0
+      ? tests
+      : [
+          ...new Set(
+            code.flatMap((j) =>
+              j.failedSteps.length > 0 ? j.failedSteps.map((s) => `${j.name} › ${s}`) : [j.name],
+            ),
+          ),
+        ].sort();
+  return { kind: "code", failing, signature: `code:${failing.join("|")}`, startedAt: inspection.startedAt };
+}
+
+/** Whether jobs started (ran at least one step) in a run that started after `since`: GitHub Actions works again. */
+export function ranSince(inspection: CiInspection | null, since: string): boolean {
+  if (!inspection?.startedAt || Date.parse(inspection.startedAt) <= Date.parse(since)) return false;
+  return latest(inspection.jobs).some((j) => j.steps > 0);
+}

@@ -2,7 +2,7 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import { type Card, type FeastState, type Project, RUNTIMES } from "@boros/shared";
 import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
-import { FREE_RETRY } from "../pipeline/recovery";
+import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
 import { freeDiskGb } from "../scheduler/environment";
 import type { RunSample } from "../scheduler/estimate";
@@ -22,6 +22,9 @@ import {
   type Want,
 } from "../scheduler/select";
 import { ADOPT, HEART_CARD, LESSONS, RESCUE } from "./support";
+
+/** Block causes whose retry only runs CI again: they wait while a CI incident pauses the project (FIX-97). */
+const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci_cancelled"]);
 
 /** The scheduler tick: which cards start, the express and urgent slots, and the merge lock. */
 export class HeartScheduling {
@@ -351,7 +354,10 @@ export class HeartScheduling {
   /** Running cards that hold an agent slot: neither parked (their slot is free) nor in the express slot. */
   activeCount(this: Heart): number {
     const parked = new Set(this.runner.parkedCards().map((p) => `${p.project}/${p.card}`));
-    return [...this.running.keys()].filter((k) => !parked.has(k) && k !== this.express).length;
+    // A card waiting for a CI incident to close only holds a pull request: its slot is free (FIX-97).
+    return [...this.running.keys()].filter(
+      (k) => !parked.has(k) && k !== this.express && !this.ciHealth.waiting(k),
+    ).length;
   }
 
   /** Whether a critical fix (never another type: the slot is for bugs) runs in the express slot now (a parked one leaves it free). */
@@ -493,6 +499,14 @@ export class HeartScheduling {
       await this.resumeHeld();
       // Main's health first: a red main holds every new card, retries included (FIX-110).
       await this.watchMain(projects);
+      // CI health reads GitHub: in the background, one probe at a time, so the tick never waits on it (FIX-97).
+      if (!this.probingCi)
+        this.probingCi = this.ciHealth
+          .probe(projects)
+          .catch((e) => this.problem(e, "CI probe"))
+          .finally(() => {
+            this.probingCi = null;
+          });
       await this.startDueRetries(projects);
     }
     this.resumeMigrations(projects);
@@ -602,7 +616,13 @@ export class HeartScheduling {
       this.preemptForUrgent(cardsBy);
       // A lessons pull request is a card start like any other: only where the economy allows one.
       if (!diskLow)
-        this.lessons.publishDue((c) => this.economy.hungry(c.project) && this.economy.eligible(c.project)(c));
+        this.lessons.publishDue(
+          (c) =>
+            this.economy.hungry(c.project) &&
+            this.economy.eligible(c.project)(c) &&
+            // A lessons pull request only needs CI: it waits while a CI incident pauses the project (FIX-97).
+            !this.ciHealth.paused(c.project),
+        );
     }
 
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
@@ -639,6 +659,8 @@ export class HeartScheduling {
           continue;
         }
         if (this.running.has(`${project.slug}/${due.card}`)) continue;
+        // A retry for CI would only run CI against the incident: it stays due until the incident closes (FIX-97).
+        if (CI_CAUSES.has(due.cause) && this.ciHealth.paused(project.slug, due.card)) continue;
         const card = (await this.cards(project)).find((c) => c.id === due.card);
         if (card?.status !== "blocked") {
           // Retried, cancelled or finished meanwhile: nothing is left to retry.

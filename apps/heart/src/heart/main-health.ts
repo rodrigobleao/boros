@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Card, Project } from "@boros/shared";
+import { classify } from "../ci/classify";
 import {
   cardOfSubject,
   changedSince,
@@ -73,11 +74,13 @@ export class HeartMainHealth {
       const sha = remote.ok ? /^([0-9a-f]{40})\s/.exec(remote.out)?.[1] : undefined;
       // No remote, or no such branch on it: nothing to watch.
       if (!sha) return null;
+      const checks = await backend.refChecks(project, repo.name, sha);
+      // CI that did not run (billing, no runner) is not a red main: the CI health's incident covers it (FIX-97).
       const event = this.mainHealth.observe(
         project.slug,
         repo.name,
         sha,
-        await backend.refChecks(project, repo.name, sha),
+        checks === "failure" && (await this.ciDidNotRun(repo, sha)) ? "none" : checks,
       );
       switch (event.kind) {
         case "suspect":
@@ -109,6 +112,16 @@ export class HeartMainHealth {
       if (this.mainWarned.get(key) !== why) this.d.log?.warn(`main of ${key}: CI could not be read: ${why}`);
       this.mainWarned.set(key, why);
       return null;
+    }
+  }
+
+  /** Whether a failed CI on a commit of main ran no job at all (infrastructure, FIX-97); false when it cannot tell. */
+  async ciDidNotRun(this: Heart, repo: Repo, sha: string): Promise<boolean> {
+    try {
+      return classify((await this.d.backend.inspectCi?.(repo, sha)) ?? null).kind === "infrastructure";
+    } catch (e) {
+      this.d.log?.warn(`CI of ${repo.name}@${sha.slice(0, 12)} could not be classified: ${String(e)}`);
+      return false;
     }
   }
 

@@ -1,5 +1,6 @@
 import type { Card, CardStatus, Decision, EventName, Project, RuntimeId, WriteRequest } from "@boros/shared";
 import { z } from "zod";
+import type { CiHealth } from "../../ci/health";
 import type { CardsBackend } from "../../core/backend";
 import type { Db } from "../../db/database";
 import { assumptionLines } from "../../decisions/format";
@@ -270,7 +271,22 @@ export interface RunnerDeps {
     /** Resolves once the card's main is green again. */
     green: (project: Project, card: Card) => Promise<void>;
   };
+  /**
+   * Why CI failed and what the project's CI health says about it (FIX-97): infrastructure failures and systemic ones
+   * make the card wait instead of blocking. Absent, CI is judged by its check state alone.
+   */
+  ciHealth?: CiGate;
 }
+
+/** What the runner asks of the project's CI health (FIX-97). */
+export type CiGate = Pick<
+  CiHealth,
+  "inspectCard" | "report" | "paused" | "blocking" | "wait" | "recoveredAt"
+>;
+
+/** What a card's fang hears while it waits for a CI incident to close (FIX-97). */
+export const CI_INCIDENT_WAIT =
+  "CI of this project has an open incident (CI did not run, or the same failure hit several cards): the pull request waits and continues by itself when it closes.";
 
 /** What a card's fang and issue hear when its CI failed because main is red (FIX-110). */
 export const MAIN_RED_WAIT =
