@@ -6,6 +6,20 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-10
+
+### Fixed
+
+- The heart's event loop is blocked by synchronous SQLite reads: health takes 50-100 s and ticks are minutes apart (FIX-120)
+- ADR 0040 ci_failed remedy outdated by the in-run CI fix (FIX-96)
+- ADR 0038 needs a superseding ADR for batched self-updates and drain backfill (FIX-82)
+- Unused token budget logic in card edit (FIX-113)
+- doctor.test.ts passes the obsolete stateDir option to heartPlist (FIX-103)
+- Rescued cards merge without migration renumbering (FIX-114)
+- Reattached API-key sessions keep a token the new heart's proxy does not know (FIX-118)
+- Release numbers are MAJOR.STABLE.DAILY: daily releases bump the third, a proven release becomes stable, major only on the user's command (HEART-110)
+- A running card's lease keeps a stale write scope that holds every existing migration, so every card that adds a migration waits (FIX-136)
+
 ## [0.4.0] - 2026-12-10
 
 ### Added
