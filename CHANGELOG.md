@@ -6,6 +6,17 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-10
+
+### Fixed
+
+- A pending self-update holds every new card start for as long as a review runs, far past the drain deadline (FIX-160)
+- until() in heart test setup times out silently (FIX-145)
+- A card's branch is brought onto the default branch before its pull request and before every review round, by the same fang (FIX-138)
+- A broken card worktree is recreated from the card's branch instead of crashing the run (FIX-130)
+- The boros CLI uses the running heart's home and token, and its Release line says what the heart really runs (FIX-129)
+- The heart test suite is not green on ubuntu-latest: the approval-crash retry test times out on Linux (FIX-164)
+
 ## [0.4.3] - 2026-12-10
 
 ### Added
