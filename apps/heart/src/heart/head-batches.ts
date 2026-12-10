@@ -495,11 +495,15 @@ function hasEffect(
     case "promote_card":
       return card.status !== "backlog" && card.status !== "cancelled";
     case "update_card": {
-      const { lane, ...rest } = action.changes;
+      const { lane, descriptionAppend, ...rest } = action.changes;
       const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
       const fields: Record<string, unknown> = card;
       return (
         (lane === undefined || card.backlog === lane) &&
+        // An append already ran when the description ends with it: running it again would repeat the text.
+        (descriptionAppend === undefined ||
+          card.description === descriptionAppend ||
+          card.description?.endsWith(`\n\n${descriptionAppend}`) === true) &&
         Object.entries(rest).every(([key, value]) => same(fields[key], value))
       );
     }

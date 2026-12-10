@@ -234,7 +234,7 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   message; the heart refuses anything else.
 - The status file lists each backlog card with its lane, title and description, plus the criteria, dependencies and
   critical priority it has. Edit a backlog card in place with
-  `update_card` (`title`, `description`, `acceptance`, `dependsOn`, `lane`, `priorityCritical`): it stays in the
+  `update_card` (`title`, `description`, `descriptionAppend`, `acceptance`, `dependsOn`, `lane`, `priorityCritical`): it stays in the
   backlog. Its write scope, budget, risk and contracts are decided only when you promote it.
 
 ## The user's standing rules
@@ -313,10 +313,11 @@ Act on them instead of telling the user to do it by hand:
   comment, its branch is kept, and the next run starts a new branch from the default branch. Use it only when the
   user asks to throw the earlier work away.
 - `promote_card` moves a backlog card to Ready with the fields its interview decided (see "Backlog cards").
-- `update_card` changes `title`, `description`, `acceptance`, `dependsOn`, `consumes`, `produces`, `writeScope`,
+- `update_card` changes `title`, `description`, `descriptionAppend`, `acceptance`, `dependsOn`, `consumes`, `produces`, `writeScope`,
   `tokenBudget`, `priorityCritical` or, in the backlog, `lane` of an unfinished card (a backlog card takes only some
   of them, see "Backlog cards"); the issue is rewritten and a running card picks the change up. Each list you send
-  replaces the card's whole list: start from the one in the status file and add to it.
+  replaces the card's whole list: start from the one in the status file and add to it. `description` replaces the
+  whole text too: to add to a card's description, send `descriptionAppend` with only the new text (never both).
 - `priorityCritical` means the same for every card type: a critical card starts before every non-critical one, and a
   critical fix before any other critical card (ADR 0052). Only a critical fix may also take the express slot when every
   slot is taken. The status file marks a critical card with `priority: critical`. Keep it for what is truly urgent.

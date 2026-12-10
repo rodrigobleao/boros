@@ -178,6 +178,7 @@ export type PendingAction = { id: string } & (
 export const BACKLOG_CHANGES: ReadonlySet<string> = new Set<keyof CardChanges>([
   "title",
   "description",
+  "descriptionAppend",
   "acceptance",
   "dependsOn",
   "lane",
@@ -279,6 +280,7 @@ export function describeAction(action: HeadAction): string {
       const parts = [
         c.title !== undefined ? `title "${c.title}"` : "",
         c.description !== undefined ? `description: ${c.description}` : "",
+        c.descriptionAppend !== undefined ? `descriptionAppend: ${c.descriptionAppend}` : "",
         c.tokenBudget !== undefined ? `budget ${c.tokenBudget.toLocaleString("en")} tokens` : "",
         c.dependsOn ? `depends on ${c.dependsOn.join(", ") || "nothing"}` : "",
         c.consumes ? `consumes ${c.consumes.join(", ") || "nothing"}` : "",
