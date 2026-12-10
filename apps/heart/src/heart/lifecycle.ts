@@ -7,6 +7,7 @@ import type { Heart } from "../heart";
 import { healthReport } from "../server/health";
 import type { Reattached } from "../sessions/manager";
 import { parseFangReport } from "../sessions/protocol";
+import { moveRestartsSessions } from "../update/supervisor-change";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
 import { ADOPT, DRAIN_TURN_MS, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } from "./support";
 
@@ -47,6 +48,12 @@ export class HeartLifecycle {
     // A heart that boots during an outage keeps probing until the connection returns.
     this.connectivity.start();
     this.updater.watchConnection(() => this.connectivity.isOffline());
+    // The move to the release checkout keeps the sessions of a supervisor the new heart can speak to (FIX-135).
+    const supervisor = this.d.supervisor;
+    if (supervisor)
+      this.updater.checkMoves((tag) =>
+        moveRestartsSessions(new Git(this.d.paths.repo), tag, () => supervisor.protocol()),
+      );
     void this.recover()
       // Once, on the first boot with FIX-107: every planned card's write scope follows the code as it is now. In the
       // background: reading the history may take minutes, and neither the boot nor the tick waits for it (FIX-117).

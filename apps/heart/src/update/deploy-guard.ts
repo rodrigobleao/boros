@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { logMove, moveLogPath } from "./move-log";
 import { recordFailedBoot, rollbackTarget, writeHeld } from "./rollback";
 import { type LaunchdService, relaunchDetached, restorePlist } from "./service";
 
@@ -66,6 +67,10 @@ export function deployGuard(
   }
   if (record.rolledBack) return false;
   record.attempts += 1;
+  if (record.channel === "migration") {
+    const boot = record.attempts === 1 ? "first boot" : `boot ${record.attempts}`;
+    logMove(home, `${boot} after the move to ${record.toTag}, from ${repoDir}`);
+  }
   // A boot after the first one means an earlier boot of this release did not become healthy: it is never promoted.
   if (record.attempts >= 2 && record.toTag) recordFailedBoot(home, record.toTag);
   if (record.attempts <= MAX_BOOT_ATTEMPTS) {
@@ -92,7 +97,7 @@ export function deployGuard(
   log(`boros ${toName} did not stay up after ${MAX_BOOT_ATTEMPTS} boots: rolling back, ${target.why}`);
   if (record.toTag) blockTag(home, record.toTag, log);
   try {
-    if (record.channel === "migration") undoMigration(record, log, options);
+    if (record.channel === "migration") undoMigration(record, home, log, options);
     else if (record.channel === "release") {
       execFileSync("git", ["checkout", "-q", "--detach", "--force", target.ref], {
         cwd: repoDir,
@@ -131,7 +136,12 @@ function blockTag(home: string, tag: string, log: (msg: string) => void): void {
 }
 
 /** The heart's agent starts again from the checkout it ran from before the move to releases. */
-function undoMigration(record: GuardRecord, log: (msg: string) => void, options: GuardOptions): void {
+function undoMigration(
+  record: GuardRecord,
+  home: string,
+  log: (msg: string) => void,
+  options: GuardOptions,
+): void {
   const service = record.service;
   if (!service) {
     log("the move to the release checkout left no previous plist: the agent stays as it is");
@@ -141,7 +151,10 @@ function undoMigration(record: GuardRecord, log: (msg: string) => void, options:
     log(`no previous plist at ${service.backup}: the agent stays as it is`);
     return;
   }
-  (options.relaunch ?? relaunchDetached)(service);
+  logMove(home, `plist switched back: ${service.plist} starts the heart from its previous checkout`);
+  const relaunch =
+    options.relaunch ?? ((s: LaunchdService) => relaunchDetached(s, { log: moveLogPath(home) }));
+  relaunch(service);
 }
 
 /** The UI build the update replaced comes back with the previous tag (see uiBuilder in updater.ts). */

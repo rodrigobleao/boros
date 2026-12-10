@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 // Only node built-ins: the deploy guard uses this module before anything else of the heart loads.
 
@@ -36,19 +36,67 @@ export function pointPlistAt(plistXml: string, from: string, to: string): string
 }
 
 /**
- * Restarts the agent from its plist file (launchd caches the definition: KeepAlive alone would start the old one).
- * Detached in its own session, so it survives the bootout of the heart that asks for it.
+ * The relaunch, as a shell script: `$1` the user's domain, `$2` the label, `$3` the plist, `$4` launchctl, `$5` the
+ * log, `$6` seconds to wait first. `bootout` returns before the job is gone, and a `bootstrap` meanwhile fails and
+ * would leave the agent unloaded: it waits for the job to go, and retries until the agent is loaded again, for as long
+ * as it takes (a notification tells the user after 5 failures). Every step is logged with its time.
  */
-export function relaunchDetached(service: LaunchdService): void {
+const RELAUNCH_SCRIPT = `
+say() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*" >> "$log"; }
+loaded() { "$launchctl" print "$domain/$label" >/dev/null 2>&1; }
+domain=$1 label=$2 plist=$3 launchctl=$4 log=$5
+sleep "$6"
+n=0
+while :; do
+  if loaded; then
+    say "bootout of $label"
+    out=$("$launchctl" bootout "$domain/$label" 2>&1) || say "bootout answered $?: $out"
+    i=0
+    while loaded && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+    if loaded; then say "bootout: $label is still loaded"; else say "bootout done: $label is unloaded"; fi
+  fi
+  say "bootstrap of $plist"
+  if out=$("$launchctl" bootstrap "$domain" "$plist" 2>&1); then
+    say "bootstrap done: $label is loaded"
+    exit 0
+  fi
+  n=$((n + 1))
+  say "bootstrap failed (try $n): $out"
+  if [ "$n" -eq 5 ]; then
+    /usr/bin/osascript -e 'display notification "launchd does not load the heart: boros keeps trying" with title "boros" sound name "Basso"' >/dev/null 2>&1
+  fi
+  if [ "$n" -lt 30 ]; then sleep "$n"; else sleep 30; fi
+done
+`;
+
+export interface RelaunchOptions {
+  /** Where the script logs its steps (see move-log.ts). Default: nowhere. */
+  log?: string;
+  /** Tests replace launchctl and shorten the wait. */
+  launchctl?: string;
+  delaySeconds?: number;
+}
+
+/**
+ * Restarts the agent from its plist file (launchd caches the definition: KeepAlive alone would start the old one).
+ * Detached in its own session, so it survives the bootout of the heart that asks for it. The heart must not exit by
+ * itself meanwhile: KeepAlive would start the old definition again before the bootout.
+ */
+export function relaunchDetached(service: LaunchdService, options: RelaunchOptions = {}): void {
+  const log = options.log ?? "/dev/null";
+  if (options.log) mkdirSync(dirname(options.log), { recursive: true });
   const child = spawn(
     "/bin/sh",
     [
       "-c",
-      'sleep 2; launchctl bootout "$1/$2"; launchctl bootstrap "$1" "$3"',
+      RELAUNCH_SCRIPT,
       "sh",
       service.domain,
       service.label,
       service.plist,
+      options.launchctl ?? "launchctl",
+      log,
+      String(options.delaySeconds ?? 2),
     ],
     { detached: true, stdio: "ignore" },
   );

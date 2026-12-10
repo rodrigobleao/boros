@@ -140,3 +140,25 @@ export async function replacesSupervisor(
   const running = await runningProtocol().catch(() => null);
   return running !== null && running < oldest;
 }
+
+/**
+ * Why moving the heart from main to the release checkout at `rev` restarts the agent sessions, or null when the
+ * running supervisor keeps them. The move installs into the release checkout, never under the supervisor, so only the
+ * protocol matters: the new heart attaches to any supervisor whose protocol it speaks.
+ */
+export async function moveRestartsSessions(
+  git: Git,
+  rev: string,
+  runningProtocol: () => Promise<number>,
+): Promise<string | null> {
+  // No supervisor answers: none runs sessions that the move could cut.
+  const running = await runningProtocol().catch(() => null);
+  if (running === null) return null;
+  const source = await git.tryRun("show", `${rev}:${PROTOCOL_FILE}`);
+  const oldest = source.ok ? protocolConstant(source.out, "OLDEST_PROTOCOL") : null;
+  const newest = source.ok ? protocolConstant(source.out, "PROTOCOL_VERSION") : null;
+  if (oldest === null || newest === null) return `boros cannot read which supervisor protocol ${rev} speaks`;
+  if (running >= oldest && running <= newest) return null;
+  const speaks = oldest === newest ? `${oldest}` : `${oldest} to ${newest}`;
+  return `the running session supervisor speaks protocol ${running}, and the heart of ${rev} speaks ${speaks}`;
+}

@@ -29,6 +29,8 @@ import { SettingsStore, settingsPaths } from "./settings/store";
 import { SettingsAutoCommit } from "./settings/sync";
 import { deployGuard } from "./update/deploy-guard";
 import { heartService } from "./update/heart-service";
+import { logMove } from "./update/move-log";
+import { deployRecord } from "./update/updater";
 import { notifyMac } from "./volume/notify";
 
 export function isolationResults(home: string): Partial<Record<RuntimeId, boolean>> {
@@ -221,6 +223,9 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   const port = settings.get().web.port;
   const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
     log.info(`boros heart on http://127.0.0.1:${port} (brain ${heart.brainVersion()})`);
+    // The last step of a move to the release checkout: the heart answers again.
+    if (!opts.demo && deployRecord(paths.home)?.channel === "migration")
+      logMove(paths.home, `the heart serves on port ${port} from ${paths.repo}`);
     if (!passkeys.hasDevices())
       log.info(`No device paired yet. Pairing code: ${passkeys.newPairingCode()} (valid 10 minutes)`);
   });
