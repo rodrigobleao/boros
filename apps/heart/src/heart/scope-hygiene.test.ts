@@ -79,10 +79,7 @@ describe("the write scope cap (HEART-114)", () => {
     await t.put({ id: "APP-1", writeScope: files(0, 4) });
     await t.put({ id: "APP-5", dependsOn: ["APP-1"], writeScope: ["docs/a.md"] });
 
-    await t.heart.command("app", "eat");
-    // An eat with nothing left to start ends while the card is split (see the card's findings): eat again.
-    await until(() => t.backend.cards.has("app/APP-6"));
-    await until(() => !t.heart.scopePending("app", "APP-1"));
+    // One eat: it stays on while the card is split, and the first piece starts right after.
     await t.heart.command("app", "eat");
     await until(() => t.fangs.length > 0, 5_000);
 

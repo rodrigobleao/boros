@@ -137,7 +137,7 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   and a Ready card above it that the scheduler would start is split first by a replan session
   (`pipeline/replan.ts`, `brain/protocols/replan.md`): the card's issue keeps the first piece, the next pieces are new
   cards chained by `dependsOn`, the last one produces what the card produced and the card's dependents depend on it,
-  so the pieces start in order. A split that fails twice lets the card start as it is. `replanCard` is the only
+  so the pieces start in order. The split runs while the card counts as running, so the eat goes on and the first piece starts right after it. A split that fails twice lets the card start as it is. `replanCard` is the only
   replan routine; other callers (the autopilot, nightly grooming) use the heart's `replan` hook.
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).

@@ -217,23 +217,24 @@ export class HeartCardChanges {
       );
       return null;
     }
-    // A card above the cap is split before it starts (HEART-114); one whose split failed starts as it is.
+    // A card above the cap is split before it starts (HEART-114), while it still counts as running: the eat stays
+    // busy, and the first piece starts at once with its own scope (its lease follows through cacheCard). The next
+    // pieces wait on dependsOn. A card whose split failed starts as it is (principle 1).
     const cap = this.d.settings.get().scheduler.scopeCap;
     const failed = this.d.db.kvGet(replanFailedKey(project.slug, card.id));
     if (overCap(narrowed.writeScope, cap) && failed !== JSON.stringify(narrowed.writeScope)) {
-      this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
-      void this.replan(project, narrowed, capReason(narrowed, cap)).then((r) => {
-        if (!r.ok) {
-          this.d.db.kvSet(replanFailedKey(project.slug, card.id), JSON.stringify(narrowed.writeScope));
-          this.noteForHead(project.slug, `${card.id} could not be split (${r.reason}): it starts as it is.`);
-        }
-        this.wake();
-      });
       this.noteForHead(
         project.slug,
         `${card.id} waits: ${capReason(narrowed, cap)}. A replan session splits it.`,
       );
-      return null;
+      const r = await this.replan(project, narrowed, capReason(narrowed, cap));
+      if (r.ok && r.pieces[0]) return r.pieces[0];
+      this.d.db.kvSet(replanFailedKey(project.slug, card.id), JSON.stringify(narrowed.writeScope));
+      this.noteForHead(
+        project.slug,
+        `${card.id} could not be split (${r.ok ? "no piece" : r.reason}): it starts as it is.`,
+      );
+      return narrowed;
     }
     return narrowed;
   }
