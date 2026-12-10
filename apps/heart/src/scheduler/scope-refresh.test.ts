@@ -75,4 +75,47 @@ describe("refreshing a write scope (FIX-107)", () => {
     );
     expect(r.scope).toEqual(["web:src/b.ts"]);
   });
+
+  it("adds a new-migration pattern, never the existing migrations, when a merge splits a registry", async () => {
+    const r = await refreshScope(
+      ["src/db/migrations.ts", "src/a.ts"],
+      "web",
+      fakeHistory({
+        "src/db/migrations.ts": {
+          kind: "split",
+          into: ["src/db/migrations/0001-init.ts", "src/db/migrations/0002-cards.ts", "src/db/schema.ts"],
+        },
+      }),
+      new Set(),
+      "fix-9",
+    );
+    expect(r.scope).toEqual([
+      "src/db/migrations.ts",
+      "src/db/migrations/*-fix-9.ts",
+      "src/db/schema.ts",
+      "src/a.ts",
+    ]);
+  });
+
+  it("keeps an existing migration a scope names explicitly", async () => {
+    const r = await refreshScope(
+      ["src/db/migrations/0002-cards.ts"],
+      "web",
+      fakeHistory({}),
+      new Set(),
+      "fix-9",
+    );
+    expect(r.scope).toEqual(["src/db/migrations/0002-cards.ts"]);
+  });
+
+  it("follows a renamed migration to its new number", async () => {
+    const r = await refreshScope(
+      ["src/db/migrations/0002-cards.ts"],
+      "web",
+      fakeHistory({
+        "src/db/migrations/0002-cards.ts": { kind: "moved", to: ["src/db/migrations/0003-cards.ts"] },
+      }),
+    );
+    expect(r.scope).toEqual(["src/db/migrations/0003-cards.ts"]);
+  });
 });
