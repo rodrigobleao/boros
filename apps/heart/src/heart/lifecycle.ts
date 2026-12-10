@@ -122,11 +122,11 @@ export class HeartLifecycle {
 
   /**
    * After a restart (upgrade, crash, reboot) nothing from the previous process is running: end its sessions,
-   * release its leases and put its cards back in Ready so they run again: on their branch when it is on the remote
-   * (its pull request is never overwritten) or they were retried, otherwise from the default branch. A card awaiting
-   * approval was not running: it waits for the approval again. A blocked card's run had ended, even if its lease was
-   * not released yet: it stays blocked, for its automatic retry or the user. The next tick starts the Ready ones again
-   * by itself, ahead of new cards and whether or not their project eats (see resumeRecovered).
+   * release its leases and put its cards back in Ready so they run again: on their branch when they have one (pushed
+   * or not: an interrupted run's local branch is kept), otherwise from the default branch. A card awaiting approval was
+   * not running: it waits for the approval again. A blocked card's run had ended, even if its lease was not released
+   * yet: it stays blocked, for its automatic retry or the user. The next tick starts the Ready ones again by itself,
+   * ahead of new cards and whether or not their project eats (see resumeRecovered).
    *
    * Sessions the session supervisor kept running are attached to again, with all their output (ADR 0058): chats go
    * on; a card's fang finishes its turn first, and only then does its card go back to Ready. Every other session ends.
@@ -224,10 +224,10 @@ export class HeartLifecycle {
         this.inBackground(this.drainFang(project, card, fang), `the fang of ${card.id} after the restart`);
         continue;
       }
-      // Its next run continues on its branch whenever that branch is on the remote (FIX-63).
+      // Its next run continues on its branch, even one the interrupted run never pushed (FIX-73).
       const from = this.runner.isRetry(project.slug, card.id)
         ? "continues on its branch"
-        : "continues on its branch if it pushed one, otherwise starts from the default branch";
+        : "continues on its branch if it has one, otherwise starts from the default branch";
       await this.setCardStatus(project, card, "ready");
       restarted.push(`${project.slug}/${card.id}`);
       this.rememberResume(`${project.slug}/${card.id}`);

@@ -74,3 +74,25 @@ describe("write scopes follow the code on first boot (FIX-107)", () => {
     expect(t.heart.undoLog.list("app")).toEqual([]);
   });
 });
+
+describe("the restart notification (FIX-80)", () => {
+  it("says a restarted card continues on its branch if it has one, pushed or not", async () => {
+    const t = setup({ respond: () => "ok" });
+    const project = t.heart.projects.get("app");
+    if (!project) throw new Error("no project");
+    const card = Card.parse({
+      ...newCard("APP-1"),
+      project: "app",
+      status: "in_progress",
+      createdAt: "2026-01-01T00:00:00Z",
+    });
+    await t.backend.createCard(project, card);
+
+    await t.heart.recover();
+
+    const notice = t.heart.notifier.list().find((n) => n.event === "card.handoff");
+    expect(notice?.body).toContain(
+      "continues on its branch if it has one, otherwise starts from the default branch",
+    );
+  });
+});
