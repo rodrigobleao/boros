@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Card, CardStatus, Project } from "@boros/shared";
 import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
 import { Db } from "../db/database";
@@ -16,7 +17,7 @@ import {
 } from "./cards";
 import { alreadyLinked, type ListedCard, migrateCards, retryAt } from "./migration";
 import { MigrationStore } from "./migration-store";
-import type { Board, GitHubIssues, Milestone, RawIssue } from "./port";
+import type { Board, BoardItem, GitHubIssues, Milestone, RawIssue } from "./port";
 
 /** What the store tells the heart. */
 export interface CardStoreHooks {
@@ -24,6 +25,8 @@ export interface CardStoreHooks {
   problem?: (title: string, body: string) => void;
   /** A project's boros labels were moved to native fields: one digest entry. */
   migrated?: (project: string, summary: string) => void;
+  /** A line for the heart's log (what reading GitHub cost); stderr when absent, so a command's output stays clean. */
+  log?: (line: string) => void;
 }
 
 /** What a conditional request on a project's cards told. */
@@ -53,6 +56,24 @@ interface Located {
   databaseId: number;
   nodeId: string;
 }
+
+/** A project's issues and board items as last read: a listing reads only what changed since. */
+interface Snapshot {
+  /** Issue node id → issue. */
+  issues: Map<string, { repo: string; issue: RawIssue }>;
+  items: Map<string, BoardItem>;
+}
+
+/**
+ * How far before the newest issue seen a listing asks again: an edit made while GitHub was paging an earlier listing
+ * can be older than the newest issue that listing returned.
+ */
+const SINCE_MARGIN_MS = 2 * 60 * 1000;
+
+/** Locks the listings of one project against each other, as a card id locks its writes (no card has this id). */
+const LISTING = "#listing";
+
+const points = (n: number) => `${n} GraphQL point${n === 1 ? "" : "s"}`;
 
 /** While the scope is missing, look again at most this often (the user may refresh the token meanwhile). */
 const SCOPE_RECHECK_MS = 10 * 60 * 1000;
@@ -115,6 +136,9 @@ export class GitHubCards {
   private readonly index = new Map<string, Map<string, Located>>();
   private readonly milestoneCache = new Map<string, Map<string, Milestone>>();
   private readonly types = new Map<string, string[]>();
+  private readonly snapshots = new Map<string, Snapshot>();
+  /** Projects whose next listing must read every issue. */
+  private readonly relist = new Set<string>();
 
   constructor(
     private readonly gh: GitHubIssues,
@@ -124,15 +148,96 @@ export class GitHubCards {
     private readonly store: MigrationStore = new MigrationStore(new Db(":memory:")),
   ) {}
 
+  /**
+   * The project's cards. The first listing reads every issue; later ones read only the issues and board items that
+   * changed, and every issue again when one is gone or after `changes` was asked without ETags.
+   */
   async listCards(project: Project): Promise<Card[]> {
+    const { value, points: spent } = await this.gh.metered(() => this.readCards(project));
+    this.log(`GitHub card listing of ${project.slug}: ${points(spent)} (${value.read})`);
+    return value.cards;
+  }
+
+  private async readCards(project: Project): Promise<{ cards: Card[]; read: string }> {
     if (!(await this.hasScope())) {
       // Halfway through a migration the labels are still there, and stale: only the board is right.
       if (this.halfMoved(project)) throw new ProjectScopeMissingError(project.slug);
-      return this.readLabels(project);
+      return { cards: await this.readLabels(project), read: "every issue, on labels" };
     }
     const board = await this.board(project);
     await this.startMigration(project, board);
-    return this.readNative(project, board);
+    return this.locked(project, [LISTING], async () => {
+      const snapshot = this.snapshots.get(project.slug);
+      if (snapshot && !this.relist.has(project.slug) && this.migrated.has(project.slug)) {
+        const changed = await this.readChanged(project, board, snapshot);
+        if (changed)
+          return { cards: this.toCards(project, changed.all), read: `${changed.read} changed issues` };
+      }
+      return { cards: this.toCards(project, await this.readEvery(project, board)), read: "every issue" };
+    });
+  }
+
+  private async readEvery(project: Project, board: Board): Promise<Array<{ repo: string; issue: RawIssue }>> {
+    const migrated = this.migrated.has(project.slug);
+    // The items first: a card moved while the issues are listed shows as changed at the next listing.
+    const items = migrated ? await this.gh.boardItems(board) : [];
+    const all = await this.listAll(project, board);
+    if (migrated) {
+      this.snapshots.set(project.slug, {
+        issues: new Map(all.map((a) => [a.issue.nodeId, a])),
+        items: new Map(items.map((i) => [i.id, i])),
+      });
+      this.relist.delete(project.slug);
+    }
+    return all;
+  }
+
+  /**
+   * The snapshot brought up to date, and how many issues were read for it; null when an issue left a repository
+   * (deleted or transferred), which only a full listing tells.
+   */
+  private async readChanged(
+    project: Project,
+    board: Board,
+    before: Snapshot,
+  ): Promise<{ all: Array<{ repo: string; issue: RawIssue }>; read: number } | null> {
+    const items = new Map((await this.gh.boardItems(board)).map((i) => [i.id, i]));
+    const issues = new Map(before.issues);
+    const read = new Map<string, { repo: string; issue: RawIssue }>();
+    for (const r of project.repos) {
+      const newest = [...before.issues.values()].reduce(
+        (max, i) => (i.repo === r.github ? Math.max(max, Date.parse(i.issue.updatedAt)) : max),
+        0,
+      );
+      const since = newest > 0 ? new Date(newest - SINCE_MARGIN_MS).toISOString() : null;
+      const changed = await this.gh.changedIssues(r.github, since, board.id);
+      for (const issue of changed.issues) {
+        read.set(issue.nodeId, { repo: r.github, issue });
+        issues.set(issue.nodeId, { repo: r.github, issue });
+      }
+      if ([...issues.values()].filter((i) => i.repo === r.github).length !== changed.total) return null;
+    }
+    // Items that changed, appeared or left the board: their issue is read again.
+    const moved = [
+      ...[...items.values()].filter((i) => before.items.get(i.id)?.updatedAt !== i.updatedAt),
+      ...[...before.items.values()].filter((i) => !items.has(i.id)),
+    ].flatMap((i) => (i.issue && !read.has(i.issue) ? [i.issue] : []));
+    if (moved.length > 0)
+      for (const { repo, issue } of await this.gh.issuesByNodeId(moved, board.id)) {
+        // The board may hold issues of other repositories; GitHub's spelling of a name may differ in case.
+        const own = project.repos.find((r) => r.github.toLowerCase() === repo.toLowerCase());
+        if (!own) continue;
+        read.set(issue.nodeId, { repo: own.github, issue });
+        issues.set(issue.nodeId, { repo: own.github, issue });
+      }
+    this.snapshots.set(project.slug, { issues, items });
+    const index = this.projectIndex(project);
+    for (const [id, at] of this.located([...read.values()])) index.set(id, at);
+    const order = project.repos.map((r) => r.github);
+    const all = [...issues.values()].sort(
+      (a, b) => order.indexOf(a.repo) - order.indexOf(b.repo) || a.issue.number - b.issue.number,
+    );
+    return { all, read: read.size };
   }
 
   /** Start the project's migration again if it is unfinished, due and not running (after a restart or a failure). */
@@ -153,10 +258,20 @@ export class GitHubCards {
   }
 
   /**
-   * Whether the project's issues changed since `etags` (repository → ETag), with one conditional request per
-   * repository. Unchanged repositories cost no rate limit.
+   * Whether the project's cards changed since `etags`, for one small GraphQL query: a conditional request per
+   * repository (an unchanged one costs no rate limit), the issue counts, and the board's items. No ETags: the
+   * caller wants every issue read again at the next listing.
    */
   async changes(project: Project, etags: Record<string, string>): Promise<CardChanges> {
+    if (Object.keys(etags).length === 0) this.relist.add(project.slug);
+    const { value, points: spent } = await this.gh.metered(() => this.check(project, etags));
+    this.log(
+      `GitHub card check of ${project.slug}: ${points(spent)} (${value.changed ? "changed" : "unchanged"})`,
+    );
+    return value;
+  }
+
+  private async check(project: Project, etags: Record<string, string>): Promise<CardChanges> {
     let changed = false;
     let pollSeconds: number | null = null;
     const next: Record<string, string> = {};
@@ -168,13 +283,18 @@ export class GitHubCards {
     }
     // The ETag misses board moves (status is a board field) and deleted issues: their fingerprint tells.
     const board = (await this.hasScope()) ? await this.board(project) : null;
-    const fingerprint = await this.gh.cardsFingerprint(
-      project.repos.map((r) => r.github),
-      board?.id ?? null,
-    );
+    const counts = await this.gh.issueCounts(project.repos.map((r) => r.github));
+    const items = board ? await this.gh.boardItems(board) : [];
+    const fingerprint = createHash("sha1")
+      .update(JSON.stringify([counts, items.map((i) => [i.id, i.updatedAt]).sort()]))
+      .digest("hex");
     if (etags[FINGERPRINT] !== fingerprint) changed = true;
     next[FINGERPRINT] = fingerprint;
     return { changed, etags: next, pollSeconds };
+  }
+
+  private log(line: string): void {
+    (this.hooks.log ?? console.error)(line);
   }
 
   async createCard(project: Project, card: Card): Promise<Card> {
@@ -309,10 +429,6 @@ export class GitHubCards {
     return cards;
   }
 
-  private async readNative(project: Project, board: Board): Promise<Card[]> {
-    return this.toCards(project, await this.listAll(project, board));
-  }
-
   private toCards(project: Project, all: Array<{ repo: string; issue: RawIssue }>): Card[] {
     const byIssue = new Map<string, string>();
     for (const { repo, issue } of all) {
@@ -351,14 +467,19 @@ export class GitHubCards {
     const all: Array<{ repo: string; issue: RawIssue }> = [];
     for (const r of project.repos)
       for (const issue of await this.gh.listIssues(r.github, board.id)) all.push({ repo: r.github, issue });
+    this.index.set(project.slug, this.located(all));
+    return all;
+  }
+
+  /** Card id → its issue, of the issues that are cards. */
+  private located(all: Array<{ repo: string; issue: RawIssue }>): Map<string, Located> {
     const index = new Map<string, Located>();
     for (const { repo, issue } of all) {
       const id = cardIdOfTitle(issue.title);
       if (id && issue.body.includes(FENCE))
         index.set(id, { repo, number: issue.number, databaseId: issue.databaseId, nodeId: issue.nodeId });
     }
-    this.index.set(project.slug, index);
-    return all;
+    return index;
   }
 
   private projectIndex(project: Project): Map<string, Located> {

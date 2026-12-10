@@ -1,10 +1,12 @@
-import { createHash } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Octokit } from "octokit";
 import { z } from "zod";
 import type {
   Board,
   BoardField,
+  BoardItem,
   CardWrite,
+  ChangedIssues,
   GitHubIssues,
   IssuesVersion,
   IssueWrite,
@@ -33,6 +35,7 @@ const FieldNode = z.object({
 const BoardNode = z.object({
   id: z.string(),
   title: z.string(),
+  url: z.string(),
   closed: z.boolean().optional(),
   fields: z.object({ nodes: z.array(FieldNode.nullable()) }),
 });
@@ -46,6 +49,7 @@ const IssueNode = z.object({
   body: z.string(),
   state: z.enum(["OPEN", "CLOSED"]),
   stateReason: z.string().nullable(),
+  updatedAt: z.string(),
   milestone: z.object({ title: z.string() }).nullable(),
   labels: z.object({ nodes: z.array(z.object({ name: z.string() }).nullable()) }).nullable(),
   blockedBy: z
@@ -86,34 +90,88 @@ const IssueNode = z.object({
     .optional(),
 });
 
+const PageInfo = z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() });
+
 const IssuesPage = z.object({
   repository: z.object({
     issues: z.object({
-      pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+      totalCount: z.number().optional(),
+      pageInfo: PageInfo,
       nodes: z.array(IssueNode.nullable()),
     }),
+    all: z.object({ totalCount: z.number() }).optional(),
   }),
 });
 
-function issuesQuery(withBoard: boolean): string {
+const NodesAnswer = z.object({
+  nodes: z.array(
+    z.union([IssueNode.extend({ repository: z.object({ nameWithOwner: z.string() }) }), z.null()]),
+  ),
+});
+
+/** What boros reads of an issue; five boards an issue is on are more than enough to find its own. */
+function issueSelection(withBoard: boolean): string {
   const board = withBoard
-    ? `projectItems(first: 20) { nodes { id project { id } fieldValues(first: 30) { nodes {
+    ? `projectItems(first: 5) { nodes { id project { id } fieldValues(first: 30) { nodes {
          ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField { name } } } } } } }`
     : "";
-  return `query($owner: String!, $name: String!, $after: String) {
-    repository(owner: $owner, name: $name) {
-      issues(first: 50, after: $after) {
-        pageInfo { hasNextPage endCursor }
-        nodes {
-          id databaseId number url title body state stateReason
+  return `id databaseId number url title body state stateReason updatedAt
           milestone { title }
           labels(first: 50) { nodes { name } }
           blockedBy(first: 50) { nodes { number title repository { nameWithOwner } } }
-          ${board}
-        }
+          ${board}`;
+}
+
+/** Every query says what it cost, so a reconcile can log its points. */
+const COST = "rateLimit { cost }";
+
+function issuesQuery(withBoard: boolean): string {
+  return `query($owner: String!, $name: String!, $after: String) {
+    ${COST}
+    repository(owner: $owner, name: $name) {
+      issues(first: 50, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ${issueSelection(withBoard)} }
       }
     }
   }`;
+}
+
+/** Small pages: GraphQL charges for the page asked, not for what comes back, and few issues change at once. */
+function changedIssuesQuery(withBoard: boolean): string {
+  return `query($owner: String!, $name: String!, $after: String, $since: DateTime) {
+    ${COST}
+    repository(owner: $owner, name: $name) {
+      all: issues { totalCount }
+      issues(first: 10, after: $after, filterBy: { since: $since }) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ${issueSelection(withBoard)} }
+      }
+    }
+  }`;
+}
+
+function toIssue(n: z.infer<typeof IssueNode>, boardId: string | null): RawIssue {
+  const item = n.projectItems?.nodes.find((i) => i?.project.id === boardId) ?? null;
+  const values: Record<string, string> = {};
+  for (const v of item?.fieldValues.nodes ?? []) if (v?.name && v.field?.name) values[v.field.name] = v.name;
+  return {
+    nodeId: n.id,
+    databaseId: n.databaseId,
+    number: n.number,
+    url: n.url,
+    title: n.title,
+    body: n.body,
+    state: n.state === "OPEN" ? "open" : "closed",
+    stateReason: n.stateReason ? n.stateReason.toLowerCase() : null,
+    updatedAt: n.updatedAt,
+    labels: (n.labels?.nodes ?? []).flatMap((l) => (l ? [l.name] : [])),
+    milestone: n.milestone?.title ?? null,
+    blockedBy: (n.blockedBy?.nodes ?? []).flatMap((b) =>
+      b ? [{ repo: b.repository.nameWithOwner, number: b.number, title: b.title }] : [],
+    ),
+    boardItem: item ? { id: item.id, values } : null,
+  };
 }
 
 const BOARD_FIELDS_QUERY = `fields(first: 50) { nodes { ... on ProjectV2SingleSelectField { id name options { id name } } } }`;
@@ -123,23 +181,52 @@ function toField(node: z.infer<typeof FieldNode> | null): BoardField[] {
 }
 
 function toBoard(node: z.infer<typeof BoardNode>): Board {
-  return { id: node.id, title: node.title, fields: node.fields.nodes.flatMap(toField) };
+  return { id: node.id, title: node.title, url: node.url, fields: node.fields.nodes.flatMap(toField) };
 }
 
+/** A page of a board's items through GraphQL, for a token or board REST does not serve. */
 const BoardItemsPage = z.object({
   node: z
     .object({
-      updatedAt: z.string().optional(),
-      items: z
-        .object({
-          totalCount: z.number(),
-          pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
-          nodes: z.array(z.object({ id: z.string(), updatedAt: z.string() }).nullable()),
-        })
-        .optional(),
+      items: z.object({
+        pageInfo: PageInfo,
+        nodes: z.array(
+          z
+            .object({
+              id: z.string(),
+              updatedAt: z.string(),
+              content: z.object({ id: z.string().optional() }).nullable(),
+            })
+            .nullable(),
+        ),
+      }),
     })
     .nullable(),
 });
+
+const RestBoardItems = z.array(
+  z.union([
+    z.object({
+      node_id: z.string(),
+      updated_at: z.string(),
+      content_type: z.literal("Issue"),
+      content: z.object({ node_id: z.string() }),
+    }),
+    z.object({
+      node_id: z.string(),
+      updated_at: z.string(),
+      content_type: z.enum(["PullRequest", "DraftIssue"]),
+    }),
+  ]),
+);
+
+/** REST refused the board's items for good (not served, not allowed), rather than for the moment. */
+function restRefused(e: unknown): boolean {
+  if (e instanceof z.ZodError) return true;
+  const status = statusOf(e);
+  if (status === 403) return !/rate limit/i.test(messageOf(e));
+  return status === 404 || status === 410 || status === 415 || status === 422;
+}
 
 /** What Octokit rejects with when a GraphQL answer carries errors; `data` holds what did succeed. */
 const GraphqlFailure = z.object({
@@ -234,9 +321,22 @@ function notModifiedHeaders(e: unknown): Headers | null {
   return parsed.data.response?.headers ?? {};
 }
 
+const Cost = z.object({ rateLimit: z.object({ cost: z.number() }) });
+
 /** The GitHub boundary of card storage, through Octokit (REST and GraphQL). Every response is validated. */
 export class OctokitIssues implements GitHubIssues {
+  /** The points spent inside one `metered` call. */
+  private readonly meter = new AsyncLocalStorage<{ points: number }>();
+  /** Boards whose items REST refused: read through GraphQL until the heart restarts. */
+  private readonly noRest = new Set<string>();
+
   constructor(private readonly octokit: Octokit) {}
+
+  async metered<T>(run: () => Promise<T>): Promise<{ value: T; points: number }> {
+    const spent = { points: 0 };
+    const value = await this.meter.run(spent, run);
+    return { value, points: spent.points };
+  }
 
   private split(fullName: string): { owner: string; repo: string } {
     const [owner, repo] = fullName.split("/");
@@ -246,6 +346,9 @@ export class OctokitIssues implements GitHubIssues {
 
   private async graphql<T>(schema: z.ZodType<T>, query: string, vars: Record<string, unknown>): Promise<T> {
     const data: unknown = await this.octokit.graphql(query, vars);
+    const cost = Cost.safeParse(data);
+    const meter = this.meter.getStore();
+    if (meter && cost.success) meter.points += cost.data.rateLimit.cost;
     const parsed = schema.safeParse(data);
     if (!parsed.success)
       throw new Error(`unexpected GitHub GraphQL response: ${parsed.error.message.slice(0, 300)}`);
@@ -272,29 +375,7 @@ export class OctokitIssues implements GitHubIssues {
         name: repo,
         after,
       });
-      for (const n of page.repository.issues.nodes) {
-        if (!n) continue;
-        const item = n.projectItems?.nodes.find((i) => i?.project.id === boardId) ?? null;
-        const values: Record<string, string> = {};
-        for (const v of item?.fieldValues.nodes ?? [])
-          if (v?.name && v.field?.name) values[v.field.name] = v.name;
-        out.push({
-          nodeId: n.id,
-          databaseId: n.databaseId,
-          number: n.number,
-          url: n.url,
-          title: n.title,
-          body: n.body,
-          state: n.state === "OPEN" ? "open" : "closed",
-          stateReason: n.stateReason ? n.stateReason.toLowerCase() : null,
-          labels: (n.labels?.nodes ?? []).flatMap((l) => (l ? [l.name] : [])),
-          milestone: n.milestone?.title ?? null,
-          blockedBy: (n.blockedBy?.nodes ?? []).flatMap((b) =>
-            b ? [{ repo: b.repository.nameWithOwner, number: b.number, title: b.title }] : [],
-          ),
-          boardItem: item ? { id: item.id, values } : null,
-        });
-      }
+      for (const n of page.repository.issues.nodes) if (n) out.push(toIssue(n, boardId));
       const info = page.repository.issues.pageInfo;
       after = info.hasNextPage ? info.endCursor : null;
     } while (after);
@@ -322,31 +403,127 @@ export class OctokitIssues implements GitHubIssues {
     }
   }
 
-  async cardsFingerprint(repos: string[], boardId: string | null): Promise<string> {
-    const parts: unknown[] = [];
-    for (const fullName of repos) {
-      const { owner, repo } = this.split(fullName);
-      const data = await this.graphql(
-        z.object({ repository: z.object({ issues: z.object({ totalCount: z.number() }) }) }),
-        "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issues { totalCount } } }",
-        { owner, name: repo },
-      );
-      parts.push(data.repository.issues.totalCount);
-    }
+  async changedIssues(
+    fullName: string,
+    since: string | null,
+    boardId: string | null,
+  ): Promise<ChangedIssues> {
+    const { owner, repo } = this.split(fullName);
+    const issues: RawIssue[] = [];
+    let total = 0;
     let after: string | null = null;
-    if (boardId !== null)
-      do {
-        const page: z.infer<typeof BoardItemsPage> = await this.graphql(
-          BoardItemsPage,
-          `query($board: ID!, $after: String) { node(id: $board) { ... on ProjectV2 { updatedAt
-             items(first: 100, after: $after) { totalCount pageInfo { hasNextPage endCursor } nodes { id updatedAt } } } } }`,
-          { board: boardId, after },
+    do {
+      const page: z.infer<typeof IssuesPage> = await this.graphql(
+        IssuesPage,
+        changedIssuesQuery(boardId !== null),
+        { owner, name: repo, after, since },
+      );
+      if (!page.repository.all) throw new Error(`GitHub did not count the issues of ${fullName}`);
+      total = page.repository.all.totalCount;
+      for (const n of page.repository.issues.nodes) if (n) issues.push(toIssue(n, boardId));
+      const info = page.repository.issues.pageInfo;
+      after = info.hasNextPage ? info.endCursor : null;
+    } while (after);
+    return { issues, total };
+  }
+
+  async issuesByNodeId(
+    ids: string[],
+    boardId: string | null,
+  ): Promise<Array<{ repo: string; issue: RawIssue }>> {
+    const out: Array<{ repo: string; issue: RawIssue }> = [];
+    for (let i = 0; i < ids.length; i += 50) {
+      const query = `query($ids: [ID!]!) { ${COST} nodes(ids: $ids) { ... on Issue {
+        ${issueSelection(boardId !== null)} repository { nameWithOwner } } } }`;
+      let data: unknown;
+      try {
+        data = await this.graphql(NodesAnswer, query, { ids: ids.slice(i, i + 50) });
+      } catch (e) {
+        // A deleted issue fails its own entry only: the others are in the answer.
+        const failure = GraphqlFailure.safeParse(e);
+        const gone =
+          failure.success && failure.data.errors.every((x) => /could not resolve/i.test(x.message));
+        if (!gone) throw e;
+        data = failure.data.data;
+      }
+      for (const n of NodesAnswer.parse(data).nodes)
+        if (n) out.push({ repo: n.repository.nameWithOwner, issue: toIssue(n, boardId) });
+    }
+    return out;
+  }
+
+  async issueCounts(repos: string[]): Promise<number[]> {
+    const names = repos.map((r) => this.split(r));
+    const params = names.map((_, i) => `$o${i}: String!, $n${i}: String!`).join(", ");
+    const body = names
+      .map((_, i) => `r${i}: repository(owner: $o${i}, name: $n${i}) { issues { totalCount } }`)
+      .join("\n");
+    const vars = Object.fromEntries(
+      names.flatMap(({ owner, repo }, i) => [
+        [`o${i}`, owner],
+        [`n${i}`, repo],
+      ]),
+    );
+    const data = await this.graphql(
+      z.record(z.string(), z.unknown()),
+      `query(${params}) {\n${COST}\n${body}\n}`,
+      vars,
+    );
+    const Counted = z.object({ issues: z.object({ totalCount: z.number() }) });
+    return names.map((_, i) => Counted.parse(data[`r${i}`]).issues.totalCount);
+  }
+
+  /** Through REST, which spends no GraphQL points; through GraphQL (a query per 100 items) where REST refuses. */
+  async boardItems(board: Board): Promise<BoardItem[]> {
+    if (!this.noRest.has(board.id)) {
+      try {
+        return await this.restBoardItems(board);
+      } catch (e) {
+        if (!restRefused(e)) throw e;
+        this.noRest.add(board.id);
+        console.error(
+          `GitHub REST refuses the items of board ${board.title}, reading them through GraphQL: ${messageOf(e).slice(0, 200)}`,
         );
-        const items = page.node?.items;
-        parts.push(page.node?.updatedAt ?? null, items?.totalCount ?? 0, ...(items?.nodes ?? []));
-        after = items?.pageInfo.hasNextPage ? items.pageInfo.endCursor : null;
-      } while (after);
-    return createHash("sha1").update(JSON.stringify(parts)).digest("hex");
+      }
+    }
+    return this.graphqlBoardItems(board.id);
+  }
+
+  private async restBoardItems(board: Board): Promise<BoardItem[]> {
+    const at = /\/(users|orgs)\/([^/]+)\/projects\/(\d+)/.exec(board.url);
+    const [, kind, owner, number] = at ?? [];
+    if (!kind || !owner || !number) throw new Error(`unexpected GitHub board address: ${board.url}`);
+    const raw: unknown = await this.octokit.paginate(
+      kind === "orgs"
+        ? "GET /orgs/{owner}/projectsV2/{project_number}/items"
+        : "GET /users/{owner}/projectsV2/{project_number}/items",
+      { owner, project_number: Number(number), per_page: 100 },
+    );
+    return RestBoardItems.parse(raw).map((i) => ({
+      id: i.node_id,
+      updatedAt: i.updated_at,
+      issue: i.content_type === "Issue" ? i.content.node_id : null,
+    }));
+  }
+
+  private async graphqlBoardItems(boardId: string): Promise<BoardItem[]> {
+    const out: BoardItem[] = [];
+    let after: string | null = null;
+    do {
+      const page: z.infer<typeof BoardItemsPage> = await this.graphql(
+        BoardItemsPage,
+        `query($board: ID!, $after: String) { ${COST} node(id: $board) { ... on ProjectV2 {
+           items(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
+             nodes { id updatedAt content { ... on Issue { id } } } } } } }`,
+        { board: boardId, after },
+      );
+      const items = page.node?.items;
+      if (!items) throw new Error(`GitHub board ${boardId} not found`);
+      for (const n of items.nodes)
+        if (n) out.push({ id: n.id, updatedAt: n.updatedAt, issue: n.content?.id ?? null });
+      after = items.pageInfo.hasNextPage ? items.pageInfo.endCursor : null;
+    } while (after);
+    return out;
   }
 
   async createIssue(
@@ -484,8 +661,9 @@ export class OctokitIssues implements GitHubIssues {
           .nullable(),
       }),
       `query($owner: String!, $title: String!) {
+        ${COST}
         repositoryOwner(login: $owner) {
-          ... on ProjectV2Owner { projectsV2(first: 50, query: $title) { nodes { id title closed ${BOARD_FIELDS_QUERY} } } }
+          ... on ProjectV2Owner { projectsV2(first: 50, query: $title) { nodes { id title url closed ${BOARD_FIELDS_QUERY} } } }
         }
       }`,
       { owner, title },
@@ -505,7 +683,7 @@ export class OctokitIssues implements GitHubIssues {
     const data = await this.graphql(
       z.object({ createProjectV2: z.object({ projectV2: BoardNode }) }),
       `mutation($ownerId: ID!, $title: String!) {
-        createProjectV2(input: { ownerId: $ownerId, title: $title }) { projectV2 { id title closed ${BOARD_FIELDS_QUERY} } }
+        createProjectV2(input: { ownerId: $ownerId, title: $title }) { projectV2 { id title url closed ${BOARD_FIELDS_QUERY} } }
       }`,
       { ownerId: who.repositoryOwner.id, title },
     );

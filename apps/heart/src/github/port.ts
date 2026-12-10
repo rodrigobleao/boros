@@ -20,6 +20,8 @@ export interface RawIssue {
   body: string;
   state: "open" | "closed";
   stateReason: string | null;
+  /** When the issue last changed (ISO 8601, GitHub's clock). Board values are not the issue's. */
+  updatedAt: string;
   labels: string[];
   milestone: string | null;
   blockedBy: IssueRef[];
@@ -36,6 +38,8 @@ export interface BoardField {
 export interface Board {
   id: string;
   title: string;
+  /** The board's web address: `…/users|orgs/<owner>/projects/<number>`. */
+  url: string;
   fields: BoardField[];
 }
 
@@ -72,6 +76,22 @@ export interface Milestone {
   title: string;
 }
 
+/** One item of a board, as far as telling whether it changed needs. */
+export interface BoardItem {
+  /** The item's node id (`RawIssue.boardItem.id`). */
+  id: string;
+  /** When the item last changed, for instance moved to another status. */
+  updatedAt: string;
+  /** Node id of the issue it shows; null for a draft or a pull request. */
+  issue: string | null;
+}
+
+/** The issues of a repository that changed, and how many it has in all. */
+export interface ChangedIssues {
+  issues: RawIssue[];
+  total: number;
+}
+
 /** The answer to a conditional request on a repository's issues. */
 export interface IssuesVersion {
   /** False when GitHub answered 304 Not Modified to the ETag sent. */
@@ -92,11 +112,16 @@ export interface GitHubIssues {
    * Board field values are not issue changes: GitHub does not report them here.
    */
   issuesVersion(repo: string, etag: string | null): Promise<IssuesVersion>;
-  /**
-   * What the issues' ETag misses, as an opaque fingerprint: each repository's issue count (a deleted issue) and,
-   * with a board, when its items last changed (a card moved on the board). Equal fingerprints: nothing of that changed.
-   */
-  cardsFingerprint(repos: string[], boardId: string | null): Promise<string>;
+  /** The issues of a repository updated at or after `since` (null: all of them), and its issue count. */
+  changedIssues(repo: string, since: string | null, boardId: string | null): Promise<ChangedIssues>;
+  /** These issues, by node id; one that is gone is left out. */
+  issuesByNodeId(ids: string[], boardId: string | null): Promise<Array<{ repo: string; issue: RawIssue }>>;
+  /** How many issues each repository has (a deleted issue changes no ETag), in one query. */
+  issueCounts(repos: string[]): Promise<number[]>;
+  /** Every item of a board: what the issues' ETag misses (a card moved on the board). */
+  boardItems(board: Board): Promise<BoardItem[]>;
+  /** Run `run` and tell the GraphQL points its reads spent. */
+  metered<T>(run: () => Promise<T>): Promise<{ value: T; points: number }>;
   createIssue(
     repo: string,
     input: { title: string; body: string; labels: string[]; milestone: number | null; type: string | null },

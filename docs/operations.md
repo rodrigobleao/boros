@@ -138,6 +138,37 @@ minute with "API rate limit already exceeded" until GitHub lets the account thro
 its last cached cards meanwhile (seen on 2026-12-10). Space bulk `gh` work out, check `gh api rate_limit` first, and
 prefer the heart's CLI (`boros status`, `boros bite`, `boros retry`) over raw `gh` calls when the heart is running.
 
+### What reading the cards costs
+
+Every minute (`github.reconcileSeconds`), and right after boros changes a card, the heart asks GitHub whether a
+project's cards changed:
+
+- one GraphQL query of 1 point (each repository's issue count);
+- REST requests, which spend no GraphQL points: a conditional one per repository, and the board's items, one per 100
+  items (from the 5,000 `core` requests an hour).
+
+Only when something changed does it read the issues updated since the last listing and the issues of the board items
+that changed. Once an hour, after a restart, and when an issue was deleted or transferred, it reads every issue again:
+4 points per 50 issues. The hourly read covers a change GitHub reports through none of the above.
+
+Expected GraphQL points an hour for one project with one repository and 600 issues:
+
+| Board | Checks | Listings | Full read | Total |
+| --- | --- | --- | --- | --- |
+| Idle | 60 × 1 | none | 48 | about 110 |
+| Busy: 500 reconciles with a few changed cards each | 500 × 1 | 500 × 2 to 5 | 48 | about 1,500 to 3,000 |
+
+These are estimates from GitHub's cost rules. The heart log has the real figures, one line per check and per listing:
+
+```text
+GitHub card check of boros: 1 GraphQL point (unchanged)
+GitHub card listing of boros: 2 GraphQL points (3 changed issues)
+```
+
+If GitHub's REST API refuses the board's items (the heart logs `GitHub REST refuses the items of board …`), they are
+read through GraphQL, which adds 1 point per 100 items to every check and listing: about 420 points an hour for an
+idle board of 600 items.
+
 ## Releases and rollback
 
 The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release` (`release/` in the state folder).
