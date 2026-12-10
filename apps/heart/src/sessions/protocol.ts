@@ -270,7 +270,7 @@ export type PromoteFields = z.infer<typeof PromoteFields>;
 export const RetryReason = z.string().min(1).max(2_000);
 
 /**
- * What update_card may change: title, description, criteria, dependencies, contracts, scope, budget, priority and a
+ * What update_card may change: title, description (replaced, or added to with descriptionAppend), criteria, dependencies, contracts, scope, budget, priority and a
  * backlog card's lane, so a wrong field is fixed on the same card and issue, never by cancelling and recreating it.
  * Never the risk, repo or type. Which of these a card takes depends on its status, checked by the heart.
  */
@@ -279,6 +279,8 @@ export const CardChanges = z
     // The same rules as the user's own edits: one line, and no heading that would split the issue body.
     title: EditCardRequest.shape.title,
     description: EditCardRequest.shape.description,
+    // Added after the current description, which the head need not know (FIX-93).
+    descriptionAppend: EditCardRequest.shape.description,
     acceptance: Acceptance.optional(),
     dependsOn: Card.shape.dependsOn.optional(),
     consumes: Card.shape.consumes.optional(),
@@ -288,7 +290,11 @@ export const CardChanges = z
     priorityCritical: EditCardRequest.shape.priorityCritical,
     lane: EditCardRequest.shape.lane,
   })
-  .refine((c) => Object.keys(c).length > 0, "give at least one change");
+  .refine((c) => Object.keys(c).length > 0, "give at least one change")
+  .refine(
+    (c) => c.description === undefined || c.descriptionAppend === undefined,
+    "give description or descriptionAppend, not both",
+  );
 export type CardChanges = z.infer<typeof CardChanges>;
 
 /**
@@ -431,6 +437,7 @@ export type HeadAction = z.infer<typeof HeadAction>;
 interface CardRefs {
   title?: string;
   description?: string;
+  descriptionAppend?: string;
   acceptance?: string[];
   dependsOn?: string[];
 }
@@ -441,11 +448,12 @@ interface CardRefs {
  */
 export function resolveCardRefs<T extends CardRefs>(fields: T, ids: ReadonlyMap<string, string>): T {
   const prose = (text: string): string => resolveProse(text, ids);
-  const { title, description, acceptance, dependsOn } = fields;
+  const { title, description, descriptionAppend, acceptance, dependsOn } = fields;
   return {
     ...fields,
     ...(title !== undefined && { title: prose(title) }),
     ...(description !== undefined && { description: prose(description) }),
+    ...(descriptionAppend !== undefined && { descriptionAppend: prose(descriptionAppend) }),
     ...(acceptance && { acceptance: acceptance.map(prose) }),
     ...(dependsOn && { dependsOn: dependsOn.map((d) => ids.get(d) ?? d) }),
   };
