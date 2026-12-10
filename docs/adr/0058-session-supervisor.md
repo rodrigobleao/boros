@@ -4,6 +4,7 @@
 - Date: 2026-12-08
 - Supersedes in part: [0038](0038-self-update-drains-and-checkpoints.md) (the drain before every self-update: it now
   happens only before an update that replaces the supervisor)
+- Superseded in part by: [0060](0060-batched-self-updates-and-drain-backfill.md) (no new card starts while a supervisor update drains)
 
 ## Context
 
