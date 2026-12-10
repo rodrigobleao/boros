@@ -6,6 +6,30 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-10
+
+### Changed
+
+- CI under five minutes and off the agents' CPU: parallel jobs per check, hosted runners for pull requests (HEART-116)
+
+### Fixed
+
+- CI-fix guard rejects edits to the card's own lines in a test file that exists on main (FIX-167)
+- A GitHub server error on a board write crashes and blocks the card instead of holding it until GitHub answers (FIX-171)
+- Flaky-CI cards list passed test files as failing (FIX-144)
+- boros upgrade runs launchctl bootstrap right after bootout, which can leave the heart's agent unloaded (FIX-151)
+- Closing a rescue removes its worktree even when keeping the work failed (FIX-143)
+- ADR numbers are unique: renumber the duplicates and number new ADRs at merge, like migrations (HEART-113)
+- Pass the usage ledger's problem callback to SessionManager (FIX-45)
+- Operations doc still says the heart runs from ~/Dev/boros until HEART-50 merges (FIX-105)
+- CI-fix rejection message still says any change to a base test file is refused (FIX-172)
+- A GitHub server error on an issue comment or a card listing is not treated as a GitHub outage (FIX-173)
+- Operations doc says only a critical fix skips the update batch window (FIX-162)
+- Watchdog install runs bootstrap right after bootout without retrying (FIX-175)
+- HeartPlistOptions still declares the unused stateDir option (FIX-142)
+- Crash suite quota-paused case times out under load (FIX-169)
+- Every cancel_card gets a result: cancellations ran or were dropped without being reported (FIX-104)
+
 ## [0.4.5] - 2026-12-10
 
 ### Added
