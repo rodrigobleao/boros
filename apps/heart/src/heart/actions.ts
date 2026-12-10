@@ -4,6 +4,7 @@ import { Git } from "../git";
 import type { Heart } from "../heart";
 import { PREY_SLUG } from "../projects";
 import { effectiveRisk } from "../scheduler/risk";
+import { refuseOverCap } from "../scheduler/scope-cap";
 import { type HeadAction, resolveCardRefs } from "../sessions/protocol";
 import { auditNote, BACKLOG_CHANGES, describeAction, describeNewCard } from "./support";
 
@@ -63,6 +64,12 @@ export class HeartActions {
               produces: "produces" in c ? c.produces : [],
             })),
           );
+          // No Ready card wider than the cap (HEART-114): the head splits it before creating it.
+          const over = refuseOverCap(
+            cards.map((c) => ({ id: c.id, writeScope: "writeScope" in c ? c.writeScope : undefined })),
+            this.d.settings.get().scheduler.scopeCap,
+          );
+          if (over) throw new Error(over);
         } catch (e) {
           this.cardIds.release(target, ids);
           throw e;
@@ -217,6 +224,8 @@ export class HeartActions {
         const all = await this.cards(project);
         this.refuseDeadDependencies(all, new Map(), [promoted]);
         this.refuseUnknownContracts(all, [promoted]);
+        const over = refuseOverCap([promoted], this.d.settings.get().scheduler.scopeCap);
+        if (over) throw new Error(over);
         const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug) };
         await this.backend.updateCard(project, ready);
         this.cacheCard(project.slug, ready);

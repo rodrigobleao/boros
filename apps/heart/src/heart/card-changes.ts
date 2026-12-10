@@ -1,10 +1,14 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Card, type CardStatus, type EditCardRequest, type Project } from "@boros/shared";
 import type { Heart } from "../heart";
 import { sameProblem } from "../pipeline/duplicates";
+import { type ReplanResult, replanCard } from "../pipeline/replan";
 import type { RetryFrom } from "../pipeline/runner";
 import { scopeMatcher } from "../pipeline/write-request";
 import { unknownContracts } from "../scheduler/preflight";
 import { effectiveRisk } from "../scheduler/risk";
+import { capReason, overCap } from "../scheduler/scope-cap";
 import type { ScopeHistory } from "../scheduler/scope-refresh";
 import type { HistoryRange } from "../scheduler/scope-refresh-git";
 import { ScopeRefresher } from "../scheduler/scope-refresh-service";
@@ -15,6 +19,20 @@ import { EDITABLE, HEART_CARD, RUNS_BY_ITSELF } from "./support";
 const refreshers = new WeakMap<Heart, ScopeRefresher>();
 /** Each heart's refresh passes running in the background, by project (FIX-117). */
 const passes = new WeakMap<Heart, Map<string, Promise<unknown>>>();
+/** Each heart's replans under way, by project/card (HEART-114): the card does not start meanwhile. */
+const replans = new WeakMap<Heart, Map<string, Promise<ReplanResult>>>();
+/** The kv key of a card whose replan failed for its current write scope: it starts as it is. */
+const replanFailedKey = (project: string, card: string): string => `replan-failed:${project}/${card}`;
+
+function replansOf(heart: Heart): Map<string, Promise<ReplanResult>> {
+  let map = replans.get(heart);
+  if (!map) {
+    map = new Map();
+    replans.set(heart, map);
+  }
+  return map;
+}
+
 /** How a heart reads a repository's default branch, when a test replaces git. */
 const histories = new WeakMap<Heart, (repoPath: string, range: HistoryRange) => Promise<ScopeHistory>>();
 
@@ -182,6 +200,15 @@ export class HeartCardChanges {
         this.problem(e, `refreshing the write scope of ${card.id} before it starts`);
         return [card];
       });
+    // A split's folder it kept provisionally is narrowed now, by its text or by the judge (HEART-114).
+    const narrowed = this.scopePending(project.slug, card.id)
+      ? fresh
+      : await this.scopeRefresher()
+          .narrowAtStart(project, fresh)
+          .catch((e: unknown) => {
+            this.problem(e, `narrowing the write scope of ${card.id} before it starts`);
+            return fresh;
+          });
     if (this.scopePending(project.slug, card.id)) {
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       this.noteForHead(
@@ -190,12 +217,93 @@ export class HeartCardChanges {
       );
       return null;
     }
-    return fresh;
+    // A card above the cap is split before it starts (HEART-114); one whose split failed starts as it is.
+    const cap = this.d.settings.get().scheduler.scopeCap;
+    const failed = this.d.db.kvGet(replanFailedKey(project.slug, card.id));
+    if (overCap(narrowed.writeScope, cap) && failed !== JSON.stringify(narrowed.writeScope)) {
+      this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
+      void this.replan(project, narrowed, capReason(narrowed, cap)).then((r) => {
+        if (!r.ok) {
+          this.d.db.kvSet(replanFailedKey(project.slug, card.id), JSON.stringify(narrowed.writeScope));
+          this.noteForHead(project.slug, `${card.id} could not be split (${r.reason}): it starts as it is.`);
+        }
+        this.wake();
+      });
+      this.noteForHead(
+        project.slug,
+        `${card.id} waits: ${capReason(narrowed, cap)}. A replan session splits it.`,
+      );
+      return null;
+    }
+    return narrowed;
   }
 
-  /** Whether the judge is deciding a card's refreshed write scope: it does not start meanwhile. */
+  /**
+   * The replan hook (HEART-114): split a Ready card into chained cards under scheduler.scopeCap with the one replan
+   * routine (pipeline/replan.ts). The scheduler calls it for a card above the cap; the autopilot (FIX-61) and nightly
+   * grooming (HEART-33) call it too. One replan per card at a time: a second call shares the first. The card does not
+   * start meanwhile. Never throws: a failure resolves `ok: false` and is reported.
+   */
+  replan(this: Heart, project: Project, card: Card, reason: string): Promise<ReplanResult> {
+    const running = replansOf(this);
+    const key = `${project.slug}/${card.id}`;
+    const busy = running.get(key);
+    if (busy) return busy;
+    const run = replanCard(
+      {
+        sessions: this.sessions,
+        protocol: () => {
+          try {
+            return readFileSync(join(this.d.paths.brain, "protocols", "replan.md"), "utf8").trim();
+          } catch (e) {
+            // A brain without the protocol: the session is still told what to do in its prompt.
+            this.d.log?.warn(
+              `brain/protocols/replan.md cannot be read: ${e instanceof Error ? e.message : String(e)}`,
+            );
+            return "";
+          }
+        },
+        backend: this.backend,
+        cardIds: this.cardIds,
+        cached: (p, c) => {
+          this.cacheCard(p.slug, c);
+          this.hub.publish({ type: "card.updated", project: p.slug, cardId: c.id, status: c.status }, p.slug);
+        },
+        audit: (p, id, action, summary, before) => {
+          this.audit(p, id, action, summary, before);
+        },
+        risk: (c, p) => effectiveRisk(c, p),
+        now: () => this.now(),
+        warn: (message) => this.d.log?.warn(message),
+      },
+      project,
+      card,
+      this.d.settings.get().scheduler.scopeCap,
+      reason,
+    )
+      .then((r) => {
+        if (r.ok)
+          this.noteForHead(
+            project.slug,
+            `${card.id} was split into ${r.pieces.map((p) => p.id).join(", ")}, chained by dependsOn${r.dependents.length > 0 ? `; ${r.dependents.join(", ")} now wait for ${r.pieces.at(-1)?.id}` : ""}.`,
+          );
+        return r;
+      })
+      .catch((e: unknown): ReplanResult => {
+        this.problem(e, `replanning ${card.id}`);
+        return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+      })
+      .finally(() => running.delete(key));
+    running.set(key, run);
+    return run;
+  }
+
+  /** Whether the judge is deciding a card's write scope, or a replan splits it: it does not start meanwhile. */
   scopePending(this: Heart, project: string, card: string): boolean {
-    return refreshers.get(this)?.pending(project, card) ?? false;
+    return (
+      (refreshers.get(this)?.pending(project, card) ?? false) ||
+      (replans.get(this)?.has(`${project}/${card}`) ?? false)
+    );
   }
 
   // ---------- follow-ups ----------

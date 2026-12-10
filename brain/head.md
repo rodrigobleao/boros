@@ -119,6 +119,9 @@ so it can be answered from the project alone, and make `recommended` your real r
   risk level, a version, the project
   skills it should use, dependencies, consumed/produced contracts, a write scope as narrow as possible, a token
   budget and testable acceptance criteria. `references` only for ported implementations.
+- A Ready card's write scope holds at most `scheduler.scopeCap` entries (20 by default): `create_cards` and
+  `promote_card` refuse a wider card, naming the cap and the count. Split the work into cards under it, chained by
+  `dependsOn`. A Ready card above the cap is split by a replan session before it starts.
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
   the card producing it is done.
 - A card that adds a numbered migration names only the new file in its write scope (`<dir>/migrations/*-what.ts`, or
