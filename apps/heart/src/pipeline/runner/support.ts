@@ -12,14 +12,26 @@ import type { DenialTracker } from "../../judge/denials";
 import type { Judge } from "../../judge/judge";
 import { LESSONS_FILE, lessonsCommit, onlyHeartLessons } from "../../project/lessons";
 import type { References } from "../../project/references";
+import type { ApprovalNotices } from "../../queue/notices";
+import type { MergeQueue } from "../../queue/queue";
 import type { Instructions } from "../../sessions/instructions";
 import type { SessionManager } from "../../sessions/manager";
 import type { BugBlocks, ChewVerdict, FangReport, FollowUp, Lesson } from "../../sessions/protocol";
 import type { SettingsStore } from "../../settings/store";
 import { BlockCause, type LockfileExec, REMEDY, type RecoveryStore } from "../recovery";
 import type { RestartHead } from "./resume";
-/** `held`: boros went offline during the run; the card keeps its worktree and session and resumes when online. */
-export type Outcome = "merged" | "awaiting_approval" | "blocked" | "needs_decision" | "cancelled" | "held";
+/**
+ * `held`: boros went offline during the run; the card keeps its worktree and session and resumes when online.
+ * `dropped`: the user dropped it from an approval batch; it went back to Ready (FIX-57).
+ */
+export type Outcome =
+  | "merged"
+  | "awaiting_approval"
+  | "blocked"
+  | "needs_decision"
+  | "cancelled"
+  | "held"
+  | "dropped";
 
 /** Why a held card's fang was resumed: the connection was lost while it ran (FIX-77). */
 export const OFFLINE_REASON =
@@ -184,6 +196,13 @@ export interface RunnerDeps {
   setCardStatus: (project: Project, card: Card, status: CardStatus) => Promise<void>;
   /** Merges are always one at a time (safety rule, not configurable). */
   mergeLock: <T>(fn: () => Promise<T>) => Promise<T>;
+  /**
+   * The merge queue (FIX-57): every card's merge takes its turn there, tested on top of the default branch and the
+   * cards ahead. Absent, merges only take the merge lock, one at a time.
+   */
+  queue?: MergeQueue;
+  /** Approval requests told together, in one notification. Absent, each is notified at once. */
+  approvalNotices?: Pick<ApprovalNotices, "add">;
   windowPct: () => number | null;
   /** Show a message from the heart in a session's chat. */
   tell: (project: string, sessionId: string, text: string) => void;
@@ -319,7 +338,7 @@ export function blockedNote(blocked: string[]): string {
 }
 
 /** Outcomes after which a card's sessions are over: their temporary folders go. */
-export const ENDED: ReadonlySet<Outcome> = new Set<Outcome>(["merged", "cancelled", "blocked"]);
+export const ENDED: ReadonlySet<Outcome> = new Set<Outcome>(["merged", "cancelled", "blocked", "dropped"]);
 
 /** The folder name an agent runtime gives a working directory's temporary folder: every non-alphanumeric is "-". */
 export function cwdFolderName(cwd: string): string {

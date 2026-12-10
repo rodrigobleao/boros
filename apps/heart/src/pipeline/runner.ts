@@ -12,6 +12,7 @@ import { RunnerConversation } from "./runner/conversation";
 import { RunnerDecisions } from "./runner/decisions";
 import { RunnerFindings } from "./runner/findings";
 import { RunnerParking } from "./runner/parking";
+import { RunnerQueueing } from "./runner/queueing";
 import { ResumableSessions } from "./runner/resume";
 import { RunnerReviewing } from "./runner/reviewing";
 import { RunnerRun } from "./runner/run";
@@ -46,6 +47,7 @@ export interface RunnerMethods
     RunnerFindings,
     RunnerParking,
     RunnerApproval,
+    RunnerQueueing,
     RunnerReviewing,
     RunnerTurns,
     RunnerCi,
@@ -69,6 +71,7 @@ export class CardRunner extends mixins<RunnerMethods>(
   RunnerFindings,
   RunnerParking,
   RunnerApproval,
+  RunnerQueueing,
   RunnerReviewing,
   RunnerTurns,
   RunnerCi,
@@ -76,6 +79,8 @@ export class CardRunner extends mixins<RunnerMethods>(
 ) {
   replyWaiters = new Map<string, (text: string) => void>();
   approvals = new Map<string, () => void>();
+  /** Cards the user dropped from an approval batch, back to Ready (project/card -> why). */
+  drops = new Map<string, string>();
   /** Cards the user approved whose merge has not ended yet (project/card). */
   merging = new Set<string>();
   writes = new Map<string, PendingWrite>();

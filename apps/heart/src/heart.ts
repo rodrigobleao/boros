@@ -52,6 +52,9 @@ import { LessonStore, LessonsService } from "./project/lessons";
 import { References } from "./project/references";
 import { Projects } from "./projects";
 import { Provisioner } from "./provisioning/provisioner";
+import { APPROVAL_BATCH_MS, ApprovalNotices } from "./queue/notices";
+import { MergeQueue } from "./queue/queue";
+import { QueueStore } from "./queue/store";
 import { CachedBackend, QueuedWrite } from "./reconcile/cached-backend";
 import { Reconciler } from "./reconcile/reconciler";
 import { githubReleaseHost } from "./release/host";
@@ -135,6 +138,9 @@ export class Heart extends mixins<HeartMethods>(
   readonly usageMetrics: UsageMetricsReader;
   readonly notifier: Notifier;
   readonly runner: CardRunner;
+  /** The merge queue every card merges through (FIX-57), and the approval requests told together. */
+  readonly queue: MergeQueue;
+  readonly approvalNotices: ApprovalNotices;
   readonly instructions: Instructions;
   readonly references: References;
   readonly prey: PreyService;
@@ -481,7 +487,24 @@ export class Heart extends mixins<HeartMethods>(
     this.conflictFeedback = new ConflictFeedback(d.db, this.now);
     this.repoFiles = new RepoFiles(this.now, (m) => d.log?.warn(m));
     const lessons = new LessonStore(d.db, this.now);
+    this.approvalNotices = new ApprovalNotices(
+      (e, t, b, u) => this.notify(e, t, b, u),
+      d.approvalBatchMs ?? APPROVAL_BATCH_MS,
+    );
+    this.queue = new MergeQueue({
+      store: new QueueStore(d.db),
+      lock: (fn) => this.mergeLock(fn),
+      testCombined: (slug, cards) => this.testCombined(slug, cards),
+      now: this.now,
+      problem: (e, where) => this.problem(e, where),
+      // FIX-110's incident is the one record of a red main: the queue pauses on it, never a second culprit search.
+      mainIncident: (slug, repo) => this.mainHealth.incident(slug, repo),
+      // FIX-97's CI incident is the one record of CI that does not run: the queue waits on it.
+      ciPaused: (slug, card) => this.ciHealth.paused(slug, card),
+    });
     this.runner = new CardRunner({
+      queue: this.queue,
+      approvalNotices: this.approvalNotices,
       connectivity: this.connectivity,
       db: d.db,
       backend: this.backend,

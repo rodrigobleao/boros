@@ -1,8 +1,17 @@
 import { cpus, loadavg, tmpdir } from "node:os";
-import { type Card, type FeastState, type Project, RUNTIMES } from "@boros/shared";
+import {
+  type ApproveBatchRequest,
+  type Card,
+  type CardStatus,
+  type FeastState,
+  type Project,
+  type QueueEntryView,
+  RUNTIMES,
+} from "@boros/shared";
 import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
 import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
+import { type Combined, testCombined } from "../queue/combined";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
 import { freeDiskGb } from "../scheduler/environment";
 import type { RunSample } from "../scheduler/estimate";
@@ -24,6 +33,17 @@ import {
 import { ADOPT, HEART_CARD, LESSONS, RESCUE } from "./support";
 
 /** Block causes whose retry only runs CI again: they wait while a CI incident pauses the project (FIX-97). */
+/**
+ * Card statuses whose run still goes on when nothing of it runs in this process: a transient state a restart or a
+ * fang finishing its turn passes through, or a card awaiting the user's approval. Its queue entry keeps its place.
+ */
+const QUEUE_LIVE: ReadonlySet<CardStatus> = new Set<CardStatus>([
+  "in_progress",
+  "review",
+  "awaiting_approval",
+  "merging",
+]);
+
 const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci_cancelled"]);
 
 /** The scheduler tick: which cards start, the express and urgent slots, and the merge lock. */
@@ -75,6 +95,12 @@ export class HeartScheduling {
       waited: this.scopeWaits.waited(slug),
       released,
       waitsOn: this.runningWaits(),
+      queued: new Set(
+        this.queue
+          .view(slug)
+          .queue.filter((e) => e.state !== "approval")
+          .map((e) => e.card),
+      ),
     };
   }
 
@@ -307,6 +333,48 @@ export class HeartScheduling {
     return { ...card, title, description, tokenBudget, priorityCritical };
   }
 
+  /** Run CI on merge queue cards together on top of their repository's default branch (FIX-57). */
+  async testCombined(this: Heart, slug: string, cards: QueueEntryView[]): Promise<Combined> {
+    const project = this.projects.list().find((p) => p.slug === slug);
+    if (!project) return { state: "untestable", why: `project ${slug} is not registered` };
+    if (this.d.combinedCi === false) return { state: "untestable", why: "combined CI is off" };
+    return await testCombined(
+      {
+        backend: this.d.backend,
+        worktreesDir: this.d.paths.worktrees,
+        branchOf: (p, card) => this.d.db.kvGet(`branch:${p}/${card}`),
+        ...(this.d.checksPollMs !== undefined ? { pollMs: this.d.checksPollMs } : {}),
+        ...(this.d.queueNoneGraceMs !== undefined ? { noneGraceMs: this.d.queueNoneGraceMs } : {}),
+      },
+      project,
+      cards,
+    );
+  }
+
+  /**
+   * The user's answer to an approval batch, after one biometric confirmation: every kept card is approved and merges
+   * through the queue; every dropped card goes back to Ready (or Cancelled) with the reason. Returns the cards that
+   * were no longer waiting.
+   */
+  approveBatch(
+    this: Heart,
+    request: ApproveBatchRequest,
+  ): { approved: string[]; dropped: string[]; gone: string[] } {
+    const approved: string[] = [];
+    const dropped: string[] = [];
+    const gone: string[] = [];
+    for (const d of request.drop) {
+      const reason = d.reason?.trim() || "dropped by the user from the approval batch";
+      if (this.runner.drop(d.project, d.card, d.to, reason)) dropped.push(`${d.project}/${d.card}`);
+      else gone.push(`${d.project}/${d.card}`);
+    }
+    for (const a of request.approve) {
+      if (this.runner.approve(a.project, a.card)) approved.push(`${a.project}/${a.card}`);
+      else gone.push(`${a.project}/${a.card}`);
+    }
+    return { approved, dropped, gone };
+  }
+
   async mergeLock<T>(this: Heart, fn: () => Promise<T>): Promise<T> {
     this.merging++;
     const next = this.mergeChain.then(fn, fn).finally(() => {
@@ -322,7 +390,8 @@ export class HeartScheduling {
       cpu: Math.min(1, (loadavg()[0] ?? 0) / Math.max(1, cpus().length)),
       memory: memoryInUse(),
       rateLimitedRecently: this.usage.rateLimitedRecently(),
-      mergeQueue: 0,
+      // A long merge queue lowers parallelism: more cards would only wait there (FIX-57).
+      mergeQueue: this.queue.view().queue.length,
       freeDiskGb: freeDiskGb([this.d.paths.worktrees, tmpdir(), ...this.agentTempDirs]),
     };
   }
@@ -354,10 +423,13 @@ export class HeartScheduling {
   /** Running cards that hold an agent slot: neither parked (their slot is free) nor in the express slot. */
   activeCount(this: Heart): number {
     const parked = new Set(this.runner.parkedCards().map((p) => `${p.project}/${p.card}`));
-    // A card waiting for a CI incident to close only holds a pull request: its slot is free (FIX-97).
-    return [...this.running.keys()].filter(
-      (k) => !parked.has(k) && k !== this.express && !this.ciHealth.waiting(k),
-    ).length;
+    // A card waiting for a CI incident to close only holds a pull request: its slot is free (FIX-97). A card waiting
+    // for the user's approval holds none either (FIX-57): its work is done until it merges.
+    return [...this.running.keys()].filter((k) => {
+      if (parked.has(k) || k === this.express || this.ciHealth.waiting(k)) return false;
+      const slash = k.indexOf("/");
+      return !this.runner.awaitingApproval(k.slice(0, slash), k.slice(slash + 1));
+    }).length;
   }
 
   /** Whether a critical fix (never another type: the slot is for bugs) runs in the express slot now (a parked one leaves it free). */
@@ -469,6 +541,32 @@ export class HeartScheduling {
     );
   }
 
+  /**
+   * Drop merge queue entries whose card's run no longer goes on (FIX-57): cancelled, done, blocked or back in the
+   * backlog, or Ready with no restart to resume it. A restart keeps the place of a card it resumes, and of a card
+   * awaiting the user's approval. A project whose cards are not cached yet is left alone.
+   */
+  pruneQueue(this: Heart): void {
+    const resuming = new Set(this.resumeList());
+    const cardsOf = new Map<string, Card[]>();
+    this.queue.prune((e) => {
+      const k = `${e.project}/${e.card}`;
+      if (this.running.has(k) || resuming.has(k)) return null;
+      let cards = cardsOf.get(e.project);
+      if (!cards) {
+        cards = this.cachedCards(e.project);
+        cardsOf.set(e.project, cards);
+      }
+      if (cards.length === 0) return null;
+      const card = cards.find((c) => c.id === e.card);
+      if (!card) return "its card is no longer on the board";
+      if (QUEUE_LIVE.has(card.status)) return null;
+      return card.status === "ready"
+        ? "its run stopped before its merge; it joins again when it runs"
+        : `its card is ${card.status.replace("_", " ")}`;
+    });
+  }
+
   runningIn(this: Heart, project: string): string[] {
     return [...this.running.keys()]
       .filter((k) => k.startsWith(`${project}/`))
@@ -483,6 +581,9 @@ export class HeartScheduling {
     // first reconciles leases nobody holds, and every tick resumes the quota wake-ups that came due (HEART-23).
     if (this.lateTick()) this.reconcileLeases();
     this.wakeDueQuota();
+    // The merge queue looks again: main may be green again, or a wait after CI that did not run may be over (FIX-57).
+    this.pruneQueue();
+    this.queue.poke();
     // A window boros consumed whose stored reset time passed: usage.reset, once (HEART-53).
     this.usage.checkResets();
     // A plan changed in Settings clears that runtime's readings before anything plans on them.
