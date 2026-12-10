@@ -6,6 +6,18 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- Inspector: queue tools (scheduler picture, interview queue, merge queue, eat state) (HEART-84)
+
+### Fixed
+
+- a stopped status board writes no status files (#569) (heart)
+- retry a failed release and install it without a terminal (#563) (update)
+- Flaky test 'prey copies > cannot recognise an older version without the prey's history' fails CI at random (FIX-86)
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
