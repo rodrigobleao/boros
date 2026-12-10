@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { BOROS_SLUG, type EventName, type Project } from "@boros/shared";
 import { execa } from "execa";
 import { Git } from "../git";
+import { PNPM_INSTALL_ARGS } from "./deploy-guard";
 import {
   blockedReleases,
   blockRelease,
@@ -734,7 +735,7 @@ export function stepResult(r: Ended, timeoutMs?: number): StepResult {
 }
 
 export async function pnpmInstall(repoDir: string): Promise<StepResult> {
-  const r = await execa("pnpm", ["install", "--frozen-lockfile"], { cwd: repoDir, reject: false, all: true });
+  const r = await execa("pnpm", [...PNPM_INSTALL_ARGS], { cwd: repoDir, reject: false, all: true });
   return stepResult(r);
 }
 
