@@ -60,6 +60,15 @@ describe("self-healing CI (HEART-29)", () => {
       return report("done", { summary: "fixed the failing test" });
     };
 
+  it("never merges while the pushed commit's checks have not appeared yet", async () => {
+    // GitHub registers a commit's check runs a few seconds after the push: the first reads say "none".
+    const t = await redCard(fixFile());
+    t.backend.checkStates = ["none", "none", "failure", "success"];
+    t.backend.jobRuns = [[run(1, "test", RED, "failure")], [run(2, "test", FIX, "success")]];
+    await t.bite();
+    expect(t.asked()).toHaveLength(1);
+  });
+
   it("records every check run with its commit, conclusion and the failed tests from its log", async () => {
     const t = await redCard(fixFile());
     t.backend.checkStates = ["failure", "success"];

@@ -17,6 +17,7 @@ import { RunnerRun } from "./runner/run";
 import { RunnerScope } from "./runner/scope";
 import {
   CI_RUNS,
+  NO_CHECKS_POLLS,
   type Parked,
   type PendingScope,
   type PendingWrite,
@@ -148,8 +149,15 @@ export class CardRunner extends mixins<RunnerMethods>(
     const deadline = Date.now() + (this.d.checksTimeoutMs ?? 60 * 60_000);
     const poll = this.d.checksPollMs ?? 20_000;
     let runs = 1;
+    // Right after a push GitHub takes a few seconds to register the new commit's check runs: "none" then means "not
+    // yet", not "this repository has no CI". Only a "none" that lasts NO_CHECKS_POLLS polls is believed.
+    let none = 0;
     for (;;) {
       const state = await this.d.backend.checks(project, card, branch);
+      if (state === "none" && ++none < NO_CHECKS_POLLS) {
+        await new Promise((r) => setTimeout(r, poll));
+        continue;
+      }
       if (state === "cancelled" && runs < CI_RUNS) {
         runs++;
         await this.d.backend.rerunChecks(project, card, branch);
