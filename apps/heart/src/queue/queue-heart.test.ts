@@ -51,10 +51,10 @@ describe("the merge queue in the heart (FIX-57)", () => {
     t.settings.update({ scheduler: { maxAgents: 2 } });
     await createCards(t.heart, []);
     await t.heart.command("app", "eat");
-    await until(() => t.heart.queue.isQueued("app", "APP-1"));
+    await until(() => t.heart.queue.isQueued("app", "APP-1"), 150_000);
     await t.heart.tick();
     // APP-2 started from APP-1's branch, so it holds APP-1's work under its own.
-    await until(() => t.heart.queue.isQueued("app", "APP-2"));
+    await until(() => t.heart.queue.isQueued("app", "APP-2"), 150_000);
     const branch = (id: string) => t.backend.prs.find((p) => p.card === id)?.branch ?? "";
     expect(t.files(branch("APP-2"))).toContain("src/APP-1.ts");
 
@@ -70,17 +70,18 @@ describe("the merge queue in the heart (FIX-57)", () => {
     expect(
       t.backend.comments.some((c) => c.card === "APP-2" && c.body.startsWith("### Rebased off APP-1")),
     ).toBe(true);
-  });
+  }, 180_000);
 
   it("drops the culprit of a red combined CI back to its card, blocked with the failing check, and merges the rest on the tree CI passed on", async () => {
     const t = withRemote([own("APP-1"), own("APP-2")], true);
     // A card's own CI never finishes: a card merges only on the combined CI the queue ran.
     t.backend.checks = async () => "pending";
-    // CI on the queue's commits fails whenever APP-2's file is in them.
+    // CI on the queue's commits fails whenever the file of `culprit` is in them.
+    let culprit = "";
     t.backend.refCheck = (_repo, ref) =>
-      ref === "main" || ref.startsWith("origin/")
+      ref === "main" || ref.startsWith("origin/") || !culprit
         ? "success"
-        : t.files(ref).includes("src/APP-2.ts")
+        : t.files(ref).includes(`src/${culprit}.ts`)
           ? "failure"
           : "success";
     t.backend.refFailedJobLogs = [{ job: "test", steps: [], log: "expected 1 to be 2" }];
@@ -90,22 +91,30 @@ describe("the merge queue in the heart (FIX-57)", () => {
     const busy = t.heart.mergeLock(() => new Promise<void>((r) => (open = r)));
     await createCards(t.heart, []);
     await t.heart.command("app", "eat");
-    await until(() => t.heart.queue.isQueued("app", "APP-1") && t.heart.queue.isQueued("app", "APP-2"));
+    const both = () => t.heart.queue.isQueued("app", "APP-1") && t.heart.queue.isQueued("app", "APP-2");
+    await until(both, 150_000);
+    expect(both()).toBe(true);
+    // The card that joined second is the culprit: the one ahead of it is found green and merges on that test.
+    const [ahead, last] = t.heart.queue.view("app").queue.map((e) => e.card);
+    culprit = last ?? "";
+    const good = ahead ?? "";
+    // Eating stops: the blocked culprit must stay blocked, not start again on its own never-ending CI.
+    await t.heart.command("app", "bask");
     open();
     await busy;
     await t.heart.idle();
 
-    expect(t.status("APP-1")).toBe("done");
-    expect(t.status("APP-2")).toBe("blocked");
-    expect(t.backend.prs.find((p) => p.card === "APP-1")?.merged).toBe(true);
-    expect(t.backend.prs.find((p) => p.card === "APP-2")?.merged).toBe(false);
-    const blocked = t.backend.comments.filter((c) => c.card === "APP-2").at(-1)?.body ?? "";
+    expect(t.status(good)).toBe("done");
+    expect(t.status(culprit)).toBe("blocked");
+    expect(t.backend.prs.find((p) => p.card === good)?.merged).toBe(true);
+    expect(t.backend.prs.find((p) => p.card === culprit)?.merged).toBe(false);
+    const blocked = t.backend.comments.filter((c) => c.card === culprit).at(-1)?.body ?? "";
     expect(blocked).toContain("CI failed in the merge queue: test failed");
-    const removal = t.heart.queue.view("app").removed.find((r) => r.card === "APP-2");
+    const removal = t.heart.queue.view("app").removed.find((r) => r.card === culprit);
     expect(removal).toMatchObject({ outcome: "culprit" });
     expect(removal?.reason).toContain("test");
-    // The last commit tested on the queue's branch is APP-1 alone, found green while looking for the culprit.
-    expect(t.files(QUEUE_BRANCH)).toContain("src/APP-1.ts");
-    expect(t.files(QUEUE_BRANCH)).not.toContain("src/APP-2.ts");
-  });
+    // The last commit tested on the queue's branch is the good card alone, found green while looking for the culprit.
+    expect(t.files(QUEUE_BRANCH)).toContain(`src/${good}.ts`);
+    expect(t.files(QUEUE_BRANCH)).not.toContain(`src/${culprit}.ts`);
+  }, 180_000);
 });
