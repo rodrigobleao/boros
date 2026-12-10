@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-10
+
+### Fixed
+
+- SessionManager lets buildPolicy pick the state paths itself (FIX-78)
+
 ## [0.3.1] - 2026-12-10
 
 ### Fixed
