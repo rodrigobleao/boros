@@ -29,8 +29,9 @@ import { SessionManager } from "../sessions/manager";
 import { SettingsStore, settingsPaths } from "../settings/store";
 import { adoptRelease } from "../update/adopt";
 import { heartService } from "../update/heart-service";
+import { moveLogPath } from "../update/move-log";
 import { releaseStatus } from "../update/release-status";
-import type { LaunchdService } from "../update/service";
+import { type LaunchdService, relaunchDetached } from "../update/service";
 import { readWaitStatus, waitingMessage, waitStatusFile } from "../volume/wait";
 import {
   CONTROL_USAGE,
@@ -284,11 +285,14 @@ async function evals(paths: BorosPaths, args: string[]): Promise<number> {
   }
 }
 
-/** Restarts the heart's agent from its plist file (launchd caches the definition it loaded). */
-async function reloadAgent(service: LaunchdService): Promise<void> {
-  await execa("launchctl", ["bootout", `${service.domain}/${service.label}`], { reject: false });
-  const r = await execa("launchctl", ["bootstrap", service.domain, service.plist], { reject: false });
-  if (r.exitCode !== 0) throw new Error(`launchctl bootstrap failed: ${String(r.stderr).trim()}`);
+/**
+ * Restarts the heart's agent from its plist file (launchd caches the definition it loaded). `bootout` returns before
+ * the job is gone, so a detached script waits for it and retries the `bootstrap` until the agent is loaded.
+ */
+function reloadAgent(paths: BorosPaths, service: LaunchdService): void {
+  const log = moveLogPath(paths.home);
+  relaunchDetached(service, { log, delaySeconds: 0 });
+  say(`Restarting the heart in the background; each step is logged in ${log}`);
 }
 
 /**
@@ -303,7 +307,7 @@ Preparing the release checkout ${paths.release}`);
     release: paths.release,
     home: paths.home,
     service: heartService(),
-    relaunch: reloadAgent,
+    relaunch: async (service) => reloadAgent(paths, service),
   });
   if (r.status === "adopted") {
     ok(`the heart runs ${r.tag} from ${paths.release}; merging into main no longer restarts it`);
@@ -328,8 +332,7 @@ async function upgrade(paths: BorosPaths) {
     // An older install kept the locations in the heart's plist: move them to the config file and reload the agent.
     const migration = migrateInstall({ userHome: homedir(), configFile: configFile() });
     if (migration.status === "migrated") {
-      await execa("launchctl", ["bootout", `${domain}/${LABEL}`], { reject: false });
-      await execa("launchctl", ["bootstrap", domain, plistPath(homedir())], { reject: false });
+      reloadAgent(paths, { label: LABEL, plist: plistPath(homedir()), domain });
       ok(`the heart's locations are now in ${configFile()}; its logs go to ~/Library/Logs/boros`);
     } else {
       if (migration.status === "refused") {
