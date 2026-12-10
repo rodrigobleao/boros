@@ -59,5 +59,4 @@ export const MIGRATIONS: Migration[] = [
   m22,
   m23,
   m24,
-  m25,
 ].sort((a, b) => a.version - b.version);
