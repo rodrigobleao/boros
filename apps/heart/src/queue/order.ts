@@ -5,8 +5,10 @@ export interface QueuedCard {
   repo: string;
   /** Its place in join order: lower joined earlier. Kept across restarts. */
   seq: number;
-  /** A priorityCritical card jumps the queue (and is tested alone). */
+  /** A priorityCritical card, of any type, jumps the queue (and is tested alone; ADR 0052). */
   critical: boolean;
+  /** A fix card: among critical cards, critical fixes go first. */
+  fix?: boolean;
   /** Cards it depends on. Only those still in the queue order it. */
   dependsOn: string[];
   /** Files its branch changes against the default branch. */
@@ -31,22 +33,27 @@ function smaller(a: QueuedCard, b: QueuedCard): boolean {
   return a.diffSize < b.diffSize || (a.diffSize === b.diffSize && a.seq < b.seq);
 }
 
-/** Join order with critical cards first: what goes first when nothing else decides. */
-function byPriority(a: QueuedCard, b: QueuedCard): number {
-  if (a.critical !== b.critical) return a.critical ? -1 : 1;
-  return a.seq - b.seq;
+/** How far ahead a card goes (ADR 0052): critical fixes, then other critical cards, then the rest. */
+export function urgency(c: Pick<QueuedCard, "critical" | "fix">): number {
+  if (!c.critical) return 0;
+  return c.fix ? 2 : 1;
+}
+
+/** Join order with the most urgent cards first: what goes first when nothing else decides. */
+export function byPriority(a: QueuedCard, b: QueuedCard): number {
+  return urgency(b) - urgency(a) || a.seq - b.seq;
 }
 
 /**
  * The next card among `candidates`: the first by priority, unless a card changing the same files has a smaller diff,
  * which then goes first (cards with overlapping files are serialised, smaller diff first). A critical card never
- * yields its place to a non-critical one.
+ * yields its place to a less urgent one.
  */
 function next<T extends QueuedCard>(candidates: T[]): T | undefined {
   const first = [...candidates].sort(byPriority)[0];
   if (!first) return undefined;
   const rivals = candidates.filter(
-    (c) => c === first || (overlaps(c, first) && c.critical === first.critical),
+    (c) => c === first || (overlaps(c, first) && urgency(c) === urgency(first)),
   );
   return rivals.sort((a, b) => a.diffSize - b.diffSize || a.seq - b.seq)[0];
 }
@@ -56,7 +63,7 @@ function next<T extends QueuedCard>(candidates: T[]): T | undefined {
  * the batches ahead, then merge one after the other in the batch's order.
  *
  * - A card comes after the queued cards it depends on.
- * - priorityCritical cards come first, and each is tested alone.
+ * - priorityCritical cards come first, critical fixes before other critical cards, and each is tested alone.
  * - Cards changing the same files never share a batch: they merge one after the other, the smaller diff first.
  * - Cards of one repository changing disjoint files are tested together.
  * - Otherwise, join order.

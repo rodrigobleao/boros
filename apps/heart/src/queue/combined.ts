@@ -2,18 +2,54 @@ import { join } from "node:path";
 import type { Project, QueueEntryView } from "@boros/shared";
 import type { CardsBackend, CheckState } from "../core/backend";
 import { Git } from "../git";
+import type { FailedJob } from "../github/ci-log";
+import { bringUpToDate } from "../pipeline/runner/merging";
 
 /** The branch a combined run is pushed to, one per repository, reused by every batch. */
-export const QUEUE_BRANCH = "merge-queue";
+export const QUEUE_BRANCH = "boros/queue";
 
 /** How a batch's combined run on top of the default branch ended. */
 export type Combined =
-  | { state: "success" }
+  /** CI ran on the pushed combined commit and passed; `trees`: each card's tree as tested, in batch order. */
+  | { state: "success"; trees?: Record<string, string> }
+  /** CI ran on it and these checks failed: a real red result, the queue looks for its culprit. */
   | { state: "failure"; checks: string[] }
-  /** No CI ran on the combined branch (none configured for it, or none could run): the cards go one at a time. */
-  | { state: "none" }
+  /**
+   * CI did not give a result (no run appeared, it was cancelled, a runner was lost, it never finished): never a red
+   * result, no card is blamed; the queue waits and tries again.
+   */
+  | { state: "infra"; why: string }
   /** This card's branch does not merge with the cards ahead of it in the batch. */
-  | { state: "conflict"; card: string };
+  | { state: "conflict"; card: string }
+  /** CI cannot run on a combined commit here at all (no remote, no way to read a commit's CI): one at a time. */
+  | { state: "untestable"; why: string };
+
+/** What CI said about the combined commit, before it is classified. */
+export type CombinedReading =
+  | { state: CheckState; jobs: FailedJob[] }
+  /** It was still pending when the queue stopped waiting. */
+  | { state: "timeout"; jobs: FailedJob[] };
+
+/**
+ * The one place that tells a red combined CI from CI that did not run (FIX-57; FIX-97 refines what counts as
+ * infrastructure here). Only a failure of a run that happened is red; never green without a run that passed.
+ */
+export function classifyCombined(reading: CombinedReading): Combined {
+  switch (reading.state) {
+    case "success":
+      return { state: "success" };
+    case "failure":
+      return { state: "failure", checks: [...new Set(reading.jobs.map((j) => j.job))] };
+    case "cancelled":
+      return { state: "infra", why: "CI on the combined commit was cancelled" };
+    case "timeout":
+      return { state: "infra", why: "CI on the combined commit did not finish in time" };
+    case "pending":
+      return { state: "infra", why: "CI on the combined commit had not finished" };
+    case "none":
+      return { state: "infra", why: "no CI run appeared for the combined commit" };
+  }
+}
 
 export interface CombinedDeps {
   backend: Pick<CardsBackend, "refChecks" | "refFailedJobs">;
@@ -22,7 +58,7 @@ export interface CombinedDeps {
   branchOf: (project: string, card: string) => string | null;
   pollMs?: number;
   timeoutMs?: number;
-  /** How long a combined run may show no check at all before the batch counts as having no CI. */
+  /** How long a combined commit may show no check at all before its CI counts as not run (#558: never as green). */
   noneGraceMs?: number;
 }
 
@@ -34,8 +70,9 @@ export async function diffSize(git: Git, base: string): Promise<number> {
 }
 
 /**
- * Test cards together: their branches merged in order on top of the default branch, pushed to QUEUE_BRANCH, and CI
- * read on it. Never touches a card's own branch.
+ * Test cards together: their branches brought in order on top of the default branch, as each will merge (new
+ * migrations renumbered after those ahead, ADR 0052, so CI never sees a number twice), pushed to QUEUE_BRANCH, and CI
+ * read on the pushed commit. Never touches a card's own branch.
  */
 export async function testCombined(
   d: CombinedDeps,
@@ -44,61 +81,61 @@ export async function testCombined(
 ): Promise<Combined> {
   const first = cards[0];
   const repo = project.repos.find((r) => r.name === first?.repo);
-  if (!first || !repo || !d.backend.refChecks) return { state: "none" };
+  if (!first || !repo || !d.backend.refChecks)
+    return { state: "untestable", why: "CI cannot be read on a commit here" };
   const git = new Git(repo.path);
-  if (!(await git.tryRun("remote", "get-url", "origin")).ok) return { state: "none" };
+  if (!(await git.tryRun("remote", "get-url", "origin")).ok)
+    return { state: "untestable", why: "the repository has no remote to run CI on" };
   await git.tryRun("fetch", "origin");
   const base = `origin/${await git.defaultBranch()}`;
-  const dir = join(d.worktreesDir, project.slug, `.${QUEUE_BRANCH}-${repo.name}`);
+  const dir = join(d.worktreesDir, project.slug, `.merge-queue-${repo.name}`);
   await git.removeWorktree(dir);
   await git.run("worktree", "add", "--detach", dir, base);
   try {
     const wt = new Git(dir);
+    let head = await wt.head();
+    const trees: Record<string, string> = {};
     for (const c of cards) {
       const branch = d.branchOf(project.slug, c.card);
       if (!branch) return { state: "conflict", card: c.card };
-      const merged = await wt.tryRun(
-        "-c",
-        "user.name=boros",
-        "-c",
-        "user.email=boros@localhost",
-        "merge",
-        "--no-ff",
-        "--no-edit",
-        "-m",
-        `merge queue: ${c.card}`,
-        `origin/${branch}`,
-      );
-      if (!merged.ok) {
-        await wt.tryRun("merge", "--abort");
+      await wt.run("checkout", "--detach", `origin/${branch}`);
+      const up = await bringUpToDate(wt, dir, head, `chore(${c.card}): merge queue`).catch((e: unknown) => ({
+        ok: false as const,
+        why: e instanceof Error ? e.message : String(e),
+      }));
+      if (!up.ok) {
+        await wt.tryRun("reset", "--hard");
         return { state: "conflict", card: c.card };
       }
+      head = await wt.head();
+      trees[c.card] = await wt.run("rev-parse", "HEAD^{tree}");
     }
     // The queue's own branch: --force-with-lease against what was just fetched of it.
     await git.tryRun("fetch", "origin", `${QUEUE_BRANCH}:refs/remotes/origin/${QUEUE_BRANCH}`);
     await wt.run("push", "--force-with-lease", "origin", `HEAD:refs/heads/${QUEUE_BRANCH}`);
-    const sha = await wt.head();
-    const state = await waitForCombined(d, project, repo.name, sha);
-    if (state === "success") return { state: "success" };
-    if (state === "failure") {
-      const jobs = d.backend.refFailedJobs
-        ? await d.backend.refFailedJobs(project, repo.name, sha).catch(() => [])
+    // CI is read on the commit just pushed, never on the branch name: an older run of the branch never counts.
+    const state = await waitForCombined(d, project, repo.name, head);
+    const jobs =
+      state === "failure" && d.backend.refFailedJobs
+        ? await d.backend.refFailedJobs(project, repo.name, head).catch(() => [])
         : [];
-      return { state: "failure", checks: [...new Set(jobs.map((j) => j.job))] };
-    }
-    return { state: "none" };
+    const result = classifyCombined({ state, jobs });
+    return result.state === "success" ? { ...result, trees } : result;
   } finally {
     await git.removeWorktree(dir);
   }
 }
 
-/** CI on the combined commit once it finished; `none` when no check showed up within the grace period. */
+/**
+ * CI on the combined commit once it finished. "none" right after a push means "not registered yet" (#558): it is
+ * believed only after the grace period, and then means CI did not run, never that it passed.
+ */
 async function waitForCombined(
   d: CombinedDeps,
   project: Project,
   repo: string,
   sha: string,
-): Promise<CheckState> {
+): Promise<CheckState | "timeout"> {
   const read = d.backend.refChecks;
   if (!read) return "none";
   const start = Date.now();
@@ -108,7 +145,7 @@ async function waitForCombined(
     const elapsed = Date.now() - start;
     if (state === "success" || state === "failure" || state === "cancelled") return state;
     if (state === "none" && elapsed >= (d.noneGraceMs ?? 2 * 60_000)) return "none";
-    if (elapsed >= (d.timeoutMs ?? 60 * 60_000)) return "failure";
+    if (elapsed >= (d.timeoutMs ?? 60 * 60_000)) return "timeout";
     await new Promise((r) => setTimeout(r, poll));
   }
 }

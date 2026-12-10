@@ -2,7 +2,7 @@ import type { QueueEntryView } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { Db } from "../db/database";
 import type { Combined } from "./combined";
-import { type Joining, MergeQueue, type Turn } from "./queue";
+import { INFRA_RETRY_MS, type Joining, MergeQueue, type Turn } from "./queue";
 import { QueueStore } from "./store";
 
 const dbs: Db[] = [];
@@ -25,8 +25,17 @@ const joining = (card: string, extra: Partial<Joining> = {}): Joining => ({
 });
 
 /** A queue whose combined CI is red whenever a batch holds one of `bad`, and whose lock is a plain chain. */
-function setup(opts: { bad?: string[]; combined?: (cards: QueueEntryView[]) => Combined; db?: Db } = {}) {
+function setup(
+  opts: {
+    bad?: string[];
+    combined?: (cards: QueueEntryView[]) => Combined;
+    db?: Db;
+    /** Main's red incident (FIX-110) while set. */
+    incident?: { current: { fixCard: string | null } | null };
+  } = {},
+) {
   const db = opts.db ?? new Db(":memory:");
+  const clock = { now: new Date("2026-12-09T12:00:00Z").getTime() };
   if (!opts.db) dbs.push(db);
   const tested: string[][] = [];
   const merged: string[] = [];
@@ -45,7 +54,8 @@ function setup(opts: { bad?: string[]; combined?: (cards: QueueEntryView[]) => C
         ? { state: "failure", checks: ["test"] }
         : { state: "success" };
     },
-    now: () => new Date("2026-12-09T12:00:00Z"),
+    now: () => new Date(clock.now),
+    ...(opts.incident ? { mainIncident: () => opts.incident?.current ?? null } : {}),
   });
   /** A card reaches its merge: its step records the merge and says whether CI had been tested in its batch. */
   const reach = (card: string, extra: Partial<Joining> = {}) =>
@@ -57,7 +67,7 @@ function setup(opts: { bad?: string[]; combined?: (cards: QueueEntryView[]) => C
       },
       () => null,
     );
-  return { db, queue, tested, merged, reach };
+  return { db, queue, tested, merged, reach, clock };
 }
 
 describe("the merge queue", () => {
@@ -89,13 +99,109 @@ describe("the merge queue", () => {
     expect(removal?.reason).toContain("test");
   });
 
-  it("goes one card at a time when no CI runs on the combined branch", async () => {
-    const t = setup({ combined: () => ({ state: "none" }) });
+  it("goes one card at a time where CI cannot run on a combined commit", async () => {
+    const t = setup({ combined: () => ({ state: "untestable", why: "no remote" }) });
     const results = await Promise.all([t.reach("A"), t.reach("B"), t.reach("C")]);
     expect(results.map((r) => (r.kind === "ran" ? r.result : r.kind))).toEqual(["alone", "alone", "alone"]);
     expect(t.merged).toEqual(["A", "B", "C"]);
     // Tried once: the repository is not batched again for a while.
     expect(t.tested).toEqual([["A", "B", "C"]]);
+  });
+
+  it("never blames a card when the combined CI did not run: it waits and tries again", async () => {
+    let runs = 0;
+    const t = setup({
+      combined: () =>
+        ++runs === 1 ? { state: "infra", why: "the run was cancelled" } : { state: "success" },
+    });
+    const all = Promise.all([t.reach("A"), t.reach("B")]);
+    await t.queue.idle();
+    expect(t.merged).toEqual([]);
+    expect(t.queue.view().queue.map((e) => e.note)).toEqual([
+      expect.stringContaining("the run was cancelled: trying again at"),
+      expect.stringContaining("the run was cancelled"),
+    ]);
+    // Not due yet: nothing is tested again.
+    t.queue.poke();
+    await t.queue.idle();
+    expect(t.tested).toHaveLength(1);
+    t.clock.now += INFRA_RETRY_MS;
+    t.queue.poke();
+    expect((await all).map((r) => r.kind)).toEqual(["ran", "ran"]);
+    expect(t.tested).toEqual([
+      ["A", "B"],
+      ["A", "B"],
+    ]);
+    expect(t.queue.view().removed.some((r) => r.outcome === "culprit")).toBe(false);
+  });
+
+  it("stops a culprit search when a test in it does not run, blaming nobody", async () => {
+    let runs = 0;
+    const t = setup({
+      combined: (cards) =>
+        ++runs === 1
+          ? { state: "failure", checks: ["test"] }
+          : runs === 2
+            ? { state: "infra", why: "a runner was lost" }
+            : cards.some((c) => c.card === "B")
+              ? { state: "failure", checks: ["test"] }
+              : { state: "success" },
+    });
+    const all = Promise.all([t.reach("A"), t.reach("B")]);
+    await t.queue.idle();
+    expect(t.queue.view().removed).toEqual([]);
+    t.clock.now += INFRA_RETRY_MS;
+    t.queue.poke();
+    const [a, b] = await all;
+    expect(a?.kind).toBe("ran");
+    expect(b).toEqual({ kind: "red", checks: ["test"] });
+  });
+
+  it("pauses while main is red, except main's own fix card, and resumes when it is green", async () => {
+    const incident = { current: { fixCard: "MAINFIX" } as { fixCard: string | null } | null };
+    const t = setup({ incident });
+    const a = t.reach("A");
+    const fix = t.reach("MAINFIX", { critical: true, fix: true });
+    expect(await fix).toEqual({ kind: "ran", result: "alone" });
+    await t.queue.idle();
+    expect(t.merged).toEqual(["MAINFIX"]);
+    incident.current = null;
+    t.queue.poke();
+    await a;
+    expect(t.merged).toEqual(["MAINFIX", "A"]);
+  });
+
+  it("never searches a culprit against a red main: a red batch waits for main instead", async () => {
+    const incident = { current: null as { fixCard: string | null } | null };
+    const t = setup({
+      combined: () => {
+        // Main turns red while the batch's CI runs.
+        incident.current = { fixCard: null };
+        return { state: "failure", checks: ["test"] };
+      },
+      incident,
+    });
+    const all = Promise.all([t.reach("A"), t.reach("B")]);
+    await t.queue.idle();
+    expect(t.tested).toEqual([["A", "B"]]);
+    expect(t.queue.view().removed).toEqual([]);
+    expect(t.queue.view().queue.map((e) => e.note)).toEqual([
+      "waiting for the default branch to be green",
+      "waiting for the default branch to be green",
+    ]);
+    t.queue.leave("app", "A", "test over");
+    t.queue.leave("app", "B", "test over");
+    await all;
+  });
+
+  it("puts a critical fix ahead of a critical card of another type", async () => {
+    const t = setup();
+    await Promise.all([
+      t.reach("A"),
+      t.reach("FEAT", { critical: true }),
+      t.reach("FIX", { critical: true, fix: true }),
+    ]);
+    expect(t.merged).toEqual(["FIX", "FEAT", "A"]);
   });
 
   it("lets a critical card jump the cards waiting, and no other card", async () => {

@@ -2,6 +2,7 @@ import type { Card, Project } from "@boros/shared";
 import type { CheckRun } from "../core/backend";
 import { Git } from "../git";
 import type { References } from "../project/references";
+import type { Tested } from "../queue/queue";
 import { needsApproval } from "../scheduler/risk";
 import type { FangReport } from "../sessions/protocol";
 import {
@@ -97,7 +98,7 @@ export class RunnerCi {
       if (this.cancelledWhy(project, card))
         return await ended(this.cancelled(project, card, m.fang, worktree));
       if (!red) {
-        const lockStep = async (tested: boolean): Promise<MergeStep> => {
+        const lockStep = async (tested: Tested | null): Promise<MergeStep> => {
           if (this.cancelledWhy(project, card)) return { kind: "cancelled" };
           const title = `${card.type}(${card.id}): ${card.title}`;
           if (hasRemote) {
@@ -110,8 +111,10 @@ export class RunnerCi {
             await wt.run("push", "--force-with-lease", "origin", branch);
           }
           // CI passed on it together with the cards ahead (FIX-57): it merges without waiting for its own run, unless
-          // the repository requires one, which it then waits for.
-          if (tested) {
+          // the repository requires one, which it then waits for. Only on the very tree CI passed on (#558): if the
+          // default branch moved since, its own CI runs as for any merge.
+          const tree = tested?.tree ? (await wt.tryRun("rev-parse", "HEAD^{tree}")).out.trim() : "";
+          if (tested?.tree && tree === tested.tree) {
             this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
             if (this.cancelledWhy(project, card)) return { kind: "cancelled" };
             const merged = await this.d.backend
@@ -247,11 +250,11 @@ export class RunnerCi {
   async queueTurn(
     this: CardRunner,
     m: HealInput,
-    lockStep: (tested: boolean) => Promise<MergeStep>,
+    lockStep: (tested: Tested | null) => Promise<MergeStep>,
     solo: boolean,
   ): Promise<MergeStep> {
     const queue = this.d.queue;
-    if (!queue) return await this.d.mergeLock(() => lockStep(false));
+    if (!queue) return await this.d.mergeLock(() => lockStep(null));
     const { project, card } = m;
     // Its files are its own work: read against its queued dependency's commit when it started from one.
     const from = this.queueBaseOf(project.slug, card.id)?.sha ?? m.base;

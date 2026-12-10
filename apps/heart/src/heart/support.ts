@@ -62,8 +62,10 @@ export interface HeartDeps {
   checksPollMs?: number;
   /** Approval requests arriving within this time are told in one notification (FIX-57; tests shorten it). */
   approvalBatchMs?: number;
-  /** How long a merge queue batch's combined branch may show no CI before its cards go one at a time. */
+  /** How long a merge queue batch's combined commit may show no CI before it counts as not run (#558). */
   queueNoneGraceMs?: number;
+  /** false: the merge queue never tests cards together, each merges on its own CI (heart tests without CI on refs). */
+  combinedCi?: boolean;
   /**
    * boros's own releases (ADR 0042). The host defaults to GitHub when `github` is given; without a host, boros cuts no
    * release. Tests shorten the waits.

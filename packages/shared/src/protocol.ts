@@ -704,6 +704,8 @@ export const QueueEntryView = z.object({
   seq: z.number(),
   joinedAt: z.string(),
   critical: z.boolean(),
+  /** A fix card: among critical cards, critical fixes merge first (ADR 0052). */
+  fix: z.boolean().optional(),
   dependsOn: z.array(z.string()),
   files: z.array(z.string()),
   /** Lines its branch changes. */

@@ -467,6 +467,8 @@ export class Heart extends mixins<HeartMethods>(
       testCombined: (slug, cards) => this.testCombined(slug, cards),
       now: this.now,
       problem: (e, where) => this.problem(e, where),
+      // FIX-110's incident is the one record of a red main: the queue pauses on it, never a second culprit search.
+      mainIncident: (slug, repo) => this.mainHealth.incident(slug, repo),
     });
     this.runner = new CardRunner({
       queue: this.queue,

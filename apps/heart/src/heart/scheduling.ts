@@ -321,7 +321,8 @@ export class HeartScheduling {
   /** Run CI on merge queue cards together on top of their repository's default branch (FIX-57). */
   async testCombined(this: Heart, slug: string, cards: QueueEntryView[]): Promise<Combined> {
     const project = this.projects.list().find((p) => p.slug === slug);
-    if (!project) return { state: "none" };
+    if (!project) return { state: "untestable", why: `project ${slug} is not registered` };
+    if (this.d.combinedCi === false) return { state: "untestable", why: "combined CI is off" };
     return await testCombined(
       {
         backend: this.d.backend,
@@ -538,6 +539,8 @@ export class HeartScheduling {
     // first reconciles leases nobody holds, and every tick resumes the quota wake-ups that came due (HEART-23).
     if (this.lateTick()) this.reconcileLeases();
     this.wakeDueQuota();
+    // The merge queue looks again: main may be green again, or a wait after CI that did not run may be over (FIX-57).
+    this.queue.poke();
     // A window boros consumed whose stored reset time passed: usage.reset, once (HEART-53).
     this.usage.checkResets();
     // A plan changed in Settings clears that runtime's readings before anything plans on them.

@@ -50,6 +50,15 @@ describe("the merge queue's order", () => {
     expect(ids(plan)).toEqual([["X"], ["Y"]]);
   });
 
+  it("puts critical fixes ahead of other critical cards, of any type (ADR 0052)", () => {
+    const plan = planQueue([
+      card("A"),
+      card("FEAT", { critical: true }),
+      card("FIX", { critical: true, fix: true }),
+    ]);
+    expect(ids(plan)).toEqual([["FIX"], ["FEAT"], ["A"]]);
+  });
+
   it("never tests cards of different repositories together", () => {
     expect(ids(planQueue([card("A"), card("B", { repo: "api" })]))).toEqual([["A"], ["B"]]);
   });

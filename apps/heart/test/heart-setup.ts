@@ -62,6 +62,11 @@ export function setup(
     supervisor?: HeartDeps["supervisor"];
     /** How long approval requests wait to be told together (FIX-57). */
     approvalBatchMs?: number;
+    /**
+     * Test merge queue batches together on the boros/queue branch (FIX-57). Off by default: the in-memory backend
+     * shows no CI on refs, which the queue reads as CI that did not run and waits on.
+     */
+    combinedCi?: boolean;
   } = {},
 ) {
   const root = tempDir("e2e");
@@ -127,6 +132,7 @@ export function setup(
     // Approval requests are told together within this window; a combined branch with no CI counts as such at once.
     approvalBatchMs: extra.approvalBatchMs ?? 0,
     queueNoneGraceMs: 0,
+    combinedCi: extra.combinedCi ?? false,
     researchTokenCap: extra.researchTokenCap,
     ...(extra.lockfileExec ? { lockfileExec: extra.lockfileExec } : {}),
     // Never the runtime's real temporary folders.

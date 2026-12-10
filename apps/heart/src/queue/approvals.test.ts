@@ -69,6 +69,8 @@ describe("approvals through the merge queue (FIX-57)", () => {
       () => ["APP-1", "APP-2", "APP-3"].every((id) => t.status(id) === "awaiting_approval"),
       100_000,
     );
+    // Eating stopped: a card dropped back to Ready would otherwise start again at once.
+    await t.heart.command("app", "bask");
     t.heart.approvalNotices.flush();
     expect(t.notified()).toEqual([
       expect.objectContaining({ title: "3 cards need your approval", url: "/approvals" }),
