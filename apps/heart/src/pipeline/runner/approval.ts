@@ -239,23 +239,41 @@ export class RunnerApproval {
     // A red main fails every card's CI: the card is never blamed for it (FIX-110). While main is red its fang is not
     // asked to fix the failure, and a failed CI waits for main to be green, outside the merge lock (the fix merges
     // meanwhile), then runs again on the fixed main.
-    const healing = async () =>
-      await this.mergeHealing(this.d.mainHealth?.known(project, card) ? { ...m, fix: undefined } : m);
+    // A CI incident (FIX-97) pauses merges: the card waits with its pull request, holding no agent slot.
+    const key = `${project.slug}/${card.id}`;
+    const paused = () => this.d.ciHealth?.paused(project.slug, card.id) ?? false;
+    const healing = async () => {
+      await this.holdForCi(project, card, branch, m.fang, paused);
+      return await this.mergeHealing(
+        this.d.mainHealth?.known(project, card) || paused() ? { ...m, fix: undefined } : m,
+      );
+    };
     let told = false;
+    this.ciWaits.delete(key);
     let merged = await healing();
-    while (
-      merged.kind === "unmerged" &&
-      merged.why === "ci_failed" &&
-      (await this.d.mainHealth?.red(project, card))
-    ) {
-      if (!told) {
-        told = true;
-        this.d.tell(project.slug, m.fang, MAIN_RED_WAIT);
-        await this.d.backend
-          .comment(project, card, `### Waiting for main\n\n${MAIN_RED_WAIT}`)
-          .catch(() => {});
-      }
-      if (!(await this.waitForMain(project, card))) return await cancelled();
+    for (;;) {
+      if (merged.kind !== "unmerged") break;
+      if (merged.why === "ci_failed" && (await this.d.mainHealth?.red(project, card))) {
+        if (!told) {
+          told = true;
+          this.d.tell(project.slug, m.fang, MAIN_RED_WAIT);
+          await this.d.backend
+            .comment(project, card, `### Waiting for main\n\n${MAIN_RED_WAIT}`)
+            .catch(() => {});
+        }
+        if (!(await this.waitForMain(project, card))) return await cancelled();
+      } else if (merged.why === "ci_cancelled" && this.ciWaits.delete(key)) {
+        // CI did not run, or failed the same way on several cards: never this card's fault. It waits for the
+        // incident to close, then CI runs again.
+        await this.holdForCi(
+          project,
+          card,
+          branch,
+          m.fang,
+          () => this.d.ciHealth?.blocking(project.slug, card.id) ?? false,
+        );
+        if (this.cancelledWhy(project, card)) return await cancelled();
+      } else break;
       merged = await healing();
     }
     if (merged.kind === "ended") return merged.outcome;

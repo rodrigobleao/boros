@@ -54,6 +54,8 @@ export function setup(
     /** Used by the heart instead of the in-memory backend. */
     backend?: CardsBackend;
     lockfileExec?: LockfileExec;
+    /** How often the tick probes CI health (default: the heart's). */
+    ciProbeMs?: number;
     /** How the heart probes the internet (FIX-77). */
     connectivity?: { probe: () => Promise<boolean>; probeEveryMs?: number };
     /** boros's own releases (HEART-64): absent, boros cuts none. */
@@ -135,6 +137,7 @@ export function setup(
     combinedCi: extra.combinedCi ?? false,
     researchTokenCap: extra.researchTokenCap,
     ...(extra.lockfileExec ? { lockfileExec: extra.lockfileExec } : {}),
+    ...(extra.ciProbeMs !== undefined ? { ciProbeMs: extra.ciProbeMs } : {}),
     // Never the runtime's real temporary folders.
     agentTempDirs: extra.agentTempDirs ?? [],
     now: extra.now,

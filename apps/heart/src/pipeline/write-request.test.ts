@@ -122,6 +122,25 @@ describe("write request validation", () => {
   });
 });
 
+describe("test repositories", () => {
+  // git starts `git maintenance run --auto --detach` after a commit. It outlives the commit and writes in .git, so
+  // removing .git right after (as a test below does) failed with ENOTEMPTY now and then.
+  it("leave no git process writing in them after a commit", () => {
+    const trace = join(tmp(), "trace");
+    const before = process.env.GIT_TRACE;
+    process.env.GIT_TRACE = trace;
+    try {
+      prey();
+    } finally {
+      if (before === undefined) delete process.env.GIT_TRACE;
+      else process.env.GIT_TRACE = before;
+    }
+    const log = readFileSync(trace, "utf8");
+    expect(log).toContain("built-in: git commit");
+    expect(log).not.toContain("maintenance run");
+  });
+});
+
 describe("prey copies", () => {
   it("reads the files from the prey at its current version, labelled identical", async () => {
     const result = await prepare({ prey: "systematic-debugging@1.0.0" }, worktree());

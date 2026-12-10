@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { Project, QueueEntryView } from "@boros/shared";
+import { type CiVerdict, classify } from "../ci/classify";
 import type { CardsBackend, CheckState } from "../core/backend";
 import { Git } from "../git";
 import type { FailedJob } from "../github/ci-log";
@@ -24,22 +25,32 @@ export type Combined =
   /** CI cannot run on a combined commit here at all (no remote, no way to read a commit's CI): one at a time. */
   | { state: "untestable"; why: string };
 
-/** What CI said about the combined commit, before it is classified. */
+/**
+ * What CI said about the combined commit, before it is classified. `verdict`: FIX-97's classification of a failed
+ * run from GitHub Actions' own records, when the backend can read them.
+ */
 export type CombinedReading =
-  | { state: CheckState; jobs: FailedJob[] }
+  | { state: CheckState; jobs: FailedJob[]; verdict?: CiVerdict }
   /** It was still pending when the queue stopped waiting. */
-  | { state: "timeout"; jobs: FailedJob[] };
+  | { state: "timeout"; jobs: FailedJob[]; verdict?: CiVerdict };
 
 /**
- * The one place that tells a red combined CI from CI that did not run (FIX-57; FIX-97 refines what counts as
- * infrastructure here). Only a failure of a run that happened is red; never green without a run that passed.
+ * The one place that tells a red combined CI from CI that did not run (FIX-57), on top of FIX-97's classifier: a
+ * failure whose jobs never ran (billing, no runner, runner lost) or that a rerun of the same commit passed is not red.
+ * Only a code failure of a run that happened is red; never green without a run that passed.
  */
 export function classifyCombined(reading: CombinedReading): Combined {
   switch (reading.state) {
     case "success":
       return { state: "success" };
-    case "failure":
-      return { state: "failure", checks: [...new Set(reading.jobs.map((j) => j.job))] };
+    case "failure": {
+      const v = reading.verdict;
+      if (v?.kind === "infrastructure") return { state: "infra", why: `CI did not run: ${v.detail}` };
+      if (v?.kind === "flaky")
+        return { state: "infra", why: `flaky CI on the combined commit (${v.jobs.join(", ")})` };
+      const named = [...new Set(reading.jobs.map((j) => j.job))];
+      return { state: "failure", checks: named.length > 0 || v?.kind !== "code" ? named : v.failing };
+    }
     case "cancelled":
       return { state: "infra", why: "CI on the combined commit was cancelled" };
     case "timeout":
@@ -52,7 +63,7 @@ export function classifyCombined(reading: CombinedReading): Combined {
 }
 
 export interface CombinedDeps {
-  backend: Pick<CardsBackend, "refChecks" | "refFailedJobs">;
+  backend: Pick<CardsBackend, "refChecks" | "refFailedJobs" | "inspectCi">;
   worktreesDir: string;
   /** The branch of a card's run (kv `branch:<project>/<card>`). */
   branchOf: (project: string, card: string) => string | null;
@@ -119,7 +130,13 @@ export async function testCombined(
       state === "failure" && d.backend.refFailedJobs
         ? await d.backend.refFailedJobs(project, repo.name, head).catch(() => [])
         : [];
-    const result = classifyCombined({ state, jobs });
+    // FIX-97's classifier on the run's own records; unreadable records leave the failure as it reads.
+    const inspection =
+      state === "failure" && d.backend.inspectCi
+        ? await d.backend.inspectCi(repo, head).catch(() => null)
+        : null;
+    const verdict = inspection ? classify(inspection) : undefined;
+    const result = classifyCombined({ state, jobs, ...(verdict ? { verdict } : {}) });
     return result.state === "success" ? { ...result, trees } : result;
   } finally {
     await git.removeWorktree(dir);

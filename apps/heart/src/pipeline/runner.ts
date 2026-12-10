@@ -6,6 +6,7 @@ import { CiRecord } from "./ci-record";
 import type { BlockCause } from "./recovery";
 import { RunnerApproval } from "./runner/approval";
 import { RunnerBranches } from "./runner/branches";
+import { RunnerCiGate } from "./runner/ci-gate";
 import { RunnerControl } from "./runner/control";
 import { RunnerConversation } from "./runner/conversation";
 import { RunnerDecisions } from "./runner/decisions";
@@ -16,15 +17,13 @@ import { ResumableSessions } from "./runner/resume";
 import { RunnerReviewing } from "./runner/reviewing";
 import { RunnerRun } from "./runner/run";
 import { RunnerScope } from "./runner/scope";
-import {
-  CI_RUNS,
-  NO_CHECKS_POLLS,
-  type Parked,
-  type PendingScope,
-  type PendingWrite,
-  type QuotaPause,
-  type ResearchContext,
-  type RunnerDeps,
+import type {
+  Parked,
+  PendingScope,
+  PendingWrite,
+  QuotaPause,
+  ResearchContext,
+  RunnerDeps,
 } from "./runner/support";
 import { RunnerTurns } from "./runner/turns";
 
@@ -51,7 +50,8 @@ export interface RunnerMethods
     RunnerQueueing,
     RunnerReviewing,
     RunnerTurns,
-    RunnerCi {}
+    RunnerCi,
+    RunnerCiGate {}
 
 /**
  * Runs one card end to end: worktree → fang (implement) → scope check → PR → chew (review) → merge or
@@ -75,6 +75,7 @@ export class CardRunner extends mixins<RunnerMethods>(
   RunnerReviewing,
   RunnerTurns,
   RunnerCi,
+  RunnerCiGate,
 ) {
   replyWaiters = new Map<string, (text: string) => void>();
   approvals = new Map<string, () => void>();
@@ -123,6 +124,8 @@ export class CardRunner extends mixins<RunnerMethods>(
    */
   freshStarts = new Map<string, () => Promise<string>>();
 
+  /** Running cards whose last CI wait ended because a CI incident holds them (project/card, FIX-97). */
+  ciWaits = new Set<string>();
   /** Every check run of the cards' pull requests, and the jobs and tests found flaky (HEART-29). */
   readonly ci: CiRecord;
 
@@ -143,33 +146,15 @@ export class CardRunner extends mixins<RunnerMethods>(
   }
 
   /**
-   * Wait for CI to finish (merges hold the lock meanwhile: they are one at a time anyway). CI cancelled, most
-   * often because no runner picked the job, runs again up to CI_RUNS times in all: it says nothing about the code.
+   * Wait for CI to finish (merges hold the lock meanwhile: they are one at a time anyway), judging a red CI by why it
+   * is red (runner/ci-gate.ts, FIX-97).
    */
-  async waitForChecks(
+  waitForChecks(
     project: Project,
     card: Card,
     branch: string,
   ): Promise<"success" | "failure" | "cancelled" | "none"> {
-    const deadline = Date.now() + (this.d.checksTimeoutMs ?? 60 * 60_000);
-    const poll = this.d.checksPollMs ?? 20_000;
-    let runs = 1;
-    // Right after a push GitHub takes a few seconds to register the new commit's check runs: "none" then means "not
-    // yet", not "this repository has no CI". Only a "none" that lasts NO_CHECKS_POLLS polls is believed.
-    let none = 0;
-    for (;;) {
-      const state = await this.d.backend.checks(project, card, branch);
-      if (state === "none" && ++none < NO_CHECKS_POLLS) {
-        await new Promise((r) => setTimeout(r, poll));
-        continue;
-      }
-      if (state === "cancelled" && runs < CI_RUNS) {
-        runs++;
-        await this.d.backend.rerunChecks(project, card, branch);
-      } else if (state !== "pending") return state;
-      if (Date.now() > deadline) return "failure";
-      await new Promise((r) => setTimeout(r, poll));
-    }
+    return this.watchCi(project, card, branch);
   }
 
   /**

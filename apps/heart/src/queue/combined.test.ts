@@ -106,6 +106,29 @@ describe("classifying a combined CI (one place, FIX-97 plugs in here)", () => {
       expect(classifyCombined({ state, jobs: [] }).state).toBe("infra");
     expect(classifyCombined({ state: "success", jobs: [] })).toEqual({ state: "success" });
   });
+
+  it("follows FIX-97's verdict: jobs that never ran or a flaky failure are not red", () => {
+    const at = { signature: "s", startedAt: null };
+    const billing = classifyCombined({
+      state: "failure",
+      jobs: [],
+      verdict: { kind: "infrastructure", cause: "billing", detail: "spending limit", action: "pay", ...at },
+    });
+    expect(billing).toEqual({ state: "infra", why: "CI did not run: spending limit" });
+    const flaky = classifyCombined({
+      state: "failure",
+      jobs: [{ job: "test", steps: [], log: "" }],
+      verdict: { kind: "flaky", green: false, jobs: ["test"], ...at },
+    });
+    expect(flaky.state).toBe("infra");
+    expect(
+      classifyCombined({
+        state: "failure",
+        jobs: [],
+        verdict: { kind: "code", failing: ["test › adds"], ...at },
+      }),
+    ).toEqual({ state: "failure", checks: ["test › adds"] });
+  });
 });
 
 describe("testing queued cards together", () => {

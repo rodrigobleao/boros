@@ -66,6 +66,8 @@ export interface HeartDeps {
   queueNoneGraceMs?: number;
   /** false: the merge queue never tests cards together, each merges on its own CI (heart tests without CI on refs). */
   combinedCi?: boolean;
+  /** How often the tick looks at default branches and open CI incidents (FIX-97); tests set 0. */
+  ciProbeMs?: number;
   /**
    * boros's own releases (ADR 0042). The host defaults to GitHub when `github` is given; without a host, boros cuts no
    * release. Tests shorten the waits.

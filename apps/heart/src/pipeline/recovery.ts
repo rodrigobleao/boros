@@ -257,6 +257,26 @@ export class RecoveryStore {
     return true;
   }
 
+  /**
+   * The cause of these blocked cards is gone (CI runs again, FIX-97): their retry is due now, whatever their attempts
+   * so far, which stay counted. Returns the cards made due.
+   */
+  resumeNow(project: string, causes: readonly BlockCause[]): string[] {
+    const now = this.now().toISOString();
+    const cards = this.db
+      .all<Row>("SELECT * FROM card_recovery WHERE project = ?", project)
+      .filter((r) => (causes as readonly string[]).includes(r.cause))
+      .map((r) => r.card_id);
+    for (const card of cards)
+      this.db.run(
+        "UPDATE card_recovery SET due_at = ?, note = NULL WHERE project = ? AND card_id = ?",
+        now,
+        project,
+        card,
+      );
+    return cards;
+  }
+
   /** Forget the card's recovery: it is done or cancelled, or the user retried it. */
   drop(project: string, card: string): void {
     this.db.run("DELETE FROM card_recovery WHERE project = ? AND card_id = ?", project, card);

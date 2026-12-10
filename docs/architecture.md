@@ -200,7 +200,13 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 8. High-risk cards wait for your approval (Face ID / Touch ID). Paths that change boros's own safety (Constitution,
    defaults, migrations, sandbox, scheduler, merge rules, settings schema) are always high risk.
 9. The **merge queue** merges one PR at a time: it rebases the branch on the latest default branch, waits for CI and
-   squash-merges.
+   squash-merges. A red CI is classified from GitHub Actions' own records (`apps/heart/src/ci/`, FIX-97):
+   *infrastructure* (jobs that ran no step: billing, no runner, an outage) never blocks the card, it opens one CI
+   incident and the card waits with its PR, holding no agent slot; a *code* failure goes to the self-healing CI
+   (HEART-29). The same infrastructure failure or failing test on 2+ cards within 30 minutes is systemic: merges and
+   CI-only retries pause while cards keep coding up to their PR. The tick probes the open incident every 5 minutes:
+   when jobs start again it closes, waiting PRs re-run CI and cards blocked because CI never ran resume. A red main is
+   FIX-110's incident (critical fix first, then a revert of the culprit merge).
 10. The heart comments the card report on the issue, turns general lessons into a prey card, and moves the card
     to done. Project lessons are not in the card branch's diff: the PR description lists those the fang had reported
     when the PR was opened, and they reach the repository in a later lessons PR (see **Lessons** above).

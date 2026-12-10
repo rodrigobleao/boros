@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { BOROS_SLUG } from "@boros/shared";
+import { CiHealth } from "./ci/health";
 import { MainHealthStore, type MainState } from "./ci/main-health";
 import { Connectivity } from "./connectivity/connectivity";
 import { Hub } from "./core/hub";
@@ -172,6 +173,10 @@ export class Heart extends mixins<HeartMethods>(
   mainWaiters = new Map<string, Array<() => void>>();
   /** Reverts of a red main's culprit under way, by project/repo. */
   reverting = new Map<string, Promise<void>>();
+  /** CI incidents: CI that did not run and systemic failures pause the pipeline instead of failing cards (FIX-97). */
+  readonly ciHealth: CiHealth;
+  /** The CI health probe under way: one at a time, never awaited by the tick. */
+  probingCi: Promise<void> | null = null;
   /** Since when each aged card has held its reservation (project/card -> ms), and the releases and cycles logged. */
   reservedSince = new Map<string, number>();
   reservationLogs = new Set<string>();
@@ -454,6 +459,26 @@ export class Heart extends mixins<HeartMethods>(
     this.recovery = new RecoveryStore(d.db, this.now);
     this.wakeups = new QuotaWakeups(d.db, this.now);
     this.mainHealth = new MainHealthStore(d.db, this.now);
+    this.ciHealth = new CiHealth({
+      db: d.db,
+      now: this.now,
+      notify: (event, title, body, url) => this.notify(event, title, body, url),
+      // Reads only: straight to the backend, no card cache involved.
+      inspect: async (repo, ref) => (await d.backend.inspectCi?.(repo, ref)) ?? null,
+      rerun: (project, card, branch) => this.backend.rerunChecks(project, card, branch),
+      rerunRef: async (project, repo, ref) => {
+        await d.backend.rerunFailedJobs?.(project, repo.name, ref);
+      },
+      defaultBranch: (repo) => new Git(repo.path).defaultBranch(),
+      // A red main's critical fix never waits for a CI incident: every other card waits on it (FIX-110).
+      exempt: (project, card) => this.mainFixes(project).includes(card),
+      resumeBlocked: (project) => {
+        // Cards blocked because CI never ran retry now, past their attempt limit: the cause is gone.
+        if (this.recovery.resumeNow(project, ["ci_cancelled"]).length > 0) this.tickSoon();
+      },
+      log: (message) => d.log?.warn(message),
+      ...(d.ciProbeMs !== undefined ? { probeEveryMs: d.ciProbeMs } : {}),
+    });
     this.conflictFeedback = new ConflictFeedback(d.db, this.now);
     this.repoFiles = new RepoFiles(this.now, (m) => d.log?.warn(m));
     const lessons = new LessonStore(d.db, this.now);
@@ -469,6 +494,8 @@ export class Heart extends mixins<HeartMethods>(
       problem: (e, where) => this.problem(e, where),
       // FIX-110's incident is the one record of a red main: the queue pauses on it, never a second culprit search.
       mainIncident: (slug, repo) => this.mainHealth.incident(slug, repo),
+      // FIX-97's CI incident is the one record of CI that does not run: the queue waits on it.
+      ciPaused: (slug, card) => this.ciHealth.paused(slug, card),
     });
     this.runner = new CardRunner({
       queue: this.queue,
@@ -525,6 +552,7 @@ export class Heart extends mixins<HeartMethods>(
         known: (project, card) => this.mainKnownRedFor(project, card),
         green: (project, card) => this.mainGreenFor(project, card),
       },
+      ciHealth: this.ciHealth,
       // Read from the backend itself: nothing of it is cached.
       ...(d.backend.failedJobs ? { failedJobs: d.backend.failedJobs.bind(d.backend) } : {}),
       ...(d.lockfileExec ? { lockfileExec: d.lockfileExec } : {}),

@@ -41,6 +41,11 @@ export interface QueueDeps {
    * culprit, so the queue never runs a second search against main.
    */
   mainIncident?: (project: string, repo: string) => { fixCard: string | null } | null;
+  /**
+   * Whether FIX-97's CI incident of the project pauses this card's merge (CI does not run there now): the queue waits
+   * on that one incident instead of opening its own.
+   */
+  ciPaused?: (project: string, card: string) => boolean;
 }
 
 /** What joins the queue: everything but its place, which the queue gives. */
@@ -243,6 +248,7 @@ export class MergeQueue {
   private paused(e: QueueEntryView, now: number): boolean {
     const incident = this.d.mainIncident?.(e.project, e.repo);
     if (incident) return incident.fixCard !== e.card;
+    if (this.d.ciPaused?.(e.project, e.card)) return true;
     return (this.infra.get(`${e.project}/${e.repo}`)?.until ?? 0) > now;
   }
 
