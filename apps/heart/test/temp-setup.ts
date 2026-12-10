@@ -33,11 +33,31 @@ export function isolateTemp(shared: string, env: { TMPDIR?: string }): () => voi
 }
 
 /**
+ * Turns off git's automatic maintenance for every git the run starts, the code under test's too. After a commit,
+ * merge, fetch or push git starts `git maintenance run --auto --detach` (`gc --auto` before it), which outlives that
+ * command and writes in .git: a test that removes the repository right after then fails at random (ENOTEMPTY).
+ * Added after any GIT_CONFIG_* the environment already has, which stay.
+ */
+export function quietGit(env: NodeJS.ProcessEnv): void {
+  let count = Number(env.GIT_CONFIG_COUNT ?? 0);
+  for (const [key, value] of [
+    ["maintenance.auto", "false"],
+    ["gc.auto", "0"],
+  ]) {
+    env[`GIT_CONFIG_KEY_${count}`] = key;
+    env[`GIT_CONFIG_VALUE_${count}`] = value;
+    count++;
+  }
+  env.GIT_CONFIG_COUNT = String(count);
+}
+
+/**
  * Gives the run a unique id and its own temporary folder (principle 9: never fill the disk). Workers start after
  * this and inherit TMPDIR. A run killed before its teardown leaves one `boros-run-*` folder, which the janitor
  * removes after a day.
  */
 export default function setup(project: TestProject): () => void {
   project.provide("tempRun", `t${randomBytes(4).toString("hex")}`);
+  quietGit(process.env);
   return isolateTemp(tmpdir(), process.env);
 }
