@@ -9,7 +9,7 @@ import {
   cardStart,
   findCardBranch,
   finishRebase,
-  rebaseOnto,
+  integrateOnto,
   regenerateLockfiles,
   restoreKept,
   unusedBranch,
@@ -400,6 +400,8 @@ export class RunnerBranches {
     worktree: string,
     base: string,
     defaultBranch: string,
+    /** The conflict protocol goes with the conflicts: the fang's instructions do not hold it (early integration). */
+    withProtocol = false,
   ): Promise<
     | { kind: "rebased"; moved: boolean; report: FangReport | null }
     | { kind: "stopped"; why: string }
@@ -419,7 +421,8 @@ export class RunnerBranches {
     };
     let step: { moved: boolean; conflicts: string[] };
     try {
-      step = await rebaseOnto(wt, base, `${card.type}(${card.id}): ${card.title}`);
+      // New migrations are renumbered like at merge, so a branch that sits on the default branch is the one that merges.
+      step = await integrateOnto(wt, worktree, base, `${card.type}(${card.id}): ${card.title}`);
     } catch (e) {
       return { kind: "stopped", why: `Rebasing onto ${defaultBranch} failed: ${errorText(e)}` };
     }
@@ -474,8 +477,11 @@ export class RunnerBranches {
             ]
           : []),
         "",
-        "Resolve every conflict following the conflict protocol in your instructions: keep both sides' intent, remove every conflict marker, and run the project's checks. Do not run git rebase, commit or push: boros finishes the rebase. Finish with the boros-report block (status done, or blocked with why).",
-      ].join("\n"),
+        `Resolve every conflict following the conflict protocol ${withProtocol ? "below" : "in your instructions"}: keep both sides' intent, remove every conflict marker, and run the project's checks. Do not run git rebase, commit or push: boros finishes the rebase. Finish with the boros-report block (status done, or blocked with why).`,
+        ...(withProtocol ? ["", this.d.conflictProtocol?.() ?? ""] : []),
+      ]
+        .join("\n")
+        .trim(),
     );
     if (!report || this.cancelledWhy(project, card)) {
       await abort();
@@ -497,5 +503,48 @@ export class RunnerBranches {
       };
     }
     return rebased(report);
+  }
+
+  /**
+   * Early integration (FIX-138, ADR 0062): bring the card's branch onto the current default branch before its pull
+   * request and before each review round, so it is reviewed as it would merge. Conflicts go to the card's own fang,
+   * in its session; a conflict it cannot resolve stops the card for `conflict` with its report as the reason. A card
+   * that started from a queued dependency's branch is left for its merge, which brings it up to date once that
+   * dependency merged. The caller pushes a branch that moved.
+   */
+  async integrate(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    to: { base: string; defaultBranch: string; hasRemote: boolean },
+  ): Promise<
+    { kind: "integrated"; moved: boolean; report: FangReport | null } | { kind: "stopped"; outcome: Outcome }
+  > {
+    if (this.queueBaseOf(project.slug, card.id)) return { kind: "integrated", moved: false, report: null };
+    const wt = new Git(worktree);
+    // The default branch as it is now: another card may have merged since the last fetch.
+    if (to.hasRemote) await wt.tryRun("fetch", "--prune", "origin");
+    // A retry for a conflict or a failed CI has the protocol in its fang's instructions already.
+    const cause = this.retryOf(project.slug, card.id)?.cause;
+    const withProtocol = cause !== "conflict" && cause !== "ci_failed";
+    const step = await this.rebaseRetry(
+      project,
+      card,
+      sessionId,
+      worktree,
+      to.base,
+      to.defaultBranch,
+      withProtocol,
+    );
+    if (step.kind === "cancelled")
+      return { kind: "stopped", outcome: await this.cancelled(project, card, sessionId, worktree) };
+    if (step.kind === "stopped")
+      return {
+        kind: "stopped",
+        outcome: await this.stop(project, card, sessionId, worktree, step.why, "conflict"),
+      };
+    return { kind: "integrated", moved: step.moved, report: step.report };
   }
 }

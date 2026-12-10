@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import type { Db } from "../db/database";
+import { numberMigrations, type Renumbering, touchedRegistries } from "../db/migration-numbering";
 import { CONFLICT_MARKER, type Git } from "../git";
 
 /** Why the runner stopped a card (ADR 0040). A closed union: every stop names exactly one. */
@@ -370,6 +371,24 @@ export async function rebaseOnto(
     throw new Error(`rebasing onto ${base} failed: ${r.out.slice(0, 500)}`);
   }
   return { moved: true, conflicts };
+}
+
+/**
+ * Bring a card's branch onto `base` before its pull request and before each review round (early integration, FIX-138,
+ * ADR 0062): its new migrations are renumbered after `base`'s highest and their registries merge with git's union
+ * driver, as at merge (ADR 0057), then the branch is rebased as rebaseOnto does, stopping on its conflicts for the
+ * fang. Call it with `base` fetched and the worktree clean.
+ */
+export async function integrateOnto(
+  git: Git,
+  worktree: string,
+  base: string,
+  message: string,
+): Promise<{ moved: boolean; conflicts: string[]; renumbered: Renumbering[] }> {
+  const renumbered = await numberMigrations(git, worktree, base, message);
+  for (const registry of await touchedRegistries(git, worktree, base)) await git.unionMerge(registry);
+  const step = await rebaseOnto(git, base, message);
+  return { moved: step.moved || renumbered.length > 0, conflicts: step.conflicts, renumbered };
 }
 
 /**

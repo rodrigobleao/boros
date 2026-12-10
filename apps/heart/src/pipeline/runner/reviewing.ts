@@ -126,6 +126,11 @@ export class RunnerReviewing {
       references: CheckedOutReferences;
       pr: number;
       push: boolean;
+      /**
+       * Rebase the branch onto this default branch before each round (early integration, ADR 0062), so the reviewer
+       * reads the change as it would merge. Absent: rounds review the branch where it is.
+       */
+      integrate?: { base: string; defaultBranch: string };
     },
   ): Promise<
     { kind: "approved"; rounds: number; report: FangReport | null } | { kind: "stopped"; outcome: Outcome }
@@ -141,6 +146,8 @@ export class RunnerReviewing {
     for (let round = 1; ; round++) {
       if (this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
+      const ready = await this.integrateRound(r);
+      if (ready) return ready;
       // The card may have changed while the fang worked (a widened scope, new criteria): review the current one.
       const reviewBrief = cardBrief(
         project,
@@ -212,6 +219,24 @@ export class RunnerReviewing {
   }
 
   /**
+   * Before a review round: bring the branch onto the default branch as it is now (ADR 0062), so the reviewer's diff is
+   * taken against what the branch sits on. Null when the round can start; the stop otherwise.
+   */
+  async integrateRound(
+    this: CardRunner,
+    r: Parameters<CardRunner["reviewRounds"]>[0],
+  ): Promise<{ kind: "stopped"; outcome: Outcome } | null> {
+    if (!r.integrate) return null;
+    const step = await this.integrate(r.project, r.card, r.fang, r.worktree, {
+      ...r.integrate,
+      hasRemote: r.hasRemote,
+    });
+    if (step.kind === "stopped") return step;
+    if (step.moved && r.hasRemote && r.push) await new Git(r.worktree).push(r.branch, { rewritten: true });
+    return null;
+  }
+
+  /**
    * The rescue round and the review after it (HEART-112): a stronger AI fixes what every review asked, then a normal
    * review decides. Still requesting changes, the card stops for `review_exhausted` and goes to the digest with the
    * rounds summed up: there is never a fourth round.
@@ -231,6 +256,8 @@ export class RunnerReviewing {
     if (fixed.kind === "stopped") return fixed;
     if (this.cancelledWhy(project, card))
       return { kind: "stopped", outcome: await this.cancelled(project, card, fang, worktree) };
+    const ready = await this.integrateRound(r);
+    if (ready) return ready;
     const current = this.current(project, card);
     const reviewBrief = cardBrief(
       project,
