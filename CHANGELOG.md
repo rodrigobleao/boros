@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-10
+
+### Fixed
+
+- CI that did not run is not a failed card: infrastructure failures pause the pipeline, one incident, automatic recovery (FIX-97)
+
 ## [0.3.0] - 2026-12-10
 
 ### Added
