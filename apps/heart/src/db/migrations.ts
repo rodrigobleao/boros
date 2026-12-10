@@ -23,7 +23,6 @@ import { migration as m22 } from "./migrations/0022-hot-query-indexes";
 import { migration as m23 } from "./migrations/0023-ci-quarantine";
 import { migration as m24 } from "./migrations/0024-head-action-batches";
 import { migration as m25 } from "./migrations/0025-one-github-client";
-import { migration as m25 } from "./migrations/0025-head-action-batches";
 import type { Migration } from "./migrations/migration";
 
 export type { Migration } from "./migrations/migration";
@@ -59,4 +58,5 @@ export const MIGRATIONS: Migration[] = [
   m22,
   m23,
   m24,
+  m25,
 ].sort((a, b) => a.version - b.version);
