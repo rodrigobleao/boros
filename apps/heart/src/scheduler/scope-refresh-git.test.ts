@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { refreshScope } from "./scope-refresh";
 import { GitScopeHistory } from "./scope-refresh-git";
 import { lines, tempRepo, text } from "./scope-refresh-testing";
 
@@ -97,5 +98,19 @@ describe("reading what merges did to a write scope's paths (FIX-107)", () => {
     expect(history.assembled("brain/CHANGELOG.md")).toBe(true);
     expect(history.assembled("CHANGELOG.md")).toBe(false);
     expect(history.assembled("brain/rules.md")).toBe(false);
+  });
+
+  it("gives a card that names a registry split into numbered migrations a new-migration pattern (FIX-134)", async () => {
+    const r = tempRepo("refresh-migrations");
+    r.write("src/db/migrations.ts", text(lines("init", 15), lines("cards", 15)));
+    r.write("src/db/migrations/0001-old.ts", text(lines("old", 10)));
+    const planned = r.commit("init");
+    r.write("src/db/migrations.ts", text(lines("registry", 3)));
+    r.write("src/db/migrations/0002-init.ts", text(lines("init", 15)));
+    r.write("src/db/migrations/0003-cards.ts", text(lines("cards", 15)));
+    r.commit("one file per migration");
+    const history = await GitScopeHistory.open(r.dir, { ref: "main", sinceSha: planned, sinceDate: since });
+    const refreshed = await refreshScope(["src/db/migrations.ts"], "web", history, new Set(), "fix-9");
+    expect(refreshed.scope).toEqual(["src/db/migrations.ts", "src/db/migrations/*-fix-9.ts"]);
   });
 });

@@ -210,7 +210,8 @@ export class ScopeRefresher {
     };
     const keep = new Set(same ? last.keep : []);
     const history = await this.history(pass, repoPath, range);
-    const result = await refreshScope(card.writeScope, card.repo, history, keep);
+    // A new migration the card adds is named after the card: two cards never claim the same one (FIX-134).
+    const result = await refreshScope(card.writeScope, card.repo, history, keep, card.id.toLowerCase());
     const needsJudge = card.status !== "backlog" && (result.ambiguous.length > 0 || result.emptied);
     if (needsJudge) {
       this.ask(project, card, result, at.sha, [...keep]);
