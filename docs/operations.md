@@ -470,17 +470,23 @@ reservation that waits on a card which itself waits on the card held back (a cyc
 
 ## CI runners
 
-CI runs on GitHub-hosted runners (`check` on `macos-latest` until FIX-164 makes the suite green on Linux; `e2e` and `crash` on `ubuntu-latest`), never on the machine that runs the heart: agent sessions and CI
-jobs competing for the same CPU and memory starved the scheduler (2026-12-10: load above 90 with six self-hosted
-runners, no card could start). macOS-only tools (launchctl, hdiutil, diskutil, Keychain) are stubbed in the tests, as
-they were before the self-hosted period.
+The `e2e` and `crash` jobs run on GitHub-hosted runners (`ubuntu-latest`), never on the machine that runs the heart:
+agent sessions and CI jobs competing for the same CPU and memory starved the scheduler (2026-12-10: load above 90
+with six self-hosted runners, no card could start). macOS-only tools (launchctl, hdiutil, diskutil, Keychain) are
+stubbed in the tests, as they were before the self-hosted period.
 
-- Private repository: hosted minutes count against the account's Actions quota; when it is exhausted jobs stay queued
-  (seen on 2026-12-08). A public repository has unlimited hosted minutes.
-- If a job ever needs real macOS, use `runs-on: macos-latest` for that job only.
-- The self-hosted runners that existed until 2026-12-10 (`actions.runner.rodrigobleao-boros.boros-mac-N` LaunchAgents)
-  are retired: `gh api repos/<owner>/<repo>/actions/runners` must list none, and no workflow may use the `self-hosted`
-  label on a public repository (a pull request from a fork would run on the operator's machine).
+The `check` job (lint, typecheck, unit tests, build) still runs on the self-hosted runners on the boros Mac (label
+`boros`) until FIX-164 lands: the heart's test suite has timing races that only show on the hosted runners' 3 or 4
+cores. When it lands, move `check` to `ubuntu-latest` and retire the self-hosted runners.
+
+- Self-hosted runners: LaunchAgents `actions.runner.rodrigobleao-boros.boros-mac-N`; keep at most two running
+  (`launchctl bootout gui/$(id -u)/actions.runner.rodrigobleao-boros.boros-mac-N` stops one), so the heart's agents
+  keep the CPU. `gh api repos/<owner>/<repo>/actions/runners` lists them.
+- The repository is public: pull requests from forks need approval before their workflows run (Actions setting
+  "Require approval for all external contributors"), because the `check` job would run on the operator's machine.
+  Retiring the self-hosted runners removes that risk entirely.
+- A public repository has unlimited hosted minutes. If a job ever needs real macOS, use `runs-on: macos-latest` for
+  that job only.
 
 ## CI that did not run
 

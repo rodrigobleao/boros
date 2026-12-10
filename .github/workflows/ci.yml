@@ -1,15 +1,19 @@
 name: CI
-# Runs on GitHub-hosted runners, off the machine that runs the heart and its agents (see docs/operations.md, 'CI runners').
+# e2e and crash run on GitHub-hosted runners, off the machine that runs the heart and its agents. check still runs on
+# the self-hosted runners (label 'boros') until FIX-164 makes the heart's test suite green on hosted runners.
+# See docs/operations.md, 'CI runners'.
 on:
   push: { branches: [main] }
   pull_request:
 jobs:
   check:
-    # macOS until the heart's test suite is green on Linux (FIX-164): one approval test times out on ubuntu-latest.
-    runs-on: macos-latest
+    # Self-hosted until FIX-164: the heart's test suite has timing races that only show on hosted runners.
+    runs-on: [self-hosted, boros]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+        # One folder per job: the runners share the Mac's home, and parallel installs into ~/setup-pnpm collide.
+        with: { dest: "${{ runner.temp }}/setup-pnpm" }
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc }
       - run: pnpm install --frozen-lockfile
