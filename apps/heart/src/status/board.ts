@@ -44,6 +44,8 @@ interface CardState {
  */
 export class StatusBoard {
   private timers = new Map<string, NodeJS.Timeout>();
+  /** The heart stopped: work still ending may ask for a refresh, but nothing is written any more. */
+  private stopped = false;
 
   constructor(
     private readonly d: {
@@ -66,7 +68,7 @@ export class StatusBoard {
 
   /** Refresh soon: events come in bursts (a turn records many messages). */
   schedule(project: Project, delayMs = 500): void {
-    if (this.timers.has(project.slug)) return;
+    if (this.stopped || this.timers.has(project.slug)) return;
     const timer = setTimeout(() => {
       this.timers.delete(project.slug);
       void this.write(project).catch(() => {});
@@ -76,12 +78,14 @@ export class StatusBoard {
   }
 
   stop(): void {
+    this.stopped = true;
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
   }
 
   /** Write the project's status files now. */
   async write(project: Project): Promise<void> {
+    if (this.stopped) return;
     const dir = this.dir(project.slug);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const states = this.states(project.slug);
