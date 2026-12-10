@@ -1,5 +1,6 @@
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readFileSync,
   statSync,
@@ -291,6 +292,24 @@ describe("Janitor disk budget", () => {
     const transcript = write(join(env.dirs.transcripts, "s1.jsonl"), 100 * KB);
     await env.janitor.sweep();
     expect(existsSync(transcript)).toBe(true);
+  });
+
+  it("keeps deleting when a removed item frees less than its own size", async () => {
+    const env = setup(
+      { runningCards: () => new Set(["app/APP-1"]) },
+      { budgetGb: budgetGb(300 * KB), logMaxMb: 50 },
+    );
+    const stored = write(join(env.dirs.stores, "app", "pnpm", "pkg"), 200 * KB);
+    // Linked to the store: full size on its own, nothing in the total.
+    const shared = join(env.agentTemp, "tmp.Shared1");
+    mkdirSync(shared);
+    linkSync(stored, join(shared, "pkg"));
+    age(shared, DAY / 8);
+    const transcript = write(join(env.dirs.transcripts, "a.jsonl"), 200 * KB);
+    age(transcript, 60_000);
+    const report = await env.janitor.sweep();
+    expect(report.overBudget.map((r) => r.path)).toEqual([shared, transcript]);
+    expect(report.footprint.total).toBeLessThanOrEqual(300 * KB);
   });
 
   it("sends nothing while under the budget", async () => {
