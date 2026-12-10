@@ -164,19 +164,27 @@ export class Janitor {
     const overBudget: Removal[] = [];
     const budget = this.d.settings().budgetGb * 1024 ** 3;
     if (footprint.total > budget) {
-      let total = footprint.total;
       const candidates = this.underPressure().sort((a, b) => a.mtimeMs - b.mtimeMs);
       // Sizes are measured first: sessions and cards may start while they are, so each candidate is checked again
       // just before it goes, with no await in between.
       const sizes = await Promise.all(candidates.map((c) => diskUsage(c.path)));
+      // A candidate's size on its own is the most its removal can free: APFS clones count only once in the total
+      // (in the store), so a folder or store that shares them frees less. The sizes only say when to measure again.
+      let least = footprint.total;
+      let stale = false;
       for (const [i, c] of candidates.entries()) {
-        if (total <= budget) break;
-        const bytes = sizes[i] ?? 0;
+        if (least <= budget) {
+          footprint = await this.measure();
+          least = footprint.total;
+          stale = false;
+          if (least <= budget) break;
+        }
         if (c.inUse?.() || !this.remove(c.path)) continue;
         overBudget.push({ category: c.category, path: c.path, why: c.why });
-        total -= bytes;
+        least -= sizes[i] ?? 0;
+        stale = true;
       }
-      footprint = await this.measure();
+      if (stale) footprint = await this.measure();
       this.notifyBudget(overBudget, footprint, budget);
     }
     this.last = footprint;
