@@ -11,7 +11,7 @@ Setup is in the [README](../README.md). This page covers running, updating and f
 | `boros pair` | New pairing code for another device (valid 10 minutes) |
 | `boros doctor` | Checks the state volume (mounted, writable, identity file, free space), git, GitHub CLI and its scopes, Tailscale, settings, Claude Code, Codex |
 | `boros doctor --isolation` | Also proves each runtime's sandbox (spends a few tokens) |
-| `boros upgrade` | Pull, install, build, restart; the database migrates on start. Moves the locations an older install kept in the heart's plist to the config file |
+| `boros upgrade` | Moves the heart to the newest [release](#releases-and-rollback) and restarts it; the database migrates on start. With no release yet (or when the move fails): pull, install, build and restart, moving the locations an older install kept in the heart's plist to the config file |
 | `boros move [--data-dir <dir>] [--dev-root <dir>]` | Moves the data and/or projects folder, with verification and rollback ([moving folders](#moving-the-data-or-projects-folder)) |
 | `boros watchdog status` / `restart` / `install` | The [watchdog](#watchdog)'s last health reading, last ladder steps and the heart's crash count; ask it to restart the heart; reinstall its copy and agent |
 
@@ -136,8 +136,8 @@ milestones and dependencies, deletes its `status:*`, `type:*`, `risk:*`, `versio
 The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release` (`release/` in the state folder).
 `~/Dev/boros` stays on `main` for development, and merging into `main` does not restart the heart (ADR 0042).
 
-> HEART-50 (release checkout) and HEART-64 (releases) bring this in. Until they merge, the heart runs from
-> `~/Dev/boros` and restarts when its `main` moves (ADR 0014, ADR 0017).
+`boros upgrade` moves the heart to the newest release by hand (never one that was refused or rolled back) and leaves
+`~/Dev/boros` as it is; `boros status` prints the release line.
 
 **What the heart runs.** `boros status` asks the running heart (`GET /api/health`) which build it booted on and
 from which checkout: a release tag from the release checkout, or `main at <commit>` from the development checkout,
