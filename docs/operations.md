@@ -474,23 +474,18 @@ reservation that waits on a card which itself waits on the card held back (a cyc
 
 ## CI runners
 
-The `e2e` and `crash` jobs run on GitHub-hosted runners (`ubuntu-latest`), never on the machine that runs the heart:
-agent sessions and CI jobs competing for the same CPU and memory starved the scheduler (2026-12-10: load above 90
-with six self-hosted runners, no card could start). macOS-only tools (launchctl, hdiutil, diskutil, Keychain) are
-stubbed in the tests, as they were before the self-hosted period.
+CI runs on GitHub-hosted runners (`ubuntu-latest`), never on the machine that runs the heart: agent sessions and CI
+jobs competing for the same CPU and memory starved the scheduler (2026-12-10: load above 90 with six self-hosted
+runners, no card could start). macOS-only tools (launchctl, hdiutil, diskutil, Keychain) are stubbed in the tests, as
+they were before the self-hosted period (2026-12-08 to 2026-12-10).
 
-The `check` job (lint, typecheck, unit tests, build) still runs on the self-hosted runners on the boros Mac (label
-`boros`) until FIX-164 lands: the heart's test suite has timing races that only show on the hosted runners' 3 or 4
-cores. When it lands, move `check` to `ubuntu-latest` and retire the self-hosted runners.
-
-- Self-hosted runners: LaunchAgents `actions.runner.rodrigobleao-boros.boros-mac-N`; keep at most two running
-  (`launchctl bootout gui/$(id -u)/actions.runner.rodrigobleao-boros.boros-mac-N` stops one), so the heart's agents
-  keep the CPU. `gh api repos/<owner>/<repo>/actions/runners` lists them.
-- The repository is public: pull requests from forks need approval before their workflows run (Actions setting
-  "Require approval for all external contributors"), because the `check` job would run on the operator's machine.
-  Retiring the self-hosted runners removes that risk entirely.
 - A public repository has unlimited hosted minutes. If a job ever needs real macOS, use `runs-on: macos-latest` for
   that job only.
+- No workflow may use the `self-hosted` label: on a public repository a pull request from a fork would run on the
+  operator's machine. `gh api repos/<owner>/<repo>/actions/runners` must list no runner; the LaunchAgents
+  `actions.runner.rodrigobleao-boros.boros-mac-N` that existed until 2026-12-10 are retired.
+- Hosted runners have 4 cores: a test that passes on the Mac and fails there has a timing race (FIX-164 found one in
+  the updater). Fix the race, never the timeout.
 
 ## CI that did not run
 
