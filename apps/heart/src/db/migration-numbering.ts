@@ -1,13 +1,13 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Git } from "../git";
 
 /**
  * Migrations numbered at merge (FIX-108, ADR 0057). A card adds a migration as `<dir>/migrations/NNNN-what.<ext>`
  * with the next number free on its own base and lists it in the registry `<dir>/migrations.<ext>`. Cards that add
  * migrations run at once, so two of them may take the same number: when a card merges, its new migrations are
- * renumbered to follow the highest number on the default branch, in merge order, and the registry merges with git's
- * union driver (both sides' lines are kept).
+ * renumbered to follow the highest number on the default branch, in merge order, and the registry merges keeping both
+ * sides' lines (a union merge, see registryMergeDriver).
  */
 
 /** A numbered migration file: `<dir>/migrations/NNNN-what.<ext>`, the number four digits or more. */
@@ -209,12 +209,49 @@ export async function numberMigrations(
   return renames;
 }
 
-/** The registries the branch's new migrations are listed in, existing in the worktree. */
+const REGISTRY_DRIVER = "boros-registry";
+
+/**
+ * A union merge that never repeats a line both sides hold. Git joins two conflicts at most three lines apart into one,
+ * and its union driver then writes the lines between them once per side: in a compact registry the imports and the
+ * array entries are that close. So every line is followed by four filler lines made from it, which keeps separate
+ * changes apart while `git merge-file` runs; the fillers are dropped from the result. It must hold no `%` other than
+ * git's own placeholders (%O base, %A ours and the result, %B theirs).
+ */
+const registryMergeDriver = [
+  String.raw`for f in %O %A %B; do awk '{ print; for (i = 1; i <= 4; i++) print "\001boros " i " " $0 }' "$f" > "$f.pad" && mv "$f.pad" "$f" || exit 2; done`,
+  "git merge-file -q --union %A %O %B",
+  String.raw`awk '!/^\001boros /' %A > %A.out && mv %A.out %A`,
+].join(" && ");
+
+/**
+ * Make `registry` merge with registryMergeDriver, in the repository's local config and `info/attributes`. The union
+ * line goes first because the last matching line wins: the caller's `Git.unionMerge` then finds it and adds nothing.
+ */
+async function useRegistryDriver(git: Git, registry: string): Promise<void> {
+  const key = `merge.${REGISTRY_DRIVER}.driver`;
+  if ((await git.tryRun("config", "--local", "--get", key)).out !== registryMergeDriver)
+    await git.run("config", "--local", key, registryMergeDriver);
+  const common = await git.run("rev-parse", "--path-format=absolute", "--git-common-dir");
+  const attributes = join(common, "info", "attributes");
+  const current = existsSync(attributes) ? readFileSync(attributes, "utf8") : "";
+  const own = `${registry} merge=${REGISTRY_DRIVER}`;
+  if (current.split("\n").includes(own)) return;
+  mkdirSync(dirname(attributes), { recursive: true });
+  const gap = current && !current.endsWith("\n") ? "\n" : "";
+  writeFileSync(attributes, `${current}${gap}${registry} merge=union\n${own}\n`);
+}
+
+/**
+ * The registries the branch's new migrations are listed in, existing in the worktree, each set to merge keeping both
+ * sides' lines.
+ */
 export async function touchedRegistries(git: Git, worktree: string, base: string): Promise<string[]> {
   const out = new Set<string>();
   for (const m of await addedMigrations(git, base)) {
     const r = registryPath(m.folder, m.rest);
     if (existsSync(join(worktree, r))) out.add(r);
   }
+  for (const registry of out) await useRegistryDriver(git, registry);
   return [...out];
 }
