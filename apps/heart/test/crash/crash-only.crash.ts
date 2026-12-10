@@ -3,7 +3,9 @@ import { join } from "node:path";
 import type { CardStatus } from "@boros/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Db } from "../../src/db/database";
+import { QuotaWakeups } from "../../src/feast/wakeups";
 import { RecoveryStore } from "../../src/pipeline/recovery";
+import { SettingsStore, settingsPaths } from "../../src/settings/store";
 import { ANSWER, CARD, CHANGE, CHANGED_FILE, PROJECT } from "../e2e/agents";
 import { git } from "../e2e/fake-github";
 import { eventually, step } from "../e2e/steps";
@@ -50,8 +52,10 @@ async function plan(world: World, boros: Process, status: CardStatus = "ready"):
 }
 
 /** A new world with the card planned and the project eating it. */
-async function eating(options: BootOptions): Promise<{ world: World; boros: Process }> {
-  const world = createWorld();
+async function eating(
+  options: BootOptions,
+  world = createWorld(),
+): Promise<{ world: World; boros: Process }> {
   const boros = await start(world, options);
   await plan(world, boros);
   await step("send eat", async () => {
@@ -322,15 +326,27 @@ describe("kill -9 of the heart, in every card state", () => {
   });
 
   it("quota-paused: continues on its branch and pull request", async () => {
-    const { world, boros } = await eating({
-      agents: { writes: partial, rejections: 1, refusals: Number.MAX_SAFE_INTEGER, refuseFromTurn: 1 },
+    const world = createWorld();
+    // The first heart must not try again before it is killed: a try refused at once backs off for minutes, longer
+    // than any step here waits, and on a loaded machine the kill can be that late.
+    new SettingsStore(settingsPaths(world.paths.settingsRepo, world.paths.brain)).update({
+      feast: { quotaRetryMinutes: 30 },
     });
+    const { boros } = await eating(
+      { agents: { writes: partial, rejections: 1, refusals: Number.MAX_SAFE_INTEGER, refuseFromTurn: 1 } },
+      world,
+    );
     await step("pause the review fix for quota", () =>
-      eventually("a refused turn", async () => ((await boros.agents()).refused > 0 ? true : undefined)),
+      eventually(
+        "a stored wake-up",
+        async () => inDb(world, (db) => new QuotaWakeups(db).get(PROJECT, CARD)) ?? undefined,
+      ),
     );
     const before = published(world);
     expect(cardStatus(world)).toBe("review");
     await boros.kill();
+    // The wait is over by the time the heart is back.
+    expect(inDb(world, (db) => new QuotaWakeups(db).makeDue({ project: PROJECT }))).toHaveLength(1);
 
     await start(world);
     await finishesOnItsBranch(world, before);
