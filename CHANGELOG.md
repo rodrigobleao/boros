@@ -6,6 +6,20 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-10
+
+### Added
+
+- Durable resume: resume cascade on boot from a card's stored session and worktree (HEART-22)
+
+### Fixed
+
+- Janitor over-budget sweep overstates what deleting a candidate frees (FIX-184)
+- Union merge of a compact migration registry duplicates lines (FIX-185)
+- An interview ends when it decides: promote, keep in backlog or drop all close its session and free its slot (FIX-51)
+- The board reconcile spends the GraphQL budget every minute and hits the reserve each hour (FIX-186)
+- Flaky self-update tests in cache-and-update.test.ts (FIX-168)
+
 ## [0.4.8] - 2026-12-10
 
 ### Fixed
