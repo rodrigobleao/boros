@@ -1,6 +1,6 @@
 {
   "name": "@boros/watchdog",
-  "version": "1.0.0",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
   "description": "The out-of-band watchdog that supervises the heart (ADR 0041). Imports no heart code.",
