@@ -8,6 +8,7 @@ import { parseScope } from "../scheduler/scope";
 import type { Instructions } from "../sessions/instructions";
 import type { SessionManager } from "../sessions/manager";
 import type { CardRunner } from "./runner";
+import { bringUpToDate } from "./runner/merging";
 
 /** A rescue in progress: one per project at a time. */
 export interface ActiveRescue {
@@ -193,9 +194,10 @@ export class RescueService {
 
       const outcome = await this.d.mergeLock(async () => {
         if (r.hasRemote) {
-          const git = new Git(r.worktree);
-          await git.tryRun("fetch", "origin");
-          if (!(await wt.rebase(r.base))) return "conflict" as const;
+          await wt.tryRun("fetch", "origin");
+          // New migrations take their numbers now, after those already merged (FIX-108, ADR 0057).
+          const title = `fix(${r.card.id}): ${r.card.title}`;
+          if (!(await bringUpToDate(wt, r.worktree, r.base, title)).ok) return "conflict" as const;
           await wt.run("push", "--force-with-lease", "origin", r.branch);
         }
         const checks = await this.d.runner.waitForChecks(project, r.card, r.branch);
