@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-10
+
+### Fixed
+
+- Flaky test: updater keeps the old version times out (FIX-125)
+
 ## [0.4.7] - 2026-12-10
 
 ### Added
