@@ -11,6 +11,7 @@ import { probeInternet } from "./connectivity/connectivity";
 import { GitHubBackend, MemoryBackend } from "./core/backend";
 import { Db } from "./db/database";
 import { GitHub } from "./github/github";
+import { DbOutbox } from "./github/outbox";
 import { Heart } from "./heart";
 import { borosPaths } from "./paths";
 import { Replicator, replicaDir, restoreState } from "./replica/replica";
@@ -119,8 +120,22 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   let gh: GitHub | null = null;
   // The backend is built before the heart it reports to (ADR 0037).
   let heartRef: Heart | null = null;
+  // One GitHub client for the whole heart (ADR 0067): its queue's limits follow the settings, and comments go through
+  // the outbox, whose entries a killed heart left are sent once GitHub is first reached.
   const github = async () => {
-    if (!gh) gh = await GitHub.fromGhCli();
+    if (!gh) {
+      gh = await GitHub.fromGhCli({ limits: () => settings.get().github, outbox: new DbOutbox(db) });
+      void gh.replayOutbox().then(
+        (r) => {
+          if (r.sent + r.found + r.dropped > 0 || r.failed.length > 0)
+            log.info(
+              `GitHub outbox replayed: ${r.sent} sent, ${r.found} already on GitHub, ${r.dropped} dropped${r.failed.length > 0 ? `; kept for the next start: ${r.failed.join("; ")}` : ""}`,
+            );
+        },
+        (e: unknown) =>
+          log.error(`GitHub outbox replay failed: ${e instanceof Error ? e.message : String(e)}`),
+      );
+    }
     return gh;
   };
 

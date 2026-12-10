@@ -1,8 +1,34 @@
+import { randomUUID } from "node:crypto";
 import { execa } from "execa";
-import { Octokit, RequestError } from "octokit";
+import { type Octokit, RequestError } from "octokit";
 import type { FailedJob } from "./ci-log";
+import { type ClientClock, type ClientLimits, GitHubClient, UNTHROTTLED } from "./client";
 import { OctokitIssues } from "./octokit-issues";
+import { newOutboxEntry, type OutboxStore, outboxMarker } from "./outbox";
 import type { GitHubIssues } from "./port";
+
+/** How a GitHub is built: its client's limits and clock, and the write outbox of comments. */
+export interface GitHubOptions {
+  limits?: () => ClientLimits;
+  clock?: ClientClock;
+  /** Without one, comments are sent directly (the CLI, tests). */
+  outbox?: OutboxStore;
+}
+
+/** What a replay of the outbox did. */
+export interface OutboxReplay {
+  /** Comments GitHub never got, sent now. */
+  sent: number;
+  /** Comments GitHub already had: not sent again. */
+  found: number;
+  /** Entries whose issue no longer exists. */
+  dropped: number;
+  /** Entries that could not be replayed this time (kept for the next start), with why. */
+  failed: string[];
+}
+
+/** Clock slack when looking for a replayed comment: GitHub's clock may run behind this machine's. */
+const REPLAY_SLACK_MS = 10 * 60_000;
 
 /** How long a merge GitHub is already doing may take to land: checks of the pull request, and the gap between them. */
 const MERGE_CHECKS = 30;
@@ -28,18 +54,31 @@ export class GitHub {
   /** Card storage: issues, labels, milestones, dependencies and the project boards (ADR 0037). */
   readonly issues: GitHubIssues;
 
-  private constructor(readonly octokit: Octokit) {
-    this.issues = new OctokitIssues(octokit);
+  /** The client's Octokit: every request it makes goes through the client's queue (ADR 0067). */
+  readonly octokit: Octokit;
+  /** This process: the outbox replays only what earlier processes left. */
+  private readonly boot = randomUUID();
+  private readonly outbox: OutboxStore | null;
+
+  private constructor(
+    readonly client: GitHubClient,
+    options: GitHubOptions,
+  ) {
+    this.octokit = client.octokit;
+    this.issues = new OctokitIssues(client.octokit);
+    this.outbox = options.outbox ?? null;
   }
 
-  static async fromGhCli(): Promise<GitHub> {
+  static async fromGhCli(options: GitHubOptions = {}): Promise<GitHub> {
     const { stdout } = await execa("gh", ["auth", "token"]);
-    return new GitHub(new Octokit({ auth: stdout.trim() }));
+    const client = new GitHubClient({ token: stdout.trim(), limits: options.limits, clock: options.clock });
+    return new GitHub(client, options);
   }
 
-  /** `fetch` replaces the network (tests). */
-  static withToken(token: string, fetch?: typeof globalThis.fetch): GitHub {
-    return new GitHub(new Octokit({ auth: token, ...(fetch ? { request: { fetch } } : {}) }));
+  /** `fetch` replaces the network (tests); without `limits`, writes are not spaced. */
+  static withToken(token: string, fetch?: typeof globalThis.fetch, options: GitHubOptions = {}): GitHub {
+    const limits = options.limits ?? (() => UNTHROTTLED);
+    return new GitHub(new GitHubClient({ token, fetch, limits, clock: options.clock }), options);
   }
 
   private split(fullName: string): { owner: string; repo: string } {
@@ -68,9 +107,61 @@ export class GitHub {
     return `https://github.com/${fullName}.git`;
   }
 
+  /**
+   * Comment on an issue or pull request. With an outbox, the comment is recorded first and carries its marker, so a
+   * heart killed while sending it sends it at the next start (replayOutbox), and never twice. A comment that fails
+   * while the heart runs is not kept: the error reaches the caller, which decides.
+   */
   async comment(fullName: string, issueNumber: number, body: string): Promise<void> {
+    if (!this.outbox) return this.postComment(fullName, issueNumber, body);
+    const entry = newOutboxEntry(fullName, issueNumber, body, this.boot, new Date(this.client.queue.now()));
+    this.outbox.add(entry);
+    try {
+      await this.postComment(fullName, issueNumber, `${body}\n\n${outboxMarker(entry.id)}`);
+    } finally {
+      this.outbox.remove(entry.id);
+    }
+  }
+
+  private async postComment(fullName: string, issueNumber: number, body: string): Promise<void> {
     const { owner, repo } = this.split(fullName);
     await this.octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body });
+  }
+
+  /**
+   * Send the comments earlier processes recorded and did not see GitHub take (a heart killed mid-send). A comment
+   * GitHub already has (its marker is on the issue) is only forgotten.
+   */
+  async replayOutbox(): Promise<OutboxReplay> {
+    const done: OutboxReplay = { sent: 0, found: 0, dropped: 0, failed: [] };
+    if (!this.outbox) return done;
+    for (const entry of this.outbox.leftBy(this.boot)) {
+      const { owner, repo } = this.split(entry.repo);
+      const marker = outboxMarker(entry.id);
+      try {
+        const since = new Date(Date.parse(entry.createdAt) - REPLAY_SLACK_MS).toISOString();
+        const comments = await this.octokit.paginate(this.octokit.rest.issues.listComments, {
+          owner,
+          repo,
+          issue_number: entry.number,
+          since,
+          per_page: 100,
+        });
+        if (comments.some((c) => c.body?.includes(marker))) done.found++;
+        else {
+          await this.postComment(entry.repo, entry.number, `${entry.body}\n\n${marker}`);
+          done.sent++;
+        }
+        this.outbox.remove(entry.id);
+      } catch (e) {
+        if (e instanceof RequestError && (e.status === 404 || e.status === 410)) {
+          this.outbox.remove(entry.id);
+          done.dropped++;
+        } else
+          done.failed.push(`${entry.repo}#${entry.number}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    return done;
   }
 
   async openPullRequest(
@@ -119,7 +210,7 @@ export class GitHub {
     });
     const mine = open.filter((pr) => matches(pr.head.ref));
     for (const pr of mine) {
-      await this.octokit.rest.issues.createComment({ owner, repo, issue_number: pr.number, body: comment });
+      await this.comment(fullName, pr.number, comment);
       await this.octokit.rest.pulls.update({ owner, repo, pull_number: pr.number, state: "closed" });
     }
     return mine.map((pr) => pr.number);
@@ -351,7 +442,7 @@ export class GitHub {
   /** Close one pull request, with a comment first that says why. */
   async closePullRequest(fullName: string, number: number, comment: string): Promise<void> {
     const { owner, repo } = this.split(fullName);
-    await this.octokit.rest.issues.createComment({ owner, repo, issue_number: number, body: comment });
+    await this.comment(fullName, number, comment);
     await this.octokit.rest.pulls.update({ owner, repo, pull_number: number, state: "closed" });
   }
 
@@ -385,8 +476,39 @@ export class GitHub {
     }
   }
 
-  async createRelease(fullName: string, tag: string, notes: string): Promise<void> {
+  /**
+   * Publish a GitHub release. Without `kind`, GitHub's defaults; a stable release is marked as the latest, any other
+   * kind is a pre-release.
+   */
+  async createRelease(
+    fullName: string,
+    tag: string,
+    notes: string,
+    kind?: { stable: boolean },
+  ): Promise<void> {
     const { owner, repo } = this.split(fullName);
-    await this.octokit.rest.repos.createRelease({ owner, repo, tag_name: tag, name: tag, body: notes });
+    await this.octokit.rest.repos.createRelease({
+      owner,
+      repo,
+      tag_name: tag,
+      name: tag,
+      body: notes,
+      ...(kind ? { prerelease: !kind.stable, make_latest: kind.stable ? "true" : "false" } : {}),
+    });
+  }
+
+  /** Delete a tag's GitHub release; nothing when it has none. */
+  async deleteRelease(fullName: string, tag: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    const found = await this.octokit.rest.repos.getReleaseByTag({ owner, repo, tag }).catch((e: unknown) => {
+      if (e instanceof RequestError && e.status === 404) return null;
+      throw e;
+    });
+    if (found) await this.octokit.rest.repos.deleteRelease({ owner, repo, release_id: found.data.id });
+  }
+
+  async deleteTag(fullName: string, tag: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    await this.octokit.rest.git.deleteRef({ owner, repo, ref: `tags/${tag}` });
   }
 }

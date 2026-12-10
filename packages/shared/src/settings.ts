@@ -472,6 +472,15 @@ export const SettingsSchema = z.object({
      * 0 reconciles every time cards are read (tests).
      */
     reconcileSeconds: z.number().min(0),
+    /**
+     * The heart's one GitHub client (ADR 0067) sends one request at a time: least milliseconds between two writes
+     * (GitHub asks for one second between mutating requests).
+     */
+    writeSpacingMs: z.number().int().min(0).max(60_000).default(1_000),
+    /** Times one request is sent again after a rate-limit answer (it waits `retry-after` first). */
+    rateLimitRetries: z.number().int().min(0).max(10).default(3),
+    /** Requests of a rate budget kept for writes: below it, reads fail at once until the budget resets. */
+    readReserve: z.number().int().min(0).max(5_000).default(100),
   }),
   /**
    * boros's own releases (ADR 0042, numbering ADR 0061): a daily release, a patch release at once after a rescue or a
