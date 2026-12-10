@@ -125,6 +125,10 @@ so it can be answered from the project alone, and make `recommended` your real r
   the exact new number, with the extension the project uses) plus the registry (`<dir>/migrations.ts`), so such cards
   can run in parallel: boros renumbers them at merge. A scope of `<dir>/migrations/**` stays exclusive; keep it, or
   name the existing file, only for a card that edits or deletes an existing migration.
+- An ADR records a decision. The number of a new ADR in a card is provisional: boros assigns the final one at merge
+  (ADR 0065), renumbering it when another card took that number first and rewriting the branch's links to it. Name a
+  new ADR in a write scope by its name (`docs/adr/*-what.md`), and refer to it in other cards by its title until it
+  merges.
 - Contracts are exact strings, never descriptions. Copy each `consumes` entry verbatim from the produced contracts
   listed in the status file, or from a `produces` of a card in the same `create_cards`; the heart rejects any other
   at once. When only the order matters ("after X is merged"), use `dependsOn`, not a contract.
