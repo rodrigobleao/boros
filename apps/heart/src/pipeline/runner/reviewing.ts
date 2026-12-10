@@ -1,0 +1,363 @@
+import type { Card, Project } from "@boros/shared";
+import { Git } from "../../git";
+import { cardBrief } from "../../project/brief";
+import type { StartSession } from "../../sessions/manager";
+import {
+  type FangReport,
+  parseVerdict,
+  parseVerification,
+  type ReviewFinding,
+  type Verification,
+} from "../../sessions/protocol";
+import type { CheckedOutReferences } from "../ci-heal";
+import { confirmed, findingWithEvidence, followUpsOf, reviewComment, triage, verifierList } from "../review";
+import type { CardRunner } from "../runner";
+import { sameFamilyComment } from "./failover";
+import { type ReviewRoundFindings, rescueRound, roundsAppendix, roundsSummary } from "./rescue-round";
+import { CRASH_REASON, chewRestartMessage, freshSessionNote } from "./resume";
+import { type ChewReview, errorText, type Outcome, restartHead, withFacts } from "./support";
+
+/** The reviewer (chew), the review round of a card run and the verifier of its findings (ADR 0048). */
+export class RunnerReviewing {
+  /** Run the reviewer; its verdict, or its text when the verdict block cannot be read. */
+  async chew(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    risk: Card["risk"],
+    worktree: string,
+    base: string,
+    brief: string,
+    /** The fang whose work is reviewed: the review goes to another family than its AI's when one is eligible. */
+    fangSession?: string,
+  ): Promise<ChewReview> {
+    // Fetched first: the reviewer cannot fetch, and judges the branch against what the default branch is now.
+    const facts = await this.relatedFacts(project, card, worktree);
+    const diff = await new Git(worktree).run("diff", `${base}...HEAD`);
+    const spec: StartSession = {
+      project: project.slug,
+      kind: "chew",
+      role: "chew",
+      risk,
+      title: `Review ${card.id}`,
+      cardId: card.id,
+      cwd: worktree,
+      level: "investigator",
+      instructions: this.d.instructions.chew(facts ? `${brief}\n\n${facts}` : brief, diff),
+      readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
+      skillDirs: [],
+      allowWebSearch: false,
+      avoidFamily: fangSession ? (this.d.sessions.route(fangSession)?.family ?? null) : null,
+    };
+    // A review the heart's restart cut short resumes, with what the reviewer had already read and found.
+    const previous = this.resumable.interrupted("chew", project.slug, card.id, worktree);
+    const chew = this.d.sessions.start(
+      previous ? { ...spec, id: previous.session, resume: previous.runtimeSessionId } : spec,
+    );
+    this.resumable.remember("chew", project.slug, card.id, chew.id, worktree);
+    try {
+      const ask = "Review the change now. Finish with the boros-verdict block.";
+      const reason = this.restarts.get(`${project.slug}/${card.id}`) ?? CRASH_REASON;
+      let turn = await this.sendHeld(
+        project,
+        card,
+        chew.id,
+        previous ? chewRestartMessage(reason, await restartHead(worktree, null, base)) : ask,
+      );
+      if (turn.resumeRefused) {
+        await this.d.backend
+          .comment(project, card, freshSessionNote("chew", reason))
+          .catch((e: unknown) =>
+            this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)),
+          );
+        this.d.sessions.end(chew.id);
+        this.d.sessions.start({ ...spec, id: chew.id });
+        turn = await this.sendHeld(project, card, chew.id, ask);
+      }
+      // A reviewer that could not review at all hands the review to the next eligible AI (ADR 0031).
+      while (turn.isError && turn.unavailable) {
+        if (!(await this.failOver(project, card, chew.id, turn.unavailable))) break;
+        turn = await this.d.sessions.send(chew.id, ask, "heart");
+      }
+      const reviewer = this.d.sessions.route(chew.id);
+      if (reviewer?.sameFamily) {
+        await this.d.backend
+          .comment(project, card, sameFamilyComment(reviewer))
+          .catch((e: unknown) =>
+            this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)),
+          );
+      }
+      const review = turn.text;
+      let verdict = parseVerdict(review);
+      if (!verdict) {
+        turn = await this.sendHeld(project, card, chew.id, "Finish with the boros-verdict block.");
+        verdict = parseVerdict(turn.text);
+      }
+      if (verdict) return { kind: "verdict", verdict, diff };
+      // Never lose the review: its findings may be in the text even when the verdict block cannot be read.
+      const text = review.trim().slice(0, 8_000);
+      return {
+        kind: "unread",
+        text: text
+          ? `The reviewer's verdict could not be read. Its review follows; address what it asks:\n${text}`
+          : "The reviewer did not produce a verdict.",
+      };
+    } finally {
+      this.d.sessions.end(chew.id);
+      this.resumable.forget("chew", project.slug, card.id);
+    }
+  }
+
+  /**
+   * The review of a card run: while the reviewer's findings send the card back, the fang addresses them, up to
+   * `quality.maxReviewRounds` rounds. Each round's fix is committed, and pushed when `push` is set.
+   */
+  async reviewRounds(
+    this: CardRunner,
+    r: {
+      project: Project;
+      card: Card;
+      risk: Card["risk"];
+      worktree: string;
+      base: string;
+      branch: string;
+      hasRemote: boolean;
+      fang: string;
+      references: CheckedOutReferences;
+      pr: number;
+      push: boolean;
+    },
+  ): Promise<
+    { kind: "approved"; rounds: number; report: FangReport | null } | { kind: "stopped"; outcome: Outcome }
+  > {
+    const { project, card, risk, worktree, base, fang } = r;
+    const wt = new Git(worktree);
+    const stopped = (outcome: Outcome) => ({ kind: "stopped" as const, outcome });
+    let report: FangReport | null = null;
+    const asked: ReviewRoundFindings[] = [];
+    // A card retried because its review was exhausted before the rescue round existed goes to it at once (HEART-112).
+    const retry = this.retryOf(project.slug, card.id);
+    const pickedUp = retry?.cause === "review_exhausted";
+    for (let round = 1; ; round++) {
+      if (this.cancelledWhy(project, card))
+        return stopped(await this.cancelled(project, card, fang, worktree));
+      // The card may have changed while the fang worked (a widened scope, new criteria): review the current one.
+      const reviewBrief = cardBrief(
+        project,
+        { ...this.current(project, card), risk },
+        { references: r.references, preyDir: this.d.preyDir },
+      );
+      const widened = await this.widenedFiles(project, this.current(project, card), worktree, base);
+      const findings = await this.reviewRound(
+        project,
+        card,
+        risk,
+        worktree,
+        base,
+        widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
+        r.pr,
+        fang,
+      );
+      if (findings.length === 0) return { kind: "approved", rounds: round, report };
+      asked.push({ round, findings });
+      const exhausted = round >= this.d.settings.get().quality.maxReviewRounds;
+      if ((exhausted || pickedUp) && !(this.d.recovery?.rescueUsed(project.slug, card.id) ?? true)) {
+        const rescued = await this.rescue(r, asked, pickedUp ? (retry?.blocked ?? null) : null);
+        if (rescued.kind === "stopped") return rescued;
+        return rescued.approved
+          ? { kind: "approved", rounds: round + 1, report: rescued.report }
+          : stopped(rescued.outcome);
+      }
+      if (exhausted) {
+        return stopped(
+          await this.stop(
+            project,
+            card,
+            fang,
+            worktree,
+            `Review still requests changes after ${round} rounds:\n${findings.join("\n")}`,
+            "review_exhausted",
+          ),
+        );
+      }
+      this.d.notify(
+        "card.review_changes",
+        `${card.id}: review asked for changes`,
+        findings.slice(0, 3).join("; "),
+        `/p/${project.slug}`,
+      );
+      this.d.sessions.setPhase(fang, "fix");
+      report = await this.converse(
+        project,
+        card,
+        fang,
+        worktree,
+        withFacts(
+          `The review requested changes. Address every finding, then finish with the boros-report block:\n${findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
+          await this.relatedFacts(project, card, worktree),
+        ),
+      );
+      if (!report || this.cancelledWhy(project, card))
+        return stopped(await this.cancelled(project, card, fang, worktree));
+      await this.followUp(project, card, report.findings, fang, worktree, base);
+      if (report.status !== "done")
+        return stopped(
+          await this.stop(project, card, fang, worktree, report.summary, this.blockCause(report)),
+        );
+      await this.recordDecisions(project, card, report, fang);
+      this.keepLessons(project, card, report);
+      await wt.commitAll(`fix(${card.id}): address review findings`);
+      if (r.hasRemote && r.push) await wt.push(r.branch, { rewritten: true });
+    }
+  }
+
+  /**
+   * The rescue round and the review after it (HEART-112): a stronger AI fixes what every review asked, then a normal
+   * review decides. Still requesting changes, the card stops for `review_exhausted` and goes to the digest with the
+   * rounds summed up: there is never a fourth round.
+   */
+  async rescue(
+    this: CardRunner,
+    r: Parameters<CardRunner["reviewRounds"]>[0],
+    asked: ReviewRoundFindings[],
+    earlier: string | null,
+  ): Promise<
+    | { kind: "done"; approved: true; report: FangReport }
+    | { kind: "done"; approved: false; outcome: Outcome }
+    | { kind: "stopped"; outcome: Outcome }
+  > {
+    const { project, card, risk, worktree, base, fang } = r;
+    const fixed = await rescueRound(this, { ...r, rounds: asked, earlier });
+    if (fixed.kind === "stopped") return fixed;
+    if (this.cancelledWhy(project, card))
+      return { kind: "stopped", outcome: await this.cancelled(project, card, fang, worktree) };
+    const current = this.current(project, card);
+    const reviewBrief = cardBrief(
+      project,
+      { ...current, risk },
+      { references: r.references, preyDir: this.d.preyDir },
+    );
+    const widened = await this.widenedFiles(project, current, worktree, base);
+    const findings = await this.reviewRound(
+      project,
+      card,
+      risk,
+      worktree,
+      base,
+      widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
+      r.pr,
+      fang,
+    );
+    if (findings.length === 0) return { kind: "done", approved: true, report: fixed.report };
+    const rounds = [...asked, { round: (asked.at(-1)?.round ?? 0) + 1, findings }];
+    const outcome = await this.stop(
+      project,
+      card,
+      fang,
+      worktree,
+      roundsSummary(rounds, fixed.ai),
+      "review_exhausted",
+      [],
+      roundsAppendix(rounds),
+      "the rescue round was its last chance: no fourth round",
+    );
+    return { kind: "done", approved: false, outcome };
+  }
+
+  /**
+   * One review round of a card run (ADR 0048). Resolves with the findings that send the card back to its fang:
+   * blocking ones that cite evidence or a rule and that the verifier confirmed. Nits and set-aside findings are posted
+   * as one comment on the pull request; pre-existing problems become follow-up cards. An unreadable verdict still
+   * goes to the fang as text, so no change merges unreviewed.
+   */
+  async reviewRound(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    risk: Card["risk"],
+    worktree: string,
+    base: string,
+    brief: string,
+    pr: number,
+    fangId: string,
+  ): Promise<string[]> {
+    const review = await this.chew(project, card, risk, worktree, base, brief, fangId);
+    if (review.kind === "unread") return [review.text];
+    const sorted = triage(review.verdict.verdict, review.verdict.findings);
+    const verified =
+      sorted.blocking.length > 0
+        ? confirmed(
+            sorted.blocking,
+            await this.verify(project, card, risk, worktree, brief, review.diff, sorted.blocking),
+          )
+        : { confirmed: [], rejected: [] };
+    const followUps = followUpsOf(sorted.preExisting);
+    if (followUps.filed.length > 0)
+      await this.followUp(project, card, followUps.filed, fangId, worktree, base);
+    const comment = reviewComment({
+      nits: sorted.nits,
+      unsupported: sorted.unsupported,
+      rejected: verified.rejected,
+      unfiled: followUps.unfiled,
+    });
+    if (comment)
+      await this.d.backend
+        .commentPullRequest(project, card, pr, comment)
+        .catch((e: unknown) =>
+          this.d.notify("heart.problem", `Could not comment on ${card.id}'s pull request`, errorText(e)),
+        );
+    const set = sorted.unsupported.length + verified.rejected.length;
+    if (set > 0)
+      this.d.tell(
+        project.slug,
+        fangId,
+        `Set aside ${set} review finding(s): ${sorted.unsupported.length} without evidence or a rule, ${verified.rejected.length} the verifier did not confirm. They are on the pull request.`,
+      );
+    return verified.confirmed.map(findingWithEvidence);
+  }
+
+  /**
+   * The verifier (brain/protocols/verify.md): a fresh session that checks each blocking finding against the code.
+   * Null when it fails or its answer cannot be read: the caller then sends every finding on.
+   */
+  async verify(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    risk: Card["risk"],
+    worktree: string,
+    brief: string,
+    diff: string,
+    findings: ReviewFinding[],
+  ): Promise<Verification | null> {
+    let id: string | null = null;
+    try {
+      const session = this.d.sessions.start({
+        project: project.slug,
+        kind: "chew",
+        role: "chew",
+        risk,
+        title: `Verify the review of ${card.id}`,
+        cardId: card.id,
+        cwd: worktree,
+        level: "investigator",
+        instructions: this.d.instructions.verify(brief, diff, verifierList(findings)),
+        readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
+        skillDirs: [],
+        allowWebSearch: false,
+      });
+      id = session.id;
+      const turn = await this.d.sessions.send(
+        session.id,
+        "Verify the findings now. Finish with the boros-verification block.",
+        "heart",
+      );
+      return turn.isError ? null : parseVerification(turn.text);
+    } catch (e) {
+      this.d.notify("heart.problem", `The review verifier of ${card.id} failed`, errorText(e));
+      return null;
+    } finally {
+      if (id) this.d.sessions.end(id);
+    }
+  }
+}

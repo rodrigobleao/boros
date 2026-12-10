@@ -4,7 +4,9 @@ import { decideParallelism } from "./parallel";
 import { producedContracts, unknownContracts, unproducedContracts } from "./preflight";
 import { effectiveRisk } from "./risk";
 import { parseScope, scopesOverlap } from "./scope";
-import { blockers, frozenContracts, holder, pickBatch, readyQueue } from "./select";
+import { refreshScope } from "./scope-refresh";
+import { fakeHistory } from "./scope-refresh-testing";
+import { blockers, frozenContracts, holder, pickBatch, planBatch, readyQueue } from "./select";
 
 let n = 0;
 function card(p: Partial<Card> & { id: string }): Card {
@@ -78,6 +80,51 @@ describe("readyQueue", () => {
     const order = readyQueue({ ...base, cards }).map((c) => c.id);
     expect(order).toEqual(["B-5", "B-3", "B-2", "B-1"]);
   });
+
+  it("starts a critical feat before a non-critical fix", () => {
+    const cards = [
+      card({ id: "F-1", type: "fix", createdAt: "2026-01-01T00:00:00Z" }),
+      card({ id: "F-2", priorityCritical: true, version: "v3", createdAt: "2026-01-09T00:00:00Z" }),
+    ];
+    expect(readyQueue({ ...base, cards }).map((c) => c.id)).toEqual(["F-2", "F-1"]);
+    expect(pickBatch({ ...base, cards }, 1).map((c) => c.id)).toEqual(["F-2"]);
+  });
+
+  it("starts a critical fix before a critical feat", () => {
+    const cards = [
+      card({ id: "G-1", priorityCritical: true, createdAt: "2026-01-01T00:00:00Z" }),
+      card({
+        id: "G-2",
+        type: "fix",
+        priorityCritical: true,
+        version: "v3",
+        createdAt: "2026-01-09T00:00:00Z",
+      }),
+    ];
+    expect(pickBatch({ ...base, cards }, 1).map((c) => c.id)).toEqual(["G-2"]);
+  });
+
+  it("ranks a critical card of any type ahead of the critical path", () => {
+    const cards = [
+      card({ id: "H-1" }),
+      card({ id: "H-2", status: "backlog", backlog: "near-term", dependsOn: ["H-1"] }),
+      card({ id: "H-3", type: "chore", priorityCritical: true }),
+    ];
+    expect(readyQueue({ ...base, cards }).map((c) => c.id)).toEqual(["H-3", "H-1"]);
+  });
+});
+
+describe("planBatch with critical cards", () => {
+  it("still lets an aged card go first and hold its files (FIX-99)", () => {
+    const cards = [
+      card({ id: "K-1", writeScope: ["src/shared/**"], createdAt: "2026-01-09T00:00:00Z" }),
+      card({ id: "K-2", writeScope: ["src/shared/**"], createdAt: "2026-01-01T00:00:00Z" }),
+    ];
+    const waited = new Map([["K-1", 3]]);
+    const plan = planBatch({ ...base, cards, waited }, 2);
+    expect(plan.picked.map((c) => c.id)).toEqual(["K-1"]);
+    expect(plan.waiting.has("K-2")).toBe(true);
+  });
 });
 
 describe("pickBatch", () => {
@@ -100,6 +147,34 @@ describe("pickBatch", () => {
     expect(
       pickBatch({ ...base, cards, leased: [holder("X-1", [parseScope("src/**", "web")])] }, 3),
     ).toHaveLength(0);
+  });
+});
+
+describe("refreshed write scopes (FIX-107)", () => {
+  it("starts two Ready cards together once their refreshed scopes no longer overlap", async () => {
+    const history = fakeHistory(
+      {
+        "src/shared.ts": { kind: "deleted" },
+        "src/split.ts": { kind: "moved", to: ["src/split/a.ts", "src/split/b.ts"] },
+      },
+      ["brain/CHANGELOG.md"],
+    );
+    const cards = [
+      card({ id: "E-1", writeScope: ["src/a/**", "brain/CHANGELOG.md", "src/shared.ts"] }),
+      card({ id: "E-2", writeScope: ["src/b/**", "brain/CHANGELOG.md", "src/shared.ts"] }),
+    ];
+    expect(pickBatch({ ...base, cards }, 4)).toHaveLength(1);
+    const refreshed = await Promise.all(
+      cards.map(async (c) => ({
+        ...c,
+        writeScope: (await refreshScope(c.writeScope, c.repo, history)).scope,
+      })),
+    );
+    expect(
+      pickBatch({ ...base, cards: refreshed }, 4)
+        .map((c) => c.id)
+        .sort(),
+    ).toEqual(["E-1", "E-2"]);
   });
 });
 
@@ -222,5 +297,51 @@ describe("consumed contracts nobody produces (FIX-13)", () => {
     const existing = [card({ id: "C-1", produces: ["contract:a@v1"] })];
     const changed = { id: "C-1", consumes: ["contract:a@v1"], produces: [] };
     expect(unknownContracts(existing, [changed])).toContain("C-1 consumes contract:a@v1");
+  });
+});
+
+describe("reservations that cannot clear (FIX-110)", () => {
+  // X-1 runs on src/a.ts; OLD-1, aged, waits for it and reserves src/b.ts too; NEW-1 wants src/b.ts.
+  const board = () => {
+    const cards = [
+      card({ id: "OLD-1", writeScope: ["src/a.ts", "src/b.ts"] }),
+      card({ id: "NEW-1", writeScope: ["src/b.ts"] }),
+    ];
+    return {
+      cards,
+      frozenContracts: new Set<string>(),
+      leased: [holder("X-1", [parseScope("src/a.ts", "web")])],
+      waited: new Map([["OLD-1", 3]]),
+    };
+  };
+
+  it("holds the files for the aged card while what it waits for can end", () => {
+    const plan = planBatch(board(), 4);
+    expect(plan.picked.map((c) => c.id)).toEqual([]);
+    expect(plan.reserved.get("NEW-1")).toMatchObject({ by: "OLD-1", until: "X-1" });
+    expect(plan.reserving).toEqual(new Set(["OLD-1"]));
+    expect(plan.broken).toEqual([]);
+  });
+
+  it("breaks the cycle when what the aged card waits for waits on the card held back", () => {
+    const plan = planBatch(
+      {
+        ...board(),
+        waitsOn: new Map([
+          ["X-1", ["FIX-9"]],
+          ["FIX-9", ["NEW-1"]],
+        ]),
+      },
+      4,
+    );
+    expect(plan.picked.map((c) => c.id)).toEqual(["NEW-1"]);
+    expect(plan.broken).toEqual([{ by: "OLD-1", card: "NEW-1", until: "X-1" }]);
+  });
+
+  it("lets other cards take the files of a released reservation, the aged card still first", () => {
+    const plan = planBatch({ ...board(), released: new Set(["OLD-1"]) }, 4);
+    expect(plan.picked.map((c) => c.id)).toEqual(["NEW-1"]);
+    expect(plan.reserving).toEqual(new Set());
+    expect(plan.waiting.get("OLD-1")).toBeDefined();
   });
 });

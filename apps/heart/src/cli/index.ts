@@ -19,17 +19,26 @@ import { type BorosPaths, borosPaths } from "../paths";
 import { loadPrey } from "../prey/prey";
 import { Projects } from "../projects";
 import { replicaChecks, replicaDir } from "../replica/replica";
+import { AcpAdapter } from "../runtimes/acp";
 import { ClaudeAdapter } from "../runtimes/claude";
 import { CodexAdapter } from "../runtimes/codex";
 import { FakeAdapter } from "../runtimes/fake";
+import { MacKeychain } from "../secrets/keys";
 import { Instructions } from "../sessions/instructions";
 import { SessionManager } from "../sessions/manager";
 import { SettingsStore, settingsPaths } from "../settings/store";
-import { CONTROL_USAGE, controlRequest, sendControl } from "./control";
+import { adoptRelease } from "../update/adopt";
+import { heartService } from "../update/heart-service";
+import { releaseStatus } from "../update/release-status";
+import type { LaunchdService } from "../update/service";
+import { readWaitStatus, waitingMessage, waitStatusFile } from "../volume/wait";
+import { CONTROL_USAGE, controlRequest, runControl, sendControl } from "./control";
 import { expectedHomeId, stateVolumeChecks } from "./doctor";
 import { EVAL_CASES_USAGE, type EvalCasesCommand, parseEvalCaseArgs, runEvalCases } from "./eval-cases";
 import { INSTALL_USAGE, install, HEART_LABEL as LABEL, migrateInstall, plistPath } from "./install";
-import { runIsolationTest } from "./isolation";
+import { type IsolatedRuntime, runIsolationTest } from "./isolation";
+import { KEY_USAGE, readHidden, runKeyCommand } from "./keys";
+import { MOVE_USAGE, move, parseMoveArgs, type ServiceController } from "./move";
 
 const say = (s: string) => process.stdout.write(`${s}\n`);
 const ok = (s: string) => say(`  [ok]   ${s}`);
@@ -139,8 +148,25 @@ async function doctor(paths: BorosPaths, withIsolation: boolean) {
     !codexEnabled,
   );
 
+  // An ACP agent (OpenCode…) plays fang or handoff only after it passes the isolation test below.
+  const acpConfig = settings?.get().runtimes.acp;
+  const acpEnabled = acpConfig?.enabled ?? false;
+  if (acpConfig) {
+    const acp = await new AcpAdapter({ config: () => acpConfig }).status();
+    check(
+      acp.installed || !acpEnabled,
+      acp.installed ? `ACP agent ${acp.version}` : "ACP agent disabled",
+      acp.detail,
+      !acpEnabled,
+    );
+  }
+
   if (withIsolation && settings) {
-    const runtimes: Array<"claude" | "codex"> = codexEnabled ? ["claude", "codex"] : ["claude"];
+    const runtimes: IsolatedRuntime[] = [
+      "claude",
+      ...(codexEnabled ? (["codex"] as const) : []),
+      ...(acpEnabled ? (["acp"] as const) : []),
+    ];
     for (const runtime of runtimes) {
       const r = await runIsolationTest(runtime, paths, settings);
       check(
@@ -206,6 +232,7 @@ async function evals(paths: BorosPaths, args: string[]): Promise<number> {
         claude: new ClaudeAdapter(paths.mounts),
         codex: new CodexAdapter(),
         fake: new FakeAdapter(),
+        acp: new AcpAdapter({ config: () => settings.get().runtimes.acp }),
       },
       transcriptsDir: paths.transcripts,
       usage: { onRateLimit: () => {} },
@@ -239,8 +266,41 @@ async function evals(paths: BorosPaths, args: string[]): Promise<number> {
   }
 }
 
+/** Restarts the heart's agent from its plist file (launchd caches the definition it loaded). */
+async function reloadAgent(service: LaunchdService): Promise<void> {
+  await execa("launchctl", ["bootout", `${service.domain}/${service.label}`], { reject: false });
+  const r = await execa("launchctl", ["bootstrap", service.domain, service.plist], { reject: false });
+  if (r.exitCode !== 0) throw new Error(`launchctl bootstrap failed: ${String(r.stderr).trim()}`);
+}
+
+/**
+ * Moves the heart to the newest release in the release checkout (ADR 0042). Returns false when there is no release
+ * yet, so the caller keeps the heart on main.
+ */
+async function toRelease(paths: BorosPaths): Promise<boolean> {
+  say(`
+Preparing the release checkout ${paths.release}`);
+  const r = await adoptRelease({
+    repo: paths.repo,
+    release: paths.release,
+    home: paths.home,
+    service: heartService(),
+    relaunch: reloadAgent,
+  });
+  if (r.status === "adopted") {
+    ok(`the heart runs ${r.tag} from ${paths.release}; merging into main no longer restarts it`);
+    return true;
+  }
+  if (r.status === "no-release")
+    warn("no vX.Y.Z release yet: the heart runs from main until the first release");
+  else warn(`the heart stays where it runs: ${r.why}`);
+  return false;
+}
+
 async function upgrade(paths: BorosPaths) {
   say("Upgrading boros");
+  // With releases, an upgrade is a move to the newest release; the development checkout is left as it is.
+  if (await toRelease(paths)) return;
   const git = new Git(paths.repo);
   await git.run("pull", "--ff-only");
   await execa("pnpm", ["install", "--frozen-lockfile"], { cwd: paths.repo, stdio: "inherit" });
@@ -285,11 +345,49 @@ async function runInstall(argv: string[]) {
     process.exitCode = 1;
     return;
   }
+  await toRelease(result.paths);
   await pair(result.paths);
   say(
     "\nNext: expose the UI to your devices with  tailscale serve --bg 7414  and open the https://…ts.net address.",
   );
   await doctor(result.paths, false);
+}
+
+/** The heart's launchd agent: stopped with bootout, started again from its (possibly rewritten) plist. */
+function launchdService(): ServiceController {
+  const domain = `gui/${process.getuid?.()}`;
+  if (platform() !== "darwin")
+    return {
+      stop: async () => {
+        warn("not macOS: stop the heart yourself before the copy");
+      },
+      start: async () => {
+        warn("not macOS: start the heart yourself with `pnpm boros start`");
+      },
+    };
+  return {
+    // Not loaded is fine: the heart is stopped either way.
+    stop: async () => {
+      await execa("launchctl", ["bootout", `${domain}/${LABEL}`], { reject: false });
+    },
+    start: async () => {
+      const r = await execa("launchctl", ["bootstrap", domain, plistPath(homedir())], { reject: false });
+      if (r.exitCode !== 0) throw new Error(`launchctl bootstrap failed: ${String(r.stderr).trim()}`);
+    },
+  };
+}
+
+/** `boros move …`: relocates the data and/or projects folder (docs/operations.md). */
+async function runMove(argv: string[]): Promise<number> {
+  const result = await move(parseMoveArgs(argv), {
+    env: process.env,
+    configFile: configFile(),
+    userHome: homedir(),
+    service: launchdService(),
+    doctor: (paths) => doctor(paths, false),
+    say,
+  });
+  return result.status === "moved" ? 0 : 1;
 }
 
 /** The paths of this machine; an invalid config file stops every command with the file and the problem. */
@@ -329,31 +427,57 @@ async function main() {
     case "eval":
       process.exitCode = await evals(paths, rest);
       return;
+    case "move":
+      process.exitCode = await runMove(rest);
+      return;
+    case "key":
+      process.exitCode = await runKeyCommand(rest, {
+        store: new MacKeychain(),
+        ais: () => new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain)).get().ais,
+        readSecret: readHidden,
+        say,
+      });
+      return;
     default: {
       const request = controlRequest([cmd ?? "", ...rest]);
+      const waiting = () => readWaitStatus(waitStatusFile());
+      // `boros status` alone, while the boot step waits for its volume: say so rather than the usage.
+      const waitingNow = !request && cmd === "status" ? waiting() : null;
+      if (waitingNow) return say(waitingMessage(waitingNow));
+      // Which release the heart runs and the newest one (ADR 0042), before the project's status.
+      if (cmd === "status")
+        say(
+          await releaseStatus({ release: paths.release, home: paths.home, repo: paths.repo }).catch(
+            (e: unknown) => `Release: unknown (${e instanceof Error ? e.message : String(e)})`,
+          ),
+        );
+      if (!request && cmd === "status") return;
       if (!request) {
         say("usage: boros <install | start [--demo] | stop | pair | doctor [--isolation] | upgrade>");
         say(`       ${EVAL_USAGE}`);
         say(`       ${EVAL_CASES_USAGE.replaceAll("\n", "\n       ")}`);
         say(`       ${INSTALL_USAGE}`);
+        say(`       ${MOVE_USAGE}`);
+        say(`       ${KEY_USAGE}`);
         say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);
         return;
       }
-      if (!existsSync(paths.cliToken)) {
-        fail(`no CLI token at ${paths.cliToken}: start the heart once (it creates it)`);
-        process.exitCode = 1;
-        return;
-      }
-      const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
-      try {
-        say(
-          await sendControl(
+      // The token and the settings may be on a volume that is not mounted: runControl reports the wait then.
+      const outcome = await runControl(cmd ?? "", {
+        waiting,
+        send: async () => {
+          if (!existsSync(paths.cliToken))
+            throw new Error(`no CLI token at ${paths.cliToken}: start the heart once (it creates it)`);
+          const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
+          return sendControl(
             { token: readFileSync(paths.cliToken, "utf8").trim(), port: settings.get().web.port, fetch },
             request,
-          ),
-        );
-      } catch (e) {
-        fail(e instanceof Error ? e.message : String(e));
+          );
+        },
+      });
+      if (outcome.ok) say(outcome.text);
+      else {
+        fail(outcome.text);
         process.exitCode = 1;
       }
     }

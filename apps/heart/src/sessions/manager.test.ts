@@ -75,6 +75,8 @@ function setup(script: FakeScript = {}) {
     signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0 }),
     // Never restart the test process, whatever this repository's checkout does.
     update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
+    // The memory backend has no CI ("none"), which boros believes only after a few polls.
+    checksPollMs: 1,
   });
   heart.projects.upsert({
     slug: "app",
@@ -716,6 +718,47 @@ describe("routing on the AI list (ADR 0031)", () => {
     expect(turn.unavailable).toEqual({ cause: "rate_limit", resetsAt });
     const switched = sessions.failOver(s.id, turn.unavailable ?? { cause: "rate_limit", resetsAt });
     expect(switched?.until.toISOString()).toBe(resetsAt);
+    sessions.end(s.id);
+  });
+
+  it("logs the fallback and why the AI before it was skipped when a turn's AI rests for quota", async () => {
+    const resetsAt = "2026-12-08T15:00:00.000Z";
+    const { sessions, start } = manager({ quota: () => ({ resetsAt }) });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
+    sessions.failOver(s.id, turn.unavailable ?? { cause: "rate_limit", resetsAt });
+    const log = sessions
+      .messages(s.id)
+      .filter((m) => m.role === "system")
+      .map((m) => m.text);
+    expect(log).toContain(
+      "fake-a-model is unavailable (rate_limit): continuing on codex-b-model, the next in the chain.",
+    );
+    expect(log).toContain(
+      `Routing fang at high risk (its cell): \`codex-b\` takes this. Skipped: \`fake-a\` (rests until ${resetsAt}).`,
+    );
+    sessions.end(s.id);
+  });
+
+  it("starts a new session on the next in the chain while the first rests for quota, and logs why", async () => {
+    const resetsAt = "2026-12-08T15:00:00.000Z";
+    const { sessions, start } = manager({ quota: () => ({ resetsAt }) });
+    const first = start("fang");
+    const turn = await sessions.send(first.id, "work", "heart");
+    sessions.failOver(first.id, turn.unavailable ?? { cause: "rate_limit", resetsAt });
+    sessions.end(first.id);
+    const s = start("fang");
+    expect(sessions.route(s.id)?.ai).toBe("codex-b");
+    expect(sessions.messages(s.id).map((m) => m.text)).toEqual([
+      `Routing fang at high risk (its cell): \`codex-b\` takes this. Skipped: \`fake-a\` (rests until ${resetsAt}).`,
+    ]);
+    sessions.end(s.id);
+  });
+
+  it("logs nothing about routing when the chain's first AI takes the work", () => {
+    const { sessions, start } = manager({});
+    const s = start("fang");
+    expect(sessions.messages(s.id)).toEqual([]);
     sessions.end(s.id);
   });
 

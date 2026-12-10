@@ -56,12 +56,22 @@ export const REMEDY: Record<BlockCause, string> = {
     "The run produced no changes. Read the reason below and implement the card, or report blocked with why.",
   fang_blocked:
     "The fang reported blocked. Read the reason below: do what is possible now, or report blocked again with what is missing.",
-  review_exhausted: "The review kept requesting changes.",
+  review_exhausted:
+    "The review kept requesting changes. Address the findings in the reason below. If the review still requests changes, a stronger AI takes one third round (the rescue role); after that the card goes to the digest.",
   quota_loop: "The run kept being refused for quota.",
   budget_exhausted: "The run used its token budget and its one extension.",
   stalled:
     "The run made no progress for too long, even after a nudge, so boros stopped it and kept its work on the branch. Check what is there and continue from it; avoid whatever hung (a command that never ends, a watcher, a prompt waiting for input).",
 };
+
+/** The note of a retry given back because main was red when the card stopped (FIX-110). */
+export const FREE_RETRY = "main was red when it stopped: retried without spending an attempt";
+
+/** The note of a card blocked by an exhausted review before the rescue round existed, retried once for it (HEART-112). */
+export const RESCUE_PICKUP = "blocked before the rescue round existed: retried once to give it one";
+
+/** The kv key that says a card's rescue round was spent: never a second one, also after a restart (HEART-112). */
+export const rescueKey = (project: string, card: string): string => `rescue-round:${project}/${card}`;
 
 /** The wait before the n-th automatic retry of a cause (n from 1): 10 s doubled each time, at most 5 minutes. */
 export function backoffMs(n: number): number {
@@ -165,8 +175,46 @@ export class RecoveryStore {
     return (this.get(project, card)?.dueAt ?? null) !== null;
   }
 
-  /** Retries whose time has come, oldest first. */
+  /** Whether the card's one rescue round (HEART-112) was spent. */
+  rescueUsed(project: string, card: string): boolean {
+    return this.db.kvGet(rescueKey(project, card)) !== null;
+  }
+
+  /** Spend the card's rescue round, before it starts: a restart never gives it a second one. */
+  spendRescue(project: string, card: string): void {
+    this.db.kvSet(rescueKey(project, card), this.now().toISOString());
+  }
+
+  /**
+   * Cards blocked by an exhausted review before the rescue round existed (HEART-112): each gets one automatic retry,
+   * due now, whose run ends in the rescue round. Counted as that cause's attempt, so it never happens twice. Returns
+   * the cards scheduled.
+   */
+  pickUpExhaustedReviews(): string[] {
+    const picked: string[] = [];
+    const rows = this.db.all<Row>(
+      "SELECT * FROM card_recovery WHERE cause = 'review_exhausted' AND due_at IS NULL",
+    );
+    for (const row of rows) {
+      const record = toRecord(row);
+      if (!record || (record.attempts.review_exhausted ?? 0) > 0) continue;
+      if (this.rescueUsed(record.project, record.card)) continue;
+      this.db.run(
+        "UPDATE card_recovery SET attempts = ?, due_at = ?, note = ? WHERE project = ? AND card_id = ?",
+        JSON.stringify({ ...record.attempts, review_exhausted: 1 }),
+        this.now().toISOString(),
+        RESCUE_PICKUP,
+        record.project,
+        record.card,
+      );
+      picked.push(`${record.project}/${record.card}`);
+    }
+    return picked;
+  }
+
+  /** Retries whose time has come, oldest first; cards blocked before the rescue round get theirs first. */
   due(): RecoveryRecord[] {
+    this.pickUpExhaustedReviews();
     return this.db
       .all<Row>(
         "SELECT * FROM card_recovery WHERE due_at IS NOT NULL AND due_at <= ? ORDER BY due_at",
@@ -186,6 +234,27 @@ export class RecoveryStore {
       project,
       card,
     );
+  }
+
+  /**
+   * Retry at once, without spending an attempt, a card stopped for one of `causes` at or after `since`: a stop main's
+   * red CI caused, not the card (FIX-110). The attempt its pending retry was charged is given back. Returns whether
+   * the card was retried.
+   */
+  retryFree(project: string, card: string, causes: readonly BlockCause[], since: string): boolean {
+    const record = this.get(project, card);
+    if (!record || !causes.includes(record.cause) || record.stoppedAt < since) return false;
+    const attempts: Attempts = { ...record.attempts };
+    if (record.dueAt !== null) attempts[record.cause] = Math.max(0, (attempts[record.cause] ?? 1) - 1);
+    this.db.run(
+      "UPDATE card_recovery SET attempts = ?, due_at = ?, note = ? WHERE project = ? AND card_id = ?",
+      JSON.stringify(attempts),
+      this.now().toISOString(),
+      FREE_RETRY,
+      project,
+      card,
+    );
+    return true;
   }
 
   /** Forget the card's recovery: it is done or cancelled, or the user retried it. */

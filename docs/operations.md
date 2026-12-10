@@ -12,6 +12,7 @@ Setup is in the [README](../README.md). This page covers running, updating and f
 | `boros doctor` | Checks the state volume (mounted, writable, identity file, free space), git, GitHub CLI and its scopes, Tailscale, settings, Claude Code, Codex |
 | `boros doctor --isolation` | Also proves each runtime's sandbox (spends a few tokens) |
 | `boros upgrade` | Pull, install, build, restart; the database migrates on start. Moves the locations an older install kept in the heart's plist to the config file |
+| `boros move [--data-dir <dir>] [--dev-root <dir>]` | Moves the data and/or projects folder, with verification and rollback ([moving folders](#moving-the-data-or-projects-folder)) |
 
 The service is `dev.boros.heart` (launchd). It listens on `127.0.0.1:7414`; `tailscale serve --bg 7414` publishes it
 to your tailnet over HTTPS.
@@ -45,8 +46,36 @@ devRoot: /Volumes/Env/Dev          # the projects folder (projects, boros-settin
   resolved), and no agent may read `state.db` (with `-wal` and `-shm`), `vapid.json`, `cli-token`, `transcripts`
   and the logs at their configured locations.
 
-To move the data or projects folder: stop the heart, move the folder, run `boros install` again and give the new
-location.
+To move the data or projects folder, use [`boros move`](#moving-the-data-or-projects-folder).
+
+### Moving the data or projects folder
+
+`boros move --data-dir <dir>` and/or `--dev-root <dir>` relocates the folders, for example to an external volume:
+
+1. **Checks, changing nothing.** It refuses while a card is in progress (a card `in_progress` or holding a lease in
+   the database) and lists those cards: wait for them, or `bask`, then run it again. It also refuses, before
+   stopping anything, a target that already holds files, overlaps a moved folder, lies on a volume
+   (`/Volumes/<name>`) that is not mounted, is not writable or has too little free space, and a folder that a
+   `BOROS_HOME`, `BOROS_DEV_ROOT`, `BOROS_SETTINGS_DIR` or `BOROS_PREY_DIR` variable sets (the config file would not
+   take effect: unset it first).
+2. **Copy and verify.** It stops the heart (`launchctl bootout`), copies each folder to its target (an APFS clone
+   where possible; sockets and pipes are skipped) and compares the copy's file count and total size with the
+   original, and runs SQLite's `integrity_check` on the copied `state.db`.
+3. **Switch.** The config file gets the new folders; the repository paths in `projects.yaml` are rewritten and
+   committed in `boros-settings` (`chore: move boros folders`); absolute paths stored in the database (its key-value
+   store, such as the folders of resumable sessions) are rewritten; `git worktree repair` runs in every project
+   repository so its card worktrees and itself point at each other again; and the heart's launchd plist (its
+   repository and entry point, when they lived in a moved folder) is rewritten. Then the heart starts and
+   `boros doctor` runs on the new locations.
+4. **Rollback.** When a step before the switch fails, the partial copy is removed, nothing else changes and the heart
+   starts again on the old locations. When a step of the switch fails (the heart's start included), every switched
+   file is restored from its previous content (the `boros-settings` commit is reset, the database values put back),
+   the copies are removed and the heart starts again on the old locations.
+5. **The old folders are kept.** The command prints the `rm -rf` lines to delete them; it never deletes them itself.
+   Check that boros works from the new locations first.
+
+`boros move` does not reinstall the `dev.boros.volume` agent: when the data folder moves to a volume other than the
+one that agent mounts, run `boros install` once afterwards.
 
 ## State volume
 
@@ -59,8 +88,16 @@ external disk (`/Volumes/<name>/…`). The heart then never starts without it:
   mounted (a stray folder left under `/Volumes` does not count), that it is writable and that its identity is the
   pinned one. Otherwise it logs the reason to `heart.err.log`, shows a macOS notification (once an hour for the same
   problem) and exits: it never creates empty state elsewhere.
-- **`dev.boros.heart`** has `KeepAlive` → `PathState` on the state folder: launchd starts the heart when the folder
-  appears and does not restart it while it is missing.
+- **Waiting for the volume.** The heart's launchd agent (`dev.boros.heart`, always kept alive) runs the boot step,
+  `apps/heart/src/boot.ts`. When the data folder or the projects folder lies on a volume (`/Volumes/<name>`) that is
+  not mounted, the boot step creates no folder and opens no database: it logs the wait to
+  `~/Library/Logs/boros/heart.log`, shows one macOS notification naming the missing volume, writes
+  `~/Library/Application Support/boros/volume-wait.json` (the volume, the folder and since when) and checks again
+  every 10 seconds. Once the volume is mounted it removes that file and starts the heart in the same process: no
+  restart of the service is needed. On the local disk the heart starts at once. While it waits, `boros status`
+  prints that boros is waiting for the volume, its path and since when, instead of a connection error. The boot
+  step's own code must be readable: the repository the agent runs (`ProgramArguments`) cannot be on that volume.
+  `boros install` (and `boros upgrade`, for an older plist) sets the boot step as the entry point.
 - **`dev.boros.volume`** (installed when the state folder is under `/Volumes`) runs
   `~/Library/Application Support/boros/mount-volume.sh` at login and whenever a disk mounts (`StartOnMount`). It
   attaches the disk image (found with `hdiutil info` at install, or `BOROS_VOLUME_IMAGE`); when a plain attach
@@ -69,7 +106,8 @@ external disk (`/Volumes/<name>/…`). The heart then never starts without it:
   is `~/Library/Logs/boros-volume.log`. The script lives outside the volume because the repository may be on it.
 
 `boros doctor` reports a missing, unmounted, read-only or foreign state volume, the identity file and the free
-space left on the volume. After changing the volume or the data folder, run `boros install` again.
+space left on the volume. To put the data folder on another volume, use `boros move --data-dir <dir>`; after changing
+the volume itself, run `boros install` again.
 
 ## GitHub token scope (one time)
 
@@ -98,9 +136,34 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
 
 1. It starts only from a `main` commit whose checks are all green.
 2. The version follows semantic versioning, from the Conventional Commits since the last tag (the first is `v0.1.0`).
-3. A `chore(release)` pull request updates `CHANGELOG.md` (Keep a Changelog) and merges after green CI.
+3. A `chore(release)` pull request updates `CHANGELOG.md` (Keep a Changelog) and merges after green CI. It runs
+   `pnpm changelog release <x.y.z>`, which turns the fragments in `brain/changelog.d/` into the brain's version
+   section of `brain/CHANGELOG.md` and removes them.
 4. boros tags it and publishes a GitHub release, whose notes include the `brain/CHANGELOG.md` section.
-5. The heart moves `~/.boros/release` to the tag and restarts, after draining running cards (ADR 0038).
+5. The heart moves `~/.boros/release` to the tag and restarts. A release that changes only the heart restarts at once:
+   agent sessions keep running in the session supervisor and the new heart attaches to them (ADR 0052). A release
+   that replaces the supervisor first drains, the **drain before a supervisor update**: no new card starts, and cards
+   still running after `scheduler.updateDrainMinutes` (default 10) are checkpointed and resume in their own runtime
+   session after the restart (ADR 0038).
+
+**Batched self-updates (FIX-75).** While the heart still follows `main`, merges into boros are collected for
+`scheduler.updateBatchMinutes` (default 45) before the update applies, so merges every few minutes cost one restart
+per window and eat keeps starting cards meanwhile. Once the window closes, a heart-only update restarts at once; only
+one that replaces the supervisor drains (ADR 0052). The board and the head show `update batched: applies at HH:MM
+(N merges)`. A `priority:critical` fix, a rescue, or a change to `apps/heart/src/update/**` or
+`apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead. A heart running releases is not
+batched: a new tag (already a batch, or a patch release for a critical fix or a rescue) applies at the next safe
+point. During the drain before a supervisor update:
+
+- the restart waits for running cards expected to end before the deadline (from their start and the p80 duration of
+  the project's past runs of the same type and risk, falling back to the same type, the whole project, then 60
+  minutes); the others are checkpointed at once;
+- a card in review or merging is never checkpointed: the restart waits for it, even past the deadline;
+- free slots take small Ready cards whose p80 fits before the deadline, never one whose write scope overlaps a running
+  card's; each says `backfill: fits before the update at HH:MM` on its issue;
+- after the restart, the checkpointed cards start again on the first tick, whether or not the project is eating.
+
+`updateBatchMinutes: 0` applies the update at once.
 
 **A rollback** returns to the previous tag by itself: a release that does not load is never started, and one that
 does not become healthy after the restart is undone by the boot guard (ADR 0014). Neither is tried again. To correct
@@ -122,16 +185,61 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 
 | Killed while | After the restart |
 | --- | --- |
-| a fang or a reviewer works | the card goes back to Ready and runs again, on its branch with the work it had, and on its pull request when it had one |
+| a fang works | the fang keeps running in the session supervisor and finishes its turn (at most 30 minutes); then the card goes back to Ready and runs again, on its branch with the work it had, and on its pull request when it had one |
+| a reviewer works | the card goes back to Ready and runs again, as above |
+| a chat's head answers | the same head keeps answering in the session supervisor; an inspector call it made is answered by the new heart, and its answer reaches the chat and its actions run |
 | a card waits for the runtime's quota | the same; if the quota is still used up, it pauses again |
+| a card is held because boros is offline | it stays In progress and resumes in its own session once the internet answers |
 | a card awaits your approval | it still waits, with the same pull request; no agent runs |
 | an approved card merges | it merges without asking again |
 | a card is blocked, even if its run has not let go of it yet | it stays blocked; an automatic retry still happens at the stored time |
+| a rescue round works, or its review | the card runs again on its branch; its rescue round is spent, so it never gets another one (ADR 0053) |
 | a `lick all` interview runs | the same chat and queue; an autonomous interview is told to continue |
+
+Agent sessions run in the **session supervisor** (ADR 0052), not in the heart, which is why they outlive it. If the
+supervisor itself dies (its log is `logs/supervisor.log`), the sessions it ran are **lost**: each one's chat says so, a
+`heart.problem` notification tells you, a card whose fang was lost stops its run with that error (its work stays
+on its branch), and the next session starts a new supervisor. A self-update that changes the supervisor's code
+(`apps/supervisor`, the runtime adapters in `apps/heart/src/runtimes`) or the dependencies (`pnpm-lock.yaml`, a
+`package.json`) replaces it by itself after the drain before a
+supervisor update (see [releases](#releases-and-rollback)): its sessions end cleanly, never lost, and the next heart
+starts the new supervisor. When the heart attaches, both agree on a protocol version: a heart one version ahead speaks
+the older supervisor's, and a heart that cannot speak it refuses it with the reason in its log.
 
 **The crash-only suite** (`pnpm test:crash`, part of `pnpm check` and a CI job on every pull request) proves this:
 each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
 sends it SIGKILL in one of these states and starts another on the same folders.
+
+### The rescue round
+
+When the review still requests changes after `quality.maxReviewRounds` rounds, a stronger AI takes **one** third round
+(ADR 0053): the `rescue` role of Settings > AI (by default Fable, then Opus), briefed with every review's findings. A
+normal review follows. If it still requests changes the card is blocked for `review_exhausted` and the digest lists it
+with the three rounds summed up; there is never a fourth round, also after a restart or a retry. Cards already blocked
+for `review_exhausted` when this arrived are retried once automatically to get their rescue round. Reorder the rescue
+row to change which AI goes first.
+
+## Losing the internet
+
+boros pauses cleanly when the Mac loses its connection, and resumes by itself (FIX-77). A failed call to GitHub or a
+runtime that looks like a lost connection (`ENOTFOUND`, `ECONNRESET`, `fetch failed`, "Connection error"…) makes the
+heart probe the internet (`HEAD https://api.github.com`); only when that fails too is boros **offline**:
+
+- running cards are **held**, never blocked: a fang waits in its turn with its session open, or its run stops with
+  its worktree and session kept; the card stays In progress;
+- nothing new starts (the scheduler, `bite`, automatic retries, lessons, interviews and self-updates wait);
+- GitHub card writes (status, edits, comments) go to an ordered outbox in the state database; the card cache takes
+  them at once and reconciles with GitHub stop until they are applied;
+- one `machine.problem` notification says `boros is offline since HH:MM`; failed reconciles notify nothing more;
+- the board, `boros status` and the head's facts show `Offline since HH:MM`.
+
+The heart probes every 30 seconds. When the internet answers, it applies the queued writes in order, sends one
+`boros is back online` notification saying how long the outage lasted, and resumes each held card in its own session
+(on its branch, in its worktree). The offline state, the held cards and the outbox are kept in the state database: a
+restart during the outage keeps the held cards In progress (never back to Ready) and resumes them once online. Quota
+windows are not touched by an outage.
+
+A network error while the probe answers is a blip: it is handled as before (a `machine.problem` at most once per hour).
 
 ## State replica and snapshots
 
@@ -159,6 +267,15 @@ Every value is in **Settings** in the app. Only the values you change are stored
 committed automatically a few minutes after the last change. To go back to a default, use **Reset** next to the
 value. The change log is at the bottom of the page and in `changelog.jsonl`.
 
+**AI** has two tabs. **Tools** lists each runtime (enabled, installed, logged in, isolated, the models it offers) and
+the AIs of the catalogue with their health and quota; **Add AI** offers installed subscription or local runtimes only,
+and removing an AI names the cells that use it. **Routing** is the role × risk matrix: tap a cell to edit its chain; a
+cell says whether it is set here or inherited from the row default, and shows every rule that passed over its first
+choice (resting, not installed, not isolated, a missing capability, a runtime that is off, the author's family).
+Saving asks for Face ID and warns when a role is left with no usable AI. **Who takes this?** shows each role's chain
+for a card (`project/CARD-1`) or a risk. Settings files of the AI list or the older roles matrix still load: they are
+converted to the matrix with the same picks.
+
 ### Cards that share files
 
 Two Ready cards whose write scopes overlap may run at once: the later one to merge resolves the conflict in its
@@ -169,8 +286,13 @@ package manager before the fang sees what is left.
   overlap wait, as before.
 - `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles and changelogs (`CHANGELOG.md`,
   `changelog.d/`, `.changeset/`).
-- `scheduler.exclusivePaths`: globs two cards never write at once, besides migrations (`migrations/`,
-  `migrations.*`). Two folder scopes overlap on an exclusive path when the repository tracks a matching file under
+- `scheduler.exclusivePaths`: globs two cards never write at once, besides existing migrations (`migrations/`,
+  `migrations.*`). Adding a numbered migration never waits (ADR 0052): a scope naming a file that does not exist yet
+  (`db/migrations/0020-what.ts`, or `db/migrations/*-what.ts` for whichever number is free) and the registry next to
+  the folder (`db/migrations.ts`) are shared by any number of cards. When a card merges, the heart renumbers its new
+  migrations after the highest on the default branch (in merge order, their `version` and every reference with
+  them) and merges the registry keeping both sides' lines; a scope over the whole migrations folder, or one that
+  names an existing migration, still waits. Two folder scopes overlap on an exclusive path when the repository tracks a matching file under
   the shared folder (read with `git ls-files`, every 5 minutes and after each merge; if it cannot be read, every
   folder overlap waits). Two cards whose plans name the same code symbol in backticks, and refactor cards, also wait.
 - `scheduler.maxConflictShare` (default 0.3): when more than this share of the project's last 20 merges needed
@@ -185,6 +307,35 @@ it (FIX-99). The cards held back say so: `src/heart.ts is reserved for HEART-106
 starts a card respects reservations: eat, Self-consumption, a resumed card, an urgent or critical fix, and
 `bite <id>`, which answers with the reservation instead of starting the card. Cards that touch no reserved file keep
 filling free slots, and two aged cards on the same files start in their priority order.
+
+Write scopes follow the code (FIX-107). Before each tick plans, and again whenever a card starts (eat, `bite <id>`
+on a project that is not eating, a resume after a restart, an express fix), a Ready card's plain paths (never globs, never other repositories' paths) are read against the project's default
+branch, counting only merges since the card was planned or last refreshed:
+
+- a file a merge split into modules, keeping the file, adds the modules; a file a merge renamed or split and deleted
+  is replaced by where its content went (git's rename, or new files holding at least half of its lines);
+- a changelog a release assembles from `changelog.d/` fragments (such as `brain/CHANGELOG.md`) is dropped;
+- a file deleted with no successor is dropped; a path never on the default branch is a file the card creates and stays.
+
+Each change is a comment on the card ("Write scope refreshed") and an `update_card` entry in the undo log. When a
+deleted file's content went nowhere clearly, or the refresh would leave the card with no path, boros's judge decides
+(replace, drop or keep the path; keep the old scope or block the card) and the card does not start until it has;
+nothing is added to a scope without that decision. On the first boot with FIX-107, every backlog and Ready card of
+each project is refreshed once (kv `scope-refresh.once:<project>`); a backlog card's unclear paths are dropped
+instead of asked about, since it is planned again when promoted.
+
+### Quota readings
+
+boros never calls a model only to read quota. It reads the quota from the work agents already do: Claude's rate limit
+events and its refusals, and Codex's rate limits. Each reading is stored as a fraction of the window (0..1), with its
+time and its source.
+
+- A window's reading expires at its reset time, or once it is older than the window. With no newer reading, the
+  window shows "unknown since <time>" in the app, the digest and the head's status file. Eats then resume as after
+  a reset, and Always Feasting does not run while the weekly window is unknown that way.
+- `runtimes.<runtime>.plan`: your subscription plan, e.g. `max-20x`. Change it when you switch plans: boros
+  clears that runtime's readings and notes "plan or limits changed" in every project's digest. boros does the same
+  when the runtime's use drops without a reset, or when it accepts work while its window is stored as used up.
 
 ## Disk
 
@@ -211,6 +362,31 @@ as of the last sweep, and the machine's free space. Under `scheduler.minFreeDisk
 starts, the janitor sweeps at once, and a time-sensitive `disk.low` push is sent (at most once an hour; ADR 0029).
 Other machine problems (the network, memory) stay `machine.problem`, which is `active`.
 
+## A red main
+
+A red default branch stops the line (FIX-110). The heart reads CI on each repository's default branch every two
+minutes, after each merge and whenever a card's CI fails.
+
+- A failure is first suspected: its failed jobs run again. If they pass, it was a flaky test: a non-critical
+  `Flaky CI …` card is filed (Ready with the test files the log names, otherwise in the near-term backlog) and no
+  incident opens.
+- If they fail again (or no re-run shows up within 15 minutes), the incident opens: one time-sensitive `main.red`
+  push, no new card starts on that repository (automatic retries wait too), and a critical fix card is filed with the
+  failing jobs' log (on its issue and in its fang's brief) and the commits since the last green main. It starts first,
+  by an eat or a bite, beside the slots and past any reservation or shared-file limit.
+- A card whose CI fails while main is red is not blocked and is charged no attempt: it waits, then CI runs again on its
+  branch rebased on the fixed main.
+- If the fix card ends blocked or cancelled, boros reverts the culprit merge (the first commit since the last green
+  main whose CI failed) in a pull request `fix/<FIX>-revert-<sha>`. Once its CI passes it waits in the approvals
+  panel as the fix card's high-risk merge (`card.high_risk_approval`): it merges only after the user reviews and
+  approves it (Face ID), and stays open if main turns green first.
+- When main is green again the incident closes: cards blocked during it for `ci_failed` or `conflict` are retried at
+  once without spending an attempt, a fix card that had not finished is cancelled, and the digest notes the incident.
+- The incident is kept in the state database (`kv` keys `main-health:<project>/<repo>`): it survives a restart.
+
+The scheduler also never lets a reservation (FIX-99) stall the line: one held more than an hour is released, and a
+reservation that waits on a card which itself waits on the card held back (a cycle) is broken; both are logged.
+
 ## CI runners
 
 CI runs on three self-hosted GitHub Actions runners on the boros Mac (label `boros`), so it does not depend on
@@ -224,6 +400,8 @@ GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs fo
 - Update: the runner updates itself; to reinstall, `./svc.sh uninstall`, `./config.sh remove`, then configure again
   with a token from `gh api -X POST repos/rodrigobleao/boros/actions/runners/registration-token`.
 - The runners need the state volume mounted; while it is not, jobs wait in the queue.
+- The runners share the Mac with each other and with card sessions, so a test's wall-clock time can be many times its
+  time alone. `apps/ui` runs its tests with two workers (`--maxWorkers=2`) for that reason.
 
 ## Troubleshooting
 
@@ -237,6 +415,7 @@ GitHub-hosted minutes (on 2026-12-08 the hosted runners stopped starting jobs fo
 | GitHub errors | `gh auth status`; the token needs the `project` scope (`gh auth refresh -s project`) |
 | Cloning a private repository fails (new project, strike) | `gh auth setup-git` (done by `boros install`) |
 | The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays` |
+| A notification says boros is waiting for its volume; `boros status` says so too | Mount the volume it names (the `dev.boros.volume` agent retries by itself): the heart starts within 10 seconds |
 | The heart does not start, a notification says boros heart is stopped | The state volume is missing or not the right one: `boros doctor`, then mount it or run `boros install` |
 | Anything else | `~/Library/Logs/boros/heart.err.log` and `heart.log` |
 | The heart or `boros` stops with `invalid boros config …` | Fix the file it names (`~/.config/boros/config.yaml`) or delete it and run `boros install` |

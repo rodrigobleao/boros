@@ -1,4 +1,4 @@
-import { BacklogLane, type Card, CardDetails } from "@boros/shared";
+import { BacklogLane, type Card, CardCost, CardDetails } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -183,6 +183,18 @@ export function CardActions({
   );
 }
 
+/** What the card actually cost so far, per phase. */
+function useCardCost(project: string, id: string) {
+  return useQuery({
+    queryKey: ["card-cost", project, id],
+    queryFn: async () =>
+      CardCost.parse(
+        await api("GET", `/api/usage/cards/${encodeURIComponent(project)}/${encodeURIComponent(id)}`),
+      ),
+    refetchInterval: 60_000,
+  });
+}
+
 /** The card's live state, refreshed whenever the heart pushes an update that may have changed it. */
 function useCardDetails(project: string, id: string) {
   const qc = useQueryClient();
@@ -281,17 +293,6 @@ function CardEditForm({
           </select>
         </label>
       )}
-      {fields.includes("tokenBudget") && (
-        <label className="flex flex-col gap-1">
-          <span className="text-muted">Token budget</span>
-          <input
-            value={form.tokenBudget}
-            onChange={(e) => change({ tokenBudget: e.target.value })}
-            inputMode="numeric"
-            className={INPUT}
-          />
-        </label>
-      )}
       {fields.includes("priorityCritical") && (
         <label className="flex items-center gap-2">
           <input
@@ -356,6 +357,7 @@ export function CardDetailsModal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const details = useCardDetails(project, card.id);
+  const cost = useCardCost(project, card.id);
   const pending = useIsPending(project, card.id);
   // The card as it was when editing started; null while viewing.
   const [editing, setEditing] = useState<Card | null>(() => (startEditing && isEditable(card) ? card : null));
@@ -418,7 +420,7 @@ export function CardDetailsModal({
                     Could not load the live state: {details.error.message}
                   </p>
                 )}
-                {details.data && <Fields fields={liveFields(details.data)} />}
+                {details.data && <Fields fields={liveFields(details.data, cost.data)} />}
                 {details.data && (
                   <nav aria-label="Card sessions" className="mt-2 flex flex-wrap gap-3">
                     {cardChatLinks(details.data).map((l) => (

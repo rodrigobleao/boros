@@ -49,6 +49,8 @@ function resolvePaths(env: NodeJS.ProcessEnv) {
     /** The boros repository (the tool). */
     repo,
     brain: join(repo, "brain"),
+    /** The checkout the heart runs releases from (ADR 0042): never a place to work in. */
+    release: join(home, "release"),
     uiDist: join(repo, "apps/ui/dist"),
     /** Machine-local state: never synced. */
     home,

@@ -1,7 +1,8 @@
-import type { EventName, RuntimeId, UsageSnapshot } from "@boros/shared";
+import type { EventName, RuntimeId, UsageForecast, UsageSnapshot } from "@boros/shared";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import type { AgentEvent, QuotaReading } from "../runtimes/types";
+import { WindowCapacity } from "./capacity";
 
 type RateLimitEvent = Extract<AgentEvent, { type: "rate_limit" }>;
 export type QuotaWindow = "session" | "weekly";
@@ -20,18 +21,68 @@ export interface QuotaRefusal {
 const RESET_DRIFT_MS = 5 * 60_000;
 
 /**
+ * How far a window's use may fall between two readings of the same window before boros takes it as a change of plan
+ * or limits: within one window use only grows, but a rolling window may give back a little.
+ */
+const LIMITS_DROP = 0.05;
+
+/** One window's last reading, as stored: `used` is a fraction 0..1. */
+interface Reading {
+  used: number | null;
+  resetsAt: string | null;
+  minutes: number | null;
+  /** When it was read; null when never. */
+  at: string | null;
+  source: string | null;
+}
+
+interface Readings {
+  session: Reading;
+  weekly: Reading;
+  at: string;
+}
+
+const EMPTY: Reading = { used: null, resetsAt: null, minutes: null, at: null, source: null };
+
+/** A fraction as the percentage the snapshot shows, without float noise (0.42 -> 42). */
+function percent(used: number): number {
+  return Math.round(used * 1e6) / 1e4;
+}
+
+/**
+ * When a reading stops telling anything: at its reset time, or once it is older than its window (the window has
+ * rolled over since). Null when neither is known.
+ */
+export function readingExpiry(r: {
+  resetsAt: string | null;
+  minutes: number | null;
+  at: string | null;
+}): number | null {
+  const times: number[] = [];
+  const reset = r.resetsAt ? Date.parse(r.resetsAt) : Number.NaN;
+  if (Number.isFinite(reset)) times.push(reset);
+  const read = r.at ? Date.parse(r.at) : Number.NaN;
+  if (Number.isFinite(read) && r.minutes) times.push(read + r.minutes * 60_000);
+  return times.length > 0 ? Math.min(...times) : null;
+}
+
+/**
  * Plan usage per runtime, as reported by the runtime itself in the common window shape (Claude: rate limit
- * events from the Agent SDK; Codex: the rate limits in its JSON events).
- * Never estimated into a number the runtime did not give: missing data stays null ("unknown").
+ * events from the Agent SDK and its refusals; Codex: the rate limits in its JSON events). Readings come only from
+ * work the runtimes do anyway: no model call is ever made only to read quota.
+ * Never estimated into a number the runtime did not give: missing or expired data is null ("unknown").
  */
 export class UsageTracker {
-  private latest = new Map<RuntimeId, UsageSnapshot>();
+  private latest = new Map<RuntimeId, Readings>();
   private lastRejectedAt: number | null = null;
   private refusals = 0;
   private lastRefusal: QuotaRefusal | null = null;
   /** When the quota reader of each runtime last ran, whatever its outcome. */
   private lastReadAt = new Map<RuntimeId, number>();
   private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow) => void> = [];
+  private changeListeners: Array<(runtime: RuntimeId, why: string) => void> = [];
+  /** Learned window capacity and the cost boros consumed, from the usage ledger (HEART-53). */
+  readonly capacity: WindowCapacity;
 
   constructor(
     private readonly db: Db,
@@ -39,50 +90,114 @@ export class UsageTracker {
     private readonly notify: (event: EventName, title: string, body: string) => void,
     private readonly weeklyReserve: () => number,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+    /** The plan the user says each runtime is on (Settings); a change clears the runtime's readings. */
+    private readonly plan: (runtime: RuntimeId) => string = () => "",
+  ) {
+    this.capacity = new WindowCapacity(db, now);
+  }
 
+  /**
+   * The runtime's windows as they stand now. A window whose reading expired (reset time passed, or older than the
+   * window) reads as unknown since its expiry, until a new reading comes.
+   */
   get(runtime: RuntimeId): UsageSnapshot {
-    const known = this.latest.get(runtime) ?? this.stored(runtime);
-    if (known) {
-      this.latest.set(runtime, known);
-      return known;
+    this.followPlan(runtime);
+    const known = this.raw(runtime);
+    if (!known) {
+      return {
+        runtime,
+        session: {
+          usedPct: null,
+          resetsAt: null,
+          minutes: null,
+          readAt: null,
+          source: null,
+          unknownSince: null,
+        },
+        weekly: {
+          usedPct: null,
+          resetsAt: null,
+          minutes: null,
+          readAt: null,
+          source: null,
+          unknownSince: null,
+        },
+        source: "unknown",
+        at: this.now().toISOString(),
+      };
     }
-    return {
-      runtime,
-      session: { usedPct: null, resetsAt: null, minutes: null },
-      weekly: { usedPct: null, resetsAt: null, minutes: null },
-      source: "unknown",
-      at: this.now().toISOString(),
+    return this.view(runtime, known);
+  }
+
+  private view(runtime: RuntimeId, r: Readings): UsageSnapshot {
+    const now = this.now().getTime();
+    const window = (w: Reading): UsageSnapshot["session"] => {
+      const expiry = w.at ? readingExpiry(w) : null;
+      const expired = expiry !== null && expiry <= now;
+      return {
+        usedPct: expired || w.used === null ? null : percent(w.used),
+        resetsAt: w.resetsAt,
+        minutes: w.minutes,
+        readAt: w.at,
+        source: w.source,
+        unknownSince: expired && expiry !== null ? new Date(expiry).toISOString() : null,
+      };
     };
+    return { runtime, session: window(r.session), weekly: window(r.weekly), source: "runtime", at: r.at };
+  }
+
+  private raw(runtime: RuntimeId): Readings | null {
+    const known = this.latest.get(runtime) ?? this.stored(runtime);
+    if (known) this.latest.set(runtime, known);
+    return known;
   }
 
   /**
    * The last reading saved before this heart started. Readings come only from running agents, so without it a heart
    * restarted while an eat waits for the quota would know nothing and wait forever.
    */
-  private stored(runtime: RuntimeId): UsageSnapshot | null {
+  private stored(runtime: RuntimeId): Readings | null {
     const row = this.db.get<{
       at: string;
-      session_pct: number | null;
+      session_used: number | null;
       session_resets_at: string | null;
-      weekly_pct: number | null;
+      session_minutes: number | null;
+      session_at: string | null;
+      session_source: string | null;
+      weekly_used: number | null;
       weekly_resets_at: string | null;
+      weekly_minutes: number | null;
+      weekly_at: string | null;
+      weekly_source: string | null;
     }>(
-      "SELECT at, session_pct, session_resets_at, weekly_pct, weekly_resets_at FROM usage WHERE runtime = ? ORDER BY at DESC LIMIT 1",
+      `SELECT at, session_used, session_resets_at, session_minutes, session_at, session_source,
+              weekly_used, weekly_resets_at, weekly_minutes, weekly_at, weekly_source
+       FROM usage WHERE runtime = ? ORDER BY at DESC, rowid DESC LIMIT 1`,
       runtime,
     );
     if (!row) return null;
     return {
-      runtime,
-      session: { usedPct: row.session_pct, resetsAt: row.session_resets_at, minutes: null },
-      weekly: { usedPct: row.weekly_pct, resetsAt: row.weekly_resets_at, minutes: null },
-      source: "runtime",
+      session: {
+        used: row.session_used,
+        resetsAt: row.session_resets_at,
+        minutes: row.session_minutes,
+        at: row.session_at,
+        source: row.session_source,
+      },
+      weekly: {
+        used: row.weekly_used,
+        resetsAt: row.weekly_resets_at,
+        minutes: row.weekly_minutes,
+        at: row.weekly_at,
+        source: row.weekly_source,
+      },
       at: row.at,
     };
   }
 
+  /** Every runtime read so far, as it stands now. */
   all(): UsageSnapshot[] {
-    return [...this.latest.values()];
+    return [...this.latest.keys()].map((runtime) => this.get(runtime));
   }
 
   rateLimitedRecently(windowMs = 10 * 60_000): boolean {
@@ -99,13 +214,9 @@ export class UsageTracker {
     return this.refusals > mark ? this.lastRefusal : null;
   }
 
-  /**
-   * The session window's use in percent, null when unknown: also once its reset time has passed, as the reading is of
-   * the previous window and nothing may be running to bring a new one.
-   */
+  /** The session window's use in percent, null when unknown: also once its reading expired. */
   currentSessionPct(runtime: RuntimeId): number | null {
-    const { usedPct, resetsAt } = this.get(runtime).session;
-    return resetsAt && Date.parse(resetsAt) <= this.now().getTime() ? null : usedPct;
+    return this.get(runtime).session.usedPct;
   }
 
   /**
@@ -141,9 +252,11 @@ export class UsageTracker {
         type: "rate_limit",
         window,
         windowMinutes: w.windowMinutes,
-        utilizationPct: w.usedPct,
+        // The reader reports a percentage; readings are kept as a fraction 0..1.
+        utilization: w.usedPct === null ? null : w.usedPct / 100,
         resetsAt: w.resetsAt,
         rejected: false,
+        source: "quota_reader",
       });
     }
     return true;
@@ -154,26 +267,167 @@ export class UsageTracker {
     this.resetListeners.push(listener);
   }
 
+  /** Called when a runtime's plan or limits changed (its readings were cleared), with why boros thinks so. */
+  onLimitsChanged(listener: (runtime: RuntimeId, why: string) => void): void {
+    this.changeListeners.push(listener);
+  }
+
   onRateLimit(runtime: RuntimeId, e: RateLimitEvent): void {
+    this.followPlan(runtime);
     if (e.rejected) {
       this.lastRejectedAt = this.now().getTime();
       this.refusals++;
       this.lastRefusal = { runtime, window: e.window, resetsAt: e.resetsAt };
     }
-    const prev = this.get(runtime);
-    const reset = this.isReset(prev[e.window].resetsAt, e);
-    const window = { usedPct: e.utilizationPct, resetsAt: e.resetsAt, minutes: e.windowMinutes };
-    const next: UsageSnapshot = {
-      ...prev,
-      ...(e.window === "session" ? { session: window } : { weekly: window }),
-      source: "runtime",
-      at: this.now().toISOString(),
+    const stored = this.raw(runtime)?.[e.window] ?? EMPTY;
+    if (e.rejected) this.recordCapacity(runtime, e, stored);
+    const reset = this.isReset(stored.resetsAt, e);
+    if (!reset && this.dropped(stored, e)) {
+      this.limitsChanged(
+        runtime,
+        `the ${e.window} window read ${Math.round(percent(stored.used ?? 0))}% then ${Math.round(percent(e.utilization ?? 0))}% without a reset`,
+      );
+    }
+    const prev = this.raw(runtime) ?? { session: EMPTY, weekly: EMPTY, at: this.now().toISOString() };
+    const at = this.now().toISOString();
+    const reading: Reading = {
+      used: e.utilization,
+      resetsAt: e.resetsAt,
+      minutes: e.windowMinutes,
+      at,
+      source: e.source,
     };
-    this.latest.set(runtime, next);
-    this.save(runtime, next);
-    this.hub.publish({ type: "usage.updated", usage: next });
-    this.thresholds(runtime, next);
-    if (reset) this.announceReset(runtime, e.window, reset, next);
+    const next: Readings = { ...prev, [e.window]: reading, at };
+    this.store(runtime, next);
+    const view = this.view(runtime, next);
+    this.thresholds(runtime, view);
+    if (reset) this.announceReset(runtime, e.window, reset, view);
+  }
+
+  /**
+   * A refusal says the window is used up: the cost boros consumed on the runtime since the window started is a sample
+   * of its capacity. A window refused again (a retry) counts once.
+   */
+  private recordCapacity(runtime: RuntimeId, e: RateLimitEvent, stored: Reading): void {
+    const resetsAt = e.resetsAt ?? stored.resetsAt;
+    const minutes = e.windowMinutes ?? stored.minutes;
+    const reset = resetsAt ? Date.parse(resetsAt) : Number.NaN;
+    if (!Number.isFinite(reset) || !minutes) return;
+    const start = reset - minutes * 60_000;
+    const key = `capacity.${runtime}.${e.window}.${Math.floor(start / RESET_DRIFT_MS)}`;
+    if (this.db.kvGet(key)) return;
+    if (this.capacity.record(runtime, e.window, new Date(start)) !== null) this.db.kvSet(key, "1");
+  }
+
+  /**
+   * Fire usage.reset for each window boros consumed whose stored reset time has passed, once per window, so work
+   * paused on it resumes without a model call to read quota. A window boros made no call on fires nothing.
+   */
+  checkResets(): void {
+    const now = this.now().getTime();
+    const runtimes = new Set<RuntimeId>(this.latest.keys());
+    for (const r of this.db.all<{ runtime: RuntimeId }>("SELECT DISTINCT runtime FROM usage")) {
+      runtimes.add(r.runtime);
+    }
+    for (const runtime of runtimes) {
+      const known = this.raw(runtime);
+      if (!known) continue;
+      for (const window of ["session", "weekly"] as const) {
+        const w = known[window];
+        const reset = w.resetsAt ? Date.parse(w.resetsAt) : Number.NaN;
+        if (!w.resetsAt || !Number.isFinite(reset) || reset > now) continue;
+        const length = (w.minutes ?? (window === "weekly" ? 7 * 1440 : 300)) * 60_000;
+        // A reading left from long ago says nothing about a reset happening now.
+        if (now - reset > length) continue;
+        if (!this.capacity.consumedSince(runtime, new Date(reset - length))) continue;
+        this.announceReset(runtime, window, w.resetsAt, this.view(runtime, known));
+      }
+    }
+  }
+
+  /**
+   * Per window: used %, reset time, forecast exhaustion time and its confidence. The forecast extrapolates the cost
+   * burned in the last 60 minutes against the learned capacity, or else the provider's own percentage over that hour.
+   * No reading, or one that expired, is null, never zero.
+   */
+  forecasts(runtime: RuntimeId): UsageForecast[] {
+    const snapshot = this.get(runtime);
+    const nowMs = this.now().getTime();
+    return (["session", "weekly"] as const).map((window): UsageForecast => {
+      const w = snapshot[window];
+      const base: UsageForecast = {
+        runtime,
+        window,
+        usedPct: w.usedPct,
+        resetsAt: w.resetsAt,
+        exhaustsAt: null,
+        confidence: null,
+        basis: null,
+        capacityUsd: null,
+        samples: 0,
+      };
+      const estimate = this.capacity.estimate(runtime, window);
+      if (estimate) {
+        base.capacityUsd = Math.round(estimate.costUsd * 1e4) / 1e4;
+        base.samples = estimate.samples;
+      }
+      const reset = w.resetsAt ? Date.parse(w.resetsAt) : Number.NaN;
+      if (w.usedPct === null || !Number.isFinite(reset) || reset <= nowMs) return { ...base, usedPct: null };
+      const left = Math.max(0, 1 - w.usedPct / 100);
+      const burn = this.capacity.burnPerHour(runtime);
+      if (estimate && burn > 0) {
+        const hours = (estimate.costUsd * left) / burn;
+        return {
+          ...base,
+          exhaustsAt: new Date(nowMs + hours * 3_600_000).toISOString(),
+          confidence: estimate.confidence,
+          basis: "capacity",
+        };
+      }
+      const rate = this.providerRate(runtime, window, w.resetsAt ?? "", w.usedPct / 100, nowMs);
+      if (rate !== null && rate > 0) {
+        return {
+          ...base,
+          exhaustsAt: new Date(nowMs + (left / rate) * 3_600_000).toISOString(),
+          confidence: "low",
+          basis: "provider",
+        };
+      }
+      return base;
+    });
+  }
+
+  /** The window's use per hour (fraction) between the oldest reading of this window in the last hour and now. */
+  private providerRate(
+    runtime: RuntimeId,
+    window: QuotaWindow,
+    resetsAt: string,
+    usedNow: number,
+    nowMs: number,
+  ): number | null {
+    const row = this.db.get<{ used: number | null; at: string | null }>(
+      `SELECT ${window}_used AS used, ${window}_at AS at FROM usage
+       WHERE runtime = ? AND ${window}_resets_at = ? AND ${window}_used IS NOT NULL AND ${window}_at >= ?
+       ORDER BY ${window}_at ASC, rowid ASC LIMIT 1`,
+      runtime,
+      resetsAt,
+      new Date(nowMs - 60 * 60_000).toISOString(),
+    );
+    const at = row?.at ? Date.parse(row.at) : Number.NaN;
+    if (!row || row.used === null || !Number.isFinite(at) || nowMs <= at) return null;
+    return (usedNow - row.used) / ((nowMs - at) / 3_600_000);
+  }
+
+  /**
+   * Whether an accepted reading shows less use than the stored, still valid reading of the same window by more than
+   * a rolling window gives back: the limits grew under it (a plan change). A stored reading without a reset time
+   * cannot tell its window apart from the next one, and neither can one that already expired.
+   */
+  private dropped(stored: Reading, e: RateLimitEvent): boolean {
+    if (e.rejected || e.utilization === null || stored.used === null || !stored.resetsAt) return false;
+    const expiry = readingExpiry(stored);
+    if (expiry !== null && expiry <= this.now().getTime()) return false;
+    return stored.used - e.utilization > LIMITS_DROP;
   }
 
   /**
@@ -209,31 +463,83 @@ export class UsageTracker {
    * fresher one is kept. Returns whether the reading changed.
    */
   forget(runtime: RuntimeId, window: QuotaWindow, before: Date = this.now()): boolean {
-    const prev = this.get(runtime);
-    if (prev.source === "unknown" || prev[window].usedPct === null) return false;
-    if (Date.parse(prev.at) >= before.getTime()) return false;
-    const next: UsageSnapshot = {
-      ...prev,
-      [window]: { ...prev[window], usedPct: null },
-      at: this.now().toISOString(),
-    };
-    this.latest.set(runtime, next);
-    this.save(runtime, next);
-    this.hub.publish({ type: "usage.updated", usage: next });
+    const prev = this.raw(runtime);
+    if (!prev || prev[window].used === null) return false;
+    const readAt = prev[window].at ?? prev.at;
+    if (Date.parse(readAt) >= before.getTime()) return false;
+    this.store(runtime, { ...prev, [window]: { ...prev[window], used: null }, at: this.now().toISOString() });
     return true;
   }
 
-  private save(runtime: RuntimeId, u: UsageSnapshot): void {
-    this.db.run(
-      "INSERT INTO usage (at, runtime, session_pct, session_resets_at, weekly_pct, weekly_resets_at, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      u.at,
+  /**
+   * The runtime accepted work on a window that was paused for quota since `since`. When the window is still stored
+   * as used up by a reading from before the pause, and that reading has not expired, the limits changed under it:
+   * the runtime's readings are cleared. Otherwise only the old reading stops counting (`forget`).
+   */
+  restored(runtime: RuntimeId, window: QuotaWindow, since: Date): void {
+    const stored = this.raw(runtime)?.[window];
+    const expiry = stored ? readingExpiry(stored) : null;
+    const valid = expiry === null || expiry > this.now().getTime();
+    if (
+      stored?.used != null &&
+      stored.used >= 1 &&
+      stored.at &&
+      Date.parse(stored.at) < since.getTime() &&
+      valid
+    ) {
+      this.limitsChanged(
+        runtime,
+        `${runtime} accepted work while its ${window} window was stored as used up`,
+      );
+      return;
+    }
+    this.forget(runtime, window, since);
+  }
+
+  /**
+   * The user's plan for `runtime` changed in Settings since boros last looked: the readings belong to the old limits.
+   * The first plan seen is only remembered.
+   */
+  followPlan(runtime: RuntimeId): void {
+    const key = `usage.plan.${runtime}`;
+    const current = this.plan(runtime).trim();
+    const known = this.db.kvGet(key);
+    if (known === current) return;
+    this.db.kvSet(key, current);
+    if (known === null) return;
+    this.limitsChanged(
       runtime,
-      u.session.usedPct,
-      u.session.resetsAt,
-      u.weekly.usedPct,
-      u.weekly.resetsAt,
-      u.source,
+      `the plan changed in Settings from ${known || "unset"} to ${current || "unset"}`,
     );
+  }
+
+  /** Clear every reading of the runtime: the next one tells. The listeners hear why. */
+  private limitsChanged(runtime: RuntimeId, why: string): void {
+    this.store(runtime, { session: EMPTY, weekly: EMPTY, at: this.now().toISOString() });
+    for (const listener of this.changeListeners) listener(runtime, why);
+  }
+
+  private store(runtime: RuntimeId, r: Readings): void {
+    this.latest.set(runtime, r);
+    this.db.run(
+      `INSERT INTO usage (at, runtime, session_used, session_resets_at, session_minutes, session_at, session_source,
+         weekly_used, weekly_resets_at, weekly_minutes, weekly_at, weekly_source, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      r.at,
+      runtime,
+      r.session.used,
+      r.session.resetsAt,
+      r.session.minutes,
+      r.session.at,
+      r.session.source,
+      r.weekly.used,
+      r.weekly.resetsAt,
+      r.weekly.minutes,
+      r.weekly.at,
+      r.weekly.source,
+      "runtime",
+    );
+    this.hub.publish({ type: "usage.updated", usage: this.view(runtime, r) });
   }
 
   private thresholds(runtime: RuntimeId, u: UsageSnapshot): void {
@@ -278,6 +584,15 @@ export class UsageTracker {
       .map((r) => r.s)
       .filter((s) => Number.isFinite(s) && s > 0);
   }
+}
+
+/**
+ * One window for people and the head: "42%", "unknown since 2026-12-05T17:00:00.000Z" once its reading expired, or
+ * "unknown".
+ */
+export function windowText(w: UsageSnapshot["session"]): string {
+  if (w.usedPct !== null) return `${Math.round(w.usedPct)}%`;
+  return w.unknownSince ? `unknown since ${w.unknownSince}` : "unknown";
 }
 
 /** "5-hour", "session" when the runtime did not say how long its window is. */

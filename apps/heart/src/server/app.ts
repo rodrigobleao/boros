@@ -5,6 +5,7 @@ import {
   ClientMessage,
   Command,
   CreateChatRequest,
+  DEFAULT_USAGE_RANGE,
   EditCardRequest,
   InboxQuery,
   RenameChatRequest,
@@ -13,6 +14,9 @@ import {
   StartInterviewsRequest,
   SwapDecisionRequest,
   Tier,
+  USAGE_FORECAST_NOTE,
+  USAGE_RANGES,
+  UsageRange,
 } from "@boros/shared";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
@@ -24,11 +28,14 @@ import { decisionLines } from "../decisions/format";
 import { digestText } from "../digest/digest";
 import type { Heart } from "../heart";
 import type { UserTap } from "../metrics/flow";
+import type { RuntimeStatus } from "../runtimes/types";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
+import { PHASES } from "../usage/ledger";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
+import { routingRoutes } from "./routing";
 
 const COOKIE = "boros_session";
 
@@ -44,6 +51,10 @@ export interface AppDeps {
   cliToken?: string;
   /** First-run checklist (decision G7): what is still missing on this Mac. */
   setup?: () => Promise<SetupItem[]>;
+  /** Each runtime's status on this Mac, for Settings > AI and the routing matrix (ADR 0051). */
+  runtimeStatus?: () => Promise<Partial<Record<RuntimeId, RuntimeStatus>>>;
+  /** Runtimes that passed the isolation test: the same predicate the sessions use. */
+  isolated?: (runtime: RuntimeId) => boolean;
 }
 
 export interface SetupItem {
@@ -117,8 +128,9 @@ export function createApp(d: AppDeps) {
   // ---------- everything else requires a passkey session ----------
   app.use("/api/*", async (c, next) => {
     if (c.req.path.startsWith("/api/auth/")) return next();
-    // The local CLI (ADR 0022): its token, on a request made on this Mac, never through a proxy. Nothing else.
-    if (c.req.path.startsWith("/api/cli/")) {
+    // The local CLI (ADR 0022) and the watchdog's health check (ADR 0041): the CLI token, on a request made on
+    // this Mac, never through a proxy. Nothing else.
+    if (c.req.path.startsWith("/api/cli/") || c.req.path === "/api/health") {
       const proxied = c.req.header("x-forwarded-for") ?? c.req.header("x-forwarded-host");
       if (!d.cliToken || proxied || !bearerMatches(d.cliToken, c.req.header("authorization")))
         return c.json({ error: "unauthenticated" }, 401);
@@ -171,6 +183,9 @@ export function createApp(d: AppDeps) {
     }
   };
 
+  // The watchdog's health contract (packages/shared/src/health.ts).
+  app.get("/api/health", async (c) => c.json(await h.health()));
+
   app.get("/api/state", async (c) => {
     return c.json({
       brainVersion: h.brainVersion(),
@@ -179,6 +194,8 @@ export function createApp(d: AppDeps) {
         status: projectStatus({ cards: h.cardStatuses(p.slug), sessions: h.sessions.list(p.slug) }),
       })),
       usage: h.usage.all(),
+      usageForecast: h.usage.all().flatMap((u) => h.usage.forecasts(u.runtime)),
+      usageForecastNote: USAGE_FORECAST_NOTE,
       feastRuntime: h.economy.runtime(),
       unread: h.notifier.unread(),
       approvals: h.runner.pendingApprovals(),
@@ -189,6 +206,18 @@ export function createApp(d: AppDeps) {
       settings: { commands: d.settings.get().commands, runtimes: d.settings.get().runtimes },
     });
   });
+
+  // Whether boros reaches the internet (FIX-77): the apps show "offline since HH:MM" while it does not.
+  app.get("/api/connectivity", (c) =>
+    c.json(
+      h.connectivityState?.() ?? {
+        offlineSince: null,
+        offlineSinceClock: null,
+        heldCards: 0,
+        queuedWrites: 0,
+      },
+    ),
+  );
 
   // Card storage migrations under way, with their failures (FIX-48).
   app.get("/api/migrations", (c) => c.json(h.cardMigrations()));
@@ -524,6 +553,27 @@ export function createApp(d: AppDeps) {
     }
   });
 
+  // The usage screen (UI-13): the ledger, the quota forecast and what merged cards cost over a period.
+  app.get("/api/usage", (c) => {
+    const range = UsageRange.safeParse(c.req.query("range") ?? DEFAULT_USAGE_RANGE);
+    if (!range.success) return c.json({ error: `range must be one of ${USAGE_RANGES.join(", ")}` }, 400);
+    return c.json(h.usageMetrics.read(range.data));
+  });
+
+  app.get("/api/usage/cards/:project/:card", (c) => {
+    const project = c.req.param("project");
+    const card = c.req.param("card");
+    const found = h.sessions.ledger.cardCost(project, card);
+    return c.json({
+      project,
+      card,
+      phases: PHASES.flatMap((phase) => {
+        const cost = found[phase];
+        return cost ? [{ phase, ...cost }] : [];
+      }),
+    });
+  });
+
   // Flow metrics (HEART-101): the same numbers the digest shows.
   app.get("/api/projects/:slug/metrics", (c) => {
     let slug: string;
@@ -727,6 +777,21 @@ export function createApp(d: AppDeps) {
     const { on } = z.object({ on: z.boolean() }).parse(await c.req.json());
     h.setTodayWeAreFeasting(on);
     return c.json(await h.tick());
+  });
+
+  routingRoutes(app, {
+    heart: {
+      get sessions() {
+        return h.sessions;
+      },
+      get usage() {
+        return h.usage;
+      },
+      cardDetails: (project, card) => h.cardDetails(project, card),
+    },
+    settings: d.settings,
+    runtimeStatus: d.runtimeStatus,
+    isolated: d.isolated,
   });
 
   // Settings: every tunable value, with defaults, overrides and a change log (decision 43).

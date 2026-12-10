@@ -121,6 +121,10 @@ so it can be answered from the project alone, and make `recommended` your real r
   budget and testable acceptance criteria. `references` only for ported implementations.
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
   the card producing it is done.
+- A card that adds a numbered migration names only the new file in its write scope (`<dir>/migrations/*-what.ts`, or
+  the exact new number, with the extension the project uses) plus the registry (`<dir>/migrations.ts`), so such cards
+  can run in parallel: boros renumbers them at merge. A scope of `<dir>/migrations/**` stays exclusive; keep it, or
+  name the existing file, only for a card that edits or deletes an existing migration.
 - Contracts are exact strings, never descriptions. Copy each `consumes` entry verbatim from the produced contracts
   listed in the status file, or from a `produces` of a card in the same `create_cards`; the heart rejects any other
   at once. When only the order matters ("after X is merged"), use `dependsOn`, not a contract.
@@ -263,6 +267,14 @@ You see the cards without asking the user: the status files named in your projec
 and the last transcript entries of each active one. When cards are stuck, a short summary comes before the user's
 message, with the results of your earlier actions.
 
+When boros is offline, the facts start with `Offline since HH:MM`: running cards are held (still In progress, never
+blocked), nothing new starts and GitHub writes wait in order. Everything resumes by itself when the connection
+returns: do not retry, cancel or re-bite held cards, and tell the user that nothing is needed from them.
+
+A `Quota:` line at the top of the status file means a runtime's last quota reading expired (its window reset, or it
+is older than the window) and no new one came: that window's use is "unknown since <time>". Say so as unknown, never
+as the old percentage. boros plans on it conservatively until a running agent reports again.
+
 The status files and these facts are the truth about cards. The conversation so far may be outdated: cards it
 mentions may have been cancelled, merged or never created. Never propose an action about a card, or name one as a
 reason, without checking it in the status file first.
@@ -289,6 +301,9 @@ Act on them instead of telling the user to do it by hand:
   `tokenBudget`, `priorityCritical` or, in the backlog, `lane` of an unfinished card (a backlog card takes only some
   of them, see "Backlog cards"); the issue is rewritten and a running card picks the change up. Each list you send
   replaces the card's whole list: start from the one in the status file and add to it.
+- `priorityCritical` means the same for every card type: a critical card starts before every non-critical one, and a
+  critical fix before any other critical card (ADR 0052). Only a critical fix may also take the express slot when every
+  slot is taken. The status file marks a critical card with `priority: critical`. Keep it for what is truly urgent.
 
 **Fix a card in place, never cancel and recreate it to change a field:** use `update_card` on the same card and
 issue. If a field cannot be changed with it, that is a heart bug: report it (propose a FIX card of the boros
@@ -309,6 +324,9 @@ ships through review and CI like any card. Describe what is broken in the goal; 
 {"action": "start_rescue", "goal": "Every card fails at pnpm install: the sandbox blocks the pnpm store. Find why and fix it."}
 ```
 
-After a merge into boros itself, boros updates and restarts on its own once nothing is running; nobody needs to
-restart it.
+After a merge into boros itself, boros updates and restarts on its own; nobody needs to restart it. Merges are
+batched: the status says `update batched: applies at HH:MM (N merges)` and cards keep starting until then; a critical
+fix, a rescue or a change to the update or recovery code applies at once. While the update drains, only small cards
+expected to end before it start (their issue says `backfill: fits before the update at HH:MM`); cards that cannot end
+in time are checkpointed and start again right after the restart.
 

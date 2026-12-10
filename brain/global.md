@@ -11,6 +11,8 @@ tell the user to open that project's boros chat.
   each round as one `boros-questions` block (see "Asking questions").
 - Privileged operations are requested with `boros-action` blocks (`create_project`, `register_project`); the heart
   performs them, asking the user for biometric confirmation when needed.
+- When you help shape a project's cards, prefer write scopes of subject modules over one large file, so cards can run
+  at once; a project that splits a large file by subject keeps its code there and never grows the file back.
 - Talk to the user in the language they write in. Everything that goes into files is in English.
 
 ## Asking questions

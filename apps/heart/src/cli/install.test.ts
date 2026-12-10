@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ import {
   parseInstallArgs,
   plistEnv,
   plistPath,
+  refreshHeartPlist,
   volumePlist,
 } from "./install";
 
@@ -30,11 +31,13 @@ describe("heartPlist", () => {
     env: { PATH: "/usr/bin:/bin", BOROS_DEV_ROOT: "/Volumes/borosEnv/Dev & more" },
   });
 
-  it("keeps the heart alive only while the state folder exists", () => {
-    expect(flat(xml)).toContain(
-      "<key>KeepAlive</key><dict><key>PathState</key><dict><key>/Volumes/borosEnv/boros-home</key><true/></dict></dict>",
-    );
-    expect(flat(xml)).not.toContain("<key>KeepAlive</key><true/>");
+  it("keeps the heart alive always: the boot step waits for an unmounted volume", () => {
+    expect(flat(xml)).toContain("<key>KeepAlive</key><true/>");
+    expect(flat(xml)).not.toContain("PathState");
+  });
+
+  it("leaves the session supervisor running when the heart exits", () => {
+    expect(flat(xml)).toContain("<key>AbandonProcessGroup</key><true/>");
   });
 
   it("passes the state folder's identity to the heart, and escapes values", () => {
@@ -284,6 +287,14 @@ describe("install", () => {
     expect(t.commands).toContainEqual(["launchctl", "bootstrap", "gui/501", plistPath(t.userHome)]);
   });
 
+  it("writes the plist with the boot step as the heart's entry point", async () => {
+    const t = run();
+    await t.install(["--data-dir", join(t.root, "data"), "--dev-root", join(t.root, "dev")]);
+    const xml = readFileSync(plistPath(t.userHome), "utf8");
+    expect(xml).toContain("/apps/heart/src/boot.ts</string>");
+    expect(xml).not.toContain("main.ts");
+  });
+
   it("keeps the chosen locations on a reinstall", async () => {
     const t = run();
     const data = join(t.root, "data");
@@ -343,6 +354,23 @@ describe("migrateInstall", () => {
     expect(xml).toContain(`<string>${join(userHome, "Library/Logs/boros/heart.err.log")}</string>`);
   });
 
+  it("moves an older plist to the boot step, kept alive always", () => {
+    const { configFile, userHome } = folders();
+    mkdirSync(join(userHome, "Library/LaunchAgents"), { recursive: true });
+    writeFileSync(
+      plistPath(userHome),
+      oldPlist(join(userHome, "Library/Logs/boros")).replace(
+        "<dict>\n",
+        "<dict>\n  <key>ProgramArguments</key><array><string>/r/apps/heart/node_modules/.bin/tsx</string><string>/r/apps/heart/src/main.ts</string></array>\n  <key>KeepAlive</key><dict><key>PathState</key><dict><key>/Volumes/Env/boros-home</key><true/></dict></dict>\n",
+      ),
+    );
+    expect(migrateInstall({ userHome, configFile })).toEqual({ status: "migrated" });
+    const xml = flat(readFileSync(plistPath(userHome), "utf8"));
+    expect(xml).toContain("<string>/r/apps/heart/src/boot.ts</string></array>");
+    expect(xml).toContain("<key>KeepAlive</key><true/>");
+    expect(xml).not.toContain("PathState");
+  });
+
   it("refuses to drop a prey folder outside the projects folder, changing nothing", () => {
     const { configFile, userHome } = folders();
     mkdirSync(join(userHome, "Library/LaunchAgents"), { recursive: true });
@@ -394,5 +422,61 @@ describe("migrateInstall", () => {
     expect(migrateInstall({ userHome, configFile })).toEqual({ status: "unchanged" });
     expect(readFileSync(plistPath(userHome), "utf8")).toBe(xml);
     expect(existsSync(configFile)).toBe(false);
+  });
+});
+
+describe("refreshHeartPlist", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** A temporary LaunchAgents folder holding `xml`, and a `launchctl` on PATH that records every call. */
+  function agent(xml: string | null) {
+    const { root, userHome } = folders();
+    mkdirSync(join(userHome, "Library/LaunchAgents"), { recursive: true });
+    const file = plistPath(userHome);
+    if (xml !== null) writeFileSync(file, xml);
+    const calls = join(root, "launchctl.calls");
+    const fake = join(root, "launchctl");
+    writeFileSync(fake, `#!/bin/sh\necho "$@" >> "${calls}"\n`);
+    chmodSync(fake, 0o755);
+    vi.stubEnv("PATH", `${root}:${process.env.PATH}`);
+    const notes: string[] = [];
+    const refresh = () =>
+      refreshHeartPlist({ plist: file, notify: (title, body) => notes.push(`${title}: ${body}`) });
+    return { file, calls, notes, refresh };
+  }
+
+  const current = heartPlist({ program: ["/t"], repo: "/r", homeId: "x", logs: "/l", env: { PATH: "/p" } });
+  const older = current.replace("<key>AbandonProcessGroup</key><true/>", "");
+
+  it("adds AbandonProcessGroup to an older install's plist and says so, without touching launchd", () => {
+    const t = agent(older);
+    expect(t.refresh()).toBe(true);
+    const xml = readFileSync(t.file, "utf8");
+    expect(flat(xml)).toContain("<key>AbandonProcessGroup</key><true/></dict></plist>");
+    expect(flat(xml).replace("<key>AbandonProcessGroup</key><true/>", "")).toBe(flat(older));
+    expect(plistEnv(xml, "BOROS_HOME_ID")).toBe("x");
+    expect(t.notes).toHaveLength(1);
+    expect(t.notes[0]).toContain("AbandonProcessGroup");
+    expect(existsSync(t.calls)).toBe(false);
+  });
+
+  it("changes nothing in a plist that has it, so the next boot stays quiet", () => {
+    const t = agent(current);
+    expect(t.refresh()).toBe(false);
+    expect(readFileSync(t.file, "utf8")).toBe(current);
+    expect(t.notes).toEqual([]);
+  });
+
+  it("creates no agent where none is installed", () => {
+    const t = agent(null);
+    expect(t.refresh()).toBe(false);
+    expect(existsSync(t.file)).toBe(false);
+    expect(t.notes).toEqual([]);
+  });
+
+  it("refuses a file that is not a property list, leaving it as it is", () => {
+    const t = agent("not a plist");
+    expect(() => t.refresh()).toThrow(t.file);
+    expect(readFileSync(t.file, "utf8")).toBe("not a plist");
   });
 });

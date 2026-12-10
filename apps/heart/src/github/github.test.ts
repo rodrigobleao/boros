@@ -150,3 +150,54 @@ describe("the failed jobs of a ref", () => {
     ]);
   });
 });
+
+describe("running a ref's failed jobs again", () => {
+  it("reruns only the failed jobs of the workflow runs behind failed checks", async () => {
+    const calls: string[] = [];
+    const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const url = String(input instanceof Request ? input.url : input);
+      calls.push(`${init?.method ?? "GET"} ${new URL(url).pathname}${new URL(url).search}`);
+      if (url.includes("/check-runs"))
+        return json({
+          total_count: 2,
+          check_runs: [
+            { ...run(1, "check", "failure"), check_suite: { id: 11 } },
+            { ...run(2, "docs", "success"), check_suite: { id: 12 } },
+          ],
+        });
+      if (url.includes("/actions/runs?"))
+        return json({ total_count: 1, workflow_runs: [{ id: 99, conclusion: "failure" }] });
+      return json({}, 201);
+    };
+    await GitHub.withToken("test", fetch).rerunFailed("o/r", "abc");
+    expect(calls.filter((c) => c.startsWith("GET /repos/o/r/actions/runs"))).toEqual([
+      "GET /repos/o/r/actions/runs?check_suite_id=11",
+    ]);
+    expect(calls.filter((c) => c.startsWith("POST"))).toEqual([
+      "POST /repos/o/r/actions/runs/99/rerun-failed-jobs",
+    ]);
+  });
+});
+
+describe("release lookups", () => {
+  /** A GitHub that answers every request with `body` and `status`. */
+  const answering = (status: number, body: unknown) =>
+    GitHub.withToken("test", async () => json(body, status));
+
+  it("reads a missing tag as null and a missing release as false", async () => {
+    const gh = answering(404, { message: "Not Found" });
+    expect(await gh.tagCommit("o/r", "v0.1.0")).toBeNull();
+    expect(await gh.hasRelease("o/r", "v0.1.0")).toBe(false);
+  });
+
+  it("reads the commit a tag points to", async () => {
+    const gh = answering(200, { ref: "refs/tags/v0.1.0", object: { sha: "abc", type: "commit" } });
+    expect(await gh.tagCommit("o/r", "v0.1.0")).toBe("abc");
+    expect(await gh.hasRelease("o/r", "v0.1.0")).toBe(true);
+  });
+
+  it("refuses the merge commit of a pull request that is not merged", async () => {
+    const gh = answering(200, { merged: false, merge_commit_sha: "abc" });
+    await expect(gh.mergeCommit("o/r", 7)).rejects.toThrow("not merged");
+  });
+});

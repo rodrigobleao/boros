@@ -19,7 +19,20 @@ export interface SchedulingInput {
   rules?: ConcurrencyRules;
   /** Scheduling rounds each Ready card has waited for a write scope (see ScopeWaits). */
   waited?: ReadonlyMap<string, number>;
+  /**
+   * Aged cards whose reservation was released (held more than RESERVATION_MAX_MS, FIX-110): they still go first, but
+   * hold no file back.
+   */
+  released?: ReadonlySet<string>;
+  /**
+   * What running cards wait for before they can end (a card parked for a fix, a card waiting for main to be green):
+   * a reservation that waits for one of them while it holds back what that one waits for is a cycle (FIX-110).
+   */
+  waitsOn?: ReadonlyMap<string, readonly string[]>;
 }
+
+/** A reservation held longer than this is released, with a log line (FIX-110). */
+export const RESERVATION_MAX_MS = 60 * 60_000;
 
 /** After this many rounds waiting for a file, a card goes ahead of later cards that would take the same file. */
 export const AGED_ROUNDS = 2;
@@ -96,12 +109,21 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** Selection order (decision 22): critical bugs → critical path → lowest version → oldest. */
+/**
+ * How urgent a card is for the queue: a critical fix (2) before any other critical card (1) before the rest (0).
+ * Critical priority applies to every card type (FIX-111); among critical cards a fix goes first, since it repairs a
+ * bug while the others add work.
+ */
+function urgency(card: Card): number {
+  if (!card.priorityCritical) return 0;
+  return card.type === "fix" ? 2 : 1;
+}
+
+/** Selection order (decision 22): critical fixes → other critical cards → critical path → lowest version → oldest. */
 export function orderReady(ready: Card[], all: Card[]): Card[] {
   const weight = new Map(ready.map((c) => [c.id, unblockCount(c, all)]));
   return [...ready].sort((a, b) => {
-    const crit =
-      Number(b.type === "fix" && b.priorityCritical) - Number(a.type === "fix" && a.priorityCritical);
+    const crit = urgency(b) - urgency(a);
     if (crit !== 0) return crit;
     const path = (weight.get(b.id) ?? 0) - (weight.get(a.id) ?? 0);
     if (path !== 0) return path;
@@ -124,6 +146,13 @@ export interface BatchPlan {
   waiting: Map<string, string>;
   /** Cards that wait because files they would write are reserved for an aged card (FIX-99), with the reservation. */
   reserved: Map<string, Reservation>;
+  /** The aged cards holding a reservation in this plan. */
+  reserving: Set<string>;
+  /**
+   * Reservations ignored because they formed a cycle: `card` was let past `by`'s reservation, since `until` (what
+   * `by` waits for) waits on `card` itself (FIX-110).
+   */
+  broken: Array<{ by: string; card: string; until: string }>;
 }
 
 /** Files held for an aged card that waits for them: no later card takes them until it starts (FIX-99). */
@@ -174,7 +203,12 @@ export function planBatch(
   const queue = readyQueue(input).filter(filter);
   const aged = (c: Card) => (waited.get(c.id) ?? 0) > AGED_ROUNDS;
   const ordered = [...queue.filter(aged), ...queue.filter((c) => !aged(c))];
+  const released = input.released ?? new Set<string>();
+  const reserving = new Set<string>();
+  const broken: BatchPlan["broken"] = [];
   const reserve = (card: Card, until: string | null) => {
+    if (released.has(card.id)) return;
+    reserving.add(card.id);
     const rounds = waited.get(card.id) ?? 0;
     for (const scope of scopesOf(card))
       if (!within(scope, rules.mergeable)) held.push({ by: card.id, region: scope, until, rounds });
@@ -182,14 +216,20 @@ export function planBatch(
   for (const card of ordered) {
     const me = holder(card.id, scopesOf(card), card);
     const conflict = conflictWith(me, holders, rules);
-    const behind = reservationOn(me, held, rules);
+    let behind = reservationOn(me, held, rules);
+    // A reservation waiting on a card that waits on this one never clears: the cycle is broken, this card goes.
+    const until = behind?.reservation.until;
+    if (behind && until && waitsFor(until.split(" or "), card.id, input.waitsOn)) {
+      broken.push({ by: behind.reservation.by, card: card.id, until });
+      behind = null;
+    }
     if (behind) reserved.set(card.id, behind.reservation);
     const why = conflict?.reason ?? (behind ? reservationReason(behind.reservation, behind.glob) : null);
     // What frees the card: the running card it conflicts with, or the aged card ahead of it starting and ending.
-    const until = conflict?.until ?? behind?.reservation.by;
-    if (why !== null && until !== undefined) {
+    const freedBy = conflict?.until ?? behind?.reservation.by;
+    if (why !== null && freedBy !== undefined) {
       waiting.set(card.id, why);
-      if (aged(card)) reserve(card, until);
+      if (aged(card)) reserve(card, freedBy);
       continue;
     }
     if (!want(card) || picked.length >= slots) {
@@ -200,7 +240,27 @@ export function planBatch(
     picked.push(card);
     holders.push(me);
   }
-  return { picked, waiting, reserved };
+  return { picked, waiting, reserved, reserving, broken };
+}
+
+/** Whether any of `from` waits, directly or through the cards it waits for, on `target`. */
+function waitsFor(
+  from: readonly string[],
+  target: string,
+  waitsOn: ReadonlyMap<string, readonly string[]> | undefined,
+): boolean {
+  if (!waitsOn) return false;
+  const seen = new Set<string>();
+  const stack = [...from];
+  while (stack.length > 0) {
+    const id = stack.pop() as string;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const next = waitsOn.get(id) ?? [];
+    if (next.includes(target)) return true;
+    stack.push(...next);
+  }
+  return false;
 }
 
 /** The first reservation of another card that a card's scope would take, with the file they share. */

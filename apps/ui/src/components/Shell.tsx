@@ -1,16 +1,76 @@
-import type { CardStatus, SessionInfo } from "@boros/shared";
+import type { CardStatus, ConnectivityState, SessionInfo } from "@boros/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useRouter } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
 import { pendingTotal } from "../lib/chats";
-import { hoursLabel, timeUntil, unread, useCards, useHeart, useLive, useSessions } from "../lib/hooks";
+import {
+  CONNECTIVITY_KEY,
+  CONNECTIVITY_PATH,
+  connectivityFrom,
+  connectivityRefetchMs,
+  offlineBanner,
+} from "../lib/connectivity";
+import {
+  hoursLabel,
+  timeUntil,
+  unread,
+  useCards,
+  useFeast,
+  useHeart,
+  useLive,
+  useSessions,
+} from "../lib/hooks";
 import { keepsScroll } from "../lib/inbox";
 import { useCurrentProject } from "../lib/project";
 import { agentState } from "../lib/status";
+import { updateLine } from "../lib/update";
+import { usageShort, usageText } from "../lib/usage";
 import { ChatList } from "./ChatList";
 import { DigestNavLink } from "./DigestViews";
 import { MigrationBanner } from "./MigrationBanner";
 import { ProjectSwitcher } from "./ProjectTabs";
+
+/** A self-update of boros waiting to apply (FIX-75): batched merges or a drain; nothing when none is due. */
+function UpdateBanner() {
+  const line = updateLine(useFeast().data?.update);
+  if (!line) return null;
+  return (
+    <section className="border-b border-border bg-surface px-3 py-2 text-sm text-muted" aria-label="Update">
+      <p>{line}</p>
+    </section>
+  );
+}
+
+/** "Offline since HH:MM" while boros cannot reach the internet (FIX-77); nothing while it can. */
+function OfflineBanner() {
+  const qc = useQueryClient();
+  const live = useLive();
+  const state = useQuery({
+    queryKey: CONNECTIVITY_KEY,
+    queryFn: () => api<ConnectivityState>("GET", CONNECTIVITY_PATH),
+    refetchInterval: (query) => connectivityRefetchMs(query.state.data),
+  });
+  useEffect(
+    () =>
+      live.on((msg) => {
+        const next = connectivityFrom(msg);
+        if (next) qc.setQueryData(CONNECTIVITY_KEY, next);
+      }),
+    [live, qc],
+  );
+  const text = offlineBanner(state.data);
+  if (!text) return null;
+  return (
+    <section
+      className="border-b border-border bg-warning-soft px-3 py-2 text-sm text-warning"
+      aria-label="Offline"
+    >
+      {text}
+    </section>
+  );
+}
 
 function Ring({ active }: { active: boolean }) {
   return <img src="/logo.svg" alt="" aria-hidden className={clsx("h-8 w-8 shrink-0", active && "coiling")} />;
@@ -36,7 +96,7 @@ function UsageChip() {
         )}
         aria-expanded={open}
       >
-        {pct === null || pct === undefined ? `${label}: –` : `${label}: ${Math.round(pct)}%`}
+        {`${label}: ${usageShort(main?.session)}`}
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-2 w-64 rounded-xl border border-border bg-surface p-4 text-sm shadow-lg">
@@ -49,13 +109,11 @@ function UsageChip() {
             <div key={u.runtime} className="mb-3 last:mb-0">
               <p className="font-semibold capitalize">{u.runtime}</p>
               <p>
-                {hoursLabel(u.session.minutes)} window:{" "}
-                {u.session.usedPct === null ? "unknown" : `${Math.round(u.session.usedPct)}% used`}, resets in{" "}
+                {hoursLabel(u.session.minutes)} window: {usageText(u.session)}, resets in{" "}
                 {timeUntil(u.session.resetsAt)}
               </p>
               <p>
-                Week: {u.weekly.usedPct === null ? "unknown" : `${Math.round(u.weekly.usedPct)}% used`},
-                resets in {timeUntil(u.weekly.resetsAt)}
+                Week: {usageText(u.weekly)}, resets in {timeUntil(u.weekly.resetsAt)}
               </p>
             </div>
           ))}
@@ -223,7 +281,9 @@ export function Shell() {
           </Link>
         </div>
       </header>
+      <OfflineBanner />
       <MigrationBanner />
+      <UpdateBanner />
 
       <div className="flex min-h-0 flex-1">
         <aside className="hidden w-64 shrink-0 overflow-y-auto border-r border-border bg-surface md:block">

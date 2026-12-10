@@ -389,3 +389,66 @@ describe("the branch of a card restarted from scratch", () => {
     expect(await unusedBranch(new Git(r.code), BRANCH)).toBe(`${BRANCH}-3`);
   });
 });
+
+describe("a free retry after a red main (FIX-110)", () => {
+  it("retries at once a card main's red CI stopped, giving back the attempt its pending retry was charged", () => {
+    const { recovery } = store();
+    block(recovery, "ci_failed");
+    expect(recovery.get("app", "APP-1")?.attempts).toEqual({ ci_failed: 1 });
+    expect(recovery.retryFree("app", "APP-1", ["ci_failed", "conflict"], "2026-12-08T09:00:00.000Z")).toBe(
+      true,
+    );
+    const record = recovery.get("app", "APP-1");
+    expect(record?.attempts).toEqual({ ci_failed: 0 });
+    expect(record?.dueAt).toBe("2026-12-08T10:00:00.000Z");
+    expect(recovery.due().map((d) => d.card)).toEqual(["APP-1"]);
+  });
+
+  it("leaves a card stopped before the incident or for another cause", () => {
+    const { recovery } = store();
+    block(recovery, "ci_failed");
+    expect(recovery.retryFree("app", "APP-1", ["ci_failed"], "2026-12-08T11:00:00.000Z")).toBe(false);
+    block(recovery, "crash");
+    expect(recovery.retryFree("app", "APP-1", ["ci_failed", "conflict"], "2026-12-08T09:00:00.000Z")).toBe(
+      false,
+    );
+  });
+});
+
+describe("cards blocked by an exhausted review before the rescue round (HEART-112)", () => {
+  it("schedules each one retry, due now, counted as its cause's attempt", () => {
+    const { recovery } = store();
+    block(recovery, "review_exhausted", "Review still requests changes");
+    expect(recovery.get("app", "APP-1")?.dueAt).toBeNull();
+    expect(recovery.due().map((d) => d.card)).toEqual(["APP-1"]);
+    expect(recovery.get("app", "APP-1")).toMatchObject({
+      attempts: { review_exhausted: 1 },
+      dueAt: "2026-12-08T10:00:00.000Z",
+    });
+  });
+
+  it("never schedules a card twice", () => {
+    const { recovery } = store();
+    block(recovery, "review_exhausted");
+    recovery.due();
+    recovery.clearPending("app", "APP-1");
+    block(recovery, "review_exhausted");
+    expect(recovery.due()).toEqual([]);
+  });
+
+  it("skips a card whose rescue round was spent, also in a reopened database", () => {
+    const { recovery, db, file } = store();
+    recovery.spendRescue("app", "APP-1");
+    block(recovery, "review_exhausted");
+    db.close();
+    const reopened = new RecoveryStore(new Db(file));
+    expect(reopened.rescueUsed("app", "APP-1")).toBe(true);
+    expect(reopened.due()).toEqual([]);
+  });
+
+  it("leaves cards blocked for other causes without a retry alone", () => {
+    const { recovery } = store();
+    block(recovery, "budget_exhausted");
+    expect(recovery.due()).toEqual([]);
+  });
+});

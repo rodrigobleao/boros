@@ -138,6 +138,48 @@ export class GitHub {
     return "success";
   }
 
+  /** Each job (check run) on a ref's commit: the latest run of each, with its commit and conclusion. */
+  async checkRuns(
+    fullName: string,
+    ref: string,
+  ): Promise<Array<{ id: number; name: string; sha: string; conclusion: string | null }>> {
+    const { owner, repo } = this.split(fullName);
+    const runs = await this.octokit.paginate(this.octokit.rest.checks.listForRef, {
+      owner,
+      repo,
+      ref,
+      filter: "latest",
+      per_page: 100,
+    });
+    return runs.map((r) => ({ id: Number(r.id), name: r.name, sha: r.head_sha, conclusion: r.conclusion }));
+  }
+
+  /**
+   * The log of a GitHub Actions job (a check run's id is its job's id). "" when there is none: a check run that is
+   * not an Actions job, or a log that expired.
+   */
+  async jobLog(fullName: string, jobId: number): Promise<string> {
+    const { owner, repo } = this.split(fullName);
+    try {
+      const { data } = await this.octokit.rest.actions.downloadJobLogsForWorkflowRun({
+        owner,
+        repo,
+        job_id: jobId,
+      });
+      return typeof data === "string" ? data : "";
+    } catch (e) {
+      const status = (e as { status?: unknown }).status;
+      if (status === 404 || status === 410) return "";
+      throw new Error(`could not read the log of job ${jobId} in ${fullName}: ${String(e)}`);
+    }
+  }
+
+  /** Run one GitHub Actions job again on the same commit (with the jobs that depend on it). */
+  async rerunJob(fullName: string, jobId: number): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    await this.octokit.rest.actions.reRunJobForWorkflowRun({ owner, repo, job_id: jobId });
+  }
+
   /** The failed checks of a ref, with the log of each GitHub Actions job: why a log is missing, otherwise. */
   async failedJobs(fullName: string, ref: string): Promise<FailedJob[]> {
     const { owner, repo } = this.split(fullName);
@@ -188,6 +230,23 @@ export class GitHub {
     }
   }
 
+  /** Run again the failed jobs of the workflow runs behind a ref's failed checks (a flaky test passes then). */
+  async rerunFailed(fullName: string, ref: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.checks.listForRef({ owner, repo, ref, per_page: 100 });
+    const suites = new Set(
+      data.check_runs
+        .filter((r) => r.conclusion === "failure" || r.conclusion === "timed_out")
+        .flatMap((r) => (r.check_suite ? [r.check_suite.id] : [])),
+    );
+    for (const check_suite_id of suites) {
+      const runs = await this.octokit.rest.actions.listWorkflowRunsForRepo({ owner, repo, check_suite_id });
+      for (const run of runs.data.workflow_runs)
+        if (run.conclusion === "failure" || run.conclusion === "timed_out")
+          await this.octokit.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
+    }
+  }
+
   /**
    * Squash-merge a pull request. A refusal is not the last word: GitHub answers "Merge already in progress" for a
    * merge that then lands, and refuses to merge twice. So a pull request that is merged counts as success.
@@ -232,6 +291,51 @@ export class GitHub {
         cause: refusal,
       },
     );
+  }
+
+  /** The commit a merged pull request left on its base branch (its squash commit). */
+  async mergeCommit(fullName: string, number: number): Promise<string> {
+    const { owner, repo } = this.split(fullName);
+    const { data } = await this.octokit.rest.pulls.get({ owner, repo, pull_number: number });
+    if (!data.merged || !data.merge_commit_sha) throw new Error(`#${number} in ${fullName} is not merged`);
+    return data.merge_commit_sha;
+  }
+
+  /** Close one pull request, with a comment first that says why. */
+  async closePullRequest(fullName: string, number: number, comment: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    await this.octokit.rest.issues.createComment({ owner, repo, issue_number: number, body: comment });
+    await this.octokit.rest.pulls.update({ owner, repo, pull_number: number, state: "closed" });
+  }
+
+  /** The commit a tag points to, or null when the repository has no such tag. */
+  async tagCommit(fullName: string, tag: string): Promise<string | null> {
+    const { owner, repo } = this.split(fullName);
+    try {
+      const { data } = await this.octokit.rest.git.getRef({ owner, repo, ref: `tags/${tag}` });
+      return data.object.sha;
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 404) return null;
+      throw e;
+    }
+  }
+
+  /** A lightweight tag on a commit. */
+  async createTag(fullName: string, tag: string, sha: string): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    await this.octokit.rest.git.createRef({ owner, repo, ref: `refs/tags/${tag}`, sha });
+  }
+
+  /** Whether the repository has a GitHub release for the tag. */
+  async hasRelease(fullName: string, tag: string): Promise<boolean> {
+    const { owner, repo } = this.split(fullName);
+    try {
+      await this.octokit.rest.repos.getReleaseByTag({ owner, repo, tag });
+      return true;
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 404) return false;
+      throw e;
+    }
   }
 
   async createRelease(fullName: string, tag: string, notes: string): Promise<void> {

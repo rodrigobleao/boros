@@ -3,6 +3,19 @@ import { join, resolve } from "node:path";
 import { BOROS_SLUG, type EventName, type Project } from "@boros/shared";
 import { execa } from "execa";
 import { Git } from "../git";
+import {
+  blockedReleases,
+  blockRelease,
+  fetchTags,
+  headTag,
+  isNewer,
+  localTags,
+  newestRelease,
+  prepareRelease,
+  withReleaseLock,
+} from "./release-checkout";
+import { type LaunchdService, relaunchDetached, switchService } from "./service";
+import { isDependencyChange } from "./supervisor-change";
 
 /** Written before an update restart; read by the next heart at boot (see deploy-guard.ts). */
 export interface DeployRecord {
@@ -11,13 +24,42 @@ export interface DeployRecord {
   at: string;
   /** Boots of the new version that did not reach "healthy" yet. */
   attempts: number;
+  /**
+   * How the heart moved: along main (ADR 0014), from one release tag to another in the release checkout, or from
+   * main to the release checkout (ADR 0042). Absent in records of older hearts: main.
+   */
+  channel?: "main" | "release" | "migration";
+  /** The release tags, when the heart runs releases. */
+  fromTag?: string | null;
+  toTag?: string;
+  /** After a migration: the agent whose plist was pointed at the release checkout, and its previous plist. */
+  service?: LaunchdService & { backup: string };
 }
 
 export const DEPLOY_FILE = "deploy.json";
 /** A boot that stays up this long is healthy. */
 export const HEALTHY_AFTER_MS = 120_000;
 
-/** An update waiting for running work to end; no new card or interview starts meanwhile. */
+/**
+ * Changes that make an update due, collected for a while before the heart drains: merges every few minutes then cost
+ * one restart per window instead of one each, and cards keep starting meanwhile.
+ */
+export interface Batch {
+  /** When the first change of the batch was seen (ms). */
+  since: number;
+  /** When the drain starts unless something urgent starts it earlier (ms). */
+  applyAt: number;
+  /** Changes collected: merges into boros, or a checkout moved by something else. */
+  merges: number;
+}
+
+/** Files whose change applies at the next safe point, without waiting for the window: the update and recovery code. */
+export const URGENT_PATHS: ReadonlyArray<(file: string) => boolean> = [
+  (f) => f.startsWith("apps/heart/src/update/"),
+  (f) => f === "apps/heart/src/pipeline/recovery.ts",
+];
+
+/** An update that replaces the session supervisor, waiting for running work to end; no new card or interview starts. */
 export interface Drain {
   /** When the update became due (ms). */
   since: number;
@@ -32,14 +74,29 @@ export interface UpdaterDeps {
   /** Work runs that a restart would interrupt: a card, a rescue, an adoption or a merge. */
   busy: () => boolean;
   /**
-   * Work that cannot be checkpointed (a merge, a rescue, an adoption): the restart waits for it even past the drain
-   * deadline. Defaults to `busy`, so nothing is ever checkpointed.
+   * Work that cannot be checkpointed (a merge, a card in review, a rescue, an adoption): the restart waits for it even
+   * past the drain deadline. Defaults to `busy`, so nothing is ever checkpointed.
    */
   unsafe?: () => boolean;
+  /**
+   * Whether some running work is expected to end by `deadline` (ms): the drain waits for it. Work that is not
+   * expected to end in time is checkpointed at once instead of holding the restart. Defaults to true.
+   */
+  endsBy?: (deadline: number) => boolean;
+  /** How long changes are collected before the drain starts (ms). Defaults to 0: the drain starts at once. */
+  batchMs?: () => number;
   /** Keeps the work of every running card so it resumes after the restart; called right before it. */
   checkpoint?: () => Promise<void>;
-  /** How long running work may keep the update waiting before it is checkpointed (ms). Defaults to 30 minutes. */
+  /** How long running work may keep the update waiting before it is checkpointed (ms). Defaults to 10 minutes. */
   drainMs?: () => number;
+  /**
+   * Whether updating from commit `from` to `to` replaces the session supervisor (ADR 0052). Only then does the update
+   * drain and checkpoint running work; otherwise the sessions keep running in the supervisor and the restarted heart
+   * attaches to them again. Defaults to always: sessions that run in the heart's own process end with it.
+   */
+  replacesSupervisor?: (from: string, to: string) => Promise<boolean>;
+  /** Stops the session supervisor right before a restart that replaces it: the next heart starts the new one. */
+  stopSupervisor?: () => Promise<void>;
   /** The clock, in ms. Tests replace it. */
   now?: () => number;
   /** How long to wait between looks at unsafe work before the restart. Tests set 0. */
@@ -59,6 +116,15 @@ export interface UpdaterDeps {
   fetchEveryMs?: number;
   /** Installs dependencies when the lockfile changed. Tests replace it. */
   install?: (repoDir: string) => Promise<{ ok: boolean; output: string }>;
+  /**
+   * The release checkout (ADR 0042, `~/.boros/release`). A heart running from it follows the newest `vX.Y.Z` tag and
+   * ignores main; a heart running from another checkout moves there once a release tag exists.
+   */
+  releaseDir?: string;
+  /** The heart's launchd agent, pointed at the release checkout by the move. Absent, a heart on main stays there. */
+  service?: LaunchdService;
+  /** Restarts the agent from its rewritten plist. Tests replace it. */
+  relaunch?: (service: LaunchdService) => void;
 }
 
 /**
@@ -66,12 +132,24 @@ export interface UpdaterDeps {
  * changed, proves the new code loads, and restarts. If the new version cannot load, it stays on the old one; if it
  * cannot stay up after the restart, the deploy guard rolls back.
  *
- * Once an update is due it drains: the heart starts no new card or interview (see `holding`), and the update runs
- * as soon as nothing runs. Past the drain deadline, running cards are checkpointed and resume after the restart, so
- * a continuous eat never keeps boros on old code.
+ * Changes are batched first (FIX-75): for `batchMs` after the first one cards keep starting, so merges every few
+ * minutes restart the heart once per window. A critical fix, a rescue or a change to the update or recovery code
+ * skips the window. Then the heart starts no new card or interview (see `holding`). An update of the heart alone
+ * restarts at once (only work a restart cannot checkpoint holds it): the sessions run in the session supervisor and
+ * the next heart attaches to them again (ADR 0052). An update that replaces the supervisor drains: small cards that
+ * fit before the deadline may still start (backfill), and the update runs as soon as nothing runs that may still end
+ * in time. Past the drain deadline, running cards are checkpointed and resume after the restart, so a continuous eat
+ * never keeps boros on old code (ADR 0038). Work a restart cannot checkpoint (a merge, a card in review) is always
+ * waited for.
  */
 export class Updater {
   private pending = false;
+  private batchSince: number | null = null;
+  private merges = 0;
+  /** Why the batch applies without waiting for its window, or null. */
+  private urgent: string | null = null;
+  /** A merge since the changed files were last looked at. */
+  private recheck = false;
   /** The commit something else moved the checkout to, found while work was running. */
   private moved: string | null = null;
   private drainSince: number | null = null;
@@ -82,28 +160,118 @@ export class Updater {
   private bootCommit: string | null = null;
   private lastCheck = 0;
   private lastFetch = 0;
+  /** The release tag due: newer than the running one, or the first one a heart on main moves to. */
+  private release: string | null = null;
+  /** The release tag this heart booted on, when it runs from the release checkout. */
+  private bootTag: string | null = null;
+  /** After a move to the release checkout failed for a reason that may pass (clone, agent), when to try again. */
+  private migrateAfter = 0;
+  /** The commit the due update goes to, and whether it replaces the session supervisor; null until decided. */
+  private plan: { to: string; replaces: boolean } | null = null;
+  /** Since when a due update has been asked about without `maybeUpdate` completing (ms); null once it does. */
+  private unreachedSince: number | null = null;
+  /** The hold was given up on, and said so. */
+  private released = false;
+  private offline: () => boolean = () => false;
 
   constructor(private readonly d: UpdaterDeps) {}
 
-  /** A card or rescue was merged: update if it was boros's own repository. */
-  merged(project: Project): void {
-    if (project.slug !== BOROS_SLUG) return;
+  /**
+   * A card or rescue was merged: update if it was boros's own repository. `urgent` says why it cannot wait for the
+   * batch window (a critical fix, a rescue).
+   */
+  merged(project: Project, urgent?: string): void {
+    // A release checkout follows tags: merging into main never restarts the heart (ADR 0042).
+    if (this.onRelease() || project.slug !== BOROS_SLUG) return;
     if (!project.repos.some((r) => resolve(r.path) === resolve(this.d.repoDir))) return;
     this.pending = true;
+    this.collect();
+    this.recheck = true;
+    if (urgent && !this.urgent) this.urgent = urgent;
+    // A newer commit may change the supervisor: decide again.
+    if (this.plan && !this.plan.replaces) this.plan = null;
+  }
+
+  private collect(): void {
+    this.merges++;
+    if (this.batchSince === null) this.batchSince = this.now();
   }
 
   isPending(): boolean {
     return this.pending;
   }
 
-  /** Whether an update is due or under way: the heart starts no new card or interview meanwhile. */
-  holding(): boolean {
-    return this.pending || this.moved !== null || this.updating || this.restarting;
+  /** While offline the heart skips `maybeUpdate` on purpose: that time never counts against the tick. */
+  watchConnection(offline: () => boolean): void {
+    this.offline = offline;
   }
 
-  /** The drain of an update waiting for running work, or null when none waits. */
+  /**
+   * Whether an update is draining or under way: the heart starts no new card or interview meanwhile (but backfill,
+   * see `drain`). While the batch window is open it does not hold. Nor does it once the tick has not reached the
+   * update for the whole drain deadline: a tick that fails or hangs before `maybeUpdate` would hold new work forever.
+   */
+  holding(): boolean {
+    if (this.updating || this.restarting) return true;
+    return this.due() && !this.stalled();
+  }
+
+  private due(): boolean {
+    if (this.drainSince !== null) return true;
+    // A due change whose window closed (or that cannot wait) holds even before the next tick starts its drain.
+    if (!this.pending && this.moved === null && this.release === null) return false;
+    return this.urgent !== null || this.now() >= (this.batchSince ?? this.now()) + this.batchMs();
+  }
+
+  /**
+   * Whether a due update has waited for the whole drain deadline without `maybeUpdate` completing; reports it once.
+   * At least a minute, so no drain time is short enough to give up between two ticks.
+   */
+  private stalled(): boolean {
+    if (this.offline()) {
+      this.unreachedSince = null;
+      return false;
+    }
+    this.unreachedSince ??= this.now();
+    const waited = this.now() - this.unreachedSince;
+    if (waited < Math.max(this.drainMs(), 60_000)) return false;
+    if (!this.released) {
+      this.released = true;
+      const due = this.urgent ?? (this.merges > 0 ? `${this.merges} change(s) wait` : "it was draining");
+      this.d.notify(
+        "heart.problem",
+        "boros's update is stuck",
+        `An update is due (${due}), but for ${Math.floor(waited / 60_000)} min no scheduling tick got through the self-update step: the tick fails or hangs. New cards start again meanwhile; the heart's log has the tick's error.`,
+      );
+    }
+    return true;
+  }
+
+  /** Whether this heart runs from the release checkout. */
+  onRelease(): boolean {
+    return this.d.releaseDir !== undefined && resolve(this.d.releaseDir) === resolve(this.d.repoDir);
+  }
+
+  /** The changes waiting for the batch window to close, or null when none waits or the drain started. */
+  batch(): Batch | null {
+    if (this.batchSince === null || this.drainSince !== null || this.updating || this.restarting) return null;
+    return { since: this.batchSince, applyAt: this.batchSince + this.batchMs(), merges: this.merges };
+  }
+
+  /** Why the waiting changes apply without their window, or null. */
+  urgency(): string | null {
+    return this.urgent;
+  }
+
+  /**
+   * The drain of an update that replaces the supervisor and waits for running work, or null when none waits (or the
+   * update is under way).
+   */
   drain(): Drain | null {
-    if (this.drainSince === null) return null;
+    // Asked on every tick, offline ones included: forget the wait there too (see `stalled`).
+    if (this.offline()) this.unreachedSince = null;
+    if (this.drainSince === null || !this.plan?.replaces || this.updating || this.restarting) return null;
+    if (this.released) return null;
     return { since: this.drainSince, deadline: this.drainSince + this.drainMs() };
   }
 
@@ -112,7 +280,11 @@ export class Updater {
   }
 
   private drainMs(): number {
-    return this.d.drainMs?.() ?? 30 * 60_000;
+    return this.d.drainMs?.() ?? 10 * 60_000;
+  }
+
+  private batchMs(): number {
+    return this.d.batchMs?.() ?? 0;
   }
 
   /**
@@ -120,51 +292,253 @@ export class Updater {
    * notices when the checkout moved on its default branch by any other means (a merge with `gh`, a `git pull`),
    * so the running heart never stays behind its own code. Updates only once nothing would be interrupted.
    */
-  async maybeUpdate(): Promise<"idle" | "waiting" | "current" | "restarting" | "failed"> {
+  async maybeUpdate(): Promise<"idle" | "batched" | "waiting" | "current" | "restarting" | "failed"> {
+    const outcome = await this.step();
+    this.unreachedSince = null;
+    this.released = false;
+    return outcome;
+  }
+
+  private async step(): Promise<"idle" | "batched" | "waiting" | "current" | "restarting" | "failed"> {
     if (this.updating) return "idle";
     const git = new Git(this.d.repoDir);
-    if (this.bootCommit === null) this.bootCommit = await git.head();
-    if (!this.pending && this.moved === null) {
+    if (this.bootCommit === null) {
+      this.bootCommit = await git.head();
+      if (this.onRelease()) this.bootTag = await headTag(git);
+    }
+    if (!this.pending && this.moved === null && this.release === null) {
       const now = this.now();
       if (now - this.lastCheck < (this.d.checkEveryMs ?? 60_000)) return "idle";
       this.lastCheck = now;
-      this.moved = await this.movedOnMain(git);
-      if (!this.moved) {
-        await this.warnIfStuck(git);
-        return "idle";
-      }
+      if (!(await this.look(git))) return "idle";
+      this.collect();
+      this.recheck = true;
+      // Only merges along main are batched: a release tag is already a batch, and a patch release (a critical fix,
+      // a rescue) must apply at the next safe point (ADR 0042).
+      if (this.release !== null && !this.urgent) this.urgent = `it is the release ${this.release}`;
     }
-    // From here no new work starts (holding); running work keeps the update waiting until the drain deadline.
-    if (this.drainSince === null) this.drainSince = this.now();
-    const checkpoint = this.d.busy();
-    if (checkpoint && (this.now() < this.drainSince + this.drainMs() || this.unsafe())) return "waiting";
+    if (this.drainSince === null) {
+      // The batch window: cards keep starting while changes collect, unless one of them cannot wait.
+      if (this.recheck) {
+        this.recheck = false;
+        if (!this.urgent) this.urgent = await this.urgentChange(git);
+      }
+      if (!this.urgent && this.now() < (this.batchSince ?? this.now()) + this.batchMs()) return "batched";
+      // From here no new work starts (holding; backfill only while a supervisor update drains).
+      this.drainSince = this.now();
+    }
+    // Work a restart cannot checkpoint holds every update. Running cards hold only one that replaces the supervisor
+    // (ADR 0052), while they may still end before the drain deadline; a heart-only update restarts at once.
+    const { replaces } = await this.decide(git);
+    const deadline = this.drainSince + this.drainMs();
+    if (this.d.busy() && (this.unsafe() || (replaces && this.now() < deadline && this.endsBy(deadline))))
+      return "waiting";
     this.updating = true;
     const moved = this.moved;
+    const release = this.release;
     this.pending = false;
     this.moved = null;
+    this.release = null;
+    this.batchSince = null;
+    this.merges = 0;
+    this.urgent = null;
     try {
+      if (release !== null)
+        return this.onRelease() ? await this.toRelease(git, release) : await this.migrate(git, release);
       if (moved === null) return await this.update(git);
       // Something may have moved it again while work drained.
       const to = await this.movedOnMain(git);
       return to ? await this.restartOnto(git, to, to) : "current";
     } finally {
       this.updating = false;
+      // An update that turned out to replace the supervisor waits again, as a drain (see restartOnto).
+      if (!this.pending && this.moved === null && this.release === null) this.plan = null;
       this.drainSince = null;
     }
+  }
+
+  /**
+   * The periodic look for something to update to. From the release checkout: a newer release tag, never main. From
+   * another checkout: the newest release tag, to move to the release checkout; with none yet, main as before.
+   */
+  private async look(git: Git): Promise<boolean> {
+    if (this.onRelease()) {
+      this.release = await this.newerRelease(git);
+      return this.release !== null;
+    }
+    if (this.d.releaseDir && this.d.service && this.now() >= this.migrateAfter) {
+      this.release = await this.firstRelease(git);
+      if (this.release !== null) return true;
+    }
+    this.moved = await this.movedOnMain(git);
+    if (!this.moved) await this.warnIfStuck(git);
+    return this.moved !== null;
+  }
+
+  /** Fetches origin's tags at most every `fetchEveryMs`. */
+  private async fetchTagsSometimes(git: Git): Promise<void> {
+    if (this.now() - this.lastFetch < (this.d.fetchEveryMs ?? 600_000)) return;
+    this.lastFetch = this.now();
+    await fetchTags(git);
+  }
+
+  /** The newest release tag that is newer than the one this heart booted on and was never refused. */
+  private async newerRelease(git: Git): Promise<string | null> {
+    await this.fetchTagsSometimes(git);
+    const newest = newestRelease(await localTags(git), blockedReleases(this.d.home));
+    return newest && isNewer(newest, this.bootTag) ? newest : null;
+  }
+
+  /** The release a heart on main moves to; with none yet, it says once that it keeps running from main. */
+  private async firstRelease(git: Git): Promise<string | null> {
+    await this.fetchTagsSometimes(git);
+    const newest = newestRelease(await localTags(git), blockedReleases(this.d.home));
+    if (newest) return newest;
+    if (this.d.kvGet("update.noRelease") !== "1") {
+      this.d.kvSet("update.noRelease", "1");
+      this.d.notify(
+        "heart.problem",
+        "boros runs from main",
+        `No vX.Y.Z release of boros exists yet, so the heart keeps running from ${this.d.repoDir} and follows main. It moves to ${this.d.releaseDir} by itself with the first release.`,
+      );
+    }
+    return null;
+  }
+
+  /** From the release checkout: check out the newer tag, prove it and restart onto it (or go back to the old one). */
+  private async toRelease(git: Git, tag: string): Promise<"current" | "waiting" | "restarting" | "failed"> {
+    const before = await git.head();
+    const checkout = await git.tryRun("checkout", "-q", "--detach", "--force", tag);
+    if (!checkout.ok) return this.fail(`git checkout ${tag} failed in ${this.d.repoDir}: ${checkout.out}`);
+    const to = await git.head();
+    if (to === this.bootCommit) return "current";
+    return this.restartOnto(git, to, before, { channel: "release", fromTag: this.bootTag, toTag: tag });
+  }
+
+  /**
+   * From main: prepare the release checkout at `tag` (clone, install, prove it loads, build the UI), point the heart's
+   * agent at it and restart there. Any failure leaves the heart on main and says why; a release that cannot load is
+   * never tried again.
+   */
+  private async migrate(git: Git, tag: string): Promise<"current" | "restarting" | "failed"> {
+    const dir = this.d.releaseDir;
+    const service = this.d.service;
+    if (!dir || !service) return "current";
+    const prepared = await withReleaseLock(this.d.home, () =>
+      prepareRelease({ source: this.d.repoDir, dir, tag }),
+    );
+    // Another process (`boros install`) prepares it right now: look again later.
+    if (prepared === null) return "current";
+    if (!prepared.ok) return this.retryMigration(`it cannot prepare ${dir} at ${tag}: ${prepared.why}`);
+    const refuse = (why: string) => {
+      blockRelease(this.d.home, tag);
+      return this.fail(`${why}. boros keeps running from main; ${tag} is not retried.`);
+    };
+    const r = await (this.d.install ?? pnpmInstall)(dir);
+    if (!r.ok) return refuse(`pnpm install failed for ${tag}: ${r.output.slice(-200)}`);
+    const s = await (this.d.smoke ?? smokeTest)(dir);
+    if (!s.ok) return refuse(`${tag} does not load: ${s.output.slice(-200)}`);
+    const b = await (this.d.build ?? uiBuilder(this.d.home))(dir);
+    if (!b.ok) return refuse(`the UI of ${tag} does not build: ${b.output.slice(-200)}`);
+
+    await this.settle(this.plan?.replaces ?? true);
+    const from = this.bootCommit ?? (await git.head());
+    const switched = switchService(service, { from: this.d.repoDir, to: dir, home: this.d.home });
+    if (!switched.ok) return this.retryMigration(`it cannot point its agent at ${dir}: ${switched.why}`);
+    const record: DeployRecord = {
+      from,
+      to: prepared.commit,
+      at: new Date().toISOString(),
+      attempts: 0,
+      channel: "migration",
+      fromTag: null,
+      toTag: tag,
+      service: { ...service, backup: switched.backup },
+    };
+    writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
+    this.d.notify("card.handoff", "boros moves to its releases", `Restarting on ${tag} from ${dir}.`);
+    this.restarting = true;
+    (this.d.relaunch ?? relaunchDetached)(service);
+    this.d.restart();
+    return "restarting";
+  }
+
+  /** A move to the release checkout failed for a reason that may pass: say why, and try again in an hour. */
+  private retryMigration(why: string): "failed" {
+    this.migrateAfter = this.now() + 3_600_000;
+    return this.fail(`${why}. It keeps running from main and tries again in an hour.`);
+  }
+
+  /** Where the due update goes (a release tag's commit, a moved checkout or main's tip) and whether it replaces the supervisor, decided once per update. */
+  private async decide(git: Git): Promise<{ to: string; replaces: boolean }> {
+    if (this.plan) return this.plan;
+    if (this.release !== null) {
+      const tag = await git.tryRun("rev-parse", `${this.release}^{commit}`);
+      // A tag it cannot read here: the update drains, the safe way.
+      this.plan = tag.ok
+        ? { to: tag.out, replaces: await this.replaces(this.bootCommit ?? tag.out, tag.out) }
+        : { to: this.release, replaces: true };
+      return this.plan;
+    }
+    const to = this.moved ?? (await this.target(git));
+    this.plan = { to, replaces: await this.replaces(this.bootCommit ?? to, to) };
+    return this.plan;
+  }
+
+  /** The commit a merge into boros brings: the tip of origin's default branch, or the checkout's head without one. */
+  private async target(git: Git): Promise<string> {
+    const main = await git.defaultBranch();
+    if (!(await git.tryRun("remote", "get-url", "origin")).ok) return git.head();
+    await git.tryRun("fetch", "origin", main);
+    const tip = await git.tryRun("rev-parse", `origin/${main}`);
+    return tip.ok ? tip.out : git.head();
+  }
+
+  private async replaces(from: string, to: string): Promise<boolean> {
+    if (!this.d.replacesSupervisor) return true;
+    if (from === to) return false;
+    // When it cannot tell, the update drains: the safe way.
+    return this.d.replacesSupervisor(from, to).catch(() => true);
   }
 
   private unsafe(): boolean {
     return (this.d.unsafe ?? this.d.busy)();
   }
 
+  private endsBy(deadline: number): boolean {
+    return this.d.endsBy?.(deadline) ?? true;
+  }
+
+  /**
+   * A change to the update or recovery code cannot wait for the window: it may fix how boros updates or recovers.
+   * Looks at what the checkout would move to (origin's default branch, else the checkout itself) since the boot.
+   */
+  private async urgentChange(git: Git): Promise<string | null> {
+    if (!this.bootCommit) return null;
+    let target = "HEAD";
+    // A release moves to its tag, not to main.
+    if (this.release !== null) target = this.release;
+    else if ((await git.tryRun("remote", "get-url", "origin")).ok) {
+      const main = await git.defaultBranch();
+      if ((await git.tryRun("fetch", "origin", main)).ok) target = `origin/${main}`;
+    }
+    const diff = await git.tryRun("diff", "--name-only", this.bootCommit, target);
+    if (!diff.ok) return null;
+    const file = diff.out.split("\n").find((f) => URGENT_PATHS.some((urgent) => urgent(f)));
+    return file ? `it changes ${file}` : null;
+  }
+
   /**
    * Right before the restart: wait for work a restart cannot checkpoint (a merge that started meanwhile), then keep
    * the work of every card still running.
    */
-  private async settle(): Promise<void> {
-    if (!this.d.busy()) return;
-    while (this.unsafe()) await new Promise((r) => setTimeout(r, this.d.settleEveryMs ?? 1_000));
-    if (this.d.busy()) await this.d.checkpoint?.();
+  private async settle(replaces: boolean): Promise<void> {
+    if (this.d.busy()) {
+      while (this.unsafe()) await new Promise((r) => setTimeout(r, this.d.settleEveryMs ?? 1_000));
+      // A heart-only update keeps every session running in the supervisor: nothing to checkpoint.
+      if (replaces && this.d.busy()) await this.d.checkpoint?.();
+    }
+    if (replaces) await this.d.stopSupervisor?.();
   }
 
   /** The checkout's commit when it moved away from the boot commit, on the default branch and clean. */
@@ -210,11 +584,11 @@ export class Updater {
   }
 
   private fail(why: string): "failed" {
-    this.d.notify("heart.problem", "boros did not update itself", why.slice(0, 300));
+    this.d.notify("heart.problem", "boros did not update itself", keepEnding(why, 300));
     return "failed";
   }
 
-  private async update(git: Git): Promise<"current" | "restarting" | "failed"> {
+  private async update(git: Git): Promise<"current" | "waiting" | "restarting" | "failed"> {
     const main = await git.defaultBranch();
     const branch = (await git.run("branch", "--show-current")).trim();
     if (branch !== main)
@@ -242,10 +616,29 @@ export class Updater {
    * Prove `to` loads and restart onto it. `before` is where the checkout was before this update moved it: on a
    * failure the checkout goes back there. When something else moved it (before === to), it is left alone.
    */
-  private async restartOnto(git: Git, to: string, before: string): Promise<"restarting" | "failed"> {
+  private async restartOnto(
+    git: Git,
+    to: string,
+    before: string,
+    release?: { channel: "release"; fromTag: string | null; toTag: string },
+  ): Promise<"waiting" | "restarting" | "failed"> {
     const from = this.bootCommit ?? before;
+    const fromName = release?.fromTag ?? from.slice(0, 7);
+    const toName = release?.toTag ?? to.slice(0, 7);
+    const replaces = this.plan?.to === to ? this.plan.replaces : await this.replaces(from, to);
+    if (replaces && !this.plan?.replaces && this.d.busy()) {
+      // Decided as a heart-only update, but the commit it reached replaces the supervisor: drain first. The checkout
+      // already moved there, so the next ticks take it as a moved checkout (or the same release again).
+      if (release) this.release = release.toTag;
+      else this.moved = to;
+      this.plan = { to, replaces };
+      // Its batch window already closed: the drain starts on the next tick.
+      this.batchSince = this.now();
+      this.urgent = "it replaces the session supervisor";
+      return "waiting";
+    }
     const changed = await git.run("diff", "--name-only", from, to);
-    const depsChanged = changed.split("\n").some((f) => f === "pnpm-lock.yaml" || f.endsWith("package.json"));
+    const depsChanged = changed.split("\n").some(isDependencyChange);
     const install = this.d.install ?? pnpmInstall;
     const smoke = this.d.smoke ?? smokeTest;
     const refuse = async (why: string) => {
@@ -254,13 +647,14 @@ export class Updater {
         if (depsChanged) await install(this.d.repoDir);
       }
       this.d.kvSet("update.blocked", to);
+      if (release) blockRelease(this.d.home, release.toTag);
       return this.fail(
-        `${why}. boros keeps running ${from.slice(0, 7)}; ${to.slice(0, 7)} is not retried. Start a rescue to fix it.`,
+        `${why}. boros keeps running ${fromName}; ${toName} is not retried. Start a rescue to fix it.`,
       );
     };
     if (depsChanged) {
       const r = await install(this.d.repoDir);
-      if (!r.ok) return refuse(`pnpm install failed for ${to.slice(0, 7)}: ${r.output.slice(-200)}`);
+      if (!r.ok) return refuse(`pnpm install failed for ${toName}: ${r.output.slice(-200)}`);
     }
     const s = await smoke(this.d.repoDir);
     if (!s.ok) return refuse(`the new heart does not load: ${s.output.slice(-200)}`);
@@ -268,17 +662,17 @@ export class Updater {
     const b = await (this.d.build ?? uiBuilder(this.d.home))(this.d.repoDir);
     if (!b.ok) return refuse(`the UI does not build: ${b.output.slice(-200)}`);
 
-    await this.settle();
-    const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0 };
+    await this.settle(replaces);
+    const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0, ...(release ?? {}) };
     writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
-    this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${to.slice(0, 7)}.`);
+    this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${toName}.`);
     this.restarting = true;
     this.d.restart();
     return "restarting";
   }
 }
 
-async function pnpmInstall(repoDir: string) {
+export async function pnpmInstall(repoDir: string): Promise<{ ok: boolean; output: string }> {
   const r = await execa("pnpm", ["install", "--frozen-lockfile"], { cwd: repoDir, reject: false, all: true });
   return { ok: r.exitCode === 0, output: r.all ?? "" };
 }
@@ -287,7 +681,17 @@ async function pnpmInstall(repoDir: string) {
  * Builds the UI into a folder outside the checkout, then swaps it in: a failed build never leaves the heart without
  * screens, and the checkout stays clean (an untracked folder would stop later updates).
  */
-function uiBuilder(home: string) {
+/**
+ * `text` cut to at most `max` characters by dropping its middle, never its end: a note's conclusion (what boros does
+ * next) comes last, and long paths in the middle must not push it out.
+ */
+export function keepEnding(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const tail = Math.floor((max - 1) / 2);
+  return `${text.slice(0, max - 1 - tail)}…${text.slice(text.length - tail)}`;
+}
+
+export function uiBuilder(home: string): (repoDir: string) => Promise<{ ok: boolean; output: string }> {
   return async (repoDir: string) => {
     const next = join(home, "ui-next");
     const r = await execa(
@@ -306,7 +710,7 @@ function uiBuilder(home: string) {
 }
 
 /** Loads every heart module and the settings in a separate process, without starting anything. */
-async function smokeTest(repoDir: string) {
+export async function smokeTest(repoDir: string): Promise<{ ok: boolean; output: string }> {
   const r = await execa("pnpm", ["--filter", "@boros/heart", "exec", "tsx", "src/update/smoke.ts"], {
     cwd: repoDir,
     reject: false,

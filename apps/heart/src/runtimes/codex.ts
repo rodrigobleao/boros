@@ -218,7 +218,8 @@ function findString(obj: unknown, keys: string[], depth = 0): string | null {
 
 /**
  * Codex reports plan limits as `rate_limits: { primary, secondary }`, each with `used_percent`, `window_minutes` and
- * `resets_in_seconds` (or `resets_at`). Mapped to the common shape: primary = session window, secondary = weekly.
+ * `resets_in_seconds` (or `resets_at`). Mapped to the common shape: primary = session window, secondary = weekly,
+ * the percentage as a fraction 0..1.
  * Absent fields stay unknown; nothing is estimated.
  */
 export function rateLimits(evt: unknown, now = Date.now()): Extract<AgentEvent, { type: "rate_limit" }>[] {
@@ -232,7 +233,11 @@ export function rateLimits(evt: unknown, now = Date.now()): Extract<AgentEvent, 
     const w = found[key];
     if (typeof w !== "object" || w === null) continue;
     const r = w as Record<string, unknown>;
-    const pct = typeof r.used_percent === "number" ? r.used_percent : null;
+    // Codex reports a percentage (0..100): the common shape is a fraction.
+    const utilization =
+      typeof r.used_percent === "number" && Number.isFinite(r.used_percent)
+        ? Math.min(1, Math.max(0, r.used_percent / 100))
+        : null;
     const minutes = typeof r.window_minutes === "number" ? r.window_minutes : null;
     const resetsAt =
       typeof r.resets_at === "number"
@@ -244,9 +249,10 @@ export function rateLimits(evt: unknown, now = Date.now()): Extract<AgentEvent, 
       type: "rate_limit",
       window,
       windowMinutes: minutes,
-      utilizationPct: pct,
+      utilization,
       resetsAt,
       rejected: false,
+      source: "rate_limits",
     });
   }
   return out;

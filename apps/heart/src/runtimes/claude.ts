@@ -7,6 +7,7 @@ import {
   query,
   type SDKMessage,
   type SDKPartialAssistantMessage,
+  type SDKRateLimitInfo,
   type SDKUserMessage,
   type SdkMcpToolDefinition,
   tool,
@@ -217,9 +218,10 @@ function toEvents(m: SDKMessage): AgentEvent[] {
               type: "rate_limit",
               window: refusal.window,
               windowMinutes: refusal.window === "session" ? 300 : 7 * 24 * 60,
-              utilizationPct: 100,
+              utilization: 1,
               resetsAt: refusal.resetsAt,
               rejected: true,
+              source: "refusal",
             },
           ]
         : [];
@@ -235,24 +237,36 @@ function toEvents(m: SDKMessage): AgentEvent[] {
         },
       ];
     }
-    case "rate_limit_event": {
-      const info = m.rate_limit_info;
-      if (info.rateLimitType !== "five_hour" && info.rateLimitType !== "seven_day") return [];
-      const session = info.rateLimitType === "five_hour";
-      return [
-        {
-          type: "rate_limit",
-          window: session ? "session" : "weekly",
-          windowMinutes: session ? 300 : 7 * 24 * 60,
-          utilizationPct: info.utilization ?? null,
-          resetsAt: info.resetsAt ? new Date(info.resetsAt * 1000).toISOString() : null,
-          rejected: info.status === "rejected",
-        },
-      ];
-    }
+    case "rate_limit_event":
+      return rateLimitEvent(m.rate_limit_info);
     default:
       return [];
   }
+}
+
+/**
+ * Claude's `rate_limit_event` in the common shape. Its `utilization` is a fraction 0..1, but some CLI versions sent
+ * a percentage: a value above 1 is read as one, so both scales give the same fraction.
+ */
+export function rateLimitEvent(info: SDKRateLimitInfo): Extract<AgentEvent, { type: "rate_limit" }>[] {
+  if (info.rateLimitType !== "five_hour" && info.rateLimitType !== "seven_day") return [];
+  const session = info.rateLimitType === "five_hour";
+  const raw = info.utilization;
+  const utilization =
+    typeof raw === "number" && Number.isFinite(raw)
+      ? Math.min(1, Math.max(0, raw > 1 ? raw / 100 : raw))
+      : null;
+  return [
+    {
+      type: "rate_limit",
+      window: session ? "session" : "weekly",
+      windowMinutes: session ? 300 : 7 * 24 * 60,
+      utilization,
+      resetsAt: info.resetsAt ? new Date(info.resetsAt * 1000).toISOString() : null,
+      rejected: info.status === "rejected",
+      source: "rate_limit_event",
+    },
+  ];
 }
 
 interface OpenCall {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { controlRequest, sendControl } from "./control";
+import { controlRequest, HeartAnswerError, runControl, sendControl } from "./control";
 
 describe("boros control commands", () => {
   it("turns eat, bite, bask and status into heart commands", () => {
@@ -134,5 +134,55 @@ describe("boros control commands", () => {
     await expect(
       sendControl({ token: "t", port: 7414, fetch }, { path: "/api/cli/reply", body: {} }),
     ).rejects.toThrow("no such card");
+  });
+});
+
+describe("runControl", () => {
+  const status = {
+    volume: "/Volumes/borosEnv",
+    path: "/Volumes/borosEnv/boros-home",
+    since: "2026-12-09T10:00:00.000Z",
+  };
+  const now = () => new Date("2026-12-09T10:30:00Z");
+  const refused = async (): Promise<string> => {
+    throw new TypeError("fetch failed");
+  };
+
+  it("prints the heart's reply", async () => {
+    expect(await runControl("status", { send: async () => "3 cards", waiting: () => status })).toEqual({
+      ok: true,
+      text: "3 cards",
+    });
+  });
+
+  it("says boros waits for its volume, with its path and since when, when the heart does not answer", async () => {
+    const r = await runControl("status", { send: refused, waiting: () => status, now });
+    expect(r.ok).toBe(true);
+    expect(r.text).toContain("waiting for the volume /Volumes/borosEnv");
+    expect(r.text).toContain("/Volumes/borosEnv/boros-home");
+    expect(r.text).toContain("since 2026-12-09T10:00:00.000Z (30 min ago)");
+  });
+
+  it("reports the connection error when boros is not waiting for a volume", async () => {
+    expect(await runControl("status", { send: refused, waiting: () => null })).toEqual({
+      ok: false,
+      text: "fetch failed",
+    });
+  });
+
+  it("fails other commands with the wait", async () => {
+    const r = await runControl("eat", { send: refused, waiting: () => status, now });
+    expect(r.ok).toBe(false);
+    expect(r.text).toContain("waiting for the volume");
+  });
+
+  it("reports an error the heart answered with as it is", async () => {
+    const r = await runControl("status", {
+      send: async () => {
+        throw new HeartAnswerError("unknown project");
+      },
+      waiting: () => status,
+    });
+    expect(r).toEqual({ ok: false, text: "unknown project" });
   });
 });
