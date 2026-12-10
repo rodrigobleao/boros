@@ -16,6 +16,7 @@ import {
   RecoveryStore,
   rebaseOnto,
   regenerateLockfiles,
+  restoreKept,
   stopComment,
   unusedBranch,
 } from "./recovery";
@@ -231,6 +232,58 @@ describe("rebasing a card's branch", () => {
     expect(readFileSync(join(r.dir, "a.ts"), "utf8")).toBe("main changed it\ncard one\n");
     expect(r.git("log", "--format=%s", "main..HEAD")).toBe("feat(APP-1): card");
     expect(r.git("ls-files")).toContain("b.ts");
+  });
+});
+
+describe("giving a kept resolution back (FIX-137)", () => {
+  /** A rebase stopped on a.ts, resolved and staged, then kept and left. */
+  async function keptRebase() {
+    const dir = tempDir("kept");
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString().trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "t");
+    git("config", "user.email", "t@t");
+    const commit = (file: string, text: string) => {
+      writeFileSync(join(dir, file), text);
+      git("add", "-A");
+      git("commit", "-qm", `change ${file}`);
+    };
+    commit("a.ts", "base\n");
+    git("checkout", "-q", "-b", "card");
+    commit("a.ts", "card\n");
+    git("checkout", "-q", "main");
+    commit("a.ts", "main\n");
+    git("checkout", "-q", "card");
+    const repo = new Git(dir);
+    await rebaseOnto(repo, "main", "feat: card");
+    writeFileSync(join(dir, "a.ts"), "main and card\n");
+    git("add", "a.ts");
+    await repo.keepWork("wip: kept");
+    git("rebase", "--abort");
+    return { dir, git, commit, repo };
+  }
+
+  it("restores it when the same conflict comes back", async () => {
+    const r = await keptRebase();
+    await rebaseOnto(r.repo, "main", "feat: card");
+
+    expect(await restoreKept(r.repo, "card")).toEqual(["a.ts"]);
+
+    expect(readFileSync(join(r.dir, "a.ts"), "utf8")).toBe("main and card\n");
+    expect(r.git("diff", "--name-only", "--diff-filter=U")).toBe("");
+  });
+
+  it("leaves a file the default branch changed since to be resolved again", async () => {
+    const r = await keptRebase();
+    r.git("checkout", "-q", "main");
+    r.commit("a.ts", "main again\n");
+    r.git("checkout", "-q", "card");
+    await rebaseOnto(r.repo, "main", "feat: card");
+
+    expect(await restoreKept(r.repo, "card")).toEqual([]);
+
+    expect(r.git("diff", "--name-only", "--diff-filter=U")).toBe("a.ts");
   });
 });
 

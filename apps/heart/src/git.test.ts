@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../test/temp";
@@ -194,5 +194,63 @@ describe("the heart's code", () => {
         .map(({ at }) => at),
     );
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("keeping a worktree's unfinished work (FIX-137)", () => {
+  const BRANCH = "card";
+
+  /** `card` and `main` that both changed a.ts and b.ts, with a merge of main into card stopped on conflicts. */
+  function merging() {
+    const code = tempDir("git-keep");
+    git(code, "init", "-q", "-b", "main");
+    git(code, "config", "user.name", "t");
+    git(code, "config", "user.email", "t@t");
+    const commit = (text: string) => {
+      writeFileSync(join(code, "a.ts"), `${text} a\n`);
+      writeFileSync(join(code, "b.ts"), `${text} b\n`);
+      git(code, "add", "-A");
+      git(code, "commit", "-qm", text);
+    };
+    commit("base");
+    git(code, "checkout", "-q", "-b", BRANCH);
+    commit("card");
+    git(code, "checkout", "-q", "main");
+    commit("main");
+    git(code, "checkout", "-q", BRANCH);
+    expect(() => git(code, "merge", "-q", "main")).toThrow();
+    return code;
+  }
+
+  it("concludes a fully resolved merge on the branch", async () => {
+    const code = merging();
+    writeFileSync(join(code, "a.ts"), "both a\n");
+    writeFileSync(join(code, "b.ts"), "both b\n");
+    git(code, "add", "-A");
+
+    expect(await new Git(code).keepWork("wip: kept")).toBe(true);
+
+    expect(git(code, "show", `${BRANCH}:a.ts`)).toBe("both a\n");
+    expect(git(code, "rev-list", "--merges", "--count", BRANCH).trim()).toBe("1");
+  });
+
+  it("snapshots a half resolved merge on a ref, leaving the merge as it is", async () => {
+    const code = merging();
+    writeFileSync(join(code, "a.ts"), "both a\n");
+    git(code, "add", "a.ts");
+    const before = git(code, "status", "--porcelain");
+
+    expect(await new Git(code).keepWork("wip: kept")).toBe(true);
+
+    expect(git(code, "status", "--porcelain")).toBe(before);
+    expect(git(code, "show", `refs/boros/kept/${BRANCH}:a.ts`)).toBe("both a\n");
+    expect(await new Git(code).readKept(BRANCH)).toMatchObject({ op: "merge", undecided: ["b.ts"] });
+  });
+
+  it("refuses a folder that is not a worktree of its own", async () => {
+    const code = merging();
+    mkdirSync(join(code, "inside"));
+
+    await expect(new Git(join(code, "inside")).keepWork("wip: kept")).rejects.toThrow("not a git worktree");
   });
 });
