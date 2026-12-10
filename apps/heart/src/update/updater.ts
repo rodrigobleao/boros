@@ -93,6 +93,8 @@ export interface UpdaterDeps {
    * past the drain deadline. Defaults to `busy`, so nothing is ever checkpointed.
    */
   unsafe?: () => boolean;
+  /** Names the work `unsafe` reports ("boros/BOR-1", "a merge"): what the update waited for. */
+  blockers?: () => string[];
   /**
    * Whether some running work is expected to end by `deadline` (ms): the drain waits for it. Work that is not
    * expected to end in time is checkpointed at once instead of holding the restart. Defaults to true.
@@ -157,7 +159,9 @@ export interface UpdaterDeps {
  * fit before the deadline may still start (backfill), and the update runs as soon as nothing runs that may still end
  * in time. Past the drain deadline, running cards are checkpointed and resume after the restart, so a continuous eat
  * never keeps boros on old code (ADR 0038). Work a restart cannot checkpoint (a merge, a card in review) is always
- * waited for.
+ * waited for, but it holds new work only until the drain deadline (FIX-160): past it, cards start again while the
+ * update stays pending. Once that work ends the heart holds again, so cards that reached review meanwhile get one more
+ * window instead of postponing the update for ever.
  */
 export class Updater {
   private pending = false;
@@ -194,6 +198,12 @@ export class Updater {
   private unreachedSince: number | null = null;
   /** The hold was given up on, and said so. */
   private released = false;
+  /** The unsafe work the hold gave way to past the deadline; null while the heart holds. */
+  private gaveWayTo: Set<string> | null = null;
+  /** When the hold was taken again after giving way (ms); null: the window runs from the drain's start. */
+  private heldAgain: number | null = null;
+  /** What the pending update waited for past a deadline, and since when it was due: told with the restart. */
+  private waited: { since: number; work: Set<string> } | null = null;
   private offline: () => boolean = () => false;
   private readonly stored: UrgencyStore;
 
@@ -245,10 +255,54 @@ export class Updater {
    * Whether an update is draining or under way: the heart starts no new card or interview meanwhile (but backfill,
    * see `drain`). While the batch window is open it does not hold. Nor does it once the tick has not reached the
    * update for the whole drain deadline: a tick that fails or hangs before `maybeUpdate` would hold new work forever.
+   * Nor while work a restart cannot checkpoint has outlived that deadline (see `yielding`).
    */
   holding(): boolean {
-    if (this.updating || this.restarting) return true;
-    return this.due() && !this.stalled();
+    if (this.restarting) return true;
+    if (this.updating) return !this.yielding();
+    return this.due() && !this.stalled() && !this.yielding();
+  }
+
+  /** What a pending update waits for past its deadline while new work starts, or null while it does not. */
+  waitingPastDeadline(): string[] | null {
+    return this.yielding() && this.gaveWayTo ? [...this.gaveWayTo] : null;
+  }
+
+  /**
+   * Whether the hold is given up because work a restart cannot checkpoint outlived the drain deadline. It stays given
+   * up while any of that work runs; then the heart holds again, for a new window of at least a minute.
+   */
+  private yielding(): boolean {
+    if (this.drainSince === null || this.restarting) return false;
+    const blocking = this.blocking();
+    if (this.gaveWayTo !== null) {
+      if (blocking.some((work) => this.gaveWayTo?.has(work))) return true;
+      this.gaveWayTo = null;
+      this.heldAgain = this.now();
+      return false;
+    }
+    const deadline =
+      this.heldAgain === null
+        ? this.drainSince + this.drainMs()
+        : this.heldAgain + Math.max(this.drainMs(), 60_000);
+    if (blocking.length === 0 || this.now() < deadline) return false;
+    this.gaveWayTo = new Set(blocking);
+    this.waited ??= { since: this.drainSince, work: new Set() };
+    for (const work of blocking) this.waited.work.add(work);
+    return true;
+  }
+
+  private blocking(): string[] {
+    if (!this.unsafe()) return [];
+    const named = this.d.blockers?.() ?? [];
+    return named.length > 0 ? named : ["running work"];
+  }
+
+  /** How long the update waited past its deadline and for what, to end the restart's notification; "" if it did not. */
+  private waitNote(): string {
+    if (!this.waited) return "";
+    const minutes = Math.floor((this.now() - this.waited.since) / 60_000);
+    return ` It waited ${minutes} min for ${[...this.waited.work].join(", ")}.`;
   }
 
   private due(): boolean {
@@ -306,7 +360,7 @@ export class Updater {
     // Asked on every tick, offline ones included: forget the wait there too (see `stalled`).
     if (this.offline()) this.unreachedSince = null;
     if (this.drainSince === null || !this.plan?.replaces || this.updating || this.restarting) return null;
-    if (this.released) return null;
+    if (this.released || this.yielding()) return null;
     return { since: this.drainSince, deadline: this.drainSince + this.drainMs() };
   }
 
@@ -373,8 +427,14 @@ export class Updater {
     // (ADR 0058), while they may still end before the drain deadline; a heart-only update restarts at once.
     const { replaces } = await this.decide(git);
     const deadline = this.drainSince + this.drainMs();
-    if (this.d.busy() && (this.unsafe() || (replaces && this.now() < deadline && this.endsBy(deadline))))
+    if (this.d.busy() && (this.unsafe() || (replaces && this.now() < deadline && this.endsBy(deadline)))) {
+      // Records what it waits for past the deadline, even if nothing else asks whether the heart holds.
+      this.yielding();
       return "waiting";
+    }
+    // Applying holds again; work that turns unsafe meanwhile gets a window of its own (see `settle`).
+    if (this.waited) this.heldAgain = this.now();
+    this.gaveWayTo = null;
     this.updating = true;
     const moved = this.moved;
     const release = this.release;
@@ -394,8 +454,13 @@ export class Updater {
     } finally {
       this.updating = false;
       // An update that turned out to replace the supervisor waits again, as a drain (see restartOnto).
-      if (!this.pending && this.moved === null && this.release === null) this.plan = null;
+      if (!this.pending && this.moved === null && this.release === null) {
+        this.plan = null;
+        this.waited = null;
+      }
       this.drainSince = null;
+      this.heldAgain = null;
+      this.gaveWayTo = null;
     }
   }
 
@@ -559,7 +624,7 @@ export class Updater {
     this.d.notify(
       "card.handoff",
       "boros moves to its releases",
-      `Restarting on ${tag} from ${dir}. ${sessions}`,
+      `Restarting on ${tag} from ${dir}. ${sessions}${this.waitNote()}`,
     );
     this.restarting = true;
     this.relaunching = true;
@@ -811,7 +876,7 @@ export class Updater {
     await this.settle(replaces);
     const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0, ...(release ?? {}) };
     writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
-    this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${toName}.`);
+    this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${toName}.${this.waitNote()}`);
     this.restarting = true;
     this.d.restart();
     return "restarting";
