@@ -1,4 +1,4 @@
-import { Card, type Project, type UndoEntry } from "@boros/shared";
+import { Card, EditCardRequest, type Project, type UndoEntry } from "@boros/shared";
 import { undoAction } from "../digest/undo";
 import { Git } from "../git";
 import type { Heart } from "../heart";
@@ -7,6 +7,17 @@ import { effectiveRisk } from "../scheduler/risk";
 import { refuseOverCap } from "../scheduler/scope-cap";
 import { type HeadAction, resolveCardRefs } from "../sessions/protocol";
 import { auditNote, BACKLOG_CHANGES, describeAction, describeNewCard } from "./support";
+
+/** The card's description with `text` added after a blank line, under the same rules as a replaced one. */
+function appendedDescription(card: Card, text: string): string {
+  const joined = card.description ? `${card.description}\n\n${text}` : text;
+  const read = EditCardRequest.shape.description.safeParse(joined);
+  if (!read.success)
+    throw new Error(
+      `the description of ${card.id} with the appended text is refused: ${read.error.issues.map((i) => i.message).join("; ")}`,
+    );
+  return joined;
+}
 
 /** Running head card actions at once (ADR 0026), their audit and undo. */
 export class HeartActions {
@@ -186,7 +197,7 @@ export class HeartActions {
       case "update_card": {
         const project = this.ownProject(projectSlug);
         const card = await this.unfinishedCard(project, action.card);
-        const { lane, ...rest } = action.changes;
+        const { lane, descriptionAppend, ...rest } = action.changes;
         if (card.status === "backlog") {
           const refused = Object.keys(action.changes).filter((f) => !BACKLOG_CHANGES.has(f));
           if (refused.length > 0)
@@ -194,7 +205,12 @@ export class HeartActions {
               `${card.id} is in the backlog, where ${refused.join(", ")} cannot be set: promote it with promote_card`,
             );
         } else if (lane) throw new Error(`${card.id} is ${card.status}: only a backlog card has a lane`);
-        const updated = Card.parse({ ...card, ...rest, ...(lane ? { backlog: lane } : {}) });
+        const updated = Card.parse({
+          ...card,
+          ...rest,
+          ...(descriptionAppend ? { description: appendedDescription(card, descriptionAppend) } : {}),
+          ...(lane ? { backlog: lane } : {}),
+        });
         const all = await this.cards(project);
         if (action.changes.dependsOn) this.refuseDeadDependencies(all, new Map(), [updated]);
         if (action.changes.consumes) this.refuseUnknownContracts(all, [updated]);

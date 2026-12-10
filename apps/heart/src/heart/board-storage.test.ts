@@ -129,15 +129,14 @@ describe("the board's cards never wait on GitHub (FIX-59)", () => {
     };
   }
 
-  it("answers from a warm cache in under 300 ms while GitHub has not answered", async () => {
+  it("answers from a warm cache while GitHub has not answered", async () => {
     const t = board();
     await t.seed("APP-1");
     await t.ids();
     const github = t.slow();
     t.advance(60);
-    const started = performance.now();
+    // The listing stays held until released: an answer that waited on it would never arrive.
     expect(await t.ids()).toEqual(["APP-1"]);
-    expect(performance.now() - started).toBeLessThan(300);
     expect(github.asked()).toBe(1);
     github.release();
   });

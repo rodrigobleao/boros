@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card } from "@boros/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   approve,
   chatSays,
@@ -13,6 +13,7 @@ import {
   stopHeart,
   until,
 } from "../../test/heart-setup";
+import { Git } from "../git";
 import { createApp } from "../server/app";
 
 afterEach(stopHeart);
@@ -143,6 +144,25 @@ describe("the lessons pull request", () => {
     expect(t.backend.prs.at(-1)?.merged).toBe(true);
   });
 
+  it("shows merging once approved, and takes no further approve after a failed merge", async () => {
+    // The setting changes after APP-1 merged without it.
+    const t = await learned(["remember Y"]);
+    t.settings.update({ quality: { approvalRisks: ["low", "high"] } });
+    t.later(24);
+    await t.heart.command("app", "eat");
+    await until(() => t.heart.runner.pendingApprovals().includes("app/LESSONS-1"));
+    const during: unknown[] = [];
+    t.backend.merge = async () => {
+      during.push(t.status(), t.heart.runner.approve("app", "LESSONS-1"));
+      throw new Error("merge refused");
+    };
+    t.heart.runner.approve("app", "LESSONS-1");
+    await t.heart.idle();
+    expect(during).toEqual(["merging", true]);
+    expect(t.status()).toBe("cancelled");
+    expect(t.heart.runner.approve("app", "LESSONS-1")).toBe(false);
+  });
+
   it("is cancelled by a restart that found it unfinished, keeping its lessons", async () => {
     // The setting changes after APP-1 merged without it.
     const t = await learned(["remember Y"]);
@@ -258,6 +278,22 @@ describe("rescue sessions (ADR 0014)", () => {
     await expect(t.heart.shipRescue("app")).rejects.toThrow("nothing to ship");
     await t.heart.abortRescue("app");
     expect(t.backend.cards.get("app/RESCUE-1")?.status).toBe("cancelled");
+    expect(t.heart.leases()).toEqual([]);
+  });
+
+  it("keeps the worktree of a closed rescue whose work cannot be kept", async () => {
+    const t = rescueSetup();
+    const r = await t.heart.startRescue("app", "fix it");
+    await t.idleAgent();
+    const keep = vi.spyOn(Git.prototype, "keepWork").mockRejectedValue(new Error("disk full"));
+    onTestFinished(() => keep.mockRestore());
+
+    await t.heart.abortRescue("app");
+
+    expect(existsSync(r.worktree)).toBe(true);
+    expect(readFileSync(join(r.worktree, "src/fix.ts"), "utf8")).toBe("export const fixed = true;\n");
+    expect(git(r.worktree, "status", "--porcelain", "--untracked-files=all")).toContain("src/fix.ts");
+    expect(t.heart.rescue.get("app")).toBeNull();
     expect(t.heart.leases()).toEqual([]);
   });
 

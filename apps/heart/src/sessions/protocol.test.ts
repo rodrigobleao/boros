@@ -176,6 +176,24 @@ describe("card id placeholders", () => {
   });
 });
 
+describe("update_card's descriptionAppend", () => {
+  const update = (changes: Record<string, unknown>) =>
+    parseActions(
+      `\`\`\`boros-action\n${JSON.stringify({ action: "update_card", card: "WEB-1", reason: "x", changes })}\n\`\`\``,
+    );
+
+  it("is refused together with description", () => {
+    expect(update({ description: "a", descriptionAppend: "b" }).errors.join()).toContain("not both");
+  });
+
+  it("has its card placeholders resolved", () => {
+    const ids = new Map([["WEB-?1", "WEB-8"]]);
+    expect(resolveCardRefs({ descriptionAppend: "See WEB-?1" }, ids)).toEqual({
+      descriptionAppend: "See WEB-8",
+    });
+  });
+});
+
 describe("actions that depend on a failed one", () => {
   const failed = { changes: ["APP-77"], names: ["APP-77", "APP-31"] };
   const cancel = (card: string, reason: string) => ({ action: "cancel_card", card, reason }) as const;
