@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../test/temp";
@@ -21,6 +29,58 @@ function repo(): { code: string; remote: string } {
   git(code, "push", "-q", "origin", "main");
   return { code, remote };
 }
+
+/** Runs `body` with a fake `git` first on PATH: `script` handles a fetch, the real git everything else. */
+async function withFakeFetch(script: string, body: () => Promise<void>): Promise<void> {
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const bin = tempDir("fake-git");
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\nif [ "$1" = fetch ]; then\n${script}\nfi\nexec "${real}" "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    await body();
+  } finally {
+    process.env.PATH = path;
+  }
+}
+
+describe("fetching", () => {
+  it("runs two fetches of one repository, started together, one after the other", async () => {
+    const r = repo();
+    const worktree = join(r.code, "..", "worktree");
+    git(r.code, "worktree", "add", "-q", "--detach", worktree);
+    const log = join(r.code, "..", "fetches");
+    await withFakeFetch(`echo start >> "${log}"; sleep 0.3; echo end >> "${log}"`, async () => {
+      await Promise.all([
+        new Git(r.code).run("fetch", "origin"),
+        new Git(worktree).tryRun("fetch", "origin"),
+      ]);
+    });
+    expect(readFileSync(log, "utf8").split("\n")).toEqual(["start", "end", "start", "end", ""]);
+  });
+
+  it("fails with git's error once a ref stays locked", async () => {
+    const r = repo();
+    await withFakeFetch(`echo "error: cannot lock ref 'refs/remotes/origin/main'" >&2; exit 1`, async () => {
+      await expect(new Git(r.code).run("fetch", "origin")).rejects.toThrow("cannot lock ref");
+    });
+  });
+
+  it("gives up on a hung fetch, so the ones waiting behind it still run", async () => {
+    const r = repo();
+    const hung = join(r.code, "..", "hung");
+    await withFakeFetch(`if [ ! -e "${hung}" ]; then : > "${hung}"; exec sleep 30; fi`, async () => {
+      const first = new Git(r.code, { fetchTimeoutMs: 500 }).tryRun("fetch", "origin");
+      const second = new Git(r.code).tryRun("fetch", "origin");
+      expect(await first).toEqual({ ok: false, out: "git fetch timed out" });
+      expect((await second).ok).toBe(true);
+    });
+  });
+});
 
 describe("pushing", () => {
   it.each([["--force"], ["-f"], ["-uf"], ["--mirror"], ["--delete"]])("refuses `push %s`", async (flag) => {

@@ -102,22 +102,89 @@ function removeDependencies(dir: string): void {
   }
 }
 
+/** How long to wait before each retry of a fetch that met a locked ref. */
+const LOCKED_REF_RETRY_MS = [100, 500, 2000];
+/** A fetch that takes this long is hung: it is killed so the ones queued behind it run. */
+const FETCH_TIMEOUT_MS = 10 * 60_000;
+
+/** The last fetch queued of each repository, by its common git folder. */
+const fetches = new Map<string, Promise<unknown>>();
+
+/** The folder holding the refs `cwd` fetches into, which a repository's worktrees share. */
+function repositoryOf(cwd: string): string {
+  const real = (path: string) => (existsSync(path) ? realpathSync(path) : path);
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const dot = join(dir, ".git");
+    const gitDir =
+      linkedGitDir(dir) ?? (lstatSync(dot, { throwIfNoEntry: false })?.isDirectory() ? dot : null);
+    if (gitDir !== null) {
+      const common = join(gitDir, "commondir");
+      return real(existsSync(common) ? resolve(gitDir, readFileSync(common, "utf8").trim()) : gitDir);
+    }
+    // A bare repository, or no repository at all: git says which.
+    if (dirname(dir) === dir) return real(resolve(cwd));
+  }
+}
+
+/** Runs `work` once everything queued before it under `key` has ended. */
+function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const result = (fetches.get(key) ?? Promise.resolve()).then(work);
+  const ended = result.then(
+    () => {},
+    () => {},
+  );
+  fetches.set(key, ended);
+  void ended.then(() => {
+    if (fetches.get(key) === ended) fetches.delete(key);
+  });
+  return result;
+}
+
 /** Thin wrapper over the git CLI (decision: no abstraction layer; worktrees are native to git). */
 export class Git {
-  constructor(private readonly cwd: string) {}
+  constructor(
+    private readonly cwd: string,
+    private readonly options: { fetchTimeoutMs?: number } = {},
+  ) {}
 
   async run(...args: string[]): Promise<string> {
     const refused = unsafePush(args);
     if (refused) throw new Error(refused);
-    const { stdout } = await execa("git", args, { cwd: this.cwd });
-    return stdout.trim();
+    const r = await this.exec(args);
+    if (r.failed) throw r;
+    return r.stdout.trim();
   }
 
   async tryRun(...args: string[]): Promise<{ ok: boolean; out: string }> {
     const refused = unsafePush(args);
     if (refused) return { ok: false, out: refused };
-    const r = await execa("git", args, { cwd: this.cwd, reject: false });
+    const r = await this.exec(args);
+    if (r.timedOut) return { ok: false, out: `git ${args[0]} timed out` };
     return { ok: r.exitCode === 0, out: `${r.stdout}\n${r.stderr}`.trim() };
+  }
+
+  /**
+   * Runs git. Fetches of one repository run one at a time, and one that meets a ref locked or moved by a fetch from
+   * outside this process is tried again (FIX-178).
+   */
+  private async exec(args: string[]) {
+    const fetching = args[0] === "fetch";
+    const once = () =>
+      execa("git", args, {
+        cwd: this.cwd,
+        reject: false,
+        ...(fetching ? { timeout: this.options.fetchTimeoutMs ?? FETCH_TIMEOUT_MS } : {}),
+      });
+    if (!fetching) return once();
+    return inTurn(repositoryOf(this.cwd), async () => {
+      let r = await once();
+      for (const wait of LOCKED_REF_RETRY_MS) {
+        if (!r.failed || !r.stderr.includes("cannot lock ref")) break;
+        await new Promise((done) => setTimeout(done, wait));
+        r = await once();
+      }
+      return r;
+    });
   }
 
   async head(): Promise<string> {
