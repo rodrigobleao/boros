@@ -65,6 +65,13 @@ const PARKED = new Set<Card["status"]>(["needs_decision", "awaiting_approval"]);
  * never resolves them and there is nothing to undo.
  */
 const EXTENSION_REF = "budget:";
+/**
+ * Refs of boros's own releases (HEART-110): a promotion to stable (an action, undone from the digest) or a major
+ * release (a note). Recorded when they happen, like budget extensions: a sync never resolves them.
+ */
+export const RELEASE_REF = "release:";
+/** Refs a sync leaves alone: recorded when they happen, never read from the undo log. */
+const recorded = (ref: string) => ref.startsWith(EXTENSION_REF) || ref.startsWith(RELEASE_REF);
 /** Days of rates a digest shows. */
 const STAT_DAYS = 7;
 
@@ -122,6 +129,26 @@ export class DigestService {
       card.id,
       `${card.id}: token budget extended automatically`,
       detail,
+      this.d.now().toISOString(),
+    );
+  }
+
+  /**
+   * A release of boros the user should know about (HEART-110): a promotion to stable, which they may undo, or a major
+   * release (or its request), which only informs. One item per tag and kind.
+   */
+  recordRelease(
+    project: string,
+    release: { tag: string; title: string; detail: string; undoable: boolean },
+  ): void {
+    this.d.db.run(
+      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, ?, ?, NULL, ?, ?, ?)
+       ON CONFLICT(project, kind, ref) DO UPDATE SET title = excluded.title, detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, resolved = 0`,
+      project,
+      release.undoable ? "action" : "note",
+      `${RELEASE_REF}${release.tag}`,
+      release.title,
+      release.detail,
       this.d.now().toISOString(),
     );
   }
@@ -216,7 +243,7 @@ export class DigestService {
             );
         }
         for (const r of rows)
-          if (!now.has(r.ref) && r.resolved === 0 && !r.ref.startsWith(EXTENSION_REF))
+          if (!now.has(r.ref) && r.resolved === 0 && !recorded(r.ref))
             this.d.db.run(
               "UPDATE digest_items SET resolved = 1, acknowledged_at = COALESCE(acknowledged_at, ?) WHERE project = ? AND kind = ? AND ref = ?",
               at,
@@ -415,9 +442,11 @@ export class DigestService {
     const verbs: DigestVerb[] =
       r.kind === "decision"
         ? ["accept", "swap"]
-        : r.kind === "action" && !r.ref.startsWith(EXTENSION_REF) && actions.get(r.ref)?.undoable !== false
+        : r.kind === "action" && r.ref.startsWith(RELEASE_REF)
           ? ["undo"]
-          : [];
+          : r.kind === "action" && !recorded(r.ref) && actions.get(r.ref)?.undoable !== false
+            ? ["undo"]
+            : [];
     const decision = decisions.get(r.ref);
     const choice = decision?.choice.trim().toLowerCase();
     return {

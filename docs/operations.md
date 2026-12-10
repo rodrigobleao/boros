@@ -135,7 +135,8 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
 **A release** is cut by boros itself, once a day and at once (a patch release) when a rescue or `FIX` card merges:
 
 1. It starts only from a `main` commit whose checks are all green.
-2. The version follows semantic versioning, from the Conventional Commits since the last tag (the first is `v0.1.0`).
+2. It needs a `feat`, `fix` or `perf` commit (breaking or not) since the last tag; the version is
+   **MAJOR.STABLE.DAILY** (below).
 3. A `chore(release)` pull request updates `CHANGELOG.md` (Keep a Changelog) and merges after green CI. It runs
    `pnpm changelog release <x.y.z>`, which turns the fragments in `brain/changelog.d/` into the brain's version
    section of `brain/CHANGELOG.md` and removes them.
@@ -145,6 +146,23 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
    that replaces the supervisor first drains, the **drain before a supervisor update**: no new card starts, and cards
    still running after `scheduler.updateDrainMinutes` (default 10) are checkpointed and resume in their own runtime
    session after the restart (ADR 0038).
+
+**Release numbers: MAJOR.STABLE.DAILY (ADR 0060).**
+
+- **DAILY:** every daily or patch release bumps the third number, whatever its commits contain (`v0.3.2` → `v0.3.3`).
+  Daily releases are GitHub pre-releases. The first release ever is `v0.1.0`. `GET /api/health` reports the running
+  release's tag (without `v`), or `<latest tag>-dev+<short sha>` when the heart runs from `main`; every
+  `package.json` says `0.0.0`.
+- **STABLE:** a daily the heart ran for `release.stableAfterHours` (default 96) without a strike is promoted: boros
+  tags the same commit with the next stable version (`v0.3.5` → `v0.4.0`), publishes a GitHub release marked stable
+  (the latest) whose notes collect the entries of every daily since the previous stable, and records it in the
+  boros digest. A strike is any of: the release was rolled back, a rescue merged, a boot of it did not become healthy,
+  or `main` was red. Undo it from the digest (`boros digest boros undo <item>`) while no newer release exists: the tag
+  and its GitHub release are deleted and that daily is not promoted again. The next daily continues from the stable
+  one (`v0.4.1`), and its pull request adds the stable section to `CHANGELOG.md`.
+- **MAJOR:** only on your command: `boros release major` on this Mac, or **Settings → Releases → Release major**
+  (Face ID). boros releases `vN+1.0.0` once `main` is green, even with no new commit, and records it in the digest.
+  Breaking commits (`feat!`, `BREAKING CHANGE:`) never move it.
 
 **Batched self-updates (FIX-75).** While the heart still follows `main`, merges into boros are collected for
 `scheduler.updateBatchMinutes` (default 45) before the update applies, so merges every few minutes cost one restart
@@ -170,6 +188,19 @@ does not become healthy after the restart is undone by the boot guard (ADR 0014)
 load or build is tried again an hour later and blocked only after three failed tries (ADR 0059); one the boot guard
 undid is not tried again. Blocked tags are listed in `~/.boros/release-blocked.json`. To correct a release that runs
 but misbehaves, merge a `FIX` card or ship a rescue: it is released at once.
+
+- **Two consecutive failing dailies** (the failing release and the one before it were both rolled back) send the heart
+  back to the newest stable release instead, and it takes no daily older than the failing one again.
+- **Migrations are additive** (ADR 0060): they add tables, columns and indexes, so an older release runs on the newer
+  database and a rollback just works. A migration that drops or renames a table or column fails CI
+  (`apps/heart/src/db/additive.test.ts`) unless it is marked `breaking: { decision: "D-n" }` with your decision.
+- **The schema floor:** before a breaking migration runs, the heart backs up `state.db` next to it
+  (`state.before-NNNN.<time>.db`, the path in a notification and in the `schema.backup` kv key) and records the
+  migration as the database's schema floor. A rollback never goes to a release that lacks that migration: it takes the
+  newest older release that has it, and with none the heart stays on the failing release and sends a `heart.problem`
+  (time sensitive). **To restore the backup:** stop the heart (`boros stop`), copy the backup over `state.db` in the
+  state folder (remove `state.db-wal` and `state.db-shm` next to it), check out a release older than the breaking
+  migration in `~/.boros/release` if needed, and start the heart again.
 
 ## Updating
 

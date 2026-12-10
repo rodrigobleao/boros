@@ -6,4 +6,11 @@
 export interface Migration {
   version: number;
   sql: string;
+  /**
+   * Migrations are additive (ADR 0060): they add tables, columns and indexes, so an older release still runs on the
+   * newer database and a rollback works. A migration that drops or renames a table or column is breaking: it needs the
+   * user's decision (`D-n`). Before it runs the heart backs up state.db, and no rollback goes to a release older than
+   * it (the schema floor).
+   */
+  breaking?: { decision: string };
 }

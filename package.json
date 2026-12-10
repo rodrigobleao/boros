@@ -1,6 +1,6 @@
 {
   "name": "boros",
-  "version": "1.0.0",
+  "version": "0.0.0",
   "private": true,
   "description": "boros — a personal AI software-building system that plans, builds and evolves projects.",
   "type": "module",

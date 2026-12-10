@@ -3,9 +3,27 @@ import { join } from "node:path";
 import type { EventName } from "@boros/shared";
 import { z } from "zod";
 import { Git } from "../git";
-import { brainEntries, insertSection, releaseNotes, renderSection } from "./changelog";
+import {
+  brainEntries,
+  hasSection,
+  insertSection,
+  releaseNotes,
+  renderSection,
+  stableSection,
+} from "./changelog";
 import type { CheckState, ReleaseHost } from "./host";
-import { bumpOf, type Commit, formatVersion, latestTag, nextVersion, RELEASE_SUBJECT } from "./version";
+import {
+  type Commit,
+  compareVersions,
+  formatVersion,
+  isStable,
+  latestTag,
+  nextVersion,
+  parseTag,
+  RELEASE_SUBJECT,
+  releasable,
+  type Version,
+} from "./version";
 
 export const CHANGELOG_FILE = "CHANGELOG.md";
 export const BRAIN_CHANGELOG_FILE = "brain/CHANGELOG.md";
@@ -41,12 +59,44 @@ export interface ReleaseDeps {
   checksTimeoutMs?: number;
   /** How long to wait before trying again after main was not green, nothing was releasable or a step failed (ms). */
   retryMs?: number;
+  /** How long a daily release must run healthy before it is promoted to the next stable release (hours). */
+  stableAfterHours?: () => number;
+  /** The release tag the heart booted on, or null when it does not run a release. */
+  running?: () => Promise<string | null>;
+  /** Release tags that were rolled back or refused (release-blocked.json). */
+  blocked?: () => string[];
+  /** Release tags that had a boot that did not become healthy (the deploy guard records them). */
+  bootFailed?: (tag: string) => boolean;
+  /** Whether boros's main is red now. */
+  mainRed?: () => boolean;
+  /** A promotion or a major release, for the digest; a promotion can be undone from there. */
+  record?: (event: ReleaseEvent) => void;
 }
+
+/** What the digest records about releases (HEART-110). */
+export type ReleaseEvent =
+  | { kind: "promoted"; tag: string; from: string; detail: string }
+  | { kind: "major"; tag: string; detail: string };
+
+/**
+ * The daily release the heart runs, and since when (ISO): it becomes stable after `stableAfterHours` without a strike.
+ * `done` once it was promoted, undone or overtaken by a newer release.
+ */
+const Window = z.object({
+  tag: z.string(),
+  since: z.string(),
+  strike: z.string().nullable(),
+  done: z.boolean(),
+});
+type Window = z.infer<typeof Window>;
 
 const KEY_LAST = "release:last-at";
 const KEY_PATCH = "release:patch-due";
 const KEY_RETRY = "release:retry-at";
 const KEY_PENDING = "release:pending";
+const KEY_MAJOR = "release:major-due";
+const KEY_WINDOW = "release:window";
+const DEFAULT_STABLE_AFTER_HOURS = 96;
 
 const CHECKS_POLL_MS = 30_000;
 const CHECKS_TIMEOUT_MS = 2 * 60 * 60_000;
@@ -67,11 +117,14 @@ const Pending = z.object({
    */
   base: z.string().optional(),
   baseBranch: z.string().optional(),
+  /** A major release asked for by the user; absent: a daily or patch release. */
+  kind: z.enum(["daily", "major"]).optional(),
 });
 type Pending = z.infer<typeof Pending>;
 
 export type ReleaseOutcome =
   | { kind: "released"; tag: string }
+  | { kind: "promoted"; tag: string; from: string }
   | { kind: "nothing" }
   | { kind: "not_green"; state: CheckState }
   /** main moved while the release pull request waited: it was closed, and the next tick prepares it again. */
@@ -84,16 +137,95 @@ function minutes(hhmm: string): number {
 }
 
 /**
- * boros's own releases (ADR 0042): once a day after `release.dailyAt`, and at once as a patch release when a rescue
- * or a FIX card merges. A release starts only from a main commit whose checks are all green; its version follows
- * the Conventional Commits since the last `vX.Y.Z` tag. A `chore(release)` pull request adds the section to
- * CHANGELOG.md and merges after green CI; then the merge commit is tagged and a GitHub release published. A failure
- * is notified and the release retried; nothing is tagged.
+ * boros's own releases (ADR 0042, numbering ADR 0060): once a day after `release.dailyAt`, and at once as a patch
+ * release when a rescue or a FIX card merges. A release starts only from a main commit whose checks are all green and
+ * with a feat, fix or perf since the last `vX.Y.Z` tag. Versions are MAJOR.STABLE.DAILY: a daily or patch release
+ * bumps the third number whatever its commits; a daily the heart ran `release.stableAfterHours` without a strike (a
+ * rollback, a rescue, a failed boot, a red main) is promoted to the next STABLE on the same commit; only the user's
+ * command moves MAJOR. A `chore(release)` pull request adds the section to CHANGELOG.md and merges after green CI;
+ * then the merge commit is tagged and a GitHub release published. A failure is notified and the release retried;
+ * nothing is tagged.
  */
 export class ReleaseService {
   private running: Promise<void> | null = null;
+  /** The release tag this heart booted on; undefined until read. */
+  private runningTag: string | null | undefined;
 
-  constructor(private readonly d: ReleaseDeps) {}
+  constructor(private readonly d: ReleaseDeps) {
+    void (d.running?.() ?? Promise.resolve(null))
+      .then((tag) => {
+        this.runningTag = tag;
+      })
+      .catch((e: unknown) => d.problem(e, "reading the running release"));
+  }
+
+  /** The user's command: the next release is the next major, at once once main is green. */
+  async requestMajor(): Promise<string> {
+    const target = this.d.target();
+    if (!target) throw new Error("boros's own project is not registered: there is nothing to release");
+    const git = new Git(target.path);
+    await git.tryRun("fetch", "origin", "--tags");
+    const last = latestTag((await git.run("tag", "--list", "v*")).split("\n"));
+    if (!this.d.kvGet(KEY_MAJOR)) this.d.kvSet(KEY_MAJOR, this.d.now().toISOString());
+    this.d.kvSet(KEY_RETRY, "");
+    return `v${formatVersion(nextVersion(last?.version ?? null, "major"))}`;
+  }
+
+  /** Whether a major release was asked for and is not released yet. */
+  majorDue(): boolean {
+    return !!this.d.kvGet(KEY_MAJOR);
+  }
+
+  /** Something that disproves the running release happened (a rescue): it is not promoted. */
+  strike(why: string): void {
+    const w = this.window();
+    if (w && !w.strike && !w.done) this.setWindow({ ...w, strike: why });
+  }
+
+  /** The window of the release the heart runs, if any. */
+  window(): Window | null {
+    const raw = this.d.kvGet(KEY_WINDOW);
+    if (!raw) return null;
+    const parsed = Window.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  }
+
+  private setWindow(w: Window): void {
+    this.d.kvSet(KEY_WINDOW, JSON.stringify(w));
+  }
+
+  /** Follow the release the heart runs: a new one opens its window; anything that disproves it strikes it. */
+  private observe(): Window | null {
+    const tag = this.runningTag;
+    if (!tag || !parseTag(tag)) return null;
+    let w = this.window();
+    if (!w || w.tag !== tag) {
+      w = { tag, since: this.d.now().toISOString(), strike: null, done: false };
+      this.setWindow(w);
+    }
+    if (w.done || w.strike) return w;
+    const strike = this.d.blocked?.().includes(tag)
+      ? "it was rolled back"
+      : this.d.bootFailed?.(tag)
+        ? "a boot failed"
+        : this.d.mainRed?.()
+          ? "main was red"
+          : null;
+    if (strike) {
+      w = { ...w, strike };
+      this.setWindow(w);
+    }
+    return w;
+  }
+
+  /** Whether the running release ran healthy long enough to be promoted. */
+  private promotable(w: Window | null): w is Window {
+    if (!w || w.done || w.strike) return false;
+    const v = parseTag(w.tag);
+    if (!v || isStable(v)) return false;
+    const hours = this.d.stableAfterHours?.() ?? DEFAULT_STABLE_AFTER_HOURS;
+    return this.d.now().getTime() - new Date(w.since).getTime() >= hours * 3_600_000;
+  }
 
   /** A rescue or a FIX card merged into boros: a patch release is due at once. */
   patchDue(): void {
@@ -112,9 +244,9 @@ export class ReleaseService {
     return this.running ?? Promise.resolve();
   }
 
-  /** Whether a release is due now: a patch, or the day's release once its time has passed. */
+  /** Whether a release is due now: a major or a patch, or the day's release once its time has passed. */
   due(): boolean {
-    return !!this.d.kvGet(KEY_PATCH) || this.dailyDue();
+    return !!this.d.kvGet(KEY_MAJOR) || !!this.d.kvGet(KEY_PATCH) || this.dailyDue();
   }
 
   private dailyDue(): boolean {
@@ -130,14 +262,26 @@ export class ReleaseService {
   /** Called on each tick: starts a due release, or continues one under way, in the background. */
   maybeRelease(): void {
     if (this.running) return;
-    if (!this.d.target()) return;
+    const target = this.d.target();
+    if (!target) return;
+    const window = this.observe();
     const retryAt = Number(this.d.kvGet(KEY_RETRY) || 0);
     if (this.d.now().getTime() < retryAt) return;
-    if (!this.pending() && !this.due()) return;
-    this.running = this.run()
+    const release = this.pending() !== null || this.due();
+    if (!release && !this.promotable(window)) return;
+    const step = async (): Promise<ReleaseOutcome> => {
+      if (release) {
+        const outcome = await this.run();
+        // A due daily with nothing to release must not starve the promotion of the release running.
+        if (outcome.kind !== "nothing") return outcome;
+      }
+      return this.promotable(window) ? this.promote(target, window) : { kind: "nothing" };
+    };
+    this.running = step()
       .then((outcome) => {
         // A superseded release is prepared again on the next tick, from the new main.
-        if (outcome.kind !== "released" && outcome.kind !== "superseded") this.retryLater();
+        if (outcome.kind !== "released" && outcome.kind !== "superseded" && outcome.kind !== "promoted")
+          this.retryLater();
       })
       .catch((e: unknown) => {
         this.retryLater();
@@ -182,14 +326,16 @@ export class ReleaseService {
     const tagList = await git.run("tag", "--list", "v*", "--merged", head);
     const last = latestTag(tagList ? tagList.split("\n") : []);
     const commits = await this.commits(git, last ? `${last.tag}..${head}` : head);
-    const bump = bumpOf(commits);
-    if (!bump) {
+    // Only the user's command makes a major; what the commits contain never decides the number (HEART-110).
+    const kind = this.d.kvGet(KEY_MAJOR) ? "major" : "daily";
+    if (kind === "daily" && !releasable(commits)) {
       // Nothing to release: a patch request is answered; the daily release looks again later.
       this.d.kvSet(KEY_PATCH, "");
       return { kind: "nothing" };
     }
-    const tag = `v${formatVersion(nextVersion(last?.version ?? null, bump))}`;
+    const tag = `v${formatVersion(nextVersion(last?.version ?? null, kind))}`;
     const date = startedAt.slice(0, 10);
+    const tags = tagList ? tagList.split("\n") : [];
     const section = renderSection(tag.slice(1), date, commits);
     const brainNow = await git.tryRun("show", `${head}:${BRAIN_CHANGELOG_FILE}`);
     const brainBefore = last ? await git.tryRun("show", `${last.tag}:${BRAIN_CHANGELOG_FILE}`) : null;
@@ -207,7 +353,19 @@ export class ReleaseService {
     try {
       const wt = new Git(worktree);
       const file = join(worktree, CHANGELOG_FILE);
-      const current = existsSync(file) ? readFileSync(file, "utf8") : null;
+      let current = existsSync(file) ? readFileSync(file, "utf8") : null;
+      // A promotion tags a commit that is already merged: its section joins the changelog with the next release.
+      if (current && last && isStable(last.version) && !hasSection(current, formatVersion(last.version)))
+        current = insertSection(
+          current,
+          stableSection(
+            current,
+            formatVersion(last.version),
+            date,
+            previousStable(tags, last.version),
+            last.version,
+          ),
+        );
       writeFileSync(file, insertSection(current, section));
       await wt.commitAll(`chore(release): ${tag}`);
       // An earlier attempt may have left the branch on the remote: it is replaced, never merged into.
@@ -232,6 +390,7 @@ export class ReleaseService {
       startedAt,
       base: head,
       baseBranch: branch,
+      kind,
     };
     this.d.kvSet(KEY_PENDING, JSON.stringify(pending));
     return pending;
@@ -313,15 +472,93 @@ export class ReleaseService {
     }
     const sha = await this.d.host.mergeCommit(repo, p.pr);
     if (!(await this.d.host.tagCommit(repo, p.tag))) await this.d.host.createTag(repo, p.tag, sha);
-    if (!(await this.d.host.hasRelease(repo, p.tag))) await this.d.host.createRelease(repo, p.tag, p.notes);
+    const version = parseTag(p.tag);
+    if (!(await this.d.host.hasRelease(repo, p.tag)))
+      await this.d.host.createRelease(repo, p.tag, p.notes, { stable: version ? isStable(version) : false });
 
     this.d.kvSet(KEY_LAST, this.d.now().toISOString());
     const patch = this.d.kvGet(KEY_PATCH);
     // A patch asked for while this release was prepared waits for the next one.
     if (patch && patch <= p.startedAt) this.d.kvSet(KEY_PATCH, "");
+    if (p.kind === "major") {
+      this.d.kvSet(KEY_MAJOR, "");
+      this.d.record?.({
+        kind: "major",
+        tag: p.tag,
+        detail: `boros released the major ${p.tag} on your command: ${p.url}`,
+      });
+    }
     this.d.kvSet(KEY_PENDING, "");
     this.d.kvSet(KEY_RETRY, "");
     return { kind: "released", tag: p.tag };
+  }
+
+  /**
+   * Promote the running daily release, proven for `stableAfterHours`, to the next stable one: a new tag on the same
+   * commit and a GitHub release marked stable whose notes collect the dailies since the previous stable. Only while
+   * it is still the newest release: a newer daily starts its own window once the heart runs it.
+   */
+  private async promote(target: ReleaseTarget, w: Window): Promise<ReleaseOutcome> {
+    const git = new Git(target.path);
+    await git.run("fetch", "origin", "--tags");
+    const tags = (await git.run("tag", "--list", "v*")).split("\n");
+    const newest = latestTag(tags);
+    const from = parseTag(w.tag);
+    if (!from || newest?.tag !== w.tag) {
+      this.setWindow({ ...w, done: true });
+      return { kind: "nothing" };
+    }
+    const stable = nextVersion(from, "stable");
+    const tag = `v${formatVersion(stable)}`;
+    const sha =
+      (await this.d.host.tagCommit(target.github, w.tag)) ??
+      (await git.run("rev-parse", `${w.tag}^{commit}`));
+    const changelog = await git.tryRun("show", `${w.tag}:${CHANGELOG_FILE}`);
+    const section = stableSection(
+      changelog.ok ? changelog.out : "",
+      formatVersion(stable),
+      this.d.now().toISOString().slice(0, 10),
+      previousStable(tags, from),
+      stable,
+    );
+    const hours = this.d.stableAfterHours?.() ?? DEFAULT_STABLE_AFTER_HOURS;
+    const notes = `${section.trim()}\n\nPromotes ${w.tag} (the same commit), which ran ${hours} hours healthy.\n`;
+    if (!(await this.d.host.tagCommit(target.github, tag)))
+      await this.d.host.createTag(target.github, tag, sha);
+    if (!(await this.d.host.hasRelease(target.github, tag)))
+      await this.d.host.createRelease(target.github, tag, notes, { stable: true });
+    this.setWindow({ ...w, done: true });
+    this.d.record?.({
+      kind: "promoted",
+      tag,
+      from: w.tag,
+      detail: `${w.tag} ran ${hours} hours healthy, so boros tagged it ${tag} (stable) on the same commit. Undo removes ${tag} while no newer release exists.`,
+    });
+    return { kind: "promoted", tag, from: w.tag };
+  }
+
+  /**
+   * Undo a promotion (from the digest): the stable tag and its GitHub release are deleted, and the daily is not
+   * promoted again. Refused once a newer release was cut from it.
+   */
+  async demote(tag: string): Promise<string> {
+    const target = this.d.target();
+    if (!target) throw new Error("boros's own project is not registered");
+    const version = parseTag(tag);
+    if (!version || !isStable(version)) throw new Error(`${tag} is not a stable release`);
+    const { deleteRelease, deleteTag } = this.d.host;
+    if (!deleteRelease || !deleteTag) throw new Error("this release host cannot delete releases");
+    const git = new Git(target.path);
+    await git.run("fetch", "origin", "--tags", "--prune", "--prune-tags");
+    const newest = latestTag((await git.run("tag", "--list", "v*")).split("\n"));
+    if (newest && compareVersions(newest.version, version) > 0)
+      throw new Error(`${newest.tag} was released after ${tag}: the promotion can no longer be undone`);
+    await deleteRelease.call(this.d.host, target.github, tag);
+    await deleteTag.call(this.d.host, target.github, tag);
+    await git.tryRun("tag", "-d", tag);
+    const w = this.window();
+    if (w) this.setWindow({ ...w, done: true });
+    return `${tag} removed: the daily it promoted stays a daily, and is not promoted again`;
   }
 
   /**
@@ -383,4 +620,16 @@ export class ReleaseService {
     );
     return { kind: "failed", why };
   }
+}
+
+/** The newest stable release older than `before`, or null. */
+function previousStable(tags: string[], before: Version): Version | null {
+  return (
+    latestTag(
+      tags.filter((t) => {
+        const v = parseTag(t);
+        return v !== null && isStable(v) && compareVersions(v, before) < 0;
+      }),
+    )?.version ?? null
+  );
 }

@@ -8,6 +8,7 @@ import {
 } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
+import { ReleaseMajor } from "../components/ReleaseMajor";
 import { SettingsAi } from "../components/SettingsAi";
 import { api } from "../lib/api";
 import { AI_SECTION, loadOpenSections, sectionFromHash, toggleSection } from "../lib/settings-sections";
@@ -474,6 +475,17 @@ export function SettingsPage() {
           </div>
         </CollapsibleSection>
       ))}
+
+      <CollapsibleSection
+        title="Releases"
+        help="boros's own releases: when the daily one is cut, how long a release must run healthy to become stable, and the major release, which only you can ask for (Face ID)."
+        {...collapsible("release")}
+      >
+        <div className="divide-y divide-border">
+          {leaves({ release: values.release }, { release: defaults.release }, [])}
+          <ReleaseMajor />
+        </div>
+      </CollapsibleSection>
 
       <CollapsibleSection
         title="Change log"

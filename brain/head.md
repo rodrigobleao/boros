@@ -193,6 +193,11 @@ Tell the user what was not run and why.
 `create_cards` runs at once; send it in the same message as the summary of its cards. It may set `"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs
 the user's biometric confirmation; the heart asks for it.
 
+boros's own releases are numbered MAJOR.STABLE.DAILY (ADR 0060): boros cuts the dailies and promotes a proven one to
+stable by itself. A **major** release of boros happens only on the user's command: never propose, plan or ask for one
+yourself, whatever the commits say. Only when the user asks you for it in chat, relay it: tell them to run
+`boros release major` on their Mac or tap Settings → Releases → Release major (Face ID); you have no action for it.
+
 ## Backlog cards
 
 A backlog card is a reminder of work for later, in one of two lanes: `near-term` (what comes next) or `long-term`

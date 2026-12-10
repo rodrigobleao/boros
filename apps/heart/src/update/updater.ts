@@ -393,11 +393,25 @@ export class Updater {
     await fetchTags(git);
   }
 
-  /** The newest release tag that is newer than the one this heart booted on and was never refused. */
+  /**
+   * The newest release tag that is newer than the one this heart booted on and was never refused. Only releases newer
+   * than the newest refused or rolled-back one count: after a rollback to the stable release (HEART-110), the dailies
+   * between it and the failing one are not taken again. A tag on the commit the heart runs (a promotion to stable) is
+   * the same code: no update.
+   */
   private async newerRelease(git: Git): Promise<string | null> {
     await this.fetchTagsSometimes(git);
-    const newest = newestRelease(await localTags(git), blockedReleases(this.d.home));
-    return newest && isNewer(newest, this.bootTag) ? newest : null;
+    const blocked = blockedReleases(this.d.home);
+    const hold = newestRelease(blocked, []);
+    const tags = (await localTags(git)).filter((t) => !hold || isNewer(t, hold));
+    const newest = newestRelease(tags, blocked);
+    if (!newest || !isNewer(newest, this.bootTag)) return null;
+    const commit = await git.tryRun("rev-parse", `${newest}^{commit}`);
+    if (commit.ok && commit.out.split("\n")[0]?.trim() === this.bootCommit) {
+      this.bootTag = newest;
+      return null;
+    }
+    return newest;
   }
 
   /** The release a heart on main moves to; with none yet, it says once that it keeps running from main. */
