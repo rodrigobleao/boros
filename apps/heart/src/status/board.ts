@@ -29,6 +29,14 @@ const STUCK: CardStatus[] = ["needs_decision", "blocked", "awaiting_approval"];
 /** System messages that report a failure. */
 const ERROR = /^(error:|Stopped:|boros stopped this card|The write failed|Writing your write_request failed)/;
 
+/** What a fang's messages say about its card, and up to which message they were read. */
+interface MessageFacts {
+  at: string;
+  seq: number;
+  error: string | null;
+  report: string | null;
+}
+
 interface CardState {
   card: Card;
   question: string | null;
@@ -44,6 +52,11 @@ interface CardState {
  */
 export class StatusBoard {
   private timers = new Map<string, NodeJS.Timeout>();
+  /** Projects whose files are being written by a scheduled refresh, and those asked again meanwhile. */
+  private writing = new Set<string>();
+  private again = new Set<string>();
+  /** By fang session: its messages are read once, then only the new ones (FIX-120). */
+  private readonly facts = new Map<string, MessageFacts>();
   /** The heart stopped: work still ending may ask for a refresh, but nothing is written any more. */
   private stopped = false;
 
@@ -71,7 +84,18 @@ export class StatusBoard {
     if (this.stopped || this.timers.has(project.slug)) return;
     const timer = setTimeout(() => {
       this.timers.delete(project.slug);
-      void this.write(project).catch(() => {});
+      // Never two refreshes of a project at once: they would pile up faster than they end.
+      if (this.writing.has(project.slug)) {
+        this.again.add(project.slug);
+        return;
+      }
+      this.writing.add(project.slug);
+      void this.write(project)
+        .catch(() => {})
+        .finally(() => {
+          this.writing.delete(project.slug);
+          if (this.again.delete(project.slug)) this.schedule(project, delayMs);
+        });
     }, delayMs);
     timer.unref?.();
     this.timers.set(project.slug, timer);
@@ -88,7 +112,13 @@ export class StatusBoard {
     if (this.stopped) return;
     const dir = this.dir(project.slug);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const states = this.states(project.slug);
+    const states: CardState[] = [];
+    for (const card of this.unfinished(project.slug)) {
+      states.push(this.state(project.slug, card));
+      // Between cards the heart answers whatever waits for it.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    if (this.stopped) return;
     const all = this.d.db
       .all<{ json: string }>("SELECT json FROM cards WHERE project = ?", project.slug)
       .map((r) => JSON.parse(r.json) as Card);
@@ -196,6 +226,10 @@ export class StatusBoard {
   }
 
   private states(project: string): CardState[] {
+    return this.unfinished(project).map((card) => this.state(project, card));
+  }
+
+  private unfinished(project: string): Card[] {
     const rows = this.d.db.all<{ json: string }>(
       "SELECT json FROM cards WHERE project = ? ORDER BY id",
       project,
@@ -203,8 +237,7 @@ export class StatusBoard {
     return rows
       .map((r) => JSON.parse(r.json) as Card)
       .filter((c) => !FINISHED.includes(c.status))
-      .sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }))
-      .map((card) => this.state(project, card));
+      .sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
   }
 
   private state(project: string, card: Card): CardState {
@@ -216,25 +249,34 @@ export class StatusBoard {
         card.id,
       )?.id ??
       null;
-    const messages = fang ? this.d.sessions.messages(fang) : [];
-    const error = [...messages].reverse().find((m) => m.role === "system" && ERROR.test(m.text));
-    let report: string | null = null;
-    for (const m of [...messages].reverse()) {
-      if (m.role !== "assistant" || !m.text.includes("boros-report")) continue;
-      const r = parseFangReport(m.text);
-      if (r) {
-        report = `${r.status}: ${r.summary}`;
-        break;
-      }
-    }
+    const facts = fang ? this.messageFacts(fang) : null;
     return {
       card,
       fang,
       question: fang ? this.d.runner.question(fang) : null,
-      error: error?.text ?? null,
+      error: facts?.error ?? null,
       tokens: fang ? this.tokens(fang) : null,
-      report,
+      report: facts?.report ?? null,
     };
+  }
+
+  /** The fang's last error and last report. Only messages newer than the last look are read. */
+  private messageFacts(fang: string): MessageFacts | null {
+    const mark = this.d.sessions.lastMessageMark(fang);
+    if (!mark) return null;
+    const known = this.facts.get(fang);
+    if (known && known.seq === mark.seq && known.at === mark.at) return known;
+    const facts = { ...mark, error: known?.error ?? null, report: known?.report ?? null };
+    for (const m of this.d.sessions.statusMessages(fang, known?.at ?? "")) {
+      if (m.role === "system") {
+        if (ERROR.test(m.text)) facts.error = m.text;
+        continue;
+      }
+      const r = parseFangReport(m.text);
+      if (r) facts.report = `${r.status}: ${r.summary}`;
+    }
+    this.facts.set(fang, facts);
+    return facts;
   }
 
   private tokens(sessionId: string): number | null {
@@ -312,10 +354,7 @@ export class StatusBoard {
   }
 
   private transcript(card: Card, fang: string): string {
-    const entries = this.d.sessions
-      .messages(fang)
-      .slice(-TRANSCRIPT_ENTRIES)
-      .map((m) => entry(m));
+    const entries = this.d.sessions.recentMessages(fang, TRANSCRIPT_ENTRIES).map((m) => entry(m));
     return maskSecrets(
       [`# ${card.id} transcript (last ${TRANSCRIPT_ENTRIES} entries, masked)`, ...entries].join("\n\n"),
     );

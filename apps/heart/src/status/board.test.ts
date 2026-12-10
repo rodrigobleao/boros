@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, Project } from "@boros/shared";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setup, stopHeart } from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
 import type { CardRunner } from "../pipeline/runner";
@@ -93,5 +94,95 @@ describe("a stopped status board", () => {
     b.stop();
     await b.write(project);
     expect(existsSync(b.dir("app"))).toBe(false);
+  });
+});
+
+describe("what a fang's messages say about its card", () => {
+  afterEach(stopHeart);
+
+  function fang() {
+    const t = setup({ respond: () => "ok" });
+    t.db.run(
+      "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "app",
+      "WEB-1",
+      "blocked",
+      "low",
+      JSON.stringify(card("WEB-1", { status: "blocked" })),
+      "2026-12-01T00:00:00Z",
+    );
+    t.db.run(
+      "INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, started_at) VALUES ('f1', 'app', 'fang', 'ended', 'f', 'WEB-1', 'fake', 'standard', 'fang', '2026-12-01T00:00:00Z')",
+    );
+    let n = 0;
+    const say = (role: string, text: string) => {
+      n++;
+      t.db.run(
+        "INSERT INTO messages (id, session_id, role, text, at) VALUES (?, 'f1', ?, ?, ?)",
+        `m${n}`,
+        role,
+        text,
+        `2026-12-01T00:00:${String(n).padStart(2, "0")}Z`,
+      );
+    };
+    const report = (summary: string) =>
+      say("assistant", `\`\`\`boros-report\n{"status":"blocked","summary":"${summary}"}\n\`\`\``);
+    const details = () => t.heart.cardDetails("app", "WEB-1");
+    return { say, report, details, heart: t.heart };
+  }
+
+  it("shows the last error and report, and newer ones as they arrive", async () => {
+    const f = fang();
+    f.say("system", "error: first");
+    f.report("first try");
+    expect(await f.details()).toMatchObject({ error: "error: first", report: "blocked: first try" });
+    f.say("tool", "Read file");
+    f.say("system", "Stopped: second");
+    expect(await f.details()).toMatchObject({ error: "Stopped: second", report: "blocked: first try" });
+    f.report("second try");
+    expect(await f.details()).toMatchObject({ error: "Stopped: second", report: "blocked: second try" });
+  });
+
+  it("keeps the last transcript entries, oldest first", async () => {
+    const f = fang();
+    for (let i = 1; i <= 60; i++) f.say("assistant", `line ${i}`);
+    expect(f.heart.sessions.recentMessages("f1", 3).map((m) => m.text)).toEqual([
+      "line 58",
+      "line 59",
+      "line 60",
+    ]);
+  });
+});
+
+describe("scheduled refreshes", () => {
+  it("never run two at once, and run once more when asked meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      const b = board([]);
+      let running = 0;
+      let most = 0;
+      const done: Array<() => void> = [];
+      const write = vi.spyOn(b, "write").mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            most = Math.max(most, ++running);
+            done.push(() => {
+              running--;
+              resolve();
+            });
+          }),
+      );
+      b.schedule(project, 10);
+      await vi.advanceTimersByTimeAsync(10);
+      b.schedule(project, 10);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(write).toHaveBeenCalledTimes(1);
+      done[0]?.();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(most).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

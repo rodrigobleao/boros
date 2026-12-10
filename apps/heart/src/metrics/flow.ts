@@ -32,13 +32,16 @@ export function recordUserTap(db: Db, project: string, card: string, tap: UserTa
 
 function userTaps(db: Db, project: string): Array<{ card: string; at: string; tap: string }> {
   const prefix = tapPrefix(project);
-  return db
-    .all<{ key: string }>("SELECT key FROM kv WHERE substr(key, 1, ?) = ?", prefix.length, prefix)
-    .map((r) => {
-      const [card = "", at = "", tap = ""] = r.key.slice(prefix.length).split("/");
-      return { card, at, tap };
-    })
-    .sort((a, b) => a.at.localeCompare(b.at));
+  return (
+    db
+      // A range over the primary key: comparing a substring of every key scanned the whole table.
+      .all<{ key: string }>("SELECT key FROM kv WHERE key >= ? AND key < ?", prefix, `${prefix}\uffff`)
+      .map((r) => {
+        const [card = "", at = "", tap = ""] = r.key.slice(prefix.length).split("/");
+        return { card, at, tap };
+      })
+      .sort((a, b) => a.at.localeCompare(b.at))
+  );
 }
 
 const share = (count: number, total: number): FlowShare => ({
@@ -103,39 +106,42 @@ export function flowMetrics(db: Db, project: string, now: Date): FlowMetrics {
     return !mergedIds.has(id) && (status === "blocked" || status === "cancelled");
   });
 
-  /** When boros notified `event` about a card: its title starts with the card's id. */
-  const notified = (event: string, url: string, card: string): string[] =>
-    db
-      .all<{ at: string }>(
-        `SELECT at FROM notifications WHERE event = ? AND url = ?
-           AND (substr(title, 1, ?) = ? OR substr(title, 1, ?) = ?) ORDER BY at`,
-        event,
-        url,
-        card.length + 1,
-        `${card}:`,
-        card.length + 1,
-        `${card} `,
-      )
-      .map((r) => r.at);
-  const approvalRequests = (card: string) => notified("card.high_risk_approval", `/p/${project}/board`, card);
+  /** When boros notified `event` about each card: a notification's title starts with the card's id. */
+  const notified = (event: string, url: string): Map<string, string[]> => {
+    const byCard = new Map<string, string[]>();
+    for (const n of db.all<{ title: string; at: string }>(
+      "SELECT title, at FROM notifications WHERE event = ? AND url = ? ORDER BY at",
+      event,
+      url,
+    )) {
+      const card = /^[^ :]+(?=[ :])/.exec(n.title)?.[0];
+      if (card === undefined) continue;
+      const times = byCard.get(card);
+      if (times) times.push(n.at);
+      else byCard.set(card, [n.at]);
+    }
+    return byCard;
+  };
+  const approvalRequests = notified("card.high_risk_approval", `/p/${project}/board`);
+  const reviewChanges = notified("card.review_changes", `/p/${project}`);
 
   const taps = userTaps(db, project);
+  // Only merged cards are asked about, and only their user messages are read.
   const messaged = new Set(
     db
       .all<{ card_id: string }>(
-        `SELECT DISTINCT s.card_id FROM sessions s JOIN messages m ON m.session_id = s.id
-         WHERE s.project = ? AND s.card_id IS NOT NULL AND s.kind IN ('fang', 'rescue') AND m.role = 'user'`,
+        `SELECT DISTINCT s.card_id FROM json_each(?) AS wanted
+         CROSS JOIN sessions s ON s.project = ? AND s.card_id = wanted.value AND s.kind IN ('fang', 'rescue')
+         WHERE EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.role = 'user')`,
+        JSON.stringify(merged.map((m) => m.ref)),
         project,
       )
       .map((r) => r.card_id),
   );
   const attended = (card: string) =>
-    messaged.has(card) || taps.some((t) => t.card === card) || approvalRequests(card).length > 0;
+    messaged.has(card) || taps.some((t) => t.card === card) || approvalRequests.has(card);
 
-  const rounds = merged.reduce(
-    (sum, m) => sum + notified("card.review_changes", `/p/${project}`, m.ref).length,
-    0,
-  );
+  const rounds = merged.reduce((sum, m) => sum + (reviewChanges.get(m.ref)?.length ?? 0), 0);
 
   const leadTimes = merged.flatMap((m) => {
     const ms = Date.parse(m.created_at) - Date.parse(cards.get(m.ref)?.createdAt ?? "");
@@ -148,7 +154,7 @@ export function flowMetrics(db: Db, project: string, now: Date): FlowMetrics {
     .flatMap((a) => {
       // The first request since the card's previous approval: boros may ask again after a restart.
       const previous = approvals.filter((p) => p.card === a.card && p.at < a.at).at(-1)?.at ?? "";
-      const asked = approvalRequests(a.card).find((at) => at > previous && at <= a.at);
+      const asked = approvalRequests.get(a.card)?.find((at) => at > previous && at <= a.at);
       return asked ? [Date.parse(a.at) - Date.parse(asked)] : [];
     });
 

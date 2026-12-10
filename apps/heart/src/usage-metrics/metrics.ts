@@ -30,6 +30,11 @@ interface CallRow {
   cost_usd: number | null;
 }
 
+/** Joins a list of cards, given as one JSON parameter of [project, card] pairs, with its rows by index. */
+const FOR_CARDS = "json_each(?) AS wanted CROSS JOIN";
+const OF_CARD = "json_extract(wanted.value, '$[0]')";
+const CARD_ID = "json_extract(wanted.value, '$[1]')";
+
 const readyKey = (project: string, card: string) => `usage.ready:${project}/${card}`;
 
 /** Remember when a card first became Ready: the lead time runs from it. Later changes never move it. */
@@ -82,11 +87,10 @@ export class UsageMetricsReader {
   read(range: UsageRange): UsageMetrics {
     const until = this.d.now();
     const since = new Date(until.getTime() - RANGE_DAYS[range] * DAY);
-    const rows = this.calls(
-      "WHERE at >= ? AND at <= ? ORDER BY seq",
+    const rows = this.calls("llm_calls WHERE at >= ? AND at <= ? ORDER BY at, seq", [
       since.toISOString(),
       until.toISOString(),
-    );
+    ]);
     const merged = this.merged(since, until);
     const quota = this.d.forecasts();
     const inputs = rows.reduce((a, r) => a + r.input_tokens, 0);
@@ -111,11 +115,11 @@ export class UsageMetricsReader {
     };
   }
 
-  private calls(where: string, ...params: string[]): CallRow[] {
+  private calls(from: string, params: string[]): CallRow[] {
     return this.d.db.all<CallRow>(
       `SELECT at, runtime, project, card_id, phase, attempt, outcome, cost_usd, input_tokens,
          cache_read_input_tokens, COALESCE(response_model, request_model) AS model
-       FROM llm_calls ${where}`,
+       FROM ${from}`,
       ...params,
     );
   }
@@ -133,8 +137,10 @@ export class UsageMetricsReader {
   /** What merged cards cost over their whole life, per merged card, by project, model and phase. */
   private costPerCard(merged: Array<{ project: string; card: string }>): UsageMetrics["costPerCard"] {
     const cardKey = (r: { project: string | null; card_id: string | null }) => `${r.project}/${r.card_id}`;
-    const wanted = new Set(merged.map((m) => `${m.project}/${m.card}`));
-    const rows = this.calls("WHERE card_id IS NOT NULL").filter((r) => wanted.has(cardKey(r)));
+    const rows = this.calls(
+      `${FOR_CARDS} llm_calls ON project = ${OF_CARD} AND card_id = ${CARD_ID} ORDER BY seq`,
+      [JSON.stringify(merged.map((m) => [m.project, m.card]))],
+    );
     const group = (key: string, items: CallRow[], cards: number): UsageCostGroup => {
       const total = cost(items);
       return {
@@ -169,26 +175,37 @@ export class UsageMetricsReader {
   /** Cost of cancelled cards, and of failed attempts of the others: calls that ended in an error or a loop, or that a later attempt redid. */
   private waste(rows: CallRow[]): UsageMetrics["waste"] {
     const cardRows = rows.filter((r) => r.card_id !== null);
-    const status = (project: string | null, card: string | null) =>
-      this.d.db.get<{ status: string }>(
-        "SELECT status FROM cards WHERE project = ? AND id = ?",
-        project,
-        card,
-      )?.status;
-    const cancelledCards = new Set<string>();
-    for (const r of cardRows)
-      if (status(r.project, r.card_id) === "cancelled") cancelledCards.add(`${r.project}/${r.card_id}`);
+    // One query for all the cards of the period: a query per call held the heart for seconds (FIX-120).
+    const cards = JSON.stringify([
+      ...new Map(
+        cardRows.map((r) => [`${r.project}/${r.card_id}`, [r.project, r.card_id] as const]),
+      ).values(),
+    ]);
+    const cancelledCards = new Set(
+      this.d.db
+        .all<{ project: string; id: string }>(
+          `SELECT project, cards.id FROM ${FOR_CARDS} cards ON project = ${OF_CARD} AND cards.id = ${CARD_ID}
+           WHERE status = 'cancelled'`,
+          cards,
+        )
+        .map((c) => `${c.project}/${c.id}`),
+    );
     const cancelled = cardRows.filter((r) => cancelledCards.has(`${r.project}/${r.card_id}`));
-    const latest = (r: CallRow) =>
-      this.d.db.get<{ n: number }>(
-        "SELECT MAX(attempt) AS n FROM llm_calls WHERE project IS ? AND card_id = ?",
-        r.project,
-        r.card_id,
-      )?.n ?? r.attempt;
+    const latest = new Map(
+      this.d.db
+        .all<{ project: string | null; card_id: string; n: number }>(
+          `SELECT project, card_id, MAX(attempt) AS n FROM ${FOR_CARDS} llm_calls
+           ON project IS ${OF_CARD} AND card_id = ${CARD_ID} GROUP BY project, card_id`,
+          cards,
+        )
+        .map((r) => [`${r.project}/${r.card_id}`, r.n]),
+    );
     const failed = cardRows.filter(
       (r) =>
         !cancelledCards.has(`${r.project}/${r.card_id}`) &&
-        (r.outcome === "error" || r.outcome === "loop" || r.attempt < latest(r)),
+        (r.outcome === "error" ||
+          r.outcome === "loop" ||
+          r.attempt < (latest.get(`${r.project}/${r.card_id}`) ?? r.attempt)),
     );
     const cancelledUsd = cost(cancelled);
     const failedAttemptsUsd = cost(failed);
