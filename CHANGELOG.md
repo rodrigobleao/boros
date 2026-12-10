@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-10
+
+### Fixed
+
+- A pending self-update holds every new card start for as long as a review runs, far past the drain deadline (FIX-160)
+
 ## [0.4.3] - 2026-12-10
 
 ### Added
