@@ -1,13 +1,16 @@
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { execa } from "execa";
 import { z } from "zod";
 
@@ -51,6 +54,37 @@ export function unsafePush(args: readonly string[]): string | null {
         /^:/.test(a),
     );
   return bad === undefined ? null : `git push ${bad} is refused: use --force-with-lease`;
+}
+
+/**
+ * Whether `path` holds a `.git` file pointing to a repository that is not there (FIX-130): git can read nothing of
+ * such a worktree, so its work can only be kept as files.
+ */
+export function brokenWorktree(path: string): boolean {
+  const file = join(path, ".git");
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+  const gitdir = /^gitdir: (.+)$/m.exec(readFileSync(file, "utf8"))?.[1]?.trim();
+  return gitdir !== undefined && !existsSync(join(resolve(path, gitdir), "HEAD"));
+}
+
+/**
+ * Move a worktree git cannot read to `to`, with every file it holds except installed dependencies (`node_modules`),
+ * which a package manager brings back and which would fill the disk.
+ */
+export function setWorktreeAside(path: string, to: string): void {
+  mkdirSync(dirname(to), { recursive: true });
+  renameSync(path, to);
+  removeDependencies(to);
+}
+
+function removeDependencies(dir: string): void {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    // A link is not a directory here: nothing outside the folder is ever followed.
+    if (!entry.isDirectory()) continue;
+    const path = join(dir, entry.name);
+    if (entry.name === "node_modules") rmSync(path, { recursive: true, force: true, maxRetries: 3 });
+    else removeDependencies(path);
+  }
 }
 
 /** Thin wrapper over the git CLI (decision: no abstraction layer; worktrees are native to git). */
