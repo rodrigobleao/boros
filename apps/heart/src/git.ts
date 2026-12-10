@@ -1,6 +1,36 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { execa } from "execa";
+import { z } from "zod";
+
+/** A line of a conflict marker, as a conflicted file holds them. */
+export const CONFLICT_MARKER = /^(<{7}( |$)|={7}$|>{7}( |$))/m;
+
+/** Where the work of a run is kept when it cannot be committed on the card's branch (FIX-137). */
+export const keptRef = (branch: string): string => `refs/boros/kept/${branch}`;
+
+type Operation = "rebase" | "merge" | "cherry-pick";
+
+/** The commits an operation combines: what each path was on each of them tells whether a resolution still fits. */
+const Sides = z.object({ main: z.string(), card: z.string(), base: z.string() });
+export type Sides = z.infer<typeof Sides>;
+
+const SnapshotNote = z.object({
+  /** The operation the work was in the middle of; null for plain uncommitted work. */
+  op: z.enum(["rebase", "merge", "cherry-pick"]).nullable(),
+  sides: Sides,
+  /** Conflicted paths nobody had resolved yet: their kept content is never given back. */
+  undecided: z.array(z.string()),
+});
+export type KeptWork = z.infer<typeof SnapshotNote> & { ref: string };
 
 /**
  * Why a git command may not run, or null. A push may only replace the remote's history over the state last fetched
@@ -65,6 +95,165 @@ export class Git {
   async removeWorktree(path: string): Promise<void> {
     await this.tryRun("worktree", "remove", "--force", path);
     await this.tryRun("worktree", "prune");
+  }
+
+  /**
+   * Keep everything uncommitted in this worktree (FIX-137), so removing it loses nothing: committed on its branch, or
+   * (in the middle of a rebase or merge, or when the commit fails) snapshotted on `keptRef(branch)` without touching
+   * the worktree. Returns whether there was something to keep; throws when it cannot be kept.
+   */
+  async keepWork(message: string, branch?: string): Promise<boolean> {
+    // Git walks up from a folder that is no worktree: never keep (or lose) another repository's state.
+    if (realpathSync(await this.run("rev-parse", "--show-toplevel")) !== realpathSync(this.cwd))
+      throw new Error(`${this.cwd} is not a git worktree`);
+    const op = await this.operation();
+    const on = await this.currentBranch();
+    const name = branch ?? on ?? `detached/${basename(this.cwd)}`;
+    const concluding = op === "merge" && (await this.resolvedMerge());
+    if (op !== null && !concluding) return this.snapshot(name, op);
+    if (!on) {
+      if ((await this.isClean()) && (await this.isAncestor("HEAD", name))) return false;
+      if (!(await this.isAncestor(name, "HEAD"))) return this.snapshot(name, op);
+    }
+    try {
+      let committed: boolean;
+      if (concluding) {
+        await this.run("add", "-A");
+        await this.run("commit", "-m", message);
+        committed = true;
+      } else committed = await this.commitAll(message);
+      if (!on) await this.run("update-ref", `refs/heads/${name}`, "HEAD");
+      return committed || !on;
+    } catch {
+      // A hook, a lock or a missing identity refused the commit: the ref takes the work instead.
+      return this.snapshot(name, op);
+    }
+  }
+
+  /** The work kept on the branch's ref, or null. */
+  async readKept(branch: string): Promise<KeptWork | null> {
+    const ref = keptRef(branch);
+    const r = await this.tryRun("log", "-1", "--format=%b", ref, "--");
+    if (!r.ok) return null;
+    try {
+      const note = SnapshotNote.safeParse(JSON.parse(r.out));
+      return note.success ? { ...note.data, ref } : null;
+    } catch {
+      // Not a note boros wrote: the ref stays for a person to read, and nothing is restored from it.
+      return null;
+    }
+  }
+
+  /** The kept work was given back: it moves out of the way of the next run, and stays readable. */
+  async retireKept(branch: string): Promise<void> {
+    const sha = await this.tryRun("rev-parse", "--verify", "--quiet", keptRef(branch));
+    if (!sha.ok) return;
+    await this.run("update-ref", `refs/boros/used/${branch}`, sha.out);
+    await this.run("update-ref", "-d", keptRef(branch));
+  }
+
+  /** The commits being combined now (all HEAD when no operation is under way). */
+  async sides(): Promise<Sides> {
+    const op = await this.operation();
+    const rev = (name: string) => this.run("rev-parse", "--verify", name);
+    const head = await rev("HEAD");
+    const none = { main: head, card: head, base: head };
+    if (op === null) return none;
+    if (op === "merge") {
+      const main = await rev("MERGE_HEAD");
+      return { main, card: head, base: await this.run("merge-base", head, main) };
+    }
+    const picked = op === "rebase" ? "REBASE_HEAD" : "CHERRY_PICK_HEAD";
+    const card = await this.tryRun("rev-parse", "--verify", "--quiet", picked);
+    return card.ok ? { main: head, card: card.out, base: await rev(`${card.out}^`) } : none;
+  }
+
+  private async operation(): Promise<Operation | null> {
+    const dir = await this.run("rev-parse", "--absolute-git-dir");
+    if (existsSync(join(dir, "rebase-merge")) || existsSync(join(dir, "rebase-apply"))) return "rebase";
+    if (existsSync(join(dir, "MERGE_HEAD"))) return "merge";
+    return existsSync(join(dir, "CHERRY_PICK_HEAD")) ? "cherry-pick" : null;
+  }
+
+  /** The branch checked out, or being rebased; null on a detached HEAD. */
+  private async currentBranch(): Promise<string | null> {
+    const r = await this.tryRun("symbolic-ref", "--quiet", "--short", "HEAD");
+    if (r.ok) return r.out;
+    const dir = await this.run("rev-parse", "--absolute-git-dir");
+    const head = join(dir, "rebase-merge", "head-name");
+    if (!existsSync(head)) return null;
+    const name = readFileSync(head, "utf8").trim();
+    return name.startsWith("refs/heads/") ? name.slice("refs/heads/".length) : null;
+  }
+
+  private async isAncestor(commit: string, of: string): Promise<boolean> {
+    return (await this.tryRun("merge-base", "--is-ancestor", commit, of)).ok;
+  }
+
+  /** A merge with every conflict resolved and staged, no marker left: committing it concludes it. */
+  private async resolvedMerge(): Promise<boolean> {
+    if ((await this.run("ls-files", "-u")) !== "") return false;
+    const changed = (await this.run("diff", "--cached", "--name-only", "-z", "HEAD"))
+      .split("\0")
+      .filter((f) => f !== "");
+    if (changed.length === 0) return true;
+    const files = changed.map((f) => `:(literal)${f}`);
+    return !(await this.tryRun("grep", "--cached", "-qE", "^(<{7}|>{7})( |$)", "--", ...files)).ok;
+  }
+
+  /** Conflicted paths still as git left them: with markers, one side deleted, or one side's content untouched. */
+  private async undecided(): Promise<string[]> {
+    const stages = new Map<string, Map<string, string>>();
+    for (const entry of (await this.run("ls-files", "-u", "-z")).split("\0")) {
+      const [info, path] = entry.split("\t");
+      const [, sha, stage] = (info ?? "").split(" ");
+      if (!path || !sha || !stage) continue;
+      stages.set(path, (stages.get(path) ?? new Map()).set(stage, sha));
+    }
+    const out: string[] = [];
+    for (const [path, shas] of stages) {
+      const file = join(this.cwd, path);
+      const ours = shas.get("2");
+      const theirs = shas.get("3");
+      if (!ours || !theirs || !existsSync(file) || CONFLICT_MARKER.test(readFileSync(file, "utf8"))) {
+        out.push(path);
+        continue;
+      }
+      const now = await this.run("hash-object", `--path=${path}`, "--", path);
+      if (now === ours || now === theirs) out.push(path);
+    }
+    return out;
+  }
+
+  /** Commit the worktree's content on the branch's kept ref, leaving the index, HEAD and files as they are. */
+  private async snapshot(branch: string, op: Operation | null): Promise<true> {
+    const dir = await this.run("rev-parse", "--absolute-git-dir");
+    const index = join(dir, "boros-keep-index");
+    const env = { GIT_INDEX_FILE: index };
+    let tree: string;
+    try {
+      if (existsSync(join(dir, "index"))) copyFileSync(join(dir, "index"), index);
+      await execa("git", ["add", "-A"], { cwd: this.cwd, env });
+      tree = (await execa("git", ["write-tree"], { cwd: this.cwd, env })).stdout.trim();
+    } finally {
+      rmSync(index, { force: true });
+    }
+    const sides = await this.sides();
+    const note = SnapshotNote.parse({ op, sides, undecided: await this.undecided() });
+    const previous = await this.tryRun("rev-parse", "--verify", "--quiet", keptRef(branch));
+    // The work kept before stays reachable, as a parent.
+    const parents = new Set([sides.main, sides.card, sides.base, ...(previous.ok ? [previous.out] : [])]);
+    const commit = await this.run(
+      "commit-tree",
+      tree,
+      ...[...parents].flatMap((p) => ["-p", p]),
+      "-m",
+      `boros: unfinished work of ${branch}`,
+      "-m",
+      JSON.stringify(note),
+    );
+    await this.run("update-ref", keptRef(branch), commit);
+    return true;
   }
 
   async commitAll(message: string): Promise<boolean> {

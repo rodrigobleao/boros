@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import type { Db } from "../db/database";
-import type { Git } from "../git";
+import { CONFLICT_MARKER, type Git } from "../git";
 
 /** Why the runner stopped a card (ADR 0040). A closed union: every stop names exactly one. */
 export const BLOCK_CAUSES = [
@@ -372,8 +372,6 @@ export async function rebaseOnto(
   return { moved: true, conflicts };
 }
 
-const MARKER = /^(<{7}( |$)|={7}$|>{7}( |$))/m;
-
 /**
  * Finish a rebase whose conflicts a fang resolved. Resolves with the files still unresolved (conflict markers left in
  * them, or the rebase would not continue); empty when the rebase is complete.
@@ -381,7 +379,7 @@ const MARKER = /^(<{7}( |$)|={7}$|>{7}( |$))/m;
 export async function finishRebase(git: Git, worktree: string, conflicts: string[]): Promise<string[]> {
   const marked = conflicts.filter((f) => {
     try {
-      return MARKER.test(readFileSync(join(worktree, f), "utf8"));
+      return CONFLICT_MARKER.test(readFileSync(join(worktree, f), "utf8"));
     } catch {
       // Deleted while resolving: a valid resolution.
       return false;
@@ -395,6 +393,37 @@ export async function finishRebase(git: Git, worktree: string, conflicts: string
     .split("\n")
     .filter((f) => f !== "");
   return left.length > 0 ? left : conflicts;
+}
+
+/**
+ * Give a worktree back the work kept for its branch (FIX-137): every path whose content on each side of the
+ * operation is what it was when kept gets its kept content, staged. Paths the default branch or the card changed
+ * since, and conflicts nobody had resolved, are left as they are. Returns the paths given back.
+ */
+export async function restoreKept(git: Git, branch: string): Promise<string[]> {
+  const kept = await git.readKept(branch);
+  if (!kept) return [];
+  const now = await git.sides();
+  const differing = async (side: string) =>
+    (await git.run("diff", "--name-only", "--no-renames", "-z", side, kept.ref, "--"))
+      .split("\0")
+      .filter((f) => f !== "");
+  const paths = new Set([...(await differing(kept.sides.main)), ...(await differing(kept.sides.card))]);
+  const blob = async (commit: string, path: string) =>
+    (await git.tryRun("rev-parse", "--verify", "--quiet", `${commit}:${path}`)).out;
+  const restored: string[] = [];
+  for (const path of paths) {
+    if (kept.undecided.includes(path)) continue;
+    let same = true;
+    for (const side of ["main", "card", "base"] as const)
+      same &&= (await blob(kept.sides[side], path)) === (await blob(now[side], path));
+    if (!same) continue;
+    const spec = `:(literal)${path}`;
+    if ((await blob(kept.ref, path)) === "") await git.run("rm", "-q", "-f", "--ignore-unmatch", "--", spec);
+    else await git.run("checkout", kept.ref, "--", spec);
+    restored.push(path);
+  }
+  return restored;
 }
 
 /** How each lockfile is regenerated from its manifest, keeping the default branch's resolutions (FIX-87). */
