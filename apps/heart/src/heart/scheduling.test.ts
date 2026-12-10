@@ -23,6 +23,15 @@ describe("a card's write scope is refreshed whenever it starts (FIX-107)", () =>
         reversalCost: "low",
         door: "two-way",
       },
+      {
+        id: "f1",
+        verdict: "decide",
+        choice: "Narrow to: src/big/alpha.ts",
+        rationale: "the card changes alpha",
+        confidence: "high",
+        reversalCost: "low",
+        door: "two-way",
+      },
     ],
   })}\n\`\`\``;
 
@@ -69,13 +78,20 @@ describe("a card's write scope is refreshed whenever it starts (FIX-107)", () =>
   it("starts a card bitten by id on a project that is not eating with the successors, and says so on its log", async () => {
     const t = await plannedBeforeMerges(["src/big.ts", "src/gone.ts"]);
 
+    // The card names none of the split's successors: it keeps src/big/** and the judge narrows it (HEART-114).
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.backend.cards.get("app/APP-1")?.writeScope.includes("src/big/alpha.ts") ?? false);
+    expect(t.fangTexts).toEqual([]);
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/big/alpha.ts"]);
+
+    // Decided, it starts at the next bite.
     await t.heart.command("app", "bite", "APP-1");
     await until(() => t.fangTexts.length > 0);
 
     expect(t.fangTexts[0]).toContain("src/big/alpha.ts");
     expect(t.fangTexts[0]).not.toContain("src/gone.ts");
     const log = t.backend.comments.filter((c) => c.card === "APP-1").map((c) => c.body);
-    expect(log[0]).toContain("src/big.ts: moved by a merge to src/big/alpha.ts, src/big/beta.ts");
+    expect(log[0]).toContain("src/big.ts: moved by a merge to src/big/**");
     expect(log[0]).toContain("src/gone.ts: dropped, a merge deleted it with no successor");
     // The run ends (its fang reported blocked) before the heart stops, so it leaves no folder behind.
     await until(() => t.db.get("SELECT 1 FROM leases WHERE card_id = 'APP-1'") === undefined);
