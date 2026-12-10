@@ -61,7 +61,9 @@ describe("a run that ends blocked", () => {
     });
 
     expect(t.status()).toBe("blocked");
-    expect(existsSync(t.worktree)).toBe(false);
+    // The worktree stays for the next run, clean and detached: the work is on the branch, which is free.
+    expect(git(t.worktree, "status", "--porcelain")).toBe("");
+    expect(git(t.worktree, "branch", "--show-current")).toBe("");
     expect(git(t.code, "show", `${BRANCH}:src/staged.ts`)).toBe("staged\n");
     expect(git(t.code, "show", `${BRANCH}:src/loose.ts`)).toBe("loose\n");
     expect(t.blockedBody()).toContain(`Unfinished work was kept on branch \`${BRANCH}\``);

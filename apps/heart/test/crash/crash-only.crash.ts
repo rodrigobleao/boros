@@ -110,28 +110,24 @@ function published(world: World): { branch: string; head: string; pr: number } {
 }
 
 /**
- * Hangs every fetch of the project made while the card has no worktree: a run fetches once between removing the
- * worktree an earlier run left and adding its own.
+ * Hangs every checkout made in the card's worktree: the next run's first ones take over the worktree the killed run
+ * left, so the heart is held in the middle of reopening it.
  */
-function holdFetchWithoutWorktree(world: World): { held: () => boolean; release: () => void } {
+function holdCheckoutOfWorktree(world: World): { held: () => boolean; release: () => void } {
   const root = join(world.paths.home, "..");
-  const [hold, held, script] = ["hold", "held", "upload-pack.sh"].map((n) => join(root, n)) as [
-    string,
-    string,
-    string,
-  ];
+  const [hold, held] = ["hold", "held"].map((n) => join(root, n)) as [string, string];
   const worktree = join(world.paths.worktrees, PROJECT, CARD);
   writeFileSync(hold, "");
   writeFileSync(
-    script,
-    `if [ ! -e '${worktree}' ] && [ -e '${hold}' ]; then
+    join(root, "Dev", PROJECT, ".git", "hooks", "post-checkout"),
+    `#!/bin/sh
+if [ "$(pwd -P)" = "$(cd '${worktree}' && pwd -P)" ] && [ -e '${hold}' ]; then
   : > '${held}'
   while [ -e '${hold}' ]; do sleep 0.1; done
 fi
-exec git-upload-pack "$@"
 `,
+    { mode: 0o755 },
   );
-  git(join(root, "Dev", PROJECT), "config", "remote.origin.uploadpack", `sh '${script}'`);
   return { held: () => existsSync(held), release: () => rmSync(hold) };
 }
 
@@ -203,13 +199,13 @@ describe("kill -9 of the heart, in every card state", () => {
     });
     await boros.kill();
 
-    const fetch = holdFetchWithoutWorktree(world);
+    const checkout = holdCheckoutOfWorktree(world);
     const second = await start(world);
-    await step("hang the fetch that follows the worktree's removal", () =>
-      eventually("a held fetch", async () => (fetch.held() ? true : undefined)),
+    await step("hang the checkout that reopens the worktree", () =>
+      eventually("a held checkout", async () => (checkout.held() ? true : undefined)),
     );
     await second.kill();
-    fetch.release();
+    checkout.release();
 
     await start(world);
     await step("run the card again by itself", () => reaches(world, "done"));
