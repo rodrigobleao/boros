@@ -18,6 +18,7 @@ import {
 } from "./release-checkout";
 import { type LaunchdService, relaunchDetached, switchService } from "./service";
 import { isDependencyChange } from "./supervisor-change";
+import { UrgencyStore } from "./urgency";
 
 /** Written before an update restart; read by the next heart at boot (see deploy-guard.ts). */
 export interface DeployRecord {
@@ -149,8 +150,8 @@ export interface UpdaterDeps {
  * cannot stay up after the restart, the deploy guard rolls back.
  *
  * Changes are batched first (FIX-75): for `batchMs` after the first one cards keep starting, so merges every few
- * minutes restart the heart once per window. A critical fix, a rescue or a change to the update or recovery code
- * skips the window. Then the heart starts no new card or interview (see `holding`). An update of the heart alone
+ * minutes restart the heart once per window. A critical card, a rescue or a change to the update or recovery code
+ * skips the window, also after a restart that came before it applied (see UrgencyStore). Then the heart starts no new card or interview (see `holding`). An update of the heart alone
  * restarts at once (only work a restart cannot checkpoint holds it): the sessions run in the session supervisor and
  * the next heart attaches to them again (ADR 0058). An update that replaces the supervisor drains: small cards that
  * fit before the deadline may still start (backfill), and the update runs as soon as nothing runs that may still end
@@ -194,12 +195,15 @@ export class Updater {
   /** The hold was given up on, and said so. */
   private released = false;
   private offline: () => boolean = () => false;
+  private readonly stored: UrgencyStore;
 
-  constructor(private readonly d: UpdaterDeps) {}
+  constructor(private readonly d: UpdaterDeps) {
+    this.stored = new UrgencyStore(d);
+  }
 
   /**
    * A card or rescue was merged: update if it was boros's own repository. `urgent` says why it cannot wait for the
-   * batch window (a critical fix, a rescue).
+   * batch window (a critical card, a rescue).
    */
   merged(project: Project, urgent?: string): void {
     // A release checkout follows tags: merging into main never restarts the heart (ADR 0042).
@@ -208,7 +212,9 @@ export class Updater {
     this.pending = true;
     this.collect();
     this.recheck = true;
-    if (urgent && !this.urgent) this.urgent = urgent;
+    if (urgent) this.stored.mark(urgent);
+    // An urgent merge the heart still does not run (a failed update) makes this one urgent too.
+    this.urgent ??= urgent ?? this.stored.read()?.reason ?? null;
     // A newer commit may change the supervisor: decide again.
     if (this.plan && !this.plan.replaces) this.plan = null;
   }
@@ -334,7 +340,10 @@ export class Updater {
     if (this.bootCommit === null) {
       this.bootCommit = await git.head();
       if (this.onRelease()) this.bootTag = await headTag(git);
+      await this.restoreUrgency(git);
     }
+    // Looked up as soon as possible after the merge: later commits of main need not be urgent.
+    if (this.pending) await this.stored.target(() => this.mergedTip(git));
     if (!this.pending && this.moved === null && this.release === null) {
       const now = this.now();
       if (now - this.lastCheck < (this.d.checkEveryMs ?? 60_000)) return "idle";
@@ -350,7 +359,11 @@ export class Updater {
       // The batch window: cards keep starting while changes collect, unless one of them cannot wait.
       if (this.recheck) {
         this.recheck = false;
-        if (!this.urgent) this.urgent = await this.urgentChange(git);
+        if (!this.urgent) {
+          this.urgent = await this.urgentChange(git);
+          // A release is found again by the look after a restart.
+          if (this.urgent && this.release === null) this.stored.mark(this.urgent);
+        }
       }
       if (!this.urgent && this.now() < (this.batchSince ?? this.now()) + this.batchMs()) return "batched";
       // From here no new work starts (holding; backfill only while a supervisor update drains).
@@ -384,6 +397,39 @@ export class Updater {
       if (!this.pending && this.moved === null && this.release === null) this.plan = null;
       this.drainSince = null;
     }
+  }
+
+  /**
+   * What was urgent before this heart booted: cleared when the code it runs contains it, else it still cannot wait. A
+   * version that was refused is not tried again; the next merge then applies at once.
+   */
+  private async restoreUrgency(git: Git): Promise<void> {
+    const urgency = this.stored.read();
+    if (!urgency) return;
+    // A release checkout follows tags, never the merges into main (ADR 0042).
+    if (this.onRelease()) return this.stored.clear();
+    const target = await this.stored.target(() => this.mergedTip(git));
+    if (target && this.bootCommit) {
+      if ((await git.tryRun("merge-base", "--is-ancestor", target, this.bootCommit)).ok)
+        return this.stored.clear();
+      if (this.d.kvGet("update.blocked") === target) return;
+    }
+    if (!this.pending) this.collect();
+    this.pending = true;
+    this.recheck = true;
+    this.urgent ??= urgency.reason;
+  }
+
+  /**
+   * A commit that surely contains every merge made so far: origin's default branch, freshly fetched (without an
+   * origin, the checkout's head). Null when the fetch fails: a stale ref may not contain them.
+   */
+  private async mergedTip(git: Git): Promise<string | null> {
+    if (!(await git.tryRun("remote", "get-url", "origin")).ok) return git.head();
+    const main = await git.defaultBranch();
+    if (!(await git.tryRun("fetch", "origin", main)).ok) return null;
+    const tip = await git.tryRun("rev-parse", `origin/${main}`);
+    return tip.ok ? tip.out : null;
   }
 
   /**

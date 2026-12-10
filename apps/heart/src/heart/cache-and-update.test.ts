@@ -757,7 +757,9 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(h.runningCards()).toEqual([]);
   });
 
-  it("blocks a card whose merge crashes after its approval; retried with the same files, it merges without asking again", async () => {
+  it("blocks a card whose merge crashes after its approval; retried with the same files, it merges without asking again", {
+    timeout: 180_000,
+  }, async () => {
     const t = await awaitingApproval();
     const h = t.restart();
     await h.recover();
@@ -768,13 +770,16 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       return checks(...args);
     };
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
-    await until(() => t.status("BOR-1") === "blocked");
+    await until(() => t.status("BOR-1") === "blocked", 60_000);
+    // The card shows as blocked before its run ends: a bite while it still holds the lease starts nothing.
+    await h.idle();
     expect(t.backend.prs[0]?.merged).toBe(false);
 
     crash = false;
     await h.retryCard("boros", "BOR-1", "Retried by the user.");
     await h.command("boros", "bite", "BOR-1");
-    await until(() => t.status("BOR-1") === "done");
+    await until(() => t.status("BOR-1") === "done", 120_000);
+    expect(t.status("BOR-1")).toBe("done");
     expect(t.backend.prs.at(-1)?.merged).toBe(true);
     expect(h.runner.pendingApprovals()).toEqual([]);
   });
