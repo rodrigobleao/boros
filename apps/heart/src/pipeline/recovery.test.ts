@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
@@ -13,9 +13,11 @@ import {
   conflictProtocol,
   digestWhy,
   finishRebase,
+  integrateOnto,
   RecoveryStore,
   rebaseOnto,
   regenerateLockfiles,
+  restoreKept,
   stopComment,
   unusedBranch,
 } from "./recovery";
@@ -106,6 +108,16 @@ describe("what follows a stop", () => {
     clock.advance(600_000);
     expect(recovery.due()).toEqual([]);
     expect(recovery.get("app", "APP-1")?.attempts).toEqual({ conflict: 1 });
+  });
+
+  it("makes cards blocked by a cause that went away due now, past their attempt limit (FIX-97)", () => {
+    const { recovery } = store();
+    for (let i = 0; i < 4; i++) block(recovery, "ci_cancelled");
+    expect(recovery.pending("app", "APP-1")).toBe(false);
+    expect(recovery.resumeNow("app", ["ci_failed"])).toEqual([]);
+    expect(recovery.resumeNow("app", ["ci_cancelled"])).toEqual(["APP-1"]);
+    expect(recovery.due().map((r) => r.card)).toEqual(["APP-1"]);
+    expect(recovery.get("app", "APP-1")?.attempts).toEqual({ ci_cancelled: 3 });
   });
 
   it("forgets everything when dropped", () => {
@@ -221,6 +233,148 @@ describe("rebasing a card's branch", () => {
     expect(readFileSync(join(r.dir, "a.ts"), "utf8")).toBe("main changed it\ncard one\n");
     expect(r.git("log", "--format=%s", "main..HEAD")).toBe("feat(APP-1): card");
     expect(r.git("ls-files")).toContain("b.ts");
+  });
+});
+
+describe("early integration of a card's branch (FIX-138)", () => {
+  function repo() {
+    const dir = tempDir("integrate");
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString().trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "t");
+    git("config", "user.email", "t@t");
+    mkdirSync(join(dir, "db/migrations"), { recursive: true });
+    const commit = (files: Record<string, string>, message: string) => {
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+      git("add", "-A");
+      git("commit", "-qm", message);
+    };
+    commit(
+      {
+        "db/migrations/0001-init.ts": "export default { version: 1 };\n",
+        "db/migrations.ts": 'import m1 from "./migrations/0001-init";\n',
+        "a.ts": "base\n",
+      },
+      "init",
+    );
+    return { dir, git, commit };
+  }
+
+  it("renumbers the branch's new migration after the default branch's, as the merge does, and rebases", async () => {
+    const r = repo();
+    r.git("checkout", "-q", "-b", "card");
+    r.commit(
+      {
+        "db/migrations/0002-card.ts": "export default { version: 2 };\n",
+        "db/migrations.ts":
+          'import m1 from "./migrations/0001-init";\nimport m2 from "./migrations/0002-card";\n',
+      },
+      "card migration",
+    );
+    r.git("checkout", "-q", "main");
+    r.commit(
+      {
+        "db/migrations/0002-other.ts": "export default { version: 2 };\n",
+        "db/migrations.ts":
+          'import m1 from "./migrations/0001-init";\nimport m2 from "./migrations/0002-other";\n',
+      },
+      "another card's migration",
+    );
+    r.git("checkout", "-q", "card");
+    const step = await integrateOnto(new Git(r.dir), r.dir, "main", "feat(APP-1): card");
+    expect(step).toEqual({
+      moved: true,
+      conflicts: [],
+      renumbered: [{ from: "db/migrations/0002-card.ts", to: "db/migrations/0003-card.ts" }],
+    });
+    expect(r.git("ls-files", "db/migrations")).toBe(
+      ["db/migrations/0001-init.ts", "db/migrations/0002-other.ts", "db/migrations/0003-card.ts"].join("\n"),
+    );
+    expect(readFileSync(join(r.dir, "db/migrations/0003-card.ts"), "utf8")).toContain("version: 3");
+    const registry = readFileSync(join(r.dir, "db/migrations.ts"), "utf8");
+    expect(registry).toContain("./migrations/0002-other");
+    expect(registry).toContain("./migrations/0003-card");
+    expect(r.git("merge-base", "--is-ancestor", "main", "HEAD")).toBe("");
+  });
+
+  it("stops on its conflicts for the fang, like the conflict remedy", async () => {
+    const r = repo();
+    r.git("checkout", "-q", "-b", "card");
+    r.commit({ "a.ts": "card\n" }, "card");
+    r.git("checkout", "-q", "main");
+    r.commit({ "a.ts": "main\n" }, "another card");
+    r.git("checkout", "-q", "card");
+    expect(await integrateOnto(new Git(r.dir), r.dir, "main", "feat(APP-1): card")).toEqual({
+      moved: true,
+      conflicts: ["a.ts"],
+      renumbered: [],
+    });
+  });
+
+  it("leaves a branch that already sits on the default branch as it is", async () => {
+    const r = repo();
+    r.git("checkout", "-q", "-b", "card");
+    r.commit({ "b.ts": "b\n" }, "card");
+    const head = r.git("rev-parse", "HEAD");
+    expect(await integrateOnto(new Git(r.dir), r.dir, "main", "feat(APP-1): card")).toEqual({
+      moved: false,
+      conflicts: [],
+      renumbered: [],
+    });
+    expect(r.git("rev-parse", "HEAD")).toBe(head);
+  });
+});
+
+describe("giving a kept resolution back (FIX-137)", () => {
+  /** A rebase stopped on a.ts, resolved and staged, then kept and left. */
+  async function keptRebase() {
+    const dir = tempDir("kept");
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString().trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "t");
+    git("config", "user.email", "t@t");
+    const commit = (file: string, text: string) => {
+      writeFileSync(join(dir, file), text);
+      git("add", "-A");
+      git("commit", "-qm", `change ${file}`);
+    };
+    commit("a.ts", "base\n");
+    git("checkout", "-q", "-b", "card");
+    commit("a.ts", "card\n");
+    git("checkout", "-q", "main");
+    commit("a.ts", "main\n");
+    git("checkout", "-q", "card");
+    const repo = new Git(dir);
+    await rebaseOnto(repo, "main", "feat: card");
+    writeFileSync(join(dir, "a.ts"), "main and card\n");
+    git("add", "a.ts");
+    await repo.keepWork("wip: kept");
+    git("rebase", "--abort");
+    return { dir, git, commit, repo };
+  }
+
+  it("restores it when the same conflict comes back", async () => {
+    const r = await keptRebase();
+    await rebaseOnto(r.repo, "main", "feat: card");
+
+    expect(await restoreKept(r.repo, "card")).toEqual(["a.ts"]);
+
+    expect(readFileSync(join(r.dir, "a.ts"), "utf8")).toBe("main and card\n");
+    expect(r.git("diff", "--name-only", "--diff-filter=U")).toBe("");
+  });
+
+  it("leaves a file the default branch changed since to be resolved again", async () => {
+    const r = await keptRebase();
+    r.git("checkout", "-q", "main");
+    r.commit("a.ts", "main again\n");
+    r.git("checkout", "-q", "card");
+    await rebaseOnto(r.repo, "main", "feat: card");
+
+    expect(await restoreKept(r.repo, "card")).toEqual([]);
+
+    expect(r.git("diff", "--name-only", "--diff-filter=U")).toBe("a.ts");
   });
 });
 
@@ -387,5 +541,68 @@ describe("the branch of a card restarted from scratch", () => {
     expect(await unusedBranch(new Git(r.code), BRANCH)).toBe(`${BRANCH}-2`);
     r.git(r.code, "branch", `${BRANCH}-2`, "main");
     expect(await unusedBranch(new Git(r.code), BRANCH)).toBe(`${BRANCH}-3`);
+  });
+});
+
+describe("a free retry after a red main (FIX-110)", () => {
+  it("retries at once a card main's red CI stopped, giving back the attempt its pending retry was charged", () => {
+    const { recovery } = store();
+    block(recovery, "ci_failed");
+    expect(recovery.get("app", "APP-1")?.attempts).toEqual({ ci_failed: 1 });
+    expect(recovery.retryFree("app", "APP-1", ["ci_failed", "conflict"], "2026-12-08T09:00:00.000Z")).toBe(
+      true,
+    );
+    const record = recovery.get("app", "APP-1");
+    expect(record?.attempts).toEqual({ ci_failed: 0 });
+    expect(record?.dueAt).toBe("2026-12-08T10:00:00.000Z");
+    expect(recovery.due().map((d) => d.card)).toEqual(["APP-1"]);
+  });
+
+  it("leaves a card stopped before the incident or for another cause", () => {
+    const { recovery } = store();
+    block(recovery, "ci_failed");
+    expect(recovery.retryFree("app", "APP-1", ["ci_failed"], "2026-12-08T11:00:00.000Z")).toBe(false);
+    block(recovery, "crash");
+    expect(recovery.retryFree("app", "APP-1", ["ci_failed", "conflict"], "2026-12-08T09:00:00.000Z")).toBe(
+      false,
+    );
+  });
+});
+
+describe("cards blocked by an exhausted review before the rescue round (HEART-112)", () => {
+  it("schedules each one retry, due now, counted as its cause's attempt", () => {
+    const { recovery } = store();
+    block(recovery, "review_exhausted", "Review still requests changes");
+    expect(recovery.get("app", "APP-1")?.dueAt).toBeNull();
+    expect(recovery.due().map((d) => d.card)).toEqual(["APP-1"]);
+    expect(recovery.get("app", "APP-1")).toMatchObject({
+      attempts: { review_exhausted: 1 },
+      dueAt: "2026-12-08T10:00:00.000Z",
+    });
+  });
+
+  it("never schedules a card twice", () => {
+    const { recovery } = store();
+    block(recovery, "review_exhausted");
+    recovery.due();
+    recovery.clearPending("app", "APP-1");
+    block(recovery, "review_exhausted");
+    expect(recovery.due()).toEqual([]);
+  });
+
+  it("skips a card whose rescue round was spent, also in a reopened database", () => {
+    const { recovery, db, file } = store();
+    recovery.spendRescue("app", "APP-1");
+    block(recovery, "review_exhausted");
+    db.close();
+    const reopened = new RecoveryStore(new Db(file));
+    expect(reopened.rescueUsed("app", "APP-1")).toBe(true);
+    expect(reopened.due()).toEqual([]);
+  });
+
+  it("leaves cards blocked for other causes without a retry alone", () => {
+    const { recovery } = store();
+    block(recovery, "budget_exhausted");
+    expect(recovery.due()).toEqual([]);
   });
 });

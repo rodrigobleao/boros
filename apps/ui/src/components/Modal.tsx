@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { isOutsideTap } from "../lib/card-details";
+import { DIALOG_BODY, DIALOG_COLUMN, WIDE_DIALOG } from "../lib/dialog-layout";
 import { returnFocus, trapTab } from "../lib/modal";
 
 const FOCUSABLE =
@@ -56,9 +57,9 @@ export function Modal({
         e.preventDefault();
         next.focus();
       }}
-      className="m-0 h-dvh max-h-none w-full max-w-none bg-surface p-0 text-sm text-text backdrop:bg-shadow sm:m-auto sm:h-fit sm:max-h-[85vh] sm:max-w-2xl sm:rounded-xl sm:border sm:border-border"
+      className={WIDE_DIALOG}
     >
-      <div className="flex h-full max-h-[inherit] flex-col">
+      <div className={DIALOG_COLUMN}>
         <header className="flex items-start gap-3 border-b border-border p-4">
           <h2 id={titleId} className="min-w-0 flex-1 text-lg font-semibold break-words">
             {title}
@@ -72,9 +73,7 @@ export function Modal({
             ✕
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          {children}
-        </div>
+        <div className={`${DIALOG_BODY} pb-[max(1rem,env(safe-area-inset-bottom))]`}>{children}</div>
       </div>
     </dialog>
   );

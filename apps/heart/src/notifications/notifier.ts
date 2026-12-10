@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import {
   type EventName,
   type InboxNotification,
@@ -17,6 +17,13 @@ import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import type { SettingsStore } from "../settings/store";
 import { route } from "./route";
+
+/**
+ * The snapshot of the Web Push subscriptions, next to vapid.json. The out-of-band watchdog (apps/watchdog, ADR 0041)
+ * reads it to notify the user while the heart is down; it shares no code with the heart, so keep the name and the
+ * shape (`{ subscriptions: PushSubscription[] }`) as they are.
+ */
+export const SUBSCRIPTIONS_FILE = "push-subscriptions.json";
 
 export interface NotificationRecord {
   id: string;
@@ -95,6 +102,7 @@ function inboxItem(r: NotificationRecord): InboxNotification {
  */
 export class Notifier {
   private vapid: { publicKey: string; privateKey: string };
+  private readonly subscriptionsFile: string;
 
   constructor(
     private readonly db: Db,
@@ -105,6 +113,9 @@ export class Notifier {
   ) {
     this.vapid = loadOrCreateVapid(vapidFile);
     webpush.setVapidDetails(VAPID_SUBJECT, this.vapid.publicKey, this.vapid.privateKey);
+    this.subscriptionsFile = join(dirname(vapidFile), SUBSCRIPTIONS_FILE);
+    // Subscriptions made before the snapshot existed reach the watchdog too.
+    this.snapshotSubscriptions();
   }
 
   publicKey(): string {
@@ -118,6 +129,7 @@ export class Notifier {
       JSON.stringify(subscription),
       this.now().toISOString(),
     );
+    this.snapshotSubscriptions();
   }
 
   async emit(event: EventName, title: string, body: string, url?: string): Promise<void> {
@@ -258,6 +270,7 @@ export class Notifier {
             // The device turned notifications off or the subscription expired.
             this.db.run("DELETE FROM push_subscriptions WHERE endpoint = ?", s.endpoint);
             this.db.run("DELETE FROM kv WHERE key = ?", key);
+            this.snapshotSubscriptions();
             return;
           }
           // Never a notification about it: it would fail the same way. boros doctor shows it.
@@ -271,6 +284,26 @@ export class Notifier {
         }
       }),
     );
+  }
+
+  /**
+   * Writes every subscription to the snapshot the watchdog reads, atomically and readable only by the user (it holds
+   * the devices' push keys). A failure never stops a subscription or a push: the watchdog keeps the previous snapshot.
+   */
+  private snapshotSubscriptions(): void {
+    try {
+      const subscriptions = this.db
+        .all<{ json: string }>("SELECT json FROM push_subscriptions ORDER BY created_at, endpoint")
+        .map((r) => JSON.parse(r.json) as unknown);
+      mkdirSync(dirname(this.subscriptionsFile), { recursive: true });
+      const tmp = `${this.subscriptionsFile}.${process.pid}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify({ subscriptions }, null, 2)}\n`, { mode: 0o600 });
+      renameSync(tmp, this.subscriptionsFile);
+    } catch (e) {
+      console.error(
+        `cannot write the push subscriptions snapshot ${this.subscriptionsFile} for the watchdog: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
   }
 }
 

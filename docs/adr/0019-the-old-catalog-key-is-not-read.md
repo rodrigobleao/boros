@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-04
-- Superseded in part by: [0046](0046-adoption-by-content.md) (the `boros-prey: <item>@<version>` key in adopted files:
+- Superseded in part by: [0054](0054-adoption-by-content.md) (the `boros-prey: <item>@<version>` key in adopted files:
   adoption is recognised by content)
 
 ## Context

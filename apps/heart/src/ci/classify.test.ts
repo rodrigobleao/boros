@@ -1,0 +1,82 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { classify, inspectionFrom, ranSince } from "./classify";
+
+const fixtures = join(import.meta.dirname, "../../test/fixtures/ci");
+/** A recorded GitHub API answer about one commit's CI. */
+const recorded = (name: string) =>
+  inspectionFrom(JSON.parse(readFileSync(join(fixtures, `${name}.json`), "utf8")));
+
+describe("classifying CI from recorded GitHub payloads", () => {
+  it("calls jobs with no steps and a billing annotation infrastructure, with the user's action", () => {
+    const v = classify(recorded("billing"));
+    expect(v.kind).toBe("infrastructure");
+    if (v.kind !== "infrastructure") return;
+    expect(v.cause).toBe("billing");
+    expect(v.detail).toContain("spending limit");
+    expect(v.action).toContain("Billing and plans");
+    expect(v.signature).toBe("infra:billing");
+    expect(v.startedAt).toBe("2026-12-07T14:02:11Z");
+  });
+
+  it("calls a job no runner picked up infrastructure", () => {
+    const v = classify(recorded("no-runner"));
+    expect(v).toMatchObject({ kind: "infrastructure", cause: "no_runner" });
+  });
+
+  it("calls a job with no steps and no annotation infrastructure", () => {
+    const i = recorded("billing");
+    const v = classify({ ...i, jobs: i.jobs.map((j) => ({ ...j, messages: [] })) });
+    expect(v).toMatchObject({ kind: "infrastructure", cause: "not_started" });
+  });
+
+  it("calls a failure on a rerun that passed before flaky, and one that then passed flaky and green", () => {
+    expect(classify(recorded("flaky"))).toEqual({
+      kind: "flaky",
+      green: true,
+      jobs: ["e2e"],
+      signature: "flaky:e2e",
+      startedAt: "2026-12-07T17:08:00Z",
+    });
+    const i = recorded("flaky");
+    // The same jobs with the attempts the other way round: it passed, then failed on the rerun.
+    const swapped = {
+      ...i,
+      jobs: i.jobs.map((j) => ({ ...j, attempt: j.attempt === 1 ? 2 : 1 })),
+    };
+    expect(classify(swapped)).toMatchObject({ kind: "flaky", green: false, jobs: ["e2e"] });
+  });
+
+  it("calls a test that fails on every attempt a code failure named after the test", () => {
+    const v = classify(recorded("code"));
+    expect(v).toEqual({
+      kind: "code",
+      failing: ["apps/heart/src/scheduler/select.test.ts > select > picks the oldest ready card"],
+      signature: "code:apps/heart/src/scheduler/select.test.ts > select > picks the oldest ready card",
+      startedAt: "2026-12-07T16:09:00Z",
+    });
+  });
+
+  it("names the failing job and step when no test annotation exists", () => {
+    const i = recorded("code");
+    const v = classify({ ...i, jobs: i.jobs.map((j) => ({ ...j, failures: [] })) });
+    expect(v).toMatchObject({ kind: "code", failing: ["check › Run pnpm test"] });
+  });
+
+  it("waits while a job runs, and says none without runs", () => {
+    expect(classify(recorded("pending"))).toEqual({ kind: "pending" });
+    expect(classify({ sha: null, startedAt: null, jobs: [] })).toEqual({ kind: "none" });
+    expect(classify(null)).toEqual({ kind: "none" });
+  });
+
+  it("tells when jobs ran again after a moment", () => {
+    expect(ranSince(recorded("code"), "2026-12-07T16:00:00Z")).toBe(true);
+    expect(ranSince(recorded("code"), "2026-12-07T16:10:00Z")).toBe(false);
+    expect(ranSince(recorded("billing"), "2026-12-07T14:00:00Z")).toBe(false);
+  });
+
+  it("rejects a payload of another shape", () => {
+    expect(() => inspectionFrom({ runs: {} })).toThrow();
+  });
+});

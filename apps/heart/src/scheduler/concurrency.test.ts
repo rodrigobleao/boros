@@ -12,7 +12,7 @@ import {
   symbolsOf,
   within,
 } from "./concurrency";
-import { parseScope } from "./scope";
+import { parseScope, scopesOverlap } from "./scope";
 import { AGED_ROUNDS, frozenContracts, holder, planBatch, scopesOf } from "./select";
 import { ScopeWaits } from "./waits";
 
@@ -235,7 +235,9 @@ describe("planBatch with shared files (FIX-87)", () => {
     const p = plan([old, young], [running(x)], rules(), 6, waited);
     expect(p.picked).toEqual([]);
     expect(p.waiting.get("OLD-1")).toContain("both plans name `mergeLock`");
-    expect(p.waiting.get("NEW-1")).toBe("OLD-1 waited 3 rounds for src/heart.ts and goes first");
+    expect(p.waiting.get("NEW-1")).toBe(
+      "src/heart.ts is reserved for OLD-1 until X-1 ends (OLD-1 waited 3 rounds)",
+    );
     // Not aged yet, the later card shares the file at once.
     expect(plan([old, young], [running(x)], rules(), 6).picked.map((c) => c.id)).toEqual(["NEW-1"]);
   });
@@ -292,5 +294,274 @@ describe("the 2026-12-08 board (FIX-87)", () => {
     );
     expect(migrations).toHaveLength(1);
     expect([p.waiting.get("FIX-57"), p.waiting.get("HEART-130")].join(" ")).toContain("`mergeLock`");
+  });
+});
+
+describe("reservations for a card that waits for exclusive files (FIX-99)", () => {
+  type Template = { prefix: string; type: Card["type"]; writeScope: string[] };
+  const fixture = JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, "../../test/fixtures/scheduler/2026-12-09-heart-106.json"),
+      "utf8",
+    ),
+  ) as {
+    maxAgents: number;
+    rounds: number;
+    runRounds: number;
+    holderEndsAt: number;
+    waiting: Partial<Card> & { id: string };
+    holder: Partial<Card> & { id: string };
+    stream: Template[];
+    unrelated: Template[];
+  };
+
+  interface Round {
+    round: number;
+    started: string[];
+    waiting: Map<string, string>;
+  }
+
+  /**
+   * The heart's rounds on the fixture board: each round the cards whose run is over end, the batch is planned with
+   * the rounds each card waited, the picked cards start (running `runRounds` rounds) and the waiting cards age. One
+   * card of each stream template is always Ready. Stops when the waiting card starts.
+   */
+  function simulate(rounds: number): { startedAt: number | null; log: Round[] } {
+    const r = rules();
+    const waiting = card({ ...fixture.waiting, status: "ready" });
+    const running = new Map<string, { card: Card; endsAt: number }>([
+      [
+        fixture.holder.id,
+        { card: card({ ...fixture.holder, status: "in_progress" }), endsAt: fixture.holderEndsAt },
+      ],
+    ]);
+    let ready: Card[] = [waiting];
+    const waits = new ScopeWaits();
+    const log: Round[] = [];
+    let serial = 0;
+    for (let round = 1; round <= rounds; round++) {
+      for (const [id, run] of running) if (run.endsAt <= round) running.delete(id);
+      for (const t of [...fixture.stream, ...fixture.unrelated])
+        if (!ready.some((c) => c.id.startsWith(`${t.prefix}-`))) {
+          serial++;
+          const id = `${t.prefix}-${serial}`;
+          ready.push(
+            card({
+              id,
+              type: t.type,
+              writeScope: t.writeScope.map((w) => w.replace("{id}", id)),
+              createdAt: new Date(Date.UTC(2026, 11, 6) + serial * 60_000).toISOString(),
+            }),
+          );
+        }
+      const leased = [...running.values()].map((x) => as(x.card));
+      const plan = planBatch(
+        { cards: ready, frozenContracts: new Set(), leased, rules: r, waited: waits.waited("boros") },
+        fixture.maxAgents - leased.length,
+      );
+      for (const c of plan.picked)
+        running.set(c.id, { card: { ...c, status: "in_progress" }, endsAt: round + fixture.runRounds });
+      const started = plan.picked.map((c) => c.id);
+      ready = ready.filter((c) => !started.includes(c.id));
+      waits.round("boros", plan.waiting);
+      log.push({ round, started, waiting: plan.waiting });
+      if (started.includes(waiting.id)) return { startedAt: round, log };
+    }
+    return { startedAt: null, log };
+  }
+
+  const touchesWaiting = (id: string) => {
+    const scopes = scopesOf(card(fixture.waiting));
+    const t = [...fixture.stream, ...fixture.unrelated].find((x) => id.startsWith(`${x.prefix}-`));
+    return (t?.writeScope ?? []).some((w) => scopes.some((s) => scopesOverlap(s, scope(w))));
+  };
+
+  it(`starts ${fixture.waiting.id} once ${fixture.holder.id} ends instead of starving it for ${fixture.rounds} rounds`, () => {
+    const { startedAt, log } = simulate(fixture.rounds);
+    expect(startedAt).not.toBeNull();
+    // Aged after AGED_ROUNDS rounds, it starts once the holder and the fixes that took its files before it aged end.
+    expect(startedAt).toBeLessThanOrEqual(fixture.holderEndsAt + fixture.runRounds + 1);
+    // From the round it aged, no card touching any file of its scope started.
+    for (const r of log.filter((x) => x.round > AGED_ROUNDS + 1 && x.round < (startedAt ?? 0)))
+      expect([r.round, r.started.filter((id) => touchesWaiting(id))]).toEqual([r.round, []]);
+  });
+
+  it("names the reservation and the card it waits for in the waiting cards' reasons", () => {
+    const { log } = simulate(fixture.holderEndsAt - 1);
+    const last = log.at(-1);
+    const reasons = [...(last?.waiting.values() ?? [])];
+    expect(
+      reasons.some((why) =>
+        why.includes(`reserved for ${fixture.waiting.id} until ${fixture.holder.id} ends`),
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps filling free slots with cards that touch no reserved file", () => {
+    const { startedAt, log } = simulate(fixture.rounds);
+    const unrelated = fixture.unrelated.map((t) => `${t.prefix}-`);
+    for (const r of log.filter((x) => x.round < (startedAt ?? 0)))
+      expect([r.round, r.started.some((id) => unrelated.some((p) => id.startsWith(p)))]).toEqual([
+        r.round,
+        true,
+      ]);
+  });
+
+  it("starts two aged exclusive cards on overlapping files in priority order, without deadlock", () => {
+    const x = card({ id: "X-1", writeScope: ["src/heart.ts"], status: "in_progress" });
+    const first = card({
+      id: "A-1",
+      type: "refactor",
+      writeScope: ["src/heart.ts", "src/a.ts"],
+      createdAt: "2026-12-01T00:00:00Z",
+    });
+    const second = card({
+      id: "B-1",
+      type: "refactor",
+      writeScope: ["src/a.ts", "src/b.ts"],
+      createdAt: "2026-12-02T00:00:00Z",
+    });
+    const later = card({ id: "C-1", writeScope: ["src/b.ts"], createdAt: "2026-12-03T00:00:00Z" });
+    const waited = new Map([
+      ["A-1", AGED_ROUNDS + 1],
+      ["B-1", AGED_ROUNDS + 1],
+    ]);
+    // A-1 waits for X-1; B-1 waits behind A-1's reservation; C-1 waits behind B-1's.
+    const held = plan([first, second, later], [as(x)], rules(), 6, waited);
+    expect(held.picked).toEqual([]);
+    expect(held.waiting.get("B-1")).toBe("src/a.ts is reserved for A-1 until X-1 ends (A-1 waited 3 rounds)");
+    expect(held.waiting.get("C-1")).toBe("src/b.ts is reserved for B-1 until A-1 ends (B-1 waited 3 rounds)");
+    // X-1 ends: A-1 starts first, B-1 waits for it.
+    const next = plan([first, second, later], [], rules(), 6, waited);
+    expect(next.picked.map((c) => c.id)).toEqual(["A-1"]);
+    // A-1 ends: B-1 starts before C-1.
+    const last = plan([second, later], [], rules(), 6, waited);
+    expect(last.picked.map((c) => c.id)).toEqual(["B-1"]);
+  });
+
+  it("holds the reservation when only a later card may be picked, and says which reservation stops it", () => {
+    const x = card({ id: "X-1", writeScope: ["src/heart.ts"], status: "in_progress" });
+    const old = card({ id: "OLD-1", type: "refactor", writeScope: ["src/heart.ts", "src/runner.ts"] });
+    const young = card({ id: "NEW-1", writeScope: ["src/runner.ts"] });
+    const waited = new Map([["OLD-1", AGED_ROUNDS + 1]]);
+    const input = {
+      cards: [old, young],
+      frozenContracts: new Set<string>(),
+      leased: [as(x)],
+      rules: rules(),
+      waited,
+    };
+    const p = planBatch(
+      input,
+      1,
+      () => true,
+      (c) => c.id === "NEW-1",
+    );
+    expect(p.picked).toEqual([]);
+    expect(p.reserved.get("NEW-1")).toMatchObject({ by: "OLD-1", until: "X-1" });
+    // The holder ended: the aged card could start, and a path that wants only the later card still leaves it its files.
+    const freed = planBatch(
+      { ...input, leased: [] },
+      1,
+      () => true,
+      (c) => c.id === "NEW-1",
+    );
+    expect(freed.picked).toEqual([]);
+    expect(freed.waiting.get("NEW-1")).toBe(
+      "src/runner.ts is reserved for OLD-1, which starts first (OLD-1 waited 3 rounds)",
+    );
+    // Not aged, nothing is reserved: the later card starts.
+    expect(
+      planBatch(
+        { ...input, waited: new Map() },
+        1,
+        () => true,
+        (c) => c.id === "NEW-1",
+      ).picked.map((c) => c.id),
+    ).toEqual(["NEW-1"]);
+  });
+});
+
+describe("cards that add migrations (FIX-108)", () => {
+  /** The repository's tracked migrations: a registry next to a folder of numbered files. */
+  const files = new Map([
+    [
+      "boros",
+      [
+        "apps/heart/src/db/migrations.ts",
+        "apps/heart/src/db/migrations/0001-initial-schema.ts",
+        "apps/heart/src/db/migrations/0019-window-capacity.ts",
+        "apps/heart/src/db/migrations/migration.ts",
+      ],
+    ],
+  ]);
+  const strict = (shared = 1) => concurrencyRules({ mergeablePaths: [], exclusivePaths: [] }, shared, files);
+  const adds = (id: string, migration: string) =>
+    card({
+      id,
+      writeScope: ["apps/heart/src/db/migrations.ts", `apps/heart/src/db/migrations/${migration}`],
+    });
+
+  it("starts two cards that each add a migration and share no other file at once", () => {
+    for (const [x, y] of [
+      ["*-metrics.ts", "*-baseline.ts"],
+      ["0020-metrics.ts", "0020-baseline.ts"],
+      ["0020-metrics.ts", "*-baseline.ts"],
+    ] as const) {
+      const a = adds("A-1", x);
+      const b = adds("B-1", y);
+      expect([x, y, plan([a, b], [], strict()).picked.map((c) => c.id)]).toEqual([x, y, ["A-1", "B-1"]]);
+      expect([x, y, plan([b], [running(a)], strict()).picked.map((c) => c.id)]).toEqual([x, y, ["B-1"]]);
+    }
+  });
+
+  it("still locks a card that edits or deletes an existing migration", () => {
+    const edits = card({
+      id: "E-1",
+      writeScope: ["apps/heart/src/db/migrations.ts", "apps/heart/src/db/migrations/0019-window-capacity.ts"],
+    });
+    const other = card({ id: "O-1", writeScope: ["apps/heart/src/db/migrations/0019-window-capacity.ts"] });
+    expect(plan([adds("A-1", "*-metrics.ts")], [running(edits)], strict(3)).waiting.get("A-1")).toBe(
+      "it must not share apps/heart/src/db/migrations/0019-window-capacity.ts with E-1: exclusive path",
+    );
+    expect(plan([other], [running(edits)], strict(3)).waiting.get("O-1")).toContain("exclusive path");
+  });
+
+  it("still locks a scope over the whole migrations folder", () => {
+    const folder = card({ id: "F-1", writeScope: ["apps/heart/src/db/migrations/**"] });
+    const db = card({ id: "D-1", writeScope: ["apps/heart/src/db/**"] });
+    const a = adds("A-1", "*-metrics.ts");
+    expect(plan([a], [running(folder)], strict(3)).waiting.get("A-1")).toContain("exclusive path");
+    expect(plan([a], [running(db)], strict(3)).waiting.get("A-1")).toContain("exclusive path");
+  });
+
+  it("does not let two cards add a migration of the same name at once", () => {
+    const a = adds("A-1", "*-metrics.ts");
+    const b = adds("B-1", "0020-metrics.ts");
+    expect(plan([b], [running(a)], strict()).waiting.get("B-1")).toContain("A-1");
+  });
+
+  it("keeps a scheduler.exclusivePaths file inside the migrations exclusive, tracked or not", () => {
+    const r = concurrencyRules({ mergeablePaths: [], exclusivePaths: ["**/migrations/*-seed.ts"] }, 3, files);
+    expect(
+      plan([adds("B-1", "*-metrics.ts")], [running(adds("A-1", "0020-seed.ts"))], r).waiting.get("B-1"),
+    ).toContain("exclusive path");
+  });
+
+  it("keeps migrations of another layout exclusive", () => {
+    const django = new Map([["boros", ["app/migrations/0004_add_x.py"]]]);
+    const r = concurrencyRules({ mergeablePaths: [], exclusivePaths: [] }, 3, django);
+    const a = card({ id: "A-1", writeScope: ["app/migrations/0005_add_a.py"] });
+    const b = card({ id: "B-1", writeScope: ["app/migrations/*_add_b.py"] });
+    expect(plan([b], [running(a)], r).waiting.get("B-1")).toContain("exclusive path");
+  });
+
+  it("locks adding migrations when the repository's files are unknown", () => {
+    const unknown = concurrencyRules({ mergeablePaths: [], exclusivePaths: [] }, 3);
+    expect(
+      plan([adds("B-1", "*-baseline.ts")], [running(adds("A-1", "*-metrics.ts"))], unknown).waiting.get(
+        "B-1",
+      ),
+    ).toContain("exclusive path");
   });
 });

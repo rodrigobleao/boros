@@ -1,6 +1,6 @@
 {
   "name": "@boros/ui",
-  "version": "1.0.0",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,7 @@
     "build": "vite build",
     "icons": "node scripts/render-icons.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests --maxWorkers=2"
   },
   "dependencies": {
     "@boros/shared": "workspace:*",

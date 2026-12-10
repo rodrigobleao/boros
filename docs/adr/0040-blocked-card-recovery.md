@@ -2,6 +2,9 @@
 
 - Status: accepted
 - Date: 2026-12-08
+- Amended by: [the note on self-healing CI](#note-self-healing-ci-heart-29) (`ci_failed`)
+- Superseded in part by: [0062](0062-early-integration.md) (the remedy of the `conflict` cause: a conflict is found
+  and resolved within the run, by the card's own fang, before the pull request and each review round)
 
 ## Context
 
@@ -55,3 +58,18 @@ stop comment. Each cause has its own remedy and retry cap:
 - A new stop site must name its cause (the type requires it); a new cause needs a row here and a cap in
   `pipeline/recovery.ts`.
 - A force-push after a squash-rebase rewrites the pull request's history; the card merges by squash anyway.
+
+## Note: self-healing CI (HEART-29)
+
+This supersedes the `ci_failed` row of the table above where the two differ; the rest of the decision stands.
+
+- A red pull request is first healed inside the run, while the card's fang is live. If only known flaky jobs failed,
+  they run once more on the same commit. Otherwise the fang gets the failed jobs' logs and fixes them, or reports the
+  failure unrelated, which also runs them once more. The card stops after 3 failed attempts.
+- That stop is a `ci_failed` with no automatic retry: it goes straight to the digest. This also holds when the red
+  commit was a conflict resolution.
+- The table's remedy and its 1 retry remain for a `ci_failed` the run could not heal or verify:
+  - no fang is live to fix it (an approved merge resumed after a restart);
+  - the backend reports no per-job CI, or no job it reports has failed;
+  - a job that failed before a fix did not run, or did not succeed, on the fix commit.
+- A conflict resolution that fails CI still counts as an attempt of the conflict when the run could not heal it.

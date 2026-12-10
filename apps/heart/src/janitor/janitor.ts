@@ -24,6 +24,11 @@ export interface JanitorDirs {
   sessionTemp: string;
   transcripts: string;
   logs: string;
+  /**
+   * The heart's own output (heart.log, heart.err.log), which launchd writes outside the state folder
+   * (~/Library/Logs/boros): rotated, counted and trimmed like the logs folder.
+   */
+  heartLogs?: string;
   /** Where agent runtimes keep their temporary folders (/tmp/claude-<uid>). */
   agentTemp: string[];
   /**
@@ -184,16 +189,26 @@ export class Janitor {
         stores: [dirs.stores],
         temp: [dirs.sessionTemp, ...dirs.agentTemp],
         transcripts: [dirs.transcripts],
-        logs: [dirs.logs],
+        logs: this.logDirs(),
       },
       this.d.now(),
     );
   }
 
-  /** Whether `path` lies strictly inside the state folder or an agent temp root: the only places it may delete. */
+  /** The folders holding logs: boros's own and the heart's output. */
+  private logDirs(): string[] {
+    const { logs, heartLogs } = this.d.dirs;
+    return heartLogs ? [logs, heartLogs] : [logs];
+  }
+
+  /**
+   * Whether `path` lies strictly inside the state folder, an agent temp root or the heart's logs folder: the only
+   * places it may delete.
+   */
   private owned(path: string): boolean {
     const p = resolve(path);
-    return [this.d.dirs.home, ...this.d.dirs.agentTemp].some((root) =>
+    const { home, agentTemp, heartLogs } = this.d.dirs;
+    return [home, ...agentTemp, ...(heartLogs ? [heartLogs] : [])].some((root) =>
       p.startsWith(`${resolve(root)}${sep}`),
     );
   }
@@ -305,15 +320,16 @@ export class Janitor {
   private rotateLogs(): string[] {
     const cap = this.d.settings().logMaxMb * 1024 ** 2;
     const out: string[] = [];
-    for (const name of children(this.d.dirs.logs)) {
-      if (!name.endsWith(".log")) continue;
-      const path = join(this.d.dirs.logs, name);
-      const s = lstatSync(path, { throwIfNoEntry: false });
-      if (!s?.isFile() || s.size <= cap || !this.owned(path)) continue;
-      copyFileSync(path, `${path}.1`);
-      truncateSync(path, 0);
-      out.push(path);
-    }
+    for (const dir of this.logDirs())
+      for (const name of children(dir)) {
+        if (!name.endsWith(".log")) continue;
+        const path = join(dir, name);
+        const s = lstatSync(path, { throwIfNoEntry: false });
+        if (!s?.isFile() || s.size <= cap || !this.owned(path)) continue;
+        copyFileSync(path, `${path}.1`);
+        truncateSync(path, 0);
+        out.push(path);
+      }
     return out;
   }
 
@@ -344,11 +360,12 @@ export class Janitor {
           inUse: () => this.d.liveSessions().has(session),
         });
     }
-    for (const name of children(dirs.logs))
-      if (name.endsWith(".log.1")) {
-        const path = join(dirs.logs, name);
-        out.push({ category: "logs", path, mtimeMs: mtime(path), why: "rotated log" });
-      }
+    for (const dir of this.logDirs())
+      for (const name of children(dir))
+        if (name.endsWith(".log.1")) {
+          const path = join(dir, name);
+          out.push({ category: "logs", path, mtimeMs: mtime(path), why: "rotated log" });
+        }
     for (const project of children(dirs.stores)) {
       if (runningIn(project)) continue;
       for (const tool of children(join(dirs.stores, project))) {

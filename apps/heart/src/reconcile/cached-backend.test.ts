@@ -1,7 +1,7 @@
 import type { Card, Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { MemoryBackend } from "../core/backend";
-import { CachedBackend } from "./cached-backend";
+import { CachedBackend, type QueuedWrite, type WriteOutbox } from "./cached-backend";
 
 const project: Project = { slug: "app", name: "App", repos: [{ name: "web", path: "/x", github: "me/app" }] };
 
@@ -81,7 +81,97 @@ describe("CachedBackend", () => {
     expect(t.heard).toEqual(["checked APP-1 success"]);
   });
 
+  it("passes each CI job, its log and a rerun of failed jobs through to its backend", async () => {
+    const t = setup();
+    const run = { id: 7, name: "test", sha: "abc", conclusion: "failure" };
+    t.inner.jobRuns = [[run]];
+    t.inner.logs.set(7, "FAIL x");
+    expect(await t.backend.checkRuns(project, card, "feat/APP-1-x")).toEqual([run]);
+    expect(await t.backend.checkLog(project, card, 7)).toBe("FAIL x");
+    await t.backend.rerunCheckRuns(project, card, [7]);
+    expect(t.inner.rerunRuns).toEqual([7]);
+    expect(t.heard).toEqual([]);
+  });
+
   it("offers conditional requests only when its backend has them", () => {
     expect(setup().backend.changes).toBeUndefined();
+  });
+
+  describe("while offline (FIX-77)", () => {
+    const down = () =>
+      Object.assign(new Error("getaddrinfo ENOTFOUND api.github.com"), { code: "ENOTFOUND" });
+
+    function offline() {
+      const inner = new MemoryBackend();
+      const queue: QueuedWrite[] = [];
+      let isOffline = false;
+      let cut = false;
+      const heard: string[] = [];
+      const outbox: WriteOutbox = {
+        holdsWrites: () => isOffline || queue.length > 0,
+        failed: async (e) => {
+          if (!(e instanceof Error) || !e.message.includes("ENOTFOUND")) return "other";
+          isOffline = true;
+          return "offline";
+        },
+        enqueue: (w) => queue.push(w),
+      };
+      const backend = new CachedBackend(
+        inner,
+        {
+          card: (_p, c) => heard.push(`card ${c.id}`),
+          status: (_p, c, s) => heard.push(`status ${c.id} ${s}`),
+          changed: () => {},
+          checked: () => {},
+        },
+        outbox,
+      );
+      for (const name of ["setStatus", "updateCard", "comment"] as const) {
+        const real = inner[name].bind(inner) as (...a: unknown[]) => Promise<void>;
+        Object.assign(inner, {
+          [name]: async (...a: unknown[]) => {
+            if (cut) throw down();
+            return real(...a);
+          },
+        });
+      }
+      return {
+        inner,
+        backend,
+        queue,
+        heard,
+        cut: (v: boolean) => {
+          cut = v;
+        },
+        online: () => {
+          isOffline = false;
+        },
+      };
+    }
+
+    it("queues writes in order, takes them in the cache at once, and applies them in order once online", async () => {
+      const t = offline();
+      await t.inner.createCard(project, card);
+      t.cut(true);
+      await t.backend.setStatus(project, card, "in_progress");
+      await t.backend.comment(project, card, "first");
+      await t.backend.updateCard(project, { ...card, status: "in_progress", title: "New" });
+      expect(t.queue.map((w) => w.kind)).toEqual(["setStatus", "comment", "updateCard"]);
+      expect(t.heard).toEqual(["status APP-1 in_progress", "card APP-1"]);
+      expect(t.inner.cards.get("app/APP-1")?.status).toBe("ready");
+
+      t.cut(false);
+      t.online();
+      for (const w of t.queue.splice(0)) await t.backend.apply(project, w);
+      expect(t.inner.cards.get("app/APP-1")?.status).toBe("in_progress");
+      expect(t.inner.cards.get("app/APP-1")?.title).toBe("New");
+      expect(t.inner.comments.map((c) => c.body)).toEqual(["first"]);
+    });
+
+    it("throws a write that fails for another reason", async () => {
+      const t = offline();
+      await expect(t.backend.updateCard(project, card)).rejects.toThrow("no card APP-1");
+      expect(t.queue).toEqual([]);
+    });
   });
 });

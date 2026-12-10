@@ -1,6 +1,6 @@
 # 0031. One AI list, routing by role and capability, keys through a loopback proxy
 
-- Status: accepted, extended by [0045](0045-per-role-learned-ranking.md)
+- Status: accepted, extended by [0045](0045-per-role-learned-ranking.md); superseded by [0056](0056-routing-matrix.md) for routing
 - Date: 2026-12-07
 - Extends: [0009](0009-vendor-neutral-quota.md)
 

@@ -1,4 +1,4 @@
-import { BacklogLane, type Card, CardDetails } from "@boros/shared";
+import { BacklogLane, type Card, CardCost, CardDetails } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -16,6 +16,7 @@ import {
 } from "../lib/card-details";
 import { checkEdit, editFields, editForm, isEditable, LANE_LABEL } from "../lib/card-edit";
 import { cardChatLinks } from "../lib/chats";
+import { DIALOG_BODY, DIALOG_COLUMN, WIDE_DIALOG } from "../lib/dialog-layout";
 import { useLive } from "../lib/hooks";
 import { askHeadToEdit, lickCard } from "../lib/lick";
 import { RiskChip } from "./RiskChip";
@@ -182,6 +183,18 @@ export function CardActions({
   );
 }
 
+/** What the card actually cost so far, per phase. */
+function useCardCost(project: string, id: string) {
+  return useQuery({
+    queryKey: ["card-cost", project, id],
+    queryFn: async () =>
+      CardCost.parse(
+        await api("GET", `/api/usage/cards/${encodeURIComponent(project)}/${encodeURIComponent(id)}`),
+      ),
+    refetchInterval: 60_000,
+  });
+}
+
 /** The card's live state, refreshed whenever the heart pushes an update that may have changed it. */
 function useCardDetails(project: string, id: string) {
   const qc = useQueryClient();
@@ -280,17 +293,6 @@ function CardEditForm({
           </select>
         </label>
       )}
-      {fields.includes("tokenBudget") && (
-        <label className="flex flex-col gap-1">
-          <span className="text-muted">Token budget</span>
-          <input
-            value={form.tokenBudget}
-            onChange={(e) => change({ tokenBudget: e.target.value })}
-            inputMode="numeric"
-            className={INPUT}
-          />
-        </label>
-      )}
       {fields.includes("priorityCritical") && (
         <label className="flex items-center gap-2">
           <input
@@ -355,6 +357,7 @@ export function CardDetailsModal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const details = useCardDetails(project, card.id);
+  const cost = useCardCost(project, card.id);
   const pending = useIsPending(project, card.id);
   // The card as it was when editing started; null while viewing.
   const [editing, setEditing] = useState<Card | null>(() => (startEditing && isEditable(card) ? card : null));
@@ -376,9 +379,9 @@ export function CardDetailsModal({
       onClick={(e) => {
         if (isOutsideTap(e)) onClose();
       }}
-      className="m-0 h-dvh max-h-none w-full max-w-none bg-surface p-0 text-sm text-text backdrop:bg-shadow sm:m-auto sm:h-fit sm:max-h-[85vh] sm:max-w-2xl sm:rounded-xl sm:border sm:border-border"
+      className={WIDE_DIALOG}
     >
-      <div className="flex h-full max-h-[inherit] flex-col">
+      <div className={DIALOG_COLUMN}>
         <header className="flex items-start gap-3 border-b border-border p-4">
           <h2 id={titleId} className="min-w-0 flex-1 text-lg font-semibold break-words">
             {card.id} · {card.title}
@@ -393,7 +396,7 @@ export function CardDetailsModal({
             ✕
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className={DIALOG_BODY}>
           {/* A modal covers the board's own bar. */}
           <BoardNotices project={project} />
           {editing ? (
@@ -417,7 +420,7 @@ export function CardDetailsModal({
                     Could not load the live state: {details.error.message}
                   </p>
                 )}
-                {details.data && <Fields fields={liveFields(details.data)} />}
+                {details.data && <Fields fields={liveFields(details.data, cost.data)} />}
                 {details.data && (
                   <nav aria-label="Card sessions" className="mt-2 flex flex-wrap gap-3">
                     {cardChatLinks(details.data).map((l) => (

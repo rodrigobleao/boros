@@ -1,0 +1,359 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Card } from "@boros/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  approve,
+  git,
+  type HeartUpdate,
+  newCard,
+  replaceHeart,
+  report,
+  setup,
+  stopHeart,
+  until,
+} from "../../test/heart-setup";
+import { tempDir } from "../../test/temp";
+import { clock } from "../connectivity/connectivity";
+import type { CardsBackend } from "../core/backend";
+import { Heart } from "../heart";
+import type { FakeAdapter, FakeScript } from "../runtimes/fake";
+import type { AgentSession } from "../runtimes/types";
+
+afterEach(stopHeart);
+
+/**
+ * Every test runs real git (clones, worktrees, merges) behind a heart: on a loaded CI runner a single wait took
+ * longer than until()'s 25-second default, which then failed with a misleading assertion (FIX-127). Waits and tests
+ * get room for that; a heart that never gets there still fails.
+ */
+const WAIT = 120_000;
+const SLOW = { timeout: 180_000 };
+
+/** boros's own checkout, cloned from a bare origin: each squash merge of a boros card adds one commit to main. */
+function borosCheckout() {
+  const root = tempDir("update-drain");
+  const origin = join(root, "origin.git");
+  const seed = join(root, "seed");
+  mkdirSync(seed);
+  git(root, "init", "-q", "--bare", "-b", "main", origin);
+  git(seed, "init", "-q", "-b", "main");
+  git(seed, "config", "user.name", "t");
+  git(seed, "config", "user.email", "t@t");
+  writeFileSync(join(seed, "README.md"), "# boros\n");
+  git(seed, "add", "-A");
+  git(seed, "commit", "-qm", "init");
+  git(seed, "remote", "add", "origin", origin);
+  git(seed, "push", "-q", "origin", "main");
+  const repo = join(root, "boros");
+  git(root, "clone", "-q", origin, repo);
+  git(repo, "config", "user.name", "t");
+  git(repo, "config", "user.email", "t@t");
+  const merge = (title: string) => {
+    writeFileSync(join(seed, "merged.txt"), `${title}\n`);
+    git(seed, "add", "-A");
+    git(seed, "commit", "-qm", title);
+    git(seed, "push", "-q", "origin", "main");
+  };
+  const latest = () => git(seed, "rev-parse", "HEAD").trim();
+  const head = () => git(repo, "rev-parse", "HEAD").trim();
+  return { repo, merge, latest, head };
+}
+
+/** A heart whose own project is `boros`, with a fake restart that records the commit it restarts on. */
+function borosHeart(script: FakeScript) {
+  const c = borosCheckout();
+  const restartedOn: string[] = [];
+  const update: HeartUpdate = {
+    restart: () => restartedOn.push(c.head()),
+    smoke: async () => ({ ok: true, output: "" }),
+    install: async () => ({ ok: true, output: "" }),
+    build: async () => ({ ok: true, output: "" }),
+    settleEveryMs: 0,
+  };
+  const env = setup(script, undefined, { repoDir: c.repo, update });
+  // Drains start at once unless a test opens a batch window.
+  env.settings.update({ scheduler: { updateBatchMinutes: 0 } });
+  env.heart.projects.upsert({
+    slug: "boros",
+    name: "boros",
+    repos: [{ name: "boros", path: c.repo, github: "me/boros" }],
+  });
+  const project = env.heart.projects.get("boros");
+  const merge = env.backend.merge.bind(env.backend);
+  // MemoryBackend.merge drops the title: the squash commit is named after it, as on GitHub.
+  Object.assign(env.backend, {
+    merge: async (...[p, card, pr, title]: Parameters<CardsBackend["merge"]>) => {
+      await merge(p, card, pr);
+      c.merge(title);
+    },
+  });
+  const add = (id: string, extra: Partial<Card> = {}) =>
+    env.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard(id, { repo: "boros", writeScope: ["notes/**"], ...extra }),
+        project: "boros",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: extra.status ?? "ready",
+      }),
+    );
+  const status = (id: string) => env.backend.cards.get(`boros/${id}`)?.status;
+  /** The heart that boots after a restart: same state, same checkout. */
+  const restart = () => {
+    const again = new Heart({
+      paths: env.paths,
+      db: env.db,
+      settings: env.settings,
+      backend: env.backend,
+      adapters: { fake: env.fake },
+      signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0, freeDiskGb: 100 }),
+      quotaMarginMs: 0,
+      checksPollMs: 1,
+      agentTempDirs: [],
+      update: { ...update, checkEveryMs: Number.POSITIVE_INFINITY },
+    });
+    stopHeart();
+    replaceHeart(again);
+    again.projects.upsert({ slug: "boros", name: "boros", repos: project.repos });
+    return again;
+  };
+  return { ...env, c, project, add, status, restart, restartedOn };
+}
+
+/** Fixture history: finished runs of boros cards of `type`, each taking the given minutes. */
+async function history(t: ReturnType<typeof borosHeart>, type: Card["type"], ...minutes: number[]) {
+  for (const m of minutes) {
+    const id = `OLD-${t.db.all("SELECT id FROM sessions").length + 1}`;
+    await t.add(id, { type, status: "done" });
+    const end = Date.parse("2026-12-01T12:00:00Z");
+    t.db.run(
+      `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, started_at, ended_at)
+       VALUES (?, 'boros', 'fang', 'ended', ?, ?, 'fake', 'executor', 'fang', ?, ?)`,
+      `s-${id}`,
+      id,
+      id,
+      new Date(end - m * 60_000).toISOString(),
+      new Date(end).toISOString(),
+    );
+  }
+}
+
+/** The fake runtime's sessions of one kind of agent, with the messages sent to each. */
+function agents(fake: FakeAdapter, level: "executor" | "investigator") {
+  return fake.sessions.flatMap((opts, index) =>
+    opts.level === level ? [{ opts, messages: fake.messages.filter((m) => m.session === index) }] : [],
+  );
+}
+
+/** BOR-1 asks the user on its first turn, so it keeps running until answered; every other turn finishes. */
+const asksFirst = (opts: { level: string; instructions: string; resume?: string }) =>
+  opts.level === "investigator"
+    ? approve
+    : opts.instructions.includes("Card BOR-1") && !opts.resume
+      ? report("needs_decision", {
+          question: "Which library?",
+          options: ["a", "b"],
+          recommendation: "a",
+          irreversible: true,
+        })
+      : report("done");
+
+describe("batched self-updates (FIX-75)", SLOW, () => {
+  it("keeps starting cards while merges are batched, and says when they apply", async () => {
+    const t = borosHeart({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "notes/a.md": `${Date.now()}\n` },
+    });
+    t.settings.update({ scheduler: { maxAgents: 1, updateBatchMinutes: 45 } });
+    await t.add("BOR-1");
+    await t.add("BOR-2");
+    await t.add("BOR-3");
+
+    await t.heart.command("boros", "eat");
+    await until(() => t.status("BOR-3") === "done", WAIT);
+    await t.heart.idle();
+    // Three merges, no restart: every card started while the window was open.
+    expect([t.status("BOR-1"), t.status("BOR-2"), t.status("BOR-3")]).toEqual(["done", "done", "done"]);
+    expect(t.restartedOn).toEqual([]);
+    const batch = t.heart.updater.batch();
+    expect(batch?.merges).toBe(3);
+    const status = await t.heart.command("boros", "rattle");
+    expect(status).toContain(`update batched: applies at ${clock(new Date(batch?.applyAt ?? 0))} (3 merges)`);
+    expect(status).not.toContain("Update pending");
+    expect((await t.heart.tick()).update).toMatchObject({ state: "batched", merges: 3 });
+  });
+
+  it("applies a critical fix's merge at once, without waiting for the window", async () => {
+    const t = borosHeart({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "notes/a.md": "a\n" },
+    });
+    t.settings.update({ scheduler: { updateBatchMinutes: 45 } });
+    await t.add("BOR-1", { type: "fix", priorityCritical: true });
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => t.restartedOn.length > 0, WAIT);
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+  });
+
+  it("applies the merge of a critical card of any type at once, and names the card (FIX-128)", async () => {
+    const t = borosHeart({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "notes/a.md": "a\n" },
+    });
+    t.settings.update({ scheduler: { updateBatchMinutes: 45 } });
+    const reasons: Array<string | undefined> = [];
+    const merged = t.heart.updater.merged.bind(t.heart.updater);
+    t.heart.updater.merged = (project, urgent) => {
+      reasons.push(urgent);
+      merged(project, urgent);
+    };
+    await t.add("BOR-1", { type: "feat", priorityCritical: true });
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => t.restartedOn.length > 0, WAIT);
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+    expect(reasons).toEqual(["BOR-1 is a critical feat"]);
+  });
+});
+
+describe("the drain of a self-update (FIX-75)", SLOW, () => {
+  /**
+   * BOR-1 runs (it waits for the user) while an update drains: past fixes took 5 minutes, features two hours. Ready: a
+   * small fix, a long feature, and a small fix whose write scope overlaps BOR-1's.
+   */
+  async function draining() {
+    // Each card writes inside its own write scope: a file outside it blocks the card instead of finishing it.
+    const t = borosHeart({
+      respond: asksFirst,
+      writes: (opts): Record<string, string> =>
+        opts.instructions.includes("Card BOR-2") ? { "docs/a.md": "a\n" } : { "notes/a.md": "a\n" },
+    });
+    t.settings.update({ scheduler: { maxAgents: 4 } });
+    await history(t, "fix", 5, 5, 6);
+    await history(t, "feat", 120, 120, 130);
+    await t.add("BOR-1", { type: "fix" });
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => t.status("BOR-1") === "needs_decision", WAIT);
+    await t.add("BOR-2", { type: "fix", writeScope: ["docs/**"] });
+    await t.add("BOR-3", { type: "feat", writeScope: ["other/**"] });
+    await t.add("BOR-4", { type: "fix", writeScope: ["notes/**"] });
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+    return t;
+  }
+
+  it("backfills a free slot with a small card that fits before the deadline, saying why, but not a long one", async () => {
+    const t = await draining();
+    const drain = t.heart.updater.drain();
+    expect(drain).not.toBeNull();
+    await t.heart.command("boros", "eat");
+    await until(() => t.status("BOR-2") === "done", WAIT);
+    expect(t.status("BOR-2")).toBe("done");
+    const note = t.backend.comments.find((c) => c.card === "BOR-2" && c.body.includes("backfill"));
+    expect(note?.body).toContain(
+      `backfill: fits before the update at ${clock(new Date(drain?.deadline ?? 0))}`,
+    );
+    expect(t.status("BOR-3")).toBe("ready");
+    expect(t.restartedOn).toEqual([]);
+  });
+
+  it("never backfills a card whose write scope overlaps a running card's", async () => {
+    const t = await draining();
+    await t.heart.command("boros", "eat");
+    await until(() => t.status("BOR-2") === "done", WAIT);
+    expect(t.status("BOR-2")).toBe("done");
+    await t.heart.tick();
+    expect(t.status("BOR-4")).toBe("ready");
+    expect(t.db.all("SELECT id FROM sessions WHERE card_id = 'BOR-4'")).toEqual([]);
+  });
+
+  it("checkpoints at once a card that cannot end before the deadline; the next heart's first tick runs it again", async () => {
+    const t = borosHeart({ respond: asksFirst, writes: { "notes/a.md": "a\n" } });
+    // Features took two hours: BOR-1 cannot end within the 30-minute drain, so nothing waits for it.
+    await history(t, "feat", 120, 120, 130);
+    await t.add("BOR-1");
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => t.status("BOR-1") === "needs_decision", WAIT);
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+
+    // The project is not eating: FIX-65's resume path starts it again on the first tick.
+    const h = t.restart();
+    expect(await h.recover()).toEqual(["boros/BOR-1"]);
+    await h.tick();
+    expect(h.runningCards()).toEqual(["boros/BOR-1"]);
+    await h.idle();
+    expect(t.status("BOR-1")).toBe("done");
+  });
+
+  it("waits for a card expected to end before the deadline instead of checkpointing it", async () => {
+    const t = borosHeart({ respond: asksFirst, writes: { "notes/a.md": "a\n" } });
+    await history(t, "feat", 5, 5, 5);
+    await t.add("BOR-1");
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => t.status("BOR-1") === "needs_decision", WAIT);
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+    expect(t.restartedOn).toEqual([]);
+    expect(t.heart.runningCards()).toEqual(["boros/BOR-1"]);
+  });
+
+  it("never checkpoints a card in review: the restart waits for its review", async () => {
+    const t = borosHeart({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "notes/a.md": "a\n" },
+      hang: (opts, text) => opts.level === "investigator" && text.startsWith("Review the change now"),
+    });
+    t.settings.update({ scheduler: { updateDrainMinutes: 0 } });
+    await t.add("BOR-1");
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => agents(t.fake, "investigator")[0]?.messages.length === 1, WAIT);
+    expect(t.status("BOR-1")).toBe("review");
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+    expect(t.restartedOn).toEqual([]);
+    expect(t.db.kvGet("retry:boros/BOR-1") ?? "").toBe("");
+  });
+
+  it("starts Ready cards again once a review outlives the deadline, and restarts when it ends", async () => {
+    let reviews = 0;
+    const t = borosHeart({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "notes/a.md": "a\n" },
+      hang: (opts, text) =>
+        opts.level === "investigator" && text.startsWith("Review the change now") && reviews++ === 0,
+    });
+    const sessions: AgentSession[] = [];
+    const start = t.fake.start.bind(t.fake);
+    t.fake.start = (opts) => {
+      const session = start(opts);
+      if (opts.level === "investigator") sessions.push(session);
+      return session;
+    };
+    t.settings.update({ scheduler: { updateDrainMinutes: 0 } });
+    await t.add("BOR-1");
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => agents(t.fake, "investigator")[0]?.messages.length === 1, WAIT);
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+    expect(t.heart.updater.isPending()).toBe(true);
+    expect(await t.heart.command("boros", "rattle")).toContain("it waits for boros/BOR-1");
+
+    await t.add("BOR-2", { writeScope: ["docs/**"] });
+    await t.heart.command("boros", "bite", "BOR-2");
+    await until(() => agents(t.fake, "executor").length === 2, WAIT);
+    expect(t.restartedOn).toEqual([]);
+
+    await sessions[0]?.interrupt();
+    await until(() => t.status("BOR-1") !== "review", WAIT);
+    await t.heart.idle();
+    await t.heart.tick();
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+  });
+});

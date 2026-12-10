@@ -6,32 +6,137 @@ runtimes:
   claude:
     enabled: true
     tiers: { reasoning: opus, standard: sonnet, fast: haiku }
-    # Models a role may pick instead of its tier's (Settings > Models per action).
+    # Models offered when an AI is added or edited (Settings > AI > Tools), besides the tiers' own.
     models: [fable, opus, sonnet, haiku]
+    # Your subscription plan (e.g. pro, max-5x, max-20x). Change it when you switch plans: boros then forgets the
+    # runtime's quota readings, which belonged to the old limits, until the next reading.
+    plan: ""
   codex:
     enabled: false # enable after `boros doctor` passes the isolation test
     tiers: { reasoning: default, standard: default, fast: default }
+    plan: ""
   fake:
     enabled: false # test double used by the test suite and demos
     tiers: { reasoning: fake, standard: fake, fast: fake }
+  # Any agent that speaks the Agent Client Protocol over stdio; OpenCode by default. Its process and terminals run
+  # under macOS Seatbelt (writes only to the session's writable folders and the agent's stateDirs) and reach the
+  # network only through a local proxy limited to the session's domains plus `domains` (the agent's model provider).
+  acp:
+    enabled: false # enable after `boros doctor --isolation` passes for acp
+    tiers: { reasoning: default, standard: default, fast: default }
+    command: [opencode, acp]
+    stateDirs: [~/.local/share/opencode, ~/.local/state/opencode, ~/.cache/opencode]
+    domains: [opencode.ai, models.dev, api.anthropic.com, api.openai.com]
+    env:
+      # OpenCode asks before it edits, runs a command or fetches, so boros answers from the session's policy.
+      OPENCODE_CONFIG_CONTENT: '{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}'
 
-# Role matrix: who does what. The first enabled assignment matching the card's risk wins.
-# An assignment may also set `model` (instead of its tier's) and `effort` (low, medium, high, xhigh, max), e.g.
-# judge: [{ runtime: claude, tier: reasoning, model: fable, effort: high }]. Runtimes without effort ignore it.
-roles:
-  head: [{ runtime: claude, tier: reasoning }]
-  interview: [{ runtime: claude, tier: reasoning }]
-  planning: [{ runtime: claude, tier: reasoning }]
-  fang: [{ runtime: claude, tier: standard }]
-  chew:
-    - { runtime: codex, tier: reasoning, risks: [high] }
-    - { runtime: claude, tier: reasoning }
-  handoff:
-    - { runtime: codex, tier: standard }
-    - { runtime: claude, tier: standard }
-  mechanical: [{ runtime: claude, tier: fast }]
-  # Answers fangs' questions and autonomous interviews instead of you: the runtime's strongest model by default.
-  judge: [{ runtime: claude, tier: reasoning }]
+# The AI catalogue (ADR 0056): every AI routing may use, with what it can do. Who plays which role at which risk is
+# routing.matrix below. An entry may set `effort` (low, medium, high, xhigh, max); runtimes without effort ignore it.
+ais:
+  - id: claude-opus
+    runtime: claude
+    model: opus
+    family: anthropic
+    authKind: subscription
+    capabilities: &claude
+      toolUse: true
+      contextWindow: 200000
+      reasoning: true
+      sandbox: true
+      web: true
+      resume: true
+  - id: codex
+    runtime: codex
+    model: default
+    family: openai
+    authKind: subscription
+    capabilities:
+      toolUse: true
+      contextWindow: 200000
+      reasoning: true
+      sandbox: true
+      web: true
+      resume: true
+  # The strongest Claude model: the rescue round's first choice.
+  - id: claude-fable
+    runtime: claude
+    model: fable
+    family: anthropic
+    authKind: subscription
+    capabilities: *claude
+  - id: claude-sonnet
+    runtime: claude
+    model: sonnet
+    family: anthropic
+    authKind: subscription
+    capabilities: *claude
+  - id: claude-haiku
+    runtime: claude
+    model: haiku
+    family: anthropic
+    authKind: subscription
+    capabilities: *claude
+  # OpenCode over ACP, off while the acp runtime is disabled. `default` keeps OpenCode's own model; when you name one
+  # (provider/model, e.g. anthropic/claude-sonnet-4-5), set family to its maker so reviews still cross families.
+  # Fang and handoff also need `boros doctor --isolation` to pass for acp.
+  - id: opencode
+    runtime: acp
+    model: default
+    family: opencode
+    authKind: subscription
+    capabilities:
+      toolUse: true
+      contextWindow: 200000
+      reasoning: true
+      sandbox: true
+      web: true
+      resume: true
+
+routing:
+  # An AI that failed for availability rests until its runtime's reset time; this long when the runtime gives none.
+  cooldownMinutes: 30
+  # Who plays each role, at each card risk (ADR 0056). Each row has a default chain (also used for work without a
+  # card) and a chain per risk; null inherits the row default. A role goes to the first AI of its chain that is on an
+  # enabled runtime, has what the role needs (fang and handoff: toolUse and sandbox), passed the isolation test (fang
+  # and handoff), is installed and is not resting after an availability failure (a used-up quota, a failed login, an
+  # unreachable runtime, an overflowing context); then the work goes on with the next one. With alternateFamily, a
+  # review goes to another family than the author's when one is usable.
+  matrix:
+    head: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    interview: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    planning: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    fang:
+      default: [claude-sonnet, opencode]
+      low: null
+      medium: null
+      high: [claude-sonnet]
+      alternateFamily: false
+    # Low- and medium-risk reviews stay on opus; high-risk reviews go to Codex first once it is enabled.
+    chew:
+      default: [claude-opus, codex, opencode]
+      low: null
+      medium: null
+      high: [codex, claude-opus]
+      alternateFamily: true
+    handoff:
+      default: [codex, claude-sonnet, opencode]
+      low: null
+      medium: null
+      high: [codex, claude-sonnet]
+      alternateFamily: false
+    mechanical:
+      default: [claude-haiku, opencode]
+      low: null
+      medium: null
+      high: [claude-haiku]
+      alternateFamily: false
+    # The judge answers fangs' questions and autonomous interviews instead of you: the strongest model by default.
+    judge: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    # When the review still requests changes after quality.maxReviewRounds, one third round goes to a stronger AI
+    # (HEART-112): it gets every review's findings, then a normal review decides. Never a fourth round.
+    rescue:
+      { default: [claude-fable, claude-opus], low: null, medium: null, high: null, alternateFamily: false }
 
 feast:
   stopAtUsage: 0.9
@@ -57,9 +162,14 @@ scheduler:
   maxMergeQueue: 3
   # Under this many free GB on the volumes of the worktrees and temp folders, no new card starts.
   minFreeDiskGb: 5
-  # With a self-update due, no new card or interview starts; running cards get this long to end before their work
-  # is checkpointed and they resume after the restart.
-  updateDrainMinutes: 30
+  # Drain before a supervisor update: when a self-update replaces the session supervisor, no new card or interview
+  # starts and running cards get this long to end before their work is checkpointed and they resume in their own
+  # runtime session after the restart. A heart-only update never drains (ADR 0058).
+  updateDrainMinutes: 10
+  # Merges into boros are collected this long before the self-update applies: frequent merges restart the heart once
+  # per window while cards keep starting. A critical fix, a rescue or a change to the update or recovery code applies
+  # at the next safe point. 0 applies at once.
+  updateBatchMinutes: 45
   # Optimistic concurrency: up to this many cards may write the same file at once; conflicts are resolved when the
   # later card merges (1: any overlap waits). Lockfiles and changelogs never block; migrations always do.
   sharedFileConcurrency: 2
@@ -70,12 +180,18 @@ scheduler:
   mergeablePaths: []
   # Globs two cards never write at once, besides migrations.
   exclusivePaths: []
+  # The most entries a Ready card's write scope may hold: create_cards and promote_card refuse a card above it, and a
+  # Ready card above it is split by a replan session into chained cards under it before it starts.
+  scopeCap: 20
 
 quality:
   maxReviewRounds: 2
   cardFailureLimit: 2
   loopDetection: 3
   approvalRisks: [high]
+  # A test that failed and then passed on the same commit is quarantined this long, with one owner FIX card: a CI
+  # failure of only quarantined tests re-runs once and never blocks a card (FIX-139).
+  flakyQuarantineDays: 14
 
 cards:
   defaultTokenBudget: 300000
@@ -207,8 +323,23 @@ web:
 # The tick decides from boros's local card cache; each project's cards are reconciled with GitHub this often (a longer
 # x-poll-interval from GitHub wins). A reconcile lists the cards only when the issues' ETag or the board's
 # fingerprint changed (board moves and deleted issues included), and in full every 10 intervals in any case.
+# Every GitHub call of the heart goes through one client (ADR 0067): one request at a time, writes first and at least
+# writeSpacingMs apart, the whole queue paused on retry-after or an exhausted rate limit (each request retried up to
+# rateLimitRetries times), and reads refused while a rate budget is down to readReserve, kept for writes.
 github:
   reconcileSeconds: 60
+  writeSpacingMs: 1000
+  rateLimitRetries: 3
+  readReserve: 100
+
+# boros's own releases (ADR 0042, numbering ADR 0061), numbered MAJOR.STABLE.DAILY: once a day after dailyAt (local
+# HH:MM) when main is green and has feat, fix, perf or breaking commits since the last vX.Y.Z tag, bumping the third
+# number; a rescue or a FIX card merged into boros is released at once the same way. A daily the heart ran
+# stableAfterHours without a rollback, a rescue, a failed boot or a red main becomes the next stable release (the
+# second number, same commit). Major changes only on the user's command.
+release:
+  dailyAt: "18:00"
+  stableAfterHours: 96
 
 # The eval suite of golden cases (ADR 0034): a private git repository no agent session can read or write.
 evals:

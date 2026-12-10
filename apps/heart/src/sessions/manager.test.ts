@@ -75,6 +75,8 @@ function setup(script: FakeScript = {}) {
     signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0 }),
     // Never restart the test process, whatever this repository's checkout does.
     update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
+    // The memory backend has no CI ("none"), which boros believes only after a few polls.
+    checksPollMs: 1,
   });
   heart.projects.upsert({
     slug: "app",
@@ -358,7 +360,7 @@ describe("session usage ledger", () => {
           return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [card] })}\n\`\`\``;
         if (opts.level === "investigator")
           return reviews++ === 0
-            ? '```boros-verdict\n{"verdict":"changes","findings":["rename it"]}\n```'
+            ? '```boros-verdict\n{"verdict":"changes","findings":[{"severity":"blocking","file":"src/feature.ts","summary":"rename it","evidence":"1: feature"}]}\n```'
             : '```boros-verdict\n{"verdict":"approve","findings":[]}\n```';
         return `\`\`\`boros-report\n${JSON.stringify(report)}\n\`\`\``;
       },
@@ -375,7 +377,12 @@ describe("session usage ledger", () => {
     expect(
       db.all("SELECT phase, card_type, attempt FROM llm_calls WHERE card_id = 'APP-1' ORDER BY seq"),
     ).toEqual(
-      ["implement", "review", "fix", "review"].map((phase) => ({ phase, card_type: "feat", attempt: 1 })),
+      // The second review call is the verifier's (ADR 0048): it counts towards the review too.
+      ["implement", "review", "review", "fix", "review"].map((phase) => ({
+        phase,
+        card_type: "feat",
+        attempt: 1,
+      })),
     );
     expect(h.sessions.ledger.cardCost("app", "APP-1").fix?.calls).toBe(1);
   }, 20_000);
@@ -614,5 +621,203 @@ describe("resumed runtime sessions (FIX-81)", () => {
     const sessions = t.manager(new FailingAdapter());
     const info = sessions.start({ ...t.spec, resume: "gone" });
     expect(await sessions.send(info.id, "go on")).toMatchObject({ isError: true, resumeRefused: true });
+  });
+});
+
+describe("routing on the AI list (ADR 0031)", () => {
+  const caps = {
+    toolUse: true,
+    contextWindow: 200_000,
+    reasoning: true,
+    sandbox: true,
+    web: true,
+    resume: true,
+  };
+  const ai = (id: string, runtime: "fake" | "codex", family: string) => ({
+    id,
+    runtime,
+    model: `${id}-model`,
+    family,
+    authKind: "local" as const,
+    capabilities: caps,
+    roles: ["fang" as const, "chew" as const],
+    riskCeiling: "high" as const,
+  });
+
+  function manager(primary: FakeScript, opts: { codexInstalled?: boolean; first?: "fake" | "codex" } = {}) {
+    const home = tempDir("session-routing");
+    const settings = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(home, "settings.yaml"),
+      changelogFile: join(home, "changelog.jsonl"),
+    });
+    const a = ai("fake-a", "fake", "fakes");
+    const b = ai("codex-b", "codex", "openers");
+    settings.update({
+      runtimes: { fake: { enabled: true }, codex: { enabled: true } },
+      ais: [...(opts.first === "codex" ? [b, a] : [a, b]), ...settings.get().ais],
+      routing: { cooldownMinutes: 10 },
+    });
+    const fake = new FakeAdapter(primary);
+    const codex = new FakeAdapter({ respond: () => "done on codex" });
+    let clock = new Date("2026-12-08T12:00:00Z");
+    const sessions = new SessionManager({
+      db: new Db(":memory:"),
+      hub: new Hub(),
+      settings,
+      adapters: opts.codexInstalled === false ? { fake } : { fake, codex },
+      transcriptsDir: join(home, "transcripts"),
+      usage: { onRateLimit: () => {} },
+      isolated: () => true,
+      brainVersion: "1.0.0",
+      now: () => clock,
+    });
+    const start = (role: "fang" | "chew", avoidFamily: string | null = null) =>
+      sessions.start({
+        project: "app",
+        kind: role,
+        role,
+        risk: "high",
+        title: role,
+        cardId: "APP-1",
+        cwd: home,
+        level: role === "fang" ? "executor" : "investigator",
+        instructions: "",
+        readDirs: [],
+        skillDirs: [],
+        allowWebSearch: false,
+        avoidFamily,
+      });
+    const advance = (minutes: number) => {
+      clock = new Date(clock.getTime() + minutes * 60_000);
+    };
+    return { sessions, fake, codex, start, advance, now: () => clock };
+  }
+
+  it("moves a session whose login failed to the next eligible AI, which rests until the default cooldown", async () => {
+    const { sessions, codex, start, now } = manager({ unavailable: () => "auth" });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
+    expect(turn.unavailable).toEqual({ cause: "auth", resetsAt: null });
+    const switched = sessions.failOver(s.id, turn.unavailable ?? { cause: "auth", resetsAt: null });
+    expect(switched).toMatchObject({ from: { ai: "fake-a" }, to: { ai: "codex-b" }, cause: "auth" });
+    expect(switched?.until.getTime()).toBe(now().getTime() + 10 * 60_000);
+    expect(sessions.cooldowns.cooling("fake-a")).toBe(true);
+    const next = await sessions.send(s.id, "work", "heart");
+    expect(next).toMatchObject({ isError: false, text: "done on codex" });
+    expect(codex.sessions).toHaveLength(1);
+    expect(sessions.route(s.id)).toMatchObject({ ai: "codex-b" });
+    sessions.end(s.id);
+  });
+
+  it("rests an AI refused for quota until the provider's reset time", async () => {
+    const resetsAt = "2026-12-08T15:00:00.000Z";
+    const { sessions, start } = manager({ quota: () => ({ resetsAt }) });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
+    expect(turn.unavailable).toEqual({ cause: "rate_limit", resetsAt });
+    const switched = sessions.failOver(s.id, turn.unavailable ?? { cause: "rate_limit", resetsAt });
+    expect(switched?.until.toISOString()).toBe(resetsAt);
+    sessions.end(s.id);
+  });
+
+  it("logs the fallback and why the AI before it was skipped when a turn's AI rests for quota", async () => {
+    const resetsAt = "2026-12-08T15:00:00.000Z";
+    const { sessions, start } = manager({ quota: () => ({ resetsAt }) });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
+    sessions.failOver(s.id, turn.unavailable ?? { cause: "rate_limit", resetsAt });
+    const log = sessions
+      .messages(s.id)
+      .filter((m) => m.role === "system")
+      .map((m) => m.text);
+    expect(log).toContain(
+      "fake-a-model is unavailable (rate_limit): continuing on codex-b-model, the next in the chain.",
+    );
+    expect(log).toContain(
+      `Routing fang at high risk (its cell): \`codex-b\` takes this. Skipped: \`fake-a\` (rests until ${resetsAt}).`,
+    );
+    sessions.end(s.id);
+  });
+
+  it("starts a new session on the next in the chain while the first rests for quota, and logs why", async () => {
+    const resetsAt = "2026-12-08T15:00:00.000Z";
+    const { sessions, start } = manager({ quota: () => ({ resetsAt }) });
+    const first = start("fang");
+    const turn = await sessions.send(first.id, "work", "heart");
+    sessions.failOver(first.id, turn.unavailable ?? { cause: "rate_limit", resetsAt });
+    sessions.end(first.id);
+    const s = start("fang");
+    expect(sessions.route(s.id)?.ai).toBe("codex-b");
+    expect(sessions.messages(s.id).map((m) => m.text)).toEqual([
+      `Routing fang at high risk (its cell): \`codex-b\` takes this. Skipped: \`fake-a\` (rests until ${resetsAt}).`,
+    ]);
+    sessions.end(s.id);
+  });
+
+  it("logs nothing about routing when the chain's first AI takes the work", () => {
+    const { sessions, start } = manager({});
+    const s = start("fang");
+    expect(sessions.messages(s.id)).toEqual([]);
+    sessions.end(s.id);
+  });
+
+  it("sends new sessions past a resting AI until its cooldown ends", async () => {
+    const { sessions, start, advance } = manager({ unavailable: () => "unreachable" });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
+    sessions.failOver(s.id, turn.unavailable ?? { cause: "unreachable", resetsAt: null });
+    sessions.end(s.id);
+    const during = start("fang");
+    expect(sessions.route(during.id)?.ai).toBe("codex-b");
+    sessions.end(during.id);
+    advance(11);
+    const after = start("fang");
+    expect(sessions.route(after.id)?.ai).toBe("fake-a");
+    sessions.end(after.id);
+  });
+
+  it("reads availability causes from runtime errors that do not flag them", async () => {
+    const { sessions, start } = manager({ fail: () => "Error: prompt is too long" });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
+    expect(turn.unavailable).toEqual({ cause: "context_overflow", resetsAt: null });
+    sessions.end(s.id);
+  });
+
+  it("keeps the same AI when a turn fails on its merits", async () => {
+    const { sessions, start } = manager({ fail: () => "The tests failed: 3 assertions." });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
+    expect(turn.isError).toBe(true);
+    expect(turn.unavailable).toBeNull();
+    expect(sessions.cooldowns.cooling("fake-a")).toBe(false);
+    sessions.end(s.id);
+  });
+
+  it("does not switch when no other eligible AI is awake", async () => {
+    const { sessions, start } = manager({ unavailable: () => "auth" }, { codexInstalled: false });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
+    expect(sessions.failOver(s.id, turn.unavailable ?? { cause: "auth", resetsAt: null })).toBeNull();
+    sessions.end(s.id);
+  });
+
+  it("skips an AI whose runtime is not installed, and rests it", () => {
+    const { sessions, start } = manager({}, { codexInstalled: false, first: "codex" });
+    const s = start("fang");
+    expect(sessions.route(s.id)?.ai).toBe("fake-a");
+    expect(sessions.cooldowns.cooling("codex-b")).toBe(true);
+    sessions.end(s.id);
+  });
+
+  it("gives a review to another family than the author's, or marks it same-family", () => {
+    const { sessions, start } = manager({});
+    const other = start("chew", "fakes");
+    expect(sessions.route(other.id)).toMatchObject({ ai: "codex-b", sameFamily: false });
+    sessions.end(other.id);
+    const same = start("chew", "openers");
+    expect(sessions.route(same.id)).toMatchObject({ ai: "fake-a", sameFamily: false });
+    sessions.end(same.id);
   });
 });

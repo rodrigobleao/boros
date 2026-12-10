@@ -1,7 +1,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Settings, SettingsSchema } from "@boros/shared";
+import { chainFor, missingCapabilities, ROLES, type Settings, SettingsSchema } from "@boros/shared";
 import YAML from "yaml";
+import { migrateRouting, ROW_RISKS } from "./matrix";
 import { deepMerge, diffOverride, flatten } from "./merge";
 import { migrateOverride } from "./migrate";
 
@@ -32,7 +33,10 @@ export class SettingsStore {
   private current: Settings;
 
   constructor(private readonly opts: SettingsStoreOptions) {
-    this.defaultsCache = SettingsSchema.parse(YAML.parse(readFileSync(opts.defaultsFile, "utf8")));
+    // A defaults file of an older shape (the AI list, or a `roles` matrix) is converted like a user's settings.
+    this.defaultsCache = SettingsSchema.parse(
+      migrateRouting(YAML.parse(readFileSync(opts.defaultsFile, "utf8")), null),
+    );
     this.current = this.load();
   }
 
@@ -49,9 +53,12 @@ export class SettingsStore {
     return flatten(diffOverride(this.defaultsCache, this.current) ?? {});
   }
 
-  /** Apply a partial update. Validates the whole result before writing anything. */
+  /**
+   * Apply a partial update. Validates the whole result before writing anything. A patch of an older shape (the AI
+   * list's entries with roles, or the `roles` matrix) is converted to the routing matrix (ADR 0056).
+   */
   update(patch: unknown): Settings {
-    const next = SettingsSchema.parse(deepMerge(this.current, patch));
+    const next = SettingsSchema.parse(deepMerge(this.current, migrateRouting(patch, this.current)));
     this.assertInvariants(next);
     const before = flatten(this.current);
     const after = flatten(next);
@@ -80,7 +87,10 @@ export class SettingsStore {
 
   private load(): Settings {
     if (!existsSync(this.opts.userFile)) return this.defaultsCache;
-    const raw = migrateOverride(YAML.parse(readFileSync(this.opts.userFile, "utf8")) ?? {});
+    const raw = migrateRouting(
+      migrateOverride(YAML.parse(readFileSync(this.opts.userFile, "utf8")) ?? {}),
+      this.defaultsCache,
+    );
     const merged = SettingsSchema.parse(deepMerge(this.defaultsCache, raw));
     this.assertInvariants(merged);
     return merged;
@@ -96,9 +106,25 @@ export class SettingsStore {
   }
 
   private assertInvariants(s: Settings): void {
-    for (const [role, assignments] of Object.entries(s.roles)) {
-      if (!assignments.some((a) => s.runtimes[a.runtime].enabled)) {
-        throw new Error(`role "${role}" has no assignment on an enabled runtime`);
+    // Every chain names AIs of the catalogue, and every role has, at every risk, an AI on an enabled runtime with
+    // what the role needs. Whether that AI is installed, isolated or awake is for the Settings page to warn about.
+    const byId = new Map(s.ais.map((e) => [e.id, e]));
+    for (const role of ROLES) {
+      const row = s.routing.matrix[role];
+      for (const risk of ROW_RISKS) {
+        const { chain } = chainFor(row, risk);
+        const where = `role "${role}"${risk ? ` at ${risk} risk` : ""}`;
+        const unknown = chain.find((id) => !byId.has(id));
+        if (unknown !== undefined)
+          throw new Error(`${where} names an AI that is not in the list: "${unknown}"`);
+        const playable = chain.some((id) => {
+          const e = byId.get(id);
+          return (
+            e !== undefined && s.runtimes[e.runtime].enabled && missingCapabilities(e, role).length === 0
+          );
+        });
+        if (!playable)
+          throw new Error(`${where} has no AI on an enabled runtime with the capabilities it needs`);
       }
     }
     const shareSum = Object.values(s.feast.shares).reduce((a, b) => a + b, 0);

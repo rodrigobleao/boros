@@ -14,7 +14,8 @@ import { buildPolicy, seatbeltProfile, sensitivePaths } from "./policy";
 const brain = join(import.meta.dirname, "../../../../brain");
 
 function setup() {
-  const home = tempDir("policy");
+  // Resolved, so that paths in assertions are the real ones the policy gives (/tmp is /private/tmp on macOS).
+  const home = realpathSync(tempDir("policy"));
   const storesDir = join(home, "stores");
   const lockRoot = join(home, "tmp");
   const settings = new SettingsStore({
@@ -223,8 +224,78 @@ describe("buildPolicy lock dirs", () => {
 });
 
 describe("paths no agent may read", () => {
+  const state = (home: string) => ({
+    db: join(home, "state.db"),
+    vapid: join(home, "vapid.json"),
+    cliToken: join(home, "cli-token"),
+    transcripts: join(home, "transcripts"),
+    logs: join(home, "logs"),
+    heartLogs: "/Users/me/Library/Logs/boros",
+  });
+
   it("include the local CLI token, which controls the heart (ADR 0022)", () => {
-    expect(sensitivePaths("/Users/me")).toContain("/Users/me/.boros/cli-token");
+    expect(sensitivePaths(state("/Users/me/.boros"), "/Users/me")).toContain("/Users/me/.boros/cli-token");
+  });
+
+  it("cover boros's state at its configured location, not a hard-coded ~/.boros", () => {
+    const denied = sensitivePaths(state("/Volumes/Env/boros-home"), "/Users/me");
+    for (const file of [
+      "state.db",
+      "state.db-wal",
+      "state.db-shm",
+      "vapid.json",
+      "cli-token",
+      "transcripts",
+      "logs",
+    ])
+      expect(denied).toContain(`/Volumes/Env/boros-home/${file}`);
+    expect(denied).toContain("/Users/me/Library/Logs/boros");
+    expect(denied.some((p) => p.includes(".boros"))).toBe(false);
+  });
+
+  it("cover the real location of a data folder reached through a symbolic link", () => {
+    const root = tempDir("policy-link");
+    const real = join(root, "volume", "boros-home");
+    mkdirSync(real, { recursive: true });
+    const link = join(root, "link");
+    symlinkSync(real, link);
+    const denied = sensitivePaths(state(link), "/Users/me");
+    const realHome = realpathSync(real);
+    for (const file of [
+      "state.db",
+      "state.db-wal",
+      "state.db-shm",
+      "vapid.json",
+      "cli-token",
+      "transcripts",
+      "logs",
+    ])
+      expect(denied).toContain(join(realHome, file));
+  });
+});
+
+describe("buildPolicy paths", () => {
+  it("gives the sandbox the real location of folders reached through a symbolic link", () => {
+    const { home, settings, storesDir } = setup();
+    const real = join(home, "real-dev", "app");
+    mkdirSync(real, { recursive: true });
+    symlinkSync(join(home, "real-dev"), join(home, "dev"));
+    const linked = join(home, "dev", "app");
+    const p = buildPolicy({
+      settings: settings.get(),
+      runtime: "fake",
+      level: "executor",
+      project: "app",
+      storesDir,
+      lockRoot: join(home, "tmp"),
+      workDir: linked,
+      readDirs: [linked],
+      hiddenDirs: [join(home, "dev", "secret")],
+      allowWebSearch: false,
+    });
+    expect(p.writable).toContain(realpathSync(real));
+    expect(p.readable).toContain(realpathSync(real));
+    expect(p.deniedReads).toContain(join(realpathSync(join(home, "real-dev")), "secret"));
   });
 });
 

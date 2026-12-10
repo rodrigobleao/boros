@@ -1,0 +1,37 @@
+# The runtimes and the role matrix of brain/defaults.yaml before the AI list (HEART-17, ADR 0031): settings.test.ts
+# checks that their conversion resolves the same runtime and model for every role and risk as the matrix did.
+
+runtimes:
+  claude:
+    enabled: true
+    tiers: { reasoning: opus, standard: sonnet, fast: haiku }
+    # Models a role may pick instead of its tier's (Settings > Models per action).
+    models: [fable, opus, sonnet, haiku]
+  codex:
+    enabled: false # enable after `boros doctor` passes the isolation test
+    tiers: { reasoning: default, standard: default, fast: default }
+  fake:
+    enabled: false # test double used by the test suite and demos
+    tiers: { reasoning: fake, standard: fake, fast: fake }
+
+# Role matrix: who does what. The first enabled assignment matching the card's risk wins.
+# An assignment may also set `model` (instead of its tier's) and `effort` (low, medium, high, xhigh, max), e.g.
+# judge: [{ runtime: claude, tier: reasoning, model: fable, effort: high }]. Runtimes without effort ignore it.
+roles:
+  head: [{ runtime: claude, tier: reasoning }]
+  interview: [{ runtime: claude, tier: reasoning }]
+  planning: [{ runtime: claude, tier: reasoning }]
+  fang: [{ runtime: claude, tier: standard }]
+  chew:
+    - { runtime: codex, tier: reasoning, risks: [high] }
+    - { runtime: claude, tier: reasoning }
+  handoff:
+    - { runtime: codex, tier: standard }
+    - { runtime: claude, tier: standard }
+  mechanical: [{ runtime: claude, tier: fast }]
+  # Answers fangs' questions and autonomous interviews instead of you: the runtime's strongest model by default.
+  judge: [{ runtime: claude, tier: reasoning }]
+  # Added with the rescue role (HEART-112), so the old shape still converts to a complete matrix.
+  rescue:
+    - { runtime: claude, tier: reasoning, model: fable }
+    - { runtime: claude, tier: reasoning }

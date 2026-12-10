@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   actionCards,
   dependsOnFailed,
+  findingText,
   needsTap,
   parseActions,
   parseFangReport,
   parseQuestions,
+  parseVerdict,
+  parseVerification,
   resolveActionRefs,
   resolveCardRefs,
   typedCommand,
@@ -289,5 +292,111 @@ describe("retrying a card", () => {
     const r = retry({ from: "main" });
     expect(r.actions).toEqual([]);
     expect(r.errors).toHaveLength(1);
+  });
+});
+
+describe("review verdicts (ADR 0048)", () => {
+  const verdict = (body: unknown) =>
+    parseVerdict(`Done.\n\`\`\`boros-verdict\n${JSON.stringify(body)}\n\`\`\``);
+
+  it("reads a legacy finding written as a plain string as a nit", () => {
+    expect(verdict({ verdict: "changes", findings: ["add a test"] })?.findings).toEqual([
+      { severity: "nit", summary: "add a test" },
+    ]);
+  });
+
+  it("reads severity, place, rule and evidence of an object finding", () => {
+    const f = {
+      severity: "pre_existing",
+      file: "src/a.ts",
+      line: 3,
+      summary: "x leaks",
+      rule: "AGENTS.md",
+      evidence: "3: x",
+    };
+    expect(verdict({ verdict: "changes", findings: [f] })?.findings).toEqual([{ ...f, line: "3" }]);
+  });
+
+  it("reads an object finding without a severity, or with an unknown one, as blocking", () => {
+    const found = verdict({
+      verdict: "changes",
+      findings: [{ summary: "a" }, { severity: "major", summary: "b" }],
+    });
+    expect(found?.findings.map((f) => f.severity)).toEqual(["blocking", "blocking"]);
+  });
+
+  it("drops blank evidence and rules, so they never count as evidence", () => {
+    expect(
+      verdict({ verdict: "changes", findings: [{ summary: "a", evidence: " ", rule: "" }] })?.findings,
+    ).toEqual([{ severity: "blocking", summary: "a" }]);
+  });
+
+  it("truncates over-long evidence, summary and rule instead of rejecting the verdict", () => {
+    const found = verdict({
+      verdict: "changes",
+      findings: [{ summary: "s".repeat(5_000), evidence: "e".repeat(10_000), rule: "r".repeat(3_000) }],
+    });
+    expect(found?.verdict).toBe("changes");
+    const [f] = found?.findings ?? [];
+    expect(f?.severity).toBe("blocking");
+    expect(f?.summary.length).toBe(2_000);
+    expect(f?.evidence?.length).toBe(4_000);
+    expect(f?.rule?.length).toBe(1_000);
+  });
+
+  it("drops empty or unreadable findings and keeps the rest of the verdict", () => {
+    const found = verdict({
+      verdict: "changes",
+      findings: ["", "  ", 42, null, { summary: "kept", evidence: "3: x", line: { at: 3 }, file: 7 }],
+    });
+    expect(found?.findings).toEqual([{ severity: "blocking", summary: "kept", evidence: "3: x" }]);
+  });
+
+  it("writes a finding in one line with its place and rule", () => {
+    expect(
+      findingText({
+        severity: "blocking",
+        file: "src/a.ts",
+        line: "3",
+        summary: "x leaks",
+        rule: "AGENTS.md",
+      }),
+    ).toBe("src/a.ts:3: x leaks (AGENTS.md)");
+  });
+});
+
+describe("the verifier's answer", () => {
+  it("reads each finding's confirmation", () => {
+    const text =
+      '```boros-verification\n{"findings":[{"finding":1,"confirmed":true,"why":"seen"},{"finding":2,"confirmed":false}]}\n```';
+    expect(parseVerification(text)).toEqual({
+      findings: [
+        { finding: 1, confirmed: true, why: "seen" },
+        { finding: 2, confirmed: false, why: "" },
+      ],
+    });
+  });
+
+  it("is null when the block is missing or malformed", () => {
+    expect(parseVerification("I checked them.")).toBeNull();
+    expect(parseVerification('```boros-verification\n{"findings":[{"finding":"one"}]}\n```')).toBeNull();
+  });
+});
+
+describe("a fang's criteria map", () => {
+  const read = (criteria: unknown) =>
+    parseFangReport(
+      `\`\`\`boros-report\n${JSON.stringify({ status: "done", summary: "s", criteria })}\n\`\`\``,
+    );
+
+  it("is kept as written, so a bad map never voids the report", () => {
+    expect(read([{ criterion: 1, untested: "docs" }])?.criteria).toEqual([
+      { criterion: 1, untested: "docs" },
+    ]);
+    expect(read("everything")?.status).toBe("done");
+  });
+
+  it("is absent from the report of an older brain", () => {
+    expect(read(undefined)?.criteria).toBeUndefined();
   });
 });

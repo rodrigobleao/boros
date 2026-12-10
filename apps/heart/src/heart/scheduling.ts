@@ -1,0 +1,857 @@
+import { cpus, loadavg, tmpdir } from "node:os";
+import {
+  type ApproveBatchRequest,
+  type Card,
+  type CardStatus,
+  type FeastState,
+  type Project,
+  type QueueEntryView,
+  RUNTIMES,
+} from "@boros/shared";
+import type { Heart } from "../heart";
+import { footprintLine } from "../janitor/footprint";
+import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
+import { type Combined, testCombined } from "../queue/combined";
+import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
+import { freeDiskGb } from "../scheduler/environment";
+import type { RunSample } from "../scheduler/estimate";
+import { isCriticalFix, pickPreemptable } from "../scheduler/express";
+import { memoryInUse } from "../scheduler/machine";
+import { decideParallelism, diskLimit, type LoadSignals } from "../scheduler/parallel";
+import { unproducedContracts } from "../scheduler/preflight";
+import { parseScope, type Scope } from "../scheduler/scope";
+import {
+  type BatchPlan,
+  frozenContracts,
+  holder,
+  pickBatch,
+  planBatch,
+  RESERVATION_MAX_MS,
+  type SchedulingInput,
+  type Want,
+} from "../scheduler/select";
+import { ADOPT, HEART_CARD, LESSONS, RESCUE } from "./support";
+
+/** Block causes whose retry only runs CI again: they wait while a CI incident pauses the project (FIX-97). */
+/**
+ * Card statuses whose run still goes on when nothing of it runs in this process: a transient state a restart or a
+ * fang finishing its turn passes through, or a card awaiting the user's approval. Its queue entry keeps its place.
+ */
+const QUEUE_LIVE: ReadonlySet<CardStatus> = new Set<CardStatus>([
+  "in_progress",
+  "review",
+  "awaiting_approval",
+  "merging",
+]);
+
+const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci_cancelled"]);
+
+/** The scheduler tick: which cards start, the express and urgent slots, and the merge lock. */
+export class HeartScheduling {
+  /**
+   * What the scheduler plans a project's cards from: the running cards' leases (every project's: repositories may be
+   * shared), the overlap rules with the project's shared-file limit, and how long each card waited (FIX-87).
+   */
+  schedulingInput(this: Heart, cards: Card[]): SchedulingInput {
+    const slug = cards[0]?.project ?? "";
+    const byKey = new Map(cards.map((c) => [`${c.project}/${c.id}`, c]));
+    const leased = this.d.db
+      .all<{ project: string; card_id: string; scopes: string }>(
+        "SELECT project, card_id, scopes FROM leases",
+      )
+      .map((r) => {
+        let scopes: Scope[];
+        try {
+          scopes = JSON.parse(r.scopes) as Scope[];
+        } catch {
+          // An unreadable lease is taken to cover its whole repository: a false overlap only costs parallelism.
+          scopes = [{ repo: byKey.get(`${r.project}/${r.card_id}`)?.repo ?? "", glob: "**" }];
+        }
+        return holder(r.card_id, scopes, byKey.get(`${r.project}/${r.card_id}`));
+      });
+    const s = this.d.settings.get().scheduler;
+    const globs = exclusiveGlobs(s);
+    const exclusiveFiles = new Map<string, string[]>();
+    for (const repo of this.projects.list().find((p) => p.slug === slug)?.repos ?? []) {
+      const files = this.repoFiles.files(repo.path);
+      if (files) exclusiveFiles.set(repo.name, exclusiveFilesIn(files, globs));
+    }
+    const rules = concurrencyRules(
+      s,
+      this.conflictFeedback.limit(slug, s.sharedFileConcurrency),
+      exclusiveFiles,
+    );
+    const now = this.now().getTime();
+    const released = new Set(
+      [...this.reservedSince]
+        .filter(([key, since]) => key.startsWith(`${slug}/`) && now - since > RESERVATION_MAX_MS)
+        .map(([key]) => key.slice(slug.length + 1)),
+    );
+    return {
+      cards,
+      frozenContracts: frozenContracts(cards),
+      leased,
+      rules,
+      waited: this.scopeWaits.waited(slug),
+      released,
+      waitsOn: this.runningWaits(),
+      queued: new Set(
+        this.queue
+          .view(slug)
+          .queue.filter((e) => e.state !== "approval")
+          .map((e) => e.card),
+      ),
+    };
+  }
+
+  /**
+   * After a scheduling round of a project: note since when each aged card holds its reservation, log one released
+   * for being older than an hour, and log each reservation cycle the plan broke (FIX-110).
+   */
+  reservationRound(this: Heart, slug: string, plan: BatchPlan): void {
+    const now = this.now().getTime();
+    const prefix = `${slug}/`;
+    for (const key of [...this.reservedSince.keys()])
+      if (
+        key.startsWith(prefix) &&
+        !plan.reserving.has(key.slice(prefix.length)) &&
+        !this.releasedNow(slug, key, now)
+      )
+        this.reservedSince.delete(key);
+    for (const id of plan.reserving)
+      if (!this.reservedSince.has(`${prefix}${id}`)) this.reservedSince.set(`${prefix}${id}`, now);
+    for (const [key, since] of this.reservedSince) {
+      if (!key.startsWith(prefix) || now - since <= RESERVATION_MAX_MS) continue;
+      const log = `released:${key}:${since}`;
+      if (this.reservationLogs.has(log)) continue;
+      this.reservationLogs.add(log);
+      this.d.log?.warn(
+        `scheduler: released the reservation of ${key.slice(prefix.length)} in ${slug}, held more than an hour; other cards may take its files`,
+      );
+    }
+    for (const b of plan.broken) {
+      const log = `cycle:${slug}/${b.by}:${b.card}`;
+      if (this.reservationLogs.has(log)) continue;
+      this.reservationLogs.add(log);
+      this.d.log?.warn(
+        `scheduler: broke a reservation cycle in ${slug}: ${b.by} waits for ${b.until}, which waits on ${b.card}; ${b.card} takes the reserved files`,
+      );
+    }
+  }
+
+  /** Whether a card's reservation is released (held over an hour) and it still waits: its age stays to keep it so. */
+  releasedNow(this: Heart, slug: string, key: string, now: number): boolean {
+    const since = this.reservedSince.get(key);
+    return (
+      since !== undefined &&
+      now - since > RESERVATION_MAX_MS &&
+      this.scopeWaits.reason(slug, key.slice(slug.length + 1)) !== null
+    );
+  }
+
+  /** A card merged: record whether it needed conflict rework, and move the shared-file limit when due (FIX-87). */
+  mergeOutcome(this: Heart, project: string, card: string): void {
+    // The merge may have added a migration.
+    this.repoFiles.invalidate();
+    // Main moved: the next tick reads its CI again (FIX-110).
+    for (const key of [...this.mainCheckedAt.keys()])
+      if (key.startsWith(`${project}/`)) this.mainCheckedAt.delete(key);
+    const conflict = (this.recovery.get(project, card)?.attempts.conflict ?? 0) > 0;
+    const s = this.d.settings.get().scheduler;
+    const change = this.conflictFeedback.recordMerge(
+      project,
+      card,
+      conflict,
+      s.sharedFileConcurrency,
+      s.maxConflictShare,
+    );
+    if (!change) return;
+    this.digest.recordNote(project, {
+      ref: `shared-file-limit:${card}`,
+      title: `Shared-file limit ${change.to < change.from ? "lowered" : "raised"} to ${change.to}`,
+      detail: change.detail,
+    });
+    this.hub.publish({ type: "digest.updated", project }, project);
+  }
+
+  /**
+   * The next card to start: of the cards passing `filter`, in the scheduler's order, the first that `want` accepts and
+   * that can start now. Every card passing `filter` competes, so a path that starts one given card (`want`) still
+   * respects the files reserved for the aged cards ahead of it (FIX-99).
+   */
+  pick(this: Heart, cards: Card[], filter: (c: Card) => boolean, want: Want = () => true): Card | undefined {
+    return pickBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), want)[0];
+  }
+
+  /** The cards the heart may start, among those passing `filter`. */
+  startable(this: Heart, cards: Card[], filter: (c: Card) => boolean): (c: Card) => boolean {
+    const unproduced = unproducedContracts(cards);
+    const now = this.now();
+    return (c) =>
+      !HEART_CARD.test(c.id) &&
+      !unproduced.has(c.id) &&
+      !this.editing.has(`${c.project}/${c.id}`) &&
+      // The judge decides its refreshed write scope first (FIX-107).
+      !this.scopePending(c.project, c.id) &&
+      // Paused for quota: it stays in Ready, held until its stored wake-up is due (HEART-23).
+      !this.wakeups.holding(c.project, c.id, now) &&
+      // Main is red: only the incident's fix starts (FIX-110).
+      this.mainHold(c.project, c) === null &&
+      filter(c);
+  }
+
+  /** Why a card cannot take its files now because they are reserved for an aged card ahead of it, or null (FIX-99). */
+  reservedReason(this: Heart, cards: Card[], id: string, filter: (c: Card) => boolean): string | null {
+    const plan = planBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), (c) => c.id === id);
+    return plan.reserved.has(id) ? (plan.waiting.get(id) ?? null) : null;
+  }
+
+  /**
+   * Start again the cards a restart interrupted, in the free slots, before any new card and whatever the project's
+   * eat state. Like any card they wait while the disk is low or no slot is free (principle 7). A card that is no
+   * longer Ready (the user cancelled or moved it) or whose project was removed is forgotten; one being edited, whose
+   * write scope overlaps a running card's lease, or whose project's cards cannot be read, waits for a later tick.
+   * Returns the slots left.
+   */
+  async resumeRecovered(
+    this: Heart,
+    projects: Project[],
+    cardsBy: Map<string, Card[]>,
+    slots: number,
+  ): Promise<number> {
+    const keys = this.resumeList();
+    if (keys.length === 0) return slots;
+    let free = slots;
+    const left: string[] = [];
+    for (const key of keys) {
+      const slash = key.indexOf("/");
+      const slug = key.slice(0, slash);
+      const id = key.slice(slash + 1);
+      const project = projects.find((p) => p.slug === slug);
+      if (!project || this.running.has(key)) continue;
+      if (this.diskLow || free <= 0) {
+        left.push(key);
+        continue;
+      }
+      // Its write scope is refreshed as it starts (launch): the refresh never holds up the tick (FIX-117).
+      const cards =
+        cardsBy.get(slug) ??
+        (await this.cards(project).catch((e: unknown) => {
+          this.problem(e, `card list of ${slug} to resume ${id} after a restart`);
+          return null;
+        }));
+      if (!cards) {
+        left.push(key);
+        continue;
+      }
+      const card = cards.find((c) => c.id === id);
+      if (card?.status !== "ready") continue;
+      // Like any start, it waits while it is being edited, its write scope overlaps a running card's lease or a
+      // contract it consumes is not ready (recover() released every lease, so nothing else guards the scope).
+      // It competes with the cards its project may start, so it respects their reservations (FIX-99).
+      const eligible = this.economy.eligible(slug);
+      const picked = this.pick(
+        cards,
+        (c) => c.id === id || eligible(c),
+        (c) => c.id === id,
+      );
+      if (!picked) {
+        left.push(key);
+        continue;
+      }
+      this.launch(project, picked);
+      if (cardsBy.has(slug)) this.markStarted(cardsBy, slug, id);
+      free--;
+    }
+    this.saveResumeList(left);
+    return free;
+  }
+
+  /** Cards running work a restart would interrupt: every running card except those awaiting approval. */
+  busyCards(this: Heart): string[] {
+    return [...this.running.keys()].filter((key) => {
+      const slash = key.indexOf("/");
+      return !this.runner.awaitingApproval(key.slice(0, slash), key.slice(slash + 1));
+    });
+  }
+
+  /**
+   * After a restart, a card that was awaiting approval waits for it again, its pull request as it is; approving it
+   * merges it.
+   */
+  resumeApproval(this: Heart, project: Project, card: Card): void {
+    const key = `${project.slug}/${card.id}`;
+    if (this.running.has(key)) return;
+    const p = this.runner
+      .resumeApproval(project, card)
+      .catch((e) => this.problem(e, `${card.id}`))
+      .finally(() => {
+        this.running.delete(key);
+        void this.tick().catch(() => {});
+      });
+    this.running.set(key, p);
+  }
+
+  launch(this: Heart, project: Project, picked: Card, express = false): void {
+    const key = `${project.slug}/${picked.id}`;
+    if (this.running.has(key) || this.editing.has(key)) return;
+    if (express) this.express = key;
+    this.urgent.delete(key);
+    this.preempting.delete(key);
+    this.scopeWaits.forget(project.slug, picked.id);
+    const card = this.withLatestEdits(project.slug, picked);
+    // Lease the write scope synchronously so the same tick cannot pick an overlapping card.
+    this.d.db.run(
+      "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
+      project.slug,
+      card.id,
+      JSON.stringify(card.writeScope.map((w) => parseScope(w, card.repo))),
+      this.now().toISOString(),
+    );
+    // Every way a card starts (tick, bite, resume, express) refreshes its write scope first (FIX-107).
+    const p = this.freshScope(project, card)
+      .then((fresh) => (fresh ? this.runner.run(project, fresh) : undefined))
+      .catch((e) => this.problem(e, `${card.id}`))
+      .finally(() => {
+        this.running.delete(key);
+        if (this.express === key) this.express = null;
+        // A card finished: its slot is free for the next one.
+        this.tickSoon();
+      });
+    this.running.set(key, p);
+  }
+
+  /** The list a card was picked from may be older than an edit saved since: the cache has the edited fields. */
+  withLatestEdits(this: Heart, project: string, card: Card): Card {
+    const row = this.d.db.get<{ json: string }>(
+      "SELECT json FROM cards WHERE project = ? AND id = ?",
+      project,
+      card.id,
+    );
+    if (!row) return card;
+    const { title, description, tokenBudget, priorityCritical } = JSON.parse(row.json) as Card;
+    return { ...card, title, description, tokenBudget, priorityCritical };
+  }
+
+  /** Run CI on merge queue cards together on top of their repository's default branch (FIX-57). */
+  async testCombined(this: Heart, slug: string, cards: QueueEntryView[]): Promise<Combined> {
+    const project = this.projects.list().find((p) => p.slug === slug);
+    if (!project) return { state: "untestable", why: `project ${slug} is not registered` };
+    if (this.d.combinedCi === false) return { state: "untestable", why: "combined CI is off" };
+    return await testCombined(
+      {
+        backend: this.d.backend,
+        worktreesDir: this.d.paths.worktrees,
+        branchOf: (p, card) => this.d.db.kvGet(`branch:${p}/${card}`),
+        ...(this.d.checksPollMs !== undefined ? { pollMs: this.d.checksPollMs } : {}),
+        ...(this.d.queueNoneGraceMs !== undefined ? { noneGraceMs: this.d.queueNoneGraceMs } : {}),
+      },
+      project,
+      cards,
+    );
+  }
+
+  /**
+   * The user's answer to an approval batch, after one biometric confirmation: every kept card is approved and merges
+   * through the queue; every dropped card goes back to Ready (or Cancelled) with the reason. Returns the cards that
+   * were no longer waiting.
+   */
+  approveBatch(
+    this: Heart,
+    request: ApproveBatchRequest,
+  ): { approved: string[]; dropped: string[]; gone: string[] } {
+    const approved: string[] = [];
+    const dropped: string[] = [];
+    const gone: string[] = [];
+    for (const d of request.drop) {
+      const reason = d.reason?.trim() || "dropped by the user from the approval batch";
+      if (this.runner.drop(d.project, d.card, d.to, reason)) dropped.push(`${d.project}/${d.card}`);
+      else gone.push(`${d.project}/${d.card}`);
+    }
+    for (const a of request.approve) {
+      if (this.runner.approve(a.project, a.card)) approved.push(`${a.project}/${a.card}`);
+      else gone.push(`${a.project}/${a.card}`);
+    }
+    return { approved, dropped, gone };
+  }
+
+  async mergeLock<T>(this: Heart, fn: () => Promise<T>): Promise<T> {
+    this.merging++;
+    const next = this.mergeChain.then(fn, fn).finally(() => {
+      this.merging--;
+    });
+    this.mergeChain = next.catch(() => {});
+    return next;
+  }
+
+  signals(this: Heart): LoadSignals {
+    if (this.d.signals) return this.d.signals();
+    return {
+      cpu: Math.min(1, (loadavg()[0] ?? 0) / Math.max(1, cpus().length)),
+      memory: memoryInUse(),
+      rateLimitedRecently: this.usage.rateLimitedRecently(),
+      // A long merge queue lowers parallelism: more cards would only wait there (FIX-57).
+      mergeQueue: this.queue.view().queue.length,
+      freeDiskGb: freeDiskGb([this.d.paths.worktrees, tmpdir(), ...this.agentTempDirs]),
+    };
+  }
+
+  /** boros's disk footprint by category (as of the janitor's last sweep) and the machine's free space. */
+  diskStatus(this: Heart): string {
+    return footprintLine(
+      this.janitor.footprint(),
+      this.d.settings.get().disk.budgetGb,
+      this.signals().freeDiskGb ?? null,
+    );
+  }
+
+  /** What the machine or a pending self-update stops, for the status and the head's status file; null when nothing. */
+  machineStatus(this: Heart): string | null {
+    const offline = this.connectivity.statusLine();
+    const lines = [
+      ...(offline ? [offline] : []),
+      ...this.staleQuota(),
+      ...this.quotaWaits(),
+      ...(this.diskLow
+        ? [`Machine: no new card starts while the ${this.diskLow}; running cards continue.`]
+        : []),
+      ...(this.updateStatus() ? [this.updateStatus()] : []),
+    ];
+    return lines.length > 0 ? lines.join("\n") : null;
+  }
+
+  /** Running cards that hold an agent slot: neither parked (their slot is free) nor in the express slot. */
+  activeCount(this: Heart): number {
+    const parked = new Set(this.runner.parkedCards().map((p) => `${p.project}/${p.card}`));
+    // A card waiting for a CI incident to close only holds a pull request: its slot is free (FIX-97). A card waiting
+    // for the user's approval holds none either (FIX-57): its work is done until it merges.
+    return [...this.running.keys()].filter((k) => {
+      if (parked.has(k) || k === this.express || this.ciHealth.waiting(k)) return false;
+      const slash = k.indexOf("/");
+      return !this.runner.awaitingApproval(k.slice(0, slash), k.slice(slash + 1));
+    }).length;
+  }
+
+  /** Whether a critical fix (never another type: the slot is for bugs) runs in the express slot now (a parked one leaves it free). */
+  expressBusy(this: Heart): boolean {
+    const key = this.express;
+    if (!key || !this.running.has(key)) return false;
+    return !this.runner.parkedCards().some((p) => `${p.project}/${p.card}` === key);
+  }
+
+  /** Wake parked cards whose awaited cards have ended: each takes its slot back. */
+  async resumeParked(this: Heart, projects: Project[], cardsBy: Map<string, Card[]>): Promise<void> {
+    const slugs = new Set(this.runner.parkedCards().map((p) => p.project));
+    for (const slug of slugs) {
+      const project = projects.find((p) => p.slug === slug);
+      if (!project) continue;
+      const cards = cardsBy.get(slug) ?? (await this.cards(project).catch(() => null));
+      if (cards) this.runner.resumeParked(slug, cards);
+    }
+  }
+
+  /**
+   * Fixes for a bug that blocks every card start before anything else, in the free slots; returns the slots left.
+   * Those that are no longer ready leave the list.
+   */
+  startUrgent(this: Heart, projects: Project[], cardsBy: Map<string, Card[]>, slots: number): number {
+    let left = slots;
+    for (const key of [...this.urgent.keys()]) {
+      const [slug, id] = key.split("/") as [string, string];
+      const project = projects.find((p) => p.slug === slug);
+      const cards = cardsBy.get(slug);
+      if (!project) {
+        this.urgent.delete(key);
+        continue;
+      }
+      // A project that is not eating keeps its urgent fixes until it eats again.
+      if (!cards) continue;
+      if (cards.find((c) => c.id === id)?.status !== "ready" || this.running.has(key)) {
+        this.urgent.delete(key);
+        this.preempting.delete(key);
+        continue;
+      }
+      if (left <= 0) continue;
+      const eligible = this.economy.eligible(slug);
+      const picked = this.pick(cards, eligible, (c) => c.id === id);
+      if (!picked) continue;
+      this.launch(project, picked);
+      this.markStarted(cardsBy, slug, id);
+      left--;
+    }
+    return left;
+  }
+
+  /**
+   * With every slot taken, one critical fix starts at once in the express slot. Only fixes: the slot exists to repair
+   * a bug without waiting; a critical card of another type goes first in the queue but waits for a normal slot.
+   */
+  startExpress(this: Heart, projects: Project[], cardsBy: Map<string, Card[]>): void {
+    if (this.diskLow || this.expressBusy()) return;
+    for (const project of projects) {
+      const cards = cardsBy.get(project.slug);
+      if (!cards) continue;
+      const eligible = this.economy.eligible(project.slug);
+      const card = this.pick(cards, eligible, isCriticalFix);
+      if (!card) continue;
+      this.launch(project, card, true);
+      this.markStarted(cardsBy, project.slug, card.id);
+      return;
+    }
+  }
+
+  /**
+   * An urgent fix that still cannot start (no free slot, the express slot taken) asks the lowest-priority running
+   * card of its project to keep its work and yield its slot at its next turn boundary; that card resumes once the
+   * fix has ended. A fix that waits for something else (a lease, a dependency) pauses nobody.
+   */
+  preemptForUrgent(this: Heart, cardsBy: Map<string, Card[]>): void {
+    if (this.diskLow || !this.expressBusy()) return;
+    const parked = new Set(this.runner.parkedCards().map((p) => `${p.project}/${p.card}`));
+    for (const [key, finder] of this.urgent) {
+      const [slug, id] = key.split("/") as [string, string];
+      const cards = cardsBy.get(slug);
+      if (!cards || this.running.has(key)) continue;
+      // The card that found the bug parks and frees its own slot first: until then, nobody else is paused.
+      if (this.running.has(finder) && !parked.has(finder)) continue;
+      const asked = this.preempting.get(key);
+      if (asked) {
+        const [p, c] = asked.split("/") as [string, string];
+        if (this.running.has(asked) && this.runner.pauseRequested(p, c)) continue;
+      }
+      const eligible = this.economy.eligible(slug);
+      if (!this.pick(cards, eligible, (c) => c.id === id)) continue;
+      const candidates = this.runner
+        .pausable()
+        .filter((c) => c.project === slug && `${slug}/${c.id}` !== this.express);
+      const victim = pickPreemptable(candidates, cards);
+      if (!victim || !this.runner.requestPause(slug, victim.id, [id])) continue;
+      this.preempting.set(key, `${slug}/${victim.id}`);
+      this.noteForHead(
+        slug,
+        `${victim.id} yields its slot to ${id}, a fix for a bug that blocks every card.`,
+      );
+    }
+  }
+
+  markStarted(this: Heart, cardsBy: Map<string, Card[]>, slug: string, id: string): void {
+    cardsBy.set(
+      slug,
+      (cardsBy.get(slug) ?? []).map((c) => (c.id === id ? { ...c, status: "in_progress" } : c)),
+    );
+  }
+
+  /**
+   * Drop merge queue entries whose card's run no longer goes on (FIX-57): cancelled, done, blocked or back in the
+   * backlog, or Ready with no restart to resume it. A restart keeps the place of a card it resumes, and of a card
+   * awaiting the user's approval. A project whose cards are not cached yet is left alone.
+   */
+  pruneQueue(this: Heart): void {
+    const resuming = new Set(this.resumeList());
+    const cardsOf = new Map<string, Card[]>();
+    this.queue.prune((e) => {
+      const k = `${e.project}/${e.card}`;
+      if (this.running.has(k) || resuming.has(k)) return null;
+      let cards = cardsOf.get(e.project);
+      if (!cards) {
+        cards = this.cachedCards(e.project);
+        cardsOf.set(e.project, cards);
+      }
+      if (cards.length === 0) return null;
+      const card = cards.find((c) => c.id === e.card);
+      if (!card) return "its card is no longer on the board";
+      if (QUEUE_LIVE.has(card.status)) return null;
+      return card.status === "ready"
+        ? "its run stopped before its merge; it joins again when it runs"
+        : `its card is ${card.status.replace("_", " ")}`;
+    });
+  }
+
+  runningIn(this: Heart, project: string): string[] {
+    return [...this.running.keys()]
+      .filter((k) => k.startsWith(`${project}/`))
+      .map((k) => k.split("/")[1] as string);
+  }
+
+  /** The control loop: the economy's stop/resume and Always Feasting, then fill free agent slots by fair share. */
+  async tick(this: Heart): Promise<FeastState> {
+    if (this.recovering) await this.recovering;
+    const s = this.d.settings.get();
+    // Before anything is dispatched: a tick late by more than two intervals (the machine slept, the loop stalled)
+    // first reconciles leases nobody holds, and every tick resumes the quota wake-ups that came due (HEART-23).
+    if (this.lateTick()) this.reconcileLeases();
+    this.wakeDueQuota();
+    // The merge queue looks again: main may be green again, or a wait after CI that did not run may be over (FIX-57).
+    this.pruneQueue();
+    this.queue.poke();
+    // A window boros consumed whose stored reset time passed: usage.reset, once (HEART-53).
+    this.usage.checkResets();
+    // A plan changed in Settings clears that runtime's readings before anything plans on them.
+    for (const runtime of RUNTIMES) this.usage.followPlan(runtime);
+    const projects = this.projects.list();
+    const slugs = projects.map((p) => p.slug);
+    // Offline (FIX-77): nothing new starts; held cards resume first once the connection is back.
+    const offline = this.connectivity.isOffline();
+    if (offline) {
+      if (!this.offlineTicked) this.d.log?.warn(this.connectivity.statusLine() ?? "offline");
+      this.offlineTicked = true;
+    } else {
+      this.offlineTicked = false;
+      await this.resumeHeld();
+      // Main's health first: a red main holds every new card, retries included (FIX-110).
+      await this.watchMain(projects);
+      // CI health reads GitHub: in the background, one probe at a time, so the tick never waits on it (FIX-97).
+      if (!this.probingCi)
+        this.probingCi = this.ciHealth
+          .probe(projects)
+          .catch((e) => this.problem(e, "CI probe"))
+          .finally(() => {
+            this.probingCi = null;
+          });
+      await this.startDueRetries(projects);
+    }
+    this.resumeMigrations(projects);
+    await this.readQuotas(false);
+    const plan = this.economy.assess(slugs, this.running.size, (p) => this.runningIn(p).length > 0);
+
+    // A project whose cards cannot be read is left out, never read as empty: what waits on its cards (cards a
+    // restart interrupted, urgent fixes) is kept for a later tick, and resumeRecovered reads it again and reports.
+    const cardsBy = new Map<string, Card[]>();
+    for (const p of projects) {
+      if (!this.economy.hungry(p.slug)) continue;
+      const cards = await this.cards(p).catch(() => null);
+      if (!cards) continue;
+      cardsBy.set(p.slug, cards);
+      // Write scopes follow the code (FIX-107), in the background: a refresh that reads a long history never holds
+      // up the tick (FIX-117). A changed scope wakes the loop; a starting card is refreshed first (launch).
+      this.refreshScopesInBackground(p, cards);
+    }
+    const startableIn = (slug: string) =>
+      this.pick(cardsBy.get(slug) ?? [], this.economy.eligible(slug)) !== undefined;
+    const states = this.economy.states(slugs, startableIn);
+
+    const runnableIn = (slug: string, cards: Card[]) => {
+      const eligible = this.economy.eligible(slug);
+      const unproduced = unproducedContracts(cards);
+      return (c: Card) =>
+        !HEART_CARD.test(c.id) && !unproduced.has(c.id) && !this.scopePending(c.project, c.id) && eligible(c);
+    };
+    const startable = states
+      .filter((x) => x.eating)
+      .reduce((sum, x) => {
+        const cards = cardsBy.get(x.project) ?? [];
+        return (
+          sum +
+          pickBatch(this.schedulingInput(cards), s.scheduler.maxAgents, runnableIn(x.project, cards)).length
+        );
+      }, 0);
+    // Parked cards wait with their slots free; those whose awaited cards ended take theirs back first.
+    await this.resumeParked(projects, cardsBy);
+    const active = this.activeCount();
+    const signals = this.signals();
+    // Cards a restart interrupted can start whether or not their project eats: they count as startable too (an
+    // eating project's may be counted twice, which only raises a ceiling maxAgents still caps).
+    const decision = decideParallelism(active, startable + this.resumeList().length, signals, s.scheduler);
+    const diskLow = diskLimit(signals.freeDiskGb, s.scheduler.minFreeDiskGb);
+    if (diskLow && !this.diskLow) {
+      this.machineProblem("ENOSPC", "scheduler", `No new card starts: ${diskLow}.`, "disk.low");
+      // Clean what can go now rather than within the hour (principle 7).
+      void this.sweepDisk();
+    }
+    this.diskLow = diskLow;
+
+    // A self-update is due: nothing new starts, so the running work drains and the heart restarts on the new code.
+    const holding = offline || this.updater.holding();
+    // Free slots still take eating projects' cards expected to end before the drain's deadline and writing no file a
+    // running card writes (backfill, FIX-75).
+    const drain = holding && !offline && !diskLow ? this.updater.drain() : null;
+    const memo = new Map<string, RunSample[]>();
+    const fits = (c: Card) =>
+      drain === null || (!this.overlapsRunning(c) && this.fitsBefore(c, drain.deadline, memo));
+    // A red main's fix starts before anything else, whatever the slots and the write-scope rules (FIX-110).
+    if (!holding && !diskLow) this.startMainFixes(projects, cardsBy);
+    // Cards a restart interrupted take the free slots before anything new starts.
+    const free = holding ? 0 : await this.resumeRecovered(projects, cardsBy, decision.allowed - active);
+    let slots = drain
+      ? Math.max(0, decision.allowed - active)
+      : holding
+        ? 0
+        : this.startUrgent(projects, cardsBy, free);
+    while (slots > 0) {
+      const slug = this.economy.next(states);
+      if (!slug) break;
+      const st = states.find((x) => x.project === slug);
+      const eligible = this.economy.eligible(slug);
+      const card = this.pick(cardsBy.get(slug) ?? [], (c) => eligible(c) && fits(c));
+      if (!st) break;
+      if (!card) {
+        st.hasStartable = false;
+        continue;
+      }
+      const project = projects.find((p) => p.slug === slug) as Project;
+      this.launch(project, card);
+      if (drain) this.noteBackfill(project, card, drain.deadline);
+      this.markStarted(cardsBy, slug, card.id);
+      // An eat paused for quota tries one card per interval.
+      this.economy.probed(slug);
+      st.eating = this.economy.hungry(slug);
+      st.cost += 0.000001; // avoid starving others within the same tick
+      st.hasStartable = st.eating && startableIn(slug);
+      slots--;
+    }
+    this.economy.endProbes();
+    // One scheduling round: the cards still waiting for a write scope count it, and age (FIX-87).
+    if (!holding)
+      for (const st of states.filter((x) => x.eating)) {
+        const cards = cardsBy.get(st.project) ?? [];
+        const plan = planBatch(
+          this.schedulingInput(cards),
+          s.scheduler.maxAgents,
+          runnableIn(st.project, cards),
+        );
+        this.scopeWaits.round(st.project, plan.waiting);
+        this.reservationRound(st.project, plan);
+      }
+    if (!holding) {
+      this.startExpress(projects, cardsBy);
+      this.preemptForUrgent(cardsBy);
+      // A lessons pull request is a card start like any other: only where the economy allows one.
+      if (!diskLow)
+        this.lessons.publishDue(
+          (c) =>
+            this.economy.hungry(c.project) &&
+            this.economy.eligible(c.project)(c) &&
+            // A lessons pull request only needs CI: it waits while a CI incident pauses the project (FIX-97).
+            !this.ciHealth.paused(c.project),
+        );
+    }
+
+    this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
+    this.continuePausedInterviews();
+    // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
+    if (!holding) await this.interviews.pumpAll();
+    await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
+    const feast = this.economy.view(
+      states,
+      (p) => this.runningIn(p),
+      { running: this.running.size, allowed: decision.allowed, limitedBy: decision.limitedBy },
+      plan,
+      this.feastUpdate(),
+    );
+    this.hub.publish({ type: "feast.updated", feast });
+    // Before the self-update, which may take minutes: the report says "updating" meanwhile.
+    this.lastTickAt = this.now();
+    if (!offline) await this.updater.maybeUpdate().catch((e) => this.problem(e, "self-update"));
+    // A due release starts in the background: its CI wait never holds the tick (ADR 0042).
+    if (!offline) this.releases?.maybeRelease();
+    return feast;
+  }
+
+  /**
+   * Blocked cards whose automatic retry is due go back to Ready and continue on their branch with the cause in their
+   * retry brief (ADR 0040). The tick polls the stored due times: no timer outlives a tick.
+   */
+  async startDueRetries(this: Heart, projects: Project[]): Promise<void> {
+    for (const due of this.recovery.due()) {
+      const project = projects.find((p) => p.slug === due.project);
+      try {
+        if (!project) {
+          this.recovery.clearPending(due.project, due.card, "its project is no longer registered");
+          continue;
+        }
+        if (this.running.has(`${project.slug}/${due.card}`)) continue;
+        // A retry for CI would only run CI against the incident: it stays due until the incident closes (FIX-97).
+        if (CI_CAUSES.has(due.cause) && this.ciHealth.paused(project.slug, due.card)) continue;
+        const card = (await this.cards(project)).find((c) => c.id === due.card);
+        if (card?.status !== "blocked") {
+          // Retried, cancelled or finished meanwhile: nothing is left to retry.
+          if (!card || card.status === "done" || card.status === "cancelled")
+            this.recovery.drop(project.slug, due.card);
+          else this.recovery.clearPending(project.slug, due.card);
+          continue;
+        }
+        // Main is red: the retry waits for it to be green, its due time kept (FIX-110).
+        if (this.mainHold(project.slug, card)) continue;
+        const n = due.attempts[due.cause] ?? 1;
+        // Cleared first: a failure below must not retry it on every tick.
+        this.recovery.clearPending(project.slug, card.id);
+        await this.runner.prepareRetry(
+          project,
+          card,
+          due.note === FREE_RETRY
+            ? `Retried without spending an attempt: main was red when it stopped for \`${due.cause}\`, and is green again (FIX-110).`
+            : `Automatic retry ${n} for cause \`${due.cause}\` (ADR 0040).`,
+          "branch",
+          { cause: due.cause, blocked: due.reason },
+        );
+        await this.setCardStatus(project, card, "ready");
+      } catch (e) {
+        this.recovery.clearPending(
+          due.project,
+          due.card,
+          `the automatic retry failed: ${String(e).slice(0, 200)}`,
+        );
+        this.problem(e, `retrying ${due.card} automatically`);
+      }
+    }
+  }
+
+  /** Whether this tick comes more than two intervals after the last one. */
+  lateTick(this: Heart): boolean {
+    return this.lastTickAt !== null && this.now().getTime() - this.lastTickAt.getTime() > 2 * this.tickMs;
+  }
+
+  /**
+   * Release the leases no work of this process holds: not a running card's (or one awaiting approval), nor an
+   * adoption's, a lessons card's or a rescue's, which hold their own. Returns the keys released.
+   */
+  reconcileLeases(this: Heart): string[] {
+    const released: string[] = [];
+    for (const l of this.d.db.all<{ project: string; card_id: string }>(
+      "SELECT project, card_id FROM leases",
+    )) {
+      const key = `${l.project}/${l.card_id}`;
+      if (this.running.has(key) || ADOPT.test(l.card_id) || LESSONS.test(l.card_id) || RESCUE.test(l.card_id))
+        continue;
+      this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", l.project, l.card_id);
+      released.push(key);
+    }
+    if (released.length > 0)
+      this.d.log?.warn(`late tick: released leases nothing holds (${released.join(", ")})`);
+    return released;
+  }
+
+  /**
+   * Resume every quota wake-up that is due, each taken by compare-and-set so no other heart resumes it too: a card
+   * waiting in this process resends its message; a card out of the runner (parked, or a restart came between) is
+   * started first by this tick, ahead of new cards and whether or not its project eats. Returns the keys resumed.
+   */
+  wakeDueQuota(this: Heart): string[] {
+    const woken = this.runner.wakeDueQuota();
+    for (const w of this.wakeups.due(this.now())) {
+      const key = `${w.project}/${w.card}`;
+      // Its run is in this process: it takes its own wake-up.
+      if (this.running.has(key)) continue;
+      if (!this.wakeups.consume(w.project, w.card, this.now())) continue;
+      const card = this.cachedCard(w.project, w.card);
+      if (card?.status !== "ready") {
+        // Cancelled, finished or moved meanwhile: nothing waits for the quota any more.
+        this.wakeups.clear(w.project, w.card);
+        continue;
+      }
+      this.rememberResume(key);
+      woken.push(key);
+    }
+    return woken;
+  }
+
+  /** One line per card waiting for a quota reset, for the status files. */
+  quotaWaits(this: Heart): string[] {
+    return this.wakeups
+      .pending()
+      .map(
+        (w) =>
+          `Quota: ${w.card} of ${w.project} waits for the quota reset (${w.runtime ?? "its runtime"}, ${w.window} window) until ${w.wakeAt}${w.parked ? "; parked in Ready, its lease and slot free" : ""}.`,
+      );
+  }
+}

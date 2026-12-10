@@ -3,7 +3,9 @@ import { join } from "node:path";
 import type { CardStatus } from "@boros/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Db } from "../../src/db/database";
+import { QuotaWakeups } from "../../src/feast/wakeups";
 import { RecoveryStore } from "../../src/pipeline/recovery";
+import { SettingsStore, settingsPaths } from "../../src/settings/store";
 import { ANSWER, CARD, CHANGE, CHANGED_FILE, PROJECT } from "../e2e/agents";
 import { git } from "../e2e/fake-github";
 import { eventually, step } from "../e2e/steps";
@@ -50,8 +52,10 @@ async function plan(world: World, boros: Process, status: CardStatus = "ready"):
 }
 
 /** A new world with the card planned and the project eating it. */
-async function eating(options: BootOptions): Promise<{ world: World; boros: Process }> {
-  const world = createWorld();
+async function eating(
+  options: BootOptions,
+  world = createWorld(),
+): Promise<{ world: World; boros: Process }> {
   const boros = await start(world, options);
   await plan(world, boros);
   await step("send eat", async () => {
@@ -110,28 +114,24 @@ function published(world: World): { branch: string; head: string; pr: number } {
 }
 
 /**
- * Hangs every fetch of the project made while the card has no worktree: a run fetches once between removing the
- * worktree an earlier run left and adding its own.
+ * Hangs every checkout made in the card's worktree: the next run's first ones take over the worktree the killed run
+ * left, so the heart is held in the middle of reopening it.
  */
-function holdFetchWithoutWorktree(world: World): { held: () => boolean; release: () => void } {
+function holdCheckoutOfWorktree(world: World): { held: () => boolean; release: () => void } {
   const root = join(world.paths.home, "..");
-  const [hold, held, script] = ["hold", "held", "upload-pack.sh"].map((n) => join(root, n)) as [
-    string,
-    string,
-    string,
-  ];
+  const [hold, held] = ["hold", "held"].map((n) => join(root, n)) as [string, string];
   const worktree = join(world.paths.worktrees, PROJECT, CARD);
   writeFileSync(hold, "");
   writeFileSync(
-    script,
-    `if [ ! -e '${worktree}' ] && [ -e '${hold}' ]; then
+    join(root, "Dev", PROJECT, ".git", "hooks", "post-checkout"),
+    `#!/bin/sh
+if [ "$(pwd -P)" = "$(cd '${worktree}' && pwd -P)" ] && [ -e '${hold}' ]; then
   : > '${held}'
   while [ -e '${hold}' ]; do sleep 0.1; done
 fi
-exec git-upload-pack "$@"
 `,
+    { mode: 0o755 },
   );
-  git(join(root, "Dev", PROJECT), "config", "remote.origin.uploadpack", `sh '${script}'`);
   return { held: () => existsSync(held), release: () => rmSync(hold) };
 }
 
@@ -203,13 +203,13 @@ describe("kill -9 of the heart, in every card state", () => {
     });
     await boros.kill();
 
-    const fetch = holdFetchWithoutWorktree(world);
+    const checkout = holdCheckoutOfWorktree(world);
     const second = await start(world);
-    await step("hang the fetch that follows the worktree's removal", () =>
-      eventually("a held fetch", async () => (fetch.held() ? true : undefined)),
+    await step("hang the checkout that reopens the worktree", () =>
+      eventually("a held checkout", async () => (checkout.held() ? true : undefined)),
     );
     await second.kill();
-    fetch.release();
+    checkout.release();
 
     await start(world);
     await step("run the card again by itself", () => reaches(world, "done"));
@@ -310,10 +310,8 @@ describe("kill -9 of the heart, in every card state", () => {
     await retriesWhenDue(world);
   });
 
-  // FAILS ON MAIN TODAY (it.fails), FIX-74 fixes it: the card is blocked before its lease is released, with a call to
-  // GitHub in between, and recover() takes every leased card that is not done or cancelled for a running one. It goes
-  // back to Ready without waiting for its retry.
-  it.fails("blocked, killed while posting why: retries when due, on its branch (FIX-74)", async () => {
+  // The card is blocked before its lease is released, with a call to GitHub in between (FIX-74).
+  it("blocked, killed while posting why: retries when due, on its branch", async () => {
     const { world, boros } = await eating({
       agents: { fangBlocks: true, writes: partial },
       hold: { comments: true },
@@ -328,15 +326,27 @@ describe("kill -9 of the heart, in every card state", () => {
   });
 
   it("quota-paused: continues on its branch and pull request", async () => {
-    const { world, boros } = await eating({
-      agents: { writes: partial, rejections: 1, refusals: Number.MAX_SAFE_INTEGER, refuseFromTurn: 1 },
+    const world = createWorld();
+    // The first heart must not try again before it is killed: a try refused at once backs off for minutes, longer
+    // than any step here waits, and on a loaded machine the kill can be that late.
+    new SettingsStore(settingsPaths(world.paths.settingsRepo, world.paths.brain)).update({
+      feast: { quotaRetryMinutes: 30 },
     });
+    const { boros } = await eating(
+      { agents: { writes: partial, rejections: 1, refusals: Number.MAX_SAFE_INTEGER, refuseFromTurn: 1 } },
+      world,
+    );
     await step("pause the review fix for quota", () =>
-      eventually("a refused turn", async () => ((await boros.agents()).refused > 0 ? true : undefined)),
+      eventually(
+        "a stored wake-up",
+        async () => inDb(world, (db) => new QuotaWakeups(db).get(PROJECT, CARD)) ?? undefined,
+      ),
     );
     const before = published(world);
     expect(cardStatus(world)).toBe("review");
     await boros.kill();
+    // The wait is over by the time the heart is back.
+    expect(inDb(world, (db) => new QuotaWakeups(db).makeDue({ project: PROJECT }))).toHaveLength(1);
 
     await start(world);
     await finishesOnItsBranch(world, before);
