@@ -4,58 +4,52 @@
 
 <p align="center">Plan, build and evolve software projects with AI agents, from one chat, on your Mac or your phone.</p>
 
-> **Work in progress.** boros is an early, personal tool under active development (releases are `v0.x`). It is
-> built for one person, one Mac and one Claude subscription; it changes daily, parts are unfinished and anything may
-> break or be redesigned. It is not ready for other people to run, and there is no support. Read it, borrow ideas,
-> follow along; do not depend on it yet.
+> **Work in progress.** boros is under active development (releases are `v0.x`): it changes daily, parts are
+> unfinished and anything may still be redesigned. It is not released for use by other people yet, and there is no
+> support. `v1` will exist only when its author declares it stable.
 
 ---
 
-## What it is
+## What boros is
 
-boros is a local-first daemon (the **heart**) plus a web app you install on your phone and your Mac. You describe
-what you want in a chat; boros interviews you until nothing important is open, plans the work as **cards** (GitHub
-issues on a Projects board), runs AI agents on those cards in isolated git worktrees, has a second agent review each
-pull request, merges, releases, and learns from every card. Projects stay standard: everything an agent needs lives
-in the project's own repository (`AGENTS.md`, `.claude/rules`, ADRs), nothing boros-specific is added, and agents
-never hold your credentials.
+boros is a local-first system that turns a conversation into shipped software. It runs on your Mac as a small
+daemon (the **heart**) and you use it from a web app on your phone or your Mac.
+
+You describe what you want. boros interviews you until nothing important is open, plans the work as **cards**
+(GitHub issues on a Projects board, with scope, dependencies and acceptance criteria), and runs AI agents on those
+cards in isolated git worktrees. Each agent writes the tests first, then the implementation, and opens a pull
+request; CI runs it, a second agent reviews it, boros merges it and cuts releases. What a card teaches becomes a
+rule for the next ones.
 
 ```
- you ──chat──▶ head ──interview──▶ cards ──▶ fang (agent, own worktree) ──▶ PR ──▶ chew (review) ──▶ merge ──▶ main
+ you ──chat──▶ interview ──▶ cards ──▶ agent (own worktree, tests first) ──▶ PR ──▶ CI + review ──▶ merge ──▶ release
 ```
 
-The design, its principles and every decision are in [docs/spec-v1.md](docs/spec-v1.md),
-[docs/principles.md](docs/principles.md) and [docs/adr](docs/adr). The vocabulary (head, fang, chew, eat, prey…) is in
+- **Any AI, any role.** Implementation, review, judgement and planning are roles in a routing matrix; each role can
+  be played by a different model or vendor (Claude Code, Codex, any agent that speaks the Agent Client Protocol),
+  with fallback when one is unavailable or out of quota.
+- **Autonomous by default.** Blocked cards recover by themselves (conflicts, red CI, crashes, quota pauses); a
+  stronger model gets a rescue round when a review stalls; decisions are researched, taken and recorded for audit,
+  never queued for approval.
+- **Safe by construction.** Agents work in sandboxed worktrees with no credentials; the heart does every GitHub
+  operation, merges one card at a time and updates itself from tagged releases with rollback and an out-of-band
+  watchdog.
+- **Projects stay standard.** Everything an agent needs lives in the project's own repository (`AGENTS.md`,
+  `.claude/rules`, ADRs); nothing boros-specific is written into it. The companion `boros-prey` repository holds
+  validated skills, guidelines and recipes that projects adopt through ordinary pull requests.
+- **Quota is managed, not guessed.** Usage is measured per model call, shared across projects and paused and resumed
+  around each provider's windows.
+
+The design, its operating principles and every decision are in [docs/spec-v1.md](docs/spec-v1.md),
+[docs/principles.md](docs/principles.md) and [docs/adr](docs/adr). The vocabulary (fang, chew, eat, prey…) is in
 [docs/glossary.md](docs/glossary.md).
 
-## What works today
+## Where it stands
 
-- Interviews, planning and cards as GitHub issues with native fields (status, priority, milestones, dependencies).
-- Agents on Claude Code (and experimentally Codex and any ACP agent) in sandboxed worktrees, a reviewer, automatic
-  recovery of blocked cards (conflicts, CI, crashes, quota pauses), a rescue review round by a stronger model.
-- Self-updates from tagged releases with rollback, an out-of-band watchdog, quota tracking across projects.
-- The `boros-prey` repository of validated skills, guidelines and recipes, adopted into projects through normal PRs.
-
-## What is still moving
-
-Scheduling and parallelism, the merge queue, scope management, the head as operator, observability and the eval
-suite are being reworked card by card; the open issues and milestones of this repository are the plan.
-
-## Try it anyway
-
-macOS, Node 22+, pnpm, git, the GitHub CLI, Claude Code logged in with your subscription, Tailscale.
-
-```sh
-git clone https://github.com/rodrigobleao/boros.git && cd boros
-pnpm install && pnpm build
-(cd apps/heart && pnpm link --global)
-boros install          # asks where to keep data and projects, installs the launchd service, prints a pairing code
-boros doctor --isolation
-tailscale serve --bg 7414
-```
-
-Open the address Tailscale prints, enter the pairing code, save a passkey. Full setup, phone pairing, operations and
-troubleshooting: [docs/operations.md](docs/operations.md).
+Working today: interviews and planning; cards with native GitHub fields; agents in sandboxed worktrees with a
+reviewer, a rescue round and automatic recovery; self-updates with rollback and a watchdog; quota tracking; the prey.
+Being reworked card by card: scheduling and parallelism, the merge queue, scope management, the head as operator,
+observability and the eval suite. The open issues and milestones of this repository are the plan.
 
 ## Repository layout
 
@@ -68,17 +62,9 @@ brain/            boros's own rules: Constitution, head rules, protocols, skills
 docs/             specification, principles, architecture, operations, glossary, ADRs
 ```
 
-## Developing
+boros works on itself: its own cards follow [AGENTS.md](AGENTS.md), and `pnpm check` runs every check with fake
+agents and an in-memory GitHub (no tokens, no network).
 
-```sh
-pnpm check   # lint, typecheck, tests (fake agents, in-memory GitHub: no tokens, no network)
-pnpm dev     # heart with reload + UI dev server
-```
+## License
 
-boros works on itself: the `boros` project is registered at install and its cards follow [AGENTS.md](AGENTS.md).
-
-## Status and license
-
-Releases are `0.STABLE.DAILY` numbers, cut by the heart itself from tagged commits
-(see [releases and rollback](docs/operations.md#releases-and-rollback)); `v1` will exist only when its author
-declares boros stable for use. Personal project; no license has been chosen yet, so all rights are reserved.
+Personal project; no license has been chosen yet, so all rights are reserved.
