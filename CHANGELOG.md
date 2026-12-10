@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-10
+
+### Fixed
+
+- A glob with a wildcard in its file name overlaps the whole directory, serialising unrelated cards (FIX-150)
+
 ## [0.4.1] - 2026-12-10
 
 ### Fixed
