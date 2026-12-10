@@ -6,6 +6,14 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-10
+
+### Fixed
+
+- A glob with a wildcard in its file name overlaps the whole directory, serialising unrelated cards (FIX-150)
+- Moving from main to the release checkout takes the heart down for minutes and restarts every running card (FIX-135)
+- ADR 0058 lacks the back-link to ADR 0060 (FIX-141)
+
 ## [0.4.1] - 2026-12-10
 
 ### Fixed
