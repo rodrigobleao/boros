@@ -99,7 +99,7 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   check, project lessons kept for later, push, PR, chew review rounds, approval for high risk, merge queue (rebase,
   wait for CI, squash merge), card report on the issue, general lessons to the prey. Before the PR and before every
   review round the branch is rebased onto the current default branch, its new migrations renumbered as at merge, and
-  conflicts go to the card's own fang in its session (early integration, ADR 0061); a card started from a queued
+  conflicts go to the card's own fang in its session (early integration, ADR 0062); a card started from a queued
   dependency's branch is integrated at its merge instead.
 - **Lessons** (`project/lessons.ts`): card branches carry no lessons. The heart keeps each repository's project
   lessons in `state.db`, deduplicated. When 10 wait, or the oldest has waited a day, and the economy allows the

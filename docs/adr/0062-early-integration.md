@@ -1,4 +1,4 @@
-# 0061. Early integration: a card's branch sits on the default branch before its PR and each review round
+# 0062. Early integration: a card's branch sits on the default branch before its PR and each review round
 
 - Status: accepted
 - Date: 2026-12-10

@@ -1,7 +1,7 @@
 # Conflict protocol
 
 boros brings a card's branch onto the current default branch before its pull request opens and before every review
-round (early integration, ADR 0061), and when a retry follows a conflict or a failed CI (ADR 0040). When a plain
+round (early integration, ADR 0062), and when a retry follows a conflict or a failed CI (ADR 0040). When a plain
 rebase conflicts, boros squashes the branch into one commit and rebases that onto the default branch; the files it
 lists are left with conflict markers in your worktree. You resolve them in the same session that implemented the
 card; boros finishes the rebase, pushes, and the card goes on to its pull request or its next review round. It merges

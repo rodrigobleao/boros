@@ -275,7 +275,7 @@ export class RunnerRun {
       const inScope = scopeMatcher(card);
       const wt = new Git(worktree);
       await wt.commitAll(report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`);
-      // Early integration (ADR 0061): the pull request opens on the current default branch, its conflicts resolved by
+      // Early integration (ADR 0062): the pull request opens on the current default branch, its conflicts resolved by
       // this fang. Before the scope check, so a resolution is held to the write scope too. A squash loses the heart's
       // lessons commits: keep their diffs first.
       if (start.resumed && heartLessonDiffs.length === 0)

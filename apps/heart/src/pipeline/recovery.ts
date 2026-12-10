@@ -375,7 +375,7 @@ export async function rebaseOnto(
 
 /**
  * Bring a card's branch onto `base` before its pull request and before each review round (early integration, FIX-138,
- * ADR 0061): its new migrations are renumbered after `base`'s highest and their registries merge with git's union
+ * ADR 0062): its new migrations are renumbered after `base`'s highest and their registries merge with git's union
  * driver, as at merge (ADR 0057), then the branch is rebased as rebaseOnto does, stopping on its conflicts for the
  * fang. Call it with `base` fetched and the worktree clean.
  */

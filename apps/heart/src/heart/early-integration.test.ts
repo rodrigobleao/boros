@@ -8,7 +8,7 @@ import type { FakeScript } from "../runtimes/fake";
 
 afterEach(stopHeart);
 
-/** Early integration (FIX-138, ADR 0061): a card's branch sits on the default branch before its PR and each review. */
+/** Early integration (FIX-138, ADR 0062): a card's branch sits on the default branch before its PR and each review. */
 describe("early integration of a card's branch", () => {
   /** One card on a project with a remote; `card` overrides its fields. */
   async function integrating(script: FakeScript, card: Partial<Card> = {}) {

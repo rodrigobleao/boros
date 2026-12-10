@@ -127,7 +127,7 @@ export class RunnerReviewing {
       pr: number;
       push: boolean;
       /**
-       * Rebase the branch onto this default branch before each round (early integration, ADR 0061), so the reviewer
+       * Rebase the branch onto this default branch before each round (early integration, ADR 0062), so the reviewer
        * reads the change as it would merge. Absent: rounds review the branch where it is.
        */
       integrate?: { base: string; defaultBranch: string };
@@ -219,7 +219,7 @@ export class RunnerReviewing {
   }
 
   /**
-   * Before a review round: bring the branch onto the default branch as it is now (ADR 0061), so the reviewer's diff is
+   * Before a review round: bring the branch onto the default branch as it is now (ADR 0062), so the reviewer's diff is
    * taken against what the branch sits on. Null when the round can start; the stop otherwise.
    */
   async integrateRound(

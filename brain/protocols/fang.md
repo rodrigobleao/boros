@@ -36,7 +36,7 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 
 ## Conflicts with the default branch
 
-When you finish, and before every review round, boros brings your branch onto the current default branch (ADR 0061,
+When you finish, and before every review round, boros brings your branch onto the current default branch (ADR 0062,
 early integration), renumbering your new migrations as the merge does. When that rebase stops with conflicts, boros
 sends them to you in this same session with the conflict protocol: resolve them in your worktree and report again.
 If you cannot, report `blocked` with why: the card stops for `conflict` with your report as the reason.
