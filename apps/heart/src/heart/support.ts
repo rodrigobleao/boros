@@ -56,7 +56,18 @@ export interface HeartDeps {
   quotaMarginMs?: number;
   /** How boros restarts, proves and installs a new version of itself (tests replace them). */
   update?: Partial<
-    Pick<UpdaterDeps, "restart" | "smoke" | "install" | "build" | "checkEveryMs" | "settleEveryMs">
+    Pick<
+      UpdaterDeps,
+      | "restart"
+      | "smoke"
+      | "install"
+      | "build"
+      | "checkEveryMs"
+      | "settleEveryMs"
+      | "service"
+      | "relaunch"
+      | "relaunchGraceMs"
+    >
   >;
   /** How often to look at CI while waiting to merge (tests shorten it). */
   checksPollMs?: number;

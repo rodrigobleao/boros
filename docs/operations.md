@@ -147,6 +147,15 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
    still running after `scheduler.updateDrainMinutes` (default 10) are checkpointed and resume in their own runtime
    session after the restart (ADR 0038).
 
+**The move from main to the release checkout.** With the first release, a heart on main prepares
+`~/.boros/release` while it keeps running, points its launchd agent there and has launchd reload it, so it is down only
+as long as an ordinary self-update restart. Running agent sessions keep running in the session supervisor and the new
+heart attaches to them; they are restarted (after the usual drain) only when it cannot speak the running supervisor's
+protocol, and the notification says why. Every step is logged with its time in `logs/release-move.log` in the state
+folder: preparation, the plist switch, `bootout`, each `bootstrap` try, the first boot and the heart serving again. A
+long gap shows there. The reload retries `bootstrap` until the agent is loaded (a macOS notification after 5
+failures), and the old heart exits by itself only if the reload has not stopped it after a minute.
+
 **Release numbers: MAJOR.STABLE.DAILY (ADR 0061).**
 
 - **DAILY:** every daily or patch release bumps the third number, whatever its commits contain (`v0.3.2` → `v0.3.3`).
