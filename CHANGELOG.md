@@ -6,6 +6,20 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-10
+
+### Changed
+
+- CI under five minutes and off the agents' CPU: parallel jobs per check, hosted runners for pull requests (HEART-116)
+
+### Fixed
+
+- CI-fix guard rejects edits to the card's own lines in a test file that exists on main (FIX-167)
+- A GitHub server error on a board write crashes and blocks the card instead of holding it until GitHub answers (FIX-171)
+- Flaky-CI cards list passed test files as failing (FIX-144)
+- boros upgrade runs launchctl bootstrap right after bootout, which can leave the heart's agent unloaded (FIX-151)
+- Closing a rescue removes its worktree even when keeping the work failed (FIX-143)
+
 ## [0.4.5] - 2026-12-10
 
 ### Added
