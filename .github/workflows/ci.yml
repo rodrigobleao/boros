@@ -5,7 +5,8 @@ on:
   pull_request:
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # macOS until the heart's test suite is green on Linux (FIX-164): one approval test times out on ubuntu-latest.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

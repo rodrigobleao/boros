@@ -470,7 +470,7 @@ reservation that waits on a card which itself waits on the card held back (a cyc
 
 ## CI runners
 
-CI runs on GitHub-hosted runners (`ubuntu-latest`), never on the machine that runs the heart: agent sessions and CI
+CI runs on GitHub-hosted runners (`check` on `macos-latest` until FIX-164 makes the suite green on Linux; `e2e` and `crash` on `ubuntu-latest`), never on the machine that runs the heart: agent sessions and CI
 jobs competing for the same CPU and memory starved the scheduler (2026-12-10: load above 90 with six self-hosted
 runners, no card could start). macOS-only tools (launchctl, hdiutil, diskutil, Keychain) are stubbed in the tests, as
 they were before the self-hosted period.
