@@ -1,6 +1,7 @@
 import type { Card, Project, RepoRef } from "@boros/shared";
 import { z } from "zod";
 import type { Db } from "../db/database";
+import { CiRecord, failedConclusion } from "../pipeline/ci-record";
 import { type CiInspection, type CiVerdict, classify, ranSince } from "./classify";
 
 /**
@@ -128,11 +129,37 @@ export class CiHealth {
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo) return { kind: "none" };
     try {
-      return classify(await this.d.inspect(repo, branch));
+      const inspection = await this.d.inspect(repo, branch);
+      this.recordFailed(project, card, branch, inspection);
+      return classify(inspection);
     } catch (e) {
       this.d.log?.(`classifying CI of ${card.id} failed: ${e instanceof Error ? e.message : String(e)}`);
       return { kind: "none" };
     }
+  }
+
+  /**
+   * Keep the failed jobs of a card's pull request CI in the CI record (FIX-139), with the tests GitHub's annotations
+   * name: every red CI the heart reads is recorded, also one it then re-runs or waits on. Only failures: a job's
+   * success is the runner's to record, since it is what finds a test flaky and quarantines it.
+   */
+  private recordFailed(project: Project, card: Card, branch: string, inspection: CiInspection | null): void {
+    if (!inspection?.sha) return;
+    const sha = inspection.sha;
+    const failed = inspection.jobs.flatMap((j) =>
+      j.id !== undefined && j.status === "completed" && j.steps > 0 && failedConclusion(j.conclusion)
+        ? [
+            {
+              runId: j.id,
+              job: j.name,
+              sha,
+              conclusion: j.conclusion ?? "failure",
+              failedTests: j.failures,
+            },
+          ]
+        : [],
+    );
+    if (failed.length > 0) new CiRecord(this.d.db, this.d.now).record(project.slug, card.repo, card.id, branch, failed);
   }
 
   /**

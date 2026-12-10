@@ -52,6 +52,8 @@ export type CiPayloads = z.infer<typeof CiPayloads>;
 // ---------- the inspection: what the classifier reads ----------
 
 export interface CiJob {
+  /** The job's id, which is also its check run's id; absent in inspections built by hand. */
+  id?: number;
   name: string;
   run: number;
   attempt: number;
@@ -83,6 +85,7 @@ export function inspectionFrom(raw: unknown): CiInspection {
       const notes = p.annotations[String(j.id)] ?? [];
       const steps = j.steps ?? [];
       return {
+        id: j.id,
         name: j.name,
         run: j.run_id,
         attempt: j.run_attempt ?? attemptOf.get(j.run_id) ?? 1,

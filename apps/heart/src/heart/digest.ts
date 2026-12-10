@@ -131,7 +131,9 @@ export class HeartDigest {
       .all()
       .map((u) => `${u.runtime} session ${windowText(u.session)}, weekly ${windowText(u.weekly)}`);
     // The digest has no disk section: its last line (quota) carries the footprint too.
-    return { decisions, actions, stuck, idle, quota: [...quota, this.diskStatus()] };
+    // Flaky tests in quarantine (FIX-139): each one a note until it leaves quarantine.
+    const quarantine = this.runner.ci.quarantined(projectSlug, this.now());
+    return { decisions, actions, stuck, idle, quota: [...quota, this.diskStatus()], quarantine };
   }
 
   /**
