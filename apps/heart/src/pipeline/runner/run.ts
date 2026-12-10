@@ -275,6 +275,17 @@ export class RunnerRun {
       const inScope = scopeMatcher(card);
       const wt = new Git(worktree);
       await wt.commitAll(report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`);
+      // Early integration (ADR 0062): the pull request opens on the current default branch, its conflicts resolved by
+      // this fang. Before the scope check, so a resolution is held to the write scope too. A squash loses the heart's
+      // lessons commits: keep their diffs first.
+      if (start.resumed && heartLessonDiffs.length === 0)
+        heartLessonDiffs = await lessonDiffs(wt, card.id, base);
+      const integrated = await this.integrate(project, card, fang.id, worktree, {
+        base,
+        defaultBranch,
+        hasRemote,
+      });
+      if (integrated.kind === "stopped") return integrated.outcome;
       const changed = await wt.changedFiles(work);
       // Lessons the heart committed to this branch, before they left card branches, are not the fang's changes.
       const heartLessons =
@@ -326,6 +337,7 @@ export class RunnerRun {
         references,
         pr: pr.number,
         push: true,
+        integrate: { base, defaultBranch },
       });
       if (reviewed.kind === "stopped") return reviewed.outcome;
       const rounds = reviewed.rounds;
