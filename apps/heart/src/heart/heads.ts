@@ -406,12 +406,17 @@ export class HeartHeads {
     if (current) this.headNotes.delete(orphan);
     const stuck = info.project ? this.status.summary(info.project) : "";
     const offline = this.connectivity.statusLine();
-    if (!stuck && notes.length === 0 && !offline) return undefined;
+    const running = this.unfinishedActions(info.project, info.id, current);
+    if (!stuck && notes.length === 0 && !offline && running.length === 0) return undefined;
     const lines = ["[boros facts, from the heart — not written by the user]"];
     if (offline) lines.push(offline);
     if (stuck && info.project)
       lines.push(`Stuck cards (details in ${join(this.status.dir(info.project), "cards.md")}):\n${stuck}`);
     if (notes.length > 0) lines.push(`Results of your actions:\n${notes.map((n) => `- ${n}`).join("\n")}`);
+    if (running.length > 0)
+      lines.push(
+        `Your actions still running (each result reaches this chat when it ends; do not send them again):\n${running.map((n) => `- ${n}`).join("\n")}`,
+      );
     return lines.join("\n");
   }
 

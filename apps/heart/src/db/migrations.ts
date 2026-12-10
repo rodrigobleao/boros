@@ -21,6 +21,7 @@ import { migration as m20 } from "./migrations/0020-ci-record";
 import { migration as m21 } from "./migrations/0021-ledger-indexes";
 import { migration as m22 } from "./migrations/0022-hot-query-indexes";
 import { migration as m23 } from "./migrations/0023-ci-quarantine";
+import { migration as m24 } from "./migrations/0024-head-action-batches";
 import type { Migration } from "./migrations/migration";
 
 export type { Migration } from "./migrations/migration";
@@ -55,4 +56,5 @@ export const MIGRATIONS: Migration[] = [
   m21,
   m22,
   m23,
+  m24,
 ].sort((a, b) => a.version - b.version);
