@@ -101,9 +101,7 @@ image-type      : sparse bundle disk image
 `;
 
   it("finds the image mounted at a volume", () => {
-    expect(imageForMount(info, "/Volumes/borosEnv")).toBe(
-      "/Volumes/External/boros/state.sparsebundle",
-    );
+    expect(imageForMount(info, "/Volumes/borosEnv")).toBe("/Volumes/External/boros/state.sparsebundle");
   });
 
   it("returns null for a volume that is not a disk image", () => {
