@@ -132,7 +132,8 @@ export class HeartLifecycle {
    * on; a card's fang finishes its turn first, and only then does its card go back to Ready. Every other session ends.
    */
   async recover(this: Heart): Promise<string[]> {
-    const run = this.recoverCards();
+    // Once the cards are back as they should be, the heads' unfinished actions go on (FIX-104).
+    const run = this.recoverCards().finally(() => this.resumeHeadBatches());
     this.recovering = run.catch(() => {});
     return run;
   }

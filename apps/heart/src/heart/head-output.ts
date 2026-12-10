@@ -1,22 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { commandLine, type RunCommandAction } from "@boros/shared";
 import type { Heart } from "../heart";
-import {
-  actionCards,
-  dependsOnFailed,
-  type HeadAction,
-  needsTap,
-  parseQuestions,
-  resolveActionRefs,
-} from "../sessions/protocol";
-import {
-  actionName,
-  describeAction,
-  type FailedAction,
-  inRunOrder,
-  type PendingAction,
-  readActions,
-} from "./support";
+import { type HeadAction, parseQuestions } from "../sessions/protocol";
+import { inRunOrder, type PendingAction, readActions } from "./support";
 
 /** Reading a head's reply: its commands and card actions, and the actions waiting for a tap. */
 export class HeartHeadOutput {
@@ -44,118 +29,12 @@ export class HeartHeadOutput {
     // An autonomous chat: nobody reads it, so what waits for the user frees a lick all interview's slot.
     const autonomous =
       sessionId !== undefined && this.sessions.chatMode(sessionId) === "autonomous" ? sessionId : null;
-    const failures: string[] = [];
-    const results: string[] = [];
-    // What the head called the cards it creates here → the ids the heart gave them.
-    const assigned = new Map<string, string>();
-    // What did not happen, so that nothing building on it runs either (FIX-49).
-    const failed: FailedAction[] = [];
-    for (const block of inRunOrder(blocks)) {
-      if ("refused" in block) {
-        failed.push({ name: block.name, why: block.refused, cards: block.cards });
-        continue;
-      }
-      const requested = block.action;
-      // Later actions name this message's new cards by placeholder; create_cards resolves its own.
-      const action = resolveActionRefs(requested, assigned);
-      const sent = actionCards(requested);
-      const resolved = actionCards(action);
-      const cards = {
-        changes: [...new Set([...sent.changes, ...resolved.changes])],
-        names: [...new Set([...sent.names, ...resolved.names])],
-      };
-      const name = actionName(action.action, cards.changes);
-      const blocker = failed.find((f) => dependsOnFailed(action, cards, f.cards));
-      if (blocker) {
-        const skipped = `${name} not run: it depends on ${blocker.name}, which failed: ${blocker.why.replace(/\.$/, "")}. Fix that and send both again.`;
-        this.d.log?.warn(`${projectSlug ?? "the global chat"}: ${skipped}`);
-        failures.push(skipped);
-        this.noteForHead(projectSlug, skipped, sessionId);
-        // What depends on this one is held back for the same cause.
-        failed.push({ ...blocker, cards });
-        continue;
-      }
-      if (action.action === "run_command") {
-        const refused = !projectSlug
-          ? "commands run from a project's chat"
-          : reporting && !action.offer
-            ? "you are reporting a command's result; run another only when the user asks"
-            : null;
-        if (refused) {
-          this.noteForHead(projectSlug, `run_command rejected: ${refused}`, sessionId);
-          continue;
-        }
-        if (!action.offer) {
-          results.push(await this.runForHead(projectSlug, action));
-          continue;
-        }
-      }
-      if (needsTap(action)) {
-        const id = randomUUID();
-        const summary = describeAction(action) + this.unknownCards(projectSlug, action);
-        this.pendingActions.set(id, {
-          project: projectSlug,
-          sessionId: sessionId ?? null,
-          action,
-          confirm: "tap",
-          summary,
-        });
-        this.hub.publish({ type: "actions.updated" }, projectSlug);
-        this.notify(
-          "head.question",
-          "Confirm in the chat",
-          summary.slice(0, 200),
-          projectSlug ? `/p/${projectSlug}` : "/",
-        );
-        this.systemMessage(projectSlug, `Waiting for your confirmation: ${summary}`, sessionId);
-        if (autonomous) this.interviews.waiting(autonomous);
-        continue;
-      }
-      if (
-        action.action === "release" ||
-        action.action === "create_project" ||
-        action.action === "start_rescue"
-      ) {
-        const id = `${Date.now()}-${this.pendingActions.size}`;
-        this.pendingActions.set(id, {
-          project: projectSlug,
-          sessionId: sessionId ?? null,
-          action,
-          confirm: "biometric",
-          summary: describeAction(action),
-        });
-        this.hub.publish({ type: "actions.updated" }, projectSlug);
-        this.notify(
-          "head.question",
-          "Approval needed",
-          `${action.action} is waiting for your confirmation`,
-          projectSlug ? `/p/${projectSlug}` : "/",
-        );
-        this.systemMessage(
-          projectSlug,
-          `"${action.action}" needs your confirmation (Face ID) in the approvals panel.`,
-          sessionId,
-        );
-        if (autonomous) this.interviews.waiting(autonomous);
-        continue;
-      }
-      // Run at once (ADR 0026); a head that names cards the project does not have is told so.
-      const unknown = this.unknownCards(projectSlug, action, [...assigned.values()]);
-      if (unknown) this.noteForHead(projectSlug, unknown.trim(), sessionId);
-      try {
-        await this.execute(projectSlug, action, sessionId, assigned);
-      } catch (e) {
-        const ids = action.action === "create_cards" ? action.cards.map((c) => c.id) : [];
-        const why = e instanceof Error ? e.message : String(e);
-        this.d.log?.warn(`${action.action} in ${projectSlug ?? "the global chat"} failed: ${why}`);
-        const failure = `${actionName(action.action, ids)} failed: ${why}`;
-        failures.push(failure);
-        this.noteForHead(projectSlug, failure, sessionId);
-        // Cards a create_cards made before it failed are there to build on.
-        const missing = cards.changes.filter((id) => !assigned.has(id));
-        failed.push({ name, why, cards: { ...cards, changes: missing } });
-      }
-    }
+    // Persisted before the first one runs: each gets a result, also across a restart (FIX-104).
+    const batch =
+      blocks.length > 0 ? this.openBatch(projectSlug, sessionId, inRunOrder(blocks), reporting) : null;
+    const { results, failures } = batch ? await this.runBatch(batch) : { results: [], failures: [] };
+    // The head hears the command results below; a restart before that tells them to the chat.
+    if (batch && results.length === 0) this.settleBatch(batch);
     if (autonomous && actions.length > 0 && failures.length === 0)
       this.interviews.actionsSucceeded(autonomous);
     // In autonomous mode the judge answers the questions; in manual mode (the default) they wait for the user.
@@ -180,6 +59,7 @@ export class HeartHeadOutput {
     else if (autonomous && retry?.kind === "retry")
       await this.retryActions(autonomous, failures, retry, round);
     else if (results.length > 0 && headId) await this.reportCommands(headId, results, round);
+    if (batch && results.length > 0) this.settleBatch(batch);
   }
 
   /** Run the command a head's action names; resolves to what happened, also when it failed. */
@@ -267,9 +147,12 @@ export class HeartHeadOutput {
     if (!pending) throw new Error("no such pending action");
     this.pendingActions.delete(id);
     this.hub.publish({ type: "actions.updated" }, pending.project);
+    this.confirmedAction(id, "running");
     try {
       await this.execute(pending.project, pending.action, pending.sessionId ?? undefined);
+      this.confirmedAction(id, "done");
     } catch (e) {
+      this.confirmedAction(id, "failed");
       const why = e instanceof Error ? e.message : String(e);
       this.d.log?.warn(
         `confirmed ${pending.action.action} in ${pending.project ?? "the global chat"} failed: ${why}`,
@@ -291,6 +174,7 @@ export class HeartHeadOutput {
     if (!pending) throw new Error("no such pending action");
     this.pendingActions.delete(id);
     this.hub.publish({ type: "actions.updated" }, pending.project);
+    this.confirmedAction(id, "not_run");
     this.noteForHead(
       pending.project,
       `The user rejected: ${pending.summary}`,

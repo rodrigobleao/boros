@@ -19,6 +19,7 @@ import { HeartCardChanges } from "./heart/card-changes";
 import { HeartCards } from "./heart/cards";
 import { HeartCommands } from "./heart/commands";
 import { HeartDigest } from "./heart/digest";
+import { HeartHeadBatches } from "./heart/head-batches";
 import { HeartHeadOutput } from "./heart/head-output";
 import { HeartHeads } from "./heart/heads";
 import { HeartInterviews } from "./heart/interviews";
@@ -96,6 +97,7 @@ export interface HeartMethods
     HeartHeads,
     HeartInterviews,
     HeartHeadOutput,
+    HeartHeadBatches,
     HeartActions,
     HeartCardChanges,
     HeartDigest,
@@ -119,6 +121,7 @@ export class Heart extends mixins<HeartMethods>(
   HeartHeads,
   HeartInterviews,
   HeartHeadOutput,
+  HeartHeadBatches,
   HeartActions,
   HeartCardChanges,
   HeartDigest,
@@ -214,6 +217,8 @@ export class Heart extends mixins<HeartMethods>(
   /** Keeps boros's disk use bounded: leftovers every hour, the disk budget, the footprint (HEART-42). */
   readonly janitor: Janitor;
   pendingActions = new Map<string, PendingHeadAction>();
+  /** Head action batches this process runs, so recovery never runs one twice (FIX-104). */
+  liveBatches = new Set<string>();
   /** Outcomes of head actions, told to the chat that asked with its next message (session id; `none:<project>` while there is no head). */
   headNotes = new Map<string, string[]>();
   readonly status: StatusBoard;

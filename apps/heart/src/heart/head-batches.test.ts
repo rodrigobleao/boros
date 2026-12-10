@@ -1,0 +1,219 @@
+import type { Card } from "@boros/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { newCard, replaceHeart, setup, stopHeart, until } from "../../test/heart-setup";
+import { Heart } from "../heart";
+
+afterEach(stopHeart);
+
+const IDS = ["APP-1", "APP-2", "APP-3", "APP-4", "APP-5"];
+
+const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+const rename = (card: string) => ({
+  action: "update_card",
+  card,
+  reason: "clearer",
+  changes: { title: `Renamed ${card}` },
+});
+const cancel = (card: string) => ({ action: "cancel_card", card, reason: "not wanted" });
+/** Two updates and three cancellations. */
+const FIVE = [rename("APP-1"), rename("APP-2"), cancel("APP-3"), cancel("APP-4"), cancel("APP-5")];
+
+/** A project with five backlog cards and a head that answers "go" with `actions`. */
+async function board(actions: unknown[] = FIVE) {
+  const heard: string[] = [];
+  const env = setup({
+    respond: (_opts, text) => {
+      heard.push(text);
+      return text.endsWith("go") ? actions.map(block).join("\n") : "ok";
+    },
+  });
+  const project = env.heart.projects.get("app");
+  for (const id of IDS)
+    await env.backend.createCard(project, {
+      ...newCard(id),
+      project: "app",
+      status: "backlog",
+      backlog: "near-term",
+      createdAt: "2026-12-08T00:00:00Z",
+    } as Card);
+  await env.heart.cards(project);
+  const head = env.heart.head("app");
+  const said = () => env.heart.sessions.messages(head.id).filter((m) => m.role === "system");
+  /** The chat's messages that are the result of an action on this card. */
+  const results = (card: string) =>
+    said().filter((m) =>
+      new RegExp(`(Updated|Cancelled|Action \\w+_card \\()\\s*${card}\\b|${card} is`).test(m.text),
+    );
+  const states = () =>
+    env.db.all<{ state: string }>("SELECT state FROM head_actions ORDER BY rowid").map((r) => r.state);
+  const card = (id: string) => env.backend.cards.get(`app/${id}`);
+  return { ...env, head, heard, said, results, states, card };
+}
+
+/** Make the backend never answer the update of one card, and restore it afterwards. */
+function hangOn(t: Awaited<ReturnType<typeof board>>, id: string, effectFirst = false) {
+  const real = t.backend.setStatus.bind(t.backend);
+  let reached = false;
+  t.backend.setStatus = async (project, card, status) => {
+    if (card.id !== id) return real(project, card, status);
+    if (effectFirst) await real(project, card, status);
+    reached = true;
+    return new Promise<never>(() => {});
+  };
+  return {
+    reached: () => reached,
+    release: () => {
+      t.backend.setStatus = real;
+    },
+  };
+}
+
+/** The heart stops while the batch runs; another one starts on the same database. */
+async function restart(t: Awaited<ReturnType<typeof board>>): Promise<Heart> {
+  t.heart.stop();
+  const next = new Heart(t.heart.d);
+  replaceHeart(next);
+  await next.recover();
+  await next.idle();
+  return next;
+}
+
+describe("every head action ends with a result (FIX-104)", () => {
+  it("gives the chat one result for each action of a message", async () => {
+    const t = await board();
+    await t.heart.chat(t.head.id, "go");
+    for (const id of IDS) expect(t.results(id), id).toHaveLength(1);
+    expect(["APP-3", "APP-4", "APP-5"].map((id) => t.card(id)?.status)).toEqual([
+      "cancelled",
+      "cancelled",
+      "cancelled",
+    ]);
+    expect(t.states()).toEqual(["done", "done", "done", "done", "done"]);
+  });
+
+  it("tells the head which actions are still running when the user writes again", async () => {
+    const t = await board();
+    const real = t.backend.setStatus.bind(t.backend);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = false;
+    t.backend.setStatus = async (project, card, status) => {
+      if (card.id === "APP-4") {
+        reached = true;
+        await held;
+      }
+      return real(project, card, status);
+    };
+    const first = t.heart.chat(t.head.id, "go");
+    await until(() => reached);
+    await t.heart.chat(t.head.id, "and now?");
+    const facts = t.heard.at(-1) ?? "";
+    expect(facts).toContain("still running");
+    expect(facts).toContain("- Action cancel_card (APP-4)");
+    expect(facts).toContain("- Action cancel_card (APP-5)");
+    expect(facts).not.toContain("- Action cancel_card (APP-3)");
+    release();
+    await first;
+    expect(t.results("APP-4")).toHaveLength(1);
+    expect(t.results("APP-5")).toHaveLength(1);
+    expect(t.states()).toEqual(["done", "done", "done", "done", "done"]);
+  });
+
+  it("runs the remaining actions in order after a restart, with one result each", async () => {
+    const t = await board();
+    const hang = hangOn(t, "APP-3");
+    void t.heart.chat(t.head.id, "go");
+    await until(hang.reached);
+    expect(t.states()).toEqual(["done", "done", "running", "pending", "pending"]);
+    hang.release();
+    await restart(t);
+    for (const id of IDS) expect(t.results(id), id).toHaveLength(1);
+    expect(["APP-3", "APP-4", "APP-5"].map((id) => t.card(id)?.status)).toEqual([
+      "cancelled",
+      "cancelled",
+      "cancelled",
+    ]);
+    expect(t.states()).toEqual(["done", "done", "done", "done", "done"]);
+  });
+
+  it("keeps the dependency rules for the actions left after a restart", async () => {
+    // The update of a card that does not exist fails; the cancellation that names it is held back.
+    const t = await board([
+      rename("APP-99"),
+      cancel("APP-3"),
+      { action: "cancel_card", card: "APP-4", reason: "APP-99 takes it over" },
+      cancel("APP-5"),
+    ]);
+    const hang = hangOn(t, "APP-3");
+    void t.heart.chat(t.head.id, "go");
+    await until(hang.reached);
+    hang.release();
+    await restart(t);
+    expect(t.states()).toEqual(["failed", "done", "not_run", "done"]);
+    expect(t.card("APP-4")?.status).toBe("backlog");
+    expect(t.results("APP-4")).toHaveLength(1);
+    expect(t.results("APP-4")[0]?.text).toContain("not run: it depends on Action update_card (APP-99)");
+  });
+
+  it("reports the outcome of an action that had taken effect before the restart", async () => {
+    const t = await board();
+    const hang = hangOn(t, "APP-3", true);
+    void t.heart.chat(t.head.id, "go");
+    await until(hang.reached);
+    expect(t.card("APP-3")?.status).toBe("cancelled");
+    hang.release();
+    await restart(t);
+    const [result, ...more] = t.results("APP-3");
+    expect(more).toEqual([]);
+    expect(result?.text).toContain("it had taken effect before boros restarted");
+    expect(result?.text).not.toContain("failed");
+    expect(t.states()).toEqual(["done", "done", "done", "done", "done"]);
+  });
+
+  it("creates only the cards a restart left to create", async () => {
+    const draft = (id: string, title: string) => ({
+      id,
+      title,
+      repo: "web",
+      type: "feat",
+      backlog: "near-term",
+      description: "Later.",
+    });
+    const t = await board([
+      { action: "create_cards", cards: [draft("APP-?1", "One"), draft("APP-?2", "Two")] },
+    ]);
+    const real = t.backend.createCard.bind(t.backend);
+    let reached = false;
+    t.backend.createCard = async (project, card) => {
+      if (card.title !== "Two") return real(project, card);
+      reached = true;
+      return new Promise<never>(() => {});
+    };
+    void t.heart.chat(t.head.id, "go");
+    await until(() => reached);
+    t.backend.createCard = real;
+    await restart(t);
+    const titles = [...t.backend.cards.values()].map((c) => c.title);
+    expect(titles.filter((title) => title === "One")).toHaveLength(1);
+    expect(titles.filter((title) => title === "Two")).toHaveLength(1);
+    expect(t.states()).toEqual(["done"]);
+  });
+
+  it("reports a confirmation lost with a restart as not run", async () => {
+    const t = await board([{ action: "adopt_items", items: ["testing@1.0.0"] }]);
+    await t.heart.chat(t.head.id, "go");
+    expect(t.states()).toEqual(["waiting"]);
+    await restart(t);
+    expect(t.states()).toEqual(["not_run"]);
+    expect(t.said().at(-1)?.text).toContain("not run: boros restarted before it was confirmed");
+  });
+
+  it("ends a rejected confirmation as not run", async () => {
+    const t = await board([{ action: "adopt_items", items: ["testing@1.0.0"] }]);
+    await t.heart.chat(t.head.id, "go");
+    t.heart.rejectAction(t.heart.listPendingActions()[0]?.id ?? "");
+    expect(t.states()).toEqual(["not_run"]);
+  });
+});
