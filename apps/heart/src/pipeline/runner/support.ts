@@ -152,6 +152,12 @@ export async function findPullRequest(git: Git, ...shas: string[]): Promise<numb
 /** Times CI may run on one pull request when it keeps being cancelled. */
 export const CI_RUNS = 3;
 
+/**
+ * Polls during which CI may still read "none" before boros believes the branch has no CI: a commit's check runs
+ * appear a few seconds after its push (with the default poll, two minutes).
+ */
+export const NO_CHECKS_POLLS = 6;
+
 export interface RunnerDeps {
   db: Db;
   backend: CardsBackend;
