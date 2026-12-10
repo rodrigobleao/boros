@@ -1,11 +1,14 @@
 import type { Card, Settings } from "@boros/shared";
 import type { z } from "zod";
+import type { CheckState } from "../core/backend";
 import type { Db } from "../db/database";
 import type { DigestService } from "../digest/digest";
 import type { UsageTracker } from "../feast/usage";
 import type { InterviewQueue } from "../interviews/queue";
 import type { Notifier } from "../notifications/notifier";
 import type { BorosPaths } from "../paths";
+import type { LoadSignals } from "../scheduler/parallel";
+import type { SchedulingInput } from "../scheduler/select";
 import type { SessionManager } from "../sessions/manager";
 import type { Updater } from "../update/updater";
 
@@ -48,11 +51,26 @@ export interface InspectorContext {
   notifier: Pick<Notifier, "unread">;
   digest: Pick<DigestService, "item" | "mergedBetween">;
   interviews: Pick<InterviewQueue, "projects" | "view" | "waitingCount" | "pausedByQuota" | "gaveUp">;
-  usage: Pick<UsageTracker, "get" | "all" | "currentSessionPct">;
+  usage: Pick<UsageTracker, "get" | "all" | "currentSessionPct" | "rateLimitedRecently">;
   updater: Pick<Updater, "isPending" | "holding" | "drain">;
   settings: () => Settings;
+  scheduling: SchedulingView;
+  /** CI on a branch, as the merge reads it; absent, the merge queue says the state is not readable here. */
+  checks?: (project: string, card: Card, branch: string) => Promise<CheckState>;
   paths: BorosPaths;
   now: () => Date;
+}
+
+/** The scheduler as the heart's own tick sees it, so the tools never keep a copy of what the heart decides. */
+export interface SchedulingView {
+  /** What the scheduler plans one project's cards from. */
+  input(cards: Card[]): SchedulingInput;
+  /** What the parallelism limit is decided from: running cards, interrupted ones to resume, the machine's load. */
+  load(): { active: number; resuming: number; signals: LoadSignals };
+  /** Whether the project's eat state, or Always Feasting, lets this card start now. */
+  allows(project: string, card: Card): boolean;
+  /** Why the heart holds the card for a reason the scheduler's functions do not know, or null. */
+  hold(project: string, card: Card): string | null;
 }
 
 /** One tool of a group, before the registry adds paging, masking and input validation. */
@@ -60,7 +78,7 @@ export interface InspectorToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
   name: string;
   description: string;
   input: S;
-  run(ctx: InspectorContext, input: z.infer<z.ZodObject<S>>): string;
+  run(ctx: InspectorContext, input: z.infer<z.ZodObject<S>>): string | Promise<string>;
 }
 
 /** Keeps a definition's input type tied to its schema. */
