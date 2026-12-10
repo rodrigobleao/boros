@@ -17,6 +17,16 @@ export class HeartUpdateDrain {
     });
   }
 
+  /** Names the running work a restart cannot checkpoint: cards in review, a merge, a rescue, an adoption. */
+  restartBlockers(this: Heart): string[] {
+    return [
+      ...this.inReview(),
+      ...(this.merging > 0 ? ["a merge"] : []),
+      ...(this.rescue.isActive() ? ["a rescue"] : []),
+      ...(this.adopt.isActive() ? ["an adoption"] : []),
+    ];
+  }
+
   /** The project's past card runs, read once per memo (one tick). */
   runSamples(this: Heart, project: string, memo?: Map<string, RunSample[]>): RunSample[] {
     const known = memo?.get(project);
@@ -89,6 +99,9 @@ export class HeartUpdateDrain {
     const batch = this.updater.batch();
     if (batch && !this.updater.holding())
       return `update batched: applies at ${clock(new Date(batch.applyAt))} (${batch.merges} merge${batch.merges === 1 ? "" : "s"}); cards keep starting meanwhile.`;
+    const waits = this.updater.waitingPastDeadline();
+    if (waits)
+      return `Update pending: it waits for ${waits.join(", ")}, past the drain deadline; new cards and interviews start meanwhile.`;
     if (!this.updater.holding()) return "";
     const running = this.busyCards().length;
     const drain = this.updater.drain();

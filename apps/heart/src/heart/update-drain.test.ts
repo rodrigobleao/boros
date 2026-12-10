@@ -18,6 +18,7 @@ import { clock } from "../connectivity/connectivity";
 import type { CardsBackend } from "../core/backend";
 import { Heart } from "../heart";
 import type { FakeAdapter, FakeScript } from "../runtimes/fake";
+import type { AgentSession } from "../runtimes/types";
 
 afterEach(stopHeart);
 
@@ -317,5 +318,42 @@ describe("the drain of a self-update (FIX-75)", SLOW, () => {
     await t.heart.tick();
     expect(t.restartedOn).toEqual([]);
     expect(t.db.kvGet("retry:boros/BOR-1") ?? "").toBe("");
+  });
+
+  it("starts Ready cards again once a review outlives the deadline, and restarts when it ends", async () => {
+    let reviews = 0;
+    const t = borosHeart({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "notes/a.md": "a\n" },
+      hang: (opts, text) =>
+        opts.level === "investigator" && text.startsWith("Review the change now") && reviews++ === 0,
+    });
+    const sessions: AgentSession[] = [];
+    const start = t.fake.start.bind(t.fake);
+    t.fake.start = (opts) => {
+      const session = start(opts);
+      if (opts.level === "investigator") sessions.push(session);
+      return session;
+    };
+    t.settings.update({ scheduler: { updateDrainMinutes: 0 } });
+    await t.add("BOR-1");
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => agents(t.fake, "investigator")[0]?.messages.length === 1, WAIT);
+    t.c.merge("another merge");
+    t.heart.updater.merged(t.project);
+    await t.heart.tick();
+    expect(t.heart.updater.isPending()).toBe(true);
+    expect(await t.heart.command("boros", "rattle")).toContain("it waits for boros/BOR-1");
+
+    await t.add("BOR-2", { writeScope: ["docs/**"] });
+    await t.heart.command("boros", "bite", "BOR-2");
+    await until(() => agents(t.fake, "executor").length === 2, WAIT);
+    expect(t.restartedOn).toEqual([]);
+
+    await sessions[0]?.interrupt();
+    await until(() => t.status("BOR-1") !== "review", WAIT);
+    await t.heart.idle();
+    await t.heart.tick();
+    expect(t.restartedOn).toEqual([t.c.latest()]);
   });
 });

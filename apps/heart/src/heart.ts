@@ -635,8 +635,8 @@ export class Heart extends mixins<HeartMethods>(
         this.adopt.isActive() ||
         this.lessons.isBusy(),
       // A card in review or merging is never checkpointed (FIX-75): the restart waits for it.
-      unsafe: () =>
-        this.merging > 0 || this.rescue.isActive() || this.adopt.isActive() || this.inReview().length > 0,
+      unsafe: () => this.restartBlockers().length > 0,
+      blockers: () => this.restartBlockers(),
       // The drain waits only for work expected to end before its deadline; the rest is checkpointed at once.
       endsBy: (deadline) =>
         this.lessons.isBusy() || this.busyCards().some((key) => this.endsBefore(key, deadline)),

@@ -563,6 +563,94 @@ describe("keepEnding", () => {
   });
 });
 
+describe("a review that outlives the drain deadline (FIX-160)", { timeout: 30_000 }, () => {
+  const MINUTE = 60_000;
+
+  /** A due update, a card in review and other running work; the test drives the clock and the reviews. */
+  function reviewing(c: ReturnType<typeof checkout>, replaces: boolean) {
+    const s = { now: 0, reviews: ["boros/BOR-1"], running: false, checkpoints: 0, restarts: 0 };
+    const notes: string[] = [];
+    const u = new Updater({
+      repoDir: c.repo,
+      home: c.home,
+      busy: () => s.running || s.reviews.length > 0,
+      unsafe: () => s.reviews.length > 0,
+      blockers: () => s.reviews,
+      checkpoint: async () => {
+        s.checkpoints++;
+      },
+      replacesSupervisor: async () => replaces,
+      drainMs: () => 30 * MINUTE,
+      now: () => s.now,
+      notify: (_e, title, body) => notes.push(`${title}: ${body}`),
+      kvGet: () => null,
+      kvSet: () => {},
+      restart: () => {
+        s.restarts++;
+      },
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      checkEveryMs: Number.POSITIVE_INFINITY,
+    });
+    u.merged(boros(c.repo), "FIX-9 is a critical fix");
+    return { u, s, notes };
+  }
+
+  for (const replaces of [false, true]) {
+    const kind = replaces ? "supervisor-replacing" : "heart-only";
+    it(`stops holding at the deadline, then applies a ${kind} update when the review ends`, async () => {
+      const t = reviewing(checkout(), replaces);
+      expect(await t.u.maybeUpdate()).toBe("waiting");
+      t.s.now = 30 * MINUTE - 1;
+      expect(t.u.holding()).toBe(true);
+      t.s.now = 30 * MINUTE;
+      expect(t.u.holding()).toBe(false);
+      expect(t.u.drain()).toBeNull();
+      expect(await t.u.maybeUpdate()).toBe("waiting");
+      expect(t.u.isPending()).toBe(true);
+      expect(t.u.holding()).toBe(false);
+
+      // A card started meanwhile still runs when the review ends.
+      t.s.running = true;
+      t.s.reviews = [];
+      t.s.now = 45 * MINUTE;
+      expect(await t.u.maybeUpdate()).toBe("restarting");
+      expect(t.s.checkpoints).toBe(replaces ? 1 : 0);
+      expect(t.notes.at(-1)).toContain("It waited 45 min for boros/BOR-1.");
+    });
+  }
+
+  it("holds again for one window when another card reached review meanwhile", async () => {
+    const t = reviewing(checkout(), false);
+    await t.u.maybeUpdate();
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+
+    t.s.reviews = ["boros/BOR-1", "boros/BOR-2"];
+    expect(t.u.holding()).toBe(false);
+    t.s.reviews = ["boros/BOR-2"];
+    t.s.now = 40 * MINUTE;
+    expect(t.u.holding()).toBe(true);
+    t.s.now = 70 * MINUTE - 1;
+    expect(t.u.holding()).toBe(true);
+    t.s.now = 70 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+
+    t.s.reviews = [];
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(t.notes.at(-1)).toContain("It waited 70 min for boros/BOR-1, boros/BOR-2.");
+  });
+
+  it("says nothing about waiting when the review ends before the deadline", async () => {
+    const t = reviewing(checkout(), false);
+    await t.u.maybeUpdate();
+    t.s.reviews = [];
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(t.notes.at(-1)).not.toContain("It waited");
+  });
+});
+
 describe("a due update the tick never reaches (FIX-119)", () => {
   const MINUTE = 60_000;
 
