@@ -214,8 +214,9 @@ boros can work on itself: the `boros` project is registered by `boros install`. 
 
 ## Status
 
-Version 1.0.0. Everything is built and tested with fake agents and an in-memory GitHub. The parts that depend on
-your accounts and your Mac are verified on first run; see "First run verification" in
-[docs/operations.md](docs/operations.md).
+Release numbers are MAJOR.STABLE.DAILY and come from the release tags; see
+[releases and rollback](docs/operations.md#releases-and-rollback). Everything is built and tested with fake agents and
+an in-memory GitHub. The parts that depend on your accounts and your Mac are verified on first run; see "First run
+verification" in [docs/operations.md](docs/operations.md).
 
 Private project. No license yet.
