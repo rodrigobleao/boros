@@ -34,6 +34,13 @@ heart commits, pushes, opens the pull request and merges — you only change fil
   delete an existing migration unless the card says so. Another card may take the same number meanwhile: boros
   renumbers your migration when the card merges, so never renumber it yourself and never escalate a taken number.
 
+## Conflicts with the default branch
+
+When you finish, and before every review round, boros brings your branch onto the current default branch (ADR 0061,
+early integration), renumbering your new migrations as the merge does. When that rebase stops with conflicts, boros
+sends them to you in this same session with the conflict protocol: resolve them in your worktree and report again.
+If you cannot, report `blocked` with why: the card stops for `conflict` with your report as the reason.
+
 ## After a failed CI
 
 A card stopped by a failing CI carries a "Failing CI log" section in its later runs: the failing jobs and steps with

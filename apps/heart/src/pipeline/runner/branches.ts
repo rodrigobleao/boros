@@ -506,7 +506,7 @@ export class RunnerBranches {
   }
 
   /**
-   * Early integration (FIX-138, ADR 0062): bring the card's branch onto the current default branch before its pull
+   * Early integration (FIX-138, ADR 0061): bring the card's branch onto the current default branch before its pull
    * request and before each review round, so it is reviewed as it would merge. Conflicts go to the card's own fang,
    * in its session; a conflict it cannot resolve stops the card for `conflict` with its report as the reason. A card
    * that started from a queued dependency's branch is left for its merge, which brings it up to date once that
@@ -520,8 +520,7 @@ export class RunnerBranches {
     worktree: string,
     to: { base: string; defaultBranch: string; hasRemote: boolean },
   ): Promise<
-    | { kind: "integrated"; moved: boolean; report: FangReport | null }
-    | { kind: "stopped"; outcome: Outcome }
+    { kind: "integrated"; moved: boolean; report: FangReport | null } | { kind: "stopped"; outcome: Outcome }
   > {
     if (this.queueBaseOf(project.slug, card.id)) return { kind: "integrated", moved: false, report: null };
     const wt = new Git(worktree);
