@@ -52,8 +52,8 @@ describe("the edit form", () => {
     expect(editFields(idea)).toEqual(["title", "description", "lane"]);
   });
 
-  it("edits title, description, token budget and critical priority of a Ready card", () => {
-    expect(editFields(card())).toEqual(["title", "description", "tokenBudget", "priorityCritical"]);
+  it("edits title, description and critical priority of a Ready card", () => {
+    expect(editFields(card())).toEqual(["title", "description", "priorityCritical"]);
   });
 
   it("starts with the card's values", () => {
@@ -61,7 +61,6 @@ describe("the edit form", () => {
       title: "Login",
       description: "Why.",
       lane: "near-term",
-      tokenBudget: "1000",
       priorityCritical: true,
     });
   });
@@ -77,8 +76,8 @@ describe("the changed fields", () => {
   });
 
   it("holds only what changed on a Ready card", () => {
-    const form = { ...editForm(card()), tokenBudget: " 5000 ", priorityCritical: true };
-    expect(checkEdit(card(), form).changes).toEqual({ tokenBudget: 5000, priorityCritical: true });
+    const form = { ...editForm(card()), priorityCritical: true };
+    expect(checkEdit(card(), form).changes).toEqual({ priorityCritical: true });
   });
 
   it("holds the new lane of a backlog card", () => {
@@ -97,7 +96,7 @@ describe("the changed fields", () => {
   });
 
   it("never holds fields the card's status does not edit", () => {
-    const form = { ...editForm(idea), tokenBudget: "5", priorityCritical: true };
+    const form = { ...editForm(idea), priorityCritical: true };
     expect(checkEdit(idea, form)).toEqual({ changes: {}, problems: [] });
   });
 
@@ -114,13 +113,6 @@ describe("invalid input", () => {
   it("reports an empty title", () => {
     expect(problems({ title: "  " })).toEqual(["Title cannot be empty."]);
   });
-
-  it.each(["", "0", "-5", "1.5", "1e3", "abc", "99999999999999999999"])(
-    "reports the token budget '%s'",
-    (tokenBudget) => {
-      expect(problems({ tokenBudget })).toEqual(["Token budget must be a positive integer."]);
-    },
-  );
 
   it("reports a description that was emptied", () => {
     expect(problems({ description: "" })).toEqual(["Description cannot be empty."]);
