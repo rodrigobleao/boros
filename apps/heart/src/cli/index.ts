@@ -442,7 +442,7 @@ async function main() {
       });
       return;
     case "release": {
-      // The major release happens only on the user's command (HEART-110, ADR 0060).
+      // The major release happens only on the user's command (HEART-110, ADR 0061).
       if (rest.length !== 1 || rest[0] !== "major") {
         say(RELEASE_USAGE);
         process.exitCode = 1;

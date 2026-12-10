@@ -1,4 +1,4 @@
-# 0060. Release numbers are MAJOR.STABLE.DAILY; migrations are additive
+# 0061. Release numbers are MAJOR.STABLE.DAILY; migrations are additive
 
 - Status: accepted
 - Supersedes in part: [0042](0042-boros-runs-tagged-releases.md) (the versioning: a semantic version derived from the

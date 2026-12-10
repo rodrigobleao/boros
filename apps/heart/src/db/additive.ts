@@ -1,7 +1,7 @@
 import type { Migration } from "./migrations/migration";
 
 /**
- * Migrations up to this version shipped before the additive-migration rule (ADR 0060): they are never edited, so they
+ * Migrations up to this version shipped before the additive-migration rule (ADR 0061): they are never edited, so they
  * are not checked.
  */
 export const LAST_UNCHECKED_MIGRATION = 20;
@@ -22,7 +22,7 @@ function code(sql: string): string {
 }
 
 /**
- * Why a migration breaks the additive rule (ADR 0060), or null when it keeps it: a migration that drops or renames a
+ * Why a migration breaks the additive rule (ADR 0061), or null when it keeps it: a migration that drops or renames a
  * table or column must carry the breaking mark with the user's decision id, and a breaking mark always needs one.
  */
 export function additiveProblem(m: Migration): string | null {
@@ -32,6 +32,6 @@ export function additiveProblem(m: Migration): string | null {
   if (m.breaking && !DECISION_ID.test(m.breaking.decision.trim()))
     return `${name} is marked breaking without the user's decision id (D-n): got "${m.breaking.decision}"`;
   if (removal && !m.breaking)
-    return `${name} ${removal.what} without the breaking mark: migrations are additive so older releases still run on the database (ADR 0060). Add a column or table instead, or mark it breaking: { decision: "D-n" } with the user's decision`;
+    return `${name} ${removal.what} without the breaking mark: migrations are additive so older releases still run on the database (ADR 0061). Add a column or table instead, or mark it breaking: { decision: "D-n" } with the user's decision`;
   return null;
 }

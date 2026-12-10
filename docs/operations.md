@@ -147,7 +147,7 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
    still running after `scheduler.updateDrainMinutes` (default 10) are checkpointed and resume in their own runtime
    session after the restart (ADR 0038).
 
-**Release numbers: MAJOR.STABLE.DAILY (ADR 0060).**
+**Release numbers: MAJOR.STABLE.DAILY (ADR 0061).**
 
 - **DAILY:** every daily or patch release bumps the third number, whatever its commits contain (`v0.3.2` → `v0.3.3`).
   Daily releases are GitHub pre-releases. The first release ever is `v0.1.0`. `GET /api/health` reports the running
@@ -191,7 +191,7 @@ but misbehaves, merge a `FIX` card or ship a rescue: it is released at once.
 
 - **Two consecutive failing dailies** (the failing release and the one before it were both rolled back) send the heart
   back to the newest stable release instead, and it takes no daily older than the failing one again.
-- **Migrations are additive** (ADR 0060): they add tables, columns and indexes, so an older release runs on the newer
+- **Migrations are additive** (ADR 0061): they add tables, columns and indexes, so an older release runs on the newer
   database and a rollback just works. A migration that drops or renames a table or column fails CI
   (`apps/heart/src/db/additive.test.ts`) unless it is marked `breaking: { decision: "D-n" }` with your decision.
 - **The schema floor:** before a breaking migration runs, the heart backs up `state.db` next to it

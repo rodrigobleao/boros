@@ -137,7 +137,7 @@ function minutes(hhmm: string): number {
 }
 
 /**
- * boros's own releases (ADR 0042, numbering ADR 0060): once a day after `release.dailyAt`, and at once as a patch
+ * boros's own releases (ADR 0042, numbering ADR 0061): once a day after `release.dailyAt`, and at once as a patch
  * release when a rescue or a FIX card merges. A release starts only from a main commit whose checks are all green and
  * with a feat, fix or perf since the last `vX.Y.Z` tag. Versions are MAJOR.STABLE.DAILY: a daily or patch release
  * bumps the third number whatever its commits; a daily the heart ran `release.stableAfterHours` without a strike (a

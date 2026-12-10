@@ -10,7 +10,7 @@ export interface ReleaseRoutesDeps {
 }
 
 /**
- * The major release, only on the user's command (HEART-110, ADR 0060): `boros release major` from this Mac (the CLI
+ * The major release, only on the user's command (HEART-110, ADR 0061): `boros release major` from this Mac (the CLI
  * token), or the button in Settings, which asks for Face ID. Nothing else moves the major number.
  */
 export function releaseRoutes(app: Hono, d: ReleaseRoutesDeps): void {

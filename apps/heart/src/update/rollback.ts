@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 /**
- * Where a failed release rolls back to (HEART-110, ADR 0060). Imported by the deploy guard, so it uses only node
+ * Where a failed release rolls back to (HEART-110, ADR 0061). Imported by the deploy guard, so it uses only node
  * built-ins and git: a broken heart must not break it.
  */
 

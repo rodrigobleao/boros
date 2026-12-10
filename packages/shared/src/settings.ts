@@ -469,7 +469,7 @@ export const SettingsSchema = z.object({
     reconcileSeconds: z.number().min(0),
   }),
   /**
-   * boros's own releases (ADR 0042, numbering ADR 0060): a daily release, a patch release at once after a rescue or a
+   * boros's own releases (ADR 0042, numbering ADR 0061): a daily release, a patch release at once after a rescue or a
    * FIX card, and the promotion of a proven daily to the next stable release.
    */
   release: z.object({

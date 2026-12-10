@@ -9,7 +9,7 @@ import { MIGRATIONS } from "./migrations";
 
 const next = LAST_UNCHECKED_MIGRATION + 1;
 
-describe("the additive-migration rule (ADR 0060)", () => {
+describe("the additive-migration rule (ADR 0061)", () => {
   it("holds for every registered migration", () => {
     expect(MIGRATIONS.map(additiveProblem).filter((p) => p !== null)).toEqual([]);
   });
