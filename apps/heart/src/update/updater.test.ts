@@ -73,8 +73,9 @@ const boros = (path: string) => ({
   repos: [{ name: "boros", path, github: "me/boros" }],
 });
 
-// Every test here runs many real git processes, which can take far longer than the 5 s default on a loaded machine.
-describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
+// The tests here run many real git processes (about 50 in one test), and on a loaded machine each can take more than a
+// second. So no test sets a timeout of its own: all get the 60 s of vitest.config.ts (FIX-125).
+describe("self-update (ADR 0014)", () => {
   it("updates after a merge in its own repository, then restarts", async () => {
     const c = checkout();
     const t = updater(c);
@@ -410,7 +411,7 @@ describe("self-update (ADR 0014)", { timeout: 30_000 }, () => {
   });
 });
 
-describe("batched self-updates (FIX-75)", { timeout: 30_000 }, () => {
+describe("batched self-updates (FIX-75)", () => {
   const MINUTE = 60_000;
 
   /** An updater with a 45-minute batch window and a 30-minute drain, whose work, estimate and clock the test drives. */
@@ -576,7 +577,7 @@ describe("keepEnding", () => {
   });
 });
 
-describe("a review that outlives the drain deadline (FIX-160)", { timeout: 30_000 }, () => {
+describe("a review that outlives the drain deadline (FIX-160)", () => {
   const MINUTE = 60_000;
 
   /** A due update, a card in review and other running work; the test drives the clock and the reviews. */
@@ -709,7 +710,7 @@ describe("a due update the tick never reaches (FIX-119)", () => {
     expect(t.notes[0]?.body).toContain("no scheduling tick");
   });
 
-  it("holds again once the tick reaches the update", { timeout: 30_000 }, async () => {
+  it("holds again once the tick reaches the update", async () => {
     const t = stalled(checkout());
     t.u.holding();
     t.s.now = 30 * MINUTE;
