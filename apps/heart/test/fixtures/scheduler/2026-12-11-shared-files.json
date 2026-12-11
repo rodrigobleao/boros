@@ -1,0 +1,462 @@
+{
+  "date": "2026-12-11T17:50:00-03:00",
+  "note": "Reconstructed: the scopes are representative of boros's board at 17:50 Fortaleza on 2026-12-11, not copied from it. 39 cards are Ready and 2 run (FIX-222, FIX-227, both on docs/operations.md, so it is at scheduler.sharedFileConcurrency's 2). Of the Ready cards, docs/operations.md is in 13 write scopes, heart-setup.ts and heart.ts in 9, brain/head.md and heart.test.ts in 8, and the whole-folder globs packages/shared/src/** and apps/heart/src/heart/** in 6 each. HEART-71, UI-41 and HEART-153 have waited for their files for many rounds and hold reservations over both folders, which the small fixes FIX-210, FIX-213, FIX-216, FIX-217, FIX-221 and FIX-225 need. All day 1 to 3 fangs ran with maxAgents 4.",
+  "maxAgents": 4,
+  "sharedFileConcurrency": 2,
+  "waited": {
+    "HEART-71": 40,
+    "UI-41": 38,
+    "HEART-153": 35
+  },
+  "files": [
+    "apps/heart/src/db/migrations.ts",
+    "apps/heart/src/db/migrations/0001-init.ts",
+    "apps/heart/src/heart.test.ts",
+    "apps/heart/src/heart.ts",
+    "apps/heart/src/heart/actions.ts",
+    "apps/heart/src/heart/bite.ts",
+    "apps/heart/src/heart/card-changes.ts",
+    "apps/heart/src/heart/cards.ts",
+    "apps/heart/src/heart/commands.ts",
+    "apps/heart/src/heart/digest.ts",
+    "apps/heart/src/heart/heads.ts",
+    "apps/heart/src/heart/lifecycle.ts",
+    "apps/heart/src/heart/rattle.ts",
+    "apps/heart/src/heart/related.ts",
+    "apps/heart/src/heart/scheduling.ts",
+    "apps/heart/src/heart/specs.ts",
+    "apps/heart/src/heart/support.ts",
+    "apps/heart/src/heart/worktrees.ts",
+    "apps/heart/test/heart-setup.ts",
+    "brain/head.md",
+    "docs/operations.md",
+    "packages/shared/src/card-ref.ts",
+    "packages/shared/src/digest.ts",
+    "packages/shared/src/domain.ts",
+    "packages/shared/src/events.ts",
+    "packages/shared/src/index.ts",
+    "packages/shared/src/protocol.ts",
+    "packages/shared/src/routes.ts",
+    "packages/shared/src/settings.ts"
+  ],
+  "cards": [
+    {
+      "id": "FIX-222",
+      "type": "fix",
+      "title": "A split card's fang keeps doing its pieces' work and stops out of scope",
+      "status": "in_progress",
+      "writeScope": [
+        "apps/heart/src/pipeline/replan.ts",
+        "apps/heart/src/pipeline/runner/brief.ts",
+        "apps/heart/test/heart-setup.ts",
+        "docs/operations.md"
+      ],
+      "createdAt": "2026-12-11T15:00:00Z"
+    },
+    {
+      "id": "FIX-227",
+      "type": "fix",
+      "title": "A card issue that fails validation is ignored without a word",
+      "status": "in_progress",
+      "writeScope": [
+        "apps/heart/src/github/cards.ts",
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "docs/operations.md"
+      ],
+      "createdAt": "2026-12-11T15:10:00Z"
+    },
+    {
+      "id": "HEART-71",
+      "type": "feat",
+      "title": "Card timeline: time per phase, which AI did each phase and the tokens it spent",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/heart/**",
+        "packages/shared/src/**",
+        "apps/ui/src/components/CardTimeline.tsx",
+        "docs/operations.md",
+        "apps/heart/src/heart.ts"
+      ],
+      "createdAt": "2026-12-09T10:00:00Z",
+      "acceptance": ["The timeline is read from heart/cards.ts and typed in shared/src/events.ts"]
+    },
+    {
+      "id": "UI-41",
+      "type": "feat",
+      "title": "Bite is a split button: choose the AI and model for that card, used by bite and by eat",
+      "status": "ready",
+      "writeScope": [
+        "packages/shared/src/**",
+        "apps/heart/src/heart/**",
+        "apps/ui/src/components/BiteButton.tsx",
+        "apps/heart/src/server/app.ts",
+        "docs/operations.md"
+      ],
+      "createdAt": "2026-12-09T11:00:00Z",
+      "acceptance": ["The choice travels in shared/src/protocol.ts and heart/commands.ts applies it"]
+    },
+    {
+      "id": "HEART-153",
+      "type": "feat",
+      "title": "Resolve card references in the CLI and server endpoints",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/heart/**",
+        "packages/shared/src/**",
+        "apps/heart/src/cli/index.ts",
+        "apps/heart/src/heart.ts",
+        "apps/heart/test/heart-setup.ts",
+        "docs/operations.md"
+      ],
+      "createdAt": "2026-12-09T12:00:00Z",
+      "acceptance": ["heart/commands.ts and shared/src/card-ref.ts resolve every reference"]
+    },
+    {
+      "id": "FIX-210",
+      "type": "fix",
+      "title": "Heart card kinds are detected by AREA-N regexes on card.id",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/heart/support.ts", "packages/shared/src/domain.ts"],
+      "createdAt": "2026-12-11T09:00:00Z"
+    },
+    {
+      "id": "FIX-213",
+      "type": "fix",
+      "title": "Card details request does not URL-encode the card id",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/lib/api.ts", "packages/shared/src/routes.ts"],
+      "createdAt": "2026-12-11T09:10:00Z"
+    },
+    {
+      "id": "FIX-216",
+      "type": "fix",
+      "title": "Related-cards merge check ignores old-id aliases",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/heart/related.ts"],
+      "createdAt": "2026-12-11T09:20:00Z"
+    },
+    {
+      "id": "FIX-217",
+      "type": "fix",
+      "title": "Worktree folders are not found after a card's id changes",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/heart/worktrees.ts", "apps/heart/src/git.ts"],
+      "createdAt": "2026-12-11T09:30:00Z"
+    },
+    {
+      "id": "FIX-221",
+      "type": "fix",
+      "title": "Spec-backed cards get no spec source in production",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/heart/specs.ts", "apps/heart/src/github/spec-cards.ts"],
+      "createdAt": "2026-12-11T09:40:00Z"
+    },
+    {
+      "id": "FIX-225",
+      "type": "fix",
+      "title": "Automatic promotion refuses a backlog dependency above the scope cap, so its dependent waits forever",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/scheduler/promotion.ts", "apps/heart/src/heart/scheduling.ts"],
+      "createdAt": "2026-12-11T09:50:00Z"
+    },
+    {
+      "id": "HEART-45",
+      "type": "feat",
+      "title": "Digest sections for the merge queue",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/heart/**",
+        "packages/shared/src/**",
+        "apps/heart/src/digest/digest.ts",
+        "brain/head.md",
+        "docs/operations.md"
+      ],
+      "createdAt": "2026-12-10T08:00:00Z",
+      "acceptance": ["heart/digest.ts and shared/src/digest.ts carry the section"]
+    },
+    {
+      "id": "HEART-63",
+      "type": "feat",
+      "title": "Per-project quiet hours",
+      "status": "ready",
+      "writeScope": [
+        "packages/shared/src/**",
+        "apps/heart/src/heart/**",
+        "apps/heart/src/feast/quiet.ts",
+        "brain/head.md",
+        "docs/operations.md",
+        "apps/heart/src/heart.test.ts"
+      ],
+      "createdAt": "2026-12-10T08:10:00Z",
+      "acceptance": ["shared/src/settings.ts holds the hours; heart/heads.ts reads them"]
+    },
+    {
+      "id": "HEART-69",
+      "type": "feat",
+      "title": "Card history from the event log",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/heart/**",
+        "packages/shared/src/**",
+        "apps/heart/src/events/history.ts",
+        "apps/heart/src/heart.ts",
+        "apps/heart/test/heart-setup.ts"
+      ],
+      "createdAt": "2026-12-10T08:20:00Z",
+      "acceptance": ["heart/cards.ts answers from shared/src/events.ts"]
+    },
+    {
+      "id": "HEART-80",
+      "type": "feat",
+      "title": "Metrics page shows lead time per milestone",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/metrics/api.ts",
+        "docs/operations.md",
+        "apps/heart/src/heart.ts",
+        "apps/heart/test/heart-setup.ts",
+        "brain/head.md"
+      ],
+      "createdAt": "2026-12-10T10:00:00Z"
+    },
+    {
+      "id": "HEART-90",
+      "type": "feat",
+      "title": "Night grooming merges duplicate cards",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/grooming/night.ts",
+        "docs/operations.md",
+        "brain/head.md",
+        "apps/heart/src/heart.test.ts"
+      ],
+      "createdAt": "2026-12-10T10:10:00Z"
+    },
+    {
+      "id": "HEART-150",
+      "type": "feat",
+      "title": "Rattle prints the merge queue",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/heart/rattle.ts", "docs/operations.md", "apps/heart/src/heart.ts"],
+      "createdAt": "2026-12-10T10:20:00Z"
+    },
+    {
+      "id": "HEART-151",
+      "type": "feat",
+      "title": "The head sees the sweep ledger",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/sweep/ledger.ts", "brain/head.md", "apps/heart/src/heart.test.ts"],
+      "createdAt": "2026-12-10T10:30:00Z"
+    },
+    {
+      "id": "HEART-154",
+      "type": "feat",
+      "title": "Interview summaries in the digest",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/interview/summary.ts",
+        "apps/heart/test/heart-setup.ts",
+        "brain/head.md"
+      ],
+      "createdAt": "2026-12-10T10:40:00Z"
+    },
+    {
+      "id": "HEART-155",
+      "type": "feat",
+      "title": "Retry from a chosen phase",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/pipeline/retry.ts",
+        "apps/heart/src/heart.ts",
+        "apps/heart/src/heart.test.ts",
+        "docs/operations.md"
+      ],
+      "createdAt": "2026-12-10T10:50:00Z"
+    },
+    {
+      "id": "HEART-156",
+      "type": "feat",
+      "title": "Card budget alerts",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/feast/budget.ts",
+        "docs/operations.md",
+        "apps/heart/test/heart-setup.ts"
+      ],
+      "createdAt": "2026-12-10T11:00:00Z"
+    },
+    {
+      "id": "HEART-157",
+      "type": "feat",
+      "title": "Pause a project from the CLI",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/cli/pause.ts", "docs/operations.md", "apps/heart/src/heart.ts"],
+      "createdAt": "2026-12-10T11:10:00Z"
+    },
+    {
+      "id": "HEART-158",
+      "type": "feat",
+      "title": "Explain a refused bite",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/heart/bite.ts", "brain/head.md", "apps/heart/src/heart.test.ts"],
+      "createdAt": "2026-12-10T11:20:00Z"
+    },
+    {
+      "id": "HEART-159",
+      "type": "feat",
+      "title": "Inspector: card lineage",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/inspector/lineage.ts",
+        "apps/heart/test/heart-setup.ts",
+        "apps/heart/src/heart.test.ts"
+      ],
+      "createdAt": "2026-12-10T11:30:00Z"
+    },
+    {
+      "id": "FIX-211",
+      "type": "fix",
+      "title": "A stale lease survives a cancelled card",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/db/leases.ts",
+        "apps/heart/src/heart.ts",
+        "apps/heart/test/heart-setup.ts"
+      ],
+      "createdAt": "2026-12-10T11:40:00Z"
+    },
+    {
+      "id": "FIX-212",
+      "type": "fix",
+      "title": "An interview reply is lost while the heart restarts",
+      "status": "ready",
+      "writeScope": [
+        "apps/heart/src/interview/reply.ts",
+        "apps/heart/test/heart-setup.ts",
+        "apps/heart/src/heart.test.ts"
+      ],
+      "createdAt": "2026-12-10T11:50:00Z"
+    },
+    {
+      "id": "FIX-214",
+      "type": "fix",
+      "title": "Notification bodies cut the next step",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/notify/body.ts", "docs/operations.md"],
+      "createdAt": "2026-12-10T12:00:00Z"
+    },
+    {
+      "id": "FIX-215",
+      "type": "fix",
+      "title": "The digest repeats a merged card",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/digest/items.ts"],
+      "createdAt": "2026-12-10T12:10:00Z"
+    },
+    {
+      "id": "FIX-218",
+      "type": "fix",
+      "title": "A quota pause is lost on restart",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/feast/quota.ts", "apps/heart/src/heart.ts", "docs/operations.md"],
+      "createdAt": "2026-12-10T12:20:00Z"
+    },
+    {
+      "id": "FIX-219",
+      "type": "fix",
+      "title": "Release notes skip fix cards",
+      "status": "ready",
+      "writeScope": ["scripts/changelog.mjs"],
+      "createdAt": "2026-12-10T12:30:00Z"
+    },
+    {
+      "id": "FIX-220",
+      "type": "fix",
+      "title": "A judge timeout blocks the card",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/judge/judge.ts", "brain/head.md", "apps/heart/test/heart-setup.ts"],
+      "createdAt": "2026-12-10T12:40:00Z"
+    },
+    {
+      "id": "FIX-223",
+      "type": "fix",
+      "title": "The board flickers after a reconnect",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/lib/board.ts"],
+      "createdAt": "2026-12-10T12:50:00Z"
+    },
+    {
+      "id": "FIX-224",
+      "type": "fix",
+      "title": "Settings page hides runtime errors",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/routes/settings.tsx"],
+      "createdAt": "2026-12-10T13:00:00Z"
+    },
+    {
+      "id": "FIX-226",
+      "type": "fix",
+      "title": "The CLI status misses parked cards",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/cli/status.ts", "apps/heart/src/heart.test.ts"],
+      "createdAt": "2026-12-10T13:10:00Z"
+    },
+    {
+      "id": "FIX-228",
+      "type": "fix",
+      "title": "Merge queue order differs from the board",
+      "status": "ready",
+      "writeScope": ["apps/heart/src/merge/queue.ts"],
+      "createdAt": "2026-12-10T13:20:00Z"
+    },
+    {
+      "id": "UI-42",
+      "type": "feat",
+      "title": "Queue view on the board",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/components/QueueView.tsx"],
+      "createdAt": "2026-12-10T13:30:00Z"
+    },
+    {
+      "id": "UI-43",
+      "type": "feat",
+      "title": "Digest page groups by project",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/components/DigestViews.tsx"],
+      "createdAt": "2026-12-10T13:40:00Z"
+    },
+    {
+      "id": "UI-45",
+      "type": "feat",
+      "title": "Card search",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/lib/search.ts"],
+      "createdAt": "2026-12-10T13:50:00Z"
+    },
+    {
+      "id": "UI-46",
+      "type": "feat",
+      "title": "Keyboard shortcuts on the board",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/lib/keys.ts"],
+      "createdAt": "2026-12-10T14:00:00Z"
+    },
+    {
+      "id": "UI-47",
+      "type": "feat",
+      "title": "Dark scheme contrast on badges",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/themes/dark.ts"],
+      "createdAt": "2026-12-10T15:00:00Z"
+    },
+    {
+      "id": "UI-48",
+      "type": "feat",
+      "title": "Empty board explains how to plan",
+      "status": "ready",
+      "writeScope": ["apps/ui/src/components/EmptyBoard.tsx"],
+      "createdAt": "2026-12-10T15:10:00Z"
+    }
+  ]
+}

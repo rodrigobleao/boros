@@ -1,5 +1,8 @@
+import picomatch from "picomatch";
 import { numberedMigration } from "../db/migration-numbering";
-import { parseScope } from "./scope";
+import { ALWAYS_EXCLUSIVE_PATHS, NEVER_LOCK_PATHS, region, within } from "./concurrency";
+import { parseScope, scopesOverlap } from "./scope";
+import { isFolderGlob } from "./scope-cap";
 
 /**
  * What became of a plain path of a write scope on the default branch since the card was planned (FIX-107).
@@ -48,10 +51,65 @@ export interface ScopeRefresh {
   families: Family[];
 }
 
-/** A split's successors in one folder (`members`), written in a write scope as `glob` (`<dir>/**`). */
+/**
+ * A split's successors in one folder (`members`), written in a write scope as `glob` (`<dir>/**`); or a folder glob
+ * other cards also write, with the files it matches (HEART-160), and `why` it is narrowed.
+ */
 export interface Family {
   glob: string;
   members: string[];
+  /** Why the folder is narrowed when it is not a split's successors: the judge is told. */
+  why?: string;
+}
+
+/** A card as contestedFolders reads it. */
+interface ScopeOwner {
+  id: string;
+  repo: string;
+  writeScope: readonly string[];
+}
+
+/**
+ * The folder globs (`dir/**`) of a card's write scope that other Ready or running cards (`others`) also write
+ * (HEART-160), each as a family of the tracked files (`files`, of the card's repository) it matches: one entry over a
+ * whole folder holds every file in it, and an aged card's reservation would hold them all. A folder that matches no
+ * file, holds only files a merge resolves (changelogs, lockfiles) or migrations (kept as they are: adding one is
+ * free, editing one exclusive), or that only meets the others in such files, is left alone, as are `skip`'s entries.
+ */
+export function contestedFolders(
+  card: ScopeOwner,
+  others: readonly ScopeOwner[],
+  files: readonly string[],
+  skip: (entry: string) => boolean = () => false,
+): Family[] {
+  const out: Family[] = [];
+  const left = [...NEVER_LOCK_PATHS, ...ALWAYS_EXCLUSIVE_PATHS];
+  const exclusive = picomatch(ALWAYS_EXCLUSIVE_PATHS, { dot: true });
+  for (const entry of card.writeScope) {
+    const scope = parseScope(entry, card.repo);
+    if (scope.repo !== card.repo || !isFolderGlob(scope.glob) || skip(entry) || within(scope, left)) continue;
+    const match = picomatch(scope.glob.replace(/^\.\//, ""), { dot: true });
+    const members = files
+      .filter((f) => match(f))
+      .map((f) => (entry === scope.glob ? f : `${scope.repo}:${f}`));
+    // A folder holding migrations stays whole: its cards add migrations, which narrowing would forbid.
+    if (members.length === 0 || members.some((m) => exclusive(m.replace(/^[^:/]+:/, "")))) continue;
+    const writers = others.filter(
+      (o) =>
+        o.id !== card.id &&
+        o.writeScope.some((w) => {
+          const theirs = parseScope(w, o.repo);
+          return scopesOverlap(scope, theirs) && !within(region(scope, theirs), NEVER_LOCK_PATHS);
+        }),
+    );
+    if (writers.length === 0) continue;
+    out.push({
+      glob: entry,
+      members,
+      why: `other Ready or running cards also write in it (${writers.map((w) => w.id).join(", ")}): the whole folder would keep them waiting`,
+    });
+  }
+  return out;
 }
 
 /** Whether a scope entry is a glob: a pattern for files that may not exist yet, never refreshed. */

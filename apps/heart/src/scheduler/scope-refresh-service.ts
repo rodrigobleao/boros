@@ -7,6 +7,7 @@ import type { JudgeAnswer } from "../sessions/protocol";
 import { parseScope } from "./scope";
 import {
   cardText,
+  contestedFolders,
   describeChanges,
   describeNarrowings,
   type Family,
@@ -48,6 +49,11 @@ export interface ScopeRefreshDeps {
   history?: (repoPath: string, range: HistoryRange) => Promise<ScopeHistory>;
   /** The commit a repository's default branch is at, and its ref. */
   head?: (repoPath: string) => Promise<{ ref: string; sha: string }>;
+  /**
+   * The tracked files of a repository's checkout (HEART-160), null when they cannot be listed: a Ready card's folder
+   * globs other cards also write are narrowed to them. Absent, no folder is narrowed for that reason.
+   */
+  files?: (repoPath: string) => readonly string[] | null;
 }
 
 /** The refresh a card last had: the default branch's commit, its scope then, and the paths the judge kept. */
@@ -63,8 +69,12 @@ export const refreshedKey = (project: string, card: string): string => `scope-re
 export const narrowedKey = (project: string, card: string): string => `scope-narrowed:${project}/${card}`;
 /** The `<dir>/**` families a card keeps provisionally, for the judge to narrow when it starts (HEART-114). */
 export const familiesKey = (project: string, card: string): string => `scope-families:${project}/${card}`;
+/** The folder globs of a card already narrowed, or asked about, because other cards write in them (HEART-160). */
+export const contestedKey = (project: string, card: string): string => `scope-contested:${project}/${card}`;
 
-const Families = z.array(z.object({ glob: z.string(), members: z.array(z.string()) }));
+const Families = z.array(
+  z.object({ glob: z.string(), members: z.array(z.string()), why: z.string().optional() }),
+);
 
 const KEEP = "Keep it as it is";
 const DROP = "Drop it";
@@ -133,8 +143,16 @@ export class ScopeRefresher {
     return this.asking.has(`${project}/${card}`);
   }
 
-  /** Refresh the cards of `statuses` among `cards`; resolves with the list, refreshed cards replaced. */
-  async refreshAll(project: Project, cards: Card[], statuses: ReadonlySet<CardStatus>): Promise<Card[]> {
+  /**
+   * Refresh the cards of `statuses` among `cards`; resolves with the list, refreshed cards replaced. `writers` are the
+   * project's Ready and running cards: a Ready card's folder glob that one of them also writes is narrowed (HEART-160).
+   */
+  async refreshAll(
+    project: Project,
+    cards: Card[],
+    statuses: ReadonlySet<CardStatus>,
+    writers?: readonly Card[],
+  ): Promise<Card[]> {
     const pass = newPass();
     const heads = new Map<string, Promise<{ ref: string; sha: string } | null>>();
     const out: Card[] = [];
@@ -159,7 +177,7 @@ export class ScopeRefresher {
         heads.set(repo.path, head);
       }
       const at = await head;
-      out.push(at ? await this.refresh(project, card, repo.path, at, pass) : card);
+      out.push(at ? await this.refresh(project, card, repo.path, at, pass, writers) : card);
     }
     return out;
   }
@@ -171,11 +189,14 @@ export class ScopeRefresher {
     repoPath: string,
     at: { ref: string; sha: string },
     pass: RefreshPass = newPass(),
+    writers?: readonly Card[],
   ): Promise<Card> {
     const key = `${project.slug}/${card.id}`;
     const busy = this.running.get(key);
     if (busy) return busy;
-    const run = this.refreshOnce(project, card, repoPath, at, pass).finally(() => this.running.delete(key));
+    const run = this.refreshOnce(project, card, repoPath, at, pass, writers).finally(() =>
+      this.running.delete(key),
+    );
     this.running.set(key, run);
     return run;
   }
@@ -221,10 +242,52 @@ export class ScopeRefresher {
     repoPath: string,
     at: { ref: string; sha: string },
     pass: RefreshPass,
+    writers?: readonly Card[],
   ): Promise<Card> {
     if (closed(card.status)) return card;
     const narrowed = await this.narrowOnce(project, card, repoPath, at, pass);
-    return this.refreshSince(project, narrowed, repoPath, at, pass);
+    const refreshed = await this.refreshSince(project, narrowed, repoPath, at, pass);
+    return this.narrowContested(project, refreshed, repoPath, writers);
+  }
+
+  /**
+   * Scope hygiene (HEART-160): a Ready card's folder glob (`dir/**`) over a folder other Ready or running cards
+   * (`writers`) write is narrowed to the files the card needs, through the same path as a split's folder
+   * (narrowAtStart): to the files its text names, or else by the judge, in the background. The card does not start,
+   * and so reserves nothing, until the judge has decided (pending). Each folder glob is narrowed once: a folder the
+   * judge keeps is never asked about again.
+   */
+  private async narrowContested(
+    project: Project,
+    card: Card,
+    repoPath: string,
+    writers: readonly Card[] | undefined,
+  ): Promise<Card> {
+    if (!writers || card.status !== "ready" || this.pending(project.slug, card.id)) return card;
+    const files = this.d.files?.(repoPath);
+    if (!files) return card;
+    const asked = this.contested(project.slug, card.id);
+    const families = contestedFolders(card, writers, files, (entry) => asked.includes(entry));
+    if (families.length === 0) return card;
+    this.d.db.kvSet(
+      contestedKey(project.slug, card.id),
+      JSON.stringify([...asked, ...families.map((f) => f.glob)]),
+    );
+    this.recordFamilies(project.slug, card, families);
+    return this.narrowAtStart(project, card);
+  }
+
+  /** The folder globs of a card already narrowed or asked about because other cards write in them. */
+  private contested(project: string, card: string): string[] {
+    const raw = this.d.db.kvGet(contestedKey(project, card));
+    if (!raw) return [];
+    try {
+      const parsed = z.array(z.string()).safeParse(JSON.parse(raw));
+      return parsed.success ? parsed.data : [];
+    } catch {
+      // Unreadable: the folders are looked at again, which at worst asks the judge once more.
+      return [];
+    }
   }
 
   private async refreshSince(
@@ -387,7 +450,9 @@ export class ScopeRefresher {
     return families.map((f, i) => ({
       id: `f${i + 1}`,
       text: [
-        `${card.id}'s write scope holds ${f.glob}: a merge split a file into these ${f.members.length} files, and the card's text names none of them.`,
+        f.why
+          ? `${card.id}'s write scope holds ${f.glob}, a whole folder of ${f.members.length} files: ${f.why}. The card's text names none of them.`
+          : `${card.id}'s write scope holds ${f.glob}: a merge split a file into these ${f.members.length} files, and the card's text names none of them.`,
         `Which of them does ${card.id} write? Answer "${NARROW}: <path>, <path>" with the paths it needs (only paths of the list below), or "${keepGlob(f.glob)}" when it needs the whole folder.`,
         "",
         ...f.members.map((m) => `- ${m}`),

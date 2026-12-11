@@ -143,15 +143,24 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   or bare `*` segment, other glob syntax, or a scope that ends first (a folder) counts as an overlap. Two scopes that
   both lie in the exclusive paths (migrations, `scheduler.exclusivePaths`) still overlap when one's folder holds the
   other (`scopesMeet` in `scheduler/concurrency.ts`), since those files are ordered by folder. An aged card's
-  reservation uses the same rule, so it holds only the files its globs can match.
+  reservation uses the same rule, so it holds only the files its globs can match, and only while the card could start
+  once what it waits for is free (HEART-160): it is next for all its files and waits only for running cards. An aged
+  card behind another one's reservation holds nothing, so smaller cards take its other files meanwhile.
   Write scopes follow the code (FIX-107, `scheduler/scope-refresh*.ts`) and stay narrow (HEART-114): a merge that
   splits a file into several in one folder adds `<dir>/**` to the scopes that held it, never the list of its
   successors, and the refresh narrows it at once to the successors the card's text names (its title, description or
   criteria, by path or file name). A card that names none keeps `<dir>/**` provisionally; when it starts, the judge
   narrows it (its reason is posted, recorded as the card's decision and audited). A scope an earlier refresh expanded
-  with every successor of a split file is narrowed the same way, once per card. Each change goes in the undo log and
+  with every successor of a split file is narrowed the same way, once per card. The same path narrows contested folders
+  (HEART-160, scope hygiene): a Ready card's folder glob (`dir/**`) over a folder that other Ready or running cards
+  write is narrowed, in the refresh pass, to the tracked files its text names, or else by the judge in the background;
+  meanwhile the card is not startable, so it holds no reservation. Folders of migrations and of files a merge resolves
+  (changelogs, lockfiles) stay whole, and each folder glob is narrowed once (kv `scope-contested:<project>/<card>`): a
+  folder the judge keeps is never asked about again. Each change goes in the undo log and
   the card's lease follows its scope. A Ready card holds at most `scheduler.scopeCap` scope entries
-  (`scheduler/scope-cap.ts`): `create_cards` and `promote_card` refuse a card above it, naming the cap and the count,
+  (`scheduler/scope-cap.ts`), a folder glob counting as the files it matches on the default branch when the heart
+  checks a card before it starts (a piece of a split counts its entries, as the replan checked them):
+  `create_cards` and `promote_card` refuse a card above it, naming the cap and the count,
   and a Ready card above it that the scheduler would start is split first by a replan session
   (`pipeline/replan.ts`, `brain/protocols/replan.md`): the card's issue keeps the first piece, the next pieces are new
   cards chained by `dependsOn`, the last one produces what the card produced and the card's dependents depend on it,
