@@ -360,6 +360,59 @@ export class HeartScheduling {
   }
 
   /**
+   * Start the cards bites deferred (FIX-69), in the queue's order, in the free slots, whether or not their project
+   * eats: a bite asked for them. Each waits until it can start like any card (its dependencies, its edit, a breaker, a
+   * red main, files reserved for an older card, a running card's files); the tick holds them all during a self-update
+   * drain or offline. An entry leaves when its card starts, or when its deferral no longer holds: the card left Ready
+   * (cancelled, blocked, back in the backlog, started elsewhere) or is gone, or its project was removed. A project whose
+   * cards cannot be read keeps its entries. Returns the slots left.
+   */
+  async startQueued(
+    this: Heart,
+    projects: Project[],
+    cardsBy: Map<string, Card[]>,
+    slots: number,
+  ): Promise<number> {
+    const entries = this.biteQueue.list();
+    if (entries.length === 0) return slots;
+    let free = slots;
+    for (const entry of entries) {
+      const key = `${entry.project}/${entry.card}`;
+      const project = projects.find((p) => p.slug === entry.project);
+      if (!project || this.running.has(key)) {
+        this.biteQueue.drop(entry.project, entry.card);
+        continue;
+      }
+      if (this.diskLow || free <= 0) continue;
+      const cards =
+        cardsBy.get(entry.project) ??
+        (await this.cards(project).catch((e: unknown) => {
+          this.problem(e, `card list of ${entry.project} to start ${entry.card}, deferred by a bite`);
+          return null;
+        }));
+      if (!cards) continue;
+      const card = cards.find((c) => c.id === entry.card);
+      if (card?.status !== "ready") {
+        this.biteQueue.drop(entry.project, entry.card);
+        continue;
+      }
+      // Ticks overlap: the entry may have started or been dropped during the await above.
+      if (this.running.has(key) || !this.biteQueue.has(entry.project, entry.card)) continue;
+      const eligible = this.economy.eligible(entry.project);
+      const picked = this.pick(
+        this.asPlanned(entry.project, cards),
+        (c) => c.id === entry.card || eligible(c),
+        (c) => c.id === entry.card,
+      );
+      if (!picked) continue;
+      this.launch(project, picked);
+      if (cardsBy.has(entry.project)) this.markStarted(cardsBy, entry.project, entry.card);
+      free--;
+    }
+    return free;
+  }
+
+  /**
    * The cards to plan with: those a restart interrupted, waiting to resume in their run's status (HEART-22), are
    * planned as Ready cards, so they wait for files and reservations like any card that starts.
    */
@@ -401,6 +454,8 @@ export class HeartScheduling {
     // Every way a card starts passes here: a kill switch or an open breaker refuses it (HEART-36).
     if (this.safetyHold(project.slug, picked.status !== "ready") !== null) return;
     if (picked.status === "ready") this.safety.started(project.slug, picked.id);
+    // Started, by whatever path: it no longer waits in the bite queue (FIX-69).
+    this.biteQueue.drop(project.slug, picked.id);
     if (express) this.express = key;
     this.urgent.delete(key);
     this.preempting.delete(key);
@@ -811,7 +866,12 @@ export class HeartScheduling {
     const signals = this.signals();
     // Cards a restart interrupted can start whether or not their project eats: they count as startable too (an
     // eating project's may be counted twice, which only raises a ceiling maxAgents still caps).
-    const decision = decideParallelism(active, startable + this.resumeList().length, signals, s.scheduler);
+    const decision = decideParallelism(
+      active,
+      startable + this.resumeList().length + this.biteQueue.list().length,
+      signals,
+      s.scheduler,
+    );
     const diskLow = diskLimit(signals.freeDiskGb, s.scheduler.minFreeDiskGb);
     if (diskLow && !this.diskLow) {
       this.machineProblem("ENOSPC", "scheduler", `No new card starts: ${diskLow}.`, "disk.low");
@@ -831,7 +891,9 @@ export class HeartScheduling {
     // A red main's fix starts before anything else, whatever the slots and the write-scope rules (FIX-110).
     if (!holding && !diskLow) this.startMainFixes(projects, cardsBy);
     // Cards a restart interrupted take the free slots before anything new starts.
-    const free = holding ? 0 : await this.resumeRecovered(projects, cardsBy, decision.allowed - active);
+    const resumed = holding ? 0 : await this.resumeRecovered(projects, cardsBy, decision.allowed - active);
+    // Then the cards bites deferred, in their order, ahead of the eat's next pick (FIX-69).
+    const free = holding ? 0 : await this.startQueued(projects, cardsBy, resumed);
     let slots = drain
       ? Math.max(0, decision.allowed - active)
       : holding

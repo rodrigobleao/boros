@@ -72,6 +72,7 @@ import { ReleaseService } from "./release/release";
 import { RunLog } from "./runs/runs";
 import { gatedReleaseHost } from "./safety/release-gate";
 import { Safety } from "./safety/safety";
+import { BiteQueue } from "./scheduler/bite-queue";
 import { ConflictFeedback } from "./scheduler/feedback";
 import { RepoFiles } from "./scheduler/repo-files";
 import { parseScope } from "./scheduler/scope";
@@ -193,6 +194,8 @@ export class Heart extends mixins<HeartMethods>(
   readonly autopilot: Autopilot;
   /** Cards paused for quota, with when each continues: kept across restarts, resumed by the tick (HEART-23). */
   readonly wakeups: QuotaWakeups;
+  /** Cards bites deferred, waiting to start in order; kept across restarts (FIX-69). */
+  readonly biteQueue: BiteQueue;
   /** The loop's tick interval, set by start(): no quota pause holds a timer longer, and a later tick is late. */
   tickMs = 5_000;
   /** How long Ready cards have waited for a write scope, and why (FIX-87). */
@@ -645,6 +648,7 @@ export class Heart extends mixins<HeartMethods>(
       },
     });
     this.wakeups = new QuotaWakeups(d.db, this.now);
+    this.biteQueue = new BiteQueue(d.db, (e) => this.problem(e));
     this.mainHealth = new MainHealthStore(d.db, this.now);
     this.ciHealth = new CiHealth({
       db: d.db,

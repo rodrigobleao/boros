@@ -1,4 +1,4 @@
-import type { CardStatus, FeastState, Project } from "@boros/shared";
+import type { BiteAnswer, CardStatus, FeastState, Project } from "@boros/shared";
 import type { Refuse } from "../events/system";
 import type { Heart } from "../heart";
 import { describePreflight, preflight, unproducedContracts, unproducedReason } from "../scheduler/preflight";
@@ -64,85 +64,7 @@ export class HeartCommands {
     switch (command) {
       case "bite": {
         if (!project) throw new Error("bite needs a project");
-        const cards = await this.cards(project);
-        // With main red, its fix is the next card (FIX-110).
-        const fix = cards.find((c) => c.status === "ready" && this.mainFixes(project.slug).includes(c.id));
-        const target = arg
-          ? cards.find((c) => c.id === arg.replace(/^#/, ""))
-          : (fix ?? this.pick(cards, () => true));
-        if (!target && arg)
-          return refuse(
-            `${arg} is not a card of ${project.slug}. Check the id on the board or with rattle, then bite it again.`,
-          );
-        if (!target) {
-          const safety = this.safetyHold(project.slug, false);
-          if (safety) return refuse(`No card can start: ${safety}.`);
-          // Ready cards that only main's incident holds: say so rather than "no card is ready" (FIX-110).
-          const heldBy = cards
-            .filter((c) => c.status === "ready")
-            .map((c) => this.mainHold(project.slug, c))
-            .find((h) => h !== null);
-          if (heldBy)
-            return refuse(
-              `No card can start yet: ${heldBy}. Follow the fix on the board, or eat ${project.slug}: the other cards start once main is green.`,
-            );
-        }
-        if (!target)
-          return refuse(
-            "No card is ready: they are all blocked, waiting on decisions or the board is empty. Rattle says why for each; retry a blocked card or answer the decisions, then bite again.",
-          );
-        about(target.id);
-        if (target.status !== "ready")
-          return refuse(
-            `${target.id} is ${target.status}, not ready. ${notReadyNext(target.id, target.status)}`,
-          );
-        const unproduced = unproducedContracts(cards).get(target.id);
-        if (unproduced)
-          return refuse(
-            `${target.id} cannot start: ${unproducedReason(unproduced)}. Add a card that produces it, or remove it from what ${target.id} consumes, then bite it again.`,
-          );
-        // A card named by id waits for the same things as one the scheduler picks.
-        const waits = blockers(target, new Map(cards.map((c) => [c.id, c])), frozenContracts(cards));
-        if (waits.length > 0)
-          return refuse(
-            `${target.id} cannot start yet: it waits for ${waits.join(", ")}. Bite those first, or eat ${project.slug}: it starts once they are done.`,
-          );
-        if (this.editing.has(`${project.slug}/${target.id}`))
-          return refuse(`${target.id} is being edited: try again in a moment.`);
-        // A kill switch or an open circuit breaker holds the project's cards (HEART-36).
-        const safety = this.safetyHold(project.slug, false);
-        if (safety) {
-          const next = this.safety.killReason(project.slug)
-            ? `Release it with \`boros revive${this.safety.kill.global() ? "" : ` ${project.slug}`}\``
-            : `Wait for its half-open try, or close the breaker (POST /api/safety/breakers/${project.slug}/close)`;
-          return refuse(`${target.id} cannot start: ${safety}. ${next}, then bite it again.`);
-        }
-        // Main is red: nothing but its fix starts (FIX-110).
-        const held = this.mainHold(project.slug, target);
-        if (held) {
-          const next = fix ? `Bite ${fix.id} to fix main now, or eat ${project.slug}` : `Eat ${project.slug}`;
-          return refuse(
-            `${target.id} cannot start yet: ${held}. ${next}: ${target.id} starts once main is green.`,
-          );
-        }
-        // Files reserved for a card that waited longer are not taken by a bite either (FIX-99); a red main's fix takes
-        // them anyway, since every card waits on it (FIX-110).
-        const eligible = this.economy.eligible(project.slug);
-        const reserved =
-          arg && !this.mainFixes(project.slug).includes(target.id)
-            ? this.reservedReason(cards, target.id, (c) => c.id === target.id || eligible(c))
-            : null;
-        if (reserved)
-          return refuse(
-            `${target.id} cannot start yet: ${reserved}. Bite it again once they are free, or eat ${project.slug} to start it then.`,
-          );
-        if (this.updater.holding())
-          return refuse(`${target.id} waits: ${this.updateStatus()} Bite it again after the restart.`);
-        // Offline, nothing new starts (FIX-77).
-        const offline = this.connectivity.statusLine();
-        if (offline) return refuse(`${target.id} waits: ${offline} Bite it again once boros is back online.`);
-        this.launch(project, target);
-        return `Next: ${target.id} ${target.title} (${target.type}, ${target.version}).`;
+        return (await this.biteCard(project, arg, refuse, about)).text;
       }
       case "eat": {
         if (!project) throw new Error("eat needs a project");
@@ -190,6 +112,177 @@ export class HeartCommands {
         return `Started ${command} in the boros chat.`;
       }
     }
+  }
+
+  /**
+   * A bite with what it did (FIX-69): started, refused, or deferred into the start queue. The app and the CLI ask for
+   * this; `command` answers the same bite with its text only.
+   */
+  async bite(
+    this: Heart,
+    projectSlug: string,
+    arg?: string,
+    actor: "user" | "head" = "user",
+  ): Promise<BiteAnswer> {
+    const holder: { answer: BiteAnswer | null } = { answer: null };
+    const text = await this.systemEvents.command(
+      { project: this.eventProject(projectSlug), actor, command: "bite" },
+      async (refuse, about) => {
+        const answer = await this.biteCard(this.projects.get(projectSlug), arg, refuse, about);
+        holder.answer = answer;
+        return answer.text;
+      },
+    );
+    return holder.answer ?? { outcome: "refused", card: null, text, startsWhen: null, startsAt: null };
+  }
+
+  /**
+   * Bite a card, or the next one: start it now, refuse it with what to do first (it is not a Ready card of the
+   * project, a contract it consumes has no producer, a kill switch holds it), or defer it. A deferred card waits for
+   * something that ends by itself (cards it depends on, its edit, an open breaker, a red main, files reserved for an
+   * older card, a self-update's restart, the connection): it joins the persisted start queue, and the tick starts it
+   * once it can, ahead of the eat's next pick, even after a restart (FIX-69).
+   */
+  async biteCard(
+    this: Heart,
+    project: Project,
+    arg: string | undefined,
+    refuse: Refuse,
+    about: (card: string) => void,
+  ): Promise<BiteAnswer> {
+    const refused = (card: string | null, text: string): BiteAnswer => ({
+      outcome: "refused",
+      card,
+      text: refuse(text),
+      startsWhen: null,
+      startsAt: null,
+    });
+    const cards = await this.cards(project);
+    // With main red, its fix is the next card (FIX-110).
+    const fix = cards.find((c) => c.status === "ready" && this.mainFixes(project.slug).includes(c.id));
+    const target = arg
+      ? cards.find((c) => c.id === arg.replace(/^#/, ""))
+      : (fix ?? this.pick(cards, () => true));
+    if (!target && arg)
+      return refused(
+        null,
+        `${arg} is not a card of ${project.slug}. Check the id on the board or with rattle, then bite it again.`,
+      );
+    if (!target) {
+      const safety = this.safetyHold(project.slug, false);
+      if (safety) return refused(null, `No card can start: ${safety}.`);
+      // Ready cards that only main's incident holds: say so rather than "no card is ready" (FIX-110).
+      const heldBy = cards
+        .filter((c) => c.status === "ready")
+        .map((c) => this.mainHold(project.slug, c))
+        .find((h) => h !== null);
+      if (heldBy)
+        return refused(
+          null,
+          `No card can start yet: ${heldBy}. Follow the fix on the board, or eat ${project.slug}: the other cards start once main is green.`,
+        );
+      return refused(
+        null,
+        "No card is ready: they are all blocked, waiting on decisions or the board is empty. Rattle says why for each; retry a blocked card or answer the decisions, then bite again.",
+      );
+    }
+    about(target.id);
+    const id = target.id;
+    if (target.status !== "ready")
+      return refused(id, `${id} is ${target.status}, not ready. ${notReadyNext(id, target.status)}`);
+    const unproduced = unproducedContracts(cards).get(id);
+    if (unproduced)
+      return refused(
+        id,
+        `${id} cannot start: ${unproducedReason(unproduced)}. Add a card that produces it, or remove it from what ${id} consumes, then bite it again.`,
+      );
+    // A kill switch holds the project's cards until the user releases it (HEART-36): nothing to wait for by itself.
+    if (this.safety.killReason(project.slug)) {
+      const safety = this.safetyHold(project.slug, false) ?? "a kill switch is engaged";
+      return refused(
+        id,
+        `${id} cannot start: ${safety}. Release it with \`boros revive${this.safety.kill.global() ? "" : ` ${project.slug}`}\`, then bite it again.`,
+      );
+    }
+    const deferred = (text: string, startsWhen: string | null, startsAt: Date | null = null): BiteAnswer => {
+      this.biteQueue.defer({
+        project: project.slug,
+        card: id,
+        source: arg ? "bite" : "pick",
+        reason: text,
+        startsWhen,
+        startsAt: startsAt?.toISOString() ?? null,
+        at: this.now().toISOString(),
+      });
+      return {
+        outcome: "deferred",
+        card: id,
+        text: refuse(text),
+        startsWhen,
+        startsAt: startsAt?.toISOString() ?? null,
+      };
+    };
+    // A card named by id waits for the same things as one the scheduler picks.
+    const waits = blockers(target, new Map(cards.map((c) => [c.id, c])), frozenContracts(cards));
+    if (waits.length > 0)
+      return deferred(
+        `${id} cannot start yet: it waits for ${waits.join(", ")}. Bite those first, or eat ${project.slug}: it starts once they are done.`,
+        `once ${waits.map((w) => w.replace(/ \(.*\)$/, "")).join(", ")} ${waits.length === 1 ? "is" : "are"} done`,
+      );
+    if (this.editing.has(`${project.slug}/${id}`))
+      return deferred(`${id} is being edited: it starts once the edit is saved.`, "once its edit is saved");
+    // An open circuit breaker holds new cards until its half-open try (HEART-36).
+    const safety = this.safetyHold(project.slug, false);
+    if (safety)
+      return deferred(
+        `${id} cannot start: ${safety}. It starts once the breaker lets cards through again (or close it: POST /api/safety/breakers/${project.slug}/close).`,
+        "once the circuit breaker closes",
+      );
+    // Main is red: nothing but its fix starts (FIX-110).
+    const held = this.mainHold(project.slug, target);
+    if (held) {
+      const next = fix ? `Bite ${fix.id} to fix main now` : "Follow the fix on the board";
+      return deferred(
+        `${id} cannot start yet: ${held}. ${next}: ${id} starts once main is green.`,
+        "once main is green",
+      );
+    }
+    // Files reserved for a card that waited longer are not taken by a bite either (FIX-99); a red main's fix takes
+    // them anyway, since every card waits on it (FIX-110).
+    const eligible = this.economy.eligible(project.slug);
+    const reserved =
+      arg && !this.mainFixes(project.slug).includes(id)
+        ? this.reservedReason(cards, id, (c) => c.id === id || eligible(c))
+        : null;
+    if (reserved)
+      return deferred(
+        `${id} cannot start yet: ${reserved}. It starts by itself once they are free.`,
+        "once the files reserved for an older card are free",
+      );
+    if (this.updater.holding()) {
+      // The restart comes once the drain ends, at its deadline at the latest.
+      const drain = this.updater.drain();
+      return deferred(
+        `${id} waits: ${this.updateStatus()} It starts by itself after the update restart.`,
+        "after the update restart",
+        drain ? new Date(drain.deadline) : null,
+      );
+    }
+    // Offline, nothing new starts (FIX-77).
+    const offline = this.connectivity.statusLine();
+    if (offline)
+      return deferred(
+        `${id} waits: ${offline} It starts by itself once boros is back online.`,
+        "once boros is back online",
+      );
+    this.launch(project, target);
+    return {
+      outcome: "started",
+      card: id,
+      text: `Next: ${id} ${target.title} (${target.type}, ${target.version}).`,
+      startsWhen: null,
+      startsAt: null,
+    };
   }
 
   /** What eat did: the cards now running, or why none could start. */

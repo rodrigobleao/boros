@@ -152,6 +152,49 @@ describe("boros control commands", () => {
     });
   });
 
+  it.each([
+    [
+      "started",
+      {
+        outcome: "started",
+        card: "FIX-3",
+        text: "Next: FIX-3 A fix (fix, v0.2).",
+        startsWhen: null,
+        startsAt: null,
+      },
+      "Next: FIX-3 A fix (fix, v0.2).",
+    ],
+    [
+      "refused",
+      {
+        outcome: "refused",
+        card: "FIX-3",
+        text: "FIX-3 is done, not ready.",
+        startsWhen: null,
+        startsAt: null,
+      },
+      "Refused: FIX-3 is done, not ready.",
+    ],
+    [
+      "deferred",
+      {
+        outcome: "deferred",
+        card: "FIX-3",
+        text: "FIX-3 waits: boros is updating.",
+        startsWhen: "after the update restart",
+        startsAt: "2026-12-11T10:00:00.000Z",
+      },
+      "Deferred: FIX-3 waits: boros is updating.\nFIX-3 waits in the start queue and starts by itself after the update restart (expected by 2026-12-11T10:00:00.000Z).",
+    ],
+  ])("prints a %s bite with what it did", async (_outcome, bite, printed) => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ reply: bite.text, bite })));
+    const out = await sendControl(
+      { token: "t", port: 7414, fetch },
+      { path: "/api/cli/command", body: { project: "boros", command: "bite", arg: "FIX-3" } },
+    );
+    expect(out).toBe(printed);
+  });
+
   it("fails with the heart's error", async () => {
     const fetch = vi.fn(async () => new Response(JSON.stringify({ error: "no such card" }), { status: 404 }));
     await expect(

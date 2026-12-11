@@ -1,4 +1,4 @@
-import { HeartRuns } from "@boros/shared";
+import { BiteAnswer, HeartRuns } from "@boros/shared";
 import type { HomeSource } from "../paths";
 import { type WaitStatus, waitingMessage } from "../volume/wait";
 
@@ -131,7 +131,20 @@ export async function sendControl(deps: ControlDeps, request: ControlRequest): P
     return typeof value === "string" ? value : "";
   };
   if (!res.ok) throw new HeartAnswerError(field("error") || `the heart answered ${res.status}`);
+  const bite = BiteAnswer.safeParse(
+    typeof data === "object" && data !== null ? Reflect.get(data, "bite") : undefined,
+  );
+  if (bite.success) return biteText(bite.data);
   return field("reply") || "ok";
+}
+
+/** What `boros bite` prints (FIX-69): the heart's reply, saying whether the card was refused or deferred, and when a deferred card starts. */
+export function biteText(answer: BiteAnswer): string {
+  if (answer.outcome === "started") return answer.text;
+  if (answer.outcome === "refused") return `Refused: ${answer.text}`;
+  const when = answer.startsWhen ?? "once nothing holds it";
+  const at = answer.startsAt ? ` (expected by ${answer.startsAt})` : "";
+  return `Deferred: ${answer.text}\n${answer.card ?? "The card"} waits in the start queue and starts by itself ${when}${at}.`;
 }
 
 /** What the running heart says it runs (GET /api/health); rejects when it does not answer. */

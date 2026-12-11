@@ -5,6 +5,7 @@ import {
   Card,
   CardAttempts,
   type CardStatus,
+  CommandReply,
   type SessionInfo,
   withCardPriority,
 } from "@boros/shared";
@@ -358,5 +359,113 @@ describe("priority and rank in card actions and the card edit (HEART-121)", () =
     expect(t.priorityOf("APP-1")).toEqual({ priority: "critical", rank: null, priorityCritical: true });
     expect((await t.edit("APP-1", { priorityCritical: false })).status).toBe(200);
     expect(t.priorityOf("APP-1")).toEqual({ priority: "normal", rank: null, priorityCritical: false });
+  });
+});
+
+/** A real heart with Ready cards whose fangs end blocked at once, and the app with a CLI token. */
+async function biting(cards: Array<Partial<Card> & { id: string }>) {
+  const t = heartSetup({
+    respond: (opts) => (opts.level === "executor" ? report("blocked", { summary: "stop here" }) : "ok"),
+  });
+  const project = t.heart.projects.get("app");
+  for (const [i, c] of cards.entries())
+    await t.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard(c.id),
+        writeScope: [`src/${c.id}/**`],
+        project: "app",
+        status: "ready",
+        createdAt: `2026-12-0${i + 1}T00:00:00Z`,
+        ...c,
+      }),
+    );
+  const token = "a".repeat(64);
+  const { app } = createApp({
+    heart: t.heart,
+    settings: t.settings,
+    passkeys: {} as never,
+    uiDist: join(t.root, "no-ui"),
+    settingsRepo: t.paths.settingsRepo,
+    authDisabled: true,
+    cliToken: token,
+  });
+  const post = async (path: string, body: unknown) => {
+    const r = await app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    return CommandReply.parse(await r.json());
+  };
+  const board = async () => Card.array().parse(await (await app.request("/api/projects/app/cards")).json());
+  return { ...t, project, post, board };
+}
+
+describe("a bite answers started, refused or deferred (FIX-69)", () => {
+  afterEach(stopHeart);
+
+  it("answers each outcome on the app route, and queues the deferred card", async () => {
+    const t = await biting([
+      { id: "APP-1" },
+      { id: "APP-2", dependsOn: ["APP-1"] },
+      { id: "APP-3", status: "blocked" },
+    ]);
+    const bite = (card: string) => t.post("/api/command", { project: "app", command: "bite", arg: card });
+
+    const deferred = await bite("APP-2");
+    expect(deferred.bite).toMatchObject({
+      outcome: "deferred",
+      card: "APP-2",
+      startsWhen: "once APP-1 is done",
+    });
+    expect(deferred.reply).toBe(deferred.bite?.text);
+    expect(t.heart.biteQueue.list().map((e) => e.card)).toEqual(["APP-2"]);
+
+    const refused = await bite("APP-3");
+    expect(refused.bite).toMatchObject({
+      outcome: "refused",
+      card: "APP-3",
+      startsWhen: null,
+      startsAt: null,
+    });
+    expect(refused.reply).toContain("APP-3 is blocked, not ready");
+
+    const started = await bite("APP-1");
+    expect(started.bite).toMatchObject({ outcome: "started", card: "APP-1" });
+    expect(started.reply).toMatch(/^Next: APP-1 /);
+    await t.heart.idle();
+  });
+
+  it("answers deferred 'after the update restart' to `boros bite` during an update drain", async () => {
+    const t = await biting([{ id: "APP-1" }]);
+    t.heart.updater.holding = () => true;
+    const answer = await t.post("/api/cli/command", { project: "app", command: "bite", arg: "APP-1" });
+    expect(answer.bite).toMatchObject({
+      outcome: "deferred",
+      card: "APP-1",
+      startsWhen: "after the update restart",
+    });
+    expect(answer.reply).toContain("after the update restart");
+    expect(t.heart.runningCards()).toEqual([]);
+    expect(t.heart.biteQueue.list().map((e) => e.card)).toEqual(["APP-1"]);
+  });
+
+  it("sends queued Ready cards with their place and wait reason, and finished cards with their done time", async () => {
+    const t = await biting([{ id: "APP-1" }, { id: "APP-2", dependsOn: ["APP-1"] }, { id: "APP-3" }]);
+    await t.post("/api/command", { project: "app", command: "bite", arg: "APP-2" });
+    const three = t.backend.cards.get("app/APP-3");
+    if (!three) throw new Error("APP-3 is missing");
+    await t.heart.setCardStatus(t.project, three, "done", { merged: false });
+    const board = await t.board();
+    const of = (id: string) => board.find((c) => c.id === id);
+    expect(of("APP-2")?.startQueue).toEqual({
+      position: 1,
+      reason: expect.stringContaining("it waits for APP-1"),
+    });
+    expect(of("APP-1")?.startQueue).toMatchObject({ position: 2 });
+    expect(of("APP-3")?.startQueue).toBeUndefined();
+    expect(of("APP-3")?.doneAt).toEqual(expect.any(String));
+    expect(of("APP-1")?.doneAt).toBeUndefined();
   });
 });

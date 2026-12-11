@@ -58,6 +58,44 @@ export class HeartCards {
     return cards;
   }
 
+  /**
+   * The board's cards with what the board shows besides storage (FIX-69): each queued Ready card's place in the queue
+   * of cards waiting to start, and why it waits (the cards bites deferred first, in their order, then the scheduler's
+   * queue); and when each done or cancelled card was merged or closed, if its status change was recorded.
+   */
+  async boardView(this: Heart, project: Project): Promise<Card[]> {
+    const cards = await this.boardCards(project);
+    const ready = new Set(cards.filter((c) => c.status === "ready").map((c) => c.id));
+    const places = new Map<string, NonNullable<Card["startQueue"]>>();
+    for (const e of this.biteQueue.list(project.slug))
+      if (ready.has(e.card) && !places.has(e.card))
+        places.set(e.card, { position: places.size + 1, reason: e.reason });
+    for (const line of this.queueOf(project.slug, cards))
+      if (ready.has(line.card) && !places.has(line.card))
+        places.set(line.card, {
+          position: places.size + 1,
+          reason: this.scopeWaits.reason(project.slug, line.card) ?? line.reason,
+        });
+    const doneAt = this.doneTimes(project.slug);
+    return cards.map((c) => {
+      const place = c.status === "ready" ? places.get(c.id) : undefined;
+      const done = c.status === "done" || c.status === "cancelled" ? doneAt.get(c.id) : undefined;
+      return { ...c, ...(place ? { startQueue: place } : {}), ...(done ? { doneAt: done } : {}) };
+    });
+  }
+
+  /** When each card of the project last became done or cancelled, from the event log (ADR 0072). */
+  doneTimes(this: Heart, project: string): Map<string, string> {
+    const rows = this.d.db.all<{ card: string; at: string }>(
+      `SELECT card, MAX(at) AS at FROM events
+       WHERE project = ? AND card IS NOT NULL AND kind = 'card.status_changed'
+         AND json_extract(data, '$.to') IN ('done', 'cancelled')
+       GROUP BY card`,
+      project,
+    );
+    return new Map(rows.map((r) => [r.card, r.at]));
+  }
+
   cachedCards(this: Heart, project: string): Card[] {
     return this.d.db
       .all<{ json: string }>("SELECT json FROM cards WHERE project = ? ORDER BY rowid", project)
