@@ -77,10 +77,10 @@ describe("GitHub native card fields", () => {
     expect(gh.boards[0]?.title).toBe(boardTitle(project));
     expect(gh.boards[0]?.fields.map((f) => f.name).sort()).toEqual([
       "Card status",
+      "Card type",
       "Lane",
       "Priority",
       "Risk",
-      "Type",
     ]);
     expect([...gh.labels.values()].every((s) => s.size === 0)).toBe(true);
     expect(gh.issues.every((i) => i.labels.length === 0)).toBe(true);

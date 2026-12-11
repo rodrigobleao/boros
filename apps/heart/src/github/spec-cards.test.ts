@@ -149,7 +149,7 @@ describe("spec-backed card issues", () => {
       "Card status": "backlog",
       Priority: "normal",
       Lane: "long-term",
-      Type: "fix",
+      "Card type": "fix",
       Risk: "low",
     });
     const [read] = await store.listCards(project);
