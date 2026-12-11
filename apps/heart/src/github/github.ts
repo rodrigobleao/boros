@@ -75,6 +75,22 @@ function logText(data: unknown): string {
 /** Conclusions of a check or run that did not pass. */
 const UNSUCCESSFUL = new Set(["failure", "cancelled", "timed_out", "startup_failure"]);
 
+/** GitHub's refusal of a rerun of a run, or a job of a run, that is still going ("… is already running"). */
+const ALREADY_RUNNING = /already running/i;
+
+/**
+ * Ask GitHub to run `target` again. One that is already running counts as requested (FIX-220): its checks report the
+ * result all the same.
+ */
+async function requestRerun(target: string, request: () => Promise<unknown>): Promise<void> {
+  try {
+    await request();
+  } catch (e) {
+    if (e instanceof RequestError && e.status === 403 && ALREADY_RUNNING.test(e.message)) return;
+    throw new Error(`could not rerun ${target}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+  }
+}
+
 /**
  * Every GitHub operation goes through the heart, never through an agent: agents hold no GitHub credentials
  * (decision 35). The token is the one the GitHub CLI already has (`gh auth token`).
@@ -323,7 +339,9 @@ export class GitHub {
   /** Run one GitHub Actions job again on the same commit (with the jobs that depend on it). */
   async rerunJob(fullName: string, jobId: number): Promise<void> {
     const { owner, repo } = this.split(fullName);
-    await this.octokit.rest.actions.reRunJobForWorkflowRun({ owner, repo, job_id: jobId });
+    await requestRerun(`job ${jobId} in ${fullName}`, () =>
+      this.octokit.rest.actions.reRunJobForWorkflowRun({ owner, repo, job_id: jobId }),
+    );
   }
 
   /** The failed checks of a ref, with the log of each GitHub Actions job: why a log is missing, otherwise. */
@@ -375,7 +393,9 @@ export class GitHub {
       const runs = await this.octokit.rest.actions.listWorkflowRunsForRepo({ owner, repo, check_suite_id });
       for (const run of runs.data.workflow_runs)
         if (UNSUCCESSFUL.has(run.conclusion ?? ""))
-          await this.octokit.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
+          await requestRerun(`run ${run.id} of ${ref} in ${fullName}`, () =>
+            this.octokit.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id }),
+          );
     }
   }
 
@@ -392,7 +412,9 @@ export class GitHub {
       const runs = await this.octokit.rest.actions.listWorkflowRunsForRepo({ owner, repo, check_suite_id });
       for (const run of runs.data.workflow_runs)
         if (run.conclusion === "failure" || run.conclusion === "timed_out")
-          await this.octokit.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
+          await requestRerun(`run ${run.id} of ${ref} in ${fullName}`, () =>
+            this.octokit.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id }),
+          );
     }
   }
 
