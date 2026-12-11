@@ -193,12 +193,15 @@ export class HeartCards {
     project: string,
     c: Card,
     was: CardStatus | null = this.cachedCard(project, c.id)?.status ?? null,
+    /** Writes that must commit or roll back with the card's row. */
+    withIt?: () => void,
   ): void {
     // A savepoint, not Db.tx: it also nests inside the transaction of replaceCards.
     this.d.db.raw.exec("SAVEPOINT cache_card");
     try {
       this.writeCachedCard(project, c);
       this.syncLease(project, c);
+      withIt?.();
       this.d.db.raw.exec("RELEASE cache_card");
     } catch (e) {
       this.d.db.raw.exec("ROLLBACK TO cache_card; RELEASE cache_card");
@@ -253,7 +256,12 @@ export class HeartCards {
     }
   }
 
-  /** `merged: false`: the card is done without a merge of its own, so the digest does not list it as merged. */
+  /**
+   * Move a card to `status`: on the backend, then in the cache together with the one `card.status_changed` event of
+   * the change, in one transaction (ADR 0072). Every status change boros makes goes through here; a card already in
+   * `status` records nothing. `merged: false`: the card is done without a merge of its own, so the digest does not
+   * list it as merged.
+   */
   async setCardStatus(
     this: Heart,
     project: Project,
@@ -261,7 +269,24 @@ export class HeartCards {
     status: CardStatus,
     { merged = true }: { merged?: boolean } = {},
   ): Promise<void> {
+    const was = this.cachedCard(project.slug, card.id)?.status ?? null;
+    const seen = this.events.lastStatusChange(project.slug, card.id)?.seq ?? 0;
     await this.backend.setStatus(project, card, status);
+    // Read after the write: another call or a reconcile may have moved the card while it was on its way.
+    const cached = this.cachedCard(project.slug, card.id);
+    const last = this.events.lastStatusChange(project.slug, card.id);
+    const recorded = last !== null && last.seq > seen && last.to === status;
+    const from = cached && cached.status !== status ? cached.status : was;
+    this.cacheCard(project.slug, { ...(cached ?? card), status }, cached?.status ?? null, () => {
+      if (recorded || from === status) return;
+      this.events.append({
+        kind: "card.status_changed",
+        project: project.slug,
+        card: card.id,
+        actor: "heart",
+        data: { from, to: status },
+      });
+    });
     // A cancelled card leaves no pull request open, whoever cancelled it; its branch keeps the work.
     if (status === "cancelled") {
       // A lessons card waiting for approval is no running card: release its wait, so it sees it was cancelled.
@@ -279,12 +304,6 @@ export class HeartCards {
           .comment(project, card, `Closed its pull request(s): ${closed.map((n) => `#${n}`).join(", ")}.`)
           .catch(() => {});
     }
-    const row = this.d.db.get<{ json: string }>(
-      "SELECT json FROM cards WHERE project = ? AND id = ?",
-      project.slug,
-      card.id,
-    );
-    this.cacheCard(project.slug, { ...(row ? (JSON.parse(row.json) as Card) : card), status });
     if (status === "done" && merged) this.digest.recordMerged(project.slug, card);
     this.hub.publish({ type: "card.updated", project: project.slug, cardId: card.id, status }, project.slug);
   }

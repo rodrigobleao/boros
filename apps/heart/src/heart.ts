@@ -333,8 +333,8 @@ export class Heart extends mixins<HeartMethods>(
           const issue = card.issue ?? this.cachedCard(project.slug, card.id)?.issue;
           this.cacheCard(project.slug, issue ? { ...card, issue } : card);
         },
-        status: (project, card, status) =>
-          this.cacheCard(project.slug, { ...(this.cachedCard(project.slug, card.id) ?? card), status }),
+        // setCardStatus, the only writer of a status, caches it in the transaction of its event (ADR 0072).
+        status: () => {},
         changed: (project) => {
           this.reconciler.touched(project.slug);
           this.wake();

@@ -301,16 +301,15 @@ export class HeartActions {
         const over = refuseOverCap([promoted], this.d.settings.get().scheduler.scopeCap);
         if (over) throw new Error(over);
         const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug) };
-        await this.backend.updateCard(project, ready);
-        this.cacheCard(project.slug, ready);
+        // The fields first, still in the backlog: the move to Ready is a status change, with its event.
+        const planned: Card = { ...ready, status: "backlog" };
+        await this.backend.updateCard(project, planned);
+        this.cacheCard(project.slug, planned);
+        await this.setCardStatus(project, planned, "ready");
         await this.backend.comment(
           project,
           ready,
           `### boros promoted this card from the ${card.backlog ?? "near-term"} backlog to Ready`,
-        );
-        this.hub.publish(
-          { type: "card.updated", project: project.slug, cardId: ready.id, status: ready.status },
-          project.slug,
         );
         const entry = this.audit(project.slug, ready.id, "promote_card", describeAction(action), card);
         note(projectSlug, `Promoted ${ready.id} to Ready (risk ${ready.risk}).${auditNote([entry.id])}`);
