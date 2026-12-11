@@ -345,9 +345,24 @@ export const AUDITED_ACTIONS = [
   // The user's own actions on the sweep ledger from the digest (HEART-126): undone like a head's.
   "promote_sweep_item",
   "drop_sweep_item",
+  // Operator actions (ADR 0043, HEART-77). Project-wide ones name the project in `card`.
+  "eat",
+  "bite",
+  "bask",
+  "resume_quota",
+  "pause_interviews",
+  "resume_interviews",
+  "skip_interview",
+  "requeue_interview",
 ] as const;
 export const AuditedAction = z.enum(AUDITED_ACTIONS);
 export type AuditedAction = z.infer<typeof AuditedAction>;
+
+/**
+ * Audited actions listed without undo: a reply stays sent, a bitten card is stopped by cancelling it, and quota pauses
+ * a resume ended come back by themselves when the quota is used up.
+ */
+export const IRREVERSIBLE_ACTIONS: readonly AuditedAction[] = ["reply_fang", "bite", "resume_quota"];
 
 /** One executed head action in the undo log. */
 export const UndoEntry = z.object({
@@ -357,7 +372,7 @@ export const UndoEntry = z.object({
   action: AuditedAction,
   /** What the head did, as the user reads it. */
   summary: z.string(),
-  /** A reply to a fang cannot be taken back: it is listed without undo. */
+  /** An IRREVERSIBLE_ACTIONS entry (a reply to a fang, a bite, a quota resume) is listed without undo. */
   undoable: z.boolean(),
   at: z.string(),
   undoneAt: z.string().nullable(),

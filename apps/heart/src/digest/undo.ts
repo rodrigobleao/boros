@@ -1,4 +1,12 @@
-import { type Card, cardPriority, type Project, type UndoEntry, withPriorityChange } from "@boros/shared";
+import {
+  type Card,
+  cardPriority,
+  type OperatorAction,
+  type OperatorResult,
+  type Project,
+  type UndoEntry,
+  withPriorityChange,
+} from "@boros/shared";
 import type { UndoLog, UndoRecord } from "./undo-log";
 
 /** What undoing needs from the heart: reading cards and changing them as a head action would. */
@@ -25,6 +33,31 @@ export interface UndoDeps {
    * line. Absent: sweep items cannot be undone.
    */
   reopenSweepItem?: (entry: UndoEntry) => string;
+  /**
+   * Run an operator action without auditing it (HEART-77): an undo is recorded on the entry it takes back. Absent:
+   * operator actions cannot be undone.
+   */
+  operate?: (action: OperatorAction) => Promise<OperatorResult>;
+}
+
+/** Operator actions undone by another one: eat and bask, and the interview queue's pairs (HEART-77). */
+const INVERSE = {
+  eat: "bask",
+  bask: "eat",
+  pause_interviews: "resume_interviews",
+  resume_interviews: "pause_interviews",
+  skip_interview: "requeue_interview",
+  requeue_interview: "skip_interview",
+} as const;
+
+/** The operator action that takes back an entry, or null when the entry is no invertible operator action. */
+export function inverseAction(entry: UndoEntry): OperatorAction | null {
+  if (!(entry.action in INVERSE)) return null;
+  const action = INVERSE[entry.action as keyof typeof INVERSE];
+  const reason = `The user undid ${entry.id}: ${entry.summary}`;
+  return action === "skip_interview" || action === "requeue_interview"
+    ? { action, project: entry.project, card: entry.card, reason }
+    : { action, project: entry.project, reason };
 }
 
 /** Statuses a card can hold with no fang running it. */
@@ -44,7 +77,18 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
   const { entry, before } = record;
   if (entry.undoneAt) throw new Error(`${id} was already undone: ${entry.undoNote ?? ""}`);
   if (!entry.undoable)
-    throw new Error(`${id} (${entry.action}) cannot be undone: a reply to a fang stays sent`);
+    throw new Error(
+      entry.action === "reply_fang"
+        ? `${id} (${entry.action}) cannot be undone: a reply to a fang stays sent`
+        : `${id} (${entry.action}) cannot be undone`,
+    );
+  const inverse = inverseAction(entry);
+  if (inverse) {
+    if (!d.operate) throw new Error(`${id} (${entry.action}) cannot be undone here`);
+    const result = await d.operate(inverse);
+    if (!result.ok) throw new Error(`${id} cannot be undone: ${result.refused}`);
+    return d.log.markUndone(id, result.changes);
+  }
   const reopen = (): string => {
     if (!d.reopenSweepItem) throw new Error(`${id} (${entry.action}) cannot be undone here`);
     return d.reopenSweepItem(entry);
@@ -128,6 +172,15 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
       note = `${await cancel()} ${reopen()}`;
       break;
     case "reply_fang":
+    case "bite":
+    case "resume_quota":
+    // Taken back by their inverse above.
+    case "eat":
+    case "bask":
+    case "pause_interviews":
+    case "resume_interviews":
+    case "skip_interview":
+    case "requeue_interview":
       throw new Error(`${id} cannot be undone`);
   }
   return d.log.markUndone(id, note);

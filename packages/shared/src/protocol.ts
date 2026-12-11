@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CARD_REF } from "./card-ref";
 import {
   AttemptState,
   BacklogLane,
@@ -80,6 +81,79 @@ export type RunCommandAction = z.infer<typeof RunCommandAction>;
 export function commandLine({ command, card, lane }: RunCommandAction): string {
   return [command === "lick_all" ? "lick all" : command, card, lane].filter(Boolean).join(" ");
 }
+
+const OperatorProject = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]*$/, "a project slug")
+  .optional();
+const OperatorCard = z.string().trim().regex(CARD_REF, "#12, repo#12 or an old AREA-N id");
+const OperatorReason = z.string().trim().min(1).max(2_000);
+
+/**
+ * Operator actions (ADR 0043, HEART-77): what a head, the operator, the CLI and the UI may do to run boros, on one
+ * audited command path. Each runs at once, is written to the undo log with its reason and shows in the digest.
+ * `project` defaults to the chat's own project; a project's chat may only name its own.
+ */
+export const OPERATOR_ACTION_SCHEMAS = [
+  /** Start the project's eat: Ready cards start as agents and quota allow (`boros eat`). */
+  z.strictObject({ action: z.literal("eat"), project: OperatorProject, reason: OperatorReason }),
+  /** Start one Ready card now (`boros bite <card>`); it is refused, or deferred, for the same reasons. */
+  z.strictObject({
+    action: z.literal("bite"),
+    project: OperatorProject,
+    card: OperatorCard,
+    reason: OperatorReason,
+  }),
+  /** Pause the project's eat: running cards finish, no new card starts (`boros bask`). */
+  z.strictObject({ action: z.literal("bask"), project: OperatorProject, reason: OperatorReason }),
+  /** End the project's quota pauses now (`boros resume`): they pause again by themselves if the quota is used up. */
+  z.strictObject({ action: z.literal("resume_quota"), project: OperatorProject, reason: OperatorReason }),
+  /** Hold the project's lick all: no new interview chat opens; open interviews continue. */
+  z.strictObject({
+    action: z.literal("pause_interviews"),
+    project: OperatorProject,
+    reason: OperatorReason,
+  }),
+  /** Let a paused lick all open interviews again. */
+  z.strictObject({
+    action: z.literal("resume_interviews"),
+    project: OperatorProject,
+    reason: OperatorReason,
+  }),
+  /** Take one entry out of lick all's turn: its slot is freed, its chat archived and it is marked skipped. */
+  z.strictObject({
+    action: z.literal("skip_interview"),
+    project: OperatorProject,
+    card: OperatorCard,
+    reason: OperatorReason,
+  }),
+  /** Put a skipped or failed (gave up) entry back at the end of lick all's queue. */
+  z.strictObject({
+    action: z.literal("requeue_interview"),
+    project: OperatorProject,
+    card: OperatorCard,
+    reason: OperatorReason,
+  }),
+] as const;
+
+export const OperatorAction = z.discriminatedUnion("action", OPERATOR_ACTION_SCHEMAS);
+export type OperatorAction = z.infer<typeof OperatorAction>;
+export const OPERATOR_ACTIONS = OPERATOR_ACTION_SCHEMAS.map((s) => s.shape.action.value);
+
+/** Whether a head action is an operator action. */
+export function isOperatorAction(action: { action: string }): action is OperatorAction {
+  return (OPERATOR_ACTIONS as readonly string[]).includes(action.action);
+}
+
+/**
+ * What an operator action did: `ok` with the changes, in words, and the undo entry that records them (null when it
+ * changed nothing); or refused with the reason, and nothing changed.
+ */
+export const OperatorResult = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), changes: z.string(), undo: z.string().nullable() }),
+  z.object({ ok: z.literal(false), refused: z.string() }),
+]);
+export type OperatorResult = z.infer<typeof OperatorResult>;
 
 export const SESSION_KINDS = ["head", "global", "fang", "chew", "rescue", "research", "judge"] as const;
 export const SessionKind = z.enum(SESSION_KINDS);
@@ -201,8 +275,13 @@ export const InterviewQueueView = z.object({
   lane: BacklogLane,
   /** Who answers the interviews' questions; each interview may be switched on its own in its chat. */
   mode: ChatMode,
-  /** `stopping`: `lick stop` was sent, no new interview opens and the queue ends with the open ones. */
-  state: z.enum(["running", "stopping"]),
+  /**
+   * `stopping`: `lick stop` was sent, no new interview opens and the queue ends with the open ones. `paused`
+   * (pause_interviews, HEART-77): no new interview opens until resume_interviews; open ones continue.
+   */
+  state: z.enum(["running", "stopping", "paused"]),
+  /** Cards skipped by skip_interview (HEART-77): out of the queue's turn until requeue_interview. */
+  skipped: z.array(z.string()).optional(),
   maxParallel: z.number().int().min(1),
   /** Why no new interview opens now, if something holds them (the session window). */
   held: z.string().nullable(),

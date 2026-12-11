@@ -49,7 +49,7 @@ interface QueueRow {
   project: string;
   lane: BacklogLane;
   mode: ChatMode;
-  state: "running" | "stopping";
+  state: InterviewQueueView["state"];
   started_at: string;
 }
 
@@ -76,12 +76,18 @@ export type ActionRetry =
   | { kind: "retry"; retry: number; max: number }
   | { kind: "give_up"; retries: number };
 
+/** What an operator action on the queue did (HEART-77): its changes in words, or why it changed nothing. */
+export type QueueChange = { ok: true; changes: string } | { ok: false; refused: string };
+
+/** An entry's state as stored: `skipped` entries (skip_interview) wait out of the queue's turn for a requeue. */
+type EntryState = InterviewState | "skipped";
+
 interface EntryRow {
   project: string;
   card_id: string;
   title: string;
   position: number;
-  state: InterviewState;
+  state: EntryState;
   skips: number;
   session_id: string | null;
   quota_pause: string | null;
@@ -150,7 +156,9 @@ export class InterviewQueue {
     const q = this.queue(project);
     if (!q) return null;
     const rank: Record<InterviewState, number> = { open: 0, waiting: 1, queued: 2 };
-    const entries: InterviewEntry[] = this.entries(project)
+    const all = this.entries(project);
+    const entries: InterviewEntry[] = all
+      .flatMap((e) => (e.state === "skipped" ? [] : [{ ...e, state: e.state }]))
       .sort((a, b) => rank[a.state] - rank[b.state] || a.position - b.position)
       .map((e) => ({
         card: e.card_id,
@@ -167,6 +175,7 @@ export class InterviewQueue {
       maxParallel: this.maxParallel(q.mode),
       held: this.held(),
       entries,
+      skipped: all.filter((e) => e.state === "skipped").map((e) => e.card_id),
       startedAt: q.started_at,
     };
   }
@@ -187,7 +196,9 @@ export class InterviewQueue {
     if (existing)
       return existing.state === "stopping"
         ? "The previous lick all is stopping: it ends when its open interviews end. Start again after."
-        : `lick all is already running over the ${existing.lane} backlog: ${this.summary(project)}`;
+        : existing.state === "paused"
+          ? `lick all over the ${existing.lane} backlog is paused: resume its interviews instead. ${this.summary(project)}`
+          : `lick all is already running over the ${existing.lane} backlog: ${this.summary(project)}`;
     const cards = interviewOrder(await this.d.cards(project), lane).filter(
       (c) => !this.d.hasOpenChat(project, c.id),
     );
@@ -226,7 +237,10 @@ export class InterviewQueue {
     if (!q) return "No lick all is running.";
     this.d.db.tx(() => {
       this.d.db.run("UPDATE interview_queues SET state = 'stopping' WHERE project = ?", project);
-      this.d.db.run("DELETE FROM interview_entries WHERE project = ? AND state = 'queued'", project);
+      this.d.db.run(
+        "DELETE FROM interview_entries WHERE project = ? AND state IN ('queued', 'skipped')",
+        project,
+      );
     });
     const open = this.entries(project).length;
     this.finishIfDone(project);
@@ -269,6 +283,75 @@ export class InterviewQueue {
     }
     if (e.session_id) this.d.archive(e.session_id);
     this.changed(project);
+  }
+
+  // ---------- operator actions (HEART-77) ----------
+
+  /** pause_interviews: no new interview opens; open and waiting interviews continue. */
+  pauseQueue(project: string): QueueChange {
+    const q = this.queue(project);
+    if (!q) return { ok: false, refused: `no lick all is running in ${project}` };
+    if (q.state !== "running") return { ok: false, refused: `lick all in ${project} is already ${q.state}` };
+    this.d.db.run("UPDATE interview_queues SET state = 'paused' WHERE project = ?", project);
+    this.d.publish(project);
+    return {
+      ok: true,
+      changes: `lick all in ${project} is paused: no new interview opens; the open ones continue. ${this.summary(project)}`,
+    };
+  }
+
+  /** resume_interviews: a paused queue opens interviews again in its free slots. */
+  resumeQueue(project: string): QueueChange {
+    const q = this.queue(project);
+    if (!q) return { ok: false, refused: `no lick all is running in ${project}` };
+    if (q.state !== "paused")
+      return { ok: false, refused: `lick all in ${project} is ${q.state}, not paused` };
+    this.d.db.run("UPDATE interview_queues SET state = 'running' WHERE project = ?", project);
+    this.changed(project);
+    return { ok: true, changes: `lick all in ${project} opens interviews again. ${this.summary(project)}` };
+  }
+
+  /** skip_interview: the entry leaves the queue's turn, marked skipped; an open interview frees its slot. */
+  skipEntry(project: string, cardId: string): QueueChange {
+    const e = this.entry(project, cardId);
+    if (!e) return { ok: false, refused: `${cardId} is not in ${project}'s lick all queue` };
+    if (e.state === "skipped") return { ok: false, refused: `${cardId} is already skipped` };
+    // The session is unlinked first: archiving the chat must not end the entry.
+    this.d.db.run(
+      "UPDATE interview_entries SET state = 'skipped', session_id = NULL, quota_pause = NULL, action_retries = 0, gave_up = NULL WHERE project = ? AND card_id = ?",
+      project,
+      cardId,
+    );
+    if (e.session_id) this.d.archive(e.session_id);
+    this.changed(project);
+    const chat = e.session_id ? " its chat is archived and its slot is free;" : "";
+    return { ok: true, changes: `${cardId} is skipped:${chat} requeue it to interview it again.` };
+  }
+
+  /** requeue_interview: a skipped or failed (gave up) entry goes back to the end of the queue. */
+  requeueEntry(project: string, cardId: string): QueueChange {
+    const e = this.entry(project, cardId);
+    if (!e) return { ok: false, refused: `${cardId} is not in ${project}'s lick all queue` };
+    if (e.state !== "skipped" && !e.gave_up)
+      return { ok: false, refused: `${cardId} is ${e.state}, not skipped or failed` };
+    const last =
+      this.d.db.get<{ p: number }>(
+        "SELECT MAX(position) AS p FROM interview_entries WHERE project = ?",
+        project,
+      )?.p ?? 0;
+    this.d.db.run(
+      "UPDATE interview_entries SET state = 'queued', position = ?, session_id = NULL, quota_pause = NULL, action_retries = 0, gave_up = NULL WHERE project = ? AND card_id = ?",
+      last + 1,
+      project,
+      cardId,
+    );
+    // A failed interview's chat is still open: the next interview of the card opens a new one.
+    if (e.session_id) this.d.archive(e.session_id);
+    this.changed(project);
+    return {
+      ok: true,
+      changes: `${cardId} is back in ${project}'s lick all queue. ${this.summary(project)}`,
+    };
   }
 
   /** The user drops a card: an open interview's chat is archived and the card leaves the queue. */
@@ -432,7 +515,7 @@ export class InterviewQueue {
     const resumed: Array<{ project: string; sessionId: string }> = [];
     for (const project of this.projects()) {
       for (const e of this.entries(project)) {
-        if (e.state === "queued") continue;
+        if (e.state === "queued" || e.state === "skipped") continue;
         if (e.session_id && isOpenChat(e.session_id)) {
           if (e.state === "open" && !e.quota_pause) resumed.push({ project, sessionId: e.session_id });
         } else
@@ -547,9 +630,14 @@ export class InterviewQueue {
     this.finishIfDone(project);
   }
 
-  /** The queue ends when nothing is queued or open (a stopping one when its open interviews ended). */
+  /**
+   * The queue ends when nothing is queued, open or waiting (a stopping one when its open interviews ended); skipped
+   * entries end with it.
+   */
   private finishIfDone(project: string): void {
-    if (!this.queue(project) || this.entries(project).length > 0) return;
+    if (!this.queue(project) || this.entries(project).some((e) => e.state !== "skipped")) return;
+    // No transaction: the heart calls in from inside its own (cardChanged), and Db.tx cannot be nested.
+    this.d.db.run("DELETE FROM interview_entries WHERE project = ?", project);
     this.d.db.run("DELETE FROM interview_queues WHERE project = ?", project);
     this.d.publish(project);
     this.d.finished?.(project);
@@ -571,10 +659,12 @@ export class InterviewQueue {
     const open = entries.filter((e) => e.state === "open").map((e) => e.card_id);
     const waiting = entries.filter((e) => e.state === "waiting").length;
     const queued = entries.filter((e) => e.state === "queued").length;
+    const skipped = entries.filter((e) => e.state === "skipped").length;
     return [
       open.length > 0 ? `open ${open.join(", ")}` : "none open",
       waiting > 0 ? `${waiting} waiting for you` : null,
       `${queued} wait in the queue`,
+      skipped > 0 ? `${skipped} skipped` : null,
     ]
       .filter((x) => x !== null)
       .join("; ")

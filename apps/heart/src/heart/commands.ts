@@ -1,10 +1,17 @@
-import type { BiteAnswer, CardStatus, FeastState, Project } from "@boros/shared";
+import type {
+  BiteAnswer,
+  CardStatus,
+  FeastState,
+  OperatorAction,
+  OperatorResult,
+  Project,
+} from "@boros/shared";
 import type { Refuse } from "../events/system";
 import type { Heart } from "../heart";
 import { describePreflight, preflight, unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import { queueLines } from "../scheduler/ready-queue";
 import { blockers, frozenContracts } from "../scheduler/select";
-import { HEART_CARD, type HeartCommand } from "./support";
+import { describeOperatorAction, HEART_CARD, type HeartCommand } from "./support";
 
 /** What to do about a card that is not Ready, for a refused bite. */
 function notReadyNext(id: string, status: CardStatus): string {
@@ -43,6 +50,119 @@ export class HeartCommands {
       { project: this.eventProject(projectSlug), actor, command },
       (refuse, about) => this.runCommand(projectSlug, command, arg, refuse, about),
     );
+  }
+
+  /**
+   * Run an operator action (ADR 0043, HEART-77) on the same path as the CLI's commands: eat, bite, bask and resume run
+   * what `boros eat|bite|bask|resume` run, and the lick all queue's actions what its controls do. A failed precondition
+   * (an unknown project or card, a card that is not Ready, nothing to pause or resume) refuses it with the reason and
+   * changes nothing. What it changed goes in the undo log with its reason, and so in the digest, unless `audit` is
+   * false (an undo, recorded on the entry it takes back).
+   */
+  async operate(
+    this: Heart,
+    chatProject: string | null,
+    action: OperatorAction,
+    actor: "user" | "head" = "head",
+    audit = true,
+  ): Promise<OperatorResult> {
+    const refused = (why: string): OperatorResult => ({ ok: false, refused: why });
+    const slug = action.project ?? chatProject;
+    if (!slug) return refused(`${action.action} needs a project`);
+    if (chatProject && action.project && action.project !== chatProject)
+      return refused(`a chat of ${chatProject} cannot operate ${action.project}`);
+    const project = this.projects.list().find((p) => p.slug === slug);
+    if (!project) return refused(`${slug} is not a project of boros`);
+    const done = await this.operation(project, action, actor);
+    if ("refused" in done) return refused(done.refused);
+    if (!audit) return { ok: true, changes: done.changes, undo: null };
+    const entry = this.audit(
+      project.slug,
+      done.subject,
+      action.action,
+      describeOperatorAction({ ...action, project: project.slug }),
+      null,
+    );
+    return { ok: true, changes: done.changes, undo: entry.id };
+  }
+
+  /** What an operator action does to its project; `subject` is what its undo entry is about (a card, or the project). */
+  async operation(
+    this: Heart,
+    project: Project,
+    action: OperatorAction,
+    actor: "user" | "head",
+  ): Promise<{ changes: string; subject: string } | { refused: string }> {
+    const slug = project.slug;
+    const of = (changes: string, subject = slug) => ({ changes, subject });
+    switch (action.action) {
+      case "eat": {
+        if (this.economy.eatState(slug).state === "eating") return { refused: `${slug} is already eating` };
+        return this.commandOf(project, "eat", actor, of);
+      }
+      case "bask": {
+        if (this.economy.eatState(slug).state !== "eating")
+          return { refused: `${slug} is not eating: there is nothing to bask` };
+        return this.commandOf(project, "bask", actor, of);
+      }
+      case "resume_quota":
+        return this.commandOf(project, "resume", actor, of);
+      case "bite": {
+        const found = this.cardByRef(slug, await this.cards(project), action.card);
+        if (!found.ok) return { refused: `${action.card} is not a card of ${slug}: ${found.reason}` };
+        const card = found.card;
+        if (card.status !== "ready")
+          return {
+            refused: `${card.id} is ${card.status}, not ready. ${notReadyNext(card.id, card.status)}`,
+          };
+        const answer = await this.bite(slug, card.id, actor);
+        return answer.outcome === "refused" ? { refused: answer.text } : of(answer.text, card.id);
+      }
+      case "pause_interviews":
+      case "resume_interviews": {
+        const change =
+          action.action === "pause_interviews"
+            ? this.interviews.pauseQueue(slug)
+            : this.interviews.resumeQueue(slug);
+        return change.ok ? of(change.changes) : { refused: change.refused };
+      }
+      case "skip_interview":
+      case "requeue_interview": {
+        // The queue keeps cards by their own id: `#12` names the same entry.
+        const found = this.cardByRef(slug, await this.cards(project), action.card);
+        const id = found.ok ? found.card.id : action.card;
+        const change =
+          action.action === "skip_interview"
+            ? this.interviews.skipEntry(slug, id)
+            : this.interviews.requeueEntry(slug, id);
+        return change.ok ? of(change.changes, id) : { refused: change.refused };
+      }
+    }
+  }
+
+  /** Run eat, bask or resume as the CLI does, telling a refused reply apart. */
+  async commandOf(
+    this: Heart,
+    project: Project,
+    command: "eat" | "bask" | "resume",
+    actor: "user" | "head",
+    of: (changes: string) => { changes: string; subject: string },
+  ): Promise<{ changes: string; subject: string } | { refused: string }> {
+    const said: { refused: string | null } = { refused: null };
+    const mark =
+      (refuse: Refuse): Refuse =>
+      (why) => {
+        said.refused = why;
+        return refuse(why);
+      };
+    const subject = { project: project.slug, actor, command };
+    const text =
+      command === "resume"
+        ? await this.systemEvents.command(subject, (refuse) => this.runResume(project.slug, mark(refuse)))
+        : await this.systemEvents.command(subject, (refuse, about) =>
+            this.runCommand(project.slug, command, undefined, mark(refuse), about),
+          );
+    return said.refused !== null ? { refused: said.refused } : of(text);
   }
 
   /** The project an event names: only a registered slug, never whatever the caller typed. */
