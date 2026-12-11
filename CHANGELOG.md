@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.22] - 2026-12-11
+
+### Fixed
+
+- An eat ends while a card still waits for its automatic retry, which then never starts (FIX-207)
+
 ## [0.4.21] - 2026-12-11
 
 ### Fixed
