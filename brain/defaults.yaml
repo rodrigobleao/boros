@@ -163,8 +163,10 @@ scheduler:
   # Under this many free GB on the volumes of the worktrees and temp folders, no new card starts.
   minFreeDiskGb: 5
   # Drain before a supervisor update: when a self-update replaces the session supervisor, no new card or interview
-  # starts and running cards get this long to end before their work is checkpointed and they resume in their own
-  # runtime session after the restart. A heart-only update never drains (ADR 0058).
+  # starts and running cards start no new agent turn (HEART-118). The drain waits only for the agent turns already
+  # under way, for at most this long; turns still running at the deadline are aborted. Every running card's work is
+  # then checkpointed and resumes in its own runtime session after the restart. A heart-only update never drains
+  # (ADR 0058).
   updateDrainMinutes: 10
   # Merges into boros are collected this long before the self-update applies: frequent merges restart the heart once
   # per window while cards keep starting. A critical fix, a rescue or a change to the update or recovery code applies
