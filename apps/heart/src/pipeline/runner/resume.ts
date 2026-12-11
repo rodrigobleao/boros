@@ -7,10 +7,6 @@ export type ResumableKind = "fang" | "chew";
 /** Why a run was cut short when nothing recorded a reason: the heart's process died. */
 export const CRASH_REASON = "boros stopped unexpectedly (a crash, a reboot or a kill) while this card ran.";
 
-/** Why a run was cut short by a self-update past its drain deadline. */
-export const DRAIN_REASON =
-  "boros restarted to update itself (its drain deadline passed) while this card ran.";
-
 const Remembered = z.object({ session: z.string(), cwd: z.string() });
 
 const sessionKey = (kind: ResumableKind, project: string, card: string) =>
