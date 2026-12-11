@@ -5,11 +5,13 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join, relative } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { tempDir } from "../test/temp";
 import { brokenWorktree, Git, setWorktreeAside, unsafePush } from "./git";
 import { cardStart } from "./pipeline/recovery";
@@ -343,5 +345,98 @@ describe("a worktree whose repository is gone (FIX-130)", () => {
     expect(readFileSync(join(root, "salvage/wt/apps/a/file.ts"), "utf8")).toBe("kept\n");
     expect(existsSync(join(root, "salvage/wt/apps/a/node_modules"))).toBe(false);
     expect(existsSync(join(root, "elsewhere/node_modules"))).toBe(true);
+  });
+});
+
+describe("a worktree removal cut short (FIX-194)", () => {
+  const BRANCH = "feat/x";
+  const TRACKED = "tracked.txt";
+
+  /** A clone and a worktree of it on its own branch, holding one tracked file. */
+  function added(): { code: string; worktree: string; tip: () => string } {
+    const { code } = repo();
+    // keepWork commits with the repository's own identity, and CI has no global one.
+    git(code, "config", "user.name", "t");
+    git(code, "config", "user.email", "t@t");
+    writeFileSync(join(code, TRACKED), "tracked\n");
+    git(code, "add", "-A");
+    git(code, "commit", "-qm", "a tracked file");
+    const worktree = join(code, "..", "wt");
+    git(code, "worktree", "add", "-q", "-b", BRANCH, worktree);
+    return { code, worktree, tip: () => git(code, "rev-parse", BRANCH).trim() };
+  }
+
+  /** The removal does `partly` to the folder and the process ends before git is done. */
+  async function cutShort(code: string, worktree: string, partly: () => void): Promise<void> {
+    const real = Git.prototype.tryRun;
+    const spy = vi.spyOn(Git.prototype, "tryRun").mockImplementation(async function (this: Git, ...args) {
+      if (args[1] !== "remove") return real.apply(this, args);
+      partly();
+      throw new Error("killed");
+    });
+    try {
+      await expect(new Git(code).removeWorktree(worktree)).rejects.toThrow("killed");
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it("keeps nothing of a folder with files missing", async () => {
+    const { code, worktree, tip } = added();
+    const before = tip();
+    await cutShort(code, worktree, () => rmSync(join(worktree, TRACKED)));
+
+    expect(await new Git(worktree).keepWork("wip: kept")).toBe(false);
+
+    expect(tip()).toBe(before);
+  });
+
+  it("keeps the new work of the folder once it is made whole for another run", async () => {
+    const { code, worktree } = added();
+    await cutShort(code, worktree, () => rmSync(join(worktree, TRACKED)));
+
+    await new Git(worktree).detach();
+    await new Git(worktree).switchTo(BRANCH, null);
+    writeFileSync(join(worktree, "new.txt"), "new\n");
+
+    expect(existsSync(join(worktree, TRACKED))).toBe(true);
+    expect(await new Git(worktree).keepWork("wip: kept")).toBe(true);
+    expect(git(code, "show", `${BRANCH}:new.txt`)).toBe("new\n");
+  });
+
+  it("keeps the work of a worktree added later into the same folder", async () => {
+    const { code, worktree } = added();
+    await cutShort(code, worktree, () => {
+      rmSync(join(worktree, TRACKED));
+      // Moved, not deleted: its inode stays taken, so the new `.git` file cannot get the same one.
+      renameSync(join(worktree, ".git"), join(code, "..", "old-gitfile"));
+    });
+    git(code, "worktree", "prune");
+    git(code, "worktree", "add", "-q", "-f", worktree, BRANCH);
+    writeFileSync(join(worktree, "new.txt"), "new\n");
+
+    expect(await new Git(worktree).keepWork("wip: kept")).toBe(true);
+  });
+
+  it("finishes the removal of a folder that lost its .git file", async () => {
+    const { code, worktree } = added();
+    await cutShort(code, worktree, () => rmSync(join(worktree, ".git")));
+    expect(await new Git(worktree).keepWork("wip: kept")).toBe(false);
+
+    await new Git(code).removeWorktree(worktree);
+
+    expect(existsSync(worktree)).toBe(false);
+    expect(existsSync(`${worktree}.boros-removing`)).toBe(false);
+  });
+
+  it("never deletes a folder that is not a linked worktree", async () => {
+    const { code } = repo();
+    const folder = join(code, "..", "plain");
+    mkdirSync(folder);
+    writeFileSync(join(folder, "own.txt"), "own\n");
+
+    await new Git(code).removeWorktree(folder);
+
+    expect(existsSync(join(folder, "own.txt"))).toBe(true);
   });
 });

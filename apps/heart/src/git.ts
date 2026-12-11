@@ -8,6 +8,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -81,6 +82,28 @@ const RESTED = "boros-rested";
 export function restedWorktree(path: string): boolean {
   const dir = linkedGitDir(path);
   return dir !== null && existsSync(join(dir, RESTED));
+}
+
+/** Beside a worktree being removed: which folder, and which `.git` file, the removal started on (FIX-194). */
+const removalRecord = (worktree: string): string => `${resolve(worktree)}.boros-removing`;
+
+/** Which file or folder is at `path`: one made again there has another inode. */
+function inodeOf(path: string): string | null {
+  const found = statSync(path, { throwIfNoEntry: false });
+  return found ? String(found.ino) : null;
+}
+
+/**
+ * Whether the folder at `worktree` is what a removal that never finished left of it: files are missing, which are no
+ * work of anyone. A worktree added into the same folder since has a `.git` file of its own, so it is not.
+ */
+function removalCutShort(worktree: string): boolean {
+  const record = removalRecord(worktree);
+  if (!existsSync(record)) return false;
+  const [folder, gitFile] = readFileSync(record, "utf8").split(":");
+  if (!folder || inodeOf(worktree) !== folder) return false;
+  const now = inodeOf(join(worktree, ".git"));
+  return now === null || now === gitFile;
 }
 
 /**
@@ -210,9 +233,21 @@ export class Git {
     await this.run("worktree", "add", "-b", branch, path, base);
   }
 
+  /**
+   * Remove a worktree whose work is kept, recording it first. The heart's process can end in the middle (a drain
+   * restart), leaving a worktree that still opens but misses files: committing it would record their deletion. What
+   * git does not remove of a worktree is removed here, so the record never stays on a folder another worktree could be
+   * added into. A folder that was never a linked worktree is left to git.
+   */
   async removeWorktree(path: string): Promise<void> {
-    await this.tryRun("worktree", "remove", "--force", path);
+    const worktree = resolve(this.cwd, path);
+    const linked = linkedGitDir(worktree) !== null || removalCutShort(worktree);
+    if (linked)
+      writeFileSync(removalRecord(worktree), `${inodeOf(worktree)}:${inodeOf(join(worktree, ".git")) ?? ""}`);
+    await this.tryRun("worktree", "remove", "--force", worktree);
+    if (linked) rmSync(worktree, { recursive: true, force: true, maxRetries: 3 });
     await this.tryRun("worktree", "prune");
+    rmSync(removalRecord(worktree), { force: true });
   }
 
   /** Whether `path` is a worktree of this repository that git can read. */
@@ -241,6 +276,8 @@ export class Git {
     const op = await this.operation();
     if (op !== null) await this.run(op, "--abort");
     await this.run("checkout", "-f", "--detach", "HEAD");
+    // The folder is whole again: what is done in it from here on is work to keep, whatever a removal left before.
+    rmSync(removalRecord(this.cwd), { force: true });
   }
 
   /**
@@ -268,9 +305,11 @@ export class Git {
   /**
    * Keep everything uncommitted in this worktree (FIX-137), so removing it loses nothing: committed on its branch, or
    * (in the middle of a rebase or merge, or when the commit fails) snapshotted on `keptRef(branch)` without touching
-   * the worktree. Returns whether there was something to keep; throws when it cannot be kept.
+   * the worktree. Returns whether there was something to keep; throws when it cannot be kept. One partly removed holds
+   * nothing to keep: its work was kept before the removal started.
    */
   async keepWork(message: string, branch?: string): Promise<boolean> {
+    if (removalCutShort(this.cwd)) return false;
     // Git walks up from a folder that is no worktree: never keep (or lose) another repository's state.
     if (realpathSync(await this.run("rev-parse", "--show-toplevel")) !== realpathSync(this.cwd))
       throw new Error(`${this.cwd} is not a git worktree`);
