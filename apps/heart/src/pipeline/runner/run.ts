@@ -15,6 +15,7 @@ import { type FangReport, parseVerification } from "../../sessions/protocol";
 import type { Commit, ItemResult } from "../../sweep/outcome";
 import { proofMessage, proofSection } from "../proof";
 import { type BlockCause, stopComment } from "../recovery";
+import { readSplit, splitBrief } from "../replan";
 import { answeredAfterRestart, lastReport, resumedPrompt, resumeSeed, seededPrompt } from "../resume";
 import { verifierList } from "../review";
 import type { CardRunner } from "../runner";
@@ -296,6 +297,7 @@ export class RunnerRun {
       const planned = await this.widenForDocs(project, card, worktree, work, true);
       card = planned.card;
       const references = await this.d.references.checkoutAll(card.references);
+      const splitOf = readSplit(this.d.db, project.slug, card.id);
       const brief = cardBrief(project, { ...card, risk }, { references, preyDir: this.d.preyDir });
       const readDirs = [
         ...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path),
@@ -325,6 +327,8 @@ export class RunnerRun {
             this.d.db.kvGet(ciLogKey(project.slug, card.id)) ?? "",
             // A sweep card's items, each to fix in a commit of its own (HEART-125).
             this.sweeps?.brief(project.slug, card) ?? "",
+            // A piece of a split card leaves its sibling pieces' files alone (FIX-222).
+            splitOf ? splitBrief(splitOf, card.id) : "",
             keptWork
               ? `Work an earlier run left unfinished is kept at \`${keptWork.ref}\`. boros gives back what still fits when it rebases; check with \`git diff HEAD ${keptWork.ref}\` that nothing you need is missing.`
               : "",
@@ -481,8 +485,24 @@ export class RunnerRun {
           start.resumed &&
           changed.includes(LESSONS_FILE) &&
           (await branchHasOnlyHeartLessons(wt, card.id, work, heartLessonDiffs));
-        const outside = changed.filter((f) => !inScope(f) && !(heartLessons && f === LESSONS_FILE));
+        let outside = changed.filter((f) => !inScope(f) && !(heartLessons && f === LESSONS_FILE));
+        // Files the card's sibling pieces own go back to the merge base (FIX-222): they are their work, not a stop.
+        const restored =
+          outside.length > 0
+            ? await this.restoreSiblingFiles(project, card, fang.id, worktree, work, outside)
+            : [];
+        if (restored.length > 0) {
+          changed = await wt.changedFiles(work);
+          outside = outside.filter((f) => !restored.includes(f));
+        }
         if (outside.length > 0) {
+          // Held only by running cards' scopes: wait for them to end, then widen and go on (FIX-222).
+          const waited = await this.waitForOverlap(project, card, fang.id, worktree, outside);
+          if (waited.kind === "cancelled" || this.cancelledWhy(project, card)) return await cancelled();
+          if (waited.kind === "widened") {
+            card = waited.card;
+            continue;
+          }
           return await this.stop(
             project,
             card,

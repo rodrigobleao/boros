@@ -156,7 +156,11 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   (`pipeline/replan.ts`, `brain/protocols/replan.md`): the card's issue keeps the first piece, the next pieces are new
   cards chained by `dependsOn`, the last one produces what the card produced and the card's dependents depend on it,
   so the pieces start in order. The split runs while the card counts as running, so the eat goes on and the first piece starts right after it. A split that fails twice lets the card start as it is. `replanCard` is the only
-  replan routine; other callers (the autopilot, nightly grooming) use the heart's `replan` hook.
+  replan routine; other callers (the autopilot, nightly grooming) use the heart's `replan` hook. Each piece's sibling
+  pieces and their write scopes are kept (kv `split-of:<project>/<card>`, FIX-222): a piece's fang brief lists them and
+  says to leave their files alone, and files a piece's branch changed that a sibling owns (an earlier run did the whole
+  card) are restored to the merge base's version and committed by the heart, which goes on instead of stopping
+  `out_of_scope`.
   Backlog cards are promoted by the scheduler itself (ADR 0073, `scheduler/promotion.ts`): each tick of an eating
   project promotes the backlog cards Ready cards depend on (transitively; cancelled or done ones never, a cycle is told
   once) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
@@ -296,7 +300,11 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    is posted on the issue. A protected path (not a pattern with wildcards) is granted the same way when
    `quality.approvalRisks` does not hold `high` (FIX-208): the card becomes high risk and the issue says which paths
    are protected and that the settings require no approval for them. The same rule widens the scope of a card
-   stopped `out_of_scope` before its automatic retry, and the late check of doc drift. Otherwise the judge grants it, hands the change to the overlapping running card, leaves
+   stopped `out_of_scope` before its automatic retry, and the late check of doc drift. A card whose files outside its
+   scope are kept from it only by running cards' leases does not stop (FIX-222): it keeps its work, frees its slot and
+   waits within its run for those cards to end (as a parked card, also while boros updates itself), then its scope is
+   widened with the files and it goes on; a card that itself waits for this one holds nothing from it, so two cards
+   never wait for each other. The `out_of_scope` stop and its remedy (ADR 0040) are unchanged. Otherwise the judge grants it, hands the change to the overlapping running card, leaves
    it to a follow-up card or denies it; a path outside the repository is never granted. A widening updates the
    card's lease, so the scheduler counts the new paths, and the reviewer's brief lists the changed files outside the
    original scope. After 3 denied widenings on a card, and when the judge leaves it to you, the next one waits for

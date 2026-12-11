@@ -88,7 +88,10 @@ describe("the write scope cap (HEART-114)", () => {
     expect(t.backend.cards.get("app/APP-6")).toMatchObject({ title: "Second half", dependsOn: ["APP-1"] });
     expect(t.backend.cards.get("app/APP-5")?.dependsOn).toEqual(["APP-6"]);
     expect(t.fangs[0]).toContain("APP-1: First half");
-    expect(t.fangs[0]).not.toContain(files(2, 3)[0]);
+    // The second piece's files are not the first piece's to write; its brief names them only as its sibling's (FIX-222).
+    const scopeLine = t.fangs[0]?.split("\n").find((l) => l.startsWith("- Write scope:"));
+    expect(scopeLine).toBe(`- Write scope: ${files(0, 2).join(", ")}`);
+    expect(t.fangs[0]).toContain(`- APP-6: ${files(2, 4).join(", ")}`);
     expect(t.fangs).toHaveLength(1);
   });
 });

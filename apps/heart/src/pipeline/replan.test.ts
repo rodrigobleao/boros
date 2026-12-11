@@ -4,7 +4,7 @@ import { MemoryBackend } from "../core/backend";
 import { CardIds } from "../db/card-ids";
 import { Db } from "../db/database";
 import { frozenContracts, isReady } from "../scheduler/select";
-import { checkPieces, type ReplanDeps, replanCard } from "./replan";
+import { checkPieces, type ReplanDeps, readSplit, replanCard, siblingOwner, splitBrief } from "./replan";
 
 const project: Project = {
   slug: "app",
@@ -76,10 +76,11 @@ function setup(replies: string[]) {
     cached: (_p, c) => cached.push(c.id),
     audit: (_p, id, action, _s, before) => audits.push({ card: id, action, before }),
     risk: (c) => c.risk,
+    db,
     now: () => new Date("2026-12-10T00:00:00Z"),
     warn: () => {},
   };
-  return { backend, deps, fake, audits, cached };
+  return { backend, deps, fake, audits, cached, db };
 }
 
 describe("replanning a card above the cap (HEART-114)", () => {
@@ -184,5 +185,56 @@ describe("replanning a card above the cap (HEART-114)", () => {
     ).toBe(
       "piece 2 writes src/other.ts, outside APP-7's write scope; piece 2 writes src/**, outside APP-7's write scope",
     );
+  });
+});
+
+describe("a split card's sibling pieces (FIX-222)", () => {
+  async function split() {
+    const big = card({ id: "APP-7", writeScope: ["src/a.ts", "src/b.ts", "lib/**"] });
+    const t = setup([
+      block([
+        { title: "A", acceptance: ["a"], writeScope: ["src/a.ts"] },
+        { title: "B", acceptance: ["b"], writeScope: ["src/b.ts", "lib/**"] },
+      ]),
+    ]);
+    await t.backend.createCard(project, big);
+    await replanCard(t.deps, project, big, 2, "too wide");
+    return t;
+  }
+
+  it("keeps the kept card's sibling pieces and the files that moved to them", async () => {
+    const t = await split();
+    expect(readSplit(t.db, "app", "APP-7")).toEqual({
+      from: "APP-7",
+      siblings: [{ id: "APP-8", writeScope: ["src/b.ts", "lib/**"] }],
+    });
+    expect(readSplit(t.db, "app", "APP-8")?.siblings).toEqual([{ id: "APP-7", writeScope: ["src/a.ts"] }]);
+  });
+
+  it("lists them in a brief section that says to leave their files alone or restore them", async () => {
+    const t = await split();
+    const record = readSplit(t.db, "app", "APP-7");
+    if (!record) throw new Error("no split record");
+    const brief = splitBrief(record, "APP-7");
+    expect(brief).toContain("## Sibling pieces of this card's split");
+    expect(brief).toContain("- APP-8: src/b.ts, lib/**");
+    expect(brief).toContain("Leave those files alone");
+    expect(brief).toContain("restore them to the merge base's version");
+  });
+
+  it("names the sibling that owns a file outside the card's own scope", async () => {
+    const t = await split();
+    const record = readSplit(t.db, "app", "APP-7");
+    if (!record) throw new Error("no split record");
+    const owner = siblingOwner(record, { repo: "web", writeScope: ["src/a.ts"] });
+    expect(owner("lib/x/y.ts")).toBe("APP-8");
+    expect(owner("src/b.ts")).toBe("APP-8");
+    expect(owner("src/a.ts")).toBeNull();
+    expect(owner("docs/other.md")).toBeNull();
+  });
+
+  it("keeps nothing for a card that was never split", () => {
+    const t = setup([]);
+    expect(readSplit(t.db, "app", "APP-7")).toBeNull();
   });
 });

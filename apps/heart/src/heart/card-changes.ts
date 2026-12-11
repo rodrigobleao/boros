@@ -293,6 +293,7 @@ export class HeartCardChanges {
           this.audit(p, id, action, summary, before);
         },
         risk: (c, p) => effectiveRisk(c, p, this.d.settings.get()),
+        db: this.d.db,
         now: () => this.now(),
         warn: (message) => this.d.log?.warn(message),
       },

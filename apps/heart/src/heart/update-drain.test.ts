@@ -302,7 +302,9 @@ describe("the drain of a self-update (FIX-75)", SLOW, () => {
     let reviews = 0;
     const t = borosHeart({
       respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
-      writes: { "notes/a.md": "a\n" },
+      // Each card writes inside its own scope: a file BOR-1 holds would make BOR-2 wait for it (FIX-222).
+      writes: (opts): Record<string, string> =>
+        opts.cwd.endsWith("BOR-2") ? { "docs/b.md": "b\n" } : { "notes/a.md": "a\n" },
       hang: (opts, text) =>
         opts.level === "investigator" && text.startsWith("Review the change now") && reviews++ === 0,
     });
