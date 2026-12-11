@@ -33,8 +33,6 @@ function recorder() {
     },
     status: (project: string, card: string, to: CardStatus, from: CardStatus | null = null) =>
       log.append({ ...subject, project, card, kind: "card.status_changed", data: { from, to } }),
-    merged: (project: string, card: string) =>
-      log.append({ ...subject, project, card, kind: "card.merged", data: { pr: 1 } }),
     system: (event: Omit<NewEvent, "actor" | "project" | "card">) =>
       log.append({ ...subject, project: "", card: null, ...event } as NewEvent),
     input: (): DetectorInput => {
@@ -74,11 +72,16 @@ describe("throughput detector", () => {
     expect(signal?.evidence).toHaveLength(limits.throughput.minStarts);
   });
 
-  it("stays quiet when a card merged in the window", () => {
+  it("stays quiet when the cards merged, recorded as the heart records a merge", () => {
     const t = recorder();
-    for (let i = 1; i <= limits.throughput.minStarts; i++) t.status("app", `APP-${i}`, "in_progress");
+    for (let i = 1; i <= limits.throughput.minStarts; i++)
+      t.status("app", `APP-${i}`, "in_progress", "ready");
     t.later(half);
-    t.merged("app", "APP-1");
+    for (let i = 1; i <= limits.throughput.minStarts; i++) {
+      t.status("app", `APP-${i}`, "review", "in_progress");
+      t.status("app", `APP-${i}`, "merging", "review");
+      t.status("app", `APP-${i}`, "done", "merging");
+    }
     t.later(1);
     expect(detect(detector, t.input())).toEqual([]);
   });
@@ -97,7 +100,7 @@ describe("throughput detector", () => {
     const [signal] = detector.detect(t.input());
     t.later(1);
     expect(signal?.quiet(t.input())).toBe(false);
-    t.merged("app", "APP-1");
+    t.status("app", "APP-1", "done", "merging");
     expect(signal?.quiet(t.input())).toBe(true);
   });
 });

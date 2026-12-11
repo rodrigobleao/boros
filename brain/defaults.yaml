@@ -402,7 +402,8 @@ supervision:
 
 # The detector registry (HEART-129): system-level signals read from the event log on every tick. A signal is raised
 # once per condition (deduplicated by its key) and stays open until its quiet check holds.
-# - throughput: at least minStarts cards started in the first half of the window, and none merged in the whole window;
+# - throughput: at least minStarts cards started in the first half of the window, and none merged (moved to done)
+#   in the whole window;
 # - bursts: at least blockedCards cards of one project blocked within the window;
 # - sharedCauses: at least `cards` cards blocked within the window after one system event (a release, going offline,
 #   a quota refusal, a GitHub budget hold);

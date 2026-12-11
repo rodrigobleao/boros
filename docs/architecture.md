@@ -214,7 +214,7 @@ reads take only what was appended since) and, for the heart's own checks, the ti
 - **Detectors**, in the order they run: `stalls` (the stall watch, which takes its ladder steps itself; it waits
   while offline or in the GitHub budget's reserve), `idle` (the 'nothing running' anomaly check), `breakers` (an open
   or half-open circuit breaker), then the system-level ones read from the event log, with thresholds in the
-  `detectors` settings: `throughput` (cards started and none merged), `bursts` (several cards of a project blocked at
+  `detectors` settings: `throughput` (cards started and none merged, a merge being a card's move to done), `bursts` (several cards of a project blocked at
   once), `shared-causes` (several cards blocked right after one release, outage, quota refusal or budget hold) and
   `flapping` (a card entering the same status again and again, or the connection changing often).
 - **Adding a detector:** write `detectors/<name>.ts` exporting a function that returns a `Detector` (its thresholds
