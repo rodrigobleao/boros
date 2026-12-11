@@ -51,6 +51,14 @@ describe("a run that changes nothing", () => {
     expect(t.checked[0]).toContain(EVIDENCE);
   });
 
+  it("does not list an already-satisfied card as merged in the digest", async () => {
+    const t = await unchangedCard({ alreadyDone: claim });
+
+    expect(await t.status()).toBe("done");
+    const digest = await t.heart.digestOf("app");
+    expect(digest.items.filter((i) => i.kind === "merged")).toEqual([]);
+  });
+
   it("stops as no_changes when the check rejects the claim", async () => {
     const t = await unchangedCard({ alreadyDone: claim, confirmed: false });
 
