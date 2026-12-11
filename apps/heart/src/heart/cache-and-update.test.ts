@@ -297,7 +297,11 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       settleEveryMs: 0,
       ...extra.update,
     };
-    const env = setup(script, undefined, { repoDir: c.repo, update, ...(extra.now ? { now: extra.now } : {}) });
+    const env = setup(script, undefined, {
+      repoDir: c.repo,
+      update,
+      ...(extra.now ? { now: extra.now } : {}),
+    });
     // Each merge applies at once here; the batch window has its own tests (FIX-75).
     env.settings.update({ scheduler: { updateBatchMinutes: 0 } });
     env.heart.projects.upsert({
