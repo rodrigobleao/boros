@@ -95,6 +95,21 @@ function linkedGitDir(path: string): string | null {
   return gitdir === undefined ? null : resolve(path, gitdir);
 }
 
+/**
+ * Whether the checkout at `path` names an `origin`, read from its config file without running git: a caller with
+ * nothing to fetch does not have to wait a turn of the event loop to learn it.
+ */
+export function hasOrigin(path: string): boolean {
+  const gitDir = linkedGitDir(path) ?? join(path, ".git");
+  // A linked worktree keeps its config in the repository's common folder.
+  const common = join(gitDir, "commondir");
+  const config = join(
+    existsSync(common) ? resolve(gitDir, readFileSync(common, "utf8").trim()) : gitDir,
+    "config",
+  );
+  return existsSync(config) && /^\s*\[remote "origin"\]/m.test(readFileSync(config, "utf8"));
+}
+
 /** In a rested worktree's git folder: the commit it was left at, with all its work kept (HEART-111). */
 const RESTED = "boros-rested";
 
@@ -510,7 +525,8 @@ export class Git {
       return { kind: "no_branch", main };
     const branch = await this.currentBranch();
     const behind = Number(await this.run("rev-list", "--count", `HEAD..${target}`));
-    const stuck = (reason: Extract<Followed, { kind: "stuck" }>["reason"], detail?: string): Followed => ({
+    type Stuck = Extract<Followed, { kind: "stuck" }>;
+    const stuck = (reason: Stuck["reason"], detail?: string): Stuck => ({
       kind: "stuck",
       reason,
       main,

@@ -8,6 +8,7 @@ import {
   type SessionInfo,
   type Tier,
 } from "@boros/shared";
+import { hasOrigin } from "../git";
 import type { Heart } from "../heart";
 import { inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
@@ -404,9 +405,10 @@ export class HeartHeads {
   /**
    * Bring the checkouts a head reads up to origin's default branch before its turn (FIX-212): a project's head reads
    * its project's repositories, the global head every project's. One that cannot be moved is told in the turn's facts.
+   * Null when none has an origin to follow, so the turn goes at once.
    */
-  async syncHeadCheckout(this: Heart, info: SessionInfo): Promise<void> {
-    if (info.kind !== "head" && info.kind !== "global") return;
+  syncHeadCheckout(this: Heart, info: SessionInfo): Promise<void> | null {
+    if (info.kind !== "head" && info.kind !== "global") return null;
     const repos = this.projects
       .list()
       .filter((p) => info.project === null || p.slug === info.project)
@@ -415,8 +417,10 @@ export class HeartHeads {
           name: info.project === null ? `${p.slug}/${r.name}` : r.name,
           path: r.path,
         })),
-      );
-    await headCheckouts(this).sync(info.id, repos, { fetch: !this.connectivity.isOffline() });
+      )
+      .filter((r) => hasOrigin(r.path));
+    if (repos.length === 0) return null;
+    return headCheckouts(this).sync(info.id, repos, { fetch: !this.connectivity.isOffline() });
   }
 
   /**

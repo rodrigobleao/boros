@@ -13,7 +13,7 @@ import {
 import { join, relative } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { tempDir } from "../test/temp";
-import { brokenWorktree, Git, setWorktreeAside, unsafePush } from "./git";
+import { brokenWorktree, Git, hasOrigin, setWorktreeAside, unsafePush } from "./git";
 import { cardStart } from "./pipeline/recovery";
 
 const git = (cwd: string, ...args: string[]) =>
@@ -495,6 +495,16 @@ describe("followOrigin", () => {
     git(code, "checkout", "-q", "--detach");
 
     expect(await new Git(code).followOrigin()).toMatchObject({ reason: "branch", branch: null, behind: 1 });
+  });
+
+  it("knows an origin from a checkout and from its linked worktree", () => {
+    const code = behind();
+    const worktree = join(code, "..", "linked");
+    git(code, "worktree", "add", "-q", "-b", "other", worktree);
+
+    expect([hasOrigin(code), hasOrigin(worktree)]).toEqual([true, true]);
+    git(code, "remote", "remove", "origin");
+    expect([hasOrigin(code), hasOrigin(worktree)]).toEqual([false, false]);
   });
 
   it("does nothing without an origin", async () => {
