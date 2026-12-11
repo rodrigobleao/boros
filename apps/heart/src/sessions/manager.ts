@@ -34,6 +34,12 @@ import {
 import { buildPolicy, type SandboxPolicy, type StatePaths } from "../sandbox/policy";
 import type { ApiKeyGate } from "../secrets/proxy";
 import type { SettingsStore } from "../settings/store";
+import {
+  type Escalation,
+  type SessionSupervision,
+  SUPERVISED_KINDS,
+  type TurnHost,
+} from "../supervision/sessions";
 import { maskSecrets } from "../transcripts/mask";
 import { type CallContext, type CallOutcome, type Phase, UsageLedger } from "../usage/ledger";
 import { availabilityCause, Cooldowns, type Unavailable } from "./availability";
@@ -82,6 +88,11 @@ export interface TurnResult {
    * overflowing context), not on its merits: the work may move to the next AI of the list (failOver).
    */
   unavailable?: Unavailable | null;
+  /**
+   * Set when the session supervision gave the attempt up (HEART-122): it stalled past its ladder or reached its cap
+   * twice. The caller escalates (a card's run stops blocked).
+   */
+  escalated?: Escalation | null;
 }
 
 /** Which AI of the list a session runs on, kept after it ends (a review avoids its author's family). */
@@ -131,10 +142,6 @@ interface Live {
    * text, tool call or answered turn is the runtime refusing the resume.
    */
   resuming: boolean;
-  /** When the agent last showed progress (a message sent to it, or any event it emitted), in ms since the epoch. */
-  activeAt: number;
-  /** Set while the runtime says the turn waits on a used-up quota window: such a wait is never a stall. */
-  quotaWait: boolean;
   /** The AI of the list the session runs on; null for a model chosen by hand (a head chat's model switch). */
   route: ResolvedRole | null;
   /** Why the current turn failed for availability, other than a rate-limit rejection (that is `quota`). */
@@ -234,6 +241,8 @@ export class SessionManager {
       supervisor?: SessionSupervisor;
       /** A session was lost: its supervisor went away while it ran. */
       lost?: (info: SessionInfo, why: string) => void;
+      /** Supervises the turns of fangs, chews and judges (HEART-122). Absent, turns are not supervised. */
+      supervision?: SessionSupervision;
       now?: () => Date;
     },
   ) {
@@ -447,8 +456,6 @@ export class SessionManager {
       phase: null,
       calls: [],
       resuming: spec.resume !== undefined,
-      activeAt: Date.now(),
-      quotaWait: false,
       route,
       unavailable: null,
       keyCheck,
@@ -619,8 +626,6 @@ export class SessionManager {
       phase: null,
       calls: [],
       resuming: false,
-      activeAt: Date.now(),
-      quotaWait: false,
       route: saved.route ?? null,
       unavailable: null,
       // Its key grant was the previous heart's: the proxy that issued it went with that heart.
@@ -690,6 +695,7 @@ export class SessionManager {
     const message = `Session lost: ${why}. Its output until then is kept above.`;
     this.record(sessionId, "system", message);
     this.deps.db.kvSet(lostKey(sessionId), this.now());
+    this.deps.supervision?.ended(sessionId);
     this.deps.db.run("DELETE FROM kv WHERE key = ?", supervisedKey(sessionId));
     if (live) {
       this.live.delete(sessionId);
@@ -831,6 +837,91 @@ export class SessionManager {
     from: "user" | "heart" = "user",
     facts?: string,
   ): Promise<TurnResult> {
+    const turn = this.sendOnce(sessionId, text, from, facts);
+    const supervision = this.deps.supervision;
+    const live = this.live.get(sessionId);
+    if (!supervision || !live || !SUPERVISED_KINDS.has(live.info.kind)) return turn;
+    return supervision.turn(this.hostFor(sessionId), turn);
+  }
+
+  /** What the session supervision drives a turn of this session with (HEART-122). */
+  private hostFor(sessionId: string): TurnHost {
+    // Kept for a resume after the runtime's stream ended, which drops the session from the live ones.
+    let known = this.live.get(sessionId);
+    return {
+      sessionId,
+      send: (text) => this.sendOnce(sessionId, text, "heart"),
+      interrupt: () => this.interrupt(sessionId),
+      resume: () => {
+        const resumed = this.resumeInPlace(sessionId, known);
+        known = this.live.get(sessionId);
+        return resumed;
+      },
+      abandon: (escalation) => this.abandon(sessionId, escalation),
+      lostWithSupervisor: () => this.isLost(sessionId),
+      note: (text) => this.record(sessionId, "system", text),
+    };
+  }
+
+  /**
+   * Start a session again in place after its agent was killed or its process lost (HEART-122): the same heart session
+   * (id, history, cost) resumes its runtime session. The old agent's output is no longer handled, and the turns it
+   * owed end as errors. False when the session has no runtime session to resume.
+   */
+  private resumeInPlace(sessionId: string, known: Live | undefined): boolean {
+    const live = this.live.get(sessionId);
+    const last = live ?? known;
+    const runtimeSessionId =
+      last?.runtimeSessionId ??
+      this.deps.db.get<{ runtime_session_id: string | null }>(
+        "SELECT runtime_session_id FROM sessions WHERE id = ?",
+        sessionId,
+      )?.runtime_session_id ??
+      null;
+    const spec = last?.spec;
+    if (!runtimeSessionId || !spec) return false;
+    if (live) {
+      live.detached = true;
+      this.live.delete(sessionId);
+      if (live.calls.length > 0) this.settle(live, "error");
+      for (const w of live.waiters.splice(0))
+        w({ text: live.buffer, isError: true, costUsd: live.info.costUsd, tokens: live.tokens, quota: null });
+      live.agent.close();
+      this.deps.apiKeys?.revoke(sessionId);
+    }
+    const { resume: _resume, id: _id, ...rest } = spec;
+    this.start({ ...rest, id: sessionId, resume: runtimeSessionId });
+    return true;
+  }
+
+  /** Give a supervised attempt up: every turn its session still owes ends with the escalation (HEART-122). */
+  private abandon(sessionId: string, escalation: Escalation): TurnResult {
+    const live = this.live.get(sessionId);
+    const result: TurnResult = {
+      text: `boros gave the attempt up: ${escalation.reason}.`,
+      isError: true,
+      costUsd: live?.info.costUsd ?? 0,
+      tokens: live?.tokens ?? 0,
+      quota: null,
+      unavailable: null,
+      escalated: escalation,
+    };
+    if (live) {
+      // The interrupted turn's own result, if it ever comes, must not answer the session's next turn.
+      if (live.waiters.length > 0) live.swallowResult = true;
+      for (const w of live.waiters.splice(0)) w(result);
+      if (live.info.state === "running") this.setState(live, "waiting_user");
+    }
+    return result;
+  }
+
+  /** One turn of the session, unsupervised. */
+  private sendOnce(
+    sessionId: string,
+    text: string,
+    from: "user" | "heart" = "user",
+    facts?: string,
+  ): Promise<TurnResult> {
     // Nothing reaches a runtime that refused to resume the session: the caller starts a fresh one.
     if (this.refused.delete(sessionId))
       return Promise.resolve({ text: "", isError: true, costUsd: 0, tokens: 0, resumeRefused: true });
@@ -839,8 +930,6 @@ export class SessionManager {
     this.record(sessionId, from === "user" ? "user" : "system", text);
     live.quota = null;
     live.unavailable = null;
-    live.activeAt = Date.now();
-    live.quotaWait = false;
     this.deps.apiKeys?.takeRejected(sessionId);
     this.setState(live, "running");
     const done = new Promise<TurnResult>((resolve) => live.waiters.push(resolve));
@@ -876,16 +965,6 @@ export class SessionManager {
     await this.live.get(sessionId)?.agent.interrupt();
   }
 
-  /**
-   * How long the session's running turn has shown no progress (no event from its agent), in ms. Null when it runs no
-   * turn, or while its runtime says the turn waits on a used-up quota window: a quota wait is never a stall.
-   */
-  idleMs(sessionId: string): number | null {
-    const live = this.live.get(sessionId);
-    if (live?.info.state !== "running" || live.waiters.length === 0 || live.quotaWait) return null;
-    return Math.max(0, Date.now() - live.activeAt);
-  }
-
   /** The session's next model calls count towards this phase. */
   setPhase(sessionId: string, phase: Phase): void {
     const live = this.live.get(sessionId);
@@ -906,6 +985,7 @@ export class SessionManager {
   }
 
   end(sessionId: string): void {
+    this.deps.supervision?.ended(sessionId);
     const live = this.live.get(sessionId);
     if (!live) return;
     this.setState(live, "ended");
@@ -1000,10 +1080,7 @@ export class SessionManager {
   private async pump(live: Live): Promise<void> {
     for await (const e of live.agent.events) {
       if (live.detached) return;
-      live.activeAt = Date.now();
-      // A runtime waiting on a used-up window emits nothing until it resets: that silence is not a stall.
-      if (e.type === "rate_limit") live.quotaWait = e.rejected || (e.utilization ?? 0) >= 1;
-      else if (e.type !== "result" && e.type !== "error") live.quotaWait = false;
+      this.deps.supervision?.event(live.info.id, e);
       switch (e.type) {
         case "session":
           live.runtimeSessionId = e.runtimeSessionId;
@@ -1134,7 +1211,21 @@ export class SessionManager {
       this.deps.apiKeys?.revoke(live.info.id);
       this.forget(live.info.id);
       this.removeTemp(live.info.id);
+      this.forgetAttemptLater(live.info.id);
     }
+  }
+
+  /**
+   * A runtime whose stream ended on its own: the supervision may resume its session in place right away (its agent's
+   * process exited), so its attempt is forgotten only if nothing started the session again meanwhile.
+   */
+  private forgetAttemptLater(sessionId: string): void {
+    const supervision = this.deps.supervision;
+    if (!supervision) return;
+    const timer = setTimeout(() => {
+      if (!this.live.has(sessionId)) supervision.ended(sessionId);
+    }, 60_000);
+    timer.unref?.();
   }
 
   private callContext(live: Live): CallContext {

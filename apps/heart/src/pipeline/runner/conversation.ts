@@ -105,12 +105,15 @@ export class RunnerConversation {
       const sentAt = this.clock().getTime();
       const turn = await this.watchedTurn(project, card, sessionId, message);
       if (this.cancelledWhy(project, card)) return null;
-      if (turn === "stalled") {
+      if (turn.escalated) {
         this.freshStarts.delete(sessionId);
-        const minutes = this.d.settings.get().cards.stallMinutes;
-        return this.heartStop("stalled", {
+        const cap = turn.escalated.cause === "attempt_cap";
+        const { stallMinutes, attemptCapMinutes } = this.d.settings.get().supervision;
+        return this.heartStop(cap ? "attempt_cap" : "stalled", {
           status: "blocked",
-          summary: `The fang made no progress for ${minutes} minutes, even after a nudge: its work is checkpointed on its branch and its slot freed.`,
+          summary: cap
+            ? `The fang reached the attempt cap (${attemptCapMinutes} minutes of work) a second time, after a wrap-up: its work is checkpointed on its branch and its slot freed.`
+            : `The fang made no progress (stall time ${stallMinutes} minutes), even after the supervision's nudge: ${turn.escalated.reason}. Its work is checkpointed on its branch and its slot freed.`,
           decisions: [],
           lessons: [],
           findings: [],

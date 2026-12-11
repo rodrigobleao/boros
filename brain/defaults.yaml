@@ -196,9 +196,6 @@ quality:
 cards:
   defaultTokenBudget: 300000
   budgetAlert: 0.8
-  # A fang's turn with no progress for this long is nudged once; after as long again its work is checkpointed and its
-  # slot freed, and it is retried on its branch (0: never). Quota pauses, questions, CI and merges never count.
-  stallMinutes: 20
 
 interview:
   maxQuestionsPerRound: 5
@@ -376,10 +373,13 @@ sweep:
   maxOpenItems: 50
   maxDetailChars: 800
 
-# Supervision of each agent attempt (HEART-107). An attempt with no agent event for stallMinutes, or whose running
-# tool shows no CPU and no new output for toolStallMinutes, is stalled: it is nudged, then killed and resumed, then
-# escalated. After attemptCapMinutes of active work it resumes with a wrap-up; a second cap escalates. Waiting for
-# quota, the network or the user never counts (0: never).
+# Supervision of each fang, chew and judge attempt (HEART-107, HEART-122). An attempt with no agent event for
+# stallMinutes is nudged in its same session, then killed and resumed in place, then escalated (a card stops blocked
+# as `stalled`). A running tool with no CPU and no new output for toolStallMinutes is killed with its process tree and
+# the agent goes on; an agent process that exits mid-attempt is resumed in its session. After attemptCapMinutes of
+# active work the attempt is checkpointed and resumes with a wrap-up brief; a second cap stops the card blocked as
+# `attempt_cap`, for the autopilot's ladder. Waiting for quota, the network or the user never counts (0: never).
+# Replaces cards.stallMinutes, whose value an older settings file still sets here.
 supervision:
   stallMinutes: 20
   toolStallMinutes: 15

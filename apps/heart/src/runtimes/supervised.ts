@@ -27,6 +27,8 @@ export const AgentEventSchema: z.ZodType<AgentEvent> = z.discriminatedUnion("typ
   z.object({ type: z.literal("session"), runtimeSessionId: z.string() }),
   z.object({ type: z.literal("text"), text: z.string() }),
   z.object({ type: z.literal("tool"), name: z.string(), summary: z.string() }),
+  z.object({ type: z.literal("process"), pid: z.number().int().positive() }),
+  z.object({ type: z.literal("tool_output"), bytes: z.number().int().nonnegative() }),
   z.object({
     type: z.literal("llm_call"),
     call: Usage.extend({

@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { Card, Project } from "@boros/shared";
 import { Connectivity } from "../../connectivity/connectivity";
 import type { Unavailable } from "../../sessions/availability";
@@ -18,13 +20,14 @@ export interface TurnGate {
 }
 
 /**
- * Keeping a card's turns alive: the stall watchdog (HEART-66), holds while boros is offline (FIX-77) and the switch
- * to the next AI after an availability failure (ADR 0031).
+ * Keeping a card's turns alive: the turn gate of a self-update (HEART-118), holds while boros is offline (FIX-77) and
+ * the switch to the next AI after an availability failure (ADR 0031). Stalls are the session supervision's (HEART-122).
  */
 export class RunnerTurns {
   /**
-   * A fang's turn, watched for a stall (watchedTurn). A session started fresh after a failed resume (HEART-22) that
-   * completes a turn is resumed for good: a later failure is an ordinary one, not a failed resume.
+   * A fang's turn, supervised (HEART-122: the session supervision nudges, kills and resumes, wraps up or escalates it;
+   * an escalated turn carries `escalated`). A session started fresh after a failed resume (HEART-22) that completes a
+   * turn is resumed for good: a later failure is an ordinary one, not a failed resume.
    */
   async watchedTurn(
     this: CardRunner,
@@ -32,9 +35,9 @@ export class RunnerTurns {
     card: Card,
     sessionId: string,
     message: string,
-  ): Promise<TurnResult | "stalled"> {
+  ): Promise<TurnResult> {
     const turn = await this.stallWatchedTurn(project, card, sessionId, message);
-    if (turn !== "stalled" && !turn.isError) this.freshened.delete(sessionId);
+    if (!turn.isError) this.freshened.delete(sessionId);
     return turn;
   }
 
@@ -60,10 +63,10 @@ export class RunnerTurns {
   }
 
   /**
-   * A fang's turn, watched for a stall (stallWatchedOnce). No turn starts while a self-update is about to restart
-   * (HEART-118): the fang waits at the turn gate, and the restart checkpoints it between turns. A turn aborted for a
-   * restart that is then called off (a failed update) is not the fang's answer: the fang is told and goes on in the
-   * same session.
+   * A fang's turn. No turn starts while a self-update is about to restart (HEART-118): the fang waits at the turn gate,
+   * and the restart checkpoints it between turns. A turn aborted for a restart that is then called off (a failed
+   * update) is not the fang's answer: the fang is told and goes on in the same session. Stalls are the session
+   * supervision's (HEART-122), which replaced HEART-66's timer.
    */
   async stallWatchedTurn(
     this: CardRunner,
@@ -71,10 +74,10 @@ export class RunnerTurns {
     card: Card,
     sessionId: string,
     message: string,
-  ): Promise<TurnResult | "stalled"> {
+  ): Promise<TurnResult> {
     await this.atTurnGate();
-    let turn = await this.stallWatchedOnce(project, card, sessionId, message);
-    while (turn !== "stalled" && this.abortedForRestart.delete(sessionId)) {
+    let turn = await this.untilCancelled(project, card, this.sendTracked(project, card, sessionId, message));
+    while (!turn.escalated && this.abortedForRestart.delete(sessionId)) {
       // It ended just as it was interrupted: what it said stands.
       if (!turn.isError && parseFangReport(turn.text)) break;
       if (this.cancelledWhy(project, card)) break;
@@ -82,55 +85,55 @@ export class RunnerTurns {
       // The restart did not happen: its checkpoint is not one to resume from.
       this.checkpoints.clear(project.slug, card.id);
       this.resumable.takeReason(project.slug, card.id);
-      turn = await this.stallWatchedOnce(project, card, sessionId, RESTART_CALLED_OFF);
+      turn = await this.untilCancelled(
+        project,
+        card,
+        this.sendTracked(project, card, sessionId, RESTART_CALLED_OFF),
+      );
     }
     return turn;
   }
 
   /**
-   * Send a fang a message and wait for its turn, watching for a stall (HEART-66): a turn whose agent shows no progress
-   * for `cards.stallMinutes` is interrupted and the fang is nudged once to continue; if it shows none for as long
-   * again, the turn is given up and "stalled" returned. Only a running turn is watched: quota pauses, questions to the
-   * user, CI and merges happen between turns and never count; nor does a turn waiting on a used-up quota window.
+   * Wait for a turn, or until its card is cancelled: a cancelled card's turn ends with an empty error result at once,
+   * even when its agent ignores the interrupt the cancel sent (the caller sees the cancellation).
    */
-  async stallWatchedOnce(
+  async untilCancelled(
     this: CardRunner,
     project: Project,
     card: Card,
-    sessionId: string,
-    message: string,
-  ): Promise<TurnResult | "stalled"> {
-    const limitMs = this.d.settings.get().cards.stallMinutes * 60_000;
-    const turn = this.sendTracked(project, card, sessionId, message);
-    if (!(limitMs > 0)) return turn;
-    const first = await this.untilStall(project, card, sessionId, turn, limitMs);
-    if (first !== "stalled") return first;
-    const minutes = this.d.settings.get().cards.stallMinutes;
-    this.d.tell(
-      project.slug,
-      sessionId,
-      `No progress for ${minutes} minutes: boros interrupts the turn and nudges the fang once.`,
-    );
-    await this.interruptStalled(project, sessionId);
-    // The interrupted turn must end before the nudge is sent; a runtime that does not even answer an interrupt stalls.
-    const interrupted = await this.untilStall(project, card, sessionId, turn, limitMs);
-    if (interrupted === "stalled") return "stalled";
-    if (this.cancelledWhy(project, card)) return interrupted;
-    // It ended just as it was interrupted: what it said stands.
-    if (!interrupted.isError && parseFangReport(interrupted.text)) return interrupted;
-    await this.atTurnGate();
-    const nudge = this.sendTracked(
-      project,
-      card,
-      sessionId,
-      `boros saw no progress from you for ${minutes} minutes and interrupted your turn. If a command hung (a watcher, a server, a prompt waiting for input), do not run it again that way. Continue the card from where you are, and finish with the boros-report block (blocked with why, if you cannot go on).`,
-    );
-    const after = await this.untilStall(project, card, sessionId, nudge, limitMs);
-    if (after === "stalled") {
-      await this.interruptStalled(project, sessionId);
-      return "stalled";
+    turn: Promise<TurnResult>,
+  ): Promise<TurnResult> {
+    const stallMs = this.d.settings.get().supervision.stallMinutes * 60_000;
+    const every = stallMs > 0 ? Math.max(10, Math.min(stallMs / 4, 1_000)) : 1_000;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      for (;;) {
+        const tick = new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), every);
+        });
+        const done = await Promise.race([turn, tick]);
+        clearTimeout(timer);
+        if (done) return done;
+        if (this.cancelledWhy(project, card)) return { text: "", isError: true, costUsd: 0, tokens: 0 };
+      }
+    } finally {
+      clearTimeout(timer);
     }
-    return after;
+  }
+
+  /**
+   * Keep a fang's work on its card's branch before the attempt cap's wrap-up (HEART-122): the session supervision
+   * calls it with the session it wraps up; sessions of no running card have nothing to keep.
+   */
+  async checkpointAttempt(this: CardRunner, sessionId: string): Promise<void> {
+    for (const [key, run] of this.active) {
+      if (run.fang !== sessionId) continue;
+      const slug = key.slice(0, key.indexOf("/"));
+      const worktree = join(this.d.worktreesDir, slug, run.card.id);
+      if (existsSync(worktree))
+        await this.keepWork(worktree, `wip(${run.card.id}): checkpoint before the attempt cap's wrap-up`);
+    }
   }
 
   /** Send the heart's message to a fang and count its turn as under way until it ends (see `inTurn`). */
@@ -226,52 +229,6 @@ export class RunnerTurns {
       }),
     ]);
     clearTimeout(timer);
-  }
-
-  /** Interrupt a stalled turn; a failed interrupt is told in the fang's chat (the stall handling goes on). */
-  async interruptStalled(this: CardRunner, project: Project, sessionId: string): Promise<void> {
-    await this.d.sessions
-      .interrupt(sessionId)
-      .catch((e) =>
-        this.d.tell(
-          project.slug,
-          sessionId,
-          `boros could not interrupt the stalled turn: ${e instanceof Error ? e.message : String(e)}`,
-        ),
-      );
-  }
-
-  /**
-   * Wait for a turn, or until it shows no progress for `limitMs`, counted from the latest of its last progress and
-   * the start of this wait. A card cancelled meanwhile ends the wait with an empty error turn: the caller sees the
-   * cancellation.
-   */
-  async untilStall(
-    this: CardRunner,
-    project: Project,
-    card: Card,
-    sessionId: string,
-    turn: Promise<TurnResult>,
-    limitMs: number,
-  ): Promise<TurnResult | "stalled"> {
-    const every = Math.max(10, Math.min(limitMs / 4, 30_000));
-    const since = Date.now();
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      for (;;) {
-        const tick = new Promise<null>((resolve) => {
-          timer = setTimeout(() => resolve(null), every);
-        });
-        const done = await Promise.race([turn, tick]);
-        clearTimeout(timer);
-        if (done) return done;
-        if (this.cancelledWhy(project, card)) return { text: "", isError: true, costUsd: 0, tokens: 0 };
-        const idle = this.d.sessions.idleMs(sessionId);
-        if (idle !== null && Math.min(idle, Date.now() - since) >= limitMs) return "stalled";
-      }
-    } finally {
-      clearTimeout(timer);
-    }
   }
 
   /**

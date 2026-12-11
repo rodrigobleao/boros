@@ -1,4 +1,4 @@
-import { AttemptMonitor } from "./attempt";
+import { AttemptMonitor, type MonitorOptions } from "./attempt";
 import type { StepJournal } from "./journal";
 import { decide } from "./ladder";
 import type { Activity, Decision, Observation, ProcessTable, SupervisionSettings } from "./types";
@@ -28,9 +28,14 @@ export class Supervisor {
   constructor(private readonly d: SupervisorDeps) {}
 
   /** Start supervising an attempt; starting one already supervised changes nothing. */
-  start(attempt: string): void {
+  start(attempt: string, options: MonitorOptions = {}): void {
     if (this.attempts.has(attempt)) return;
-    this.attempts.set(attempt, new AttemptMonitor(this.d.clock, this.d.processes, this.d.settings));
+    this.attempts.set(attempt, new AttemptMonitor(this.d.clock, this.d.processes, this.d.settings, options));
+  }
+
+  /** Whether the attempt is supervised now. */
+  has(attempt: string): boolean {
+    return this.attempts.has(attempt);
   }
 
   end(attempt: string): void {
@@ -51,6 +56,22 @@ export class Supervisor {
 
   output(attempt: string, totalBytes: number): void {
     this.monitor(attempt).output(totalBytes);
+  }
+
+  /** The attempt's agent runs as this process (HEART-122). */
+  agent(attempt: string, pid: number): void {
+    this.monitor(attempt).setAgent(pid);
+  }
+
+  /** The processes the attempt is known to run: its agent's and its running tool's. */
+  processes(attempt: string): { agent: number | null; tool: number | null } {
+    const m = this.monitor(attempt);
+    return { agent: m.agentPid(), tool: m.toolPid() };
+  }
+
+  /** Whether the agent's reported process is gone (or its pid now another process's). */
+  agentLost(attempt: string): boolean {
+    return this.monitor(attempt).agentLost();
   }
 
   /** Sample the attempt, decide, and record the step taken. */

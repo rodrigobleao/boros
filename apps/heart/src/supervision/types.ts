@@ -29,6 +29,17 @@ export interface ProcessTable {
   read(pid: number): ProcessInfo | null;
 }
 
+/**
+ * The process table with what the session supervision needs to act (HEART-122): a process's children, to find the
+ * tool an agent runs, and killing a process with every process under it.
+ */
+export interface ProcessTree extends ProcessTable {
+  /** The processes whose parent is `pid`, oldest first. */
+  children(pid: number): ProcessInfo[];
+  /** Kill the process and every process under it (its tree). Never throws for a process already gone. */
+  kill(pid: number): void;
+}
+
 /** What a sample of an attempt found. */
 export interface Observation {
   state: AttemptState;
@@ -36,6 +47,13 @@ export interface Observation {
   lost: boolean;
   /** The attempt worked longer than the cap since it started or since its last wrap-up. */
   overCap: boolean;
+  /** A tool's process was running at the sample: a stall is the tool's, and killing the tool is the remedy. */
+  tool: boolean;
+  /**
+   * Whether boros knows a process of the attempt to kill (HEART-122): an attempt that must be killed before it is
+   * resumed, and has none, escalates instead, so two agents never work in the same session.
+   */
+  killable: boolean;
   /** Last time the attempt made progress (an event, tool CPU or output, or the end of a wait), ms. */
   progressAt: number;
   /** Active time (waits excluded) counted toward the cap, ms. */

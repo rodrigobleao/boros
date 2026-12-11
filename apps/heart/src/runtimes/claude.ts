@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
@@ -10,6 +11,8 @@ import {
   type SDKRateLimitInfo,
   type SDKUserMessage,
   type SdkMcpToolDefinition,
+  type SpawnedProcess,
+  type SpawnOptions,
   tool,
 } from "@anthropic-ai/claude-agent-sdk";
 import { execa } from "execa";
@@ -427,6 +430,19 @@ export class ClaudeStream {
   }
 }
 
+/**
+ * Start Claude Code as the SDK would, keeping its process at hand (HEART-122). Its stderr goes to this process's own,
+ * so a runtime that cannot start still leaves its words in the heart's (or the session supervisor's) log.
+ */
+export function spawnClaude(o: SpawnOptions): SpawnedProcess & { pid?: number } {
+  return spawn(o.command, o.args, {
+    cwd: o.cwd,
+    env: o.env,
+    signal: o.signal,
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+}
+
 export class ClaudeAdapter implements RuntimeAdapter {
   readonly id = "claude" as const;
 
@@ -449,7 +465,18 @@ export class ClaudeAdapter implements RuntimeAdapter {
     const input = new Channel<SDKUserMessage>();
     const events = new Channel<AgentEvent>();
     const plugin = mountSkills(this.mountRoot, basename(opts.cwd) + Date.now(), opts.skillDirs);
-    const q = query({ prompt: input, options: claudeOptions(opts, plugin) });
+    const q = query({
+      prompt: input,
+      options: {
+        ...claudeOptions(opts, plugin),
+        // The agent's own process, for the session supervision (HEART-122): its tools run under it.
+        spawnClaudeCodeProcess: (o) => {
+          const child = spawnClaude(o);
+          if (child.pid !== undefined) events.push({ type: "process", pid: child.pid });
+          return child;
+        },
+      },
+    });
 
     const stream = new ClaudeStream({ resumed: opts.resume !== undefined });
     (async () => {

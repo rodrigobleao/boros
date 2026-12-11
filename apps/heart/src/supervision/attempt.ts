@@ -17,6 +17,15 @@ interface Tool {
   outputBytes: number;
 }
 
+/** How an attempt is supervised. */
+export interface MonitorOptions {
+  /**
+   * The attempt can be killed only through a process its agent reported (HEART-122): until it reports one, it is not
+   * killable. Without this option every attempt counts as killable (the caller kills it its own way).
+   */
+  requireProcess?: boolean;
+}
+
 function isWait(a: Activity): a is { kind: "quota" | "network" | "user" } {
   return a.kind === "quota" || a.kind === "network" || a.kind === "user";
 }
@@ -38,11 +47,14 @@ export class AttemptMonitor {
   /** Time spent waiting since capFrom, finished waits only. */
   private waitedMs = 0;
   private waitStart: number | null = null;
+  /** The agent's own process, once it reported one: it exiting mid-attempt loses the attempt. */
+  private agent: { pid: number; identity: ProcessInfo | null } | null = null;
 
   constructor(
     private readonly clock: () => number,
     private readonly processes: ProcessTable,
     private readonly settings: () => SupervisionSettings,
+    private readonly options: MonitorOptions = {},
   ) {
     const now = clock();
     this.progressAt = now;
@@ -73,6 +85,32 @@ export class AttemptMonitor {
     this.progressAt = now;
   }
 
+  /**
+   * The agent's own process (HEART-122): the attempt is lost when it goes, and it is what kill-and-resume kills. Not
+   * progress by itself: the event that reported it is.
+   */
+  setAgent(pid: number): void {
+    this.agent = { pid, identity: this.processes.read(pid) };
+  }
+
+  /** The agent's process, when it reported one. */
+  agentPid(): number | null {
+    return this.agent?.pid ?? null;
+  }
+
+  /** The running tool's process, when a tool runs. */
+  toolPid(): number | null {
+    return this.tool?.pid ?? null;
+  }
+
+  /** Whether the agent's process reported is gone, or its pid now belongs to another process. */
+  agentLost(): boolean {
+    const a = this.agent;
+    if (a === null) return false;
+    const info = this.processes.read(a.pid);
+    return a.identity === null || info === null || info.startedAt !== a.identity.startedAt;
+  }
+
   /** The running tool's output so far, in bytes: growth is progress. */
   output(totalBytes: number): void {
     if (this.tool === null || totalBytes <= this.tool.outputBytes) return;
@@ -89,6 +127,8 @@ export class AttemptMonitor {
       this.tool = null;
       this.activity = { kind: "working" };
       this.waitStart = null;
+      // The killed agent's process is gone: the resumed one reports its own.
+      if (step === "kill-and-resume") this.agent = null;
     }
     if (step === "resume-with-wrap-up") {
       this.capFrom = now;
@@ -100,11 +140,13 @@ export class AttemptMonitor {
   sample(): Observation {
     const now = this.clock();
     const s = this.settings();
-    const lost = this.sampleTool(now);
+    const tool = this.tool !== null;
+    const lost = this.sampleTool(now) || this.agentLost();
+    const killable = !this.options.requireProcess || this.agent !== null || tool;
     const waitingNow = this.waitStart === null ? 0 : now - this.waitStart;
     const activeMs = now - this.capFrom - this.waitedMs - waitingNow;
     const overCap = s.attemptCapMinutes > 0 && activeMs >= s.attemptCapMinutes * MINUTE;
-    const base = { lost, overCap, progressAt: this.progressAt, activeMs, at: now };
+    const base = { lost, overCap, tool, killable, progressAt: this.progressAt, activeMs, at: now };
     if (lost) return { ...base, state: "stalled" };
     const a = this.activity;
     if (isWait(a)) return { ...base, state: WAITING[a.kind] };

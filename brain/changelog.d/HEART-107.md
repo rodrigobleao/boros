@@ -4,3 +4,15 @@
   toolStallMinutes, is stalled: it is nudged, then killed and resumed, then escalated. After attemptCapMinutes of
   active work it resumes with a wrap-up; a second cap escalates. Waiting for quota, the network or the user never
   counts (HEART-107).
+
+### Changed
+- Fangs, chews and judges run under the supervision ladder (HEART-122), which replaces the fang stall watchdog
+  (HEART-66): a stalled agent is nudged in its same session, a tool with no CPU and no output for
+  `supervision.toolStallMinutes` is killed with its process tree, an agent stalled again (or whose process exited) is
+  killed and resumed in place, and an attempt at `supervision.attemptCapMinutes` is checkpointed and resumes with a
+  wrap-up brief. A second cap stops the card blocked as `attempt_cap`, with no automatic retry, for the autopilot's
+  ladder (FIX-61).
+
+### Removed
+- `cards.stallMinutes`: it is `supervision.stallMinutes` now; an older settings file's value moves there on load
+  (HEART-122).
