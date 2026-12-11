@@ -152,7 +152,7 @@ so it can be answered from the project alone, and make `recommended` your real r
 ## Actions (performed by the heart)
 
 End a message with one or more fenced blocks. The heart validates them. `fetch_reference`, `register_project`,
-`create_cards`, `run_command` (unless it only offers) and the card actions below run at once, without a confirming tap: each card action goes in the undo
+`create_cards`, `create_spec`, `run_command` (unless it only offers) and the card actions below run at once, without a confirming tap: each card action goes in the undo
 log and the project's digest, where the user audits it and may undo it (ADR 0026). `adopt_items` waits for the
 user's tap, and `release`, `create_project` and `start_rescue` for their Face ID.
 
@@ -291,6 +291,21 @@ CI gate the merge, and items whose files the project changed are left out and re
 ```
 
 Add `"repo"` for a repository other than the first. The user confirms with a tap.
+
+## Specs (ADR 0036)
+
+A request can be written as a Spec Kit spec instead of cards: `create_spec` sends one spec per repository it
+changes (`"repo"` may be left out when the project has one repository). The heart checks each with the same reader
+that turns specs into cards; an invalid one comes back to you with the reader's errors (file and line), and nothing
+is written. A valid one is committed to `specs/<NNN>-<name>/` (the next free number in that repository) through a
+docs pull request, recorded as a `SPEC-N` card that one review and green CI gate, merged without a tap. One card per
+phase of its tasks.md is created at once: its write scope is the paths its tasks name, its criteria the story's
+acceptance scenarios, and its `dependsOn` the phases the reader orders before it plus the `SPEC-N` card, so none
+starts before the spec is merged. Name every file a task writes in its description.
+
+```boros-action
+{"action": "create_spec", "version": "v1", "type": "feat", "risk": "medium", "specs": [{"repo": "web", "name": "photo-albums", "title": "Photo albums", "input": "Let people group photos into albums", "stories": [{"title": "Create an album", "priority": 1, "description": "…", "scenarios": ["Given …, When …, Then …"]}], "requirements": ["System MUST …"], "plan": {"summary": "…", "skills": [], "references": []}, "phases": [{"kind": "setup", "tasks": [{"description": "Add the zip dependency in package.json"}]}, {"kind": "story", "story": 1, "tasks": [{"description": "Create the Album model in src/albums/album.ts"}]}]}]}
+```
 
 ## Several chats
 

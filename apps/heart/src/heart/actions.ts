@@ -345,6 +345,53 @@ export class HeartActions {
         this.adoptions.add(run);
         return;
       }
+      case "create_spec": {
+        const project = this.ownProject(projectSlug);
+        // Checked by the reader first: an invalid spec is refused with its errors, and nothing is written.
+        const created = await this.specDocs.create(project, action);
+        const audited = created.flatMap((spec) =>
+          spec.phases.map(
+            (c) =>
+              this.audit(
+                project.slug,
+                c.id,
+                "create_cards",
+                `${c.id} ${c.title} (${spec.dir}, phase ${c.spec?.phase ?? "?"})`,
+                null,
+              ).id,
+          ),
+        );
+        note(
+          projectSlug,
+          `${created
+            .map(
+              (spec) =>
+                `Spec ${spec.dir} in ${spec.repo}: docs pull request card ${spec.docs.id}; phase cards ${spec.phases.map((c) => `${c.id} (${c.spec?.phase ?? "?"})`).join(", ")}, which start once it merges.`,
+            )
+            .join(" ")}${auditNote(audited)}`,
+        );
+        for (const spec of created) {
+          const run: Promise<void> = spec.run
+            .then((r) => {
+              const how = {
+                merged: `merged (${r.pr}); its phase cards can start`,
+                review_changes: `the review asked for changes (${r.pr}); ${r.card} is blocked`,
+                ci_failed: `CI failed (${r.pr}); ${r.card} is blocked`,
+                conflict: `the branch conflicts with the default branch (${r.pr}); ${r.card} is blocked`,
+              }[r.outcome];
+              note(projectSlug, `${r.card}: the spec ${r.dir} — ${how}.`);
+            })
+            .catch((e) =>
+              note(
+                projectSlug,
+                `${spec.docs.id}: the docs pull request of ${spec.dir} failed: ${e instanceof Error ? e.message : String(e)}`,
+              ),
+            )
+            .finally(() => this.adoptions.delete(run));
+          this.adoptions.add(run);
+        }
+        return;
+      }
       case "start_rescue": {
         const project = this.ownProject(projectSlug);
         const r = await this.startRescue(project.slug, action.goal);

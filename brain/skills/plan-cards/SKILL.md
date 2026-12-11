@@ -44,6 +44,8 @@ description: Use to close an interview (feature spec, architecture decision, bug
 3. In the same message, request creation with one `create_cards` action (see your instructions for the exact format).
    The batch runs at once; the user audits it in the project's digest and may undo any card of it (ADR 0026). Never
    ask for approval in plain text. The cards exist only once you read a result saying so.
+   A request written as a spec (ADR 0036) uses one `create_spec` instead: the heart derives one card per phase,
+   with the phases' `dependsOn` from the spec's order, and none starts before the spec's docs pull request merges.
 4. Tell the user the suggested order and that `bite` / `eat` will execute them.
 
 ## Hidden dependencies

@@ -14,6 +14,7 @@ import {
   until,
 } from "../../test/heart-setup";
 import type { CardsBackend } from "../core/backend";
+import { cardToIssue } from "../github/cards";
 import { createApp } from "../server/app";
 
 afterEach(stopHeart);
@@ -1102,5 +1103,176 @@ describe("a failed action stops the ones that depend on it (FIX-49)", () => {
       block({ action: "cancel_card", card: "APP-31", reason: "not wanted" }),
     );
     expect(t.card("APP-31")?.status).toBe("cancelled");
+  });
+});
+
+describe("create_spec: a docs pull request per repository and one card per phase (ADR 0036)", () => {
+  const spec = (over: Record<string, unknown> = {}) => ({
+    name: "photo-albums",
+    title: "Photo albums",
+    input: "Let people group photos into albums",
+    stories: [
+      {
+        title: "Create an album",
+        priority: 2,
+        description: "A person groups their photos into a named album.",
+        scenarios: [
+          'Given a signed-in person, When they create an album named "Trip", Then "Trip" is listed',
+        ],
+      },
+      {
+        title: "Share an album",
+        priority: 1,
+        description: "A person shares an album by link.",
+        scenarios: ["Given an album, When it is shared, Then a link is shown"],
+      },
+    ],
+    requirements: ["System MUST let people create albums"],
+    plan: { summary: "Albums over the existing photo store." },
+    phases: [
+      { kind: "setup", tasks: [{ description: "Add the zip dependency in package.json" }] },
+      {
+        kind: "story",
+        story: 1,
+        tasks: [{ description: "Create the Album model in src/albums/album.ts" }],
+      },
+      // Comes later in tasks.md, but goes first: P1, and it shares a file with story 1.
+      { kind: "story", story: 2, tasks: [{ description: "Share links in src/albums/album.ts" }] },
+      { kind: "polish", tasks: [{ description: "Documentation updates in docs/albums.md" }] },
+    ],
+    ...over,
+  });
+  const action = (specs: unknown[]) => ({ action: "create_spec", version: "v0.5", specs });
+
+  function specSetup() {
+    let headAction: unknown = null;
+    let reviews = 0;
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return headAction ? `\`\`\`boros-action\n${JSON.stringify(headAction)}\n\`\`\`` : "ok";
+        if (opts.level === "investigator") {
+          reviews++;
+          return approve;
+        }
+        throw new Error("no fang may run for a spec's docs pull request");
+      },
+    });
+    const head = env.heart.head("app");
+    const say = async (a: unknown) => {
+      headAction = a;
+      await env.heart.chat(head.id, "write the spec");
+      headAction = null;
+      await env.heart.idle();
+    };
+    const cards = () => [...env.backend.cards.values()];
+    return { ...env, head, say, cards, reviews: () => reviews };
+  }
+
+  it("rejects an invalid spec with the reader's errors and writes nothing", async () => {
+    const t = specSetup();
+    await t.say(
+      action([
+        spec({
+          phases: [
+            { kind: "setup", tasks: [{ description: "Add the zip dependency in package.json" }] },
+            { kind: "story", story: 3, tasks: [{ description: "Create src/albums/album.ts" }] },
+          ],
+        }),
+      ]),
+    );
+    expect(chatSays(t.heart, t.head.id, "create_spec failed")).toBe(true);
+    expect(chatSays(t.heart, t.head.id, "tasks.md:")).toBe(true);
+    expect(chatSays(t.heart, t.head.id, "User Story 3 is not in spec.md")).toBe(true);
+    expect(t.cards()).toEqual([]);
+    expect(t.backend.prs).toEqual([]);
+    expect(git(t.code, "branch", "--list", "docs/*")).toBe("");
+  });
+
+  it("commits the spec to the next free number on its own branch and merges its docs pull request", async () => {
+    const t = specSetup();
+    mkdirSync(join(t.code, "specs/004-older"), { recursive: true });
+    writeFileSync(join(t.code, "specs/004-older/spec.md"), "# older\n");
+    git(t.code, "add", "-A");
+    git(t.code, "commit", "-qm", "an older spec");
+    await t.say(action([spec()]));
+    const branch = "docs/SPEC-1-spec-photo-albums";
+    expect(t.backend.prs).toEqual([expect.objectContaining({ branch, merged: true })]);
+    const files = git(t.code, "ls-tree", "-r", "--name-only", branch).split("\n");
+    expect(files).toEqual(
+      expect.arrayContaining([
+        "specs/005-photo-albums/spec.md",
+        "specs/005-photo-albums/plan.md",
+        "specs/005-photo-albums/tasks.md",
+      ]),
+    );
+    expect(t.backend.cards.get("app/SPEC-1")).toMatchObject({ status: "done", type: "docs" });
+    expect(t.reviews()).toBe(1);
+    expect(t.fake.sessions.filter((o) => o.level === "executor")).toHaveLength(0);
+    expect(t.heart.leases()).toEqual([]);
+    expect(chatSays(t.heart, t.head.id, "SPEC-1: the spec specs/005-photo-albums — merged")).toBe(true);
+  });
+
+  it("does not merge a spec whose CI fails, and leaves its docs card blocked", async () => {
+    const t = specSetup();
+    t.backend.checkStates = ["failure", "failure", "failure"];
+    await t.say(action([spec()]));
+    expect(t.backend.prs[0]?.merged).toBe(false);
+    expect(t.backend.cards.get("app/SPEC-1")?.status).toBe("blocked");
+    expect(chatSays(t.heart, t.head.id, "SPEC-1: the spec specs/001-photo-albums — CI failed")).toBe(true);
+  });
+
+  it("creates one card per phase at once, naming its spec and phase, with the reader's dependencies", async () => {
+    const t = specSetup();
+    await t.say(action([spec()]));
+    const phases = t.cards().filter((c) => c.spec);
+    const byPhase = new Map(phases.map((c) => [c.spec?.phase, c]));
+    expect([...byPhase.keys()].sort()).toEqual(["US1", "US2", "polish", "setup"]);
+    const id = (phase: string) => byPhase.get(phase)?.id ?? "";
+    for (const c of phases) {
+      expect(c.spec?.dir).toBe("specs/001-photo-albums");
+      expect(c.status).toBe("ready");
+      expect(c.version).toBe("v0.5");
+      // None starts before its spec is merged.
+      expect(c.dependsOn).toContain("SPEC-1");
+      expect(cardToIssue(c, { kind: "native", unresolvedDeps: [] }).body).toContain(
+        `Spec: \`specs/001-photo-albums\`, phase \`${c.spec?.phase}\``,
+      );
+    }
+    expect(byPhase.get("setup")?.dependsOn).toEqual(["SPEC-1"]);
+    expect(byPhase.get("US2")?.dependsOn).toEqual(["SPEC-1", id("setup")]);
+    expect(byPhase.get("US1")?.dependsOn).toEqual(["SPEC-1", id("setup"), id("US2")]);
+    expect(byPhase.get("polish")?.dependsOn).toEqual(["SPEC-1", id("US1"), id("US2")]);
+    expect(byPhase.get("US1")?.writeScope).toEqual(["src/albums/album.ts"]);
+    expect(byPhase.get("US1")?.acceptance).toEqual([
+      'Given a signed-in person, When they create an album named "Trip", Then "Trip" is listed',
+    ]);
+  });
+
+  it("writes one spec per repository, each with its own docs pull request", async () => {
+    const t = specSetup();
+    const other = join(t.root, "Dev/api");
+    mkdirSync(join(other, "src"), { recursive: true });
+    writeFileSync(join(other, "README.md"), "# api\n");
+    git(other, "init", "-q", "-b", "main");
+    git(other, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A");
+    git(other, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
+    git(other, "config", "user.name", "t");
+    git(other, "config", "user.email", "t@t");
+    const project = t.heart.projects.get("app");
+    const [web] = project.repos;
+    t.heart.projects.upsert({
+      ...project,
+      repos: [...project.repos, { name: "api", path: other, github: "acme/api" }],
+    });
+    await t.say(action([spec({ repo: web?.name }), spec({ repo: "api", name: "album-api" })]));
+    expect(t.backend.prs.map((p) => p.branch).sort()).toEqual([
+      "docs/SPEC-1-spec-photo-albums",
+      "docs/SPEC-6-spec-album-api",
+    ]);
+    expect(git(other, "ls-tree", "-r", "--name-only", "docs/SPEC-6-spec-album-api")).toContain(
+      "specs/001-album-api/tasks.md",
+    );
+    expect(t.cards().filter((c) => c.repo === "api" && c.spec)).toHaveLength(4);
   });
 });

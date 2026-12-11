@@ -344,6 +344,8 @@ export function describeAction(action: HeadAction): string {
     }
     case "fetch_reference":
       return `Fetch ${action.github}@${action.ref}`;
+    case "create_spec":
+      return `Write the spec "${action.specs[0]?.title ?? ""}" in ${action.specs.map((s) => s.repo ?? "the project's repository").join(", ")}: one docs pull request per repository and one card per phase`;
   }
 }
 

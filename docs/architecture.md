@@ -166,6 +166,14 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   once) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
   milestone's near-term backlog, one wave at a time. Each runs through the head's `promote_card` (scope cap, risk,
   undo log) with a comment naming why.
+- **Specs written by heads** (`pipeline/spec-docs.ts`, `specs/writer.ts`, ADR 0036): a head's `create_spec` holds
+  one spec per repository. Each is rendered and checked with the spec reader first; any error refuses the whole
+  action back to the chat, with the reader's errors, before anything is written. Each valid spec takes the next free
+  `specs/<NNN>-<name>` number on the repository's default branch (past numbers of docs pull requests still open), is
+  committed on its own branch and merged through a docs pull request recorded as a `SPEC-N` card: one review, green
+  CI, the merge lock, no tap (ADR 0026); a failure blocks that card, whose retry continues on the same branch. One
+  spec-backed card per phase is created at once, each naming its spec folder and phase; its `dependsOn` holds the
+  phases the reader orders before it and the `SPEC-N` card, so no phase starts before its spec is merged.
 - **Dependency references** (`heart/card-refs.ts`, `scheduler/dependencies.ts`, `resolveCardRef` in
   `packages/shared`, ADR 0035): `dependsOn` names a card by `#12`, `repo#12` or its old `AREA-N` id. The heart stores
   the card's own id when a head action writes it, reads a stored reference as the card it names when it caches the
