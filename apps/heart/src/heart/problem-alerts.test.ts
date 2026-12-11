@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { report, setup, stopHeart } from "../../test/heart-setup";
+import { heldProblemWatch } from "./problems";
 
 afterEach(stopHeart);
 
@@ -39,5 +40,14 @@ describe("heart.problem alerts (FIX-224)", () => {
     await a.t.heart.reportProblem(new Error("first thing broke"), "outbox");
     await a.t.heart.reportProblem(new Error("second thing broke"), "outbox");
     expect(a.count()).toHaveLength(2);
+  });
+
+  it("still feeds the burst watch with a repeat it holds back", () => {
+    const a = alerts();
+    const seen: string[] = [];
+    heldProblemWatch.set(a.t.heart, { seen: (text) => seen.push(text) });
+    for (let i = 0; i < 3; i++) a.t.heart.notify("heart.problem", "Problem in tick", "the same failure");
+    expect(a.count()).toHaveLength(1);
+    expect(seen).toEqual(Array(2).fill("Problem in tick: the same failure"));
   });
 });

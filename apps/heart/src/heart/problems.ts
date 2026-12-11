@@ -30,6 +30,12 @@ interface Alert {
 }
 const alerts = new WeakMap<Heart, Map<string, Alert>>();
 
+/**
+ * The burst watch of a heart that just updated (HEART-154, ADR 0076). A repeat held back from the alerts still
+ * counts as a heart.problem sent, so the burst rollback keeps seeing five identical problems in its window.
+ */
+export const heldProblemWatch = new WeakMap<Heart, { seen(text: string, at: Date): void }>();
+
 /** Notifications and the problems the heart reports or files. */
 export class HeartProblems {
   // ---------- notifications ----------
@@ -46,6 +52,7 @@ export class HeartProblems {
       const last = seen.get(key);
       if (last && now.getTime() - last.at < MACHINE_PROBLEM_EVERY_MS) {
         last.held += 1;
+        heldProblemWatch.get(this)?.seen(`${title}: ${body}`, now);
         return;
       }
       if (last?.held)

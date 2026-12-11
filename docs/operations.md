@@ -463,7 +463,7 @@ A write GitHub refuses is never lost silently (FIX-224). A refusal that passes (
 same kind of outage as a server error: the write stays in the outbox, in order, and is sent again after the cause
 clears or after a restart. A refusal that would never succeed (404, 422…) is reported once, with the write's kind,
 card and content, and dropped. Repeats of one `heart.problem` cause collapse into one notification per hour; the next
-one says how many times it happened since.
+one says how many times it happened since. The collapsed repeats still count for the burst rollback above (ADR 0076).
 
 A network error while the probe answers is a blip: it is handled as before (a `machine.problem` at most once per hour).
 

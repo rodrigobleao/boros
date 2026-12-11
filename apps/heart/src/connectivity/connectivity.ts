@@ -250,7 +250,8 @@ export class Connectivity<W> {
    * is no network error.
    */
   async failed(e: unknown): Promise<NetworkVerdict> {
-    const github = e instanceof GitHubUnavailableError || isTransientRefusal(e);
+    // A read refused for the budget is no outage: the runner sends the card back to Ready (FIX-181).
+    const github = e instanceof GitHubUnavailableError || (!isBudgetRefusal(e) && isTransientRefusal(e));
     if (!github && !isNetworkError(e)) return "other";
     if (this.since) return "offline";
     if (github) {

@@ -294,6 +294,14 @@ describe("GitHub's read budget (FIX-181)", () => {
     expect(isBudgetRefusal(new Error("Validation Failed"))).toBe(false);
   });
 
+  it("does not call a read refused for the budget a GitHub outage", async () => {
+    const t = harness({ up: true, apply: async () => {} });
+    const refused = new Error("listing failed", { cause: new RateBudgetError("core", Date.now()) });
+    expect(await t.c.failed(refused)).toBe("other");
+    expect(t.c.githubDown()).toBe(false);
+    t.c.stop();
+  });
+
   it("holds until the reset of a budget down to the reserve, notifying once, and lets go at the reset", async () => {
     const t = harness({ up: true });
     const resetAt = t.state.now.getTime() + 600_000;

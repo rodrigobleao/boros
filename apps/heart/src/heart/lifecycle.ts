@@ -13,6 +13,7 @@ import { outboxRoundTrip, probeBoot, requestRollback } from "../update/boot-prob
 import { BURST_WINDOW_MS, ProblemBurst } from "../update/boot-probe-burst";
 import { moveRestartsSessions } from "../update/supervisor-change";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
+import { heldProblemWatch } from "./problems";
 import { ADOPT, DRAIN_TURN_MS, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } from "./support";
 
 /** Set per project once the one-off scope refresh of FIX-107 ran. */
@@ -586,6 +587,7 @@ export class HeartLifecycle {
   watchProblems(this: Heart, burst: ProblemBurst): void {
     if (watchedProblems.has(this)) return;
     watchedProblems.add(this);
+    heldProblemWatch.set(this, burst);
     this.eventConsumers.register(PROBLEM_CONSUMER, (event) => {
       if (event.kind !== "notification.created" || event.data.event !== "heart.problem") return;
       const row = this.d.db.get<{ title: string; body: string }>(
