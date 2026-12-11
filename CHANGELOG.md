@@ -6,6 +6,21 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-12-11
+
+### Added
+
+- Kill switch and circuit breakers for the orchestrator (HEART-36)
+- Durable resume: checkpoint cards on shutdown and self-update; needs_decision no longer blocks updates (HEART-118)
+- Sweep ledger: triage small fang findings into a sweep_items table (HEART-108)
+- Supervision core: heartbeat sampling, attempt states, ladder decisions and settings (HEART-107)
+
+### Fixed
+
+- Autopilot: escalation ladder for blocked cards and the push_rejected cause (FIX-61)
+- Judge refused for quota in a head chat outside lick all sends its questions to research (FIX-40)
+- A wip commit after a restart recorded the deletion of tracked root files (FIX-146)
+
 ## [0.4.10] - 2026-12-11
 
 ### Fixed
