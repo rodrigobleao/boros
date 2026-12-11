@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.21] - 2026-12-11
+
+### Fixed
+
+- Flaky CI on boros's main: apps/heart/src/heart.test.ts (FIX-206)
+
 ## [0.4.20] - 2026-12-11
 
 ### Fixed
