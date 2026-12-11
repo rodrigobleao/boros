@@ -1,6 +1,7 @@
 # 0066. Delivery order in waves: milestones v0.N, wide cards parked
 
 - Status: accepted
+- Superseded in part by: [0073](0073-automatic-backlog-promotion.md) (promoting a parked wave is automatic)
 - Date: 2026-12-10
 
 ## Context

@@ -1,0 +1,126 @@
+import { Card } from "@boros/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { newCard, setup, stopHeart, until } from "../../test/heart-setup";
+
+afterEach(stopHeart);
+
+/** A heart whose project `app` holds these cards (Ready unless given), each with a write scope of its own. */
+async function seeded(cards: Array<Partial<Card> & { id: string }>, wavePromoteAt = 3) {
+  const fangs: string[] = [];
+  const t = setup({
+    respond: (opts) => {
+      if (opts.level === "planner" || opts.level === "investigator") return "ok";
+      return "working";
+    },
+    // Every fang keeps working until the test ends: a card that started is still running.
+    hang: (opts) => {
+      if (opts.level === "planner" || opts.level === "investigator") return false;
+      const id = /(APP-\d+)/.exec(opts.cwd ?? "")?.[1];
+      if (id && !fangs.includes(id)) fangs.push(id);
+      return true;
+    },
+  });
+  t.settings.update({ scheduler: { wavePromoteAt } });
+  const project = t.heart.projects.get("app");
+  for (const [i, c] of cards.entries())
+    await t.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard(c.id),
+        writeScope: [`src/${c.id}/**`],
+        project: "app",
+        status: "ready",
+        createdAt: `2026-12-0${i + 1}T00:00:00Z`,
+        ...c,
+      }),
+    );
+  const status = (id: string) => t.backend.cards.get(`app/${id}`)?.status;
+  return { ...t, project, fangs, status };
+}
+
+describe("backlog cards a Ready card depends on (HEART-148)", () => {
+  it("an eat with only such cards ends with the dependency running, not with the eat finished", async () => {
+    const t = await seeded(
+      [
+        { id: "APP-1", dependsOn: ["APP-2"] },
+        { id: "APP-2", status: "backlog", backlog: "near-term", dependsOn: ["APP-3"] },
+        { id: "APP-3", status: "backlog", backlog: "long-term" },
+      ],
+      0,
+    );
+    await t.heart.command("app", "eat");
+    await until(() => t.fangs.length > 0);
+    expect(t.status("APP-2")).toBe("ready");
+    expect(t.status("APP-3")).not.toBe("backlog");
+    expect(t.fangs).toEqual(["APP-3"]);
+    expect(t.heart.economy.eatState("app").state).toBe("eating");
+    for (const id of ["APP-2", "APP-3"])
+      expect(
+        t.backend.comments.some((c) => c.card === id && c.body.includes("APP-1 is Ready and depends on it")),
+      ).toBe(true);
+    const audited = t.heart.undoLog.list("app").map((e) => [e.card, e.action]);
+    expect(audited).toEqual(
+      expect.arrayContaining([
+        ["APP-2", "promote_card"],
+        ["APP-3", "promote_card"],
+      ]),
+    );
+  });
+
+  it("never promotes a cancelled dependency's backlog and reports a cycle once", async () => {
+    const t = await seeded(
+      [
+        { id: "APP-1", dependsOn: ["APP-2", "APP-3"] },
+        { id: "APP-2", status: "cancelled", dependsOn: ["APP-5"] },
+        { id: "APP-3", status: "backlog", backlog: "near-term", dependsOn: ["APP-4"] },
+        { id: "APP-4", status: "backlog", backlog: "near-term", dependsOn: ["APP-3"] },
+        { id: "APP-5", status: "backlog", backlog: "near-term" },
+      ],
+      0,
+    );
+    t.heart.economy.setEat("app", "eating", null);
+    await t.heart.tick();
+    t.heart.economy.setEat("app", "eating", null);
+    await t.heart.tick();
+    for (const id of ["APP-3", "APP-4", "APP-5"]) expect(t.status(id)).toBe("backlog");
+    expect(t.logged.filter((l) => l.includes("APP-3 → APP-4 → APP-3"))).toHaveLength(1);
+  });
+});
+
+describe("delivery waves (HEART-148, ADR 0066)", () => {
+  it("promotes the next milestone's near-term backlog when the lowest is nearly done, one wave at a time", async () => {
+    // The v0.3 cards are already running elsewhere: open, and never started by this heart.
+    const t = await seeded([
+      { id: "APP-1", version: "v0.3", status: "in_progress" },
+      { id: "APP-2", version: "v0.3", status: "in_progress" },
+      { id: "APP-3", version: "v0.3", status: "in_progress" },
+      { id: "APP-4", version: "v0.4", status: "backlog", backlog: "near-term" },
+      { id: "APP-5", version: "v0.4", status: "backlog", backlog: "long-term" },
+      { id: "APP-6", version: "v0.5", status: "backlog", backlog: "near-term" },
+    ]);
+    // Promotion follows eating projects: each round eats again, as an eat with nothing to start ends.
+    const round = async () => {
+      t.heart.economy.setEat("app", "eating", null);
+      await t.heart.tick();
+    };
+    const finish = (id: string) =>
+      t.backend.setStatus(t.project, t.backend.cards.get(`app/${id}`) as Card, "done");
+    await round();
+    expect(t.status("APP-4")).toBe("backlog");
+
+    await finish("APP-1");
+    await round();
+    expect(t.status("APP-4")).not.toBe("backlog");
+    expect(t.status("APP-5")).toBe("backlog");
+    expect(t.status("APP-6")).toBe("backlog");
+    expect(t.backend.comments.some((c) => c.card === "APP-4" && c.body.includes("v0.4 wave"))).toBe(true);
+
+    await round();
+    expect(t.status("APP-6")).toBe("backlog");
+    await finish("APP-2");
+    await finish("APP-3");
+    await round();
+    expect(t.status("APP-6")).not.toBe("backlog");
+    expect(t.status("APP-5")).toBe("backlog");
+  });
+});

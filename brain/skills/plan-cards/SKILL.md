@@ -71,4 +71,6 @@ never starts it.
 2. **Promote after an interview.** When the user wants a backlog card done, run the interview, then plan it like any
    card (rules above) and send `promote_card` with its full fields instead of creating a new card. It moves to Ready at once;
    the user may undo it from the digest. If the interview splits it into several cards, promote it as the first one and
-   create the others with `create_cards`.
+   create the others with `create_cards`. boros promotes by itself (ADR 0073) a backlog card a Ready card depends on
+   and the next milestone's near-term backlog when the current wave is nearly done: a near-term card should carry
+   its write scope and criteria so that promotion can start it.

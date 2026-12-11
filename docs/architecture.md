@@ -157,6 +157,11 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   cards chained by `dependsOn`, the last one produces what the card produced and the card's dependents depend on it,
   so the pieces start in order. The split runs while the card counts as running, so the eat goes on and the first piece starts right after it. A split that fails twice lets the card start as it is. `replanCard` is the only
   replan routine; other callers (the autopilot, nightly grooming) use the heart's `replan` hook.
+  Backlog cards are promoted by the scheduler itself (ADR 0073, `scheduler/promotion.ts`): each tick of an eating
+  project promotes the backlog cards Ready cards depend on (transitively; cancelled or done ones never, a cycle is told
+  once) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
+  milestone's near-term backlog, one wave at a time. Each runs through the head's `promote_card` (scope cap, risk,
+  undo log) with a comment naming why.
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's

@@ -1,0 +1,130 @@
+import { Card } from "@boros/shared";
+import { describe, expect, it } from "vitest";
+import { dependencyPromotions, planPromotions, wavePromotions } from "./promotion";
+
+const card = (id: string, extra: Partial<Card> = {}): Card =>
+  Card.parse({
+    id,
+    title: `Card ${id}`,
+    project: "app",
+    repo: "web",
+    type: "feat",
+    risk: "low",
+    status: "ready",
+    version: "v0.1",
+    skills: [],
+    dependsOn: [],
+    consumes: [],
+    produces: [],
+    writeScope: ["src/**"],
+    tokenBudget: 1000,
+    acceptance: ["works"],
+    createdAt: "2026-01-01T00:00:00Z",
+    ...extra,
+  });
+
+const backlog = (id: string, extra: Partial<Card> = {}): Card =>
+  card(id, { status: "backlog", backlog: "near-term", ...extra });
+
+const ids = (plan: { promotions: Array<{ card: Card }> }) => plan.promotions.map((p) => p.card.id);
+
+describe("dependencyPromotions", () => {
+  it("promotes a Ready card's backlog dependencies transitively, naming the Ready card", () => {
+    const plan = dependencyPromotions([
+      card("APP-1", { dependsOn: ["APP-2"] }),
+      backlog("APP-2", { dependsOn: ["APP-3"] }),
+      backlog("APP-3", { backlog: "long-term" }),
+      backlog("APP-4"),
+    ]);
+    expect(plan.promotions.map((p) => [p.card.id, p.neededBy])).toEqual([
+      ["APP-2", "APP-1"],
+      ["APP-3", "APP-1"],
+    ]);
+    expect(plan.cycles).toEqual([]);
+  });
+
+  it("follows a dependency named by its old alias", () => {
+    const plan = dependencyPromotions([
+      card("APP-1", { dependsOn: ["OLD-7"] }),
+      backlog("APP-2", { alias: "OLD-7" }),
+    ]);
+    expect(ids(plan)).toEqual(["APP-2"]);
+  });
+
+  it("never promotes a cancelled or done dependency, nor what lies behind it", () => {
+    const plan = dependencyPromotions([
+      card("APP-1", { dependsOn: ["APP-2", "APP-3"] }),
+      card("APP-2", { status: "cancelled", dependsOn: ["APP-4"] }),
+      card("APP-3", { status: "done", dependsOn: ["APP-4"] }),
+      backlog("APP-4"),
+    ]);
+    expect(ids(plan)).toEqual([]);
+  });
+
+  it("reports a dependency cycle once and promotes none of its cards", () => {
+    const plan = dependencyPromotions([
+      card("APP-1", { dependsOn: ["APP-3"] }),
+      card("APP-2", { dependsOn: ["APP-4"] }),
+      backlog("APP-3", { dependsOn: ["APP-4"] }),
+      backlog("APP-4", { dependsOn: ["APP-3"] }),
+    ]);
+    expect(plan.cycles).toEqual([["APP-3", "APP-4"]]);
+    expect(ids(plan)).toEqual([]);
+  });
+});
+
+describe("wavePromotions", () => {
+  const waves = (v03Open: number): Card[] => [
+    ...Array.from({ length: v03Open }, (_, i) => card(`APP-${i + 1}`, { version: "v0.3" })),
+    card("APP-10", { version: "v0.3", status: "done" }),
+    backlog("APP-11", { version: "v0.4" }),
+    backlog("APP-12", { version: "v0.4" }),
+    backlog("APP-13", { version: "v0.4", backlog: "long-term" }),
+    backlog("APP-14", { version: "v0.5" }),
+  ];
+
+  it("waits while the lowest milestone holds at least the threshold of open cards", () => {
+    expect(wavePromotions(waves(3), 3)).toEqual([]);
+  });
+
+  it("promotes the next milestone's near-term backlog when the lowest is nearly done, one wave only", () => {
+    const promoted = wavePromotions(waves(2), 3);
+    expect(promoted.map((p) => [p.card.id, p.wave])).toEqual([
+      ["APP-11", "v0.4"],
+      ["APP-12", "v0.4"],
+    ]);
+  });
+
+  it("promotes nothing more while the next wave is already promoted and the lowest still runs", () => {
+    const cards = waves(2).map((c) =>
+      c.id === "APP-11" || c.id === "APP-12" ? { ...c, status: "ready" as const, backlog: undefined } : c,
+    );
+    expect(wavePromotions(cards, 3)).toEqual([]);
+  });
+
+  it("moves to v0.5 once v0.4 is the lowest milestone and nearly done", () => {
+    const cards = [
+      card("APP-1", { version: "v0.3", status: "done" }),
+      card("APP-11", { version: "v0.4" }),
+      card("APP-12", { version: "v0.4", status: "in_progress" }),
+      backlog("APP-14", { version: "v0.5" }),
+      backlog("APP-15", { version: "v0.10" }),
+    ];
+    expect(wavePromotions(cards, 3).map((p) => p.card.id)).toEqual(["APP-14"]);
+  });
+
+  it("promotes the lowest near-term milestone when no card is open", () => {
+    const cards = [backlog("APP-1", { version: "v0.5" }), backlog("APP-2", { version: "v0.4" })];
+    expect(wavePromotions(cards, 3).map((p) => p.card.id)).toEqual(["APP-2"]);
+  });
+});
+
+describe("planPromotions", () => {
+  it("lists a card both a dependency and its wave need only once, as a dependency", () => {
+    const plan = planPromotions(
+      [card("APP-1", { version: "v0.3", dependsOn: ["APP-2"] }), backlog("APP-2", { version: "v0.4" })],
+      3,
+    );
+    expect(plan.promotions.map((p) => [p.card.id, p.neededBy])).toEqual([["APP-2", "APP-1"]]);
+  });
+});

@@ -252,6 +252,12 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   they differ). The card moves to Ready at once and its issue is rewritten; the user may undo it from the digest.
 - A card that needs another card merged first (a criterion such as "once X is merged") lists X in `dependsOn`: the
   scheduler starts it only after X is done, on a default branch that already has X.
+- **boros promotes some backlog cards itself** (ADR 0073), through the same path as `promote_card`, with a comment on
+  the issue saying why and an entry in the digest: every backlog card a Ready card depends on (transitively), and the
+  near-term backlog cards of the next milestone once the lowest milestone with open work has fewer open cards than
+  `scheduler.wavePromoteAt`. Do not promote those yourself; plan only what needs an interview. A backlog card without
+  a write scope or criteria, a dependency cycle among backlog cards, or a card over the scope cap is told to you once:
+  plan it with `promote_card`, or break the cycle with `update_card`.
 - `dependsOn` names only cards that exist and are not cancelled, or, by placeholder, cards created in the same
   message; the heart refuses anything else.
 - The status file lists each backlog card with its lane, title and description, plus the criteria, dependencies and

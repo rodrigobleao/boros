@@ -456,6 +456,11 @@ heart starts: restart the heart (or let the next self-update do it) for it to ap
 8 GB machine every card above the cap costs about a gigabyte of memory and fills swap quickly: bite a few cards past
 the cap only to push a priority through, and watch `sysctl vm.swapusage`.
 
+An eating project promotes backlog cards by itself (ADR 0073): a backlog card a Ready card depends on, and the next
+milestone's near-term backlog once the lowest milestone with open work has fewer open cards than
+`scheduler.wavePromoteAt` (default 3; 0 never promotes a wave). Each promotion comments on the issue why and is in the
+digest's undo log. To hold a card back from its wave, move it to the `long-term` lane or a later milestone.
+
 **AI** has two tabs. **Tools** lists each runtime (enabled, installed, logged in, isolated, the models it offers) and
 the AIs of the catalogue with their health and quota; **Add AI** offers installed subscription or local runtimes only,
 and removing an AI names the cells that use it. **Routing** is the role × risk matrix: tap a cell to edit its chain; a
