@@ -6,6 +6,21 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.17] - 2026-12-11
+
+### Added
+
+- AI list: success rate and cost per merged card per model and role (UI-29)
+- Event log foundation: events table, closed kind union, writer, named consumers and retention (HEART-97)
+- Heart set_priority head action (HEART-136)
+
+### Fixed
+
+- A refused resume after a supervision restart crashes the card with 'session is not running' (FIX-202)
+- Heart does not wire the CI fix protocol from paths.brain (FIX-95)
+- A just-started agent is read as 'process gone' from a cached ps snapshot (FIX-203)
+- The "boros is updating itself" line disappears once the heart is back after a self-update (FIX-116)
+
 ## [0.4.16] - 2026-12-11
 
 ### Added
