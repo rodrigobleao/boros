@@ -11,6 +11,8 @@ import { DecisionLedger } from "./decisions/ledger";
 import { DecisionService } from "./decisions/service";
 import { DigestService } from "./digest/digest";
 import { UndoLog } from "./digest/undo-log";
+import { EventConsumers } from "./events/consumers";
+import { EventLog } from "./events/log";
 import { Economy } from "./feast/economy";
 import { UsageTracker } from "./feast/usage";
 import { QuotaWakeups } from "./feast/wakeups";
@@ -145,6 +147,9 @@ export class Heart extends mixins<HeartMethods>(
   HeartAutopilot,
 ) {
   readonly hub = new Hub();
+  /** The append-only event log and its named consumers (ADR 0072). */
+  readonly events: EventLog;
+  readonly eventConsumers: EventConsumers;
   readonly projects: Projects;
   readonly sessions: SessionManager;
   /** Swaps sessions' tokens for API keys on the loopback (HEART-57). */
@@ -343,6 +348,14 @@ export class Heart extends mixins<HeartMethods>(
       this.connectivity,
     );
     this.projects = new Projects(d.paths.projectsFile);
+    this.events = new EventLog(d.db, { now: this.now });
+    this.eventConsumers = new EventConsumers({
+      db: d.db,
+      log: this.events,
+      report: (e) => this.problem(e, "event log"),
+      warn: (m) => d.log?.warn(m),
+      now: this.now,
+    });
     this.safety = new Safety({
       kv: { get: (k) => d.db.kvGet(k), set: (k, v) => d.db.kvSet(k, v) },
       now: this.now,
@@ -469,7 +482,11 @@ export class Heart extends mixins<HeartMethods>(
       checkpointed: () => new Set(this.runner.checkpoints.keys()),
       cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
       removeWorktree: (project, card, path) => this.removeEndedWorktree(project, card, path),
-      pruneTranscripts: () => this.sessions.pruneTranscripts(),
+      pruneTranscripts: () => {
+        // The hourly sweep also ends the retention of old system events (ADR 0072).
+        this.events.prune();
+        return this.sessions.pruneTranscripts();
+      },
       settings: () => d.settings.get().disk,
       notify: (title, body) => this.notify("disk.cleaned", title, body),
       warn: (m) => this.d.log?.warn(m),

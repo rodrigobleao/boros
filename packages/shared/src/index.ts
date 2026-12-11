@@ -1,4 +1,5 @@
 export * from "./domain";
+export * from "./events";
 export * from "./health";
 export * from "./protocol";
 export * from "./queue";
