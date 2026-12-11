@@ -275,6 +275,9 @@ export class Git {
     rmSync(join(await this.run("rev-parse", "--absolute-git-dir"), RESTED), { force: true });
     const op = await this.operation();
     if (op !== null) await this.run(op, "--abort");
+    // A removal cut short may have deleted part of the installed dependencies: drop them all, to be installed again,
+    // while the record still says so. Before the checkout, which then brings back any the project tracks.
+    if (removalCutShort(this.cwd)) removeDependencies(this.cwd);
     await this.run("checkout", "-f", "--detach", "HEAD");
     // The folder is whole again: what is done in it from here on is work to keep, whatever a removal left before.
     rmSync(removalRecord(this.cwd), { force: true });
