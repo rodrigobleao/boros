@@ -269,7 +269,10 @@ describe("run summaries (UI-35)", () => {
           : opts.level === "investigator"
             ? approve
             : report("done"),
-      writes: { "src/a/a.ts": "a\n", "src/b/b.ts": "b\n" },
+      // Each card writes its own files. APP-6 also writes a protected file outside its scope, which stops it with no
+      // automatic retry: a retry would move the cards after the summary is frozen, whenever its backoff ran out.
+      writes: (opts): Record<string, string> =>
+        opts.cwd.endsWith("APP-5") ? { "src/a/a.ts": "a\n" } : { "src/b/b.ts": "b\n", "AGENTS.md": "x\n" },
     });
     await createCards(h, []);
     await h.command("app", "eat");
@@ -285,8 +288,10 @@ describe("run summaries (UI-35)", () => {
         .filter((c) => c.status === status)
         .map((c) => c.id)
         .sort();
-    expect(summary?.merged.map((m) => m.card).sort()).toEqual(ids("done"));
-    expect(summary?.blocked.map((b) => b.card).sort()).toEqual(ids("blocked"));
+    expect(ids("done")).toEqual(["APP-5"]);
+    expect(ids("blocked")).toEqual(["APP-6"]);
+    expect(summary?.merged.map((m) => m.card)).toEqual(["APP-5"]);
+    expect(summary?.blocked.map((b) => b.card)).toEqual(["APP-6"]);
     for (const b of summary?.blocked ?? []) {
       expect(b.cause).not.toBe("no reason recorded");
       expect(b.action).not.toBe("");
