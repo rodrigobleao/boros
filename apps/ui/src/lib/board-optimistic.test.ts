@@ -241,11 +241,73 @@ describe("the board's optimistic changes", () => {
   it("says why the board could not be loaded when a change times out", async () => {
     const t = setup(card("A-1", "ready"));
     t.load.mockRejectedValue(new Error("offline"));
-    void t.board.run("demo", "A-1", BITE, never);
+    void t.board.run("demo", "A-1", BITE, async () => ({ kind: "sent" }));
     await vi.advanceTimersByTimeAsync(CONFIRM_TIMEOUT_MS);
     expect(t.notices()).toEqual([
       "A-1: the heart did not confirm within 30 seconds (could not load the board: offline)",
     ]);
+  });
+
+  it("says the heart is not answering when a request gets no answer within 30 seconds", async () => {
+    const t = setup(card("A-1", "ready"));
+    void t.board.run("demo", "A-1", BITE, never);
+    await vi.advanceTimersByTimeAsync(CONFIRM_TIMEOUT_MS - 1);
+    expect(t.notices()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.shown("A-1")?.status).toBe("ready");
+    expect(t.notices()).toEqual(["A-1: the heart is not answering"]);
+  });
+
+  describe("the three answers to a bite", () => {
+    it("started: shows the card in progress until the cards show it", async () => {
+      const t = setup(card("A-1", "ready"));
+      await t.board.run("demo", "A-1", BITE, async () => ({ kind: "sent" }));
+      expect(t.shown("A-1")?.status).toBe("in_progress");
+      t.heart.cards = [card("A-1", "in_progress")];
+      t.board.observe("demo", t.heart.cards);
+      expect(t.view().pending.size).toBe(0);
+      expect(t.notices()).toEqual([]);
+    });
+
+    it("refused: rolls the card back with the heart's reason", async () => {
+      const t = setup(card("A-1", "ready"));
+      await t.board.run("demo", "A-1", BITE, async () => ({
+        kind: "refused",
+        reason: "A-1 cannot start: a kill switch is engaged.",
+      }));
+      expect(t.shown("A-1")?.status).toBe("ready");
+      expect(t.shown("A-1")?.startQueue).toBeUndefined();
+      expect(t.notices()).toEqual(["A-1 cannot start: a kill switch is engaged."]);
+    });
+
+    it("deferred: shows the card queued with its reason and never a timeout notice", async () => {
+      const t = setup(card("A-1", "ready"));
+      const reason = "A-1 waits: boros is updating. It starts by itself after the update restart.";
+      await t.board.run("demo", "A-1", BITE, async () => ({ kind: "deferred", reason }));
+      expect(t.shown("A-1")?.status).toBe("ready");
+      expect(t.shown("A-1")?.startQueue?.reason).toBe(reason);
+      await vi.advanceTimersByTimeAsync(CONFIRM_TIMEOUT_MS * 3);
+      expect(t.notices()).toEqual([]);
+    });
+
+    it("deferred: keeps the card queued once the cards show it queued", async () => {
+      const t = setup(card("A-1", "ready"));
+      await t.board.run("demo", "A-1", BITE, async () => ({ kind: "deferred", reason: "after the restart" }));
+      t.heart.cards = [card("A-1", "ready", { startQueue: { position: 2, reason: "after the restart" } })];
+      t.board.observe("demo", t.heart.cards);
+      expect(t.view().pending.size).toBe(0);
+      expect(t.shown("A-1")?.startQueue?.position).toBe(2);
+    });
+
+    it("deferred: moves to in progress when the card starts, without another bite", async () => {
+      const t = setup(card("A-1", "ready"));
+      await t.board.run("demo", "A-1", BITE, async () => ({ kind: "deferred", reason: "after the restart" }));
+      t.heart.cards = [card("A-1", "in_progress")];
+      t.board.observe("demo", t.heart.cards);
+      expect(t.shown("A-1")?.status).toBe("in_progress");
+      expect(t.view().pending.size).toBe(0);
+      expect(t.notices()).toEqual([]);
+    });
   });
 
   it("ignores an answer that arrives after the change timed out", async () => {
