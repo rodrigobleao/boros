@@ -133,6 +133,11 @@ export class HeartInterviews {
     const paused = this.interviews.unpause(info.id) ?? opts.resuming;
     const message = opts.resuming?.message ?? text;
     const turn = await this.sessions.send(info.id, text, from, this.headFacts(info));
+    if (turn.escalated) {
+      // The supervision gave the interview's attempt up (HEART-123): its text is boros's, not the head's.
+      this.interviewEscalated(info.project, info.id, turn.escalated.reason);
+      return;
+    }
     if (turn.quota) {
       const refusal = { runtime: info.runtime, ...turn.quota };
       if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
@@ -438,6 +443,22 @@ export class HeartInterviews {
         findings: [],
       },
     });
+  }
+
+  /**
+   * The session supervision gave an interview's attempt up (HEART-123): it stalled past the ladder or reached its cap
+   * twice. Like an interview whose actions kept failing, it leaves its slot, its chat says so and the digest says why;
+   * the user's next message in the chat starts a new attempt.
+   */
+  interviewEscalated(this: Heart, projectSlug: string | null, sessionId: string, reason: string): void {
+    const why = `boros's supervision gave its turn up: ${reason}`;
+    this.interviews.giveUp(sessionId, why.replace(/\s+/g, " ").slice(0, 300));
+    this.sessionMessage(
+      projectSlug,
+      sessionId,
+      `The interview stopped: ${why}. This chat stays open for you; write in it to go on.`,
+    );
+    if (projectSlug) this.hub.publish({ type: "digest.updated", project: projectSlug }, projectSlug);
   }
 
   /** An interview's actions kept failing: it leaves its slot, its chat says so and the digest says why. */

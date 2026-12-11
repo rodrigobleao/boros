@@ -125,7 +125,7 @@ const until = async (check: () => boolean): Promise<void> => {
   if (!check()) throw new Error("timed out");
 };
 
-function setup(kind: StartSession["kind"] = "fang") {
+function setup(kind: StartSession["kind"] = "fang", opts: { chat?: "card" | "boros" } = {}) {
   const root = tempDir("supervision-sessions");
   const settings = new SettingsStore({
     defaultsFile: join(brain, "defaults.yaml"),
@@ -181,17 +181,26 @@ function setup(kind: StartSession["kind"] = "fang") {
   const info = sessions.start({
     project: "app",
     kind,
-    role: kind === "fang" ? "fang" : kind === "chew" ? "chew" : kind === "judge" ? "judge" : "head",
+    role:
+      kind === "fang" || kind === "rescue"
+        ? "fang"
+        : kind === "chew"
+          ? "chew"
+          : kind === "judge"
+            ? "judge"
+            : "head",
     risk: "low",
     title: "APP-1 a card",
     cardId: "APP-1",
     cwd: root,
-    level: kind === "fang" ? "executor" : "investigator",
+    level: kind === "fang" || kind === "rescue" ? "executor" : "investigator",
     instructions: "do it",
     readDirs: [],
     skillDirs: [],
     allowWebSearch: false,
   });
+  // A head session is an interview when its chat is a card's chat.
+  if (opts.chat) sessions.chats.register(info.id, "app", opts.chat, opts.chat === "card" ? "APP-1" : null);
   /** Move the clock and wait until the driver sampled the turn at the new time. */
   const later = async (minutes: number) => {
     now += minutes * MINUTE;
@@ -481,5 +490,116 @@ describe("session supervision (HEART-122)", () => {
     void t.sessions.send(t.info.id, "hello", "user");
     await new Promise((r) => setTimeout(r, 10));
     expect(t.supervision.attemptOf(t.info.id)).toBeNull();
+  });
+});
+
+describe("interview and rescue supervision (HEART-123)", () => {
+  /** The session goes through the same ladder: nudge, kill and resume, then escalate */
+  const ladder = async (make: () => ReturnType<typeof setup>) => {
+    const t = make();
+    const turn = t.sessions.send(t.info.id, "go on", "user");
+    t.processes.spawn(100);
+    t.agent().push({ type: "process", pid: 100 });
+    await until(() => t.supervision.attemptOf(t.info.id) !== null);
+    t.agent().onInterrupt = "ignore";
+    await t.later(20);
+    expect(t.steps()).toEqual(["nudge"]);
+    await t.later(20);
+    await until(() => t.runtime.sessions.length === 2);
+    expect(t.steps()).toEqual(["nudge", "kill-and-resume"]);
+    expect(t.processes.killed).toEqual([100]);
+    t.processes.spawn(101);
+    t.agent().onInterrupt = "ignore";
+    t.agent().push({ type: "process", pid: 101 });
+    await until(() => t.agent().sent.length === 1);
+    await t.later(20);
+    const r = await turn;
+    expect(r.escalated).toEqual({
+      cause: "stalled",
+      reason: expect.stringContaining("killed and resumed"),
+    });
+    expect(t.allSteps()).toEqual(["nudge", "kill-and-resume", "escalate"]);
+  };
+
+  /** The same attempt cap applies to the session: a wrap-up first, an escalation the second time */
+  const cap = async (make: () => ReturnType<typeof setup>) => {
+    const t = make();
+    t.setLimits({ stallMinutes: 0, toolStallMinutes: 0, attemptCapMinutes: 60 });
+    const turn = t.sessions.send(t.info.id, "go on", "user");
+    await until(() => t.supervision.attemptOf(t.info.id) !== null);
+    await t.later(60);
+    await until(() => t.agent().sent.length === 2);
+    expect(t.steps()).toEqual(["resume-with-wrap-up"]);
+    expect(t.agent().sent[1]).toContain("Wrap up now");
+    await t.later(60);
+    const r = await turn;
+    expect(r.escalated).toEqual({ cause: "attempt_cap", reason: expect.stringContaining("second time") });
+  };
+
+  /** The session is reported waiting for the user between its turns, which never counts toward a stall or the cap */
+  const waitsForUser = async (make: () => ReturnType<typeof setup>) => {
+    const t = make();
+    const first = t.sessions.send(t.info.id, "go on", "user");
+    await until(() => t.supervision.attemptOf(t.info.id) !== null);
+    expect(t.sessions.attemptState(t.info.id)).toBe("working");
+    t.agent().result("a question for you");
+    await first;
+    expect(t.sessions.attemptState(t.info.id)).toBe("waiting-user");
+    // The user answers the next morning.
+    const attempt = t.supervision.attemptOf(t.info.id) ?? "";
+    for (let i = 0; i < 5; i++) {
+      t.advance(120);
+      t.supervision.supervisor.tick(attempt);
+    }
+    expect(t.steps()).toEqual([]);
+    const second = t.sessions.send(t.info.id, "my answer", "user");
+    expect(t.sessions.attemptState(t.info.id)).toBe("working");
+    t.agent().result("thanks");
+    await second;
+  };
+
+  /** A rescue session. */
+  const rescue = () => setup("rescue");
+  /** An interview: a head session whose chat is a card's. */
+  const interview = () => setup("head", { chat: "card" });
+
+  it("takes a rescue through the same ladder: nudge, kill and resume, then escalate", () => ladder(rescue));
+  it("takes an interview through the same ladder: nudge, kill and resume, then escalate", () =>
+    ladder(interview));
+  it("applies the same attempt cap to a rescue: a wrap-up first, an escalation the second time", () =>
+    cap(rescue));
+  it("applies the same attempt cap to an interview: a wrap-up first, an escalation the second time", () =>
+    cap(interview));
+  it("reports a rescue waiting for the user between its turns, which never counts toward a stall or the cap", () =>
+    waitsForUser(rescue));
+  it("reports an interview waiting for the user between its turns, which never counts toward a stall or the cap", () =>
+    waitsForUser(interview));
+
+  it("reports an interview paused for quota as waiting for the quota, then for the user", async () => {
+    const t = setup("head", { chat: "card" });
+    const first = t.sessions.send(t.info.id, "lick APP-1", "heart");
+    await until(() => t.supervision.attemptOf(t.info.id) !== null);
+    t.agent().result("quota used up", true);
+    await first;
+    t.sessions.waiting(t.info.id, "quota");
+    expect(t.sessions.attemptState(t.info.id)).toBe("waiting-quota");
+    t.sessions.waiting(t.info.id, "user");
+    expect(t.sessions.attemptState(t.info.id)).toBe("waiting-user");
+    t.advance(600);
+    expect(t.supervision.supervisor.tick(t.supervision.attemptOf(t.info.id) ?? "").decision.step).toBeNull();
+  });
+
+  it("ignores a wait reported for a session with no attempt yet", () => {
+    const t = setup("head", { chat: "card" });
+    t.sessions.waiting(t.info.id, "user");
+    expect(t.sessions.attemptState(t.info.id)).toBeNull();
+  });
+
+  it("leaves head chats that are not a card's interview unsupervised", async () => {
+    const t = setup("head", { chat: "boros" });
+    void t.sessions.send(t.info.id, "hello", "user");
+    await new Promise((r) => setTimeout(r, 10));
+    expect(t.supervision.attemptOf(t.info.id)).toBeNull();
+    expect(t.sessions.attemptState(t.info.id)).toBeNull();
   });
 });

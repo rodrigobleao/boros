@@ -74,6 +74,11 @@ export class Supervisor {
     return this.monitor(attempt).agentLost();
   }
 
+  /** Classify the attempt now, without asking the ladder (HEART-123): what it reports, for whoever reads it. */
+  observe(attempt: string): Observation {
+    return this.monitor(attempt).sample();
+  }
+
   /** Sample the attempt, decide, and record the step taken. */
   tick(attempt: string): Tick {
     const m = this.monitor(attempt);

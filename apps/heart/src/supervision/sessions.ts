@@ -1,12 +1,31 @@
-import type { SessionKind } from "@boros/shared";
+import type { AttemptState, SessionKind } from "@boros/shared";
 import type { AgentEvent } from "../runtimes/types";
 import type { TurnResult } from "../sessions/manager";
 import type { StepJournal } from "./journal";
 import { Supervisor, type Tick } from "./supervisor";
 import type { ProcessTree, SupervisionSettings } from "./types";
 
-/** The sessions whose turns are supervised (HEART-122): the work of cards and the verdicts about it. */
-export const SUPERVISED_KINDS: ReadonlySet<SessionKind> = new Set<SessionKind>(["fang", "chew", "judge"]);
+/**
+ * The sessions whose turns are supervised: the work of cards and the verdicts about it (HEART-122), and rescues
+ * (HEART-123).
+ */
+export const SUPERVISED_KINDS: ReadonlySet<SessionKind> = new Set<SessionKind>([
+  "fang",
+  "chew",
+  "judge",
+  "rescue",
+]);
+
+/**
+ * Whether a session's turns are supervised. A head session is when its chat is a card's chat: an interview
+ * (HEART-123). Other head chats talk with the user turn by turn and stay unsupervised.
+ */
+export function isSupervised(kind: SessionKind, chatKind: string | null | undefined): boolean {
+  return SUPERVISED_KINDS.has(kind) || (kind === "head" && chatKind === "card");
+}
+
+/** What a session waits for between its turns, as the heart reports it (HEART-123). */
+export type SessionWait = "user" | "quota";
 
 /** Why the supervision gave an attempt up: the turn ends with it, and the caller escalates. */
 export interface Escalation {
@@ -110,6 +129,30 @@ export class SessionSupervision {
       this.hear(sessionId, attempt, e);
     } catch (err) {
       this.problem(err);
+    }
+  }
+
+  /**
+   * The heart reports what the session waits for between turns (HEART-123): the user (an interview's question only
+   * the user answers) or a used-up quota (an interview paused until its window resets). A wait never counts toward a
+   * stall or the cap; the session's next turn ends it. Sessions with no attempt yet are ignored.
+   */
+  waiting(sessionId: string, wait: SessionWait): void {
+    const attempt = this.attempts.get(sessionId);
+    if (!attempt || !this.supervisor.has(attempt)) return;
+    this.pendingTool.delete(sessionId);
+    this.supervisor.activity(attempt, { kind: wait });
+  }
+
+  /** The state the session's attempt is in now (HEART-123); null when it has none. */
+  state(sessionId: string): AttemptState | null {
+    const attempt = this.attempts.get(sessionId);
+    if (!attempt || !this.supervisor.has(attempt)) return null;
+    try {
+      return this.supervisor.observe(attempt).state;
+    } catch (e) {
+      this.problem(e);
+      return null;
     }
   }
 
