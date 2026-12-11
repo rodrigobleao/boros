@@ -22,6 +22,9 @@ export type LadderStep = (typeof LADDER_STEPS)[number] | "ask";
  * automatic retry's backoff (5 minutes), and time for a user who saw the stop to retry or cancel it first.
  */
 export const LADDER_GRACE_MS = 2 * 60 * 60_000;
+/** When a card blocked before the autopilot's first pass counts as seen: long past any grace (FIX-189). */
+const LONG_AGO = "1970-01-01T00:00:00.000Z";
+const FIRST_START = "autopilot.first-start";
 /** The same card never climbs twice for the same situation within this window. */
 export const LADDER_WINDOW_MS = 24 * 60 * 60_000;
 
@@ -173,6 +176,24 @@ export class LadderStore {
       project,
     );
     return new Map(rows.map((r) => [r.card_id, r.seen_at]));
+  }
+
+  /**
+   * The autopilot's first start on this database (FIX-189): every card the card cache holds as blocked is seen "long
+   * ago", so it climbs at the first tick instead of waiting a grace from the update, whatever the cache held when the
+   * autopilot's migration ran. Runs before any tick, so no card blocked by this heart is mistaken for an older one.
+   * Cards already seen keep their time. Once per database: returns whether it ran.
+   */
+  firstStart(): boolean {
+    if (this.db.kvGet(FIRST_START)) return false;
+    this.db.tx(() => {
+      this.db.run(
+        "INSERT OR IGNORE INTO autopilot_seen (project, card_id, seen_at) SELECT project, id, ? FROM cards WHERE status = 'blocked'",
+        LONG_AGO,
+      );
+      this.db.kvSet(FIRST_START, this.now().toISOString());
+    });
+    return true;
   }
 
   /** The card is no longer blocked: a later block is seen afresh. */

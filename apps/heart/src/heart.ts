@@ -17,6 +17,7 @@ import { QuotaWakeups } from "./feast/wakeups";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
 import { HeartActions } from "./heart/actions";
+import { HeartAutopilot } from "./heart/autopilot";
 import { HeartCardChanges } from "./heart/card-changes";
 import { HeartCards } from "./heart/cards";
 import { HeartCommands } from "./heart/commands";
@@ -113,7 +114,8 @@ export interface HeartMethods
     HeartQuota,
     HeartProblems,
     HeartMainHealth,
-    HeartReleases {}
+    HeartReleases,
+    HeartAutopilot {}
 
 /**
  * The heart: composition root and control loop. Owns the heads, the scheduler tick, the Feast, Always Feasting,
@@ -138,6 +140,7 @@ export class Heart extends mixins<HeartMethods>(
   HeartProblems,
   HeartMainHealth,
   HeartReleases,
+  HeartAutopilot,
 ) {
   readonly hub = new Hub();
   readonly projects: Projects;
@@ -588,6 +591,13 @@ export class Heart extends mixins<HeartMethods>(
           this.notify("card.needs_decision", `${card.id} needs you`, question, `/p/${project.slug}/board`);
         },
         note: (project, text) => this.noteForHead(project, text),
+      },
+      stall: {
+        progress: (project, card) => this.cardProgress(project, card),
+        waiting: (project, card) => this.cardWait(project, card),
+        nudge: (project, card, reason) => this.stallNudge(project, card, reason),
+        killAndResume: (project, card, reason) => this.stallKillAndResume(project, card, reason),
+        escalate: (project, card, reason) => this.stallEscalate(project, card, reason),
       },
     });
     this.wakeups = new QuotaWakeups(d.db, this.now);

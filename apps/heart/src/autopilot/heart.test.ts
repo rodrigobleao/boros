@@ -1,8 +1,14 @@
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, newCard, report, setup, stopHeart } from "../../test/heart-setup";
+import { approve, newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
+import { Heart } from "../heart";
 import type { FakeScript } from "../runtimes/fake";
+import { DbStepJournal } from "../supervision/journal";
+import { IDLE_ANOMALY_MS } from "./anomaly";
 import { LADDER_GRACE_MS } from "./ladder";
+import { CARD_STALL_MINUTES } from "./stall";
+
+const STALL_MS = CARD_STALL_MINUTES * 60_000;
 
 afterEach(stopHeart);
 
@@ -24,10 +30,14 @@ async function heartWith(script: FakeScript, status: Card["status"] = "ready") {
     await env.heart.tick();
     await env.heart.autopilot.settled();
   };
+  /** Move the clock without a tick (for a heart that replaced env.heart). */
+  const forward = (ms: number) => {
+    clock = new Date(clock.getTime() + ms);
+  };
   const status_ = () => env.backend.cards.get("app/APP-1")?.status;
   const comments = () => env.backend.comments.filter((c) => c.card === "APP-1").map((c) => c.body);
   const fangs = () => env.fake.sessions.filter((o) => o.level === "executor");
-  return { ...env, project, bite, later, status: status_, comments, fangs };
+  return { ...env, project, bite, later, forward, status: status_, comments, fangs };
 }
 
 describe("autopilot in the heart's tick (FIX-61)", () => {
@@ -108,5 +118,187 @@ describe("autopilot in the heart's tick (FIX-61)", () => {
     await t.later(0);
     expect(t.status()).toBe("ready");
     expect(t.heart.autopilot.store.last("app", "APP-1", "unrecorded")?.step).toBe("rewrite");
+  });
+});
+
+describe("autopilot: cards blocked before it existed (FIX-189)", () => {
+  /** The heart restarts on code with the autopilot, on a database where it never ran. */
+  async function updated(t: Awaited<ReturnType<typeof heartWith>>) {
+    // The card is in the card cache, blocked, as on the database of a heart that ran before the autopilot existed.
+    await t.heart.cards(t.project);
+    t.db.run("DELETE FROM autopilot_seen");
+    t.db.run("DELETE FROM kv WHERE key = 'autopilot.first-start'");
+    stopHeart();
+    const heart = new Heart(t.heart.d);
+    replaceHeart(heart);
+    return heart;
+  }
+
+  it("puts a card blocked before the feature existed on the ladder at the first tick after the update", async () => {
+    const t = await heartWith({ respond: () => approve }, "blocked");
+    const heart = await updated(t);
+    await heart.tick();
+    await heart.autopilot.settled();
+    expect(t.status()).toBe("ready");
+    expect(heart.autopilot.store.last("app", "APP-1", "unrecorded")?.step).toBe("rewrite");
+  });
+
+  it("gives a card blocked after the update the grace", async () => {
+    const t = await heartWith({ respond: () => approve }, "ready");
+    const heart = await updated(t);
+    const card = t.backend.cards.get("app/APP-1");
+    if (!card) throw new Error("APP-1 is missing");
+    await heart.setCardStatus(t.project, card, "blocked");
+    await heart.tick();
+    await heart.autopilot.settled();
+    expect(t.status()).toBe("blocked");
+  });
+});
+
+describe("autopilot: stalled cards climb the supervision ladder (FIX-189)", () => {
+  /** APP-1 left in progress with nothing running it: no event, no session, no queue entry. */
+  async function stalled(script: FakeScript = { respond: () => report("blocked", { summary: "stop" }) }) {
+    const t = await heartWith(script, "in_progress");
+    // The watch reads the card cache, as warm in a running heart as after this read.
+    await t.heart.cards(t.project);
+    const steps = () => {
+      const attempt = t.heart.autopilot.stalls.attemptOf("app", "APP-1");
+      return attempt ? new DbStepJournal(t.db).steps(attempt).map((s) => s.step) : [];
+    };
+    return { ...t, steps };
+  }
+
+  it("nudges a card in progress with no progress event for 30 minutes, then kills and resumes it", async () => {
+    const t = await stalled();
+    await t.later(0);
+    await t.later(STALL_MS - 60_000);
+    expect(t.steps()).toEqual([]);
+    await t.later(60_000);
+    expect(t.steps()).toEqual(["nudge"]);
+    expect(t.fangs()).toHaveLength(0);
+
+    await t.later(STALL_MS);
+    expect(t.steps()).toEqual(["nudge", "kill-and-resume"]);
+    await t.heart.idle();
+    // Resumed by the tick itself, though the project does not eat.
+    expect(t.fangs().length).toBeGreaterThan(0);
+  });
+
+  it("escalates a card that stays stalled after a kill-and-resume: blocked, and the escalation ladder picks it up", async () => {
+    const t = await stalled();
+    // Its resume never starts: the card stays stalled.
+    t.heart.launch = () => {};
+    await t.later(0);
+    await t.later(STALL_MS);
+    await t.later(STALL_MS);
+    await t.later(STALL_MS);
+    expect(t.steps()).toEqual(["nudge", "kill-and-resume", "escalate"]);
+    await until(() => t.status() === "blocked");
+    expect(t.heart.recovery.get("app", "APP-1")).toMatchObject({ cause: "stalled", dueAt: null });
+
+    await t.later(LADDER_GRACE_MS);
+    expect(t.status()).toBe("ready");
+    expect(t.heart.autopilot.store.last("app", "APP-1", "stalled")?.step).toBe("rewrite");
+  });
+
+  it("never stalls a card waiting for the quota", async () => {
+    const t = await stalled();
+    t.heart.wakeups.schedule({
+      project: "app",
+      card: "APP-1",
+      runtime: null,
+      window: "session",
+      wakeAt: "2026-12-11T10:00:00.000Z",
+      parked: false,
+      attempts: 0,
+      loops: 0,
+    });
+    await t.later(0);
+    await t.later(3 * STALL_MS);
+    expect(t.steps()).toEqual([]);
+  });
+});
+
+describe("autopilot: the nothing-running anomaly check (FIX-189)", () => {
+  it("starts a card after two minutes of Ready cards, quota available and nothing running while eating", async () => {
+    const t = await heartWith({ respond: () => report("blocked", { summary: "stop" }) });
+    // The scheduler's bug: its fair share never names a project.
+    t.heart.economy.next = () => null;
+    t.heart.economy.setEat("app", "eating", null);
+    await t.later(0);
+    await t.later(IDLE_ANOMALY_MS - 1000);
+    expect(t.fangs()).toHaveLength(0);
+    await t.later(1000);
+    await t.heart.idle();
+    expect(t.fangs()).toHaveLength(1);
+  });
+
+  it("files a bug when no card can start and nothing explains why", async () => {
+    const t = await heartWith({ respond: () => approve });
+    t.heart.economy.next = () => null;
+    t.heart.launch = () => {};
+    t.heart.economy.setEat("app", "eating", null);
+    await t.later(0);
+    await t.later(IDLE_ANOMALY_MS);
+    await until(() =>
+      t.heart.notifier.list().some((n) => n.event === "heart.problem" && n.title.includes("idle anomaly")),
+    );
+    expect(t.fangs()).toHaveLength(0);
+  });
+
+  it("starts nothing and files nothing while the machine's load caps new agents", async () => {
+    const t = await heartWith({ respond: () => approve });
+    stopHeart();
+    const heart = new Heart({
+      ...t.heart.d,
+      signals: () => ({ cpu: 0, memory: 1, rateLimitedRecently: false, mergeQueue: 0, freeDiskGb: 100 }),
+    });
+    replaceHeart(heart);
+    heart.economy.setEat("app", "eating", null);
+    await heart.tick();
+    t.forward(IDLE_ANOMALY_MS);
+    const outcomes: string[] = [];
+    const check = heart.checkIdle.bind(heart);
+    heart.checkIdle = (...args) => {
+      const out = check(...args);
+      outcomes.push(...out.map((o) => o.outcome));
+      return out;
+    };
+    await heart.tick();
+    await heart.idle();
+    expect(outcomes).toEqual(["explained"]);
+    expect(t.fangs()).toHaveLength(0);
+    expect(heart.notifier.list().filter((n) => n.event === "heart.problem")).toEqual([]);
+  });
+
+  it("starts nothing while other projects' cards fill scheduler.maxAgents", async () => {
+    const t = await heartWith({ respond: () => approve });
+    t.settings.update({ scheduler: { maxAgents: 1 } });
+    t.heart.economy.next = () => null;
+    let release = () => {};
+    // A card of another project holds the only agent slot.
+    t.heart.running.set(
+      "other/OTHER-1",
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    t.heart.economy.setEat("app", "eating", null);
+    await t.later(0);
+    await t.later(IDLE_ANOMALY_MS);
+    expect(t.heart.running.has("app/APP-1")).toBe(false);
+    expect(t.heart.notifier.list().filter((n) => n.event === "heart.problem")).toEqual([]);
+    t.heart.running.delete("other/OTHER-1");
+    release();
+  });
+
+  it("does nothing while the project does not eat", async () => {
+    const t = await heartWith({ respond: () => approve });
+    t.heart.economy.next = () => null;
+    await t.later(0);
+    await t.later(2 * IDLE_ANOMALY_MS);
+    await t.heart.idle();
+    expect(t.fangs()).toHaveLength(0);
+    expect(t.status()).toBe("ready");
   });
 });
