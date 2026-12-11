@@ -6,6 +6,18 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.12] - 2026-12-11
+
+### Added
+
+- Card priority levels and rank in the shared schema and GitHub storage (HEART-82)
+- Supervise fang, chew and judge attempts: replace HEART-66's timer and FIX-61's no-progress rule (HEART-122)
+- Scheduler orders ready cards by priority level and rank, and exposes the queue (HEART-120)
+
+### Fixed
+
+- Worktree removals outside branches.ts are not recorded, so a cut-short one can still be committed (FIX-194)
+
 ## [0.4.11] - 2026-12-11
 
 ### Added
