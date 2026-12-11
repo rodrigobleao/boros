@@ -671,6 +671,8 @@ export class HeartScheduling {
             this.probingCi = null;
           });
       await this.startDueRetries(projects);
+      // Blocked cards with no automatic retry left climb the escalation ladder, in the background (FIX-61).
+      void this.autopilot.climb(projects, (p) => this.cards(p));
     }
     this.resumeMigrations(projects);
     await this.readQuotas(false);
