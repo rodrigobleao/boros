@@ -57,7 +57,7 @@ export const REMEDY: Record<BlockCause, string> = {
   out_of_scope:
     "The branch changed files outside the write scope. boros widened the write scope with them (inside the repository, no protected path), so the work stands. Check it and finish the card.",
   no_changes:
-    "The run produced no changes. Read the reason below and implement the card, or report blocked with why.",
+    "The run produced no changes. Read the reason below and implement the card; if the default branch already meets every acceptance criterion, report done with `alreadyDone` and the evidence of each one; otherwise report blocked with why.",
   fang_blocked:
     "The fang reported blocked. Read the reason below: do what is possible now, or report blocked again with what is missing.",
   review_exhausted:

@@ -113,6 +113,11 @@ export const FangReport = z.object({
    * (pipeline/proof.ts), so a bad one never voids the report; absent from an older brain.
    */
   criteria: z.unknown().optional(),
+  /**
+   * With status done and no changes: the default branch already meets the card, with the evidence for every criterion
+   * (FIX-176). Validated separately (pipeline/runner/run.ts): a bad claim is no claim, never a voided report.
+   */
+  alreadyDone: z.unknown().optional(),
   /** Only with status "write_request". Validated separately, so a bad one is answered with the reason. */
   write: z.unknown().optional(),
   /** With status needs_decision: paths the fang asks to add to its write scope. Only the user's tap adds them. */
