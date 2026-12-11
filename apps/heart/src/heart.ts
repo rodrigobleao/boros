@@ -538,6 +538,7 @@ export class Heart extends mixins<HeartMethods>(
       sources: (project) => this.digestSources(project),
       send: (_project, title, body, url) => this.notify("digest.ready", title, body, url),
       now: this.now,
+      routineExpiryDays: () => d.settings.get().notifications.routineExpiryDays,
     });
     this.interviews = new InterviewQueue({
       db: d.db,
