@@ -2,6 +2,7 @@ import { realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, Project } from "@boros/shared";
 import { z } from "zod";
+import { stopOutcome } from "../../attempts/record";
 import { isBudgetRefusal } from "../../connectivity/connectivity";
 import { fangDocs } from "../../docscope/messages";
 import { Git } from "../../git";
@@ -82,7 +83,33 @@ async function branchCommits(git: Git, base: string): Promise<Commit[]> {
 
 /** Running a card from start to its outcome, and stopping it. */
 export class RunnerRun {
-  async run(this: CardRunner, project: Project, card: Card): Promise<Outcome> {
+  /** Run `go` as (part of) the card's attempt, recorded however it ends (HEART-145). */
+  async recorded(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    go: () => Promise<Outcome>,
+  ): Promise<Outcome> {
+    this.attempts.begin(project.slug, card.id);
+    let result: Outcome | null = null;
+    try {
+      result = await go();
+      return result;
+    } finally {
+      try {
+        this.attempts.close(project.slug, card.id, result);
+      } catch (e) {
+        // A record only: it never changes how the run ended.
+        this.d.notify("heart.problem", `Could not record ${card.id}'s attempt`, errorText(e));
+      }
+    }
+  }
+
+  run(this: CardRunner, project: Project, card: Card): Promise<Outcome> {
+    return this.recorded(project, card, () => this.runCard(project, card));
+  }
+
+  async runCard(this: CardRunner, project: Project, card: Card): Promise<Outcome> {
     const key = `${project.slug}/${card.id}`;
     this.active.set(key, {
       card,
@@ -153,6 +180,7 @@ export class RunnerRun {
       this.d.tell(project.slug, fang, `Back to Ready: ${why}. Its next run continues on its branch.`);
       this.d.sessions.end(fang);
     }
+    this.attempts.note(project.slug, card.id, "returned", why);
     // A write: the reserve is kept for writes, so it goes through.
     await this.d.setCardStatus(project, this.current(project, card), "ready");
     return "dropped";
@@ -162,6 +190,7 @@ export class RunnerRun {
   async blockCrashed(this: CardRunner, project: Project, card: Card, error: unknown): Promise<void> {
     const why = `The run crashed: ${error instanceof Error ? error.message : String(error)}`;
     const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
+    this.attempts.note(project.slug, card.id, "crash", why);
     try {
       // A GitHub that cannot be listed must not leave the card in progress: the cached card decides (FIX-171).
       const cards = await this.d.backend.listCards(project).catch(() => [this.current(project, card)]);
@@ -699,6 +728,12 @@ export class RunnerRun {
       );
     await this.recordDecisions(project, card, report, sessionId);
     this.keepLessons(project, card, report);
+    this.attempts.note(
+      project.slug,
+      card.id,
+      "merged",
+      "Already satisfied: the default branch met every criterion, so nothing was merged.",
+    );
     await this.d.setCardStatus(project, card, "done", { merged: false });
     this.saveRetry(project.slug, card.id, null);
     this.forgetApproval(project.slug, card.id);
@@ -741,6 +776,7 @@ export class RunnerRun {
       );
       this.d.sessions.end(sessionId);
     }
+    this.attempts.note(project.slug, card.id, "returned", `Stopped by the kill switch: ${why}`);
     // A courtesy: the global kill switch refuses every GitHub comment.
     await this.d.backend
       .comment(
@@ -792,6 +828,7 @@ export class RunnerRun {
     const list =
       this.sweeps?.checklist(project.slug, card, await branchCommits(new Git(worktree), work)) ?? "";
     this.saveRetry(project.slug, card.id, null);
+    this.attempts.note(project.slug, card.id, "cancelled", "No item of this sweep card needed a fix.");
     await this.d.setCardStatus(project, card, "cancelled");
     await this.d.backend
       .comment(
@@ -823,6 +860,7 @@ ${list}`,
     const kept = await this.keepStopped(project, card, worktree, `wip(${card.id}): cancelled`);
     this.saveRetry(project.slug, card.id, null);
     this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
+    this.attempts.note(project.slug, card.id, "cancelled", why);
     await this.d.setCardStatus(project, card, "cancelled");
     await this.d.backend.comment(
       project,
@@ -858,6 +896,7 @@ ${list}`,
         : cause === "out_of_scope"
           ? await this.planScopeRecovery(project, card, outside, why)
           : this.planRecovery(project, card, cause, why);
+    this.attempts.note(project.slug, card.id, stopOutcome(cause), why);
     await this.d.setCardStatus(project, card, "blocked");
     // The handoff lives on the issue, where the next run (or a person) will look.
     const comment = [stopComment(cause, why, plan), kept].filter((x) => x !== "").join("\n\n");

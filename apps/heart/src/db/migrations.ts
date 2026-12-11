@@ -32,6 +32,7 @@ import { migration as m31 } from "./migrations/0031-ai-list-success";
 import { migration as m32 } from "./migrations/0032-append-only-event";
 import { migration as m33 } from "./migrations/0033-card-aliases";
 import { migration as m34 } from "./migrations/0034-digest-hygiene-routine";
+import { migration as m35 } from "./migrations/0035-card-attempts";
 import type { Migration } from "./migrations/migration";
 
 export type { Migration } from "./migrations/migration";
@@ -77,4 +78,5 @@ export const MIGRATIONS: Migration[] = [
   m32,
   m33,
   m34,
+  m35,
 ].sort((a, b) => a.version - b.version);

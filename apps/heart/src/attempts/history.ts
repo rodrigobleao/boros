@@ -3,11 +3,13 @@ import { z } from "zod";
 import type { Db } from "../db/database";
 import { STOPPED } from "../pipeline/runner/support";
 import { maskSecrets } from "../transcripts/mask";
+import { CardAttempts } from "./record";
 
 /**
- * A card's attempts (HEART-69), read from the event log and the sessions: nothing of its own is stored. An attempt is
- * one run, from the card going In Progress until it stops. A fang session outside every recorded run (from before
- * status changes were recorded) is an attempt by itself. `card` is the card's current id.
+ * A card's attempts (HEART-69), read from the event log and the sessions; the runner's recorded rows (HEART-145) only
+ * give a blocked attempt the reason no chat holds. An attempt is one run, from the card going In Progress until it
+ * stops. A fang session outside every recorded run (from before status changes were recorded) is an attempt by
+ * itself. `card` is the card's current id.
  */
 export function cardHistory(db: Db, project: string, card: string): CardHistory {
   const changes = statusChanges(db, project, card);
@@ -37,20 +39,26 @@ export function cardHistory(db: Db, project: string, card: string): CardHistory 
 
   const status = cardStatus(db, project, card);
   const stops = stopReasons(db, project, card);
+  const recorded = new CardAttempts(db).list(project, card);
   const built = attempts.map((attempt, i): HistoryAttempt => {
     const next = attempts[i + 1]?.startedAt;
     const before = (time: string) => next === undefined || time < next;
     // boros tells why it stopped after the status moved, so a reason belongs to the attempt until the next starts.
     const reason = stops.findLast((s) => s.at >= attempt.startedAt && before(s.at))?.reason ?? null;
+    const end = ending(attempt, {
+      reason,
+      // The card's status only speaks for its newest attempt.
+      status: next === undefined ? status : null,
+      close: changes.find((c) => c.at >= attempt.startedAt && before(c.at) && closing(c.to) !== null),
+    });
+    // A run that crashed before its fang started told no chat why: the runner's row did.
+    const row = recorded.find(
+      (r) => r.endedAt !== null && r.endedAt >= attempt.startedAt && before(r.endedAt),
+    );
     return {
       startedAt: attempt.startedAt,
-      ...ending(attempt, {
-        reason,
-        // The card's status only speaks for its newest attempt.
-        status: next === undefined ? status : null,
-        close: changes.find((c) => c.at >= attempt.startedAt && before(c.at) && closing(c.to) !== null),
-      }),
-      reason,
+      ...end,
+      reason: reason ?? (end.outcome === "blocked" ? (row?.reason ?? null) : null),
       sessions: attempt.sessions.map((s) => s.id),
     };
   });

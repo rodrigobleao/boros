@@ -1,4 +1,5 @@
 import type { Card, Project } from "@boros/shared";
+import { reviewReason } from "../../attempts/record";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
 import type { StartSession } from "../../sessions/manager";
@@ -185,6 +186,7 @@ export class RunnerReviewing {
       );
       if (findings.length === 0) return { kind: "approved", rounds: round, report };
       asked.push({ round, findings });
+      this.attempts.reviewed(project.slug, card.id, reviewReason(round, findings));
       const exhausted = round >= this.d.settings.get().quality.maxReviewRounds;
       if ((exhausted || pickedUp) && !(this.d.recovery?.rescueUsed(project.slug, card.id) ?? true)) {
         const rescued = await this.rescue(r, asked, pickedUp ? (retry?.blocked ?? null) : null);
@@ -301,6 +303,7 @@ export class RunnerReviewing {
     );
     if (findings.length === 0) return { kind: "done", approved: true, report: fixed.report };
     const rounds = [...asked, { round: (asked.at(-1)?.round ?? 0) + 1, findings }];
+    this.attempts.reviewed(project.slug, card.id, reviewReason(rounds.length, findings));
     const outcome = await this.stop(
       project,
       card,
