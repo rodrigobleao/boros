@@ -1,0 +1,122 @@
+import {
+  EVENT_DATA,
+  EventActor,
+  EventKind,
+  EventSubject,
+  type LoggedEvent,
+  type NewEvent,
+} from "@boros/shared";
+import { z } from "zod";
+import type { Db } from "../db/database";
+
+/** How long a system event is kept when nothing else is asked. */
+export const DEFAULT_SYSTEM_EVENT_DAYS = 90;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface EventLogOptions {
+  now?: () => Date;
+  /** Days a system event (no card) is kept. */
+  systemRetentionDays?: number;
+}
+
+/** One stored row: `event` is null when this release cannot read it (a newer one wrote it, before a rollback). */
+export interface StoredEvent {
+  seq: number;
+  event: LoggedEvent | null;
+}
+
+const EventRow = z.object({
+  seq: z.number().int(),
+  at: z.string(),
+  project: z.string(),
+  card: z.string().nullable(),
+  kind: z.string(),
+  actor: z.string(),
+  data: z.string(),
+});
+
+/** The one writer and reader of the append-only event log (ADR 0072). */
+export class EventLog {
+  private readonly listeners = new Set<() => void>();
+  private readonly now: () => Date;
+  private readonly retentionDays: number;
+
+  constructor(
+    private readonly db: Db,
+    options: EventLogOptions = {},
+  ) {
+    this.now = options.now ?? (() => new Date());
+    this.retentionDays = z
+      .number()
+      .positive()
+      .parse(options.systemRetentionDays ?? DEFAULT_SYSTEM_EVENT_DAYS);
+  }
+
+  /**
+   * Validates and stores an event; throws, storing nothing, when it is invalid. Inside a `Db.tx` it commits or rolls
+   * back with the change it records.
+   */
+  append(input: NewEvent): LoggedEvent {
+    const { kind: rawKind, data: rawData, ...rawSubject } = input;
+    const kind = EventKind.safeParse(rawKind);
+    if (!kind.success) throw new Error(`unknown event kind "${String(rawKind)}"`);
+    const subject = EventSubject.safeParse(rawSubject);
+    if (!subject.success) throw new Error(`invalid ${kind.data} event: ${z.prettifyError(subject.error)}`);
+    const data = EVENT_DATA[kind.data].strict().safeParse(rawData);
+    if (!data.success) throw new Error(`invalid ${kind.data} event data: ${z.prettifyError(data.error)}`);
+    const { project, card, actor } = subject.data;
+    if (kind.data.startsWith("card.") && card === null)
+      throw new Error(`invalid ${kind.data} event: it names no card`);
+    const at = this.now().toISOString();
+    const row = this.db.get<{ seq: number }>(
+      "INSERT INTO events(at, project, card, kind, actor, data) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq",
+      at,
+      project,
+      card,
+      kind.data,
+      actor,
+      JSON.stringify(data.data),
+    );
+    if (!row) throw new Error(`the ${kind.data} event was not stored`);
+    for (const listener of this.listeners) listener();
+    // The data was parsed by the schema of this very kind.
+    return { seq: row.seq, at, project, card, actor, kind: kind.data, data: data.data } as LoggedEvent;
+  }
+
+  /** The events after `seq`, oldest first. */
+  after(seq: number, limit: number): StoredEvent[] {
+    return this.db
+      .all<Record<string, unknown>>("SELECT * FROM events WHERE seq > ? ORDER BY seq LIMIT ?", seq, limit)
+      .map((raw) => {
+        const row = EventRow.parse(raw);
+        return { seq: row.seq, event: read(row) };
+      });
+  }
+
+  /** Removes the system events past their retention; returns how many. */
+  prune(): number {
+    const before = new Date(this.now().getTime() - this.retentionDays * DAY_MS).toISOString();
+    return this.db.all("DELETE FROM events WHERE card IS NULL AND at < ? RETURNING seq", before).length;
+  }
+
+  /** Calls `listener` after each append, from inside the writer: it must only schedule work and never throw. */
+  onAppend(listener: () => void): void {
+    this.listeners.add(listener);
+  }
+}
+
+function read(row: z.infer<typeof EventRow>): LoggedEvent | null {
+  const kind = EventKind.safeParse(row.kind);
+  const actor = EventActor.safeParse(row.actor);
+  if (!kind.success || !actor.success) return null;
+  const data = EVENT_DATA[kind.data].safeParse(json(row.data));
+  if (!data.success) return null;
+  const { seq, at, project, card } = row;
+  return { seq, at, project, card, actor: actor.data, kind: kind.data, data: data.data } as LoggedEvent;
+}
+
+/** The table only holds valid JSON (a CHECK constraint). */
+function json(text: string): unknown {
+  return JSON.parse(text);
+}

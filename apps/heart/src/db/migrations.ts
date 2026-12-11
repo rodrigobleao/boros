@@ -29,6 +29,7 @@ import { migration as m28 } from "./migrations/0028-autopilot-no-card";
 import { migration as m29 } from "./migrations/0029-sweep-cards";
 import { migration as m30 } from "./migrations/0030-chew-reviews-one";
 import { migration as m31 } from "./migrations/0031-ai-list-success";
+import { migration as m32 } from "./migrations/0032-append-only-event";
 import type { Migration } from "./migrations/migration";
 
 export type { Migration } from "./migrations/migration";
@@ -71,4 +72,5 @@ export const MIGRATIONS: Migration[] = [
   m29,
   m30,
   m31,
+  m32,
 ].sort((a, b) => a.version - b.version);
