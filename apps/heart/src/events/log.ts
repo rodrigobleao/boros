@@ -1,4 +1,5 @@
 import {
+  type CardStatus,
   EVENT_DATA,
   EventActor,
   EventKind,
@@ -92,6 +93,17 @@ export class EventLog {
         const row = EventRow.parse(raw);
         return { seq: row.seq, event: read(row) };
       });
+  }
+
+  /** The newest status change recorded for a card, or null when there is none this release can read. */
+  lastStatusChange(project: string, card: string): { seq: number; to: CardStatus } | null {
+    const row = this.db.get<{ seq: number; data: string }>(
+      "SELECT seq, data FROM events WHERE project = ? AND card = ? AND kind = 'card.status_changed' ORDER BY seq DESC LIMIT 1",
+      project,
+      card,
+    );
+    const data = row && EVENT_DATA["card.status_changed"].safeParse(json(row.data));
+    return row && data?.success ? { seq: row.seq, to: data.data.to } : null;
   }
 
   /** Removes the system events past their retention; returns how many. */
