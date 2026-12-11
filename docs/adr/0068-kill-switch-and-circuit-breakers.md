@@ -43,6 +43,7 @@ each engage, release, opening and closing recorded as a note in the project's di
 - A user can stop everything from the CLI or the app in one command, and nothing leaves the machine while the global
   switch is on. Killed cards lose no work and need no retry.
 - A failing project stops burning tokens and CI by itself and tries again on its own; the digest shows why.
-- The gate is process-wide: every new remote write path must go through `CardsBackend` or `Git.run`/`tryRun`, or call
-  `assertRemoteWrite` itself. GitHub calls made outside them (the release host) are kept behind the tick's own check.
+- The gate is process-wide: every new remote write path must go through `CardsBackend`, `Git.run`/`tryRun` or the
+  release host (wrapped by `gatedReleaseHost` in the heart), or call `assertRemoteWrite` itself. A release already
+  waiting for its CI is stopped at its merge, tag or GitHub release.
 - The safety module and its thresholds are protected paths for boros's own cards.

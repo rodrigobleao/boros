@@ -61,6 +61,7 @@ import { Reconciler } from "./reconcile/reconciler";
 import { githubReleaseHost } from "./release/host";
 import { ReleaseService } from "./release/release";
 import { RunLog } from "./runs/runs";
+import { gatedReleaseHost } from "./safety/release-gate";
 import { Safety } from "./safety/safety";
 import { ConflictFeedback } from "./scheduler/feedback";
 import { RepoFiles } from "./scheduler/repo-files";
@@ -716,7 +717,9 @@ export class Heart extends mixins<HeartMethods>(
         : {}),
       ...d.update,
     });
-    const releaseHost = d.release?.host ?? (d.github ? githubReleaseHost(d.github) : null);
+    const host = d.release?.host ?? (d.github ? githubReleaseHost(d.github) : null);
+    // Behind the remote write gate: the global kill switch also stops a release already under way (HEART-36).
+    const releaseHost = host ? gatedReleaseHost(host) : null;
     this.releases = releaseHost
       ? new ReleaseService({
           host: releaseHost,

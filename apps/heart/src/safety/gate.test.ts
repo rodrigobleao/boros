@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { type CardsBackend, GitHubBackend, MemoryBackend } from "../core/backend";
 import { Git } from "../git";
+import type { ReleaseHost } from "../release/host";
 import { KillSwitch } from "./kill-switch";
+import { gatedReleaseHost } from "./release-gate";
 import { Safety } from "./safety";
 
 const project: Project = {
@@ -124,6 +126,49 @@ describe("the global kill switch", () => {
     engaged.release(null);
     await git.push("main");
     expect(run(remote, "branch", "--list")).toContain("main");
+  });
+
+  it("stops a release already waiting for its CI: its merge, tag and GitHub release never reach GitHub", async () => {
+    const calls: string[] = [];
+    const record = (name: string) => async (): Promise<void> => {
+      calls.push(name);
+    };
+    const host: ReleaseHost = {
+      checks: async () => "success",
+      openPullRequest: async () => {
+        calls.push("openPullRequest");
+        return { number: 7, url: "memory://pr/7" };
+      },
+      pullRequestState: async () => "open",
+      closePullRequest: record("closePullRequest"),
+      merge: record("merge"),
+      mergeCommit: async () => "abc",
+      tagCommit: async () => null,
+      createTag: record("createTag"),
+      hasRelease: async () => false,
+      createRelease: record("createRelease"),
+      deleteRelease: record("deleteRelease"),
+      deleteTag: record("deleteTag"),
+    };
+    const gated = gatedReleaseHost(host);
+    engaged = newSafety();
+    engaged.gateRemoteWrites();
+    // The release opened its pull request and waits for its CI...
+    await gated.openPullRequest("me/boros", "chore/release-v0.5.0", "main", "release", "notes");
+    // ...when the user engages the global kill switch.
+    engaged.engage(null, "stop everything");
+    expect(await gated.checks("me/boros", "chore/release-v0.5.0")).toBe("success");
+    for (const write of [
+      () => gated.merge("me/boros", 7, "release"),
+      () => gated.createTag("me/boros", "v0.5.0", "abc"),
+      () => gated.createRelease("me/boros", "v0.5.0", "notes"),
+      () => gated.openPullRequest("me/boros", "b", "main", "t", "b"),
+      () => gated.closePullRequest("me/boros", 7, "c"),
+      () => gated.deleteRelease?.("me/boros", "v0.5.0") ?? Promise.resolve(),
+      () => gated.deleteTag?.("me/boros", "v0.5.0") ?? Promise.resolve(),
+    ])
+      await expect(write()).rejects.toThrow(/^kill switch engaged/);
+    expect(calls).toEqual(["openPullRequest"]);
   });
 
   it("lets every write through while only a project's kill switch is engaged", async () => {
