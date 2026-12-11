@@ -1,10 +1,14 @@
-import type { Card, Project, QuestionGroup, SessionInfo } from "@boros/shared";
+import type { Card, Project, QuestionGroup, RuntimeId, SessionInfo } from "@boros/shared";
 import type { QuotaWindow } from "../feast/usage";
 import type { Heart } from "../heart";
-import type { QuotaPause } from "../interviews/queue";
+import type { PauseMatch, QuotaPause } from "../interviews/queue";
 import type { JudgeQuestion } from "../judge/judge";
 import { projectContext } from "../project/context";
-import { AUTONOMOUS_ROUNDS } from "./support";
+import type { JudgeAnswer } from "../sessions/protocol";
+import { AUTONOMOUS_ROUNDS, type JudgeWait } from "./support";
+
+/** The reason of the research verdict the judge returns for a question it did not answer (judge/judge.ts). */
+const NO_VERDICT = "The judge gave no verdict.";
 
 /** Set once the interviews the earlier heart left open after their conclusion were closed (FIX-51). */
 const CLOSE_CONCLUDED_ONCE = "interviews.close-concluded.once";
@@ -125,6 +129,7 @@ export class HeartInterviews {
     from: "user" | "heart",
     opts: { round?: number; resuming?: QuotaPause; reporting?: boolean } = {},
   ): Promise<void> {
+    this.headTurns.set(info.id, (this.headTurns.get(info.id) ?? 0) + 1);
     const paused = this.interviews.unpause(info.id) ?? opts.resuming;
     const message = opts.resuming?.message ?? text;
     const turn = await this.sessions.send(info.id, text, from, this.headFacts(info));
@@ -246,21 +251,8 @@ export class HeartInterviews {
       recommended: q.options[q.recommended]?.label,
     }));
     this.sessionMessage(projectSlug, headId, `The judge answers ${questions.length} question(s) for you.`);
-    const mark = this.usage.refusalMark();
-    const verdicts = await this.judge.judge({ project, card: null, risk: null, questions });
-    // A judge refused for quota gives no verdict: researching or asking the user instead would answer nothing.
-    const refused = this.usage.refusalSince(mark);
-    if (
-      refused &&
-      verdicts.some((v) => v.verdict === "research") &&
-      this.pauseInterview(
-        projectSlug,
-        headId,
-        refused,
-        "The quota stopped the judge before your questions were answered: ask them again in a boros-questions block.",
-      )
-    )
-      return;
+    const verdicts = await this.judgeHead(project, headId, questions);
+    if (!verdicts) return;
     const answers: string[] = [];
     const links: string[] = [];
     const waiting: string[] = [];
@@ -325,6 +317,102 @@ export class HeartInterviews {
     const info = this.sessions.get(headId);
     if (!info || info.state === "ended") return;
     await this.headTurn(info, reply, "heart", { round: round + 1 });
+  }
+
+  /**
+   * The judge's verdicts on a head chat's questions. A judge refused for quota gives none: researching or asking the
+   * user instead would answer nothing (principle 5). A lick all interview is paused; any other chat waits here and
+   * asks the judge again. Null when these verdicts are no longer wanted from this call.
+   */
+  async judgeHead(
+    this: Heart,
+    project: Project,
+    headId: string,
+    questions: JudgeQuestion[],
+  ): Promise<JudgeAnswer[] | null> {
+    const turns = this.headTurns.get(headId);
+    let paused: { runtime: RuntimeId; window: QuotaWindow; since: Date } | null = null;
+    for (;;) {
+      const mark = this.usage.refusalMark();
+      const verdicts = await this.judge.judge({ project, card: null, risk: null, questions });
+      const unanswered = verdicts.some((v) => v.verdict === "research" && v.why === NO_VERDICT);
+      if (!unanswered) {
+        if (paused) this.quotaRestored(paused.runtime, paused.window, paused.since);
+        return verdicts;
+      }
+      const refused = this.usage.refusalSince(mark);
+      if (!refused) return verdicts;
+      const again =
+        "The quota stopped the judge before your questions were answered: ask them again in a boros-questions block.";
+      if (this.pauseInterview(project.slug, headId, refused, again)) return null;
+      await this.waitForJudgeQuota(project.slug, headId, refused, paused === null);
+      paused ??= { runtime: refused.runtime, window: refused.window, since: this.now() };
+      const chat = this.sessions.chats.get(headId);
+      if (!chat || chat.info.archivedAt || this.headTurns.get(headId) !== turns) return null;
+      if (this.sessions.chatMode(headId) !== "autonomous") {
+        this.sessionMessage(project.slug, headId, "The questions above wait for your answers.");
+        return null;
+      }
+    }
+  }
+
+  /**
+   * Wait until the window resets, or until the next try (`feast.quotaRetryMinutes`) in case the provider reset it
+   * early, whichever comes first. Only the first pause of a refusal is told in the chat.
+   */
+  async waitForJudgeQuota(
+    this: Heart,
+    project: string,
+    headId: string,
+    refusal: { runtime: string; window: QuotaWindow; resetsAt: string | null },
+    first: boolean,
+  ): Promise<void> {
+    const now = this.now().getTime();
+    const minutes = this.d.settings.get().feast.quotaRetryMinutes;
+    const resets = refusal.resetsAt ? Date.parse(refusal.resetsAt) : Number.NaN;
+    const untilReset = Number.isFinite(resets)
+      ? Math.max(0, resets - now) + (this.d.quotaMarginMs ?? 60_000)
+      : minutes * 60_000;
+    let wait: JudgeWait | undefined;
+    const woken = new Promise<void>((resolve) => {
+      // Unreferenced: a waiting judge never keeps a stopping heart alive.
+      const timer = setTimeout(resolve, Math.min(untilReset, minutes * 60_000));
+      timer.unref();
+      wait = {
+        project,
+        runtime: refusal.runtime,
+        window: refusal.window,
+        wake: () => {
+          clearTimeout(timer);
+          resolve();
+        },
+      };
+      this.judgeWaits.add(wait);
+    });
+    if (first) {
+      const at = new Date(now + untilReset).toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      this.sessionMessage(
+        project,
+        headId,
+        `Paused: the runtime's ${refusal.window} quota is used up. The judge answers these questions by itself at ${at}; boros tries again every ${minutes} minutes in case it resets early.`,
+      );
+    }
+    await woken;
+    if (wait) this.judgeWaits.delete(wait);
+  }
+
+  /** End matching judge waits now; returns one "interview" for each. */
+  wakeJudges(this: Heart, match: PauseMatch): string[] {
+    const hits = [...this.judgeWaits].filter((w) =>
+      "project" in match
+        ? w.project === match.project
+        : w.runtime === match.runtime && w.window === match.window,
+    );
+    for (const wait of hits) wait.wake();
+    return hits.map(() => "interview");
   }
 
   /** A research session decides an interview question; the project's checkout is its read-only workspace. */

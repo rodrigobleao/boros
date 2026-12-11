@@ -35,6 +35,7 @@ import { HeartScheduling } from "./heart/scheduling";
 import {
   defaultAgentTempDirs,
   type HeartDeps,
+  type JudgeWait,
   type PendingHeadAction,
   type ResearchRun,
 } from "./heart/support";
@@ -244,6 +245,10 @@ export class Heart extends mixins<HeartMethods>(
   unpausing = new Set<string>();
   /** Research sessions under way, by session id. */
   researches = new Map<string, ResearchRun>();
+  /** Judges of head chats waiting for quota. */
+  judgeWaits = new Set<JudgeWait>();
+  /** How many turns each head chat has had, to tell whether it moved on while its judge waited. */
+  headTurns = new Map<string, number>();
   readonly updater: Updater;
   /** boros's own releases: daily, and a patch at once after a rescue or a FIX card (ADR 0042). Null without a host. */
   readonly releases: ReleaseService | null;

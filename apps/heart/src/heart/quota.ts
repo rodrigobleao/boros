@@ -158,6 +158,7 @@ export class HeartQuota {
     // Stored wake-ups become due at once: parked cards start on the next tick.
     if (this.runner.wakeQuota({ runtime, window }).length > 0) this.tickSoon();
     this.wakeResearch({ runtime, window });
+    this.wakeJudges({ runtime, window });
     this.wakeInterviews({ runtime, window });
     const why = `The ${window === "weekly" ? "weekly" : "session"} window of ${runtime} reset`;
     const projects = this.projects.list().map((p) => p.slug);
@@ -172,6 +173,7 @@ export class HeartQuota {
     this.usage.restored(runtime, window, since);
     if (this.runner.wakeQuota({ runtime, window }).length > 0) this.tickSoon();
     this.wakeResearch({ runtime, window });
+    this.wakeJudges({ runtime, window });
     this.wakeInterviews({ runtime, window });
     const why = `${runtime} accepts work again`;
     const projects = this.projects.list().map((p) => p.slug);
@@ -252,6 +254,7 @@ export class HeartQuota {
     const cards = [
       ...this.runner.wakeQuota({ project: project.slug }),
       ...this.wakeResearch({ project: project.slug }),
+      ...this.wakeJudges({ project: project.slug }),
     ];
     const interviews = this.wakeInterviews({ project: project.slug });
     const eat = this.economy.eatState(project.slug);
