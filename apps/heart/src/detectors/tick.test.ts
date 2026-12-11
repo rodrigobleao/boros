@@ -44,6 +44,19 @@ function setup() {
     checkIdle: () => (idleOutcome ? [idleOutcome] : []),
     idleHolds: (p) => idle.holds(p),
     breaker: () => breaker,
+    knownCards: () => [],
+    waitFacts: () => ({
+      eat: "idle",
+      running: 0,
+      retrying: new Set(),
+      quotaHeld: new Set(),
+      stops: new Map(),
+      ready: [],
+      question: () => null,
+      hold: () => null,
+    }),
+    claimWaiting: () => true,
+    actOnWaiting: () => {},
   };
   const problems: string[] = [];
   const registry = heartDetectors(deps, settings, (_e, where) => problems.push(where));
@@ -78,7 +91,7 @@ function setup() {
 }
 
 describe("the existing checks through the registry", () => {
-  it("runs the stall watch, the idle check and the breakers first, then the event detectors", () => {
+  it("runs the stall watch, the idle check and the breakers first, then the event detectors, then waiting on a human", () => {
     expect(setup().registry.names()).toEqual([
       "stalls",
       "idle",
@@ -87,6 +100,7 @@ describe("the existing checks through the registry", () => {
       "bursts",
       "shared-causes",
       "flapping",
+      "waiting-on-human",
     ]);
   });
 

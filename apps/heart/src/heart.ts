@@ -47,6 +47,7 @@ import {
   type ResearchRun,
 } from "./heart/support";
 import { HeartUpdateDrain } from "./heart/update-drain";
+import { HeartWaitingOnHuman } from "./heart/waiting-on-human";
 import { InterviewQueue } from "./interviews/queue";
 import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
@@ -125,7 +126,8 @@ export interface HeartMethods
     HeartProblems,
     HeartMainHealth,
     HeartReleases,
-    HeartAutopilot {}
+    HeartAutopilot,
+    HeartWaitingOnHuman {}
 
 /**
  * The heart: composition root and control loop. Owns the heads, the scheduler tick, the Feast, Always Feasting,
@@ -152,6 +154,7 @@ export class Heart extends mixins<HeartMethods>(
   HeartMainHealth,
   HeartReleases,
   HeartAutopilot,
+  HeartWaitingOnHuman,
 ) {
   readonly hub = new Hub();
   /** The append-only event log and its named consumers (ADR 0072). */
@@ -666,6 +669,10 @@ export class Heart extends mixins<HeartMethods>(
         checkIdle: (input) => this.checkIdle(input.projects, input.cardsBy, input.holding, input.load),
         idleHolds: (project) => this.autopilot.idle.holds(project),
         breaker: (project) => this.safety.breakers.view(project),
+        knownCards: (project) => this.cachedCards(project),
+        waitFacts: (project, cards) => this.waitFacts(project, cards),
+        claimWaiting: (key) => this.claimWaiting(key),
+        actOnWaiting: (project, cases) => this.actOnWaiting(project, cases),
       },
       () => d.settings.get().detectors,
       (e, where) => this.problem(e, where),

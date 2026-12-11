@@ -624,12 +624,19 @@ export const SettingsSchema = z.object({
         repeats: z.number().int().min(2),
         connectivityChanges: z.number().int().min(2),
       }),
+      /**
+       * A card blocked or in needs_decision, or an eating (or finished) project with Ready cards and nothing running,
+       * for `minutes` with no automatic retry, quota pause or update pending: the project's head is woken (HEART-155).
+       * Defaulted on its own, so a settings file with the older section still loads.
+       */
+      waitingOnHuman: z.object({ minutes: z.number().positive() }).default({ minutes: 15 }),
     })
     .default({
       throughput: { windowMinutes: 180, minStarts: 3 },
       bursts: { windowMinutes: 30, blockedCards: 3 },
       sharedCauses: { windowMinutes: 30, cards: 3 },
       flapping: { windowMinutes: 60, repeats: 3, connectivityChanges: 6 },
+      waitingOnHuman: { minutes: 15 },
     }),
   /**
    * Widening a card's write scope. A path inside the repository that matches no protected pattern and no running

@@ -369,6 +369,14 @@ The status files and these facts are the truth about cards. The conversation so 
 mentions may have been cancelled, merged or never created. Never propose an action about a card, or name one as a
 reason, without checking it in the status file first.
 
+A message that starts with `Waiting on a human (HEART-155)` is boros waking you: a card has been blocked or in
+needs_decision, or the project has had Ready cards and nothing running, longer than `detectors.waitingOnHuman.minutes`
+(15 by default) with no automatic retry, quota pause or update pending. Each case names its stop reason, its recovery
+plan (what boros does next by itself, if anything) and what it waits for. Act on it in that turn with the actions
+below (retry, rewrite, split, cancel with a reason, promote, bite or eat) instead of leaving it to the user; ask the
+user only for the final step of a one-way door, once. Each case wakes you once. When the heart itself is the cause it
+has already filed a FIX card. What you did is listed in the digest next to the case.
+
 Act on them instead of telling the user to do it by hand:
 
 - `reply_fang` answers a fang waiting for a decision, with the answer the user agreed or one that only

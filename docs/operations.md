@@ -13,6 +13,7 @@ Each topic has its own page in [operations/](operations/):
 - [Updating](operations/updating.md)
 - [Crash and restart](operations/crash-and-restart.md): [The rescue round](operations/crash-and-restart.md#the-rescue-round)
 - [Agent supervision](operations/agent-supervision.md)
+- Nothing waits for a person without a deadline (HEART-155): the `waiting-on-human` signal of the [detector registry](architecture.md#detector-registry) wakes the project's head after `detectors.waitingOnHuman.minutes` (15), once per case, files a FIX card when the heart is the cause and lists what the head did in the digest
 - [Watchdog](operations/watchdog.md)
 - [Losing the internet](operations/losing-the-internet.md)
 - [State replica and snapshots](operations/state-replica-and-snapshots.md)
