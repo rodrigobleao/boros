@@ -77,7 +77,7 @@ export class RunnerScope {
 
   /**
    * A card that changes behaviour updates the docs that describe it (BRAIN-6): the docs mentioning the identifiers it
-   * touches join its write scope, the reason on its issue. Before the fang starts (`base` null) the identifiers are
+   * touches join its write scope, the reason on its issue. Before the fang starts (`planning`) the identifiers are
    * those the card's text names; afterwards, those its diff against `base` changes, and a new ADR may then join an
    * accepted one it touches. Protected docs and accepted ADRs are never added, nor docs past scheduler.scopeCap.
    * Never throws: a card whose docs cannot be searched runs with the scope it has.
@@ -87,17 +87,16 @@ export class RunnerScope {
     project: Project,
     card: Card,
     worktree: string,
-    base: string | null,
+    base: string,
+    planning = false,
   ): Promise<{ card: Card; plan: DocPlan }> {
     const current = this.current(project, card);
     try {
       const settings = this.d.settings.get();
-      const from = base ?? (await baseOf(worktree));
-      const identifiers =
-        base === null
-          ? identifiersOfText([current.title, current.description ?? "", ...current.acceptance].join("\n"))
-          : await changedIdentifiers(worktree, base);
-      const found = await docReferences(worktree, from, identifiers, settings.sweep.docPatterns);
+      const identifiers = planning
+        ? identifiersOfText([current.title, current.description ?? "", ...current.acceptance].join("\n"))
+        : await changedIdentifiers(worktree, base);
+      const found = await docReferences(worktree, base, identifiers, settings.sweep.docPatterns);
       const inScope = scopeMatcher(current);
       const unprotected = new Set(
         classifyWidening(
@@ -118,7 +117,7 @@ export class RunnerScope {
         .map((d) => d.path)
         .filter((p) => !inScope(p) && unprotected.has(p))
         .slice(0, room);
-      if (base !== null && this.d.widenScope && found.frozenAdrs.length > 0) {
+      if (!planning && this.d.widenScope && found.frozenAdrs.length > 0) {
         const folders = new Set(found.frozenAdrs.map((d) => posix.dirname(d.path)));
         const records = (await addedSince(worktree, base)).filter(
           (p) => isAdr(p) && folders.has(posix.dirname(p)) && !inScope(p) && !add.includes(p),

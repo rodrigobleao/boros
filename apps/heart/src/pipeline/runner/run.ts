@@ -264,7 +264,7 @@ export class RunnerRun {
       this.d.notify("card.started", `${card.id} started`, card.title, `/p/${project.slug}`);
 
       // The docs the card's text points at join its write scope before the fang starts (BRAIN-6).
-      const planned = await this.widenForDocs(project, card, worktree, null);
+      const planned = await this.widenForDocs(project, card, worktree, work, true);
       card = planned.card;
       const references = await this.d.references.checkoutAll(card.references);
       const brief = cardBrief(project, { ...card, risk }, { references, preyDir: this.d.preyDir });
