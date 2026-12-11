@@ -1,5 +1,5 @@
 /** A worktree removal the process's end cuts short leaves files missing, which are no work of the card (FIX-146). */
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { approve, git, newCard, report, setup, stopHeart } from "../../test/heart-setup";
@@ -118,6 +118,37 @@ describe("a worktree removal cut short", () => {
     await t.checkpoint();
 
     expect(git(t.code, "show", `${BRANCH}:new.txt`)).toBe("new\n");
+  });
+
+  it("does not hide the work of a worktree whose .git file reuses the removed one's inode", async () => {
+    const t = await afterRemoval(async (worktree) => {
+      for (const name of readdirSync(worktree)) rmSync(join(worktree, name), { recursive: true });
+      throw new Error("killed");
+    });
+    git(t.code, "worktree", "prune");
+    git(t.code, "worktree", "add", "-q", t.worktree, BRANCH);
+    writeFileSync(join(t.worktree, "new.txt"), "new\n");
+    // Linux gives a new file the inode just freed, so the record names the new .git file's; APFS never does.
+    const record = `${t.worktree}.boros-removing`;
+    const [folder, , ...rest] = readFileSync(record, "utf8").split(":");
+    const reused = String(statSync(join(t.worktree, ".git")).ino);
+    writeFileSync(record, [folder, reused, ...rest].join(":"));
+
+    await t.checkpoint();
+
+    expect(git(t.code, "show", `${BRANCH}:new.txt`)).toBe("new\n");
+  });
+
+  it("is still recognised from a record that names only inodes", async () => {
+    const t = await afterRemoval(cutShort);
+    const before = t.tip();
+    // What an earlier release of the heart wrote: the update that restarts it is what cuts removals short.
+    const record = `${t.worktree}.boros-removing`;
+    writeFileSync(record, readFileSync(record, "utf8").split(":").slice(0, 2).join(":"));
+
+    await t.checkpoint();
+
+    expect(t.tip()).toBe(before);
   });
 });
 

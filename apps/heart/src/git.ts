@@ -87,10 +87,13 @@ export function restedWorktree(path: string): boolean {
 /** Beside a worktree being removed: which folder, and which `.git` file, the removal started on (FIX-194). */
 const removalRecord = (worktree: string): string => `${resolve(worktree)}.boros-removing`;
 
-/** Which file or folder is at `path`: one made again there has another inode. */
-function inodeOf(path: string): string | null {
-  const found = statSync(path, { throwIfNoEntry: false });
-  return found ? String(found.ino) : null;
+/**
+ * Which file or folder is at `path`, and when it was last written. The inode alone does not name a file: Linux gives
+ * one made again the inode just freed, which its time of writing then tells apart (FIX-200).
+ */
+function identityOf(path: string): { inode: string; written: string } | null {
+  const found = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return found ? { inode: String(found.ino), written: String(found.mtimeNs) } : null;
 }
 
 /**
@@ -100,10 +103,12 @@ function inodeOf(path: string): string | null {
 function removalCutShort(worktree: string): boolean {
   const record = removalRecord(worktree);
   if (!existsSync(record)) return false;
-  const [folder, gitFile] = readFileSync(record, "utf8").split(":");
-  if (!folder || inodeOf(worktree) !== folder) return false;
-  const now = inodeOf(join(worktree, ".git"));
-  return now === null || now === gitFile;
+  // A record an earlier release left has no time of writing.
+  const [folder, gitFile, written] = readFileSync(record, "utf8").split(":");
+  // The folder's own time changes as the removal empties it, so its inode is all there is to compare.
+  if (!folder || identityOf(worktree)?.inode !== folder) return false;
+  const now = identityOf(join(worktree, ".git"));
+  return now === null || (now.inode === gitFile && (written === undefined || now.written === written));
 }
 
 /**
@@ -242,8 +247,13 @@ export class Git {
   async removeWorktree(path: string): Promise<void> {
     const worktree = resolve(this.cwd, path);
     const linked = linkedGitDir(worktree) !== null || removalCutShort(worktree);
-    if (linked)
-      writeFileSync(removalRecord(worktree), `${inodeOf(worktree)}:${inodeOf(join(worktree, ".git")) ?? ""}`);
+    if (linked) {
+      const gitFile = identityOf(join(worktree, ".git"));
+      writeFileSync(
+        removalRecord(worktree),
+        `${identityOf(worktree)?.inode}:${gitFile?.inode ?? ""}:${gitFile?.written ?? ""}`,
+      );
+    }
     await this.tryRun("worktree", "remove", "--force", worktree);
     if (linked) rmSync(worktree, { recursive: true, force: true, maxRetries: 3 });
     await this.tryRun("worktree", "prune");
