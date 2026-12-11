@@ -389,6 +389,10 @@ function CardItem({
         </p>
       )}
       {card.dependsOn.length > 0 && <p className="mt-1 text-muted">After {card.dependsOn.join(", ")}</p>}
+      {/* Queued by the heart (FIX-205): why it waits; it starts by itself. */}
+      {card.status === "ready" && card.startQueue && (
+        <p className="mt-1 text-muted">{card.startQueue.reason}</p>
+      )}
       {card.status === "backlog" && card.description && (
         <p className="mt-1 line-clamp-3 text-muted">{card.description}</p>
       )}
