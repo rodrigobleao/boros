@@ -28,7 +28,14 @@ export class RunnerControl {
     // Out of the merge queue at once, running or not: a cancelled card never holds the cards behind it.
     this.d.queue?.leave(project, cardId, `cancelled: ${reason}`);
     const entry = this.active.get(key);
-    if (!entry) return false;
+    if (!entry) {
+      // An attempt no run is continuing (held offline, or cut by a restart) ends here.
+      if (this.attempts.unfinished(project, cardId)) {
+        this.attempts.note(project, cardId, "cancelled", reason);
+        this.attempts.close(project, cardId, "cancelled");
+      }
+      return false;
+    }
     entry.cancelled = reason;
     entry.pauseFor = null;
     this.pauses.get(key)?.wake();

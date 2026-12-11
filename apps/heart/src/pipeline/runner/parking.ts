@@ -250,6 +250,7 @@ export class RunnerParking {
       )
       .catch(() => {});
     this.d.notify("card.handoff", `${card.id} parked until ${when}`, why, `/p/${project.slug}/board`);
+    this.attempts.note(project.slug, card.id, "quota", why);
     this.d.sessions.end(sessionId);
     await this.d.setCardStatus(project, card, "ready");
   }

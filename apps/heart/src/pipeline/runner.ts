@@ -1,4 +1,5 @@
 import type { Card, Project } from "@boros/shared";
+import { CardAttempts } from "../attempts/record";
 import { mixins } from "../heart/mixins";
 import { type FangReport, findingText } from "../sessions/protocol";
 import type { SweepService } from "../sweep/service";
@@ -20,6 +21,7 @@ import { RunnerReviewing } from "./runner/reviewing";
 import { RunnerRun } from "./runner/run";
 import { RunnerScope } from "./runner/scope";
 import type {
+  Outcome,
   Parked,
   PendingScope,
   PendingWrite,
@@ -144,12 +146,22 @@ export class CardRunner extends mixins<RunnerMethods>(
   ciWaits = new Set<string>();
   /** Every check run of the cards' pull requests, and the jobs and tests found flaky (HEART-29). */
   readonly ci: CiRecord;
+  /** One recorded row per card attempt (HEART-145). */
+  readonly attempts: CardAttempts;
 
   constructor(readonly d: RunnerDeps) {
     super();
     this.resumable = new ResumableSessions(d.db);
     this.checkpoints = new CardCheckpoints(d.db);
     this.ci = new CiRecord(d.db);
+    this.attempts = new CardAttempts(d.db);
+  }
+
+  /** A card that waits for its approval again after a restart goes on with its attempt (HEART-145). */
+  override resumeApproval(project: Project, card: Card): Promise<Outcome> {
+    return this.recorded(project, card, () =>
+      RunnerApproval.prototype.resumeApproval.call(this, project, card),
+    );
   }
 
   /** Wait for the user's approval of a high-risk merge; the card's run holds nothing else meanwhile. */
