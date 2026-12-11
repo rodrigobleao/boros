@@ -271,3 +271,52 @@ describe("GitHub's read budget in reserve (FIX-181)", () => {
     expect(t.heart.notifier.list().map((n) => n.event)).not.toContain("card.blocked");
   });
 });
+
+describe("a card whose start is in flight (FIX-192)", () => {
+  /** An eating project whose APP-1 is launched and held inside freshScope, still Ready on the board. */
+  async function startingFirst(second: Card) {
+    const t = setup({ respond: (opts) => (opts.level === "executor" ? report("blocked") : "ok") });
+    // One slot is free next to APP-1, and any overlap waits.
+    t.settings.update({ scheduler: { maxAgents: 2, sharedFileConcurrency: 1 } });
+    const project = t.heart.projects.get("app");
+    const first = ready("APP-1", ["src/a.ts"]);
+    await t.backend.createCard(project, first);
+    await t.backend.createCard(project, second);
+    const fresh = t.heart.freshScope.bind(t.heart);
+    let release = () => {};
+    const held = new Promise<null>((resolve) => {
+      release = () => resolve(null);
+    });
+    Object.assign(t.heart, {
+      freshScope: (...[p, card]: Parameters<Heart["freshScope"]>) =>
+        card.id === first.id ? held : fresh(p, card),
+    });
+    t.heart.economy.setEat("app", "eating", null);
+    t.heart.launch(project, first);
+    const finish = async () => {
+      // Released, APP-1 stays Ready: an eating project would start it again at once.
+      t.heart.economy.setEat("app", "paused", "bask");
+      release();
+      await waitFor("the runs to end", () => t.heart.running.size === 0);
+    };
+    return { ...t, finish };
+  }
+
+  it("leaves the free slot to the next card", async () => {
+    const t = await startingFirst(ready("APP-2", ["src/b.ts"]));
+
+    await t.heart.tick();
+
+    expect(t.heart.running.has("app/APP-2")).toBe(true);
+    await t.finish();
+  });
+
+  it("still holds its files against the other cards", async () => {
+    const t = await startingFirst(ready("APP-2", ["src/a.ts"]));
+
+    await t.heart.tick();
+
+    expect(t.heart.running.has("app/APP-2")).toBe(false);
+    await t.finish();
+  });
+});

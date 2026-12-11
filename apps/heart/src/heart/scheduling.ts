@@ -200,10 +200,12 @@ export class HeartScheduling {
   /**
    * The next card to start: of the cards passing `filter`, in the scheduler's order, the first that `want` accepts and
    * that can start now. Every card passing `filter` competes, so a path that starts one given card (`want`) still
-   * respects the files reserved for the aged cards ahead of it (FIX-99).
+   * respects the files reserved for the aged cards ahead of it (FIX-99). A card whose start is in flight is never
+   * picked again (launch would start nothing and the slot would be spent), though its lease still holds its files.
    */
   pick(this: Heart, cards: Card[], filter: (c: Card) => boolean, want: Want = () => true): Card | undefined {
-    return pickBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), want)[0];
+    const idle = (c: Card) => !this.running.has(`${c.project}/${c.id}`) && want(c);
+    return pickBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), idle)[0];
   }
 
   /** The cards the heart may start, among those passing `filter`. */
