@@ -254,6 +254,7 @@ notifications:
     disk.cleaned: active
     main.red: time_sensitive
     digest.ready: active
+    breaker.opened: active
   # Each project's daily digest (local HH:MM); null sends it when the sleep period ends.
   digestAt: null
 
@@ -349,6 +350,18 @@ evals:
   # The project's checks, run by `sh -c` in an attempt's worktree before and after the hidden tests are copied in.
   checks: pnpm install --frozen-lockfile && pnpm check
 
+# The kill switch and the circuit breakers (HEART-36): a project's breaker opens after this many consecutive red CI
+# runs, cards blocked by exhausted review rounds, or cards blocked for ci_failed, review_exhausted or crash. While open,
+# no new card of the project starts; after the cool-down exactly one card starts (half-open): its merge closes the
+# breaker, its failure reopens it with double the cool-down, up to maxCoolDownMinutes.
+safety:
+  breakers:
+    redCiRuns: 3
+    reviewExhaustedCards: 2
+    blockedCards: 3
+    coolDownMinutes: 30
+    maxCoolDownMinutes: 240
+
 # Widening a card's write scope. A fang's request for paths inside the repository that match no protected pattern
 # and no running card's write scope is granted at once; anything else goes to the judge.
 scope:
@@ -396,3 +409,5 @@ scope:
       - apps/heart/src/pipeline/scope*.ts
       - packages/shared/src/settings.ts
       - apps/heart/src/update/**
+      # The kill switch and the circuit breakers (HEART-36)
+      - apps/heart/src/safety/**

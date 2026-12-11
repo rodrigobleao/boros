@@ -29,6 +29,17 @@ describe("boros control commands", () => {
     });
   });
 
+  it("turns kill and revive into the global or a project's kill switch", () => {
+    expect(controlRequest(["kill"])).toEqual({ path: "/api/cli/kill", body: {} });
+    expect(controlRequest(["kill", "boros"])).toEqual({ path: "/api/cli/kill", body: { project: "boros" } });
+    expect(controlRequest(["revive"])).toEqual({ path: "/api/cli/revive", body: {} });
+    expect(controlRequest(["revive", "boros"])).toEqual({
+      path: "/api/cli/revive",
+      body: { project: "boros" },
+    });
+    expect(controlRequest(["kill", "boros", "extra"])).toBeNull();
+  });
+
   it("turns resume into the quota resume of a project", () => {
     expect(controlRequest(["resume", "boros"])).toEqual({
       path: "/api/cli/resume",

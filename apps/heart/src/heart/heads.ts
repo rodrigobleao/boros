@@ -88,6 +88,8 @@ export class HeartHeads {
     if (this.running.has(key)) return "it is starting now";
     if (this.editing.has(key)) return "it is being edited";
     if (this.scopePending(project, card.id)) return "the judge is deciding its refreshed write scope";
+    const safety = this.safetyHold(project, this.resumeList().includes(key));
+    if (safety) return safety;
     const wake = this.wakeups.holding(project, card.id, this.now());
     if (wake) return `quota: paused for the ${wake.window} window until ${wake.wakeAt}`;
     const main = this.mainHold(project, card);

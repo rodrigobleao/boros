@@ -46,6 +46,23 @@ export class RunnerControl {
     return true;
   }
 
+  /**
+   * Abort a running card for a kill switch (HEART-36): like cancel, its running turn is interrupted and whatever it
+   * waits for is released, but it ends back in Ready, its work kept on its branch and its worktree left for its next
+   * run. Returns false if it is not running.
+   */
+  abort(this: CardRunner, project: string, cardId: string, reason: string): boolean {
+    const key = `${project}/${cardId}`;
+    if (!this.active.has(key) || this.aborts.has(key)) return false;
+    this.aborts.set(key, reason);
+    return this.cancel(project, cardId, reason);
+  }
+
+  /** Why the kill switch aborted this running card, or null. */
+  abortedWhy(this: CardRunner, project: string, cardId: string): string | null {
+    return this.aborts.get(`${project}/${cardId}`) ?? null;
+  }
+
   /** Apply an edited card (budget, criteria, dependencies, scope) to a running card. Returns false if not running. */
   amend(this: CardRunner, project: string, card: Card): boolean {
     const entry = this.active.get(`${project}/${card.id}`);

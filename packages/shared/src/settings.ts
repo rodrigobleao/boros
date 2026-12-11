@@ -100,6 +100,8 @@ export const EVENTS = [
   "main.red",
   /** A project's daily digest (ADR 0026). */
   "digest.ready",
+  /** A project's circuit breaker opened: no new card of it starts until the cool-down ends (HEART-36). */
+  "breaker.opened",
 ] as const;
 export const EventName = z.enum(EVENTS);
 export type EventName = z.infer<typeof EventName>;
@@ -509,6 +511,34 @@ export const SettingsSchema = z.object({
     /** The project's checks, run in the attempt's worktree by `sh -c` (a case may set its own). */
     checks: z.string().trim().min(1),
   }),
+  /**
+   * The kill switch and each project's circuit breaker (HEART-36): how many consecutive failures
+   * open a breaker, and how long it stays open before one card may try (half-open).
+   */
+  safety: z
+    .object({
+      breakers: z.object({
+        /** Consecutive red CI runs on a project's cards. */
+        redCiRuns: z.number().int().min(1),
+        /** Consecutive cards blocked because their review rounds ran out. */
+        reviewExhaustedCards: z.number().int().min(1),
+        /** Consecutive cards blocked for ci_failed, review_exhausted or crash. */
+        blockedCards: z.number().int().min(1),
+        /** How long an opened breaker waits before one card may start (half-open). */
+        coolDownMinutes: z.number().positive(),
+        /** The longest cool-down: each failed half-open try doubles it up to this. */
+        maxCoolDownMinutes: z.number().positive(),
+      }),
+    })
+    .default({
+      breakers: {
+        redCiRuns: 3,
+        reviewExhaustedCards: 2,
+        blockedCards: 3,
+        coolDownMinutes: 30,
+        maxCoolDownMinutes: 240,
+      },
+    }),
   /**
    * Widening a card's write scope. A path inside the repository that matches no protected pattern and no running
    * card's write scope is granted at once; anything else is decided by the judge.

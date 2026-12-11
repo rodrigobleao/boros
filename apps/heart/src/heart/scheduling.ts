@@ -196,8 +196,11 @@ export class HeartScheduling {
   startable(this: Heart, cards: Card[], filter: (c: Card) => boolean): (c: Card) => boolean {
     const unproduced = unproducedContracts(cards);
     const now = this.now();
+    const resuming = new Set(this.resumeList());
     return (c) =>
       !HEART_CARD.test(c.id) &&
+      // A kill switch holds every card; an open circuit breaker every new one (HEART-36).
+      this.safetyHold(c.project, resuming.has(`${c.project}/${c.id}`)) === null &&
       !unproduced.has(c.id) &&
       !this.editing.has(`${c.project}/${c.id}`) &&
       // The judge decides its refreshed write scope first (FIX-107).
@@ -207,6 +210,16 @@ export class HeartScheduling {
       // Main is red: only the incident's fix starts (FIX-110).
       this.mainHold(c.project, c) === null &&
       filter(c);
+  }
+
+  /**
+   * Why a card of the project may not start now for the kill switch or the circuit breaker (HEART-36), or null. A card
+   * a restart interrupted resumes through an open breaker (it is running work, not a new card), never a kill switch.
+   */
+  safetyHold(this: Heart, project: string, resuming: boolean): string | null {
+    const killed = this.safety.killReason(project);
+    if (killed) return killed;
+    return resuming ? null : this.safety.startHold(project);
   }
 
   /** Why a card cannot take its files now because they are reserved for an aged card ahead of it, or null (FIX-99). */
@@ -330,6 +343,9 @@ export class HeartScheduling {
   launch(this: Heart, project: Project, picked: Card, express = false): void {
     const key = `${project.slug}/${picked.id}`;
     if (this.running.has(key) || this.editing.has(key)) return;
+    // Every way a card starts passes here: a kill switch or an open breaker refuses it (HEART-36).
+    if (this.safetyHold(project.slug, picked.status !== "ready") !== null) return;
+    if (picked.status === "ready") this.safety.started(project.slug, picked.id);
     if (express) this.express = key;
     this.urgent.delete(key);
     this.preempting.delete(key);
@@ -611,6 +627,8 @@ export class HeartScheduling {
   /** The control loop: the economy's stop/resume and Always Feasting, then fill free agent slots by fair share. */
   async tick(this: Heart): Promise<FeastState> {
     if (this.recovering) await this.recovering;
+    // Cards a kill switch covers stop within the tick (HEART-36).
+    this.safety.enforce();
     const s = this.d.settings.get();
     // Before anything is dispatched: a tick late by more than two intervals (the machine slept, the loop stalled)
     // first reconciles leases nobody holds, and every tick resumes the quota wake-ups that came due (HEART-23).
@@ -772,7 +790,8 @@ export class HeartScheduling {
         );
     }
 
-    this.economy.finish(slugs, (p) => this.runningIn(p).length > 0, states);
+    // A project held by a kill switch or an open breaker keeps its eat: its cards start once the hold ends (HEART-36).
+    this.economy.finish(slugs, (p) => this.runningIn(p).length > 0 || this.safety.holdsEat(p), states);
     this.continuePausedInterviews();
     // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
     if (!holding) await this.interviews.pumpAll();
@@ -789,7 +808,8 @@ export class HeartScheduling {
     this.lastTickAt = this.now();
     if (!offline) await this.updater.maybeUpdate().catch((e) => this.problem(e, "self-update"));
     // A due release starts in the background: its CI wait never holds the tick (ADR 0042).
-    if (!offline) this.releases?.maybeRelease();
+    // The global kill switch: no release reaches GitHub either (HEART-36).
+    if (!offline && this.safety.killReason(null) === null) this.releases?.maybeRelease();
     return feast;
   }
 

@@ -61,6 +61,7 @@ import { Reconciler } from "./reconcile/reconciler";
 import { githubReleaseHost } from "./release/host";
 import { ReleaseService } from "./release/release";
 import { RunLog } from "./runs/runs";
+import { Safety } from "./safety/safety";
 import { ConflictFeedback } from "./scheduler/feedback";
 import { RepoFiles } from "./scheduler/repo-files";
 import { parseScope } from "./scheduler/scope";
@@ -256,6 +257,8 @@ export class Heart extends mixins<HeartMethods>(
   tickAgain = false;
   /** When a tick last completed its scheduling (GET /api/health). */
   lastTickAt: Date | null = null;
+  /** The kill switch and each project's circuit breaker (HEART-36); the global kill switch gates remote writes. */
+  readonly safety: Safety;
   /** The version and commit this process booted on: read at once, as the checkout may move later. */
   readonly build: Promise<Build>;
   /**
@@ -308,11 +311,49 @@ export class Heart extends mixins<HeartMethods>(
           this.reconciler.touched(project.slug);
           this.wake();
         },
-        checked: () => this.wake(),
+        checked: (project, card, state) => {
+          // Red and green CI runs move the project's circuit breaker (HEART-36).
+          this.safety.ci(project.slug, card.id, state);
+          this.wake();
+        },
       },
       this.connectivity,
     );
     this.projects = new Projects(d.paths.projectsFile);
+    this.safety = new Safety({
+      kv: { get: (k) => d.db.kvGet(k), set: (k, v) => d.db.kvSet(k, v) },
+      now: this.now,
+      settings: () => d.settings.get().safety,
+      projects: () => this.projects.list().map((p) => p.slug),
+      running: () =>
+        [...this.running.keys()].map((key) => {
+          const slash = key.indexOf("/");
+          return { project: key.slice(0, slash), card: key.slice(slash + 1) };
+        }),
+      abort: (project, card, reason) => {
+        this.runner.abort(project, card, reason);
+      },
+      eating: (project) => this.economy.eatState(project).state === "eating",
+      resumeEat: (project) => this.economy.setEat(project, "eating", null),
+      record: (project, note) => {
+        this.digest.recordNote(project, note);
+        this.hub.publish({ type: "digest.updated", project }, project);
+      },
+      notify: (e, t, b, u) => this.notify(e, t, b, u),
+      changed: () => this.wake(),
+    });
+    // The kill switch survives a restart: its gate holds from the first write on (HEART-36). Held weakly, it goes
+    // with the heart.
+    this.safety.gateRemoteWrites();
+    // Blocked cards move their project's circuit breaker; a half-open try back in Ready lets another try.
+    this.hub.subscribe("*", (msg) => {
+      if (msg.type !== "card.updated") return;
+      if (msg.status === "blocked") {
+        const stop = this.recovery.get(msg.project, msg.cardId);
+        if (stop) this.safety.blocked(msg.project, msg.cardId, stop.cause, stop.stoppedAt);
+      } else if (msg.status === "ready" || msg.status === "cancelled" || msg.status === "backlog")
+        this.safety.left(msg.project, msg.cardId);
+    });
     this.instructions = new Instructions(d.paths.brain);
     this.references = new References(d.paths.references, d.referenceUrl);
     this.prey = new PreyService({ dir: d.paths.prey, db: d.db, github: d.github, now: this.now });
@@ -528,6 +569,7 @@ export class Heart extends mixins<HeartMethods>(
       recordMerge: (p, c, repoPath, firstPass) => {
         this.prey.recordMerge(p.slug, c.id, repoPath, firstPass);
         this.mergeOutcome(p.slug, c.id);
+        this.safety.merged(p.slug, c.id);
         // A FIX card or a critical card of any type merged into boros is released at once (ADR 0042, FIX-128).
         if (p.slug === BOROS_SLUG && (c.id.startsWith("FIX-") || c.priorityCritical))
           this.releases?.patchDue();

@@ -771,3 +771,41 @@ export const HeartRuns = z.object({
   checkout: z.string().nullable().default(null),
 });
 export type HeartRuns = z.infer<typeof HeartRuns>;
+
+/** One kill switch (HEART-36): engaged since `at`, with the reason given. */
+export const KillState = z.object({ at: z.string(), reason: z.string() });
+export type KillState = z.infer<typeof KillState>;
+
+export const BREAKER_STATES = ["closed", "open", "half_open"] as const;
+export const BreakerState = z.enum(BREAKER_STATES);
+export type BreakerState = z.infer<typeof BreakerState>;
+
+/**
+ * A project's circuit breaker (HEART-36). `open`: no new card starts until `halfOpenAt`; `half_open`: one card may
+ * start (`trial` once it has), its merge closes the breaker and its failure opens it again.
+ */
+export const BreakerView = z.object({
+  state: BreakerState,
+  /** Why it opened; null while closed. */
+  cause: z.string().nullable(),
+  openedAt: z.string().nullable(),
+  halfOpenAt: z.string().nullable(),
+  /** The half-open card, once it started. */
+  trial: z.string().nullable(),
+});
+export type BreakerView = z.infer<typeof BreakerView>;
+
+/** GET /api/safety: the global kill switch, and each project's kill switch and breaker. */
+export const SafetyState = z.object({
+  global: KillState.nullable(),
+  projects: z.array(z.object({ project: z.string(), kill: KillState.nullable(), breaker: BreakerView })),
+});
+export type SafetyState = z.infer<typeof SafetyState>;
+
+/** POST /api/safety/kill: engage or release the kill switch of a project, or the global one (no project). */
+export const KillRequest = z.strictObject({
+  project: z.string().trim().min(1).optional(),
+  engaged: z.boolean(),
+  reason: z.string().trim().max(500).optional(),
+});
+export type KillRequest = z.infer<typeof KillRequest>;

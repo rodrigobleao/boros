@@ -317,6 +317,7 @@ export const NOTIFICATION_KIND_OF: Record<EventName, NotificationKind> = {
   "machine.problem": "failures",
   "disk.low": "failures",
   "main.red": "failures",
+  "breaker.opened": "failures",
   "digest.ready": "digest",
   "card.started": "progress",
   "card.pr_opened": "progress",

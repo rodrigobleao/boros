@@ -57,6 +57,11 @@ export class RunnerRun {
       }
       // GitHub refused a read for its rate budget (FIX-181): no fault of the card's, and a block would only retry it
       // into the same refusal. It goes back to Ready, its work kept, and starts again once the budget resets.
+      // A kill switch stopped it (HEART-36): whatever the interrupted step threw, the card goes back to Ready.
+      if (this.aborts.has(key)) {
+        outcome = await this.aborted(project, card, this.active.get(key)?.fang ?? null);
+        return outcome;
+      }
       if (isBudgetRefusal(e)) {
         outcome = await this.budgetRefused(project, card, e);
         return outcome;
@@ -81,6 +86,7 @@ export class RunnerRun {
         this.d.queue?.leave(project.slug, card.id, `its run ended: ${outcome ?? "it crashed"}`);
       }
       this.restarts.delete(key);
+      this.aborts.delete(key);
       this.active.delete(key);
       this.parked.delete(key);
       if (outcome && ENDED.has(outcome)) this.removeAgentTemp(project, card);
@@ -517,7 +523,7 @@ export class RunnerRun {
         const message = `wip(${card.id}): kept at the end of its run`;
         await (merged
           ? git.removeWorktree(worktree)
-          : this.cancelledWhy(project, card)
+          : this.cancelledWhy(project, card) && !this.abortedWhy(project.slug, card.id)
             ? this.releaseWorktree(project, card, git, worktree, message)
             : this.restWorktree(project, card, git, worktree, message)
         ).catch((e: unknown) =>
@@ -532,6 +538,40 @@ export class RunnerRun {
     this.d.recordLessons(project, card, lessons);
   }
 
+  /**
+   * A kill switch aborted the run (HEART-36): the card goes back to Ready. Its work is kept on its branch and its
+   * worktree stays for its next run (execute rests it), which starts once the kill switch is released.
+   */
+  async aborted(this: CardRunner, project: Project, card: Card, sessionId: string | null): Promise<Outcome> {
+    const why = this.abortedWhy(project.slug, card.id) ?? "kill switch engaged";
+    // Kept on its branch, where its next run continues; the worktree stays too.
+    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const kept = await this.keepStopped(
+      project,
+      card,
+      worktree,
+      `wip(${card.id}): stopped by the kill switch`,
+    );
+    if (sessionId) {
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `Stopped: ${why}. Back to Ready; its next run continues on its branch once the kill switch is released.`,
+      );
+      this.d.sessions.end(sessionId);
+    }
+    // A courtesy: the global kill switch refuses every GitHub comment.
+    await this.d.backend
+      .comment(
+        project,
+        card,
+        `### boros stopped this card: kill switch\n\n${why}\n\nIt is back in Ready and continues on its branch once the kill switch is released.${kept ? `\n\n${kept}` : ""}`,
+      )
+      .catch(() => {});
+    await this.d.setCardStatus(project, this.current(project, card), "ready");
+    return "dropped";
+  }
+
   /** The card was cancelled (by the user, or by the head with the user's confirmation). */
   async cancelled(
     this: CardRunner,
@@ -540,6 +580,8 @@ export class RunnerRun {
     sessionId: string,
     worktree: string,
   ): Promise<Outcome> {
+    // A kill switch's abort ends in Ready, not Cancelled (HEART-36).
+    if (this.abortedWhy(project.slug, card.id)) return this.aborted(project, card, sessionId);
     const why = this.cancelledWhy(project, card) ?? "The user cancelled it.";
     // Keep the fang's work on its branch: the worktree is removed next.
     const kept = await this.keepStopped(project, card, worktree, `wip(${card.id}): cancelled`);
