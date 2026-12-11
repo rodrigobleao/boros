@@ -372,6 +372,13 @@ sweep:
   judge: true
   maxOpenItems: 50
   maxDetailChars: 800
+  # Sweep cards (HEART-125): an area (a repository's folder, two levels deep) gets one sweep card of at most
+  # cardMaxItems items once it has cardMinItems open items or its oldest open item is cardMaxAgeDays old, never while
+  # another sweep card of that area is open. An item that failed judgeAfterFailures sweeps goes to the judge.
+  cardMinItems: 8
+  cardMaxAgeDays: 3
+  cardMaxItems: 10
+  judgeAfterFailures: 2
 
 # Supervision of each fang, chew and judge attempt (HEART-107, HEART-122). An attempt with no agent event for
 # stallMinutes is nudged in its same session, then killed and resumed in place, then escalated (a card stops blocked

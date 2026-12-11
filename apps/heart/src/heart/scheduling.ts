@@ -57,7 +57,39 @@ const RESUMING: ReadonlySet<CardStatus> = new Set<CardStatus>([
 ]);
 
 /** The scheduler tick: which cards start, the express and urgent slots, and the merge lock. */
+/** Each heart's sweep-card pass under way, and when the last one began (HEART-125). */
+const sweepPasses = new WeakMap<Heart, { running: boolean; at: number }>();
+/** Sweep cards are looked for at most this often: the ledger changes slowly. */
+const SWEEP_PASS_MS = 60_000;
+
 export class HeartScheduling {
+  /**
+   * Sweep cards (HEART-125), in the background, one pass at a time and at most once a minute: settle the sweep cards
+   * that ended, judge items that failed too often, and create the sweep cards due. Never holds up the tick.
+   */
+  sweepLedgers(this: Heart, projects: Project[]): void {
+    const last = sweepPasses.get(this);
+    const now = this.now().getTime();
+    if (last && (last.running || now - last.at < SWEEP_PASS_MS)) return;
+    const pass = { running: true, at: now };
+    sweepPasses.set(this, pass);
+    void (async () => {
+      for (const project of projects) {
+        const cards = await this.cards(project).catch(() => null);
+        if (!cards) continue;
+        const created = await this.sweeps.tick(project, cards);
+        if (created.length > 0) {
+          this.noteForHead(project.slug, `Sweep cards created from the sweep ledger: ${created.join(", ")}.`);
+          this.wake();
+        }
+      }
+    })()
+      .catch((e: unknown) => this.problem(e, "sweep cards"))
+      .finally(() => {
+        pass.running = false;
+      });
+  }
+
   /**
    * What the scheduler plans a project's cards from: the running cards' leases (every project's: repositories may be
    * shared), the overlap rules with the project's shared-file limit, and how long each card waited (FIX-87).
@@ -691,6 +723,8 @@ export class HeartScheduling {
       void this.autopilot.climb(projects, (p) => this.cards(p));
       // Cards in progress, in review or merging with no progress event climb the supervision ladder (FIX-189).
       this.watchStalls(projects);
+      // The sweep ledger's items become sweep cards per area (HEART-125), in the background.
+      this.sweepLedgers(projects);
     }
     this.resumeMigrations(projects);
     await this.readQuotas(false);

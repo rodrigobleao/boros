@@ -109,6 +109,20 @@ only with the block (`duplicateOf` is the open card's id, or `null` for a new pr
 
 A repeated finding becomes a comment on the open card instead of a new card.
 
+### Sweep cards
+
+A sweep card (`SWEEP-N`) fixes items of the sweep ledger together; its brief lists them under "Sweep items". Here,
+unlike other cards, you commit: fix each item in **its own commit** (`git commit`) whose subject names it as
+`sweep #<id>`, for example `docs(SWEEP-3): drop the removed flag (sweep #12)`. Then list every item in the report's
+`sweep` array with its outcome: `done` (its commit is on the branch), `obsolete` (no longer true), `promoted` (too
+big or risky for a sweep: it becomes a card of its own) or `failed` (you could not fix it: it goes back to the
+ledger). `obsolete` and `promoted` need a `reason`, which is recorded. An item you leave out, or report done
+without a commit naming it, counts as failed.
+
+```boros-report
+{"status": "done", "summary": "…", "sweep": [{"item": 12, "outcome": "done"}, {"item": 13, "outcome": "obsolete", "reason": "the flag was renamed in HEART-90"}, {"item": 14, "outcome": "promoted", "reason": "the whole page describes the old flow"}]}
+```
+
 ### A bug that stops you now (status `report_bug`)
 
 When a bug outside your scope keeps you from going on (a broken build, a failing shared helper), do not wait for

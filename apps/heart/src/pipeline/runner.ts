@@ -1,6 +1,7 @@
 import type { Card, Project } from "@boros/shared";
 import { mixins } from "../heart/mixins";
 import { type FangReport, findingText } from "../sessions/protocol";
+import type { SweepService } from "../sweep/service";
 import { RunnerCi } from "./ci-heal";
 import { CiRecord } from "./ci-record";
 import type { BlockCause } from "./recovery";
@@ -137,6 +138,8 @@ export class CardRunner extends mixins<RunnerMethods>(
   /** Fang sessions whose turn boros aborted for a restart: if it is called off, they are told and go on. */
   abortedForRestart = new Set<string>();
 
+  /** Sweep cards' items (HEART-125): the heart sets it; null, no card is a sweep card. */
+  sweeps: Pick<SweepService, "brief" | "settleReport" | "checklist"> | null = null;
   /** Running cards whose last CI wait ended because a CI incident holds them (project/card, FIX-97). */
   ciWaits = new Set<string>();
   /** Every check run of the cards' pull requests, and the jobs and tests found flaky (HEART-29). */

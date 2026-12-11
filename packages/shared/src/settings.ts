@@ -552,6 +552,17 @@ export const SettingsSchema = z.object({
       maxOpenItems: z.number().int().min(1),
       /** A finding's detail longer than this is not small: it becomes a card even when reported as a cleanup. */
       maxDetailChars: z.number().int().min(1).max(2_000),
+      /**
+       * Sweep cards (HEART-125): an area with this many open items gets a sweep card (an area is a repository's folder,
+       * two levels deep). Defaulted, so a settings file from before sweep cards still loads.
+       */
+      cardMinItems: z.number().int().min(1).default(8),
+      /** An area whose oldest open item is this many days old gets a sweep card, however few items it has. */
+      cardMaxAgeDays: z.number().min(0).default(3),
+      /** The most items one sweep card takes. */
+      cardMaxItems: z.number().int().min(1).default(10),
+      /** An item that failed this many sweeps goes to the judge: try again, promote it to a card, or drop it. */
+      judgeAfterFailures: z.number().int().min(1).default(2),
     })
     .default({
       enabled: true,
@@ -559,6 +570,10 @@ export const SettingsSchema = z.object({
       judge: true,
       maxOpenItems: 50,
       maxDetailChars: 800,
+      cardMinItems: 8,
+      cardMaxAgeDays: 3,
+      cardMaxItems: 10,
+      judgeAfterFailures: 2,
     }),
   /**
    * The supervision layer (HEART-107, HEART-122: fangs, chews and judges): how long an agent attempt may show no progress before its ladder steps in

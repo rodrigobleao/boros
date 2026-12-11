@@ -10,6 +10,7 @@ import { effectiveRisk, needsApproval } from "../../scheduler/risk";
 import { parseScope } from "../../scheduler/scope";
 import type { StartSession } from "../../sessions/manager";
 import { type FangReport, parseVerification } from "../../sessions/protocol";
+import type { Commit, ItemResult } from "../../sweep/outcome";
 import { proofMessage, proofSection } from "../proof";
 import { type BlockCause, stopComment } from "../recovery";
 import { answeredAfterRestart, lastReport, resumedPrompt, resumeSeed, seededPrompt } from "../resume";
@@ -60,6 +61,23 @@ const CLAIM_CHECK = [
   "Confirm an item only when you find in the code of your worktree that the criterion is really met: read the code and",
   "its tests, never take the evidence on trust. When in doubt, do not confirm. Answer for every item.",
 ].join("\n");
+
+/** Whether a run with this retry cause implements the card (a conflict or a cancelled CI only resolves it). */
+function implemented(cause: string | undefined): boolean {
+  return cause !== "conflict" && cause !== "ci_cancelled";
+}
+
+/** The commits of a branch since `base`, newest first; none when git cannot list them. */
+async function branchCommits(git: Git, base: string): Promise<Commit[]> {
+  const out = await git.run("log", "--format=%H%x09%s", `${base}..HEAD`).catch(() => "");
+  return out
+    .split("\n")
+    .filter((l) => l.includes("\t"))
+    .map((l) => {
+      const [sha = "", ...subject] = l.split("\t");
+      return { sha, subject: subject.join("\t") };
+    });
+}
 
 /** Running a card from start to its outcome, and stopping it. */
 export class RunnerRun {
@@ -270,6 +288,8 @@ export class RunnerRun {
                 ? resumeBrief(branch)
                 : "",
             this.d.db.kvGet(ciLogKey(project.slug, card.id)) ?? "",
+            // A sweep card's items, each to fix in a commit of its own (HEART-125).
+            this.sweeps?.brief(project.slug, card) ?? "",
             keptWork
               ? `Work an earlier run left unfinished is kept at \`${keptWork.ref}\`. boros gives back what still fits when it rebases; check with \`git diff HEAD ${keptWork.ref}\` that nothing you need is missing.`
               : "",
@@ -380,12 +400,14 @@ export class RunnerRun {
           "",
           resumeFailed ? "every resume path failed after a restart" : undefined,
         );
+      // A sweep card's items are settled from the report and the fang's own commits, one per item (HEART-125).
+      let swept = implemented(cause) ? await this.settleSweep(project, card, report, worktree, work) : [];
 
       // The pull request waits until the work is proven (HEART-115): each turn of this loop commits what the fang did,
       // brings it onto the default branch, holds it to the write scope and checks its proof.
       let proof = "";
       // A report the heart wrote, or a resolution alone, implemented nothing: there is nothing new to prove.
-      const implemented = cause !== "conflict" && cause !== "ci_cancelled";
+      const implementing = implemented(cause);
       let commitMessage = report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`;
       let changed: string[] = [];
       for (let asked = 0; ; asked++) {
@@ -423,8 +445,11 @@ export class RunnerRun {
             outside,
           );
         }
+        // A sweep card whose items all ended without a fix (obsolete, promoted, failed) has nothing to merge.
+        if (changed.length === 0 && swept.length > 0 && !swept.some((r) => r.result === "fixed"))
+          return await this.sweptNothing(project, card, fang.id, worktree, work);
         if (changed.length === 0) {
-          const evidence = implemented ? claimedEvidence(card.acceptance, report.alreadyDone) : null;
+          const evidence = implementing ? claimedEvidence(card.acceptance, report.alreadyDone) : null;
           let why = "No changes were produced.";
           if (evidence) {
             const rejected = await this.checkAlreadyDone(
@@ -445,7 +470,7 @@ export class RunnerRun {
           }
           return await this.stop(project, card, fang.id, worktree, why, "no_changes");
         }
-        if (!implemented) break;
+        if (!implementing) break;
         const proven = await this.proveWork(project, card, fang.id, worktree, changed, report);
         if (this.cancelledWhy(project, card)) return await cancelled();
         if (proven.missing.length === 0 && proven.failures.length === 0) {
@@ -467,6 +492,7 @@ export class RunnerRun {
         await this.followUp(project, card, next.findings, fang.id, worktree, work);
         if (next.status === "blocked")
           return await this.stop(project, card, fang.id, worktree, next.summary, this.blockCause(next));
+        if (next.sweep !== undefined) swept = await this.settleSweep(project, card, next, worktree, work);
         // The first report describes the change; the later one adds to it and replaces its map.
         report = {
           ...report,
@@ -493,6 +519,7 @@ export class RunnerRun {
         title: `${card.type}(${card.id}): ${card.title}`,
         body: [
           prBody(card, report, references, this.d.decisions?.assumptions(project.slug, card.id) ?? []),
+          this.sweeps?.checklist(project.slug, card, await branchCommits(wt, work)) ?? "",
           proof,
         ]
           .filter((x) => x !== "")
@@ -714,6 +741,61 @@ export class RunnerRun {
   }
 
   /** The card was cancelled (by the user, or by the head with the user's confirmation). */
+  /**
+   * Settle a sweep card's items from its fang's report and the commits on its branch since `work` (HEART-125); empty
+   * for any other card. Never throws: a failure is told, and the items stay with the card until it ends.
+   */
+  async settleSweep(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    report: FangReport,
+    worktree: string,
+    work: string,
+  ): Promise<ItemResult[]> {
+    if (!this.sweeps) return [];
+    try {
+      return await this.sweeps.settleReport(
+        project,
+        card,
+        report,
+        await branchCommits(new Git(worktree), work),
+      );
+    } catch (e) {
+      this.d.notify("heart.problem", `Could not settle ${card.id}'s sweep items`, errorText(e));
+      return [];
+    }
+  }
+
+  /** A sweep card none of whose items needed a fix ends cancelled, its checklist saying why each item ended. */
+  async sweptNothing(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    work: string,
+  ): Promise<Outcome> {
+    const list =
+      this.sweeps?.checklist(project.slug, card, await branchCommits(new Git(worktree), work)) ?? "";
+    this.saveRetry(project.slug, card.id, null);
+    await this.d.setCardStatus(project, card, "cancelled");
+    await this.d.backend
+      .comment(
+        project,
+        card,
+        `### Nothing left to sweep
+
+No item of this sweep card needed a fix.
+
+${list}`,
+      )
+      .catch((e: unknown) => this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)));
+    this.d.tell(project.slug, sessionId, "No item needed a fix: the sweep card ends without a pull request.");
+    this.d.sessions.end(sessionId);
+    return "cancelled";
+  }
+
   async cancelled(
     this: CardRunner,
     project: Project,

@@ -13,6 +13,7 @@ import {
   parseVerification,
   resolveActionRefs,
   resolveCardRefs,
+  sweepOutcomes,
   typedCommand,
   withQuestions,
 } from "./protocol";
@@ -146,6 +147,42 @@ describe("a finding's kind (HEART-108)", () => {
 
   it("drops an unknown kind instead of voiding the finding", () => {
     expect(Finding.parse({ ...base, kind: "typo" })).toEqual(base);
+  });
+});
+
+describe("a sweep card's item outcomes (HEART-125)", () => {
+  const reportBlock = (body: Record<string, unknown>) =>
+    `\`\`\`boros-report\n${JSON.stringify({ summary: "s", ...body })}\n\`\`\``;
+
+  it("reads each item's outcome from the report", () => {
+    const report = parseFangReport(
+      reportBlock({
+        status: "done",
+        sweep: [
+          { item: 1, outcome: "done" },
+          { item: 2, outcome: "failed" },
+        ],
+      }),
+    );
+    expect(sweepOutcomes(report?.sweep)).toEqual([
+      { item: 1, outcome: "done" },
+      { item: 2, outcome: "failed" },
+    ]);
+  });
+
+  it("drops an obsolete or promoted item without a reason, and keeps the others", () => {
+    expect(
+      sweepOutcomes([
+        { item: 1, outcome: "obsolete" },
+        { item: 2, outcome: "promoted", reason: " " },
+        { item: 3, outcome: "obsolete", reason: "renamed already" },
+        { item: "x", outcome: "done" },
+      ]),
+    ).toEqual([{ item: 3, outcome: "obsolete", reason: "renamed already" }]);
+  });
+
+  it("reads no outcomes from a report without a sweep list", () => {
+    expect(sweepOutcomes(undefined)).toEqual([]);
   });
 });
 

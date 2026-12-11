@@ -99,6 +99,30 @@ export type Finding = z.infer<typeof Finding>;
 export const BugBlocks = z.enum(["none", "card", "everything"]);
 export type BugBlocks = z.infer<typeof BugBlocks>;
 
+/**
+ * What a sweep card's fang did with one sweep item (HEART-125): `done` (fixed in a commit naming `sweep #<item>`),
+ * `obsolete` (no longer true), `promoted` (too big for a sweep: a card of its own) or `failed` (back to the ledger).
+ * Obsolete and promoted items need their reason.
+ */
+export const SweepOutcome = z
+  .object({
+    item: z.number().int().positive(),
+    outcome: z.enum(["done", "obsolete", "promoted", "failed"]),
+    reason: z.string().trim().max(1_000).optional(),
+  })
+  .refine((o) => (o.outcome !== "obsolete" && o.outcome !== "promoted") || (o.reason ?? "") !== "", {
+    message: "an obsolete or promoted item needs its reason",
+  });
+export type SweepOutcome = z.infer<typeof SweepOutcome>;
+
+/** A report's sweep outcomes, validated one by one: a bad entry is dropped (its item counts as unreported). */
+export function sweepOutcomes(reported: unknown[] | undefined): SweepOutcome[] {
+  return (reported ?? []).flatMap((o) => {
+    const r = SweepOutcome.safeParse(o);
+    return r.success ? [r.data] : [];
+  });
+}
+
 export const FangReport = z.object({
   status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request", "report_bug"]),
   summary: z.string(),
@@ -133,6 +157,8 @@ export const FangReport = z.object({
   kind: z.string().optional(),
   /** With report_bug: what the bugs in `findings` stop. Absent: nothing. */
   blocks: BugBlocks.optional(),
+  /** On a sweep card: what became of each sweep item (SweepOutcome), validated one by one. */
+  sweep: z.array(z.unknown()).max(100).optional(),
 });
 export type FangReport = z.infer<typeof FangReport>;
 
