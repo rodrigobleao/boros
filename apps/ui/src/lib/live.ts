@@ -15,6 +15,8 @@ export class Live {
   private ws: WebSocket | null = null;
   private listeners = new Set<Listener>();
   private retry = 500;
+  /** A connection was lost or never made: what the app holds may be stale. */
+  private dropped = false;
 
   constructor(private readonly qc: QueryClient) {}
 
@@ -24,6 +26,9 @@ export class Live {
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 500;
+      // Every update sent meanwhile was missed (a restarted heart, FIX-116): ask for all of it again.
+      if (this.dropped) void this.qc.invalidateQueries();
+      this.dropped = false;
     };
     ws.onmessage = (e) => {
       const msg = JSON.parse(String(e.data)) as ServerMessage;
@@ -32,6 +37,7 @@ export class Live {
     };
     ws.onclose = () => {
       this.ws = null;
+      this.dropped = true;
       setTimeout(() => this.connect(), this.retry);
       this.retry = Math.min(this.retry * 2, 15_000);
     };

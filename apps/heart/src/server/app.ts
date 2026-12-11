@@ -813,7 +813,8 @@ export function createApp(d: AppDeps) {
   });
 
   // Feast.
-  app.get("/api/feast", async (c) => c.json(await h.tick()));
+  // A snapshot: after a restart the app must not wait for the first tick to drop the update line (FIX-116).
+  app.get("/api/feast", (c) => c.json(h.feastSnapshot()));
   app.post("/api/feast/shares", async (c) => {
     const shares = z.record(z.string(), z.number().min(0).max(100)).parse(await c.req.json());
     d.settings.update({ feast: { shares } });
