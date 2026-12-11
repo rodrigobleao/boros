@@ -161,6 +161,8 @@ export interface BatchPlan {
   picked: Card[];
   /** Ready cards (passing the filter) that wait for a write scope, with why. */
   waiting: Map<string, string>;
+  /** For each waiting card, the cards whose end (a running card) or start (an aged card ahead) frees it. */
+  blockedBy: Map<string, string[]>;
   /** Cards that wait because files they would write are reserved for an aged card (FIX-99), with the reservation. */
   reserved: Map<string, Reservation>;
   /** The aged cards holding a reservation in this plan. */
@@ -203,6 +205,11 @@ export type Want = (c: Card) => boolean;
  * `filter` says which Ready cards compete (they all reserve, in order); `want` which of them may be picked. A path that
  * starts one given card passes the project's filter and that card as `want`, so it respects the reservations of the
  * cards ahead of it.
+ *
+ * The lease of a card competing in this plan (a Ready card whose start is still in flight, or a lease kept over a
+ * restart) is no writer yet (FIX-190): such cards go first, in order, and each one holds its files only once it could
+ * take them next to the cards ahead of it. Two waiting cards with leases on a shared file never count each other as
+ * writers and wait for each other.
  */
 export function planBatch(
   input: SchedulingInput,
@@ -214,12 +221,20 @@ export function planBatch(
   const waited = input.waited ?? new Map<string, number>();
   const picked: Card[] = [];
   const waiting = new Map<string, string>();
+  const blockedBy = new Map<string, string[]>();
   const reserved = new Map<string, Reservation>();
-  const holders: Holder[] = [...input.leased];
   const held: Reservation[] = [];
   const queue = readyQueue(input).filter(filter);
+  const competing = new Set(queue.map((c) => c.id));
+  const leasedHere = new Set(input.leased.filter((h) => competing.has(h.id)).map((h) => h.id));
+  const holders: Holder[] = input.leased.filter((h) => !competing.has(h.id));
   const aged = (c: Card) => (waited.get(c.id) ?? 0) > AGED_ROUNDS;
-  const ordered = [...queue.filter(aged), ...queue.filter((c) => !aged(c))];
+  const starting = (c: Card) => leasedHere.has(c.id);
+  const ordered = [
+    ...queue.filter(starting),
+    ...queue.filter((c) => !starting(c) && aged(c)),
+    ...queue.filter((c) => !starting(c) && !aged(c)),
+  ];
   const released = input.released ?? new Set<string>();
   const reserving = new Set<string>();
   const broken: BatchPlan["broken"] = [];
@@ -246,18 +261,21 @@ export function planBatch(
     const freedBy = conflict?.until ?? behind?.reservation.by;
     if (why !== null && freedBy !== undefined) {
       waiting.set(card.id, why);
+      blockedBy.set(card.id, freedBy.split(" or "));
       if (aged(card)) reserve(card, freedBy);
       continue;
     }
     if (!want(card) || picked.length >= slots) {
       // It could start but is not picked here: its files still wait for it, not for a card behind it.
       if (aged(card)) reserve(card, null);
+      // A card whose start is in flight keeps the files its lease holds.
+      if (starting(card)) holders.push(me);
       continue;
     }
     picked.push(card);
     holders.push(me);
   }
-  return { picked, waiting, reserved, reserving, broken };
+  return { picked, waiting, blockedBy, reserved, reserving, broken };
 }
 
 /** Whether any of `from` waits, directly or through the cards it waits for, on `target`. */
