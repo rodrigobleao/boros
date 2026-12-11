@@ -278,6 +278,8 @@ export class RunnerParking {
     why: string,
   ): Promise<string[] | null> {
     const key = `${project.slug}/${card.id}`;
+    // A card cancelled before it parks is never woken: nothing would end its wait (FIX-222).
+    if (this.cancelledWhy(project, card)) return null;
     const list = waitFor.join(", ");
     await this.keepWork(worktree, `wip(${card.id}): kept while waiting for ${list}`).catch((e) =>
       this.d.tell(
@@ -315,6 +317,8 @@ It waits for ${list}: ${why}. Its work is kept on its branch and its agent slot 
     );
     this.d.sessions.setState(sessionId, "basked");
     const blocked = await new Promise<string[]>((resolve) => {
+      // Cancelled while its work was kept: the cancel found nothing parked to wake.
+      if (this.cancelledWhy(project, card)) return resolve([]);
       this.parked.set(key, { project: project.slug, card: card.id, waitFor, wake: resolve });
       this.d.slotFreed?.();
     });

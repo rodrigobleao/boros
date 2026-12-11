@@ -3,11 +3,13 @@ import picomatch from "picomatch";
 import { z } from "zod";
 import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
+import type { Db } from "../db/database";
 import { cardFacts } from "../judge/judge";
 import { parseScope } from "../scheduler/scope";
 import { overCap } from "../scheduler/scope-cap";
 import { isGlob } from "../scheduler/scope-refresh";
 import type { SessionManager } from "../sessions/manager";
+import { scopeMatcher } from "./write-request";
 
 /**
  * Replan (HEART-114, brain/protocols/replan.md): the one routine that splits a Ready card into smaller cards. A
@@ -45,8 +47,77 @@ export interface ReplanDeps {
   ) => void;
   /** The risk a new piece gets in its project. */
   risk: (card: Card, project: string) => Card["risk"];
+  /** Where each piece's siblings are kept (FIX-222): its runs read them. */
+  db: Pick<Db, "kvGet" | "kvSet">;
   now: () => Date;
   warn: (message: string) => void;
+}
+
+/**
+ * The pieces of the same split as a card (FIX-222), kept under its id: a card split after an earlier run keeps that
+ * run's work on its branch, files its sibling pieces now own included, and its next fang must leave those alone.
+ */
+export const SplitRecord = z.object({
+  /** The card that was split (its id stays with the first piece). */
+  from: z.string(),
+  siblings: z.array(z.object({ id: z.string(), writeScope: z.array(z.string()) })),
+});
+export type SplitRecord = z.infer<typeof SplitRecord>;
+
+/** The kv key of a card's split record. */
+export const splitKey = (project: string, card: string): string => `split-of:${project}/${card}`;
+
+/** The split a card is a piece of, or null when it is none. */
+export function readSplit(db: Pick<Db, "kvGet">, project: string, card: string): SplitRecord | null {
+  const raw = db.kvGet(splitKey(project, card));
+  if (!raw) return null;
+  try {
+    const parsed = SplitRecord.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    // Not JSON: the heart wrote it, so this never happens; the card then runs as if it were not split.
+    return null;
+  }
+}
+
+/**
+ * Keep each piece's siblings. A piece split again keeps the siblings of its earlier split too, the newest scope of a
+ * sibling winning.
+ */
+function saveSplit(db: Pick<Db, "kvGet" | "kvSet">, project: string, from: string, pieces: Card[]): void {
+  for (const piece of pieces) {
+    const earlier = readSplit(db, project, piece.id)?.siblings ?? [];
+    const now = pieces.filter((p) => p.id !== piece.id).map((p) => ({ id: p.id, writeScope: p.writeScope }));
+    const siblings = [...earlier.filter((e) => !now.some((n) => n.id === e.id) && e.id !== piece.id), ...now];
+    db.kvSet(splitKey(project, piece.id), JSON.stringify({ from, siblings } satisfies SplitRecord));
+  }
+}
+
+/**
+ * Which sibling piece owns a file (its write scope covers it, the card's own does not), or null. The card's own scope
+ * wins: a file both may write is the card's.
+ */
+export function siblingOwner(
+  split: SplitRecord,
+  card: Pick<Card, "repo" | "writeScope">,
+): (file: string) => string | null {
+  const own = scopeMatcher(card);
+  const owners = split.siblings.map((s) => ({
+    id: s.id,
+    match: scopeMatcher({ repo: card.repo, writeScope: s.writeScope }),
+  }));
+  return (file) => (own(file) ? null : (owners.find((o) => o.match(file))?.id ?? null));
+}
+
+/** The fang brief's section on a split card's sibling pieces: who owns which files, and to leave them alone. */
+export function splitBrief(split: SplitRecord, cardId: string): string {
+  if (split.siblings.length === 0) return "";
+  return [
+    "## Sibling pieces of this card's split",
+    `${split.from} was split into smaller cards (replan); ${cardId} is one piece. These files moved to its sibling pieces, which implement them in their own runs:`,
+    ...split.siblings.map((s) => `- ${s.id}: ${s.writeScope.join(", ")}`),
+    "Leave those files alone. If your branch already changed them (an earlier run did the whole card), restore them to the merge base's version, `git checkout $(git merge-base HEAD <default branch>) -- <file>` (or delete a file the merge base lacks), rather than finishing their work here. boros restores them by itself otherwise.",
+  ].join("\n");
 }
 
 export type ReplanResult = { ok: true; pieces: Card[]; dependents: string[] } | { ok: false; reason: string };
@@ -219,6 +290,7 @@ export async function replanCard(
   await d.backend.updateCard(project, head);
   d.cached(project, head);
   pieces.push(head, ...created);
+  saveSplit(d.db, project.slug, card.id, pieces);
   const list = pieces
     .map((p, i) => `${i + 1}. ${p.id}: ${p.title} (${p.writeScope.length} entries)`)
     .join("\n");

@@ -13,6 +13,7 @@ import type { JudgeQuestion } from "../../judge/judge";
 import { LESSONS_FILE } from "../../project/lessons";
 import type { Scope } from "../../scheduler/scope";
 import type { FangReport } from "../../sessions/protocol";
+import { readSplit, siblingOwner } from "../replan";
 import type { CardRunner } from "../runner";
 import {
   classifyWidening,
@@ -38,8 +39,139 @@ import {
 
 const NO_DOCS: DocPlan = { docs: [], frozenAdrs: [], inScope: [], outside: [] };
 
+/** How many times a card waits for overlapping running cards before an out_of_scope stop (FIX-222). */
+const OVERLAP_WAITS = 3;
+
+/** What became of files outside the write scope that only running cards' scopes kept from being granted. */
+export type OverlapWait = { kind: "widened"; card: Card } | { kind: "stop" } | { kind: "cancelled" };
+
 /** Widening a card's write scope while its fang runs. */
 export class RunnerScope {
+  /**
+   * Files outside the write scope that sibling pieces of the card's own split own (FIX-222): an earlier run did the
+   * whole card before it was split. They are restored on the branch to the merge base's version (deleted when the
+   * merge base lacks them) and committed, so the card goes on with its own piece instead of stopping. Returns the
+   * files restored.
+   */
+  async restoreSiblingFiles(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    work: string,
+    outside: string[],
+  ): Promise<string[]> {
+    const split = readSplit(this.d.db, project.slug, card.id);
+    if (!split) return [];
+    const owner = siblingOwner(split, card);
+    const owned = outside.filter((f) => owner(f) !== null);
+    if (owned.length === 0) return [];
+    const git = new Git(worktree);
+    const base = await git.run("merge-base", "HEAD", work);
+    for (const file of owned) {
+      const spec = `:(literal)${file}`;
+      if ((await git.tryRun("cat-file", "-e", `${base}:${file}`)).ok)
+        await git.run("checkout", base, "--", spec);
+      else await git.run("rm", "-q", "-f", "--ignore-unmatch", "--", spec);
+    }
+    const owners = [...new Set(owned.map((f) => owner(f)))].join(", ");
+    await git.commitAll(`chore(${card.id}): leave ${owners}'s files to ${owners}`);
+    const list = owned.join(", ");
+    this.d.tell(
+      project.slug,
+      sessionId,
+      `Restored ${list} to the merge base: they belong to ${owners}, sibling pieces of ${split.from}'s split.`,
+    );
+    await this.d.backend
+      .comment(
+        project,
+        card,
+        [
+          "### Files of sibling pieces restored",
+          "",
+          `${card.id} is a piece of ${split.from}'s split. Its branch changed files its sibling pieces own (${owners}); boros restored them to the merge base's version and goes on with this piece: ${list}.`,
+        ].join("\n"),
+      )
+      .catch((e: unknown) => this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)));
+    return owned;
+  }
+
+  /**
+   * Files outside the write scope whose only obstacle is a running card's overlapping scope (FIX-222): the card keeps
+   * its work, frees its slot and waits for those cards to end, then its scope is widened with the files and it goes on
+   * (`widened`). A file the heart could not grant without asking even then (outside the repository, protected), a
+   * file no running card holds, or a running card that itself waits for this one, ends in `stop`: the out_of_scope
+   * stop and its recovery as before.
+   */
+  async waitForOverlap(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    outside: string[],
+  ): Promise<OverlapWait> {
+    if (!this.d.widenScope) return { kind: "stop" };
+    const ended = new Set<string>();
+    for (let round = 0; round <= OVERLAP_WAITS; round++) {
+      const settings = this.d.settings.get();
+      const paths = classifyWidening(outside, {
+        repo: card.repo,
+        protectedPatterns: protectedPatterns(settings, project.slug),
+        // A card waited for has ended, even while its lease is still being released.
+        running: this.runningScopes(project, card).filter((r) => !ended.has(r.card)),
+      });
+      const protectedOk = grantsProtected(settings.quality.approvalRisks);
+      if (paths.length === 0 || !paths.every((p) => heartGrants({ ...p, overlaps: [] }, protectedOk)))
+        return { kind: "stop" };
+      const overlaps = [...new Set(paths.flatMap((p) => p.overlaps))];
+      if (overlaps.length === 0) {
+        // Nothing overlapped from the start: the stop's own recovery widens the scope.
+        if (round === 0) return { kind: "stop" };
+        const note = protectedGrantNote(paths);
+        const list = paths.map((p) => p.path).join(", ");
+        const widened = await this.grantScope(
+          project,
+          note.length > 0 ? { ...card, risk: "high" } : card,
+          paths.map((p) => p.path),
+          [
+            "### Write scope widened (inside the repository, granted by the heart)",
+            "",
+            `Added: ${list}`,
+            ...note,
+            "",
+            `**Why:** the card's run changed these files outside the write scope while running cards' scopes held them; it waited for ${[...ended].join(", ")} to end, and nothing else keeps them from it (FIX-222).`,
+          ],
+        );
+        this.d.tell(project.slug, sessionId, `Widened ${card.id}'s write scope with ${list}.`);
+        return { kind: "widened", card: widened };
+      }
+      if (round === OVERLAP_WAITS) return { kind: "stop" };
+      // Two cards waiting for each other would wait forever.
+      const waitsForThis = [...this.parked.values()].some(
+        (p) => p.project === project.slug && overlaps.includes(p.card) && p.waitFor.includes(card.id),
+      );
+      if (waitsForThis) return { kind: "stop" };
+      const files = paths
+        .filter((p) => p.overlaps.length > 0)
+        .map((p) => p.path)
+        .join(", ");
+      const blocked = await this.park(
+        project,
+        card,
+        sessionId,
+        worktree,
+        overlaps,
+        `it changed ${files}, in the write scope of running card ${overlaps.join(", ")}; its scope is widened with them once ${overlaps.length === 1 ? "that card ends" : "those cards end"}`,
+      );
+      if (blocked === null) return { kind: "cancelled" };
+      this.d.sessions.setState(sessionId, "waiting_user");
+      for (const id of overlaps) ended.add(id);
+    }
+    return { kind: "stop" };
+  }
+
   /** The other cards running in the project, with their write scopes as leased now (widenings included). */
   runningScopes(this: CardRunner, project: Project, card: Card): RunningScope[] {
     return this.d.db
