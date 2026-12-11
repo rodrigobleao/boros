@@ -1,6 +1,12 @@
 import type { Card } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { type ConcurrencyRules, concurrencyRules, type Holder, STRICT_RULES } from "./concurrency";
+import {
+  type ConcurrencyRules,
+  concurrencyRules,
+  conflictWith,
+  type Holder,
+  STRICT_RULES,
+} from "./concurrency";
 import { AGED_ROUNDS, frozenContracts, holder, planBatch, scopesOf } from "./select";
 
 function card(p: Partial<Card> & { id: string }): Card {
@@ -80,6 +86,37 @@ describe("waiting cards that hold a lease (FIX-190)", () => {
     expect(plan.waiting.get("HEART-36")).toBe("its write scope overlaps HEART-82 (src/f.ts)");
   });
 
+  it("keeps the shared-file limit for a card without a lease while a leased card waits", () => {
+    // A main fix launched whatever the write scopes: its start is in flight (Ready, leased), and it waits in the plan
+    // for the exclusive file a running card holds. Its lease still counts on src/f.ts.
+    const rules = concurrencyRules(
+      { mergeablePaths: [], exclusivePaths: ["src/g/**"] },
+      2,
+      new Map([["boros", ["src/g/x.ts"]]]),
+    );
+    const exclusive = card({ id: "X-1", writeScope: ["src/g/x.ts"], status: "in_progress" });
+    const fix = card({
+      id: "FIX-1",
+      writeScope: ["src/f.ts", "src/g/x.ts"],
+      createdAt: "2026-12-01T00:00:00Z",
+    });
+    const later = card({ id: "C-1", writeScope: ["src/f.ts"], createdAt: "2026-12-02T00:00:00Z" });
+    const plan = planBatch(
+      {
+        cards: [fix, later],
+        frozenContracts: new Set<string>(),
+        leased: [lease(running), lease(exclusive), lease(fix)],
+        rules,
+      },
+      1,
+    );
+    expect(plan.waiting.get("FIX-1")).toBe("it must not share src/g/x.ts with X-1: exclusive path");
+    expect(plan.picked).toEqual([]);
+    expect(plan.waiting.get("C-1")).toBe(
+      "2 cards already write src/f.ts (R-1, FIX-1), the limit of scheduler.sharedFileConcurrency (2)",
+    );
+  });
+
   it("still counts the lease of a card the plan leaves out", () => {
     const plan = planBatch(input([lease(running), lease(first)], shared(2)), 1, (c) => c.id !== "HEART-82");
     expect(plan.picked).toEqual([]);
@@ -148,6 +185,16 @@ describe("waiting never deadlocks (FIX-190, property)", () => {
         return (plan.blockedBy.get(id) ?? []).some((x) => ends(x, next));
       };
       for (const id of waiting) expect([seed, id, ends(id, new Set())]).toEqual([seed, id, true]);
+      // A picked card without a lease breaks no rule next to every lease, waiting or not, and the cards picked
+      // before it: a start in flight keeps its files from the cards without a lease.
+      const leasedIds = new Set(leased.map((h) => h.id));
+      const takers: Holder[] = [...leased];
+      for (const c of plan.picked) {
+        if (leasedIds.has(c.id)) continue;
+        const me = lease(c);
+        expect([seed, c.id, conflictWith(me, takers, rules)]).toEqual([seed, c.id, null]);
+        takers.push(me);
+      }
       // A free slot and a card that could start next to the running cards alone: something starts.
       const alone = ready.filter(
         (c) =>
@@ -163,8 +210,12 @@ describe("waiting never deadlocks (FIX-190, property)", () => {
           ).picked.length === 1,
       );
       if (alone.length > 0 && plan.picked.length === 0)
-        // Only a reservation for an aged card that waits for a running card may hold them all back (FIX-99).
-        for (const id of waiting) expect([seed, id, plan.reserving.size > 0]).toEqual([seed, id, true]);
+        // Only a reservation for an aged card that waits for a running card (FIX-99), or the lease of a start in flight,
+        // may hold them all back.
+        for (const id of alone.map((c) => c.id).filter((x) => waiting.has(x))) {
+          const inFlight = (plan.blockedBy.get(id) ?? []).some((x) => leasedIds.has(x) && !runningIds.has(x));
+          expect([seed, id, plan.reserving.size > 0 || inFlight]).toEqual([seed, id, true]);
+        }
     }
   });
 });

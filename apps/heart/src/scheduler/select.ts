@@ -207,9 +207,11 @@ export type Want = (c: Card) => boolean;
  * cards ahead of it.
  *
  * The lease of a card competing in this plan (a Ready card whose start is still in flight, or a lease kept over a
- * restart) is no writer yet (FIX-190): such cards go first, in order, and each one holds its files only once it could
- * take them next to the cards ahead of it. Two waiting cards with leases on a shared file never count each other as
- * writers and wait for each other.
+ * restart) is no writer for the other leased cards (FIX-190): such cards go first, in order, and each one holds its
+ * files against them only once it could take them next to the cards ahead of it, so two waiting cards with leases on a
+ * shared file never count each other as writers and wait for each other. Against every card without a lease, each
+ * lease still counts, whether its card waits or not: a start in flight (a main fix launches whatever the write scopes)
+ * keeps the shared-file limit.
  */
 export function planBatch(
   input: SchedulingInput,
@@ -230,6 +232,8 @@ export function planBatch(
   const holders: Holder[] = input.leased.filter((h) => !competing.has(h.id));
   const aged = (c: Card) => (waited.get(c.id) ?? 0) > AGED_ROUNDS;
   const starting = (c: Card) => leasedHere.has(c.id);
+  // Leases of leased cards that wait in this plan: they still hold their files against the cards without a lease.
+  const inFlight: Holder[] = [];
   const ordered = [
     ...queue.filter(starting),
     ...queue.filter((c) => !starting(c) && aged(c)),
@@ -247,7 +251,7 @@ export function planBatch(
   };
   for (const card of ordered) {
     const me = holder(card.id, scopesOf(card), card);
-    const conflict = conflictWith(me, holders, rules);
+    const conflict = conflictWith(me, starting(card) ? holders : [...holders, ...inFlight], rules);
     let behind = reservationOn(me, held, rules);
     // A reservation waiting on a card that waits on this one never clears: the cycle is broken, this card goes.
     const until = behind?.reservation.until;
@@ -263,6 +267,7 @@ export function planBatch(
       waiting.set(card.id, why);
       blockedBy.set(card.id, freedBy.split(" or "));
       if (aged(card)) reserve(card, freedBy);
+      if (starting(card)) inFlight.push(me);
       continue;
     }
     if (!want(card) || picked.length >= slots) {
