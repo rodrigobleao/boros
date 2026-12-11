@@ -1,11 +1,13 @@
 import {
   type AddableAi,
   type AiEntry,
+  type AiPerformance,
   type CellResolution,
   chainFor,
   RISK_LEVELS,
   type Risk,
   ROLES,
+  ROLES_WITHOUT_CARD_DATA,
   type Role,
   type RoutingChain,
   type RoutingMatrix,
@@ -13,6 +15,7 @@ import {
   type UnusableCell,
 } from "@boros/shared";
 import { ACTION_LABELS } from "./models";
+import { costText } from "./usage";
 
 /** The matrix's columns: the row default (no risk), then each risk. */
 export const COLUMNS: ReadonlyArray<Risk | null> = [null, ...RISK_LEVELS];
@@ -186,4 +189,26 @@ export function cellRules(cell: CellResolution | undefined): SkipRule[] {
   if (!cell) return [];
   const rules = cell.chain.filter((l) => l.state !== "fallback").flatMap((l) => l.rules.map((r) => r.rule));
   return [...new Set(rules)];
+}
+
+/** The measured figures of an AI in a role; undefined while none were received for it. */
+export function linkFigures(
+  performance: AiPerformance[] | undefined,
+  role: Role,
+  ai: string,
+): AiPerformance | undefined {
+  return performance?.find((p) => p.role === role && p.ai === ai);
+}
+
+/** A link's last 30 days in a role, in one line. The sample count is always said; an unknown value is never 0. */
+export function figuresText(role: Role, figures: AiPerformance): string {
+  const samples = `${figures.samples} ${figures.samples === 1 ? "sample" : "samples"}`;
+  if (ROLES_WITHOUT_CARD_DATA.includes(role)) return `no card data · ${samples}`;
+  const success =
+    figures.successRate === null ? "success: too few" : `${Math.round(figures.successRate * 100)}% success`;
+  const cost =
+    figures.costPerMergedCardUsd === null
+      ? "cost per merged card: unknown"
+      : `${costText(figures.costPerMergedCardUsd)} per merged card`;
+  return `${success} · ${cost} · ${samples}`;
 }

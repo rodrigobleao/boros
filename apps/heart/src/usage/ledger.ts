@@ -1,7 +1,7 @@
-import type { Effort, RuntimeId } from "@boros/shared";
+import type { Effort, Role, RuntimeId } from "@boros/shared";
 import { z } from "zod";
 import type { Db } from "../db/database";
-import type { LlmCall, ModelTurnUsage, TokenUsage } from "../runtimes/types";
+import type { AvailabilityCause, LlmCall, ModelTurnUsage, TokenUsage } from "../runtimes/types";
 import { normalizeModel, PRICE_TABLE_VERSION, tableCost } from "./prices";
 import { OTEL_GENAI_SEMCONV_VERSION } from "./semconv";
 
@@ -21,6 +21,8 @@ export interface CallContext {
   project: string | null;
   cardId: string | null;
   phase: Phase;
+  /** The routing role of the session; stored NULL when absent. */
+  role?: Role;
 }
 
 export interface PhaseCost {
@@ -116,6 +118,21 @@ export class UsageLedger {
     for (const m of mismatches) this.mismatch(m);
   }
 
+  /**
+   * The session's last call with this model ended a turn that failed for availability, not on its merits: an attempt
+   * that ends so says nothing about the model (UI-29). A later call of the same session leaves it behind.
+   */
+  markUnavailable(context: CallContext, cause: AvailabilityCause): void {
+    this.d.db.run(
+      `UPDATE llm_calls SET unavailable = ? WHERE seq = (SELECT MAX(seq) FROM llm_calls
+         WHERE session_id = ? AND runtime = ? AND request_model = ?)`,
+      cause,
+      context.sessionId,
+      context.runtime,
+      context.requestModel,
+    );
+  }
+
   /** What a card cost, by phase; phases without a call are absent. */
   cardCost(project: string, cardId: string): Partial<Record<Phase, PhaseCost>> {
     const found = this.d.db.all<{ phase: Phase; calls: number; unknown: number; cost: number | null }>(
@@ -161,8 +178,8 @@ export class UsageLedger {
          input_tokens,
          output_tokens, cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens,
          reasoning_output_tokens, web_search_requests, latency_ms, project, card_id, card_type, session_id, phase,
-         attempt, source, cost_usd, cost_source, table_cost_usd, price_table_version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq`,
+         attempt, source, cost_usd, cost_source, table_cost_usd, price_table_version, role)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq`,
       OTEL_GENAI_SEMCONV_VERSION,
       (this.d.now ?? (() => new Date()))().toISOString(),
       call.provider,
@@ -189,6 +206,7 @@ export class UsageLedger {
       cost === null ? null : "table",
       cost,
       PRICE_TABLE_VERSION,
+      context.role ?? null,
     );
     if (!row) throw new Error(`usage ledger: no row stored for session ${context.sessionId}`);
     return row.seq;

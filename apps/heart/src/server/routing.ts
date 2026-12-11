@@ -14,10 +14,11 @@ import type { RuntimeStatus } from "../runtimes/types";
 import { effectiveRisk } from "../scheduler/risk";
 import type { SessionManager } from "../sessions/manager";
 import type { SettingsStore } from "../settings/store";
+import { aiPerformance } from "../usage-metrics";
 
 export interface RoutingDeps {
   heart: {
-    sessions: Pick<SessionManager, "cooldowns" | "restCause">;
+    sessions: Pick<SessionManager, "cooldowns" | "restCause" | "modelPerformance">;
     usage: Pick<UsageTracker, "all">;
     cardDetails(project: string, card: string): Promise<CardDetails | null>;
   };
@@ -38,12 +39,27 @@ export function routingRoutes(app: Hono, d: RoutingDeps): void {
     usage: d.heart.usage.all(),
   });
 
-  app.get("/api/routing", async (c) => c.json(routingState(d.settings.get(), await facts())));
+  app.get("/api/routing", async (c) => {
+    const settings = d.settings.get();
+    const known = await facts();
+    return c.json({
+      ...routingState(settings, known),
+      performance: aiPerformance(settings.ais, settings.routing.matrix, d.heart.sessions.modelPerformance()),
+    });
+  });
 
   app.post("/api/routing/preview", async (c) => {
     const body = RoutingPreviewRequest.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: body.error.message }, 400);
-    return c.json(previewRouting(d.settings.get(), body.data, await facts()));
+    const settings = d.settings.get();
+    return c.json({
+      ...previewRouting(settings, body.data, await facts()),
+      performance: aiPerformance(
+        body.data.ais ?? settings.ais,
+        body.data.matrix,
+        d.heart.sessions.modelPerformance(),
+      ),
+    });
   });
 
   // 'Who takes this?': every role's chain at the card's risk, with the reason for every skipped link.

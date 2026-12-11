@@ -661,8 +661,9 @@ describe("routing on the AI list (ADR 0031)", () => {
     const fake = new FakeAdapter(primary);
     const codex = new FakeAdapter({ respond: () => "done on codex" });
     let clock = new Date("2026-12-08T12:00:00Z");
+    const db = new Db(":memory:");
     const sessions = new SessionManager({
-      db: new Db(":memory:"),
+      db,
       hub: new Hub(),
       settings,
       adapters: opts.codexInstalled === false ? { fake } : { fake, codex },
@@ -691,7 +692,7 @@ describe("routing on the AI list (ADR 0031)", () => {
     const advance = (minutes: number) => {
       clock = new Date(clock.getTime() + minutes * 60_000);
     };
-    return { sessions, fake, codex, start, advance, now: () => clock };
+    return { db, sessions, fake, codex, start, advance, now: () => clock };
   }
 
   it("moves a session whose login failed to the next eligible AI, which rests until the default cooldown", async () => {
@@ -783,6 +784,46 @@ describe("routing on the AI list (ADR 0031)", () => {
     const turn = await sessions.send(s.id, "work", "heart");
     expect(turn.unavailable).toEqual({ cause: "context_overflow", resetsAt: null });
     sessions.end(s.id);
+  });
+
+  const answered = {
+    provider: "p",
+    responseModel: null,
+    latencyMs: null,
+    inputTokens: 1,
+    outputTokens: 1,
+    cacheReadInputTokens: 0,
+    cacheCreationInputTokens: 0,
+    cacheCreation1hInputTokens: 0,
+    reasoningOutputTokens: null,
+    webSearchRequests: 0,
+  };
+
+  it.each([
+    ["auth", "auth"],
+    ["context_overflow", null],
+  ] as const)("marks an attempt that ends on %s as %s in the ledger", async (cause, marked) => {
+    const { db, sessions, start } = manager({
+      unavailable: (_o, _t, turn) => (turn === 1 ? cause : undefined),
+      calls: () => [answered],
+    });
+    const s = start("fang");
+    await sessions.send(s.id, "work", "heart");
+    await sessions.send(s.id, "more", "heart");
+    expect(db.all("SELECT role, unavailable FROM llm_calls")).toEqual([
+      { role: "fang", unavailable: marked },
+    ]);
+  });
+
+  it("marks an attempt that ends on a used-up quota", async () => {
+    const { db, sessions, start } = manager({
+      quota: (_o, _t, turn) => (turn === 1 ? { resetsAt: null } : undefined),
+      calls: () => [answered],
+    });
+    const s = start("fang");
+    await sessions.send(s.id, "work", "heart");
+    await sessions.send(s.id, "more", "heart");
+    expect(db.all("SELECT unavailable FROM llm_calls")).toEqual([{ unavailable: "rate_limit" }]);
   });
 
   it("keeps the same AI when a turn fails on its merits", async () => {

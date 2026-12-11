@@ -44,6 +44,7 @@ import {
 } from "../supervision/sessions";
 import { maskSecrets } from "../transcripts/mask";
 import { type CallContext, type CallOutcome, type Phase, UsageLedger } from "../usage/ledger";
+import { type ModelPerformance, modelPerformance } from "../usage-metrics";
 import { availabilityCause, Cooldowns, type Unavailable } from "./availability";
 import { ChatStore } from "./chats";
 import { withQuestions } from "./protocol";
@@ -1001,6 +1002,11 @@ export class SessionManager {
     await this.live.get(sessionId)?.agent.interrupt();
   }
 
+  /** How each (model, role) did over the last 30 days, from the ledger (UI-29). */
+  modelPerformance(): ModelPerformance[] {
+    return modelPerformance(this.deps.db, this.clock());
+  }
+
   /** The session's next model calls count towards this phase. */
   setPhase(sessionId: string, phase: Phase): void {
     const live = this.live.get(sessionId);
@@ -1275,6 +1281,7 @@ export class SessionManager {
       project,
       cardId: cardId ?? chatCard,
       phase: live.phase ?? (chatCard ? "interview" : PHASE_OF[kind]),
+      role: live.info.role,
     };
   }
 
@@ -1311,7 +1318,18 @@ export class SessionManager {
     else if (this.live.get(live.info.id) === live) this.refused.add(live.info.id);
   }
 
+  /**
+   * A turn failed for availability: its attempt counts neither for nor against the model. A context overflow is not
+   * one of these: the model could not do the work.
+   */
+  private markUnavailable(live: Live): void {
+    const cause = this.unavailable(live)?.cause;
+    if (!cause || cause === "context_overflow") return;
+    this.account(live, () => this.ledger.markUnavailable(this.callContext(live), cause));
+  }
+
   private resolve(live: Live, r: TurnResult): void {
+    if (r.isError) this.markUnavailable(live);
     const w = live.waiters.shift();
     if (w)
       w({
