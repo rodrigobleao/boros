@@ -280,6 +280,8 @@ export interface RunnerDeps {
   recovery?: RecoveryStore;
   /** The conflict protocol a fang follows to resolve a rebase (brain/protocols/conflict.md). */
   conflictProtocol?: () => string;
+  /** The CI fix protocol a fang follows on a red pull request (brain/protocols/ci-fix.md). */
+  ciFixProtocol?: () => string;
   /** Runs the package manager that regenerates a conflicted lockfile (tests use a fake). */
   lockfileExec?: LockfileExec;
   /**

@@ -7,7 +7,6 @@ import { needsApproval } from "../scheduler/risk";
 import type { FangReport } from "../sessions/protocol";
 import {
   ciFixMessage,
-  ciFixProtocol,
   type FailedJob,
   failedJobsText,
   MAX_CI_FIXES,
@@ -517,7 +516,7 @@ export class RunnerCi {
           sha: m.red.sha,
           attempt: m.attempt,
           jobs: m.failed,
-          protocol: ciFixProtocol(),
+          protocol: this.d.ciFixProtocol?.() ?? "",
           rejected: m.rejected,
         }),
         await this.relatedFacts(project, card, worktree),
