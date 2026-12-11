@@ -32,7 +32,7 @@ const valid = cardToIssue({
   createdAt: "2026-12-01T00:00:00Z",
 });
 
-function world() {
+function world(failComment = false) {
   const gh = new FakeIssues();
   gh.tokenScopes = ["repo"];
   gh.seedIssue("acme/web", {
@@ -46,7 +46,10 @@ function world() {
   const service = new InvalidIssues({
     kvGet: (k) => kv.get(k) ?? null,
     kvSet: (k, v) => void kv.set(k, v),
-    comment: async (_r, _n, body) => void comments.push(body),
+    comment: async (_r, _n, body) => {
+      if (failComment) throw new Error("403 issue is locked");
+      comments.push(body);
+    },
     problem: (title) => void problems.push(title),
   });
   const store = new GitHubCards(gh, { invalid: (i) => service.report(i) }, () => 0);
@@ -85,5 +88,17 @@ describe("an issue that does not become a card (FIX-227)", () => {
     expect(await w.store.listCards(project)).toEqual([]);
     await w.settle();
     expect(w.comments[0]).toContain("not valid YAML");
+  });
+
+  it("sends one heart.problem and no more when the comment cannot be posted", async () => {
+    const w = world(true);
+    await w.store.listCards(project);
+    await w.settle();
+    await w.store.listCards(project);
+    await w.store.listCards(project);
+    await w.settle();
+    expect(w.comments).toEqual([]);
+    expect(w.problems).toHaveLength(1);
+    expect(w.problems[0]).toContain("could not comment");
   });
 });

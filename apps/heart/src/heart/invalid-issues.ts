@@ -42,14 +42,19 @@ export class InvalidIssues {
   }
 
   private async say(issue: InvalidIssue, ref: string, key: string, hash: string): Promise<void> {
+    // Recorded whatever happens: a comment that cannot be posted (a locked issue) must not be tried, and notified,
+    // again on every listing.
+    this.d.kvSet(key, hash);
+    const list = issue.problems.join("; ");
     try {
       await this.d.comment(issue.repo, issue.number, invalidIssueComment(issue.problems));
     } catch (e) {
-      // Not recorded: the next listing tries again.
-      this.d.problem(`Could not comment on invalid issue ${ref}`, e instanceof Error ? e.message : String(e));
+      this.d.problem(
+        `Issue ${ref} is not a valid card, and boros could not comment on it`,
+        `${issue.title}: ${list} (${e instanceof Error ? e.message : String(e)})`,
+      );
       return;
     }
-    this.d.kvSet(key, hash);
-    this.d.problem(`Issue ${ref} is not a valid card`, `${issue.title}: ${issue.problems.join("; ")}`);
+    this.d.problem(`Issue ${ref} is not a valid card`, `${issue.title}: ${list}`);
   }
 }
