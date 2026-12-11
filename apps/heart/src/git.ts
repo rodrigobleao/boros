@@ -276,6 +276,9 @@ export class Git {
     const op = await this.operation();
     if (op !== null) await this.run(op, "--abort");
     await this.run("checkout", "-f", "--detach", "HEAD");
+    // The checkout restores no installed dependencies: any the removal deleted part of are dropped, to be installed
+    // again, while the record still says so.
+    if (removalCutShort(this.cwd)) removeDependencies(this.cwd);
     // The folder is whole again: what is done in it from here on is work to keep, whatever a removal left before.
     rmSync(removalRecord(this.cwd), { force: true });
   }
