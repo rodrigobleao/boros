@@ -673,7 +673,7 @@ export class Heart extends mixins<HeartMethods>(
         this.digest.recordExtension(project.slug, card, detail);
         this.hub.publish({ type: "digest.updated", project: project.slug }, project.slug);
       },
-      setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
+      setCardStatus: (p, c, s, o) => this.setCardStatus(p, c, s, o),
       mergeLock: (fn) => this.mergeLock(fn),
       windowPct: () => this.economy.windowPct(),
       tell: (project, sessionId, text) => this.sessionMessage(project, sessionId, text),

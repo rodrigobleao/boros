@@ -686,7 +686,7 @@ export class RunnerRun {
       );
     await this.recordDecisions(project, card, report, sessionId);
     this.keepLessons(project, card, report);
-    await this.d.setCardStatus(project, card, "done");
+    await this.d.setCardStatus(project, card, "done", { merged: false });
     this.saveRetry(project.slug, card.id, null);
     this.forgetApproval(project.slug, card.id);
     this.d.db.kvSet(ciLogKey(project.slug, card.id), "");

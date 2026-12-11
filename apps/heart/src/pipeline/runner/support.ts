@@ -193,7 +193,13 @@ export interface RunnerDeps {
   /** How often to look at CI while waiting (tests shorten it). */
   checksPollMs?: number;
   notify: (event: EventName, title: string, body: string, url?: string) => void;
-  setCardStatus: (project: Project, card: Card, status: CardStatus) => Promise<void>;
+  /** `merged: false`: the card is done without a merge of its own, so the digest does not list it as merged. */
+  setCardStatus: (
+    project: Project,
+    card: Card,
+    status: CardStatus,
+    options?: { merged?: boolean },
+  ) => Promise<void>;
   /** Merges are always one at a time (safety rule, not configurable). */
   mergeLock: <T>(fn: () => Promise<T>) => Promise<T>;
   /**
