@@ -9,10 +9,13 @@ import {
   DEFAULT_USAGE_RANGE,
   DropSweepItemRequest,
   EditCardRequest,
+  EventSubject,
+  EventsQuery,
   InboxQuery,
   type QueueEntry,
   RenameChatRequest,
   RuntimeId,
+  type ServerMessage,
   SetChatModeRequest,
   StartInterviewsRequest,
   SwapDecisionRequest,
@@ -29,6 +32,7 @@ import { z } from "zod";
 import type { Passkeys } from "../auth/passkeys";
 import { decisionLines } from "../decisions/format";
 import { digestText } from "../digest/digest";
+import { followEvents } from "../events/stream";
 import type { Heart } from "../heart";
 import type { UserTap } from "../metrics/flow";
 import type { RuntimeStatus } from "../runtimes/types";
@@ -77,6 +81,76 @@ function origin(c: Context): { origin: string; rpID: string } {
     "localhost";
   const proto = c.req.header("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   return { origin: `${proto}://${host}`, rpID: host.split(":")[0] ?? "localhost" };
+}
+
+/** The connection a live socket writes to. */
+export interface LiveClient {
+  send(data: string): void;
+}
+
+/** One authenticated live socket: every hub message, the client's requests and the event streams it follows. */
+export function liveSocket(h: Heart) {
+  let unsubscribe: (() => void) | null = null;
+  const following = new Map<string, () => void>();
+  const write = (ws: LiveClient, message: ServerMessage) => ws.send(JSON.stringify(message));
+  const fail = (ws: LiveClient, err: unknown) => {
+    const why = err instanceof Error ? err.message : String(err);
+    ws.send(JSON.stringify({ type: "error", message: why }));
+  };
+  const follow = (ws: LiveClient, slug: string, after: number) => {
+    const { slug: project } = h.projects.get(slug);
+    following.get(project)?.();
+    following.set(
+      project,
+      followEvents({
+        log: h.events,
+        project,
+        after,
+        send: (events, next) => write(ws, { type: "events", project, events, next }),
+        failed: (e) => {
+          const why = e instanceof Error ? e.message : String(e);
+          console.error(maskSecrets(`event stream of ${project} ended: ${why}`));
+        },
+      }),
+    );
+  };
+  return {
+    onOpen: (_e: unknown, ws: LiveClient) => {
+      unsubscribe = h.hub.subscribe("*", (msg) => write(ws, msg));
+    },
+    onMessage: async (e: { data: unknown }, ws: LiveClient) => {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(String(e.data));
+      } catch {
+        return fail(ws, "invalid message");
+      }
+      const parsed = ClientMessage.safeParse(raw);
+      if (!parsed.success) return fail(ws, "invalid message");
+      const m = parsed.data;
+      try {
+        if (m.type === "chat.send") await h.chat(m.sessionId, m.text);
+        if (m.type === "command")
+          write(ws, {
+            type: "notification",
+            event: "head.question",
+            level: "passive",
+            title: m.command,
+            body: await h.command(m.project, m.command, m.arg),
+          });
+        if (m.type === "session.interrupt") await h.sessions.interrupt(m.sessionId);
+        if (m.type === "session.switch_model") h.switchModel(m.sessionId, m.runtime, m.tier);
+        if (m.type === "events.subscribe") follow(ws, m.project, m.after);
+      } catch (err) {
+        fail(ws, err);
+      }
+    },
+    onClose: () => {
+      unsubscribe?.();
+      for (const stop of following.values()) stop();
+      following.clear();
+    },
+  };
 }
 
 export function createApp(d: AppDeps) {
@@ -676,6 +750,23 @@ export function createApp(d: AppDeps) {
     return details ? c.json(details) : c.json({ error: `${project} has no card ${id}` }, 404);
   });
 
+  // The event log (ADR 0072), paged by seq. A card's events outlive it, so the card itself is not looked up.
+  const eventsOf = (c: Context, slug: string, card?: string) => {
+    const query = EventsQuery.safeParse(c.req.query());
+    if (!query.success) return c.json({ error: "after is a seq (0 or more) and limit is 1 to 500" }, 400);
+    if (!h.projects.list().some((p) => p.slug === slug)) return c.json({ error: `no project ${slug}` }, 404);
+    const { after, limit } = query.data;
+    return c.json(
+      card === undefined ? h.events.ofProject(slug, after, limit) : h.events.ofCard(slug, card, after, limit),
+    );
+  };
+  app.get("/api/projects/:slug/events", (c) => eventsOf(c, c.req.param("slug")));
+  app.get("/api/cards/:project/:id/events", (c) => {
+    const { project, id } = c.req.param();
+    if (!EventSubject.shape.card.safeParse(id).success) return c.json({ error: "invalid card id" }, 400);
+    return eventsOf(c, project, id);
+  });
+
   // Approvals: always biometric (decision 37).
   app.post("/api/cards/:project/:id/approve", async (c) => {
     const denied = requireElevation(c);
@@ -915,37 +1006,7 @@ export function createApp(d: AppDeps) {
     "/ws",
     upgradeWebSocket((c) => {
       if (!authed(c)) return { onOpen: (_e, ws) => ws.close(4401, "unauthenticated") };
-      let unsubscribe: (() => void) | null = null;
-      return {
-        onOpen: (_e, ws) => {
-          unsubscribe = h.hub.subscribe("*", (msg) => ws.send(JSON.stringify(msg)));
-        },
-        onMessage: async (e, ws) => {
-          const parsed = ClientMessage.safeParse(JSON.parse(String(e.data)));
-          if (!parsed.success) return ws.send(JSON.stringify({ type: "error", message: "invalid message" }));
-          const m = parsed.data;
-          try {
-            if (m.type === "chat.send") await h.chat(m.sessionId, m.text);
-            if (m.type === "command")
-              ws.send(
-                JSON.stringify({
-                  type: "notification",
-                  event: "head.question",
-                  level: "passive",
-                  title: m.command,
-                  body: await h.command(m.project, m.command, m.arg),
-                }),
-              );
-            if (m.type === "session.interrupt") await h.sessions.interrupt(m.sessionId);
-            if (m.type === "session.switch_model") h.switchModel(m.sessionId, m.runtime, m.tier);
-          } catch (err) {
-            ws.send(
-              JSON.stringify({ type: "error", message: err instanceof Error ? err.message : String(err) }),
-            );
-          }
-        },
-        onClose: () => unsubscribe?.(),
-      };
+      return liveSocket(h);
     }),
   );
 

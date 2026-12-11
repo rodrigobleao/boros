@@ -3,6 +3,7 @@ import {
   EVENT_DATA,
   EventActor,
   EventKind,
+  type EventPage,
   EventSubject,
   type LoggedEvent,
   type NewEvent,
@@ -95,6 +96,29 @@ export class EventLog {
       });
   }
 
+  /** A page of one project's events after `seq`. */
+  ofProject(project: string, seq: number, limit: number): EventPage {
+    const rows = this.db.all<Record<string, unknown>>(
+      "SELECT * FROM events WHERE project = ? AND seq > ? ORDER BY seq LIMIT ?",
+      project,
+      seq,
+      limit + 1,
+    );
+    return page(rows, seq, limit);
+  }
+
+  /** A page of one card's events after `seq`. */
+  ofCard(project: string, card: string, seq: number, limit: number): EventPage {
+    const rows = this.db.all<Record<string, unknown>>(
+      "SELECT * FROM events WHERE project = ? AND card = ? AND seq > ? ORDER BY seq LIMIT ?",
+      project,
+      card,
+      seq,
+      limit + 1,
+    );
+    return page(rows, seq, limit);
+  }
+
   /** The newest status change recorded for a card, or null when there is none this release can read. */
   lastStatusChange(project: string, card: string): { seq: number; to: CardStatus } | null {
     const row = this.db.get<{ seq: number; data: string }>(
@@ -112,10 +136,24 @@ export class EventLog {
     return this.db.all("DELETE FROM events WHERE card IS NULL AND at < ? RETURNING seq", before).length;
   }
 
-  /** Calls `listener` after each append, from inside the writer: it must only schedule work and never throw. */
-  onAppend(listener: () => void): void {
+  /**
+   * Calls `listener` after each append, from inside the writer: it must only schedule work and never throw. Returns
+   * what removes it.
+   */
+  onAppend(listener: () => void): () => void {
     this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
+}
+
+/** `rows` holds one row past `limit` when more are stored. */
+function page(rows: Record<string, unknown>[], after: number, limit: number): EventPage {
+  const covered = rows.slice(0, limit).map((raw) => EventRow.parse(raw));
+  return {
+    events: covered.flatMap((row) => read(row) ?? []),
+    next: covered.at(-1)?.seq ?? after,
+    more: rows.length > limit,
+  };
 }
 
 function read(row: z.infer<typeof EventRow>): LoggedEvent | null {
