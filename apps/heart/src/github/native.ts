@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Card, CardStatus, Project } from "@boros/shared";
+import { type Card, type CardStatus, normalizeCardPriority, type Project } from "@boros/shared";
 import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
 import { Db } from "../db/database";
 import {
@@ -304,7 +304,7 @@ export class GitHubCards {
       const issue = cardToIssue(card);
       for (const l of issue.labels) await this.gh.ensureLabel(repo, l);
       const created = await this.gh.createIssue(repo, { ...issue, milestone: null, type: null });
-      return { ...card, issue: { number: created.number, url: created.url } };
+      return normalizeCardPriority({ ...card, issue: { number: created.number, url: created.url } });
     }
     const board = await this.board(project);
     const { resolved, unresolved } = await this.resolveDeps(project, board, card.dependsOn);
@@ -329,7 +329,7 @@ export class GitHubCards {
     await this.setDeps(project, located, resolved);
     const state = issueStateFor(card.status);
     if (state.state === "closed") await this.gh.updateIssue(repo, created.number, state);
-    return { ...card, issue: { number: created.number, url: created.url } };
+    return normalizeCardPriority({ ...card, issue: { number: created.number, url: created.url } });
   }
 
   async updateCard(project: Project, card: Card): Promise<void> {

@@ -59,6 +59,15 @@ export type BacklogLane = z.infer<typeof BacklogLane>;
 export const WriteScope = z.array(z.string()).min(1);
 export const Acceptance = z.array(z.string()).min(1);
 
+/** How urgent a card is: the scheduler and the merge queue order cards by it, critical first. */
+export const CARD_PRIORITIES = ["critical", "high", "normal", "low"] as const;
+export const CardPriority = z.enum(CARD_PRIORITIES);
+export type CardPriority = z.infer<typeof CardPriority>;
+
+/** A card's place among cards of the same priority (1 first); null when it has none. */
+export const CardRank = z.number().int().positive().nullable();
+export type CardRank = z.infer<typeof CardRank>;
+
 export const Card = z.object({
   id: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/),
   title: z.string(),
@@ -68,6 +77,16 @@ export const Card = z.object({
   risk: Risk,
   status: CardStatus,
   version: z.string(),
+  /**
+   * Optional in the type until the sweep that removes `priorityCritical` (writers may still omit it); parsing fills
+   * the default, and storage reads every card through normalizeCardPriority.
+   */
+  priority: CardPriority.default("normal").optional(),
+  rank: CardRank.default(null).optional(),
+  /**
+   * Derived alias of `priority === "critical"`, kept until a later sweep removes it: storage writes it back from
+   * `priority` (normalizeCardPriority). Read `priority` in new code.
+   */
   priorityCritical: z.boolean().default(false),
   skills: z.array(z.string()),
   dependsOn: z.array(z.string()),
@@ -88,6 +107,35 @@ export const Card = z.object({
   issue: z.object({ number: z.number().int(), url: z.string() }).optional(),
 });
 export type Card = z.infer<typeof Card>;
+
+/** A card's priority fields, as stored. */
+export type PriorityFields = Pick<Card, "priority" | "rank" | "priorityCritical">;
+
+/**
+ * A card's priority, whichever field set it: `priorityCritical` wins when a writer that only knows it set it
+ * (true: critical; false on a critical card: back to normal); a missing priority reads as normal.
+ */
+export function cardPriority(card: Partial<PriorityFields>): CardPriority {
+  if (card.priorityCritical === true) return "critical";
+  if (card.priorityCritical === false && card.priority === "critical") return "normal";
+  return card.priority ?? "normal";
+}
+
+/** The card with `priority` and `rank` set and `priorityCritical` equal to `priority === "critical"`. */
+export function normalizeCardPriority<C extends Partial<PriorityFields>>(
+  card: C,
+): C & { priority: CardPriority; rank: CardRank; priorityCritical: boolean } {
+  const priority = cardPriority(card);
+  return { ...card, priority, rank: card.rank ?? null, priorityCritical: priority === "critical" };
+}
+
+/** The card with a new priority, its alias kept equal: the way new code changes a card's priority. */
+export function withCardPriority<C extends Partial<PriorityFields>>(
+  card: C,
+  priority: CardPriority,
+): C & { priority: CardPriority; priorityCritical: boolean } {
+  return { ...card, priority, priorityCritical: priority === "critical" };
+}
 
 /**
  * A card and its live state, secrets masked (GET /api/cards/:project/:id). Without a fang session every live field

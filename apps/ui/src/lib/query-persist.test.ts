@@ -12,6 +12,8 @@ const card: Card = {
   risk: "low",
   status: "ready",
   version: "v1",
+  priority: "normal",
+  rank: null,
   priorityCritical: false,
   skills: [],
   dependsOn: [],
