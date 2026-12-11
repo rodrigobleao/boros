@@ -8,6 +8,7 @@ import {
   type QueueEntryView,
   RUNTIMES,
 } from "@boros/shared";
+import type { ProjectFeastState } from "../feast/allocate";
 import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
 import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
@@ -61,6 +62,12 @@ const RESUMING: ReadonlySet<CardStatus> = new Set<CardStatus>([
 const sweepPasses = new WeakMap<Heart, { running: boolean; at: number }>();
 /** Sweep cards are looked for at most this often: the ledger changes slowly. */
 const SWEEP_PASS_MS = 60_000;
+
+/** What each heart's last tick decided that its feast state shows: the agent ceiling and the Always Feasting plan. */
+const lastRounds = new WeakMap<
+  Heart,
+  { allowed: number; limitedBy: string | null; plan: { startAt: Date | null; reason: string } }
+>();
 
 export class HeartScheduling {
   /**
@@ -672,6 +679,29 @@ export class HeartScheduling {
       .map((k) => k.split("/")[1] as string);
   }
 
+  /**
+   * The feast state as it is now, without waiting for a tick or a restart's recovery (FIX-116): what the app asks for
+   * when it reconnects. Before the first tick it shows the configured agent ceiling and no Always Feasting plan.
+   */
+  feastSnapshot(this: Heart, states?: ProjectFeastState[]): FeastState {
+    const last = lastRounds.get(this);
+    return this.economy.view(
+      states ??
+        this.economy.states(
+          this.projects.list().map((p) => p.slug),
+          () => false,
+        ),
+      (p) => this.runningIn(p),
+      {
+        running: this.running.size,
+        allowed: last?.allowed ?? this.d.settings.get().scheduler.maxAgents,
+        limitedBy: last?.limitedBy ?? null,
+      },
+      last?.plan ?? { startAt: null, reason: "" },
+      this.feastUpdate(),
+    );
+  }
+
   /** The control loop: the economy's stop/resume and Always Feasting, then fill free agent slots by fair share. */
   async tick(this: Heart): Promise<FeastState> {
     if (this.recovering) await this.recovering;
@@ -860,13 +890,8 @@ export class HeartScheduling {
     // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
     if (!holding) await this.interviews.pumpAll();
     await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
-    const feast = this.economy.view(
-      states,
-      (p) => this.runningIn(p),
-      { running: this.running.size, allowed: decision.allowed, limitedBy: decision.limitedBy },
-      plan,
-      this.feastUpdate(),
-    );
+    lastRounds.set(this, { allowed: decision.allowed, limitedBy: decision.limitedBy, plan });
+    const feast = this.feastSnapshot(states);
     this.hub.publish({ type: "feast.updated", feast });
     // Before the self-update, which may take minutes: the report says "updating" meanwhile.
     this.lastTickAt = this.now();
