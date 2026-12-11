@@ -6,6 +6,23 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.29] - 2026-12-11
+
+### Added
+
+- Head operator actions, part 1: eat, bite, bask, resume, and the interview queue, on one audited command path (HEART-77)
+- A new release proves it can read and write the board before it is kept, and rolls back when errors burst (HEART-154)
+- Ready cards queue behind a few shared files: narrow folder globs, count them toward the cap, and let aged reservations hold only what they could use (HEART-160)
+- Status and the inspector show slots used against maxAgents and the files holding the queue (HEART-161)
+- No state waits for a person without a deadline and an automatic next step (HEART-155)
+- Head operator actions, part 2: reply to a reviewer, retry with an instruction, set a card's milestone, lane, priority and rank (HEART-156)
+
+### Fixed
+
+- A card issue that fails validation is ignored without a word (FIX-227)
+- A split card's fang keeps doing its pieces' work and stops out of scope (FIX-222)
+- A board write GitHub refuses is dropped, not kept for a retry (FIX-224)
+
 ## [0.4.28] - 2026-12-11
 
 ### Fixed
