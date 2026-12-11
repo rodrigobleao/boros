@@ -6,6 +6,18 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-12-11
+
+### Added
+
+- Sweep cards: trigger batched sweeps per area and record each item's outcome (HEART-125)
+- Durable resume: ADR superseding 0005 and the empirical record of a transcript after a quota refusal (HEART-119)
+- Sweep in the Digest: open ledger with audited promote and drop, plus sweep metrics (HEART-126)
+
+### Fixed
+
+- A Ready card whose start is in flight (leased, in heart.running, inside freshScope) can still be picked by the tick, whe (FIX-192)
+
 ## [0.4.13] - 2026-12-11
 
 ### Fixed
