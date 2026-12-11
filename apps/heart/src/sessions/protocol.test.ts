@@ -9,6 +9,7 @@ import {
   parseActions,
   parseFangReport,
   parseQuestions,
+  parseReviewerQuestion,
   parseVerdict,
   parseVerification,
   resolveActionRefs,
@@ -510,5 +511,64 @@ describe("operator actions (HEART-77)", () => {
   it("counts the card an operator action names among those it changes", () => {
     const [bite] = parse({ action: "bite", card: "APP-2", reason: "go" }).actions;
     expect(bite && actionCards(bite).changes).toEqual(["APP-2"]);
+  });
+});
+
+describe("operator card actions (HEART-156)", () => {
+  const parse = (action: Record<string, unknown>) =>
+    parseActions(`\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``);
+
+  it.each([
+    { action: "reply_reviewer", card: "APP-1", text: "The scope is right: the card asks for it." },
+    {
+      action: "retry_card",
+      card: "#12",
+      reason: "CI was flaky",
+      instruction: "rerun the replica step first",
+    },
+    { action: "update_card", card: "APP-2", reason: "it ships later", changes: { version: "v0.5" } },
+  ])("reads $action", (action) => {
+    expect(parse(action)).toEqual({ actions: [action], errors: [] });
+  });
+
+  it.each([
+    ["a reply to a reviewer without text", { action: "reply_reviewer", card: "APP-1", text: "" }],
+    ["a reply to a reviewer without a card", { action: "reply_reviewer", text: "yes" }],
+    [
+      "a retry with an empty instruction",
+      { action: "retry_card", card: "APP-1", reason: "go", instruction: " " },
+    ],
+    [
+      "a version of two words",
+      { action: "update_card", card: "APP-1", reason: "r", changes: { version: "v 1" } },
+    ],
+  ])("rejects %s", (_, action) => {
+    const { actions, errors } = parse(action);
+    expect(actions).toEqual([]);
+    expect(errors).toHaveLength(1);
+  });
+
+  it("needs no tap to answer a reviewer", () => {
+    const [reply] = parse({ action: "reply_reviewer", card: "APP-1", text: "yes" }).actions;
+    expect(reply && needsTap(reply)).toBe(false);
+  });
+});
+
+describe("a reviewer's question (HEART-156)", () => {
+  const asked = (question: unknown) =>
+    `I need to know one thing.\n\`\`\`boros-question\n${JSON.stringify({ question })}\n\`\`\``;
+
+  it("reads the question a reviewer asked instead of its verdict", () => {
+    expect(parseReviewerQuestion(asked("Is the new flag in scope?"))).toBe("Is the new flag in scope?");
+  });
+
+  it("reads no question when the reviewer gave its verdict", () => {
+    const text = `${asked("Is it?")}\n\`\`\`boros-verdict\n{"verdict":"approve","findings":[]}\n\`\`\``;
+    expect(parseReviewerQuestion(text)).toBeNull();
+  });
+
+  it("reads no question from an empty or missing block", () => {
+    expect(parseReviewerQuestion(asked(" "))).toBeNull();
+    expect(parseReviewerQuestion("No block at all.")).toBeNull();
   });
 });

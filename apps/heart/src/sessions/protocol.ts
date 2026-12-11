@@ -382,6 +382,9 @@ export type PromoteFields = z.infer<typeof PromoteFields>;
 /** Why a blocked card is retried (head action and endpoint). */
 export const RetryReason = z.string().min(1).max(2_000);
 
+/** A card's version as update_card sets it (HEART-156): one word, such as `v0.4`, the milestone of its issue. */
+export const CardVersion = z.string().trim().min(1).max(64).regex(/^\S+$/, "one word, such as v0.4");
+
 /**
  * What update_card may change: title, description (replaced, or added to with descriptionAppend), criteria, dependencies, contracts, scope, budget, priority and a
  * backlog card's lane, so a wrong field is fixed on the same card and issue, never by cancelling and recreating it.
@@ -405,6 +408,8 @@ export const CardChanges = z
     /** @deprecated give `priority`. */
     priorityCritical: EditCardRequest.shape.priorityCritical,
     lane: EditCardRequest.shape.lane,
+    /** The card's version, its issue's milestone (HEART-156): which release it belongs to. */
+    version: CardVersion.optional(),
   })
   .refine((c) => Object.keys(c).length > 0, "give at least one change")
   .refine(
@@ -493,6 +498,15 @@ export const HeadAction = z.discriminatedUnion("action", [
     card: CardRefField,
     text: z.string().min(1).max(8_000),
   }),
+  /**
+   * Answer a card's reviewer (chew) that waits for an answer (a boros-question, HEART-156), as reply_fang answers a
+   * fang. Refused when no reviewer of the card waits. Runs at once; a reply stays sent, so it is listed without undo.
+   */
+  z.object({
+    action: z.literal("reply_reviewer"),
+    card: CardRefField,
+    text: z.string().min(1).max(8_000),
+  }),
   /** Cancel a card that is not done; a running one stops at its next step. Needs a tap. */
   z.object({
     action: z.literal("cancel_card"),
@@ -515,6 +529,8 @@ export const HeadAction = z.discriminatedUnion("action", [
     card: CardRefField,
     reason: RetryReason,
     from: z.enum(["branch", "scratch"]).optional(),
+    /** What the fang must do differently this time (HEART-156): its retry brief carries it next to the reason. */
+    instruction: z.string().trim().min(1).max(4_000).optional(),
   }),
   /** Change a card that is not done; the issue is rewritten and a running card picks it up. Needs a tap. */
   z.object({
@@ -745,6 +761,19 @@ export function parseJudgement(text: string): JudgeAnswer[] | null {
 export function parseVerdict(text: string): ChewVerdict | null {
   const r = ChewVerdict.safeParse(lastBlock(text, "boros-verdict"));
   return r.success ? r.data : null;
+}
+
+/** A reviewer's question (HEART-156): what it must know before it can give its verdict. */
+export const ReviewerQuestion = z.object({ question: z.string().trim().min(1).max(4_000) });
+
+/**
+ * The question a reviewer asked instead of its verdict, in its last ```boros-question block. Null when it gave a
+ * verdict (the verdict wins) or asked nothing readable.
+ */
+export function parseReviewerQuestion(text: string): string | null {
+  if (parseVerdict(text)) return null;
+  const r = ReviewerQuestion.safeParse(lastBlock(text, "boros-question"));
+  return r.success ? r.data.question : null;
 }
 
 /** The verifier's answer (brain/protocols/verify.md): whether each numbered blocking finding holds in the code. */

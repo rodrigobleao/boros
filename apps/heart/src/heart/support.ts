@@ -196,6 +196,7 @@ export const BACKLOG_CHANGES: ReadonlySet<string> = new Set<keyof CardChanges>([
   "acceptance",
   "dependsOn",
   "lane",
+  "version",
   "priority",
   "rank",
   "priorityCritical",
@@ -283,16 +284,20 @@ export function describeAction(action: HeadAction): string {
       return `Run \`${commandLine(action)}\``;
     case "reply_fang":
       return `Answer ${action.card}'s fang: "${action.text}"`;
+    case "reply_reviewer":
+      return `Answer ${action.card}'s reviewer: "${action.text}"`;
     case "cancel_card":
       return `Cancel ${action.card}: ${action.reason}`;
     case "keep_card":
       return `Keep ${action.card} in the backlog: ${action.reason}`;
     case "close_card":
       return `Close ${action.card} as done (already in ${action.commit}): ${action.reason}`;
-    case "retry_card":
+    case "retry_card": {
+      const told = action.instruction ? ` (instruction: ${action.instruction})` : "";
       return action.from === "scratch"
-        ? `Restart ${action.card} from scratch, closing its pull request: ${action.reason}`
-        : `Retry ${action.card} from its existing branch: ${action.reason}`;
+        ? `Restart ${action.card} from scratch, closing its pull request: ${action.reason}${told}`
+        : `Retry ${action.card} from its existing branch: ${action.reason}${told}`;
+    }
     case "update_card": {
       const c = action.changes;
       const parts = [
@@ -306,6 +311,7 @@ export function describeAction(action: HeadAction): string {
         c.writeScope ? `write scope ${c.writeScope.join(", ")}` : "",
         c.acceptance ? `acceptance criteria:\n${c.acceptance.map((a) => `  - ${a}`).join("\n")}` : "",
         c.lane ? `lane ${c.lane}` : "",
+        c.version !== undefined ? `version ${c.version}` : "",
         c.priority !== undefined ? `priority ${c.priority}` : "",
         c.rank !== undefined ? (c.rank === null ? "no rank" : `rank ${c.rank}`) : "",
         c.priorityCritical !== undefined ? `priority ${c.priorityCritical ? "critical" : "normal"}` : "",

@@ -80,7 +80,9 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
     throw new Error(
       entry.action === "reply_fang"
         ? `${id} (${entry.action}) cannot be undone: a reply to a fang stays sent`
-        : `${id} (${entry.action}) cannot be undone`,
+        : entry.action === "reply_reviewer"
+          ? `${id} (${entry.action}) cannot be undone: a reply to a reviewer stays sent`
+          : `${id} (${entry.action}) cannot be undone`,
     );
   const inverse = inverseAction(entry);
   if (inverse) {
@@ -172,6 +174,7 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
       note = `${await cancel()} ${reopen()}`;
       break;
     case "reply_fang":
+    case "reply_reviewer":
     case "bite":
     case "resume_quota":
     // Taken back by their inverse above.

@@ -5,6 +5,7 @@ import { cardBrief } from "../../project/brief";
 import type { StartSession } from "../../sessions/manager";
 import {
   type FangReport,
+  parseReviewerQuestion,
   parseVerdict,
   parseVerification,
   type ReviewFinding,
@@ -29,6 +30,17 @@ import { sameFamilyComment } from "./failover";
 import { type ReviewRoundFindings, rescueRound, roundsAppendix, roundsSummary } from "./rescue-round";
 import { CRASH_REASON, chewRestartMessage, freshSessionNote } from "./resume";
 import { type ChewReview, errorText, type Outcome, restartHead, withFacts } from "./support";
+
+/** How many questions one review may ask before it must give its verdict with what it has (HEART-156). */
+export const MAX_REVIEWER_QUESTIONS = 3;
+
+/** How a reviewer is told it may ask instead of judging blind (HEART-156). */
+export const REVIEWER_QUESTION_NOTE =
+  'If you cannot judge the change without an answer from the boros chat, end with a boros-question block instead of the verdict (```boros-question\n{"question": "…"}\n```): the answer comes back to you, then you give your verdict.';
+
+/** What a reviewer is told when nobody answered its question in time, or it asked too often. */
+export const NO_REVIEWER_ANSWER =
+  "No answer came for your question. Judge with what you have and finish with the boros-verdict block.";
 
 /** The reviewer (chew), the review round of a card run and the verifier of its findings (ADR 0048). */
 export class RunnerReviewing {
@@ -69,7 +81,7 @@ export class RunnerReviewing {
     );
     this.resumable.remember("chew", project.slug, card.id, chew.id, worktree);
     try {
-      const ask = "Review the change now. Finish with the boros-verdict block.";
+      const ask = `Review the change now. Finish with the boros-verdict block.\n\n${REVIEWER_QUESTION_NOTE}`;
       const reason = this.restarts.get(`${project.slug}/${card.id}`) ?? CRASH_REASON;
       let turn = await this.sendHeld(
         project,
@@ -100,6 +112,22 @@ export class RunnerReviewing {
             this.d.notify("heart.problem", `Could not comment on ${card.id}`, errorText(e)),
           );
       }
+      // A reviewer that asked a question waits for its answer (reply_reviewer, or the user in its tab; HEART-156).
+      for (let asked = 0; !turn.isError; asked++) {
+        const question = parseReviewerQuestion(turn.text);
+        if (!question) break;
+        const answer =
+          asked < MAX_REVIEWER_QUESTIONS ? await this.reviewerAnswer(project, card, chew.id, question) : null;
+        if (this.cancelledWhy(project, card)) break;
+        turn = await this.sendHeld(
+          project,
+          card,
+          chew.id,
+          answer === null
+            ? NO_REVIEWER_ANSWER
+            : `Answer to your question, from the boros chat:\n\n${answer}\n\nFinish with the boros-verdict block.`,
+        );
+      }
       const review = turn.text;
       let verdict = parseVerdict(review);
       if (!verdict) {
@@ -119,6 +147,66 @@ export class RunnerReviewing {
       this.d.sessions.end(chew.id);
       this.resumable.forget("chew", project.slug, card.id);
     }
+  }
+
+  /**
+   * Wait for the answer to a reviewer's question (HEART-156): the reviewer waits like a fang that asked, and
+   * reply_reviewer or the user's message in its tab answers it. The wait ends with null after the supervision's stall
+   * time, or when the card is cancelled: a review never waits for the user for good.
+   */
+  async reviewerAnswer(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    question: string,
+  ): Promise<string | null> {
+    const waitMs = this.d.settings.get().supervision.stallMinutes * 60_000;
+    if (waitMs <= 0) return null;
+    this.questions.set(sessionId, question);
+    this.d.sessions.setState(sessionId, "waiting_user");
+    this.d.tell(project.slug, sessionId, `The reviewer waits for an answer: ${question}`);
+    this.d.notify(
+      "card.needs_decision",
+      `${card.id}'s reviewer asks`,
+      `${question}\n\nAnswer in the reviewer's tab, or with the head's reply_reviewer.`,
+      `/p/${project.slug}/fang/${card.id}`,
+    );
+    const until = Date.now() + waitMs;
+    try {
+      return await new Promise<string | null>((resolve) => {
+        const timer = setInterval(
+          () => {
+            if (Date.now() < until && !this.cancelledWhy(project, card)) return;
+            clearInterval(timer);
+            this.replyWaiters.delete(sessionId);
+            resolve(null);
+          },
+          Math.min(1_000, waitMs),
+        );
+        this.replyWaiters.set(sessionId, (text) => {
+          clearInterval(timer);
+          resolve(text);
+        });
+      });
+    } finally {
+      this.questions.delete(sessionId);
+    }
+  }
+
+  /** The reviewer session of a running card that waits for an answer (HEART-156), or null. */
+  reviewerWaiting(this: CardRunner, project: string, cardId: string): string | null {
+    for (const sessionId of this.questions.keys()) {
+      const info = this.d.sessions.get(sessionId);
+      if (
+        info?.kind === "chew" &&
+        info.project === project &&
+        info.cardId === cardId &&
+        this.replyWaiters.has(sessionId)
+      )
+        return sessionId;
+    }
+    return null;
   }
 
   /**

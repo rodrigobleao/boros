@@ -60,7 +60,8 @@ Write scopes that do not overlap do not make two cards independent.
   list in the status file. Put `create_cards` first in the message: the heart runs the actions in order and
   refuses a dependency on a card that does not exist yet. Name the new card by its placeholder.
 - When that existing card is already in progress, in review or done, do not only create the new card: tell the user
-  and propose how to proceed (cancel it with `cancel_card`, replan it, or answer its fang with `reply_fang`). A done
+  and propose how to proceed (cancel it with `cancel_card`, replan it, or answer its fang with `reply_fang`, or its
+  waiting reviewer with `reply_reviewer`). A done
   card cannot be changed: propose how to replan the work around what it merged.
 - A backlog card takes the dependency the same way, with `update_card`: it stays in the backlog (ADR 0039).
 
