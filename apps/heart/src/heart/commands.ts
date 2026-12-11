@@ -441,6 +441,8 @@ export class HeartCommands {
           return scope ? [`- waits: ${c.id}: ${scope}`] : [];
         }),
       ...queueLines(this.queueOf(project.slug, cards)),
+      // Slots used against scheduler.maxAgents and the files holding the queue (HEART-161).
+      ...this.queueStatusLines(project.slug, cards),
       ...this.migrationLines(project.slug),
     ];
     const machine = this.machineStatus();

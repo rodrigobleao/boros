@@ -13,12 +13,15 @@ import type { Heart } from "../heart";
 import { inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
 import { projectContext } from "../project/context";
+import { unproducedContracts } from "../scheduler/preflight";
+import { type QueuePicture, queuePicture, queuePictureLines } from "../scheduler/queue-holders";
+import { planBatch } from "../scheduler/select";
 import { cardChatTitle, titleFromMessage } from "../sessions/chats";
 import { typedCommand } from "../sessions/protocol";
 import { transcriptFile } from "../status/board";
 import { maskSecrets } from "../transcripts/mask";
 import { headCheckouts } from "./head-checkout";
-import { BOROS_HEAD_TITLE } from "./support";
+import { BOROS_HEAD_TITLE, HEART_CARD } from "./support";
 
 /** Head chats: Boros Heads, card chats, their facts and the messages boros adds to them. */
 export class HeartHeads {
@@ -67,6 +70,7 @@ export class HeartHeads {
         }),
         allows: (slug, card) => this.economy.hungry(slug) && this.economy.eligible(slug)(card),
         hold: (slug, card) => this.cardHold(slug, card),
+        queue: (slug, cards) => this.queuePicture(slug, cards),
       },
       // The inner backend, not the cached one: a finished state read there wakes the heart, and an inspector only reads.
       checks: async (slug, card, branch) => {
@@ -101,6 +105,33 @@ export class HeartHeads {
     if (reserve) return `GitHub's read budget is low: nothing new starts until ${reserve.toISOString()}`;
     if (this.updater.holding()) return "a self-update is due: new cards wait for the restart";
     return null;
+  }
+
+  /**
+   * A project's queue now (HEART-161): the agent slots it uses against scheduler.maxAgents, and the files its Ready
+   * cards wait on with their holders, read from planBatch's decision over the input the tick plans from. Every Ready
+   * card the scheduler could pick competes, eating or not, so the picture is there before an eat.
+   */
+  queuePicture(this: Heart, slug: string, cards: Card[]): QueuePicture {
+    const planned = this.asPlanned(slug, cards);
+    const input = this.schedulingInput(planned);
+    const unproduced = unproducedContracts(planned);
+    const maxAgents = this.d.settings.get().scheduler.maxAgents;
+    const plan = planBatch(
+      input,
+      maxAgents,
+      (c) => !HEART_CARD.test(c.id) && !unproduced.has(c.id) && !this.scopePending(slug, c.id),
+    );
+    return queuePicture(plan, input, {
+      used: this.runningIn(slug).length,
+      active: this.activeCount(),
+      maxAgents,
+    });
+  }
+
+  /** The queue picture as the status file and rattle show it. */
+  queueStatusLines(this: Heart, slug: string, cards: Card[] = this.cachedCards(slug)): string[] {
+    return queuePictureLines(this.queuePicture(slug, cards));
   }
 
   // ---------- heads ----------

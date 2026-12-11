@@ -944,6 +944,7 @@ export class Heart extends mixins<HeartMethods>(
           title: this.sessions.get(c.sessionId)?.title ?? "",
         })),
       machine: () => this.machineStatus(),
+      queue: (project) => this.queueStatusLines(project),
       now: this.now,
     });
     // A provider reading from a later window (an early reset): everything paused on it resumes (principle 5).

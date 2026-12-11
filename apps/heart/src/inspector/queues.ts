@@ -2,6 +2,7 @@ import type { Card } from "@boros/shared";
 import { z } from "zod";
 import { decideParallelism, type ParallelDecision } from "../scheduler/parallel";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
+import { queuePictureLines } from "../scheduler/queue-holders";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { blockers, planBatch, readyQueue } from "../scheduler/select";
 import { projectsOf } from "./scope";
@@ -132,21 +133,18 @@ export function parallelismNow(ctx: InspectorContext): {
 const inspectScheduler = defineTool({
   name: "inspect_scheduler",
   description:
-    "Show what the scheduler sees now: each project's Ready cards in the order it picks them, which start at the next tick, and for each one that does not, why (unmet dependency, unproduced contract, scope overlap with a named card, parallelism limit, quota, eat paused or off, or another hold of the heart).",
+    "Show what the scheduler sees now: each project's Ready cards in the order it picks them, which start at the next tick, the agent slots each project uses against scheduler.maxAgents, the files holding the queue with the cards waiting and the holder of each, and for each card that does not start, why (unmet dependency, unproduced contract, scope overlap with a named card, parallelism limit, quota, eat paused or off, or another hold of the heart).",
   input: { project },
   run(ctx, input) {
     const slugs = reachable(ctx, input.project);
     if (typeof slugs === "string") return slugs;
     const s = ctx.settings().scheduler;
     const { active, resuming, signals } = ctx.scheduling.load();
-    const perProject = slugs.map((slug) => ({
-      slug,
-      ...verdicts(
-        ctx,
-        slug,
-        ctx.cards.list(slug).map((c) => c.card),
-      ),
-    }));
+    const perProject = slugs.map((slug) => {
+      const cards = ctx.cards.list(slug).map((c) => c.card);
+      const picture = ctx.scheduling.queue?.(slug, cards);
+      return { slug, ...verdicts(ctx, slug, cards), queue: picture ? queuePictureLines(picture) : [] };
+    });
     const startable = perProject.reduce((n, p) => n + p.picks.length, 0);
     const decision = decideParallelism(active, startable + resuming, signals, s);
     let free = Math.max(0, decision.allowed - active);
@@ -156,6 +154,7 @@ const inspectScheduler = defineTool({
     ];
     for (const p of perProject) {
       lines.push(`Project ${p.slug}: ${p.verdicts.length} Ready card(s), in pick order.`);
+      lines.push(...p.queue);
       const starting = new Set<string>();
       for (const id of p.picks) {
         if (free === 0) break;

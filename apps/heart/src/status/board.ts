@@ -71,6 +71,8 @@ export class StatusBoard {
       chats?: (project: string) => StatusChat[];
       /** What the machine currently stops (a low disk), shown at the top; null when nothing. */
       machine?: () => string | null;
+      /** The project's agent slots against scheduler.maxAgents and the files holding its queue (HEART-161). */
+      queue?: (project: string) => string[];
       now: () => Date;
     },
   ) {}
@@ -136,6 +138,7 @@ export class StatusBoard {
       `# Cards of ${project.name} (${project.slug})`,
       `Updated ${this.d.now().toISOString()}. Unfinished cards only; done and cancelled cards are on the board.`,
       this.d.machine?.() ?? "",
+      queueSection(this.d.queue?.(project.slug) ?? []),
       finished.length > 0 ? `Ids of done and cancelled cards (never reuse them): ${finished.join(", ")}` : "",
       // Verbatim, one per line: a consumes must copy one of them exactly (FIX-13).
       produced.length > 0
@@ -363,6 +366,11 @@ export class StatusBoard {
   private save(file: string, text: string): void {
     writeFileSync(file, `${text}\n`, { mode: 0o600 });
   }
+}
+
+/** The queue's slots and held files, under a heading; empty when the heart gives none. */
+function queueSection(lines: string[]): string {
+  return lines.length === 0 ? "" : ["## Queue", ...lines].join("\n");
 }
 
 /** A file the board writes and may remove: the cards file or a card's transcript. */
