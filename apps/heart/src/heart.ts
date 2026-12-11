@@ -48,6 +48,7 @@ import { Judge } from "./judge/judge";
 import { Notifier } from "./notifications/notifier";
 import { processPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
+import { ciFixProtocol } from "./pipeline/ci-fix";
 import { conflictProtocol, RecoveryStore } from "./pipeline/recovery";
 import { RescueService } from "./pipeline/rescue";
 import { CardRunner } from "./pipeline/runner";
@@ -698,6 +699,7 @@ export class Heart extends mixins<HeartMethods>(
       agentTempDirs: this.agentTempDirs,
       recovery: this.recovery,
       conflictProtocol: () => conflictProtocol(d.paths.brain),
+      ciFixProtocol: () => ciFixProtocol(d.paths.brain),
       mainHealth: {
         red: (project, card) => this.mainRedFor(project, card),
         known: (project, card) => this.mainKnownRedFor(project, card),
