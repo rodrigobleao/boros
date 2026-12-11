@@ -38,6 +38,60 @@ export function replacing(heart: Heart, cards: string[]): () => void {
   };
 }
 
+type CardAction = Extract<
+  HeadAction,
+  { action: "cancel_card" | "close_card" | "retry_card" | "update_card" | "promote_card" }
+>;
+
+/** Whether the card already holds every change of an update_card. */
+export function holdsChanges(
+  card: Card,
+  changes: Extract<CardAction, { action: "update_card" }>["changes"],
+): boolean {
+  const { lane, descriptionAppend, ...rest } = changes;
+  const fields: Record<string, unknown> = card;
+  return (
+    (lane === undefined || card.backlog === lane) &&
+    // An append already ran when the description ends with it: running it again would repeat the text.
+    (descriptionAppend === undefined ||
+      card.description === descriptionAppend ||
+      card.description?.endsWith(`\n\n${descriptionAppend}`) === true) &&
+    Object.entries(rest).every(([key, value]) => sameValue(fields[key], value))
+  );
+}
+
+const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * What a card already shows of an action sent for it (FIX-132): the action is reported as done, not run again and
+ * not failed. Null when it still has something to do, or cannot be done.
+ */
+function alreadyInPlace(action: CardAction, card: Card, project: string): string | null {
+  switch (action.action) {
+    case "cancel_card":
+      return card.status === "cancelled" ? "is already cancelled" : null;
+    case "close_card":
+      return card.status === "done" ? "is already done" : null;
+    case "retry_card":
+      // From scratch also throws the earlier work away, which no status shows.
+      return action.from !== "scratch" && !["backlog", "blocked", "cancelled"].includes(card.status)
+        ? `is already ${card.status}`
+        : null;
+    case "update_card":
+      return holdsChanges(card, action.changes) ? "already holds these changes" : null;
+    case "promote_card": {
+      if (card.status === "backlog" || card.status === "cancelled") return null;
+      if (card.status === "done") return "is already done";
+      const { risk, ...fields } = action.fields;
+      const promoted: Record<string, unknown> = card;
+      const same =
+        card.risk === effectiveRisk({ ...card, risk }, project) &&
+        Object.entries(fields).every(([key, value]) => sameValue(promoted[key], value));
+      return same ? `is already ${card.status}, with these fields` : null;
+    }
+  }
+}
+
 /** Running head card actions at once (ADR 0026), their audit and undo. */
 export class HeartActions {
   async executeNow(
@@ -48,6 +102,21 @@ export class HeartActions {
     assigned: Map<string, string>,
   ): Promise<void> {
     const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
+    if (
+      action.action === "cancel_card" ||
+      action.action === "close_card" ||
+      action.action === "retry_card" ||
+      action.action === "update_card" ||
+      action.action === "promote_card"
+    ) {
+      const project = this.ownProject(projectSlug);
+      const card = await this.findCard(project, action.card);
+      const state = alreadyInPlace(action, card, project.slug);
+      if (state) {
+        note(projectSlug, `${card.id} ${state}: ${action.action} had nothing left to do.`);
+        return;
+      }
+    }
     switch (action.action) {
       // Reached by the user's tap on an offered command; one the head runs goes through handleHeadOutput.
       case "run_command": {
@@ -123,7 +192,12 @@ export class HeartActions {
       }
       case "close_card": {
         const project = this.ownProject(projectSlug);
-        const { before, commit, branch } = await this.closeCard(project, action);
+        const closed = await this.closeCard(project, action);
+        if (!closed) {
+          note(projectSlug, `${action.card} is already done: its own run merged it.`);
+          return;
+        }
+        const { before, commit, branch } = closed;
         const entry = this.audit(project.slug, before.id, "close_card", describeAction(action), before);
         note(
           projectSlug,
@@ -443,13 +517,14 @@ export class HeartActions {
 
   /**
    * Close an unfinished card whose fix is already on the default branch. A running one stops first and its work
-   * stays on its branch. Resolves with the card as it was and the commit's full SHA.
+   * stays on its branch. Resolves with the card as it was and the commit's full SHA, or null when its own run merged
+   * it first.
    */
   async closeCard(
     this: Heart,
     project: Project,
     action: Extract<HeadAction, { action: "close_card" }>,
-  ): Promise<{ before: Card; commit: string; branch: string }> {
+  ): Promise<{ before: Card; commit: string; branch: string } | null> {
     const before = await this.unfinishedCard(project, action.card);
     const { commit, branch } = await this.commitOnDefaultBranch(project, before, action.commit);
     const key = `${project.slug}/${before.id}`;
@@ -462,8 +537,7 @@ export class HeartActions {
       if (run) {
         await this.cancelCard(project, before, why);
         await run;
-        if ((await this.findCard(project, before.id)).status === "done")
-          throw new Error(`${before.id} was merged by its own run before it could be closed`);
+        if ((await this.findCard(project, before.id)).status === "done") return null;
       }
       // The janitor deletes a done card's worktree: keep unmerged work on the branch first.
       await this.dropWorktree(project, before);

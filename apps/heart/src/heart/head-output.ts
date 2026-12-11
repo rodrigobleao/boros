@@ -2,7 +2,12 @@ import { commandLine, type RunCommandAction } from "@boros/shared";
 import type { Heart } from "../heart";
 import { type HeadAction, parseQuestions } from "../sessions/protocol";
 import { replacing } from "./actions";
-import { inRunOrder, type PendingAction, readActions } from "./support";
+import { type HeadBlock, inRunOrder, type PendingAction, readActions } from "./support";
+
+/** Each action of a message once (FIX-132): a block the head wrote twice in it is the same action. */
+function distinct(blocks: HeadBlock[]): HeadBlock[] {
+  return [...new Map(blocks.map((b) => [JSON.stringify(b), b])).values()];
+}
 
 /** Reading a head's reply: its commands and card actions, and the actions waiting for a tap. */
 export class HeartHeadOutput {
@@ -23,7 +28,12 @@ export class HeartHeadOutput {
     const questions = parseQuestions(text);
     if (questions && "error" in questions)
       this.noteForHead(projectSlug, `Questions block rejected: ${questions.error}`, sessionId);
-    const blocks = readActions(text);
+    const written = readActions(text);
+    const blocks = distinct(written);
+    if (blocks.length < written.length)
+      this.d.log?.warn(
+        `${projectSlug ?? "the global chat"}: ${written.length - blocks.length} action(s) written twice in one message run once`,
+      );
     const actions = blocks.flatMap((b) => ("action" in b ? [b.action] : []));
     for (const b of blocks)
       if ("refused" in b) this.noteForHead(projectSlug, `${b.name} rejected: ${b.refused}`, sessionId);

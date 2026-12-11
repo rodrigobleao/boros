@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Heart } from "../heart";
 import { PREY_SLUG } from "../projects";
 import { actionCards, dependsOnFailed, HeadAction, needsTap, resolveActionRefs } from "../sessions/protocol";
+import { holdsChanges } from "./actions";
 import { actionName, describeAction, type FailedAction, type HeadBlock } from "./support";
 
 /**
@@ -509,18 +510,7 @@ function hasEffect(
       return card.status !== "blocked" && card.status !== "cancelled";
     case "promote_card":
       return card.status !== "backlog" && card.status !== "cancelled";
-    case "update_card": {
-      const { lane, descriptionAppend, ...rest } = action.changes;
-      const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-      const fields: Record<string, unknown> = card;
-      return (
-        (lane === undefined || card.backlog === lane) &&
-        // An append already ran when the description ends with it: running it again would repeat the text.
-        (descriptionAppend === undefined ||
-          card.description === descriptionAppend ||
-          card.description?.endsWith(`\n\n${descriptionAppend}`) === true) &&
-        Object.entries(rest).every(([key, value]) => same(fields[key], value))
-      );
-    }
+    case "update_card":
+      return holdsChanges(card, action.changes);
   }
 }
