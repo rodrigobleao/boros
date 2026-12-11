@@ -249,6 +249,18 @@ the decision ledger (in `~/.boros/state.db`, posted on the card's issue, never i
 links from the board or with `boros decisions`; a swap supersedes the old link, creates a near-term backlog card to
 implement the other option, and becomes a preference for later research of the same kind (ADR 0025).
 
+A fang's small findings (documentation drift, cleanups) go to the project's **sweep ledger** instead of becoming FIX
+cards (HEART-108), and come back as **sweep cards** (HEART-125, `apps/heart/src/sweep/`). Every minute the tick
+groups the open items by area (a repository's folder, two levels deep). An area with `sweep.cardMinItems` (8) open
+items, or whose oldest item is `sweep.cardMaxAgeDays` (3) old, gets one `SWEEP-N` card of at most `sweep.cardMaxItems`
+(10) items, never while another sweep card of that area is open. Its write scope is the items' files. Its fang fixes
+each item in its own commit naming it (`sweep #<id>`) and reports each item's outcome: done, obsolete or promoted
+(each with a reason), or failed. The pull request carries a checklist that maps each item to its commit or outcome. A
+promoted item becomes a FIX card. A failed item goes back to the ledger. Fixed items are done once the card merges,
+and a cancelled card returns its items. An item that failed `sweep.judgeAfterFailures` (2) sweeps goes to the judge,
+which sweeps it again, promotes it or drops it. A sweep card whose items all ended without a fix is cancelled with
+its checklist.
+
 When cards cannot fix something (boros itself is broken, or a fix cannot wait), a **rescue** is an agent you talk to
 directly from the project's chat, shipped through review and CI. After any merge into boros, the heart updates its
 checkout and restarts on its own, and rolls back a version that cannot stay up (ADR 0014). Agent sessions run in the

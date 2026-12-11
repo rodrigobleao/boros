@@ -48,6 +48,11 @@ or data problem), or the project's **sweep ledger** for a small finding (documen
 warning, naming) fixed later with others. Read the file it names. Answer `decide` with the choice, and put your
 reason in `rationale`: it is recorded with the finding. When unsure, choose `card`: a swept bug is lost from view.
 
+An item of the sweep ledger that failed two sweeps comes to you too (kind `sweep-item`, options `retry`, `card` and
+`drop`): sweep it again, make it a **card** of its own (a real problem, too big for a sweep), or **drop** it (no
+longer true or not worth fixing). Read the file it names and its last failure. Answer `decide` with the choice and
+your reason in `rationale`: it is recorded with the item. When unsure, choose `card`.
+
 ## Answer (always the last thing in your final message)
 
 ```boros-judgement

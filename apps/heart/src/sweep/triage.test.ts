@@ -10,6 +10,10 @@ const settings: Settings["sweep"] = {
   judge: true,
   maxOpenItems: 5,
   maxDetailChars: 200,
+  cardMinItems: 8,
+  cardMaxAgeDays: 3,
+  cardMaxItems: 10,
+  judgeAfterFailures: 2,
 };
 
 const project = { slug: "app", repos: [{ name: "app", path: "/repo" }] } as unknown as Project;

@@ -30,6 +30,10 @@ describe("the sweep ledger", () => {
         reason: "only words drift",
         status: "open",
         createdAt: "2026-12-10T12:00:00.000Z",
+        sweepCard: null,
+        failures: 0,
+        outcomeReason: null,
+        commit: null,
       },
     ]);
     expect(ledger.openCount("app")).toBe(1);
@@ -49,6 +53,10 @@ describe("sweep settings", () => {
       judge: true,
       maxOpenItems: 50,
       maxDetailChars: 800,
+      cardMinItems: 8,
+      cardMaxAgeDays: 3,
+      cardMaxItems: 10,
+      judgeAfterFailures: 2,
     });
   });
 
@@ -59,5 +67,22 @@ describe("sweep settings", () => {
     >;
     const { sweep: _sweep, ...older } = defaults;
     expect(SettingsSchema.parse(older).sweep).toMatchObject({ enabled: true, maxOpenItems: 50 });
+  });
+
+  it("default the sweep card settings when a sweep section predates them", () => {
+    const defaults = YAML.parse(readFileSync(join(brain, "defaults.yaml"), "utf8")) as Record<
+      string,
+      unknown
+    >;
+    const older = {
+      ...defaults,
+      sweep: { enabled: true, docPatterns: ["docs/**"], judge: true, maxOpenItems: 50, maxDetailChars: 800 },
+    };
+    expect(SettingsSchema.parse(older).sweep).toMatchObject({
+      cardMinItems: 8,
+      cardMaxAgeDays: 3,
+      cardMaxItems: 10,
+      judgeAfterFailures: 2,
+    });
   });
 });

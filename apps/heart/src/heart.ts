@@ -81,6 +81,7 @@ import { DbStepJournal } from "./supervision/journal";
 import { PsProcessTable } from "./supervision/processes";
 import { SessionSupervision } from "./supervision/sessions";
 import { SweepLedger } from "./sweep/ledger";
+import { SweepService } from "./sweep/service";
 import { heartService } from "./update/heart-service";
 import { blockedReleases } from "./update/release-checkout";
 import { failedBoots } from "./update/rollback";
@@ -166,6 +167,8 @@ export class Heart extends mixins<HeartMethods>(
   readonly judge: Judge;
   /** Small findings of fangs (docs drift, cleanups) kept instead of becoming cards (HEART-108). */
   readonly sweep: SweepLedger;
+  /** Sweep cards: the ledger's items fixed together, one card per area (HEART-125). */
+  readonly sweeps: SweepService;
   /** Card actions heads ran without waiting, with what each card was before (ADR 0026). */
   readonly undoLog: UndoLog;
   /** Each project's digest: what the user audits instead of approving (ADR 0026). */
@@ -706,6 +709,17 @@ export class Heart extends mixins<HeartMethods>(
       ...(d.lockfileExec ? { lockfileExec: d.lockfileExec } : {}),
     });
     this.cardIds = new CardIds(d.db);
+    this.sweeps = new SweepService({
+      db: d.db,
+      ledger: this.sweep,
+      backend: this.backend,
+      cardIds: this.cardIds,
+      settings: () => d.settings.get().sweep,
+      judge: this.judge,
+      now: this.now,
+      problem: (e, where) => this.problem(e, where),
+    });
+    this.runner.sweeps = this.sweeps;
     this.rescue = new RescueService({
       cardIds: this.cardIds,
       db: d.db,

@@ -15,9 +15,27 @@ export interface SweepItem {
   decidedBy: "rule" | "judge";
   /** Why it was swept: the rule's or the judge's reason. */
   reason: string;
-  status: string;
+  status: SweepStatus | string;
   createdAt: string;
+  /** The last sweep card that took it (HEART-125); null before any. */
+  sweepCard: string | null;
+  /** How many sweeps it failed. */
+  failures: number;
+  /** Why it ended as it did (obsolete, promoted, failed, judged); null while it never ended a sweep. */
+  outcomeReason: string | null;
+  /** The commit of its sweep card that fixed it. */
+  commit: string | null;
 }
+
+/**
+ * An item's place in its life (HEART-125): `open` waits for a sweep; `sweeping` is taken by a sweep card; `fixed` has
+ * its commit on that card's branch; `done` merged; `obsolete` and `promoted` (to a card of its own) ended with a
+ * reason; `judging` failed too many sweeps and waits for the judge.
+ */
+export type SweepStatus = "open" | "sweeping" | "fixed" | "done" | "obsolete" | "promoted" | "judging";
+
+/** Statuses of an item a sweep card holds. */
+export const IN_FLIGHT: readonly SweepStatus[] = ["sweeping", "fixed"];
 
 interface Row {
   id: number;
@@ -31,6 +49,10 @@ interface Row {
   reason: string;
   status: string;
   created_at: string;
+  sweep_card: string | null;
+  failures: number;
+  outcome_reason: string | null;
+  commit_sha: string | null;
 }
 
 function item(r: Row): SweepItem {
@@ -46,6 +68,10 @@ function item(r: Row): SweepItem {
     reason: r.reason,
     status: r.status,
     createdAt: r.created_at,
+    sweepCard: r.sweep_card,
+    failures: r.failures,
+    outcomeReason: r.outcome_reason,
+    commit: r.commit_sha,
   };
 }
 
@@ -91,6 +117,88 @@ export class SweepLedger {
         "SELECT COUNT(*) AS n FROM sweep_items WHERE project = ? AND status = 'open'",
         project,
       )?.n ?? 0
+    );
+  }
+
+  /** One item of a project's, whatever its status. */
+  get(project: string, id: number): SweepItem | null {
+    const row = this.db.get<Row>("SELECT * FROM sweep_items WHERE project = ? AND id = ?", project, id);
+    return row ? item(row) : null;
+  }
+
+  /** The items a sweep card took, whatever became of them, by id. */
+  ofCard(project: string, card: string): SweepItem[] {
+    return this.db
+      .all<Row>("SELECT * FROM sweep_items WHERE project = ? AND sweep_card = ? ORDER BY id", project, card)
+      .map(item);
+  }
+
+  /** A project's items in one status, oldest first. */
+  withStatus(project: string, status: SweepStatus): SweepItem[] {
+    return this.db
+      .all<Row>("SELECT * FROM sweep_items WHERE project = ? AND status = ? ORDER BY id", project, status)
+      .map(item);
+  }
+
+  /** A sweep card takes these open items. */
+  take(project: string, ids: number[], card: string): void {
+    this.db.tx(() => {
+      for (const id of ids)
+        this.db.run(
+          "UPDATE sweep_items SET status = 'sweeping', sweep_card = ? WHERE project = ? AND id = ? AND status = 'open'",
+          card,
+          project,
+          id,
+        );
+    });
+  }
+
+  /** Its sweep card's branch fixed the item in `commit`; done once the card merges. */
+  fixed(project: string, id: number, commit: string): void {
+    this.db.run(
+      "UPDATE sweep_items SET status = 'fixed', commit_sha = ? WHERE project = ? AND id = ?",
+      commit,
+      project,
+      id,
+    );
+  }
+
+  /** The item ended for good: merged (`done`), no longer true (`obsolete`) or a card of its own (`promoted`). */
+  close(project: string, id: number, status: "done" | "obsolete" | "promoted", reason: string): void {
+    this.db.run(
+      "UPDATE sweep_items SET status = ?, outcome_reason = ? WHERE project = ? AND id = ?",
+      status,
+      reason,
+      project,
+      id,
+    );
+  }
+
+  /**
+   * A sweep failed the item: it goes back to the ledger, or to the judge once it failed `judgeAfter` sweeps. Resolves
+   * with its new status.
+   */
+  fail(project: string, id: number, reason: string, judgeAfter: number): SweepStatus {
+    const failures = (this.get(project, id)?.failures ?? 0) + 1;
+    const status: SweepStatus = failures >= judgeAfter ? "judging" : "open";
+    this.db.run(
+      "UPDATE sweep_items SET status = ?, failures = ?, outcome_reason = ?, commit_sha = NULL WHERE project = ? AND id = ?",
+      status,
+      failures,
+      reason,
+      project,
+      id,
+    );
+    return status;
+  }
+
+  /** The judge sent the item back to the ledger for another sweep. */
+  reopen(project: string, id: number, reason: string): void {
+    this.db.run(
+      "UPDATE sweep_items SET status = 'open', outcome_reason = ? WHERE project = ? AND id = ?",
+      reason,
+      project,
+      id,
     );
   }
 }
