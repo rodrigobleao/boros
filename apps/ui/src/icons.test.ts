@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,20 @@ import { manifest } from "../vite.config";
 
 const ui = join(import.meta.dirname, "..");
 const read = (path: string) => readFileSync(join(ui, path), "utf8");
-const png = (path: string) => readFileSync(join(ui, "public", path));
+
+// Read while the file is collected, so no test spends its timeout waiting for the disk: on a loaded or swapping
+// machine a few small reads can take seconds (FIX-112).
+const PNGS = new Map(
+  readdirSync(join(ui, "public"))
+    .filter((name) => name.endsWith(".png"))
+    .map((name) => [`/${name}`, readFileSync(join(ui, "public", name))]),
+);
+
+function png(path: string): Buffer {
+  const file = PNGS.get(path.startsWith("/") ? path : `/${path}`);
+  if (!file) throw new Error(`no PNG at public/${path.replace(/^\//, "")}`);
+  return file;
+}
 
 const SOURCES = [
   "scripts/icons/icon.svg",
@@ -71,13 +84,16 @@ describe("referenced PNGs", () => {
     }
   });
 
-  // Rendering every icon is CPU-bound and passes the default 5 s when `pnpm check` runs other suites in parallel.
-  it("are what the render script produces from the SVG sources", { timeout: 30_000 }, () => {
-    for (const { source, size, out } of ICONS) {
+  // Rendering is CPU-bound: one 512 px icon is well under a second alone, but the six together took 55 s with three
+  // concurrent test runs on the 8-core boros Mac. So each icon is its own test with its own 30 s (default 5 s).
+  it.each(ICONS)(
+    "has in $out what the render script produces from $source",
+    { timeout: 30_000 },
+    ({ source, size, out }) => {
       const expected = pixels(renderSvg(read(`scripts/icons/${source}`), size));
       expect(pixels(png(out)).equals(expected), out).toBe(true);
-    }
-  });
+    },
+  );
 
   it("are all produced by the render script", () => {
     const outputs = ICONS.map((i) => `/${i.out}`);

@@ -1,6 +1,9 @@
 # 0038. A due self-update drains new work and checkpoints what still runs
 
 - Status: accepted
+- Superseded in part by: [0058](0058-session-supervisor.md) (the drain for heart-only updates) and
+  [0060](0060-batched-self-updates-and-drain-backfill.md) (a due update drains at once; no new card starts while it
+  drains)
 - Supersedes in part: [0014](0014-boros-repairs-itself.md) and [0017](0017-update-when-the-checkout-moves.md) (the
   update waiting until no card, rescue or adoption is running)
 - Date: 2026-12-08

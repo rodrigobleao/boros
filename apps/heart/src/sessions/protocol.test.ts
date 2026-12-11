@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   actionCards,
   dependsOnFailed,
+  Finding,
   findingText,
   needsTap,
   parseActions,
@@ -12,6 +13,7 @@ import {
   parseVerification,
   resolveActionRefs,
   resolveCardRefs,
+  sweepOutcomes,
   typedCommand,
   withQuestions,
 } from "./protocol";
@@ -128,6 +130,62 @@ describe("parseFangReport with report_bug", () => {
   });
 });
 
+describe("a finding's kind (HEART-108)", () => {
+  const base = {
+    title: "Stale command",
+    path: "docs/operations.md",
+    detail: "The doc names a removed flag.",
+  };
+
+  it("reads a kind the fang gives", () => {
+    expect(Finding.parse({ ...base, kind: "docs" }).kind).toBe("docs");
+  });
+
+  it("keeps a finding without a kind", () => {
+    expect(Finding.parse(base).kind).toBeUndefined();
+  });
+
+  it("drops an unknown kind instead of voiding the finding", () => {
+    expect(Finding.parse({ ...base, kind: "typo" })).toEqual(base);
+  });
+});
+
+describe("a sweep card's item outcomes (HEART-125)", () => {
+  const reportBlock = (body: Record<string, unknown>) =>
+    `\`\`\`boros-report\n${JSON.stringify({ summary: "s", ...body })}\n\`\`\``;
+
+  it("reads each item's outcome from the report", () => {
+    const report = parseFangReport(
+      reportBlock({
+        status: "done",
+        sweep: [
+          { item: 1, outcome: "done" },
+          { item: 2, outcome: "failed" },
+        ],
+      }),
+    );
+    expect(sweepOutcomes(report?.sweep)).toEqual([
+      { item: 1, outcome: "done" },
+      { item: 2, outcome: "failed" },
+    ]);
+  });
+
+  it("drops an obsolete or promoted item without a reason, and keeps the others", () => {
+    expect(
+      sweepOutcomes([
+        { item: 1, outcome: "obsolete" },
+        { item: 2, outcome: "promoted", reason: " " },
+        { item: 3, outcome: "obsolete", reason: "renamed already" },
+        { item: "x", outcome: "done" },
+      ]),
+    ).toEqual([{ item: 3, outcome: "obsolete", reason: "renamed already" }]);
+  });
+
+  it("reads no outcomes from a report without a sweep list", () => {
+    expect(sweepOutcomes(undefined)).toEqual([]);
+  });
+});
+
 describe("close_card", () => {
   const block = (commit: string) =>
     `\`\`\`boros-action\n${JSON.stringify({ action: "close_card", card: "APP-1", commit, reason: "landed" })}\n\`\`\``;
@@ -165,19 +223,31 @@ describe("card id placeholders", () => {
     expect(create("?1").actions).toHaveLength(0);
   });
 
-  it("resolves what the head sent as new ids, in dependencies and prose, leaving other ids alone", () => {
+  it("resolves dependencies and prose, leaving numbers in prose alone", () => {
     const ids = new Map([
-      ["WEB-?1", "web#8"],
-      ["WEB-2", "web#9"],
+      ["WEB-?1", "WEB-8"],
+      ["WEB-2", "WEB-9"],
     ]);
     expect(
-      resolveCardRefs(
-        { dependsOn: ["WEB-?1", "WEB-2", "WEB-5"], acceptance: ["After WEB-?1 and WEB-2, unlike WEB-5 or WEB-20"] },
-        ids,
-      ),
-    ).toEqual({
-      dependsOn: ["web#8", "web#9", "WEB-5"],
-      acceptance: ["After web#8 and web#9, unlike WEB-5 or WEB-20"],
+      resolveCardRefs({ dependsOn: ["WEB-?1", "WEB-2"], acceptance: ["After WEB-?1, unlike WEB-2"] }, ids),
+    ).toEqual({ dependsOn: ["WEB-8", "WEB-9"], acceptance: ["After WEB-8, unlike WEB-2"] });
+  });
+});
+
+describe("update_card's descriptionAppend", () => {
+  const update = (changes: Record<string, unknown>) =>
+    parseActions(
+      `\`\`\`boros-action\n${JSON.stringify({ action: "update_card", card: "WEB-1", reason: "x", changes })}\n\`\`\``,
+    );
+
+  it("is refused together with description", () => {
+    expect(update({ description: "a", descriptionAppend: "b" }).errors.join()).toContain("not both");
+  });
+
+  it("has its card placeholders resolved", () => {
+    const ids = new Map([["WEB-?1", "WEB-8"]]);
+    expect(resolveCardRefs({ descriptionAppend: "See WEB-?1" }, ids)).toEqual({
+      descriptionAppend: "See WEB-8",
     });
   });
 });
@@ -386,5 +456,23 @@ describe("the verifier's answer", () => {
   it("is null when the block is missing or malformed", () => {
     expect(parseVerification("I checked them.")).toBeNull();
     expect(parseVerification('```boros-verification\n{"findings":[{"finding":"one"}]}\n```')).toBeNull();
+  });
+});
+
+describe("a fang's criteria map", () => {
+  const read = (criteria: unknown) =>
+    parseFangReport(
+      `\`\`\`boros-report\n${JSON.stringify({ status: "done", summary: "s", criteria })}\n\`\`\``,
+    );
+
+  it("is kept as written, so a bad map never voids the report", () => {
+    expect(read([{ criterion: 1, untested: "docs" }])?.criteria).toEqual([
+      { criterion: 1, untested: "docs" },
+    ]);
+    expect(read("everything")?.status).toBe("done");
+  });
+
+  it("is absent from the report of an older brain", () => {
+    expect(read(undefined)?.criteria).toBeUndefined();
   });
 });

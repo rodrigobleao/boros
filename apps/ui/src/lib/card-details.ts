@@ -1,5 +1,6 @@
-import type { Card, CardDetails, ServerMessage } from "@boros/shared";
+import { type Card, type CardCost, type CardDetails, cardPriority, type ServerMessage } from "@boros/shared";
 import { COLUMN_LABEL } from "./backlog";
+import { cardCostLines } from "./usage";
 
 export interface Field {
   label: string;
@@ -40,6 +41,8 @@ export function cardSections(card: Card): Section[] {
         field("Repository", [card.repo]),
         { ...field("Risk", [card.risk]), risk: card.risk },
         field("Version", [card.version]),
+        // The same for every type: the level orders cards first, then the rank (ADR 0070).
+        field("Priority", [`${cardPriority(card)}${card.rank ? ` · rank ${card.rank}` : ""}`]),
         field("Status", [COLUMN_LABEL[card.status]]),
         field("Lane", [lane]),
         field("Description", [card.description]),
@@ -65,11 +68,13 @@ export function cardSections(card: Card): Section[] {
 }
 
 /** The live part of the modal. */
-export function liveFields(d: CardDetails): Field[] {
-  if (!d.fang) return [field("Fang", [], "not started")];
+export function liveFields(d: CardDetails, cost?: CardCost): Field[] {
+  const spent = field("Cost", cardCostLines(cost));
+  if (!d.fang) return [field("Fang", [], "not started"), spent];
   const tokens = d.tokens === null ? "none reported" : d.tokens.toLocaleString("en");
   return [
-    field("Tokens", [`${tokens} of ${d.card.tokenBudget.toLocaleString("en")} budget`]),
+    field("Tokens", [tokens]),
+    spent,
     field("Waiting for an answer", [d.question ?? undefined]),
     field("Last error", [d.error ?? undefined]),
     field("Last report", [d.report ?? undefined]),

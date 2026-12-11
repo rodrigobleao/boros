@@ -68,6 +68,15 @@ describe("sorting a widening request", () => {
     expect(p && isFree(p)).toBe(false);
   });
 
+  it("never grants an accepted ADR", () => {
+    const [p] = classifyWidening(["docs/adr/0001-x.md"], {
+      ...ctx(),
+      frozen: new Set(["docs/adr/0001-x.md"]),
+    });
+    expect(p?.outside).toContain("write a new ADR that supersedes it");
+    expect(p && isFree(p)).toBe(false);
+  });
+
   it("accepts the card's own repository prefix", () => {
     expect(classifyWidening(["web:lib/x.ts"], ctx())[0]).toMatchObject({ path: "lib/x.ts", outside: null });
   });

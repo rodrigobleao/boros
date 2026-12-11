@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type {
   Board,
   BoardField,
+  BoardItem,
   CardWrite,
+  ChangedIssues,
   GitHubIssues,
   IssuesVersion,
   IssueWrite,
@@ -47,7 +49,37 @@ export class FakeIssues implements GitHubIssues {
   pollInterval: number | null = null;
   /** Conditional requests on issues, in order: `repo etag-sent`. */
   versionCalls: string[] = [];
+  /**
+   * Every GraphQL query that reads, in order, with the points GitHub charges for it: a page of 50 issues with their
+   * board values 4, a page of 10 changed issues 1, 50 issues by node id 4, anything else 1. REST costs none.
+   */
+  queries: Array<{ name: string; points: number }> = [];
+  /** Whether board items are read through REST; false: through GraphQL, a query per 100. */
+  restItems = true;
   private seq = 0;
+  private clock = Date.parse("2026-01-01T00:00:00Z");
+  private readonly stamps = new Map<string, { content: string; at: string }>();
+
+  private charge(name: string, points: number): void {
+    this.queries.push({ name, points });
+  }
+
+  /** When `key` last changed: GitHub's `updatedAt`, which moves only when the content does. */
+  private updatedAt(key: string, content: unknown): string {
+    const now = JSON.stringify(content);
+    const known = this.stamps.get(key);
+    if (known?.content === now) return known.at;
+    this.clock += 10 * 60 * 1000;
+    const at = new Date(this.clock).toISOString();
+    this.stamps.set(key, { content: now, at });
+    return at;
+  }
+
+  async metered<T>(run: () => Promise<T>): Promise<{ value: T; points: number }> {
+    const from = this.queries.length;
+    const value = await run();
+    return { value, points: this.queries.slice(from).reduce((sum, q) => sum + q.points, 0) };
+  }
 
   private next(): number {
     this.seq += 1;
@@ -108,31 +140,58 @@ export class FakeIssues implements GitHubIssues {
   }
 
   async listIssues(repo: string, boardId: string | null): Promise<RawIssue[]> {
-    if (boardId !== null && !this.tokenScopes?.includes("project") && this.tokenScopes !== null)
-      throw new Error("INSUFFICIENT_SCOPES: project");
+    this.requireBoardScope(boardId);
+    const issues = this.issues.filter((i) => i.repo === repo);
+    this.charge(`listIssues ${repo}`, 4 * Math.max(1, Math.ceil(issues.length / 50)));
+    return issues.map((i) => this.raw(i, boardId));
+  }
+
+  async changedIssues(repo: string, since: string | null, boardId: string | null): Promise<ChangedIssues> {
+    this.requireBoardScope(boardId);
+    const all = this.issues.filter((i) => i.repo === repo);
+    const issues = all
+      .map((i) => this.raw(i, boardId))
+      .filter((i) => since === null || Date.parse(i.updatedAt) >= Date.parse(since));
+    this.charge(`changedIssues ${repo}`, Math.max(1, Math.ceil(issues.length / 10)));
+    return { issues, total: all.length };
+  }
+
+  async issuesByNodeId(
+    ids: string[],
+    boardId: string | null,
+  ): Promise<Array<{ repo: string; issue: RawIssue }>> {
+    this.requireBoardScope(boardId);
+    this.charge("issuesByNodeId", 4 * Math.ceil(ids.length / 50));
     return this.issues
-      .filter((i) => i.repo === repo)
-      .map((i) => {
-        const board = this.boards.find((b) => b.id === boardId);
-        const item = [...(board?.items.entries() ?? [])].find(([, v]) => v.issue === i.nodeId);
-        return {
-          nodeId: i.nodeId,
-          databaseId: i.databaseId,
-          number: i.number,
-          url: `https://github.com/${repo}/issues/${i.number}`,
-          title: i.title,
-          body: i.body,
-          state: i.state,
-          stateReason: i.stateReason,
-          labels: [...i.labels],
-          milestone: this.milestoneTitle(repo, i.milestone),
-          blockedBy: i.blockedBy.flatMap((id) => {
-            const b = this.issues.find((x) => x.databaseId === id);
-            return b ? [{ repo: b.repo, number: b.number, title: b.title }] : [];
-          }),
-          boardItem: item && board ? { id: item[0], values: this.boardValues(board.id, i.nodeId) } : null,
-        };
-      });
+      .filter((i) => ids.includes(i.nodeId))
+      .map((i) => ({ repo: i.repo, issue: this.raw(i, boardId) }));
+  }
+
+  private requireBoardScope(boardId: string | null): void {
+    if (boardId !== null) this.requireProjectScope();
+  }
+
+  private raw(i: FakeIssue, boardId: string | null): RawIssue {
+    const board = this.boards.find((b) => b.id === boardId);
+    const item = [...(board?.items.entries() ?? [])].find(([, v]) => v.issue === i.nodeId);
+    return {
+      nodeId: i.nodeId,
+      databaseId: i.databaseId,
+      number: i.number,
+      url: `https://github.com/${i.repo}/issues/${i.number}`,
+      title: i.title,
+      body: i.body,
+      state: i.state,
+      stateReason: i.stateReason,
+      updatedAt: this.updatedAt(i.nodeId, i),
+      labels: [...i.labels],
+      milestone: this.milestoneTitle(i.repo, i.milestone),
+      blockedBy: i.blockedBy.flatMap((id) => {
+        const b = this.issues.find((x) => x.databaseId === id);
+        return b ? [{ repo: b.repo, number: b.number, title: b.title }] : [];
+      }),
+      boardItem: item && board ? { id: item[0], values: this.boardValues(board.id, i.nodeId) } : null,
+    };
   }
 
   async issuesVersion(repo: string, etag: string | null): Promise<IssuesVersion> {
@@ -144,15 +203,22 @@ export class FakeIssues implements GitHubIssues {
     return { changed: current !== etag, etag: current, pollSeconds: this.pollInterval };
   }
 
-  async cardsFingerprint(repos: string[], boardId: string | null): Promise<string> {
-    const counts = repos.map((r) => this.issues.filter((i) => i.repo === r).length);
-    const board = this.boards.find((b) => b.id === boardId);
-    const items = [...(board?.items.entries() ?? [])].map(([id, v]) => [
-      id,
-      v.issue,
-      [...v.values.entries()],
-    ]);
-    return createHash("sha1").update(JSON.stringify({ counts, items })).digest("hex");
+  async issueCounts(repos: string[]): Promise<number[]> {
+    this.charge("issueCounts", 1);
+    return repos.map((r) => this.issues.filter((i) => i.repo === r).length);
+  }
+
+  async boardItems(board: Board): Promise<BoardItem[]> {
+    this.requireProjectScope();
+    const items = [...this.board(board.id).items.entries()];
+    if (!this.restItems)
+      for (let i = 0; i < Math.max(1, Math.ceil(items.length / 100)); i++) this.charge("boardItems", 1);
+    // An issue deleted on GitHub takes its item with it.
+    return items.flatMap(([id, v]) =>
+      this.issues.some((i) => i.nodeId === v.issue)
+        ? [{ id, updatedAt: this.updatedAt(id, [...v.values.entries()]), issue: v.issue }]
+        : [],
+    );
   }
 
   async createIssue(
@@ -269,15 +335,17 @@ export class FakeIssues implements GitHubIssues {
 
   async findBoard(owner: string, title: string): Promise<Board | null> {
     this.requireProjectScope();
+    this.charge("findBoard", 1);
     return this.boards.find((b) => b.owner === owner && b.title === title) ?? null;
   }
 
   async createBoard(owner: string, title: string): Promise<Board> {
     this.requireProjectScope();
     this.writes.push(`createBoard ${owner} ${title}`);
-    const board: FakeBoard = { id: `PVT_${this.next()}`, title, owner, fields: [], items: new Map() };
-    this.boards.push(board);
-    return { id: board.id, title, fields: [] };
+    const id = `PVT_${this.next()}`;
+    const url = `https://github.com/users/${owner}/projects/${this.boards.length + 1}`;
+    this.boards.push({ id, title, url, owner, fields: [], items: new Map() });
+    return { id, title, url, fields: [] };
   }
 
   private board(id: string): FakeBoard {

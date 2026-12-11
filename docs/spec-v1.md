@@ -65,7 +65,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | 19 | Heart in **TypeScript** with the **Claude Agent SDK** (streaming input mode: multi-turn, interrupt). |
 | 20 | Each fang runs in its own **git worktree**. Merges are always one at a time (merge queue). |
 | 21 | **Adaptive parallelism**: safe parallelism = independent ready cards (no dependency, disjoint write scopes, frozen contracts); reduced automatically on CPU/memory pressure, rate-limit errors or a long merge queue; **safety ceiling 6**. |
-| 22 | Card selection: critical bugs → critical path → lowest version → oldest. |
+| 22 | Card selection: critical cards first, a critical fix before any other critical card → critical path → lowest version → oldest (ADR 0052). Critical priority applies to every card type; only the express slot stays for critical fixes. |
 | 23 | **Merge by risk**: low/medium merge automatically when gates, acceptance verification and review pass; **high risk** (security, payments, personal data, destructive migrations, infrastructure, boros sensitive areas) waits for your approval. |
 | 24 | **Escalation**: a fang stops (`needs-decision`) when it would change a contract or ADR, add a major dependency, run a destructive migration, touch auth/permissions/sensitive data, leave scope, resolve ambiguous acceptance criteria, or exceed its budget. Other cards keep running. |
 | 25 | Web search only for head and planning. A fang that needs it asks in the project chat; you approve the search, answer, or refuse. |

@@ -1,8 +1,9 @@
 import {
   Acceptance,
   BacklogLane,
-  CARD_REF,
   Card,
+  CardPriority,
+  CardRank,
   type ChatMessage,
   Confidence,
   DoorType,
@@ -73,12 +74,23 @@ const AuthoredFiles = z.strictObject({
 export const WriteAsk = z.union([PreyCopy, AuthoredFiles]);
 export type WriteAsk = z.infer<typeof WriteAsk>;
 
-/** A problem the fang found outside its card's write scope: the heart turns it into a card (FIX-N). */
+/**
+ * What a finding is, as its fang sees it (HEART-108): a `bug` (wrong behaviour, a failing or flaky test, a broken
+ * build), `docs` (documentation that drifted from the code) or `cleanup` (dead code, a lint warning, naming).
+ */
+export const FindingKind = z.enum(["bug", "docs", "cleanup"]);
+export type FindingKind = z.infer<typeof FindingKind>;
+
+/**
+ * A problem the fang found outside its card's write scope: the heart turns it into a card (FIX-N), or records a small
+ * one (docs, cleanup) in the sweep ledger. An unknown `kind` is dropped rather than voiding the finding.
+ */
 export const Finding = z.object({
   title: z.string().trim().min(1).max(120),
   /** One file of the card's repository, relative to its root. */
   path: z.string().trim().min(1).max(300),
   detail: z.string().trim().min(1).max(2_000),
+  kind: FindingKind.optional().catch(undefined),
 });
 export type Finding = z.infer<typeof Finding>;
 
@@ -89,6 +101,51 @@ export type Finding = z.infer<typeof Finding>;
 export const BugBlocks = z.enum(["none", "card", "everything"]);
 export type BugBlocks = z.infer<typeof BugBlocks>;
 
+/**
+ * What a sweep card's fang did with one sweep item (HEART-125): `done` (fixed in a commit naming `sweep #<item>`),
+ * `obsolete` (no longer true), `promoted` (too big for a sweep: a card of its own) or `failed` (back to the ledger).
+ * Obsolete and promoted items need their reason.
+ */
+export const SweepOutcome = z
+  .object({
+    item: z.number().int().positive(),
+    outcome: z.enum(["done", "obsolete", "promoted", "failed"]),
+    reason: z.string().trim().max(1_000).optional(),
+  })
+  .refine((o) => (o.outcome !== "obsolete" && o.outcome !== "promoted") || (o.reason ?? "") !== "", {
+    message: "an obsolete or promoted item needs its reason",
+  });
+export type SweepOutcome = z.infer<typeof SweepOutcome>;
+
+/** A report's sweep outcomes, validated one by one: a bad entry is dropped (its item counts as unreported). */
+export function sweepOutcomes(reported: unknown[] | undefined): SweepOutcome[] {
+  return (reported ?? []).flatMap((o) => {
+    const r = SweepOutcome.safeParse(o);
+    return r.success ? [r.data] : [];
+  });
+}
+
+/** An earlier review finding's number, as agents write it: `3` or `"F3"`. */
+const FindingRef = z.union([
+  z.number().int().positive(),
+  z
+    .string()
+    .trim()
+    .regex(/^F?[1-9]\d*$/i)
+    .transform((s) => Number(s.replace(/^f/i, ""))),
+]);
+
+/** A fang's disagreement with a review finding (HEART-103): the next review decides it. */
+export const FindingDispute = z.object({
+  finding: FindingRef,
+  why: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((s) => s.slice(0, 2_000)),
+});
+export type FindingDispute = z.infer<typeof FindingDispute>;
+
 export const FangReport = z.object({
   status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request", "report_bug"]),
   summary: z.string(),
@@ -98,6 +155,16 @@ export const FangReport = z.object({
   options: z.array(z.string()).optional(),
   recommendation: z.string().optional(),
   commitMessage: z.string().optional(),
+  /**
+   * With status done: which test covers each acceptance criterion (HEART-115). Checked entry by entry against the tree
+   * (pipeline/proof.ts), so a bad one never voids the report; absent from an older brain.
+   */
+  criteria: z.unknown().optional(),
+  /**
+   * With status done and no changes: the default branch already meets the card, with the evidence for every criterion
+   * (FIX-176). Validated separately (pipeline/runner/run.ts): a bad claim is no claim, never a voided report.
+   */
+  alreadyDone: z.unknown().optional(),
   /** Only with status "write_request". Validated separately, so a bad one is answered with the reason. */
   write: z.unknown().optional(),
   /** With status needs_decision: paths the fang asks to add to its write scope. Only the user's tap adds them. */
@@ -113,6 +180,10 @@ export const FangReport = z.object({
   kind: z.string().optional(),
   /** With report_bug: what the bugs in `findings` stop. Absent: nothing. */
   blocks: BugBlocks.optional(),
+  /** After a review: findings the fang says are wrong (FindingDispute), validated one by one. */
+  disputes: z.array(z.unknown()).max(20).optional().catch(undefined),
+  /** On a sweep card: what became of each sweep item (SweepOutcome), validated one by one. */
+  sweep: z.array(z.unknown()).max(100).optional(),
 });
 export type FangReport = z.infer<typeof FangReport>;
 
@@ -146,6 +217,10 @@ export interface ReviewFinding {
   line?: string;
   rule?: string;
   evidence?: string;
+  /** The finding of an earlier round this one is about (HEART-103). */
+  previous?: number;
+  /** With `previous` naming a resolved finding: the code broke again. */
+  regressed?: boolean;
 }
 
 const VerdictFinding = z.union([
@@ -162,9 +237,11 @@ const VerdictFinding = z.union([
       rule: optionalText(1_000),
       summary: optionalText(2_000),
       evidence: optionalText(4_000),
+      previous: FindingRef.optional().catch(undefined),
+      regressed: z.boolean().optional().catch(undefined),
     })
     .transform(
-      ({ severity, file, line, rule, summary, evidence, ...rest }): ReviewFinding => ({
+      ({ severity, file, line, rule, summary, evidence, previous, regressed, ...rest }): ReviewFinding => ({
         severity,
         // An object with no summary keeps what it said, read as JSON.
         summary: summary ?? JSON.stringify(rest).slice(0, 2_000),
@@ -172,6 +249,8 @@ const VerdictFinding = z.union([
         ...(line !== undefined && String(line).trim() ? { line: String(line).trim() } : {}),
         ...(rule ? { rule } : {}),
         ...(evidence ? { evidence } : {}),
+        ...(previous !== undefined ? { previous } : {}),
+        ...(regressed ? { regressed } : {}),
       }),
     ),
 ]);
@@ -182,6 +261,12 @@ export function findingText(f: ReviewFinding): string {
   const why = f.rule ? ` (${f.rule})` : "";
   return `${where}${f.summary}${why}`;
 }
+
+/** What the reviewer found of one finding of an earlier round (HEART-103). */
+const PreviousFinding = z.object({
+  finding: FindingRef,
+  state: z.enum(["resolved", "open"]),
+});
 
 export const ChewVerdict = z.object({
   verdict: z.enum(["approve", "changes"]),
@@ -195,13 +280,23 @@ export const ChewVerdict = z.object({
         return read.success ? [read.data] : [];
       }),
     ),
+  /** The state of each earlier round's finding, read one by one like the findings. */
+  previous: z
+    .array(z.unknown())
+    .optional()
+    .catch(undefined)
+    .transform((items) =>
+      items?.flatMap((item) => {
+        const read = PreviousFinding.safeParse(item);
+        return read.success ? [read.data] : [];
+      }),
+    ),
 });
 export type ChewVerdict = z.infer<typeof ChewVerdict>;
 
 /** A new card's id: a placeholder (`WEB-?1`) the heart replaces; a number is kept only while it is free. */
 const NewCardId = z.union([Card.shape.id, z.string().regex(/^[A-Z][A-Z0-9]*-\?[A-Za-z0-9]+$/)]);
-/** What a head may name a new card by in prose: a placeholder, or an `AREA-N` it sent as one (ADR 0035). */
-const PLACEHOLDERS = /(?<![\w-])[A-Z][A-Z0-9]*-(?:\?[A-Za-z0-9]+|\d+)(?![\w-])/g;
+const PLACEHOLDERS = /\b[A-Z][A-Z0-9]*-\?[A-Za-z0-9]+/g;
 
 const ReadyNewCard = Card.omit({
   project: true,
@@ -209,11 +304,13 @@ const ReadyNewCard = Card.omit({
   createdAt: true,
   issue: true,
   backlog: true,
-  alias: true,
-  heartKind: true,
 }).extend({
   id: NewCardId,
-  priorityCritical: z.boolean().default(false),
+  // No defaults: the heart derives the card's priority from whichever was given (withPriorityChange).
+  priority: CardPriority.optional(),
+  rank: CardRank.optional(),
+  /** @deprecated give `priority`. */
+  priorityCritical: z.boolean().optional(),
   writeScope: WriteScope,
   acceptance: Acceptance,
 });
@@ -228,6 +325,8 @@ const BacklogNewCard = z.object({
   type: Card.shape.type,
   description: Description,
   backlog: BacklogLane,
+  priority: CardPriority.optional(),
+  rank: CardRank.optional(),
 });
 export type BacklogNewCard = z.infer<typeof BacklogNewCard>;
 export type ReadyNewCard = z.infer<typeof ReadyNewCard>;
@@ -242,8 +341,7 @@ const NewCard = z.unknown().transform((value, ctx): BacklogNewCard | ReadyNewCar
   return z.NEVER;
 });
 
-/** A card named by a head: `#12`, `repo#12` or an old `AREA-N` id (ADR 0035); the heart resolves it. */
-const CardId = z.string().regex(CARD_REF, "a card reference: #12, repo#12 or an old AREA-N id");
+const CardId = Card.shape.id;
 
 /**
  * What promote_card gives a backlog card to make it Ready: what the interview decided. Absent lists keep the
@@ -257,6 +355,9 @@ export const PromoteFields = z.strictObject({
   title: Card.shape.title.optional(),
   description: Description.optional(),
   version: Card.shape.version.optional(),
+  priority: CardPriority.optional(),
+  rank: CardRank.optional(),
+  /** @deprecated give `priority`. */
   priorityCritical: z.boolean().optional(),
   skills: Card.shape.skills.optional(),
   dependsOn: Card.shape.dependsOn.optional(),
@@ -270,7 +371,7 @@ export type PromoteFields = z.infer<typeof PromoteFields>;
 export const RetryReason = z.string().min(1).max(2_000);
 
 /**
- * What update_card may change: title, description, criteria, dependencies, contracts, scope, budget, priority and a
+ * What update_card may change: title, description (replaced, or added to with descriptionAppend), criteria, dependencies, contracts, scope, budget, priority and a
  * backlog card's lane, so a wrong field is fixed on the same card and issue, never by cancelling and recreating it.
  * Never the risk, repo or type. Which of these a card takes depends on its status, checked by the heart.
  */
@@ -279,16 +380,29 @@ export const CardChanges = z
     // The same rules as the user's own edits: one line, and no heading that would split the issue body.
     title: EditCardRequest.shape.title,
     description: EditCardRequest.shape.description,
+    // Added after the current description, which the head need not know (FIX-93).
+    descriptionAppend: EditCardRequest.shape.description,
     acceptance: Acceptance.optional(),
     dependsOn: Card.shape.dependsOn.optional(),
     consumes: Card.shape.consumes.optional(),
     produces: Card.shape.produces.optional(),
     writeScope: WriteScope.optional(),
     tokenBudget: Card.shape.tokenBudget.optional(),
+    priority: EditCardRequest.shape.priority,
+    rank: EditCardRequest.shape.rank,
+    /** @deprecated give `priority`. */
     priorityCritical: EditCardRequest.shape.priorityCritical,
     lane: EditCardRequest.shape.lane,
   })
-  .refine((c) => Object.keys(c).length > 0, "give at least one change");
+  .refine((c) => Object.keys(c).length > 0, "give at least one change")
+  .refine(
+    (c) => c.description === undefined || c.descriptionAppend === undefined,
+    "give description or descriptionAppend, not both",
+  )
+  .refine(
+    (c) => c.priority === undefined || c.priorityCritical === undefined,
+    "give priority or priorityCritical, not both",
+  );
 export type CardChanges = z.infer<typeof CardChanges>;
 
 /**
@@ -306,7 +420,7 @@ export function needsTap(action: HeadAction): boolean {
 /** The commands the heart runs, each with the only options it takes; anything else is a message for the head. */
 const TYPED_COMMANDS = [
   /^(eat|bask|rattle|resume)$/i,
-  /^(bite)(?:[ \t]+((?:[a-z0-9][a-z0-9-]*)?#\d+|#?[a-z][a-z0-9]*-\d+))?$/i,
+  /^(bite)(?:[ \t]+(#?[a-z][a-z0-9]*-\d+))?$/i,
   /^(lick)[ \t]+(all(?:[ \t]+(?:near-term|long-term))?|stop)$/i,
 ];
 
@@ -403,6 +517,25 @@ export const HeadAction = z.discriminatedUnion("action", [
     card: CardId,
     fields: PromoteFields,
   }),
+  /**
+   * Set the priority (and rank, when given) of several backlog or Ready cards at once (HEART-136): every issue is
+   * rewritten and one undo entry restores them all. An unknown, done, cancelled or running card refuses the whole action.
+   */
+  z.object({
+    action: z.literal("set_priority"),
+    cards: z
+      .array(z.object({ card: CardId, priority: CardPriority, rank: CardRank.optional() }))
+      .min(1)
+      .max(50)
+      .refine((cards) => new Set(cards.map((c) => c.card)).size === cards.length, "each card at most once"),
+    reason: z.string().min(1).max(2_000),
+  }),
+  /** End a backlog card's interview without promoting it: the card stays in the backlog, with why (FIX-51). */
+  z.object({
+    action: z.literal("keep_card"),
+    card: CardId,
+    reason: z.string().min(1).max(2_000),
+  }),
   /** Copy prey items, unchanged, in one pull request without agents (ADR 0016). Needs a tap. */
   z.object({
     action: z.literal("adopt_items"),
@@ -431,21 +564,23 @@ export type HeadAction = z.infer<typeof HeadAction>;
 interface CardRefs {
   title?: string;
   description?: string;
+  descriptionAppend?: string;
   acceptance?: string[];
   dependsOn?: string[];
 }
 
 /**
- * The same fields with the ids the heart assigned: `ids` maps what the head wrote to the final id, so only what the
- * head sent as a new card's id changes, in the dependencies and in prose.
+ * The same fields with the ids the heart assigned: `ids` maps what the head wrote to the final id. Dependencies
+ * follow every entry; prose only placeholders, since a number in a text may mean the card that already has it.
  */
 export function resolveCardRefs<T extends CardRefs>(fields: T, ids: ReadonlyMap<string, string>): T {
   const prose = (text: string): string => resolveProse(text, ids);
-  const { title, description, acceptance, dependsOn } = fields;
+  const { title, description, descriptionAppend, acceptance, dependsOn } = fields;
   return {
     ...fields,
     ...(title !== undefined && { title: prose(title) }),
     ...(description !== undefined && { description: prose(description) }),
+    ...(descriptionAppend !== undefined && { descriptionAppend: prose(descriptionAppend) }),
     ...(acceptance && { acceptance: acceptance.map(prose) }),
     ...(dependsOn && { dependsOn: dependsOn.map((d) => ids.get(d) ?? d) }),
   };
@@ -463,8 +598,15 @@ export function resolveActionRefs(action: HeadAction, ids: ReadonlyMap<string, s
       reason: resolveProse(action.reason, ids),
       changes: resolveCardRefs(action.changes, ids),
     };
-  if (action.action === "cancel_card") return { ...action, reason: resolveProse(action.reason, ids) };
+  if (action.action === "cancel_card" || action.action === "keep_card")
+    return { ...action, reason: resolveProse(action.reason, ids) };
   if (action.action === "promote_card") return { ...action, fields: resolveCardRefs(action.fields, ids) };
+  if (action.action === "set_priority")
+    return {
+      ...action,
+      reason: resolveProse(action.reason, ids),
+      cards: action.cards.map((c) => ({ ...c, card: ids.get(c.card) ?? c.card })),
+    };
   return action;
 }
 
@@ -476,9 +618,7 @@ export interface ActionCards {
   names: string[];
 }
 
-/** Old ids and placeholders (`WEB-3`, `WEB-?1`) and issue references (`#12`, `web#12`, ADR 0035). */
-const CARD_MENTION =
-  /(?<![\w-])[A-Z][A-Z0-9]*-(?:\d+|\?[A-Za-z0-9]+)|(?<![\w/#-])(?:[a-z0-9][a-z0-9-]*)?#\d+(?![\w#])/g;
+const CARD_MENTION = /(?<![\w-])[A-Z][A-Z0-9]*-(?:\d+|\?[A-Za-z0-9]+)/g;
 
 export function namedCards(text: string): string[] {
   return [...new Set(text.match(CARD_MENTION) ?? [])];
@@ -495,9 +635,11 @@ export function actionCards(action: HeadAction): ActionCards {
   const changes =
     action.action === "create_cards"
       ? action.cards.map((c) => c.id)
-      : action.action !== "run_command" && "card" in action
-        ? [action.card]
-        : [];
+      : action.action === "set_priority"
+        ? action.cards.map((c) => c.card)
+        : action.action !== "run_command" && "card" in action
+          ? [action.card]
+          : [];
   return { changes, names: namedCards(strings(action).join("\n")) };
 }
 

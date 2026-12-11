@@ -1,0 +1,553 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { EventName } from "@boros/shared";
+import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
+import type { CheckState, ReleaseHost } from "./host";
+import { type ReleaseEvent, ReleaseService } from "./release";
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
+
+async function until(cond: () => boolean, timeoutMs = 20_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+}
+
+const BRAIN = (entries: string) => `# Brain changelog\n\n## [Unreleased]\n\n### Changed\n${entries}\n`;
+
+/** A GitHub stand-in over a local bare repository: pull requests merge by squash, tags are real git tags. */
+class FakeHost implements ReleaseHost {
+  main: CheckState = "success";
+  pr: CheckState = "success";
+  mergeError: Error | null = null;
+  /** While set, CI on the release pull request never answers (a heart that stopped while waiting). */
+  hold: Promise<never> | null = null;
+  /** Runs once when CI on the release pull request is looked at (a card merging into main meanwhile). */
+  duringPrChecks: (() => void) | null = null;
+  prs: Array<{
+    number: number;
+    head: string;
+    title: string;
+    body: string;
+    state: "open" | "closed" | "merged";
+    sha?: string;
+    comments: string[];
+  }> = [];
+  releases = new Map<string, string>();
+  stable = new Set<string>();
+
+  constructor(
+    private readonly remote: string,
+    private readonly scratch: string,
+  ) {}
+
+  async checks(_repo: string, ref: string): Promise<CheckState> {
+    if (this.hold && ref.startsWith("chore/release-")) await this.hold;
+    if (this.duringPrChecks && ref.startsWith("chore/release-")) {
+      const during = this.duringPrChecks;
+      this.duringPrChecks = null;
+      during();
+    }
+    return ref.startsWith("chore/release-") ? this.pr : this.main;
+  }
+  async openPullRequest(_repo: string, head: string, _base: string, title: string, body: string) {
+    const number = this.prs.length + 1;
+    this.prs.push({ number, head, title, body, state: "open", comments: [] });
+    return { number, url: `https://github.test/pull/${number}` };
+  }
+  private get(number: number) {
+    const pr = this.prs.find((p) => p.number === number);
+    if (!pr) throw new Error(`no pull request #${number}`);
+    return pr;
+  }
+  async pullRequestState(_repo: string, number: number) {
+    return this.get(number).state;
+  }
+  async closePullRequest(_repo: string, number: number, comment: string) {
+    const pr = this.get(number);
+    pr.comments.push(comment);
+    pr.state = "closed";
+  }
+  async merge(_repo: string, number: number, title: string) {
+    if (this.mergeError) throw this.mergeError;
+    const pr = this.get(number);
+    git(this.scratch, "fetch", "-q", "origin");
+    git(this.scratch, "checkout", "-q", "-B", "main", "origin/main");
+    git(this.scratch, "merge", "-q", "--squash", `origin/${pr.head}`);
+    git(this.scratch, "commit", "-q", "-m", title);
+    git(this.scratch, "push", "-q", "origin", "main");
+    pr.sha = git(this.scratch, "rev-parse", "HEAD");
+    pr.state = "merged";
+  }
+  async mergeCommit(_repo: string, number: number) {
+    const sha = this.get(number).sha;
+    if (!sha) throw new Error("not merged");
+    return sha;
+  }
+  async tagCommit(_repo: string, tag: string) {
+    try {
+      return git(this.remote, "rev-parse", `refs/tags/${tag}`);
+    } catch {
+      return null;
+    }
+  }
+  async createTag(_repo: string, tag: string, sha: string) {
+    git(this.remote, "tag", tag, sha);
+  }
+  async hasRelease(_repo: string, tag: string) {
+    return this.releases.has(tag);
+  }
+  async createRelease(_repo: string, tag: string, notes: string, kind?: { stable: boolean }) {
+    this.releases.set(tag, notes);
+    if (kind?.stable) this.stable.add(tag);
+  }
+  async deleteRelease(_repo: string, tag: string) {
+    this.releases.delete(tag);
+    this.stable.delete(tag);
+  }
+  async deleteTag(_repo: string, tag: string) {
+    git(this.remote, "tag", "-d", tag);
+  }
+}
+
+function setup(opts: { dailyAt?: string; now?: Date } = {}) {
+  const root = tempDir("release");
+  const remote = join(root, "origin.git");
+  const seed = join(root, "seed");
+  const checkout = join(root, "checkout");
+  const scratch = join(root, "scratch");
+  git(root, "init", "-q", "--bare", "-b", "main", remote);
+  git(root, "clone", "-q", remote, seed);
+  for (const dir of [seed]) {
+    git(dir, "config", "user.name", "t");
+    git(dir, "config", "user.email", "t@t");
+  }
+  mkdirSync(join(seed, "brain"));
+  writeFileSync(join(seed, "brain/CHANGELOG.md"), BRAIN("- first brain entry\n"));
+  git(seed, "add", "-A");
+  git(seed, "commit", "-q", "-m", "chore: init");
+  git(seed, "push", "-q", "origin", "main");
+  for (const dir of [checkout, scratch]) {
+    git(root, "clone", "-q", remote, dir);
+    git(dir, "config", "user.name", "t");
+    git(dir, "config", "user.email", "t@t");
+  }
+  const commit = (subject: string, file = subject.replace(/\W+/g, "-"), body = "") => {
+    git(seed, "pull", "-q", "--rebase", "origin", "main");
+    writeFileSync(join(seed, file), subject);
+    git(seed, "add", "-A");
+    git(seed, "commit", "-q", "-m", body ? `${subject}\n\n${body}` : subject);
+    git(seed, "push", "-q", "origin", "main");
+  };
+  const host = new FakeHost(remote, scratch);
+  const kv = new Map<string, string>();
+  const notes: Array<{ event: EventName; title: string; body: string }> = [];
+  const problems: unknown[] = [];
+  const clock = { now: opts.now ?? new Date(2026, 11, 9, 19, 0) };
+  const health = {
+    running: null as string | null,
+    blocked: [] as string[],
+    bootFailed: [] as string[],
+    mainRed: false,
+  };
+  const events: ReleaseEvent[] = [];
+  const service = () =>
+    new ReleaseService({
+      host,
+      target: () => ({ project: "boros", path: checkout, github: "me/boros" }),
+      worktreesDir: join(root, "worktrees"),
+      dailyAt: () => opts.dailyAt ?? "18:00",
+      kvGet: (k) => kv.get(k) ?? null,
+      kvSet: (k, v) => kv.set(k, v),
+      notify: (event, title, body) => notes.push({ event, title, body }),
+      problem: (e) => problems.push(e),
+      now: () => clock.now,
+      checksPollMs: 1,
+      checksTimeoutMs: 0,
+      retryMs: 60_000,
+      stableAfterHours: () => 96,
+      running: async () => health.running,
+      blocked: () => health.blocked,
+      bootFailed: (tag) => health.bootFailed.includes(tag),
+      mainRed: () => health.mainRed,
+      record: (e) => events.push(e),
+    });
+  /** Tag main's tip on the remote, as an earlier release would have. */
+  const tag = (name: string) => {
+    git(seed, "pull", "-q", "--rebase", "origin", "main");
+    git(seed, "tag", name);
+    git(seed, "push", "-q", "origin", name);
+  };
+  return {
+    root,
+    remote,
+    seed,
+    commit,
+    tag,
+    host,
+    kv,
+    notes,
+    problems,
+    clock,
+    health,
+    events,
+    service,
+    release: service(),
+  };
+}
+
+describe("cutting a release", () => {
+  it("cuts v0.1.0 first: a changelog-only pull request, merged, its merge commit tagged, a GitHub release", async () => {
+    const t = setup();
+    t.commit("feat(HEART-1): a feature");
+    t.commit("fix(FIX-1): a fix");
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v0.1.0" });
+
+    const pr = t.host.prs[0];
+    expect(pr?.title).toBe("chore(release): v0.1.0");
+    expect(pr?.state).toBe("merged");
+    expect(git(t.remote, "show", "--name-only", "--format=", "main")).toBe("CHANGELOG.md");
+    expect(git(t.remote, "rev-parse", "v0.1.0^{commit}")).toBe(pr?.sha);
+    const changelog = git(t.remote, "show", "main:CHANGELOG.md");
+    expect(changelog).toContain("## [Unreleased]");
+    expect(changelog).toContain("### Added\n\n- a feature (HEART-1)");
+    expect(changelog).toContain("### Fixed\n\n- a fix (FIX-1)");
+    const notes = t.host.releases.get("v0.1.0") ?? "";
+    expect(notes).toContain("- a feature (HEART-1)");
+    expect(notes).toContain("## Brain\n\n### Changed\n\n- first brain entry");
+  });
+
+  it("bumps from the last tag and lists only the brain entries added since", async () => {
+    const t = setup();
+    t.commit("feat: one");
+    await t.release.run();
+    t.commit("fix: two");
+    git(t.seed, "pull", "-q", "--rebase", "origin", "main");
+    writeFileSync(join(t.seed, "brain/CHANGELOG.md"), BRAIN("- first brain entry\n- second brain entry\n"));
+    git(t.seed, "commit", "-q", "-am", "docs: brain");
+    git(t.seed, "push", "-q", "origin", "main");
+
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v0.1.1" });
+    const notes = t.host.releases.get("v0.1.1") ?? "";
+    expect(notes).toContain("- two");
+    expect(notes).not.toContain("- one");
+    expect(notes).toContain("- second brain entry");
+    expect(notes).not.toContain("first brain entry");
+    const changelog = git(t.remote, "show", "main:CHANGELOG.md");
+    expect(changelog.indexOf("## [0.1.1]")).toBeLessThan(changelog.indexOf("## [0.1.0]"));
+  });
+
+  it("cuts nothing while the latest commit of main is not green", async () => {
+    const t = setup();
+    t.commit("feat: one");
+    t.host.main = "pending";
+    expect(await t.release.run()).toEqual({ kind: "not_green", state: "pending" });
+    t.host.main = "failure";
+    expect(await t.release.run()).toEqual({ kind: "not_green", state: "failure" });
+    expect(t.host.prs).toEqual([]);
+  });
+
+  it("cuts nothing with only docs, chore, test, ci, build or refactor commits", async () => {
+    const t = setup();
+    t.commit("docs: a");
+    t.commit("refactor: b");
+    expect(await t.release.run()).toEqual({ kind: "nothing" });
+    expect(t.host.prs).toEqual([]);
+  });
+
+  it("tags nothing and says why when the release pull request fails CI, then retries", async () => {
+    const t = setup();
+    t.commit("fix: a");
+    t.host.pr = "failure";
+    expect(await t.release.run()).toMatchObject({ kind: "failed" });
+    expect(t.host.prs[0]?.state).toBe("closed");
+    expect(t.host.prs[0]?.comments[0]).toContain("Nothing was tagged");
+    expect(t.notes).toEqual([
+      expect.objectContaining({ event: "heart.problem", title: "Release v0.1.0 not cut" }),
+    ]);
+    expect(await t.host.tagCommit("", "v0.1.0")).toBeNull();
+
+    t.host.pr = "success";
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v0.1.0" });
+  });
+
+  it("prepares the release again when main moves while its pull request's CI runs", async () => {
+    const t = setup();
+    t.commit("fix(FIX-1): a fix");
+    t.host.duringPrChecks = () => t.commit("feat(HEART-2): merged meanwhile");
+    expect(await t.release.run()).toEqual({ kind: "superseded", tag: "v0.1.0" });
+    expect(t.host.prs[0]?.state).toBe("closed");
+    expect(t.host.prs[0]?.comments[0]).toContain("main moved");
+    expect(await t.host.tagCommit("", "v0.1.0")).toBeNull();
+    expect(t.notes).toEqual([]);
+
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v0.1.0" });
+    const changelog = git(t.remote, "show", "main:CHANGELOG.md");
+    expect(changelog).toContain("- merged meanwhile (HEART-2)");
+    expect(changelog).toContain("- a fix (FIX-1)");
+  });
+
+  it("tags nothing and says why when the release pull request cannot merge", async () => {
+    const t = setup();
+    t.commit("fix: a");
+    t.host.mergeError = new Error("Base branch was modified");
+    expect(await t.release.run()).toMatchObject({ kind: "failed" });
+    expect(t.notes[0]?.body).toContain("Base branch was modified");
+    expect(await t.host.tagCommit("", "v0.1.0")).toBeNull();
+    expect(t.host.releases.size).toBe(0);
+  });
+
+  it("continues a release whose pull request was opened before a restart", async () => {
+    const t = setup();
+    t.commit("feat: a");
+    // The first heart opens the pull request, then stops while it waits for CI.
+    t.host.hold = new Promise<never>(() => {});
+    void t.release.run();
+    await until(() => t.kv.get("release:pending") !== undefined && t.kv.get("release:pending") !== "");
+    t.host.hold = null;
+
+    expect(await t.service().run()).toEqual({ kind: "released", tag: "v0.1.0" });
+    expect(t.host.prs).toHaveLength(1);
+    expect(t.host.releases.has("v0.1.0")).toBe(true);
+  });
+});
+
+describe("when a release is due", () => {
+  it("is due once the daily time has passed, and not again that day after a release", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 17, 59) });
+    t.commit("feat: a");
+    expect(t.release.due()).toBe(false);
+    t.clock.now = new Date(2026, 11, 9, 18, 0);
+    expect(t.release.due()).toBe(true);
+    t.release.maybeRelease();
+    await t.release.settled();
+    expect(t.host.releases.has("v0.1.0")).toBe(true);
+    t.clock.now = new Date(2026, 11, 9, 23, 0);
+    expect(t.release.due()).toBe(false);
+    t.clock.now = new Date(2026, 11, 10, 18, 1);
+    expect(t.release.due()).toBe(true);
+  });
+
+  it("is due at once after a rescue or a FIX card, before the daily time", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    t.commit("fix(FIX-9): a");
+    expect(t.release.due()).toBe(false);
+    t.release.patchDue();
+    t.release.maybeRelease();
+    await t.release.settled();
+    expect(t.host.releases.has("v0.1.0")).toBe(true);
+    expect(t.release.due()).toBe(false);
+  });
+
+  it("waits before trying again after main was not green", async () => {
+    const t = setup();
+    t.commit("feat: a");
+    t.host.main = "pending";
+    t.release.maybeRelease();
+    await t.release.settled();
+    t.host.main = "success";
+    t.release.maybeRelease();
+    await t.release.settled();
+    expect(t.host.prs).toEqual([]);
+    t.clock.now = new Date(t.clock.now.getTime() + 60_000);
+    t.release.maybeRelease();
+    await t.release.settled();
+    expect(t.host.releases.has("v0.1.0")).toBe(true);
+    expect(t.problems).toEqual([]);
+  });
+});
+
+describe("release numbers: MAJOR.STABLE.DAILY (HEART-110)", () => {
+  it("bumps only the third number after v0.3.2, whatever mix of feat!, feat and fix", async () => {
+    const t = setup();
+    t.commit("feat: before");
+    t.tag("v0.3.2");
+    t.commit("feat(api)!: breaking");
+    t.commit("feat: a feature");
+    t.commit("fix: a fix", "fix-file", "BREAKING CHANGE: also breaking");
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v0.3.3" });
+    expect(t.host.stable.has("v0.3.3")).toBe(false);
+  });
+
+  it("marks the first release, v0.1.0, stable", async () => {
+    const t = setup();
+    t.commit("feat!: first");
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v0.1.0" });
+    expect(t.host.stable.has("v0.1.0")).toBe(true);
+  });
+
+  /** A heart running v0.3.5 (dailies v0.3.1… since the stable v0.3.0), and a service that saw it start. */
+  async function running(t: ReturnType<typeof setup>) {
+    t.commit("feat: stable base");
+    t.tag("v0.3.0");
+    t.commit("feat(HEART-1): first daily thing");
+    t.tag("v0.3.1");
+    t.commit("fix(FIX-2): second daily thing");
+    t.tag("v0.3.5");
+    // The changelog the dailies wrote, as it is at v0.3.5.
+    git(t.seed, "pull", "-q", "--rebase", "origin", "main");
+    writeFileSync(
+      join(t.seed, "CHANGELOG.md"),
+      "# Changelog\n\n## [Unreleased]\n\n## [0.3.5] - 2026-12-08\n\n### Fixed\n\n- second daily thing (FIX-2)\n\n## [0.3.1] - 2026-12-07\n\n### Added\n\n- first daily thing (HEART-1)\n\n## [0.3.0] - 2026-12-01\n\n### Added\n\n- stable base\n",
+    );
+    git(t.seed, "add", "-A");
+    git(t.seed, "commit", "-q", "-m", "chore(release): v0.3.5");
+    git(t.seed, "tag", "-f", "v0.3.5");
+    git(t.seed, "push", "-q", "-f", "origin", "main", "v0.3.5");
+    t.kv.set("release:last-at", t.clock.now.toISOString());
+    t.health.running = "v0.3.5";
+    const service = t.service();
+    await until(() => {
+      service.maybeRelease();
+      return service.window()?.tag === "v0.3.5";
+    });
+    return service;
+  }
+
+  /** Hours later; `quiet`: the day's release was already cut, so only the promotion runs. */
+  const later = (t: ReturnType<typeof setup>, hours: number, quiet = true) => {
+    t.clock.now = new Date(t.clock.now.getTime() + hours * 3_600_000);
+    if (quiet) t.kv.set("release:last-at", t.clock.now.toISOString());
+  };
+
+  it("promotes a daily that ran 96 hours healthy to the next stable on the same commit", async () => {
+    const t = setup();
+    const service = await running(t);
+    later(t, 94);
+    service.maybeRelease();
+    await service.settled();
+    expect(t.host.releases.has("v0.4.0")).toBe(false);
+
+    // The day's release is due but has nothing to release: the promotion still runs.
+    later(t, 2, false);
+    expect(service.due()).toBe(true);
+    service.maybeRelease();
+    await service.settled();
+    expect(t.problems).toEqual([]);
+    expect(git(t.remote, "rev-parse", "v0.4.0^{commit}")).toBe(git(t.remote, "rev-parse", "v0.3.5^{commit}"));
+    expect(t.host.stable.has("v0.4.0")).toBe(true);
+    const notes = t.host.releases.get("v0.4.0") ?? "";
+    expect(notes).toContain("## [0.4.0]");
+    expect(notes).toContain("- first daily thing (HEART-1)");
+    expect(notes).toContain("- second daily thing (FIX-2)");
+    expect(notes).not.toContain("stable base");
+    expect(t.events).toEqual([expect.objectContaining({ kind: "promoted", tag: "v0.4.0", from: "v0.3.5" })]);
+
+    // Promoted once only.
+    later(t, 24);
+    service.maybeRelease();
+    await service.settled();
+    expect(t.events).toHaveLength(1);
+
+    // The next daily continues from the stable one, and the changelog gets the stable section.
+    t.commit("fix: after the promotion");
+    t.kv.set("release:last-at", "");
+    expect(await service.run()).toEqual({ kind: "released", tag: "v0.4.1" });
+    const changelog = git(t.remote, "show", "main:CHANGELOG.md");
+    expect(changelog.indexOf("## [0.4.1]")).toBeLessThan(changelog.indexOf("## [0.4.0]"));
+    expect(changelog.indexOf("## [0.4.0]")).toBeLessThan(changelog.indexOf("## [0.3.5]"));
+  });
+
+  it.each([
+    ["rolled back", (t: ReturnType<typeof setup>) => t.health.blocked.push("v0.3.5")],
+    ["a rescue ran", (_t: ReturnType<typeof setup>, s: ReleaseService) => s.strike("a rescue was merged")],
+    ["a boot failed", (t: ReturnType<typeof setup>) => t.health.bootFailed.push("v0.3.5")],
+    ["main was red", (t: ReturnType<typeof setup>) => (t.health.mainRed = true)],
+  ])("does not promote a daily when %s within the window", async (_name, disprove) => {
+    const t = setup();
+    const service = await running(t);
+    later(t, 10);
+    disprove(t, service);
+    service.maybeRelease();
+    await service.settled();
+    t.health.mainRed = false;
+    later(t, 100);
+    service.maybeRelease();
+    await service.settled();
+    expect(t.host.releases.has("v0.4.0")).toBe(false);
+    expect(t.events).toEqual([]);
+    expect(service.window()?.strike).toBeTruthy();
+  });
+
+  it("undoes a promotion from the digest while no newer release exists", async () => {
+    const t = setup();
+    const service = await running(t);
+    later(t, 96);
+    service.maybeRelease();
+    await service.settled();
+    expect(await service.demote("v0.4.0")).toContain("v0.4.0 removed");
+    expect(await t.host.tagCommit("", "v0.4.0")).toBeNull();
+    expect(t.host.releases.has("v0.4.0")).toBe(false);
+    later(t, 96);
+    service.maybeRelease();
+    await service.settled();
+    expect(t.host.releases.has("v0.4.0")).toBe(false);
+  });
+
+  it("releases v1.0.0 on the user's command after v0.9.1, and records it in the digest", async () => {
+    const t = setup();
+    t.commit("feat: a");
+    t.tag("v0.9.1");
+    t.commit("docs: only docs since");
+    expect(await t.release.run()).toEqual({ kind: "nothing" });
+    expect(await t.release.requestMajor()).toBe("v1.0.0");
+    expect(t.release.due()).toBe(true);
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v1.0.0" });
+    expect(t.host.stable.has("v1.0.0")).toBe(true);
+    expect(t.release.majorDue()).toBe(false);
+    expect(t.events).toEqual([expect.objectContaining({ kind: "major", tag: "v1.0.0" })]);
+    t.commit("feat!: next");
+    expect(await t.release.run()).toEqual({ kind: "released", tag: "v1.0.1" });
+  });
+});
+
+/**
+ * Puts a fake `git` first on PATH that fails the first fetch made in `cwdName` as a concurrent fetch makes git fail,
+ * and runs the real one for everything else. Returns the file that marks the failure and a way to put PATH back.
+ */
+function lockedFetchOnce(root: string, cwdName: string): { failed: string; restore: () => void } {
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"]).toString().trim();
+  const bin = join(root, "bin");
+  const failed = join(root, "fetch-failed");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh
+if [ "$1" = fetch ] && [ "$(basename "$PWD")" = "${cwdName}" ] && [ ! -e "${failed}" ]; then
+  : > "${failed}"
+  echo "error: cannot lock ref 'refs/remotes/origin/main': is at 1111111 but expected 2222222" >&2
+  exit 1
+fi
+exec "${real}" "$@"
+`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  return {
+    failed,
+    restore: () => {
+      process.env.PATH = path;
+    },
+  };
+}
+
+describe("a fetch that meets another one", () => {
+  it("releases after one 'cannot lock ref', without a notification", async () => {
+    const t = setup();
+    t.commit("fix: a bug");
+    const fake = lockedFetchOnce(t.root, "checkout");
+    try {
+      t.release.maybeRelease();
+      await t.release.settled();
+    } finally {
+      fake.restore();
+    }
+    expect(existsSync(fake.failed)).toBe(true);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    expect(t.notes).toEqual([]);
+    expect(t.problems).toEqual([]);
+  });
+});

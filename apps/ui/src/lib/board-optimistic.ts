@@ -14,7 +14,9 @@ export type Change =
   | { kind: "approve" }
   | { kind: "promote" }
   | { kind: "cancel" }
-  | { kind: "edit"; changes: EditCardRequest };
+  | { kind: "edit"; changes: EditCardRequest }
+  /** A bite the heart deferred (FIX-205): the card waits in its start queue for `reason`. */
+  | { kind: "queue"; reason: string };
 
 export type PendingChange = Change & { cardId: string };
 
@@ -26,7 +28,12 @@ export type Reply =
   | { kind: "accepted" }
   /** Done. */
   | { kind: "confirmed" }
-  | { kind: "refused"; reason: string };
+  | { kind: "refused"; reason: string }
+  /**
+   * The heart queued the card to start by itself once it can (a deferred bite, FIX-205): it shows in the Queued
+   * column with `reason` until the cards show it queued or started. Not a failure: no notice, ever.
+   */
+  | { kind: "deferred"; reason: string };
 
 export interface Notice {
   project: string;
@@ -49,6 +56,8 @@ function isConfirmed(change: PendingChange, card: Card | undefined): boolean {
   switch (change.kind) {
     case "bite":
       return card.status !== "ready";
+    case "queue":
+      return card.status !== "ready" || card.startQueue !== undefined;
     case "retry":
       return card.status !== "blocked";
     case "promote":
@@ -62,7 +71,10 @@ function isConfirmed(change: PendingChange, card: Card | undefined): boolean {
         patched.description === card.description &&
         patched.backlog === card.backlog &&
         patched.tokenBudget === card.tokenBudget &&
-        patched.priorityCritical === card.priorityCritical
+        patched.priorityCritical === card.priorityCritical &&
+        // The defaults stand for an absent field: removing a rank (null) is confirmed by a card without one.
+        (patched.priority ?? "normal") === (card.priority ?? "normal") &&
+        (patched.rank ?? null) === (card.rank ?? null)
       );
     }
   }
@@ -73,6 +85,13 @@ function apply(change: Exclude<PendingChange, { kind: "cancel" }>, card: Card): 
   switch (change.kind) {
     case "bite":
       return { ...card, status: "in_progress" };
+    case "queue":
+      // Joined at the end of the queue: the heart's cards give its real place.
+      return {
+        ...card,
+        status: "ready",
+        startQueue: card.startQueue ?? { position: Number.MAX_SAFE_INTEGER, reason: change.reason },
+      };
     case "retry":
       return { ...card, status: "ready" };
     case "promote":
@@ -108,6 +127,8 @@ interface Entry {
   project: string;
   change: PendingChange;
   timeout: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the heart answered the request; until then a timeout says it is not answering. */
+  answered: boolean;
 }
 
 interface State {
@@ -148,8 +169,8 @@ export class OptimisticBoard {
    * request or no confirmation in time rolls it back with a notice. A newer change of the same card replaces it.
    */
   async run(project: string, cardId: string, change: Change, send: () => Promise<Reply>): Promise<void> {
-    const entry: Entry = { project, change: { ...change, cardId }, timeout: undefined };
-    entry.timeout = setTimeout(() => this.rollBack(entry, this.timeoutReason(project)), CONFIRM_TIMEOUT_MS);
+    const entry: Entry = { project, change: { ...change, cardId }, timeout: undefined, answered: false };
+    entry.timeout = setTimeout(() => this.rollBack(entry, this.timeoutReason(entry)), CONFIRM_TIMEOUT_MS);
     const same = (x: { project: string; cardId: string }) => x.project === project && x.cardId === cardId;
     for (const e of this.state.entries)
       if (same({ project: e.project, cardId: e.change.cardId })) clearTimeout(e.timeout);
@@ -168,6 +189,7 @@ export class OptimisticBoard {
       this.rollBack(entry, e instanceof Error ? e.message : String(e));
       return;
     }
+    entry.answered = true;
     switch (reply.kind) {
       case "sent":
         break;
@@ -179,6 +201,9 @@ export class OptimisticBoard {
         break;
       case "refused":
         this.rollBack(entry, reply.reason);
+        break;
+      case "deferred":
+        this.queue(entry, reply.reason);
         break;
     }
   }
@@ -196,9 +221,29 @@ export class OptimisticBoard {
     this.end(done);
   }
 
-  private timeoutReason(project: string): string {
-    const why = this.loadErrors.get(project);
-    const base = `the heart did not confirm within ${CONFIRM_TIMEOUT_MS / 1000} seconds`;
+  /**
+   * Show the card queued until the heart's cards show it queued or started. If they never do (the heart dropped it
+   * from its queue meanwhile), the change ends quietly after the time limit: the cards then show what is true.
+   */
+  private queue(entry: Entry, reason: string): void {
+    if (!this.state.entries.includes(entry)) return;
+    clearTimeout(entry.timeout);
+    const queued: Entry = {
+      project: entry.project,
+      change: { kind: "queue", reason, cardId: entry.change.cardId },
+      timeout: undefined,
+      answered: true,
+    };
+    queued.timeout = setTimeout(() => this.end([queued]), CONFIRM_TIMEOUT_MS);
+    this.set({ ...this.state, entries: this.state.entries.map((e) => (e === entry ? queued : e)) });
+  }
+
+  private timeoutReason(entry: Entry): string {
+    const why = this.loadErrors.get(entry.project);
+    // No answer at all reads differently from an answer the cards never showed (FIX-205).
+    const base = entry.answered
+      ? `the heart did not confirm within ${CONFIRM_TIMEOUT_MS / 1000} seconds`
+      : "the heart is not answering";
     return why ? `${base} (could not load the board: ${why})` : base;
   }
 

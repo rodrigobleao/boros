@@ -6,7 +6,7 @@ runtimes:
   claude:
     enabled: true
     tiers: { reasoning: opus, standard: sonnet, fast: haiku }
-    # Models offered when an AI of the list is edited (Settings > AI list), besides the tiers' own.
+    # Models offered when an AI is added or edited (Settings > AI > Tools), besides the tiers' own.
     models: [fable, opus, sonnet, haiku]
     # Your subscription plan (e.g. pro, max-5x, max-20x). Change it when you switch plans: boros then forgets the
     # runtime's quota readings, which belonged to the old limits, until the next reading.
@@ -31,15 +31,10 @@ runtimes:
       # OpenCode asks before it edits, runs a command or fetches, so boros answers from the session's policy.
       OPENCODE_CONFIG_CONTENT: '{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}'
 
-# The AI list (ADR 0031): one ordered list instead of a per-role matrix. A role goes to the first entry that lists it,
-# whose riskCeiling is at or above the card's risk, that has what the role needs (fang and handoff: toolUse and
-# sandbox), whose runtime is enabled (and passed the isolation test, for fang and handoff) and that is not resting
-# after an availability failure (a used-up quota, a failed login, an unreachable runtime, an overflowing context).
-# Then the work goes on with the next eligible entry. A review goes to another family than the author's when one is
-# eligible. An entry may set `effort` (low, medium, high, xhigh, max); runtimes without effort ignore it.
+# The AI catalogue (ADR 0056): every AI routing may use, with what it can do. Who plays which role at which risk is
+# routing.matrix below. An entry may set `effort` (low, medium, high, xhigh, max); runtimes without effort ignore it.
 ais:
-  # Low- and medium-risk reviews stay on opus; high-risk reviews go to Codex first once it is enabled.
-  - id: claude-opus-review
+  - id: claude-opus
     runtime: claude
     model: opus
     family: anthropic
@@ -51,8 +46,6 @@ ais:
       sandbox: true
       web: true
       resume: true
-    roles: [chew]
-    riskCeiling: medium
   - id: codex
     runtime: codex
     model: default
@@ -65,33 +58,25 @@ ais:
       sandbox: true
       web: true
       resume: true
-    roles: [chew, handoff]
-    riskCeiling: high
-  # The judge answers fangs' questions and autonomous interviews instead of you: the strongest model by default.
-  - id: claude-opus
+  # The strongest Claude model: the rescue round's first choice.
+  - id: claude-fable
     runtime: claude
-    model: opus
+    model: fable
     family: anthropic
     authKind: subscription
     capabilities: *claude
-    roles: [head, interview, planning, chew, judge]
-    riskCeiling: high
   - id: claude-sonnet
     runtime: claude
     model: sonnet
     family: anthropic
     authKind: subscription
     capabilities: *claude
-    roles: [fang, handoff]
-    riskCeiling: high
   - id: claude-haiku
     runtime: claude
     model: haiku
     family: anthropic
     authKind: subscription
     capabilities: *claude
-    roles: [mechanical]
-    riskCeiling: high
   # OpenCode over ACP, off while the acp runtime is disabled. `default` keeps OpenCode's own model; when you name one
   # (provider/model, e.g. anthropic/claude-sonnet-4-5), set family to its maker so reviews still cross families.
   # Fang and handoff also need `boros doctor --isolation` to pass for acp.
@@ -107,12 +92,51 @@ ais:
       sandbox: true
       web: true
       resume: true
-    roles: [fang, handoff, chew, mechanical]
-    riskCeiling: medium
 
 routing:
   # An AI that failed for availability rests until its runtime's reset time; this long when the runtime gives none.
   cooldownMinutes: 30
+  # Who plays each role, at each card risk (ADR 0056). Each row has a default chain (also used for work without a
+  # card) and a chain per risk; null inherits the row default. A role goes to the first AI of its chain that is on an
+  # enabled runtime, has what the role needs (fang and handoff: toolUse and sandbox), passed the isolation test (fang
+  # and handoff), is installed and is not resting after an availability failure (a used-up quota, a failed login, an
+  # unreachable runtime, an overflowing context); then the work goes on with the next one. With alternateFamily, a
+  # review goes to another family than the author's when one is usable.
+  matrix:
+    head: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    interview: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    planning: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    fang:
+      default: [claude-sonnet, opencode]
+      low: null
+      medium: null
+      high: [claude-sonnet]
+      alternateFamily: false
+    # Low- and medium-risk reviews stay on opus; high-risk reviews go to Codex first once it is enabled.
+    chew:
+      default: [claude-opus, codex, opencode]
+      low: null
+      medium: null
+      high: [codex, claude-opus]
+      alternateFamily: true
+    handoff:
+      default: [codex, claude-sonnet, opencode]
+      low: null
+      medium: null
+      high: [codex, claude-sonnet]
+      alternateFamily: false
+    mechanical:
+      default: [claude-haiku, opencode]
+      low: null
+      medium: null
+      high: [claude-haiku]
+      alternateFamily: false
+    # The judge answers fangs' questions and autonomous interviews instead of you: the strongest model by default.
+    judge: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    # When the review still requests changes after quality.maxReviewRounds, one third round goes to a stronger AI
+    # (HEART-112): it gets every review's findings, then a normal review decides. Never a fourth round.
+    rescue:
+      { default: [claude-fable, claude-opus], low: null, medium: null, high: null, alternateFamily: false }
 
 feast:
   stopAtUsage: 0.9
@@ -138,9 +162,16 @@ scheduler:
   maxMergeQueue: 3
   # Under this many free GB on the volumes of the worktrees and temp folders, no new card starts.
   minFreeDiskGb: 5
-  # With a self-update due, no new card or interview starts; running cards get this long to end before their work
-  # is checkpointed and they resume after the restart.
-  updateDrainMinutes: 30
+  # Drain before a supervisor update: when a self-update replaces the session supervisor, no new card or interview
+  # starts and running cards start no new agent turn (HEART-118). The drain waits only for the agent turns already
+  # under way, for at most this long; turns still running at the deadline are aborted. Every running card's work is
+  # then checkpointed and resumes in its own runtime session after the restart. A heart-only update never drains
+  # (ADR 0058).
+  updateDrainMinutes: 10
+  # Merges into boros are collected this long before the self-update applies: frequent merges restart the heart once
+  # per window while cards keep starting. A critical fix, a rescue or a change to the update or recovery code applies
+  # at the next safe point. 0 applies at once.
+  updateBatchMinutes: 45
   # Optimistic concurrency: up to this many cards may write the same file at once; conflicts are resolved when the
   # later card merges (1: any overlap waits). Lockfiles and changelogs never block; migrations always do.
   sharedFileConcurrency: 2
@@ -151,19 +182,22 @@ scheduler:
   mergeablePaths: []
   # Globs two cards never write at once, besides migrations.
   exclusivePaths: []
+  # The most entries a Ready card's write scope may hold: create_cards and promote_card refuse a card above it, and a
+  # Ready card above it is split by a replan session into chained cards under it before it starts.
+  scopeCap: 20
 
 quality:
   maxReviewRounds: 2
   cardFailureLimit: 2
   loopDetection: 3
   approvalRisks: [high]
+  # A test that failed and then passed on the same commit is quarantined this long, with one owner FIX card: a CI
+  # failure of only quarantined tests re-runs once and never blocks a card (FIX-139).
+  flakyQuarantineDays: 14
 
 cards:
   defaultTokenBudget: 300000
   budgetAlert: 0.8
-  # A fang's turn with no progress for this long is nudged once; after as long again its work is checkpointed and its
-  # slot freed, and it is retried on its branch (0: never). Quota pauses, questions, CI and merges never count.
-  stallMinutes: 20
 
 interview:
   maxQuestionsPerRound: 5
@@ -210,7 +244,7 @@ notifications:
     usage.75: passive
     usage.90: active
     usage.weekly_reserve: active
-    usage.reset: passive
+    usage.reset: active
     version.ready_to_shed: passive
     brain.update_available: passive
     heart.problem: time_sensitive
@@ -219,6 +253,7 @@ notifications:
     disk.cleaned: active
     main.red: time_sensitive
     digest.ready: active
+    breaker.opened: active
   # Each project's daily digest (local HH:MM); null sends it when the sleep period ends.
   digestAt: null
 
@@ -288,8 +323,23 @@ web:
 # The tick decides from boros's local card cache; each project's cards are reconciled with GitHub this often (a longer
 # x-poll-interval from GitHub wins). A reconcile lists the cards only when the issues' ETag or the board's
 # fingerprint changed (board moves and deleted issues included), and in full every 10 intervals in any case.
+# Every GitHub call of the heart goes through one client (ADR 0067): one request at a time, writes first and at least
+# writeSpacingMs apart, the whole queue paused on retry-after or an exhausted rate limit (each request retried up to
+# rateLimitRetries times), and reads refused while a rate budget is down to readReserve, kept for writes.
 github:
   reconcileSeconds: 60
+  writeSpacingMs: 1000
+  rateLimitRetries: 3
+  readReserve: 100
+
+# boros's own releases (ADR 0042, numbering ADR 0061), numbered MAJOR.STABLE.DAILY: once a day after dailyAt (local
+# HH:MM) when main is green and has feat, fix, perf or breaking commits since the last vX.Y.Z tag, bumping the third
+# number; a rescue or a FIX card merged into boros is released at once the same way. A daily the heart ran
+# stableAfterHours without a rollback, a rescue, a failed boot or a red main becomes the next stable release (the
+# second number, same commit). Major changes only on the user's command.
+release:
+  dailyAt: "18:00"
+  stableAfterHours: 96
 
 # The eval suite of golden cases (ADR 0034): a private git repository no agent session can read or write.
 evals:
@@ -298,6 +348,51 @@ evals:
   k: 3
   # The project's checks, run by `sh -c` in an attempt's worktree before and after the hidden tests are copied in.
   checks: pnpm install --frozen-lockfile && pnpm check
+
+# The kill switch and the circuit breakers (HEART-36): a project's breaker opens after this many consecutive red CI
+# runs, cards blocked by exhausted review rounds, or cards blocked for ci_failed, review_exhausted or crash. While open,
+# no new card of the project starts; after the cool-down exactly one card starts (half-open): its merge closes the
+# breaker, its failure reopens it with double the cool-down, up to maxCoolDownMinutes.
+safety:
+  breakers:
+    redCiRuns: 3
+    reviewExhaustedCards: 2
+    blockedCards: 3
+    coolDownMinutes: 30
+    maxCoolDownMinutes: 240
+
+# The sweep ledger (HEART-108): a fang's small findings (documentation drift, cleanups) are recorded in the ledger
+# instead of becoming FIX cards. A bug, or a finding that blocks anything, always becomes a card. A finding in a
+# documentation file that is not a bug is swept by rule; one no rule settles goes to the judge (when `judge` is on),
+# which records its reason. At maxOpenItems open items, or with a detail longer than maxDetailChars, a finding is a card.
+sweep:
+  enabled: true
+  docPatterns:
+    - "**/*.md"
+    - "**/*.mdx"
+    - "docs/**"
+  judge: true
+  maxOpenItems: 50
+  maxDetailChars: 800
+  # Sweep cards (HEART-125): an area (a repository's folder, two levels deep) gets one sweep card of at most
+  # cardMaxItems items once it has cardMinItems open items or its oldest open item is cardMaxAgeDays old, never while
+  # another sweep card of that area is open. An item that failed judgeAfterFailures sweeps goes to the judge.
+  cardMinItems: 8
+  cardMaxAgeDays: 3
+  cardMaxItems: 10
+  judgeAfterFailures: 2
+
+# Supervision of each fang, chew and judge attempt (HEART-107, HEART-122). An attempt with no agent event for
+# stallMinutes is nudged in its same session, then killed and resumed in place, then escalated (a card stops blocked
+# as `stalled`). A running tool with no CPU and no new output for toolStallMinutes is killed with its process tree and
+# the agent goes on; an agent process that exits mid-attempt is resumed in its session. After attemptCapMinutes of
+# active work the attempt is checkpointed and resumes with a wrap-up brief; a second cap stops the card blocked as
+# `attempt_cap`, for the autopilot's ladder. Waiting for quota, the network or the user never counts (0: never).
+# Replaces cards.stallMinutes, whose value an older settings file still sets here.
+supervision:
+  stallMinutes: 20
+  toolStallMinutes: 15
+  attemptCapMinutes: 240
 
 # Widening a card's write scope. A fang's request for paths inside the repository that match no protected pattern
 # and no running card's write scope is granted at once; anything else goes to the judge.
@@ -346,3 +441,5 @@ scope:
       - apps/heart/src/pipeline/scope*.ts
       - packages/shared/src/settings.ts
       - apps/heart/src/update/**
+      # The kill switch and the circuit breakers (HEART-36)
+      - apps/heart/src/safety/**

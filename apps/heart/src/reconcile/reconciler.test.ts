@@ -1,6 +1,8 @@
 import type { Card, Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { type CardChanges, MemoryBackend } from "../core/backend";
+import { FakeIssues } from "../github/fake-issues";
+import { GitHubCards } from "../github/native";
 import { Reconciler } from "./reconciler";
 
 const project: Project = { slug: "app", name: "App", repos: [{ name: "web", path: "/x", github: "me/app" }] };
@@ -211,11 +213,22 @@ describe("Reconciler", () => {
   it("lists in full now and then, since GitHub's ETag misses board changes", async () => {
     const t = setup();
     await t.reconciler.refresh(project);
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 60; i++) {
       t.advance(60);
       await t.reconciler.refresh(project);
     }
     expect(t.backend.listed).toBe(2);
+  });
+
+  it("reads every card again once per full-listing period, even while changes arrive in between", async () => {
+    const t = setup();
+    await t.reconciler.refresh(project);
+    for (let i = 0; i < 60; i++) {
+      t.backend.etag = `"v${i + 2}"`;
+      t.advance(60);
+      await t.reconciler.refresh(project);
+    }
+    expect(t.backend.sent.filter((etags) => Object.keys(etags).length === 0)).toHaveLength(2);
   });
 
   it("asks GitHub nothing while boros is offline or writes wait in its outbox, and reconciles after", async () => {
@@ -230,5 +243,125 @@ describe("Reconciler", () => {
     offline = false;
     await t.reconciler.refresh(project);
     expect(t.backend.listed).toBe(1);
+  });
+});
+
+/** The reconciler over card storage on a fake GitHub that counts each GraphQL query and its points. */
+async function boardSetup(cards: number) {
+  const gh = new FakeIssues();
+  const logs: string[] = [];
+  const store = new GitHubCards(gh, { log: (line) => logs.push(line) });
+  for (let n = 1; n <= cards; n++) await store.createCard(project, card(`APP-${n}`));
+  let now = new Date("2026-12-08T10:00:00Z").getTime();
+  let cached: Card[] = [];
+  const problems: unknown[] = [];
+  const reconciler = new Reconciler({
+    backend: Object.assign(new MemoryBackend(), {
+      listCards: store.listCards.bind(store),
+      changes: store.changes.bind(store),
+    }),
+    intervalSeconds: () => 60,
+    replace: (_p, listed) => {
+      cached = listed;
+    },
+    problem: (e) => problems.push(e),
+    now: () => new Date(now),
+  });
+  /** One interval later, reconcile and return the queries it made. */
+  const next = async () => {
+    now += 60_000;
+    const from = gh.queries.length;
+    await reconciler.refresh(project);
+    expect(problems).toEqual([]);
+    return gh.queries.slice(from);
+  };
+  await next();
+  const issue = (id: string) => {
+    const found = gh.issues.find((i) => i.title.startsWith(`${id} `));
+    if (!found) throw new Error(`no issue of ${id}`);
+    return found;
+  };
+  return {
+    gh,
+    logs,
+    next,
+    issue,
+    cached: (id: string) => cached.find((c) => c.id === id),
+    count: () => cached.length,
+  };
+}
+
+const total = (queries: Array<{ points: number }>) => queries.reduce((sum, q) => sum + q.points, 0);
+
+/** Change one board value of a card behind boros's back, as a person does on the board. */
+async function moveOnBoard(gh: FakeIssues, nodeId: string, field: string, value: string): Promise<void> {
+  const board = gh.boards[0];
+  const [item] = [...(board?.items.entries() ?? [])].find(([, v]) => v.issue === nodeId) ?? [];
+  const found = board?.fields.find((f) => f.name === field);
+  const option = found?.options.find((o) => o.name === value);
+  if (!board || !item || !found || !option) throw new Error(`cannot set ${field} to ${value}`);
+  await gh.setFieldValue(board.id, item, found.id, option.id);
+}
+
+describe("what a reconcile costs on GitHub", () => {
+  it("spends at most one small query on an unchanged board, however many cards it has", async () => {
+    const t = await boardSetup(120);
+    for (let i = 0; i < 50; i++) {
+      const queries = await t.next();
+      expect(queries.length).toBeLessThanOrEqual(1);
+      expect(total(queries)).toBeLessThanOrEqual(1);
+    }
+    expect(t.count()).toBe(120);
+  });
+
+  it("picks up a card moved on the board at the next reconcile, reading only what changed", async () => {
+    const t = await boardSetup(120);
+    await moveOnBoard(t.gh, t.issue("APP-7").nodeId, "Card status", "blocked");
+    const queries = await t.next();
+    expect(t.cached("APP-7")?.status).toBe("blocked");
+    expect(total(queries)).toBeLessThan(10);
+    expect(queries.map((q) => q.name)).not.toContain("listIssues me/app");
+  });
+
+  it("picks up an edited issue at the next reconcile, reading only what changed", async () => {
+    const t = await boardSetup(120);
+    const edited = t.issue("APP-7");
+    await t.gh.updateIssue("me/app", edited.number, { title: "APP-7 Renamed" });
+    const queries = await t.next();
+    expect(t.cached("APP-7")?.title).toBe("Renamed");
+    expect(queries.map((q) => q.name)).not.toContain("listIssues me/app");
+  });
+
+  it("drops a deleted card at the next reconcile", async () => {
+    const t = await boardSetup(3);
+    const gone = t.issue("APP-2");
+    t.gh.issues = t.gh.issues.filter((i) => i !== gone);
+    await t.next();
+    expect(t.cached("APP-2")).toBeUndefined();
+    expect(t.count()).toBe(2);
+  });
+
+  it("picks up a card taken off the board at the next reconcile", async () => {
+    const t = await boardSetup(3);
+    await moveOnBoard(t.gh, t.issue("APP-2").nodeId, "Card status", "blocked");
+    await t.next();
+    const nodeId = t.issue("APP-2").nodeId;
+    const items = t.gh.boards[0]?.items;
+    for (const [id, item] of items ?? []) if (item.issue === nodeId) items?.delete(id);
+    const queries = await t.next();
+    expect(queries.map((q) => q.name)).toContain("changedIssues me/app");
+    expect(t.cached("APP-2")?.status).not.toBe("blocked");
+  });
+
+  it("logs the points each reconcile spent", async () => {
+    const t = await boardSetup(1);
+    await t.next();
+    expect(t.logs.at(-1)).toBe("GitHub card check of app: 1 GraphQL point (unchanged)");
+    await moveOnBoard(t.gh, t.issue("APP-1").nodeId, "Card status", "blocked");
+    await t.next();
+    expect(t.logs.slice(-2)).toEqual([
+      "GitHub card check of app: 1 GraphQL point (changed)",
+      "GitHub card listing of app: 1 GraphQL point (1 changed issues)",
+    ]);
   });
 });

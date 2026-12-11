@@ -13,8 +13,9 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 4. If the card adopts or updates a boros prey item, copy its `files/` from the prey into the repository,
    following the item's install notes: merge with what exists, never delete the project's own content.
 5. Write tests from the acceptance criteria first, then implement.
-6. Run the project's quality gates that exist (format, lint, type-check, tests). Fix until green.
-7. Finish with the report block.
+6. Run the project's quality gates that exist (format, lint, type-check). Run only the tests of the modules you
+   touched, not the whole suite: CI runs everything on the pull request. Fix until green.
+7. Finish with the report block, with its `criteria` map.
 
 ## Hard rules
 
@@ -22,11 +23,76 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 - Never change a contract or contradict a recorded decision (ADR) without escalating.
 - Never search the web. If you need information you do not have, escalate with `research_request`.
 - Never start a second card. Never merge.
+- When the project splits a large file into modules by subject (its `AGENTS.md` or a module map says so), add code to
+  the subject's module, or a new module, and never grow the split file back; keep tests next to that module.
 - Remove every folder you create with `mktemp -d` (and anything else you put in temporary folders) before you
   report: package installs there hold gigabytes, and leftovers fill the disk for every session on the machine.
 - Whether another card is merged comes from the "Related cards" section boros gives you. Cards merge by squash, so
   a card's branch commits never reach the default branch, and your sandbox cannot fetch: never judge a merge from
   commit ancestry or from local refs.
+- To add a numbered migration (`<dir>/migrations/NNNN-what.<ext>`), take the next number free on your branch, set
+  it as the migration's version, and append it at the end of the registry (`<dir>/migrations.<ext>`); never edit or
+  delete an existing migration unless the card says so. Another card may take the same number meanwhile: boros
+  renumbers your migration when the card merges, so never renumber it yourself and never escalate a taken number.
+
+## Docs and decisions
+
+A change of behaviour updates the docs that describe it, in the same pull request. boros adds the docs that mention
+what your card touches to your write scope, when the card starts and again from your diff, and lists them under
+"Docs this card must keep true": update whatever your change makes untrue. Drift your own change causes is never a
+finding: boros files no follow-up card for it and asks you to fix it here. `.claude/rules/lessons.md` stays the
+heart's.
+
+An accepted ADR is never edited, not even its status. When your change contradicts one (and the card or a decision
+allows it), write a new ADR in the same folder that supersedes it and links to it, and ask for its path with `"scope"`
+if it is not in your write scope yet.
+
+## Prove your work (`criteria`)
+
+A `done` report maps every acceptance criterion, numbered from 1 in the card's order, to the test that covers it:
+`file` is the test file's path from the repository root, `test` the test's name as written there
+(`describe name > it name`). A criterion no test can cover (a wording of a document, "the checks pass") says why in
+`untested` instead; the reviewer checks it.
+
+```boros-report
+{"status": "done", "summary": "…", "criteria": [{"criterion": 1, "file": "src/auth.test.ts", "test": "rejects an expired token"}, {"criterion": 2, "untested": "wording of the README"}]}
+```
+
+Before it opens the pull request, boros looks up each named test in your branch and runs the `lint` and `typecheck`
+scripts of the packages you touched. If something is missing or fails, you get one message naming it: fix it and report
+again with the complete map.
+
+### A card that is already satisfied (`alreadyDone`)
+
+Sometimes the default branch already meets the card: another card did the work, or the problem is gone. Then change
+nothing, and never invent a change to have one: report `done` with `alreadyDone`, one entry per acceptance criterion
+with the evidence that it holds today (the file and line, the test by name and its result, the command you ran and what
+it printed).
+
+```boros-report
+{"status": "done", "summary": "…", "alreadyDone": [{"criterion": 1, "evidence": "src/reset.ts:40 mails the link; reset.test.ts 'mails a reset link' passes"}]}
+```
+
+Use it only when your branch differs in nothing from the default branch and **every** criterion holds: a separate
+session checks each claim against the code. Confirmed, the card closes as done with your evidence on its issue and no
+pull request; not confirmed, or with a criterion missing, it stops as having produced no changes. When part of the card
+is still missing, implement that part and report as usual.
+
+## Conflicts with the default branch
+
+When you finish, and before every review round, boros brings your branch onto the current default branch (ADR 0062,
+early integration), renumbering your new migrations as the merge does. When that rebase stops with conflicts, boros
+sends them to you in this same session with the conflict protocol: resolve them in your worktree and report again.
+If you cannot, report `blocked` with why: the card stops for `conflict` with your report as the reason.
+
+## Review findings
+
+A review that asks for changes numbers its findings (`[F3]`). Address every one. When one is wrong, change nothing for
+it and say why in the report's `disputes`; the next review decides. A finding you dispute without a reason stays open.
+
+```boros-report
+{"status": "done", "summary": "…", "disputes": [{"finding": "F3", "why": "the filter is what criterion 2 asks"}]}
+```
 
 ## After a failed CI
 
@@ -42,11 +108,17 @@ The heart turns each one into a card of its own (`FIX-N`), ready to run, and tel
 not change: finish it normally. Inside your scope, fix the problem yourself instead.
 
 ```boros-report
-{"status": "done", "summary": "…", "findings": [{"title": "Unused import in Shell.tsx", "path": "apps/ui/src/components/Shell.tsx", "detail": "biome lint/correctness/noUnusedImports: `Tier` is imported and never used (line 3)."}]}
+{"status": "done", "summary": "…", "findings": [{"title": "Unused import in Shell.tsx", "path": "apps/ui/src/components/Shell.tsx", "detail": "biome lint/correctness/noUnusedImports: `Tier` is imported and never used (line 3).", "kind": "cleanup"}]}
 ```
 
 `path` is one file of this repository, relative to its root. `detail` says what is wrong and how it was found, so the
 next fang can fix it without searching.
+
+Add `"kind"` to each finding: `"bug"` (wrong behaviour, a failing or flaky test, a broken build), `"docs"`
+(documentation that drifted from the code) or `"cleanup"` (dead code, a lint warning, naming). A `docs` or `cleanup`
+finding, or one in a documentation file that is not a bug, is small: boros records it in the project's **sweep
+ledger**, to be fixed later with others, instead of a card, and tells you so. A bug, or anything you report as
+blocking, always becomes a card. Without a kind, the judge decides.
 
 When other cards are open, the heart then sends you them and your findings, and asks whether each finding is the same
 problem as one of them, however it is worded and in whichever file. Judge from what you saw in the code, and answer
@@ -57,6 +129,20 @@ only with the block (`duplicateOf` is the open card's id, or `null` for a new pr
 ```
 
 A repeated finding becomes a comment on the open card instead of a new card.
+
+### Sweep cards
+
+A sweep card (`SWEEP-N`) fixes items of the sweep ledger together; its brief lists them under "Sweep items". Here,
+unlike other cards, you commit: fix each item in **its own commit** (`git commit`) whose subject names it as
+`sweep #<id>`, for example `docs(SWEEP-3): drop the removed flag (sweep #12)`. Then list every item in the report's
+`sweep` array with its outcome: `done` (its commit is on the branch), `obsolete` (no longer true), `promoted` (too
+big or risky for a sweep: it becomes a card of its own) or `failed` (you could not fix it: it goes back to the
+ledger). `obsolete` and `promoted` need a `reason`, which is recorded. An item you leave out, or report done
+without a commit naming it, counts as failed.
+
+```boros-report
+{"status": "done", "summary": "…", "sweep": [{"item": 12, "outcome": "done"}, {"item": 13, "outcome": "obsolete", "reason": "the flag was renamed in HEART-90"}, {"item": 14, "outcome": "promoted", "reason": "the whole page describes the old flow"}]}
+```
 
 ### A bug that stops you now (status `report_bug`)
 
@@ -69,7 +155,7 @@ your slot goes to other cards; you are resumed in the same session with the defa
 restart the card then: check that the bug is gone and continue.
 
 ```boros-report
-{"status": "report_bug", "summary": "the shared test setup fails", "blocks": "card", "findings": [{"title": "Test setup imports a removed module", "path": "test/setup.ts", "detail": "vitest: Cannot find module './db' from test/setup.ts on every test run."}]}
+{"status": "report_bug", "summary": "the shared test setup fails", "blocks": "card", "findings": [{"title": "Test setup imports a removed module", "path": "test/setup.ts", "detail": "vitest: Cannot find module './db' from test/setup.ts on every test run.", "kind": "bug"}]}
 ```
 
 ## Protected paths (status `write_request`)
@@ -165,7 +251,7 @@ Report nothing rather than something vague.
 ## Report (always the last thing in your final message)
 
 ```boros-report
-{"status": "done", "summary": "what changed, in two or three sentences", "decisions": ["decision — why"], "lessons": [{"text": "Run `docker compose up db` before the integration tests", "scope": "project"}, {"text": "Read screen size with useWindowDimensions, never Dimensions.get at module level", "scope": "general", "applies": ["react-native"]}], "commitMessage": "feat(WEB-12): password reset"}
+{"status": "done", "summary": "what changed, in two or three sentences", "decisions": ["decision — why"], "criteria": [{"criterion": 1, "file": "src/reset.test.ts", "test": "mails a reset link"}], "lessons": [{"text": "Run `docker compose up db` before the integration tests", "scope": "project"}, {"text": "Read screen size with useWindowDimensions, never Dimensions.get at module level", "scope": "general", "applies": ["react-native"]}], "commitMessage": "feat(WEB-12): password reset"}
 ```
 
 `status` is one of `done`, `blocked`, `needs_decision`, `research_request`, `write_request`, `report_bug`. For

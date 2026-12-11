@@ -1,5 +1,7 @@
-import type { Card, Project } from "@boros/shared";
-import { describe, expect, it } from "vitest";
+import { Card, type Project } from "@boros/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { approve, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
+import { GitHubUnavailableError } from "../connectivity/connectivity";
 import { Db } from "../db/database";
 import { cardToIssue } from "./cards";
 import { FakeIssues } from "./fake-issues";
@@ -38,7 +40,7 @@ const base: Card = {
 
 const card = (over: Partial<Card>): Card => ({ ...base, ...over });
 
-function setup() {
+function nativeStore() {
   const gh = new FakeIssues();
   const problems: string[] = [];
   const digest: Array<{ project: string; summary: string }> = [];
@@ -54,12 +56,11 @@ function setup() {
   return { gh, store, problems, digest, advance: (ms: number) => (now += ms) };
 }
 
-/** These cards are given old ids, as before ADR 0035: each still names its card, as its alias. */
-const byId = (cards: Card[], id: string) => cards.find((c) => c.id === id || c.alias === id);
+const byId = (cards: Card[], id: string) => cards.find((c) => c.id === id);
 
 describe("GitHub native card fields", () => {
   it("stores status, priority and lane on one private board per project, without labels", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     await store.createCard(project, card({ id: "WEB-1", priorityCritical: true }));
     await store.createCard(
       project,
@@ -93,7 +94,7 @@ describe("GitHub native card fields", () => {
   });
 
   it("reuses the board and its fields after a restart", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     await store.createCard(project, card({}));
     const again = new GitHubCards(gh);
     await again.createCard(project, card({ id: "WEB-2" }));
@@ -102,7 +103,7 @@ describe("GitHub native card fields", () => {
   });
 
   it("adds a missing option to an existing field", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     const board = await gh.createBoard("acme", boardTitle(project));
     await gh.createField(board.id, "Card status", ["ready"]);
     await store.createCard(project, card({ status: "in_progress" }));
@@ -112,7 +113,7 @@ describe("GitHub native card fields", () => {
   });
 
   it("moves a card's status on the board and drops the lane when it is promoted", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     const created = await store.createCard(
       project,
       card({ status: "backlog", backlog: "near-term", writeScope: [], acceptance: [] }),
@@ -133,7 +134,7 @@ describe("GitHub native card fields", () => {
   });
 
   it("closes a done card as completed and a cancelled one as not planned", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     const done = await store.createCard(project, card({ id: "WEB-1" }));
     const cancelled = await store.createCard(project, card({ id: "WEB-2" }));
     await store.setStatus(project, done, "done");
@@ -150,14 +151,14 @@ describe("GitHub native card fields", () => {
   });
 
   it("reads a closing reason even when the board says otherwise", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     const c = await store.createCard(project, card({}));
     await gh.updateIssue("acme/web", 1, { state: "closed", stateReason: "not_planned" });
     expect(byId(await store.listCards(project), c.id)?.status).toBe("cancelled");
   });
 
   it("assigns the issue to a milestone named after the version, created once", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     await store.createCard(project, card({ id: "WEB-1", version: "v2" }));
     await store.createCard(project, card({ id: "WEB-2", version: "v2" }));
     expect(gh.milestoneList.get("acme/web")).toMatchObject([{ number: 1, title: "v2" }]);
@@ -168,7 +169,7 @@ describe("GitHub native card fields", () => {
   });
 
   it("reuses an existing milestone", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     await gh.createMilestone("acme/web", "v1");
     await store.createCard(project, card({}));
     expect(gh.milestoneList.get("acme/web")).toHaveLength(1);
@@ -176,7 +177,7 @@ describe("GitHub native card fields", () => {
   });
 
   it("records dependencies as native 'blocked by' links, across repositories", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     await store.createCard(project, card({ id: "API-1", repo: "api" }));
     await store.createCard(project, card({ id: "WEB-1" }));
     await store.createCard(project, card({ id: "WEB-2", dependsOn: ["API-1", "WEB-1"] }));
@@ -185,11 +186,11 @@ describe("GitHub native card fields", () => {
       gh.issue("acme/web", 1).databaseId,
     ]);
     expect(gh.issue("acme/web", 2).body).not.toContain("dependsOn");
-    expect(byId(await store.listCards(project), "WEB-2")?.dependsOn).toEqual(["api#1", "web#1"]);
+    expect(byId(await store.listCards(project), "WEB-2")?.dependsOn).toEqual(["API-1", "WEB-1"]);
   });
 
   it("does not fail when GitHub says a dependency link already exists that its list left out", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     await store.createCard(project, card({ id: "WEB-1" }));
     const c = await store.createCard(project, card({ id: "WEB-2" }));
     gh.unlistedBlockers.add(`acme/web#2:${gh.issue("acme/web", 1).databaseId}`);
@@ -198,7 +199,7 @@ describe("GitHub native card fields", () => {
   });
 
   it("removes a dependency the card no longer has, leaving other blockers alone", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     gh.seedIssue("acme/web", { title: "Not a card", body: "plain", labels: [] });
     await store.createCard(project, card({ id: "WEB-1" }));
     const c = await store.createCard(project, card({ id: "WEB-2", dependsOn: ["WEB-1"] }));
@@ -210,14 +211,14 @@ describe("GitHub native card fields", () => {
   });
 
   it("keeps a dependency without an issue in the body until it has one", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     await store.createCard(project, card({ id: "WEB-2", dependsOn: ["WEB-9"] }));
     expect(gh.issue("acme/web", 1).blockedBy).toEqual([]);
     expect(byId(await store.listCards(project), "WEB-2")?.dependsOn).toEqual(["WEB-9"]);
   });
 
   it("sets the issue type of an organization from the card type", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     gh.orgTypes.set("acme", ["Bug", "Feature", "Task"]);
     await store.createCard(project, card({ id: "WEB-1", type: "fix" }));
     await store.createCard(project, card({ id: "WEB-2", type: "feat" }));
@@ -226,7 +227,7 @@ describe("GitHub native card fields", () => {
   });
 
   it("sets no issue type for a personal account", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     await store.createCard(project, card({ type: "fix" }));
     expect(gh.issue("acme/web", 1).type).toBeNull();
   });
@@ -239,7 +240,7 @@ describe("migration from boros labels", () => {
   };
 
   function seeded() {
-    const s = setup();
+    const s = nativeStore();
     legacy(s.gh, card({ id: "WEB-1", status: "in_progress", priorityCritical: true, version: "v2" }));
     legacy(
       s.gh,
@@ -305,8 +306,6 @@ describe("migration from boros labels", () => {
 
 describe("a long migration", () => {
   const id = (n: number) => `WEB-${n}`;
-  /** Each card's issue number is its own: what it reads back as (ADR 0035). */
-  const ref = (n: number) => `web#${n}`;
 
   /** `count` cards on labels; `deps` maps a card number to the numbers it depends on. */
   function world(count: number, deps: Record<number, number[]> = {}) {
@@ -431,7 +430,7 @@ describe("a long migration", () => {
     await held;
     const before = progress.unfinished()[0];
     expect(before).toMatchObject({ project: "app", total: 80, done: 24 });
-    expect(before?.failures).toEqual([{ card: ref(5), error: "Could not add the blocking issue" }]);
+    expect(before?.failures).toEqual([{ card: id(5), error: "Could not add the blocking issue" }]);
 
     gh.beforeBatch = null;
     const written = gh.writes.length;
@@ -440,12 +439,12 @@ describe("a long migration", () => {
     await second.migrationsSettled();
     // Cards already moved are not written again.
     expect(gh.writes.slice(written).filter((w) => w === "updateIssue acme/web#1")).toEqual([]);
-    expect(progress.unfinished()[0]).toMatchObject({ done: 79, failures: [{ card: ref(5) }] });
+    expect(progress.unfinished()[0]).toMatchObject({ done: 79, failures: [{ card: id(5) }] });
     expect(problems).toEqual(["Card migration of app: 1 card failed"]);
     // Nothing is lost while it fails: the labels stay and the dependency is still read.
     expect(gh.labels.get("acme/web")?.size).toBeGreaterThan(0);
     const during = byId(await second.listCards(project), id(5));
-    expect(during).toMatchObject({ status: "blocked", dependsOn: [ref(4)] });
+    expect(during).toMatchObject({ status: "blocked", dependsOn: [id(4)] });
     expect(digest).toEqual([]);
 
     // Not retried before its time.
@@ -463,7 +462,7 @@ describe("a long migration", () => {
     expect(gh.issue("acme/web", 5).blockedBy).toEqual([gh.issue("acme/web", 4).databaseId]);
     expect(digest).toHaveLength(1);
     expect(digest[0]).toContain("80 cards");
-    expect(byId(await second.listCards(project), id(5))?.dependsOn).toEqual([ref(4)]);
+    expect(byId(await second.listCards(project), id(5))?.dependsOn).toEqual([id(4)]);
   });
 
   it("records a request that fails and goes on with the next batch", async () => {
@@ -530,7 +529,7 @@ describe("a migration GitHub stops answering", () => {
 
 describe("without the project scope", () => {
   it("keeps cards on labels and tells the user once", async () => {
-    const { gh, store, problems, advance } = setup();
+    const { gh, store, problems, advance } = nativeStore();
     gh.tokenScopes = ["repo", "read:org"];
     const c = await store.createCard(project, card({ priorityCritical: true }));
     await store.setStatus(project, c, "in_progress");
@@ -550,7 +549,7 @@ describe("without the project scope", () => {
   });
 
   it("switches to native fields once the token gains the scope", async () => {
-    const { gh, store, advance } = setup();
+    const { gh, store, advance } = nativeStore();
     gh.tokenScopes = ["repo"];
     await store.createCard(project, card({}));
     gh.tokenScopes = ["repo", "project"];
@@ -563,7 +562,7 @@ describe("without the project scope", () => {
   });
 
   it("refuses to read a migrated project instead of guessing its statuses", async () => {
-    const { gh, store, problems } = setup();
+    const { gh, store, problems } = nativeStore();
     await store.createCard(project, card({}));
     const noScope = new GitHubCards(gh, { problem: (t) => problems.push(t) });
     gh.tokenScopes = ["repo"];
@@ -575,7 +574,7 @@ describe("without the project scope", () => {
   });
 
   it("trusts a token that does not list its scopes", async () => {
-    const { gh, store, problems } = setup();
+    const { gh, store, problems } = nativeStore();
     gh.tokenScopes = null;
     await store.createCard(project, card({}));
     expect(gh.boards).toHaveLength(1);
@@ -585,7 +584,7 @@ describe("without the project scope", () => {
 
 describe("GitHub conditional requests on cards", () => {
   it("sends each repository's ETag and reports no change while GitHub answers 304", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     await store.createCard(project, card({}));
     const first = await store.changes(project, {});
     expect(first.changed).toBe(true);
@@ -598,7 +597,7 @@ describe("GitHub conditional requests on cards", () => {
   });
 
   it("reports a change when an issue of any repository changed", async () => {
-    const { store } = setup();
+    const { store } = nativeStore();
     await store.createCard(project, card({}));
     const first = await store.changes(project, {});
     await store.createCard(project, card({ id: "API-1", repo: "api" }));
@@ -606,7 +605,7 @@ describe("GitHub conditional requests on cards", () => {
   });
 
   it("reports a change when a card moved on the board, which leaves the issues' ETag as it was", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     const created = await store.createCard(project, card({}));
     const first = await store.changes(project, {});
     const versions = gh.versionCalls.length;
@@ -618,7 +617,7 @@ describe("GitHub conditional requests on cards", () => {
   });
 
   it("reports a change when an issue was deleted", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     await store.createCard(project, card({}));
     await store.createCard(project, card({ id: "WEB-2" }));
     const first = await store.changes(project, {});
@@ -627,8 +626,229 @@ describe("GitHub conditional requests on cards", () => {
   });
 
   it("passes on GitHub's x-poll-interval", async () => {
-    const { gh, store } = setup();
+    const { gh, store } = nativeStore();
     gh.pollInterval = 90;
     expect((await store.changes(project, {})).pollSeconds).toBe(90);
+  });
+});
+
+describe("listing only what changed", () => {
+  async function listed() {
+    const { gh, store } = nativeStore();
+    await store.createCard(project, card({}));
+    await store.createCard(project, card({ id: "WEB-2" }));
+    await store.createCard(project, card({ id: "API-1", repo: "api" }));
+    await store.listCards(project);
+    const from = gh.queries.length;
+    return { gh, store, queries: () => gh.queries.slice(from).map((q) => q.name) };
+  }
+
+  it("keeps the order of the cards, a change among them or not", async () => {
+    const { gh, store, queries } = await listed();
+    await gh.updateIssue("acme/web", 1, { title: "WEB-1 Sign in" });
+    const cards = await store.listCards(project);
+    expect(cards.map((c) => [c.id, c.title])).toEqual([
+      ["WEB-1", "Sign in"],
+      ["WEB-2", "Login"],
+      ["API-1", "Login"],
+    ]);
+    expect(queries()).toEqual(["changedIssues acme/web", "changedIssues acme/api"]);
+  });
+
+  it("includes a card created since the last listing", async () => {
+    const { store, queries } = await listed();
+    await store.createCard(project, card({ id: "WEB-3" }));
+    expect((await store.listCards(project)).map((c) => c.id)).toEqual(["WEB-1", "WEB-2", "WEB-3", "API-1"]);
+    expect(queries()).not.toContain("listIssues acme/web");
+  });
+
+  it("reads every issue again after being asked for changes without ETags", async () => {
+    const { store, queries } = await listed();
+    await store.changes(project, {});
+    await store.listCards(project);
+    expect(queries()).toContain("listIssues acme/web");
+  });
+});
+
+const serverError = () => Object.assign(new Error("Server Error"), { status: 500 });
+
+/** Make the fake GitHub's next `fail.next` issue writes throw `error`. */
+function failingWrites(gh: FakeIssues, error: () => Error = serverError) {
+  const fail = { next: 0 };
+  const real = gh.updateIssue.bind(gh);
+  gh.updateIssue = async (...args: Parameters<typeof real>) => {
+    if (fail.next > 0) {
+      fail.next--;
+      throw error();
+    }
+    return real(...args);
+  };
+  return fail;
+}
+
+describe("a GitHub failure on a board write (FIX-171)", () => {
+  async function written(error: () => Error) {
+    const { gh, store } = nativeStore();
+    const saved = await store.createCard(project, card({}));
+    failingWrites(gh, error).next = 1;
+    return store.setStatus(project, saved, "in_progress").catch((e: unknown) => e);
+  }
+
+  it("reports a server error as GitHub being unavailable", async () => {
+    expect(await written(serverError)).toBeInstanceOf(GitHubUnavailableError);
+    const graphql = () => new Error("Something went wrong while executing your query.");
+    expect(await written(graphql)).toBeInstanceOf(GitHubUnavailableError);
+  });
+
+  it("leaves a refused write and a lost connection as they are", async () => {
+    const refused = Object.assign(new Error("Validation Failed"), { status: 422 });
+    expect(await written(() => refused)).toBe(refused);
+    // Octokit gives a request that never reached GitHub status 500.
+    const lost = Object.assign(new Error("fetch failed"), { status: 500 });
+    expect(await written(() => lost)).toBe(lost);
+  });
+});
+
+describe("the heart while GitHub fails board writes (FIX-171)", () => {
+  afterEach(stopHeart);
+
+  /** A heart with APP-1 ready, whose card statuses are written to a board of a fake GitHub first. */
+  async function boardHeart(outcome: "done" | "blocked" = "done") {
+    const gh = new FakeIssues();
+    const board = new GitHubCards(gh);
+    const fail = failingWrites(gh);
+    /** Writes start to fail when the fang answers. */
+    const atReport = { fail: 0 };
+    const env = setup(
+      {
+        respond: (o) => {
+          if (o.level === "investigator") return approve;
+          fail.next = atReport.fail;
+          return report(outcome);
+        },
+        writes: { "src/a.ts": "a\n" },
+      },
+      undefined,
+      { connectivity: { probe: async () => true, probeEveryMs: 60_000 } },
+    );
+    const app = env.heart.projects.get("app");
+    const onBoard = await board.createCard(
+      project,
+      card({ id: "APP-1", status: "ready", writeScope: ["src/**"] }),
+    );
+    const mirrored = { ...newCard("APP-1"), project: "app", createdAt: base.createdAt, status: "ready" };
+    await env.backend.createCard(app, Card.parse(mirrored));
+    const write = env.backend.setStatus.bind(env.backend);
+    env.backend.setStatus = async (p, c, status) => {
+      await board.setStatus(project, { ...c, issue: onBoard.issue }, status);
+      await write(p, c, status);
+    };
+    const bite = async () => {
+      await env.heart.command("app", "bite", "APP-1");
+      await env.heart.idle();
+    };
+    const status = () => env.backend.cards.get("app/APP-1")?.status;
+    const seen = async () => (await env.heart.cards(app)).find((c) => c.id === "APP-1")?.status;
+    const events = (event: string) => env.heart.notifier.list().filter((n) => n.event === event);
+    const leases = () => env.db.all("SELECT card_id FROM leases");
+    const fangs = () => env.fake.sessions.filter((o) => o.level === "executor");
+    return { ...env, fail, atReport, bite, status, seen, events, leases, fangs };
+  }
+
+  it("holds a card whose start cannot be written and starts it once a write succeeds", async () => {
+    const t = await boardHeart();
+    t.fail.next = 2;
+    await t.bite();
+    expect(t.heart.connectivity.isHeld("app", "APP-1")).toBe(true);
+    expect(t.fangs()).toEqual([]);
+    expect(t.status()).toBe("ready");
+
+    // Still failing: the card stays held.
+    expect(await t.heart.connectivity.check()).toBe(false);
+    await t.heart.tick();
+    expect(t.fangs()).toEqual([]);
+
+    expect(await t.heart.connectivity.check()).toBe(true);
+    await until(() => t.status() === "done");
+    await t.heart.idle();
+    expect(t.fangs()).toHaveLength(1);
+    expect(t.events("card.blocked")).toEqual([]);
+    expect(t.events("heart.problem")).toEqual([]);
+    expect(t.events("machine.problem")).toHaveLength(2);
+  });
+
+  it("writes the blocked status once GitHub answers, never leaving the card in progress without a lease", async () => {
+    const t = await boardHeart("blocked");
+    t.atReport.fail = Number.POSITIVE_INFINITY;
+    await t.bite();
+    expect(await t.seen()).toBe("blocked");
+    expect(t.leases()).toEqual([]);
+    expect(t.status()).toBe("in_progress");
+    expect(t.events("heart.problem")).toEqual([]);
+
+    t.fail.next = 0;
+    await t.heart.connectivity.check();
+    expect(t.status()).toBe("blocked");
+    expect(t.events("machine.problem")).toHaveLength(2);
+  });
+
+  it("retries a blocked card while writes fail and writes Ready once GitHub answers", async () => {
+    const t = await boardHeart("blocked");
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+
+    t.fail.next = Number.POSITIVE_INFINITY;
+    await t.heart.retryCard("app", "APP-1", "try again");
+    expect(await t.seen()).toBe("ready");
+    expect(t.leases()).toEqual([]);
+    expect(t.status()).toBe("blocked");
+
+    t.fail.next = 0;
+    await t.heart.connectivity.check();
+    expect(t.status()).toBe("ready");
+  });
+});
+
+describe("a closed issue whose board status is open (FIX-131)", () => {
+  async function closedOnGitHub(reason: "completed" | "not_planned") {
+    const t = nativeStore();
+    await t.store.createCard(project, card({ id: "WEB-1", status: "in_progress" }));
+    await t.store.createCard(project, card({ id: "WEB-2", status: "ready" }));
+    // Closed on GitHub (by hand, or a pull request that fixes it): the board keeps the status boros last wrote.
+    await t.gh.updateIssue("acme/web", 1, { state: "closed", stateReason: reason });
+    const status = (n: number) =>
+      t.gh.boardValues(t.gh.boards[0]?.id ?? "", t.gh.issue("acme/web", n).nodeId)["Card status"];
+    return { ...t, status };
+  }
+
+  it("is set to done on the board when the issue was closed as completed", async () => {
+    const t = await closedOnGitHub("completed");
+    expect(t.status(1)).toBe("in_progress");
+
+    const cards = await t.store.listCards(project);
+
+    expect(byId(cards, "WEB-1")?.status).toBe("done");
+    expect(t.status(1)).toBe("done");
+    expect(t.status(2)).toBe("ready");
+  });
+
+  it("is set to cancelled on the board when the issue was closed as not planned", async () => {
+    const t = await closedOnGitHub("not_planned");
+
+    const cards = await t.store.listCards(project);
+
+    expect(byId(cards, "WEB-1")?.status).toBe("cancelled");
+    expect(t.status(1)).toBe("cancelled");
+    expect(t.gh.issue("acme/web", 1).state).toBe("closed");
+  });
+
+  it("writes nothing once the board agrees", async () => {
+    const t = await closedOnGitHub("completed");
+    await t.store.listCards(project);
+    const writes = t.gh.writes.length;
+
+    await t.store.listCards(project);
+
+    expect(t.gh.writes.slice(writes)).toEqual([]);
   });
 });

@@ -1,11 +1,14 @@
 import {
   BacklogLane,
+  CARD_PRIORITIES,
   CARD_STATUSES,
   Card,
+  CardPriority,
+  CardRank,
   type CardStatus,
   type CardType,
-  isLegacyCardId,
-  issueCardId,
+  normalizeCardPriority,
+  type PriorityFields,
 } from "@boros/shared";
 import YAML from "yaml";
 
@@ -16,7 +19,7 @@ const ACCEPTANCE = "## Acceptance criteria";
 /** The single-select fields of a project's board (ADR 0037) and their options. */
 export const BOARD_FIELDS = {
   status: { name: "Card status", options: [...CARD_STATUSES] },
-  priority: { name: "Priority", options: ["critical", "normal"] },
+  priority: { name: "Priority", options: [...CARD_PRIORITIES] },
   lane: { name: "Lane", options: [...BacklogLane.options] },
 } as const;
 
@@ -45,15 +48,16 @@ export function cardToIssue(
   mode: IssueMode = { kind: "labels" },
 ): { title: string; body: string; labels: string[] } {
   const native = mode.kind === "native";
-  // A card is its issue (ADR 0035): only an old card keeps its old id, as an alias, in the block.
-  const alias = legacyIdOf(card);
+  const { priority, rank } = normalizeCardPriority(card);
   const meta = {
-    ...(alias ? { id: alias } : {}),
+    id: card.id,
     project: card.project,
     repo: card.repo,
     type: card.type,
     risk: card.risk,
-    ...(native ? {} : { version: card.version, priorityCritical: card.priorityCritical }),
+    // Native: the priority lives on the board; the rank has no native place.
+    ...(native ? {} : { version: card.version, priority, priorityCritical: priority === "critical" }),
+    ...(rank !== null ? { rank } : {}),
     skills: card.skills,
     // Native: only the dependencies that have no issue to point to yet.
     ...(native
@@ -66,7 +70,6 @@ export function cardToIssue(
     writeScope: card.writeScope,
     ...(card.references.length > 0 ? { references: card.references } : {}),
     tokenBudget: card.tokenBudget,
-    ...(card.heartKind ? { heartKind: card.heartKind } : {}),
     ...(card.backlog && !native ? { backlog: card.backlog } : {}),
     createdAt: card.createdAt,
   };
@@ -75,16 +78,11 @@ export function cardToIssue(
     ...(card.description ? [DESCRIPTION, card.description.trim(), ""] : []),
     ...(card.acceptance.length > 0 ? [ACCEPTANCE, ...card.acceptance.map((a) => `- ${a}`)] : []),
   ].join("\n");
-  return { title: card.title, body, labels: native ? [] : labelsFor(card) };
-}
-
-/** The old `AREA-N` id of a card created before ADR 0035, if it has one. */
-export function legacyIdOf(card: Pick<Card, "id" | "alias">): string | undefined {
-  return card.alias ?? (isLegacyCardId(card.id) ? card.id : undefined);
+  return { title: `${card.id} ${card.title}`, body, labels: native ? [] : labelsFor(card) };
 }
 
 export function labelsFor(
-  card: Pick<Card, "status" | "type" | "risk" | "version" | "priorityCritical" | "backlog">,
+  card: Pick<Card, "status" | "type" | "risk" | "version" | "backlog"> & Partial<PriorityFields>,
 ): string[] {
   const labels = [
     `status:${card.status}`,
@@ -92,19 +90,36 @@ export function labelsFor(
     `risk:${card.risk}`,
     `version:${card.version}`,
   ];
-  if (card.priorityCritical) labels.push("priority:critical");
+  if (normalizeCardPriority(card).priority === "critical") labels.push("priority:critical");
   // The lane label only while the card is in the backlog: a promoted card loses it.
   if (card.status === "backlog" && card.backlog) labels.push(`backlog:${card.backlog}`);
   return labels;
 }
 
 /** The board values of a card: the lane only while it is in the backlog. */
-export function boardValuesFor(card: Pick<Card, "status" | "priorityCritical" | "backlog">): BoardValues {
+export function boardValuesFor(
+  card: Pick<Card, "status" | "backlog"> & Partial<PriorityFields>,
+): BoardValues {
   return {
     status: card.status,
-    priority: card.priorityCritical ? "critical" : "normal",
+    priority: normalizeCardPriority(card).priority,
     lane: card.status === "backlog" && card.backlog ? card.backlog : null,
   };
+}
+
+/**
+ * The status a closed card's board field must be given when it holds another one (FIX-131): the closing reason wins
+ * over the board (ADR 0037), so a board left at `ready` or `in_progress` follows the issue to done or cancelled. Null
+ * when the card is open, the board agrees, or the issue has no board status to correct.
+ */
+export function closedBoardDrift(
+  card: Pick<Card, "status">,
+  board: Partial<Record<BoardFieldKey, string>> | undefined,
+): "done" | "cancelled" | null {
+  if (card.status !== "done" && card.status !== "cancelled") return null;
+  const current = board?.status;
+  if (current === undefined || current === card.status) return null;
+  return card.status;
 }
 
 /** Done closes as completed, cancelled as not planned; every other status keeps the issue open. */
@@ -130,17 +145,8 @@ export function cardIdOfTitle(title: string): string | null {
   return id ?? null;
 }
 
-/** The old id an issue's card block holds (ADR 0035: an alias of the card), if any. */
-export function legacyIdOfBody(body: string): string | null {
-  const block = new RegExp(`\`\`\`${FENCE}\\n([\\s\\S]*?)\\n\`\`\``).exec(body)?.[1];
-  const id = block ? /^id: "?([A-Z][A-Z0-9]*-\d+)"?$/m.exec(block)?.[1] : undefined;
-  return id ?? null;
-}
-
 export interface IssueInput {
   number: number;
-  /** The name of the project's repository the issue is in; the card block's `repo` without it. */
-  repo?: string;
   html_url: string;
   title: string;
   body?: string | null;
@@ -155,8 +161,6 @@ export interface IssueInput {
   /** Ids of the cards this one is blocked by (native issue dependencies). */
   blockedBy?: string[];
 }
-
-const PRIORITY = new Set(["critical", "normal"]);
 
 export function issueToCard(issue: IssueInput): Card | null {
   const match = new RegExp(`\`\`\`${FENCE}\\n([\\s\\S]*?)\\n\`\`\``).exec(issue.body ?? "");
@@ -175,9 +179,7 @@ export function issueToCard(issue: IssueInput): Card | null {
     .filter((l) => l.startsWith("- "))
     .map((l) => l.slice(2).trim());
   const description = body.split(DESCRIPTION)[1]?.split(ACCEPTANCE)[0]?.trim();
-  // The card is its issue; an old id in the block is an alias that still names it.
-  const alias = typeof meta.id === "string" && isLegacyCardId(meta.id) ? meta.id : undefined;
-  const id = issueCardId(issue.repo ?? String(meta.repo ?? ""), issue.number);
+  const id = String(meta.id ?? "");
   const status: CardStatus =
     issue.state === "closed"
       ? issue.state_reason === "not_planned" || labelStatus === "cancelled" || boardStatus === "cancelled"
@@ -189,21 +191,18 @@ export function issueToCard(issue: IssueInput): Card | null {
   // listed so its id is never reused.
   const closed = status === "cancelled" || status === "done";
   const lane = BacklogLane.safeParse(issue.board?.lane ?? meta.backlog ?? label("backlog:"));
-  const boardPriority = issue.board?.priority;
-  const priorityCritical =
-    boardPriority && PRIORITY.has(boardPriority)
-      ? boardPriority === "critical"
-      : labelNames.includes("priority:critical") || meta.priorityCritical === true;
+  const priority = issuePriority(issue.board?.priority, labelNames, meta);
+  const rank = CardRank.safeParse(meta.rank ?? null);
   const metaDeps = Array.isArray(meta.dependsOn) ? meta.dependsOn.map(String) : [];
   const dependsOn = [...new Set([...(issue.blockedBy ?? []), ...metaDeps])];
   const parsed = Card.safeParse({
     ...meta,
     version: issue.milestone ?? label("version:") ?? meta.version,
-    priorityCritical,
+    priority,
+    rank: rank.success ? rank.data : null,
+    priorityCritical: priority === "critical",
     dependsOn,
-    id,
-    alias,
-    title: alias && issue.title.startsWith(`${alias} `) ? issue.title.slice(alias.length + 1) : issue.title,
+    title: issue.title.startsWith(`${id} `) ? issue.title.slice(id.length + 1) : issue.title,
     status,
     acceptance: acceptance && acceptance.length > 0 ? acceptance : inBacklog || closed ? [] : ["(see issue)"],
     ...(description ? { description } : {}),
@@ -214,6 +213,23 @@ export function issueToCard(issue: IssueInput): Card | null {
   // Only backlog and closed cards may lack a write scope: anything else could not be run.
   if (!inBacklog && !closed && parsed.data.writeScope.length === 0) return null;
   return parsed.data;
+}
+
+/**
+ * The board's value when it is a known priority; otherwise what the issue's labels or block say. Issues written before
+ * priority levels read as critical from the `priority:critical` label or `priorityCritical: true`; any other or
+ * missing value reads as normal.
+ */
+function issuePriority(
+  board: string | undefined,
+  labelNames: string[],
+  meta: Record<string, unknown>,
+): CardPriority {
+  const onBoard = CardPriority.safeParse(board);
+  if (onBoard.success) return onBoard.data;
+  if (labelNames.includes("priority:critical") || meta.priorityCritical === true) return "critical";
+  const inBlock = CardPriority.safeParse(meta.priority);
+  return inBlock.success ? inBlock.data : "normal";
 }
 
 function asStatus(value: string | undefined): CardStatus | undefined {

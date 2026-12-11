@@ -1,0 +1,81 @@
+{
+  "runs": {
+    "total_count": 1,
+    "workflow_runs": [
+      {
+        "id": 12733920000,
+        "name": "CI",
+        "head_branch": "feat/APP-4-thing",
+        "head_sha": "2222222222222222222222222222222222222222",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_attempt": 2,
+        "created_at": "2026-12-07T16:00:00Z",
+        "run_started_at": "2026-12-07T16:09:00Z"
+      }
+    ]
+  },
+  "jobs": [
+    {
+      "total_count": 2,
+      "jobs": [
+        {
+          "id": 35718300001,
+          "run_id": 12733920000,
+          "run_attempt": 1,
+          "name": "check",
+          "status": "completed",
+          "conclusion": "failure",
+          "started_at": "2026-12-07T16:00:05Z",
+          "steps": [
+            { "name": "Set up job", "status": "completed", "conclusion": "success", "number": 1 },
+            {
+              "name": "Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            { "name": "Run pnpm test", "status": "completed", "conclusion": "failure", "number": 7 },
+            { "name": "Run pnpm build", "status": "completed", "conclusion": "skipped", "number": 8 }
+          ]
+        },
+        {
+          "id": 35718300002,
+          "run_id": 12733920000,
+          "run_attempt": 2,
+          "name": "check",
+          "status": "completed",
+          "conclusion": "failure",
+          "started_at": "2026-12-07T16:09:05Z",
+          "steps": [
+            { "name": "Set up job", "status": "completed", "conclusion": "success", "number": 1 },
+            {
+              "name": "Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2
+            },
+            { "name": "Run pnpm test", "status": "completed", "conclusion": "failure", "number": 7 },
+            { "name": "Run pnpm build", "status": "completed", "conclusion": "skipped", "number": 8 }
+          ]
+        }
+      ]
+    }
+  ],
+  "annotations": {
+    "35718300002": [
+      {
+        "path": "apps/heart/src/scheduler/select.test.ts",
+        "annotation_level": "failure",
+        "title": "apps/heart/src/scheduler/select.test.ts > select > picks the oldest ready card",
+        "message": "AssertionError: expected 'APP-2' to be 'APP-1'"
+      },
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "Process completed with exit code 1."
+      }
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-import type { Card, CardDetails, ServerMessage } from "@boros/shared";
+import type { Card, CardCost, CardDetails, ServerMessage } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { cardActions, cardSections, changesCardDetails, isOutsideTap, liveFields } from "./card-details";
 
@@ -56,7 +56,8 @@ const live = (extra: Partial<CardDetails> = {}): CardDetails => ({
   ...extra,
 });
 
-const liveValue = (d: CardDetails, label: string) => liveFields(d).find((f) => f.label === label)?.values;
+const liveValue = (d: CardDetails, label: string, cost?: CardCost) =>
+  liveFields(d, cost).find((f) => f.label === label)?.values;
 
 describe("a card's fields", () => {
   it("shows every field of the card", () => {
@@ -72,6 +73,7 @@ describe("a card's fields", () => {
       Repository: ["web"],
       Risk: ["high"],
       Version: ["v1"],
+      Priority: ["normal"],
       Status: ["Ready"],
       Lane: ["none"],
       Description: ["Let users reset it."],
@@ -84,6 +86,16 @@ describe("a card's fields", () => {
       References: ["me/other@abcdef1: src/reset.ts"],
       Issue: ["#12"],
     });
+  });
+
+  it("shows critical priority the same way for every card type", () => {
+    for (const type of ["feat", "fix", "chore"] as const)
+      expect(field(card({ type, priorityCritical: true }), "Priority")?.values).toEqual(["critical"]);
+  });
+
+  it("shows the priority level and rank", () => {
+    expect(field(card({ priority: "high", rank: 2 }), "Priority")?.values).toEqual(["high · rank 2"]);
+    expect(field(card({ priority: "low", rank: null }), "Priority")?.values).toEqual(["low"]);
   });
 
   it("marks the Risk field so the modal shows it as a chip", () => {
@@ -121,15 +133,31 @@ describe("a card's fields", () => {
 describe("a card's live state", () => {
   it("says not started for a card without a fang", () => {
     const fields = liveFields(live({ fang: null, tokens: null }));
-    expect(fields).toEqual([{ label: "Fang", values: ["not started"] }]);
+    expect(fields).toEqual([
+      { label: "Fang", values: ["not started"] },
+      { label: "Cost", values: ["unknown"] },
+    ]);
   });
 
-  it("shows tokens against the card's budget", () => {
-    expect(liveValue(live(), "Tokens")).toEqual(["12,500 of 300,000 budget"]);
+  it("shows tokens without any budget", () => {
+    expect(liveValue(live(), "Tokens")).toEqual(["12,500"]);
+    expect(JSON.stringify(liveFields(live()))).not.toMatch(/budget/i);
   });
 
   it("says when a fang has not reported tokens yet", () => {
-    expect(liveValue(live({ tokens: null }), "Tokens")).toEqual(["none reported of 300,000 budget"]);
+    expect(liveValue(live({ tokens: null }), "Tokens")).toEqual(["none reported"]);
+  });
+
+  it("shows the actual cost of the card per phase, unknown when a price is missing", () => {
+    const cost = {
+      project: "app",
+      card: "APP-1",
+      phases: [
+        { phase: "implement", costUsd: 1.5, calls: 3, unknownCostCalls: 0 },
+        { phase: "review", costUsd: null, calls: 1, unknownCostCalls: 1 },
+      ],
+    };
+    expect(liveValue(live(), "Cost", cost)).toEqual(["implement: $1.50", "review: unknown"]);
   });
 
   it("shows the question, error, report and changed files", () => {

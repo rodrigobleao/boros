@@ -60,6 +60,15 @@ export type BacklogLane = z.infer<typeof BacklogLane>;
 export const WriteScope = z.array(z.string()).min(1);
 export const Acceptance = z.array(z.string()).min(1);
 
+/** How urgent a card is: the scheduler and the merge queue order cards by it, critical first. */
+export const CARD_PRIORITIES = ["critical", "high", "normal", "low"] as const;
+export const CardPriority = z.enum(CARD_PRIORITIES);
+export type CardPriority = z.infer<typeof CardPriority>;
+
+/** A card's place among cards of the same priority (1 first); null when it has none. */
+export const CardRank = z.number().int().positive().nullable();
+export type CardRank = z.infer<typeof CardRank>;
+
 export const Card = z.object({
   /** Its issue, `<repo>#<number>` (ADR 0035); an `AREA-N` id only in cards stored before that. */
   id: z.string().refine((id) => ISSUE_CARD_ID.test(id) || LEGACY_CARD_ID.test(id), "repo#number or AREA-N"),
@@ -72,6 +81,16 @@ export const Card = z.object({
   risk: Risk,
   status: CardStatus,
   version: z.string(),
+  /**
+   * Optional in the type until the sweep that removes `priorityCritical` (writers may still omit it); parsing fills
+   * the default, and storage reads every card through normalizeCardPriority.
+   */
+  priority: CardPriority.default("normal").optional(),
+  rank: CardRank.default(null).optional(),
+  /**
+   * Derived alias of `priority === "critical"`, kept until a later sweep removes it: storage writes it back from
+   * `priority` (normalizeCardPriority). Read `priority` in new code.
+   */
   priorityCritical: z.boolean().default(false),
   skills: z.array(z.string()),
   dependsOn: z.array(z.string()),
@@ -90,10 +109,76 @@ export const Card = z.object({
   /** Reference implementations the card ports (strike): read-only checkouts pinned to a commit. */
   references: z.array(Reference).default([]),
   issue: z.object({ number: z.number().int(), url: z.string() }).optional(),
-  /** A card the heart runs itself, never a fang: a rescue, a prey adoption or a lessons pull request. */
-  heartKind: z.enum(["rescue", "adopt", "lessons"]).optional(),
+  /**
+   * Board only, never stored (FIX-69): a Ready card's place in the queue of cards waiting to start (1 starts first)
+   * and why it waits there.
+   */
+  startQueue: z.object({ position: z.number().int().positive(), reason: z.string() }).optional(),
+  /** Board only, never stored (FIX-69): when a done or cancelled card was merged or closed, if boros recorded it. */
+  doneAt: z.string().optional(),
 });
 export type Card = z.infer<typeof Card>;
+
+/** A card's priority fields, as stored. */
+export type PriorityFields = Pick<Card, "priority" | "rank" | "priorityCritical">;
+
+/**
+ * A card's priority, whichever field set it: `priorityCritical` wins when a writer that only knows it set it
+ * (true: critical; false on a critical card: back to normal); a missing priority reads as normal.
+ */
+export function cardPriority(card: Partial<PriorityFields>): CardPriority {
+  if (card.priorityCritical === true) return "critical";
+  if (card.priorityCritical === false && card.priority === "critical") return "normal";
+  return card.priority ?? "normal";
+}
+
+/** The card with `priority` and `rank` set and `priorityCritical` equal to `priority === "critical"`. */
+export function normalizeCardPriority<C extends Partial<PriorityFields>>(
+  card: C,
+): C & { priority: CardPriority; rank: CardRank; priorityCritical: boolean } {
+  const priority = cardPriority(card);
+  return { ...card, priority, rank: card.rank ?? null, priorityCritical: priority === "critical" };
+}
+
+/** The card with a new priority, its alias kept equal: the way new code changes a card's priority. */
+export function withCardPriority<C extends Partial<PriorityFields>>(
+  card: C,
+  priority: CardPriority,
+): C & { priority: CardPriority; priorityCritical: boolean } {
+  return { ...card, priority, priorityCritical: priority === "critical" };
+}
+
+/**
+ * A change of a card's priority, as an edit or a head action gives it: `priority` and `rank` (null: no rank), or
+ * `priorityCritical` from a writer that only knows the old flag. Absent fields keep the card's own.
+ */
+export interface PriorityChange {
+  priority?: CardPriority | undefined;
+  rank?: CardRank | undefined;
+  priorityCritical?: boolean | undefined;
+}
+
+/**
+ * The card with a priority change applied and its fields normalised: `priority` wins over `priorityCritical`, and
+ * `priorityCritical: false` on a critical card brings it back to normal.
+ */
+export function withPriorityChange<C extends Partial<PriorityFields>>(
+  card: C,
+  change: PriorityChange,
+): C & { priority: CardPriority; rank: CardRank; priorityCritical: boolean } {
+  const current = cardPriority(card);
+  const fromFlag =
+    change.priorityCritical === undefined
+      ? current
+      : change.priorityCritical
+        ? "critical"
+        : current === "critical"
+          ? "normal"
+          : current;
+  const priority = change.priority ?? fromFlag;
+  const rank = change.rank !== undefined ? change.rank : (card.rank ?? null);
+  return { ...card, priority, rank, priorityCritical: priority === "critical" };
+}
 
 /**
  * A card and its live state, secrets masked (GET /api/cards/:project/:id). Without a fang session every live field
@@ -166,6 +251,30 @@ export const DOOR_TYPES = ["one-way", "two-way"] as const;
 export const DoorType = z.enum(DOOR_TYPES);
 export type DoorType = z.infer<typeof DoorType>;
 
+/**
+ * What an agent attempt is doing, as the supervision layer sees it (HEART-107). Only `stalled` makes the ladder step
+ * in; the waiting states never count as a stall.
+ */
+export const ATTEMPT_STATES = [
+  "working",
+  "running-tool",
+  "waiting-model",
+  "waiting-quota",
+  "waiting-network",
+  "waiting-user",
+  "stalled",
+] as const;
+export const AttemptState = z.enum(ATTEMPT_STATES);
+export type AttemptState = z.infer<typeof AttemptState>;
+
+/**
+ * The supervision ladder's steps (HEART-107): (a) nudge, (b) kill-and-resume, (c) escalate, and the attempt cap's
+ * resume-with-wrap-up. Each step taken is recorded on its attempt.
+ */
+export const LADDER_STEPS = ["nudge", "kill-and-resume", "resume-with-wrap-up", "escalate"] as const;
+export const LadderStep = z.enum(LADDER_STEPS);
+export type LadderStep = z.infer<typeof LadderStep>;
+
 /** Where a decision came from: a research session, the judge, a fang's final report, or the user's swap. */
 export const DECISION_ORIGINS = ["research", "judge", "report", "swap"] as const;
 export const DecisionOrigin = z.enum(DECISION_ORIGINS);
@@ -220,6 +329,11 @@ export const AUDITED_ACTIONS = [
   "close_card",
   "retry_card",
   "reply_fang",
+  // One entry for every card it changed (HEART-136): `card` lists their ids, separated by ", ".
+  "set_priority",
+  // The user's own actions on the sweep ledger from the digest (HEART-126): undone like a head's.
+  "promote_sweep_item",
+  "drop_sweep_item",
 ] as const;
 export const AuditedAction = z.enum(AUDITED_ACTIONS);
 export type AuditedAction = z.infer<typeof AuditedAction>;
@@ -283,6 +397,56 @@ export const DigestDay = z.object({
 });
 export type DigestDay = z.infer<typeof DigestDay>;
 
+/** An open item of a project's sweep ledger (HEART-108), as the digest lists it. */
+export const SweepLedgerItem = z.object({
+  id: z.number().int().positive(),
+  title: z.string(),
+  path: z.string(),
+  detail: z.string(),
+  kind: z.string(),
+  /** The card whose fang found it. */
+  card: z.string(),
+  /** Why it was swept rather than made a card. */
+  reason: z.string(),
+  /** How many sweeps failed it. */
+  failures: z.number().int().nonnegative(),
+  createdAt: z.string(),
+});
+export type SweepLedgerItem = z.infer<typeof SweepLedgerItem>;
+
+/** How the sweep ledger does (HEART-126): over the last 7 days, and over every sweep. */
+export const SweepMetrics = z.object({
+  /** Items recorded in the last 7 days. */
+  findings: z.number().int().nonnegative(),
+  /** Cards merged in the last 7 days. */
+  merged: z.number().int().nonnegative(),
+  /** findings / merged; null with no merge. */
+  findingsPerMergedCard: z.number().nonnegative().nullable(),
+  /** Sweep cards that took items. */
+  sweeps: z.number().int().nonnegative(),
+  /** Items those sweep cards took, each counted with its last sweep. */
+  sweptItems: z.number().int().nonnegative(),
+  /** sweptItems / sweeps; null before any sweep. */
+  itemsPerSweep: z.number().nonnegative().nullable(),
+  /** Items that ended: done, obsolete or promoted. */
+  ended: z.number().int().nonnegative(),
+  obsolete: z.number().int().nonnegative(),
+  /** obsolete / ended; null while none ended. */
+  obsoleteShare: z.number().min(0).max(1).nullable(),
+});
+export type SweepMetrics = z.infer<typeof SweepMetrics>;
+
+/** The digest's sweep section (HEART-126): the open ledger, each item promotable or droppable, and its metrics. */
+export const DigestSweep = z.object({
+  open: z.array(SweepLedgerItem),
+  metrics: SweepMetrics,
+});
+export type DigestSweep = z.infer<typeof DigestSweep>;
+
+/** POST /api/projects/:slug/sweep/:item/drop: why the item is no longer worth fixing. */
+export const DropSweepItemRequest = z.object({ reason: z.string().trim().min(1).max(500) });
+export type DropSweepItemRequest = z.infer<typeof DropSweepItemRequest>;
+
 export const Digest = z.object({
   project: z.string(),
   /** Open items, in the digest's order. */
@@ -295,6 +459,8 @@ export const Digest = z.object({
   stats: z.array(DigestDay),
   /** The latest digest sent for the project has not been opened yet. */
   unopened: z.boolean(),
+  /** The sweep ledger (HEART-126); absent from a heart that has none. */
+  sweep: DigestSweep.optional(),
 });
 export type Digest = z.infer<typeof Digest>;
 
@@ -323,6 +489,7 @@ export const NOTIFICATION_KIND_OF: Record<EventName, NotificationKind> = {
   "machine.problem": "failures",
   "disk.low": "failures",
   "main.red": "failures",
+  "breaker.opened": "failures",
   "digest.ready": "digest",
   "card.started": "progress",
   "card.pr_opened": "progress",

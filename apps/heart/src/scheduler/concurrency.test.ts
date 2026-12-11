@@ -481,3 +481,87 @@ describe("reservations for a card that waits for exclusive files (FIX-99)", () =
     ).toEqual(["NEW-1"]);
   });
 });
+
+describe("cards that add migrations (FIX-108)", () => {
+  /** The repository's tracked migrations: a registry next to a folder of numbered files. */
+  const files = new Map([
+    [
+      "boros",
+      [
+        "apps/heart/src/db/migrations.ts",
+        "apps/heart/src/db/migrations/0001-initial-schema.ts",
+        "apps/heart/src/db/migrations/0019-window-capacity.ts",
+        "apps/heart/src/db/migrations/migration.ts",
+      ],
+    ],
+  ]);
+  const strict = (shared = 1) => concurrencyRules({ mergeablePaths: [], exclusivePaths: [] }, shared, files);
+  const adds = (id: string, migration: string) =>
+    card({
+      id,
+      writeScope: ["apps/heart/src/db/migrations.ts", `apps/heart/src/db/migrations/${migration}`],
+    });
+
+  it("starts two cards that each add a migration and share no other file at once", () => {
+    for (const [x, y] of [
+      ["*-metrics.ts", "*-baseline.ts"],
+      ["0020-metrics.ts", "0020-baseline.ts"],
+      ["0020-metrics.ts", "*-baseline.ts"],
+    ] as const) {
+      const a = adds("A-1", x);
+      const b = adds("B-1", y);
+      expect([x, y, plan([a, b], [], strict()).picked.map((c) => c.id)]).toEqual([x, y, ["A-1", "B-1"]]);
+      expect([x, y, plan([b], [running(a)], strict()).picked.map((c) => c.id)]).toEqual([x, y, ["B-1"]]);
+    }
+  });
+
+  it("still locks a card that edits or deletes an existing migration", () => {
+    const edits = card({
+      id: "E-1",
+      writeScope: ["apps/heart/src/db/migrations.ts", "apps/heart/src/db/migrations/0019-window-capacity.ts"],
+    });
+    const other = card({ id: "O-1", writeScope: ["apps/heart/src/db/migrations/0019-window-capacity.ts"] });
+    expect(plan([adds("A-1", "*-metrics.ts")], [running(edits)], strict(3)).waiting.get("A-1")).toBe(
+      "it must not share apps/heart/src/db/migrations/0019-window-capacity.ts with E-1: exclusive path",
+    );
+    expect(plan([other], [running(edits)], strict(3)).waiting.get("O-1")).toContain("exclusive path");
+  });
+
+  it("still locks a scope over the whole migrations folder", () => {
+    const folder = card({ id: "F-1", writeScope: ["apps/heart/src/db/migrations/**"] });
+    const db = card({ id: "D-1", writeScope: ["apps/heart/src/db/**"] });
+    const a = adds("A-1", "*-metrics.ts");
+    expect(plan([a], [running(folder)], strict(3)).waiting.get("A-1")).toContain("exclusive path");
+    expect(plan([a], [running(db)], strict(3)).waiting.get("A-1")).toContain("exclusive path");
+  });
+
+  it("does not let two cards add a migration of the same name at once", () => {
+    const a = adds("A-1", "*-metrics.ts");
+    const b = adds("B-1", "0020-metrics.ts");
+    expect(plan([b], [running(a)], strict()).waiting.get("B-1")).toContain("A-1");
+  });
+
+  it("keeps a scheduler.exclusivePaths file inside the migrations exclusive, tracked or not", () => {
+    const r = concurrencyRules({ mergeablePaths: [], exclusivePaths: ["**/migrations/*-seed.ts"] }, 3, files);
+    expect(
+      plan([adds("B-1", "*-metrics.ts")], [running(adds("A-1", "0020-seed.ts"))], r).waiting.get("B-1"),
+    ).toContain("exclusive path");
+  });
+
+  it("keeps migrations of another layout exclusive", () => {
+    const django = new Map([["boros", ["app/migrations/0004_add_x.py"]]]);
+    const r = concurrencyRules({ mergeablePaths: [], exclusivePaths: [] }, 3, django);
+    const a = card({ id: "A-1", writeScope: ["app/migrations/0005_add_a.py"] });
+    const b = card({ id: "B-1", writeScope: ["app/migrations/*_add_b.py"] });
+    expect(plan([b], [running(a)], r).waiting.get("B-1")).toContain("exclusive path");
+  });
+
+  it("locks adding migrations when the repository's files are unknown", () => {
+    const unknown = concurrencyRules({ mergeablePaths: [], exclusivePaths: [] }, 3);
+    expect(
+      plan([adds("B-1", "*-baseline.ts")], [running(adds("A-1", "*-metrics.ts"))], unknown).waiting.get(
+        "B-1",
+      ),
+    ).toContain("exclusive path");
+  });
+});

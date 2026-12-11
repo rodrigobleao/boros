@@ -1,9 +1,7 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { HEALTH_CONTRACT_VERSION, HealthReport } from "@boros/shared";
 import { execa } from "execa";
-import { z } from "zod";
 import type { Db } from "../db/database";
+import { formatVersion, latestTag } from "../release/version";
 import { maskSecrets } from "../transcripts/mask";
 
 /**
@@ -12,11 +10,14 @@ import { maskSecrets } from "../transcripts/mask";
  */
 export const HEALTH_PROBE_TIMEOUT_MS = 1_000;
 
-export type Build = HealthReport["heart"];
+/** The booted build and the folder it runs from (`boros status`). */
+export type Build = HealthReport["heart"] & { checkout?: string };
 
 /**
  * What the heart runs: read it once at boot, because the checkout may move afterwards. The version is the release tag
- * of that commit (ADR 0042), else the package version.
+ * of that commit (ADR 0042), without `v`; outside a release, `<latest tag>-dev+<short sha>` (HEART-110), the latest
+ * tag being the newest release the commit contains (`0.0.0` before the first). Never the package version: every
+ * package.json says 0.0.0.
  */
 export async function readBuild(repo: string): Promise<Build> {
   const git = async (...args: string[]) => {
@@ -24,19 +25,17 @@ export async function readBuild(repo: string): Promise<Build> {
     return r.exitCode === 0 ? String(r.stdout).trim() : "";
   };
   const commit = (await git("rev-parse", "HEAD")) || null;
-  const tags = await git("tag", "--points-at", "HEAD", "--sort=-v:refname");
-  const release = tags.split("\n").find((t) => /^v\d+\.\d+\.\d+$/.test(t));
-  return { version: release?.slice(1) ?? (await packageVersion(repo)), commit };
+  if (!commit) return { version: "unknown", commit: null, checkout: repo };
+  const release = newestRelease(await git("tag", "--points-at", "HEAD"));
+  if (release) return { version: release, commit, checkout: repo };
+  const latest = newestRelease(await git("tag", "--merged", "HEAD", "--list", "v*")) ?? "0.0.0";
+  return { version: `${latest}-dev+${commit.slice(0, 7)}`, commit, checkout: repo };
 }
 
-async function packageVersion(repo: string): Promise<string> {
-  try {
-    const manifest = JSON.parse(await readFile(join(repo, "package.json"), "utf8"));
-    return z.object({ version: z.string().min(1) }).parse(manifest).version;
-  } catch {
-    // The report says so: an unreadable manifest must not make the heart look down.
-    return "unknown";
-  }
+/** The newest `vX.Y.Z` of git's tag list, without `v`; null when it has none. */
+function newestRelease(tags: string): string | null {
+  const newest = latestTag(tags.split("\n"));
+  return newest ? formatVersion(newest.version) : null;
 }
 
 /** A real, committed write: it fails on a full disk, a read-only or locked file and a closed database. */
@@ -66,8 +65,8 @@ export interface HealthSources {
   runningCards: number;
 }
 
-export function healthReport(s: HealthSources): HealthReport {
-  return HealthReport.parse({
+export function healthReport(s: HealthSources): HealthReport & { checkout?: string } {
+  const report = HealthReport.parse({
     contract: HEALTH_CONTRACT_VERSION,
     heart: s.build,
     uptimeSeconds: Math.floor(process.uptime()),
@@ -79,4 +78,6 @@ export function healthReport(s: HealthSources): HealthReport {
     },
     runningCards: s.runningCards,
   });
+  // Added beside the version 1 contract, whose readers ignore it.
+  return { ...report, checkout: s.build.checkout };
 }

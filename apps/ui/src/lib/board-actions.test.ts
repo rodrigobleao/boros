@@ -67,6 +67,46 @@ describe("the board's actions", () => {
     expect(t.notices()).toEqual(["A-1 cannot start yet: it waits for B-2 (ready)."]);
   });
 
+  it("rolls a bite the heart refused back with its reason", async () => {
+    const text = "A-1 cannot start: a kill switch is engaged.";
+    const t = setup(async () => ({
+      reply: text,
+      bite: { outcome: "refused", card: "A-1", text, startsWhen: null, startsAt: null },
+    }));
+    await biteCard(t.deps, "demo", "A-1");
+    expect(t.board.changes("demo")).toEqual([]);
+    expect(t.notices()).toEqual([text]);
+  });
+
+  it("queues a bite the heart deferred, with its reason and no notice", async () => {
+    const text = "A-1 waits: boros is updating. It starts by itself after the update restart.";
+    const t = setup(async () => ({
+      reply: text,
+      bite: {
+        outcome: "deferred",
+        card: "A-1",
+        text,
+        startsWhen: "after the update restart",
+        startsAt: null,
+      },
+    }));
+    await biteCard(t.deps, "demo", "A-1");
+    expect(t.board.changes("demo")).toEqual([{ kind: "queue", reason: text, cardId: "A-1" }]);
+    expect(t.deps.refresh).toHaveBeenCalledWith("demo");
+    expect(t.notices()).toEqual([]);
+  });
+
+  it("keeps a bite the heart started waiting for its new status", async () => {
+    const text = "Next: A-1 Old (feat, v1).";
+    const t = setup(async () => ({
+      reply: text,
+      bite: { outcome: "started", card: "A-1", text, startsWhen: null, startsAt: null },
+    }));
+    await biteCard(t.deps, "demo", "A-1");
+    expect(t.board.changes("demo")).toEqual([{ kind: "bite", cardId: "A-1" }]);
+    expect(t.notices()).toEqual([]);
+  });
+
   it("rolls a bite back when the heart's answer has no reply", async () => {
     const t = setup(async () => null);
     await biteCard(t.deps, "demo", "A-1");

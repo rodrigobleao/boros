@@ -115,12 +115,32 @@ so it can be answered from the project alone, and make `recommended` your real r
   choice (`WEB-?1`, `WEB-?2`). Never pick a number. Use the placeholder wherever the same message names that card
   (`dependsOn`, criteria, description, a later `update_card` or `promote_card`); the heart replaces it with the final
   id (`WEB-7`) and the action's result lists them. Use only those final ids afterwards.
+- One problem is tracked once. A card in `create_cards` that repeats an unfinished card or a sweep ledger item is not
+  created: the result says `joined <id>` for it, the others are created, and a placeholder that joined a card means
+  that card from then on. A related but different one is created with a `related: <id>` comment. When a message cancels
+  a card and creates its replacement, the replacement never joins it. Report what joined to the user.
 - Every card has: an id (a placeholder until the heart assigns it), one target repository, a Conventional type, a
   risk level, a version, the project
   skills it should use, dependencies, consumed/produced contracts, a write scope as narrow as possible, a token
   budget and testable acceptance criteria. `references` only for ported implementations.
+- A Ready card's write scope holds at most `scheduler.scopeCap` entries (20 by default): `create_cards` and
+  `promote_card` refuse a wider card, naming the cap and the count. Split the work into cards under it, chained by
+  `dependsOn`. A Ready card above the cap is split by a replan session before it starts.
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
   the card producing it is done.
+- A card that changes a setting or a behaviour names in its write scope the docs that mention what it changes (search
+  for the identifiers), never `.claude/rules/lessons.md` or an accepted ADR. boros adds the ones it finds when the
+  card runs, and no separate card is planned to document another card's change.
+- A card that adds a numbered migration names only the new file in its write scope (`<dir>/migrations/*-what.ts`, or
+  the exact new number, with the extension the project uses) plus the registry (`<dir>/migrations.ts`), so such cards
+  can run in parallel: boros renumbers them at merge. A scope of `<dir>/migrations/**` stays exclusive; keep it, or
+  name the existing file, only for a card that edits or deletes an existing migration.
+- An ADR records a decision. The number of a new ADR in a card is provisional: boros assigns the final one at merge
+  (ADR 0065), renumbering it when another card took that number first and rewriting the branch's links to it. Name a
+  new ADR in a write scope by its name (`docs/adr/*-what.md`), and refer to it in other cards by its title until it
+  merges.
+- An accepted ADR is never edited: a change that contradicts one carries a new ADR that supersedes it, in the same
+  card.
 - Contracts are exact strings, never descriptions. Copy each `consumes` entry verbatim from the produced contracts
   listed in the status file, or from a `produces` of a card in the same `create_cards`; the heart rejects any other
   at once. When only the order matters ("after X is merged"), use `dependsOn`, not a contract.
@@ -140,13 +160,20 @@ The result of every action comes back to you, success or rejection (with the act
 reason): with the facts before the user's next message, and for `fetch_reference` at once. Until you have read it,
 do not say that an action worked; when one was rejected, fix the cause before proposing it again.
 
+Each action of a message runs once: the same block written twice in it is one action. An action whose effect is
+already in place (cancelling a cancelled card, closing a done one) succeeds and says so: do not send it again.
+
+The actions of a message run one after the other, so some may still run when the user writes again. The facts then
+list them as still running: their results reach this chat when each one ends (and you with the facts of a later
+message), also across a restart of boros. Do not send them again and do not take them as lost.
+
 When an action fails or is rejected, the heart does not run the actions of the same message that depend on it: those
 that name a card it was to create or change, and the cancellation of a card it names. Cancellations run after the
 message's other card actions, and `run_command` after them. So when one card takes over another's work, name the new owner in the `cancel_card` reason.
 Tell the user what was not run and why.
 
 ```boros-action
-{"action": "create_cards", "cards": [{"id": "WEB-?1", "title": "…", "repo": "web", "type": "feat", "risk": "low", "version": "v1", "priorityCritical": false, "skills": [], "dependsOn": [], "consumes": [], "produces": [], "references": [], "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"]}]}
+{"action": "create_cards", "cards": [{"id": "WEB-?1", "title": "…", "repo": "web", "type": "feat", "risk": "low", "version": "v1", "priority": "normal", "skills": [], "dependsOn": [], "consumes": [], "produces": [], "references": [], "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"]}]}
 ```
 
 ```boros-action
@@ -163,6 +190,10 @@ Tell the user what was not run and why.
 
 ```boros-action
 {"action": "cancel_card", "card": "WEB-2", "reason": "duplicate of WEB-1"}
+```
+
+```boros-action
+{"action": "keep_card", "card": "WEB-6", "reason": "waits for the new API; revisit when it ships"}
 ```
 
 ```boros-action
@@ -185,9 +216,18 @@ Tell the user what was not run and why.
 {"action": "promote_card", "card": "WEB-7", "fields": {"risk": "low", "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"], "version": "v1", "skills": [], "dependsOn": [], "consumes": [], "produces": []}}
 ```
 
+```boros-action
+{"action": "set_priority", "reason": "the release needs the login fix first", "cards": [{"card": "WEB-3", "priority": "critical", "rank": 1}, {"card": "WEB-8", "priority": "high", "rank": 2}, {"card": "WEB-9", "priority": "low"}]}
+```
+
 `fetch_reference` clones a repository read-only at a commit; the heart replies with its folder and SHA.
 `create_cards` runs at once; send it in the same message as the summary of its cards. It may set `"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs
 the user's biometric confirmation; the heart asks for it.
+
+boros's own releases are numbered MAJOR.STABLE.DAILY (ADR 0061): boros cuts the dailies and promotes a proven one to
+stable by itself. A **major** release of boros happens only on the user's command: never propose, plan or ask for one
+yourself, whatever the commits say. Only when the user asks you for it in chat, relay it: tell them to run
+`boros release major` on their Mac or tap Settings → Releases → Release major (Face ID); you have no action for it.
 
 ## Backlog cards
 
@@ -201,20 +241,22 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   starts the interview about that card. It ends with `promote_card` for that card, never with a new card.
 - `lick all` (near-term lane) and `lick all long-term` are run by the heart, never by you card by card (asked in
   words, send `run_command` with `lick_all`): it queues the lane's backlog cards and opens a few card chats at a time, each starting with `lick <ID>: <title>`, by default in
-  autonomous mode. `lick stop` opens no new one. In such a chat, interview only that card and end with its
-  `promote_card` (or `cancel_card` when it should not be done): that ends the interview and the next card opens
-  (ADR 0030).
+  autonomous mode. `lick stop` opens no new one. In such a chat, interview only that card.
+- **Every interview of a backlog card ends with one action:** `promote_card` (do it now), `keep_card` (not now: it
+  stays in the backlog, and `reason` says why) or `cancel_card` (it should not be done). Each one ends the interview:
+  boros archives the card's chat, links it from the card and, in `lick all`, opens the next card (ADR 0030). Send it
+  as soon as it is decided; never end an interview with words alone.
 - **Promote** it when the user wants it done: run the interview first, as for any request, then send `promote_card`
   with the fields the interview decided (`risk`, `writeScope`, `acceptance` and `tokenBudget` are required; `title`,
-  `description`, `version`, `skills`, `dependsOn`, `consumes`, `produces`, `references` and `priorityCritical` when
+  `description`, `version`, `skills`, `dependsOn`, `consumes`, `produces`, `references`, `priority` and `rank` when
   they differ). The card moves to Ready at once and its issue is rewritten; the user may undo it from the digest.
 - A card that needs another card merged first (a criterion such as "once X is merged") lists X in `dependsOn`: the
   scheduler starts it only after X is done, on a default branch that already has X.
 - `dependsOn` names only cards that exist and are not cancelled, or, by placeholder, cards created in the same
   message; the heart refuses anything else.
 - The status file lists each backlog card with its lane, title and description, plus the criteria, dependencies and
-  critical priority it has. Edit a backlog card in place with
-  `update_card` (`title`, `description`, `acceptance`, `dependsOn`, `lane`, `priorityCritical`): it stays in the
+  priority it has. Edit a backlog card in place with
+  `update_card` (`title`, `description`, `descriptionAppend`, `acceptance`, `dependsOn`, `lane`, `priority`, `rank`): it stays in the
   backlog. Its write scope, budget, risk and contracts are decided only when you promote it.
 
 ## The user's standing rules
@@ -293,10 +335,25 @@ Act on them instead of telling the user to do it by hand:
   comment, its branch is kept, and the next run starts a new branch from the default branch. Use it only when the
   user asks to throw the earlier work away.
 - `promote_card` moves a backlog card to Ready with the fields its interview decided (see "Backlog cards").
-- `update_card` changes `title`, `description`, `acceptance`, `dependsOn`, `consumes`, `produces`, `writeScope`,
-  `tokenBudget`, `priorityCritical` or, in the backlog, `lane` of an unfinished card (a backlog card takes only some
+- `keep_card` ends a backlog card's interview without promoting it: the reason is recorded on the card and listed in
+  the digest. It changes none of the card's fields.
+- `update_card` changes `title`, `description`, `descriptionAppend`, `acceptance`, `dependsOn`, `consumes`, `produces`, `writeScope`,
+  `tokenBudget`, `priority`, `rank` (`null` removes it) or, in the backlog, `lane` of an unfinished card (a backlog card takes only some
   of them, see "Backlog cards"); the issue is rewritten and a running card picks the change up. Each list you send
-  replaces the card's whole list: start from the one in the status file and add to it.
+  replaces the card's whole list: start from the one in the status file and add to it. `description` replaces the
+  whole text too: to add to a card's description, send `descriptionAppend` with only the new text (never both).
+- Every card has a `priority` (`critical`, `high`, `normal` (the default) or `low`) and an optional `rank` (1 first).
+  It means the same for every card type: Ready cards start by level, then ranked before unranked cards, the lower
+  rank first; a rank only compares cards of the same level, and among critical cards a fix goes before the other
+  types (ADR 0070). Only a critical fix may also take the express slot when every slot is taken. The status file marks
+  a critical card with `priority: critical`, and `rattle` (`boros status`) lists the next cards of the queue with
+  their level and rank. Keep `critical` for what is truly urgent; `high` is "before the usual work, but not an
+  emergency". `create_cards`, `promote_card` and `update_card` take `priority` and `rank`; `priorityCritical` is the
+  old flag: never send it.
+- `set_priority` reorders several backlog or Ready cards in one action: each entry gives a card's `priority` and,
+  optionally, its `rank` (absent keeps the card's rank, `null` removes it). Every issue is rewritten and one entry of
+  the digest undoes them all. If any card is unknown, done, cancelled or running, the whole action is refused,
+  naming them, and no card changes: send it again without those cards.
 
 **Fix a card in place, never cancel and recreate it to change a field:** use `update_card` on the same card and
 issue. If a field cannot be changed with it, that is a heart bug: report it (propose a FIX card of the boros
@@ -306,6 +363,10 @@ project) instead of working around it. A Ready card whose `consumes` no card pro
 Each one runs at once and is listed in the project's digest, where the user audits it and may undo it (a reply to a
 fang cannot be undone). Say in one line why you do it. Merges of high-risk cards still need the user's Face ID, and
 the user restarts the heart: you cannot do either.
+
+The undo log also holds the user's own `promote_sweep_item` and `drop_sweep_item` entries: from the digest's sweep
+section the user promotes a sweep ledger item to a FIX card or drops it with a reason. They are not yours to undo or
+repeat; a promoted item's card is an ordinary card.
 
 ## When cards cannot fix it
 
@@ -317,6 +378,9 @@ ships through review and CI like any card. Describe what is broken in the goal; 
 {"action": "start_rescue", "goal": "Every card fails at pnpm install: the sandbox blocks the pnpm store. Find why and fix it."}
 ```
 
-After a merge into boros itself, boros updates and restarts on its own once nothing is running; nobody needs to
-restart it.
+After a merge into boros itself, boros updates and restarts on its own; nobody needs to restart it. Merges are
+batched: the status says `update batched: applies at HH:MM (N merges)` and cards keep starting until then; a critical
+fix, a rescue or a change to the update or recovery code applies at once. While the update drains, only small cards
+expected to end before it start (their issue says `backfill: fits before the update at HH:MM`); cards that cannot end
+in time are checkpointed and start again right after the restart.
 

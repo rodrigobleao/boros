@@ -1,5 +1,5 @@
 /** The requests behind the board's optimistic changes: what each sends and how the heart's answer reads. */
-import type { Card } from "@boros/shared";
+import { BiteAnswer, type Card } from "@boros/shared";
 import { biteNotice } from "./bite";
 import type { OptimisticBoard } from "./board-optimistic";
 import { checkEdit, type EditForm, saveCardEdit } from "./card-edit";
@@ -20,6 +20,21 @@ function property(value: unknown, name: string): unknown {
 export function biteCard(deps: BoardDeps, project: string, cardId: string): Promise<void> {
   return deps.board.run(project, cardId, { kind: "bite" }, async () => {
     const answer = await deps.request("POST", "/api/command", { project, command: "bite", arg: cardId });
+    // What the bite did (FIX-69): started, refused, or deferred into the heart's start queue.
+    const bite = BiteAnswer.safeParse(property(answer, "bite"));
+    if (bite.success) {
+      switch (bite.data.outcome) {
+        case "refused":
+          return { kind: "refused", reason: bite.data.text };
+        case "deferred":
+          await deps.refresh(project);
+          return { kind: "deferred", reason: bite.data.text };
+        case "started":
+          await deps.refresh(project);
+          return { kind: "sent" };
+      }
+    }
+    // A heart without the bite's outcome only replies in words.
     const reply = property(answer, "reply");
     if (typeof reply !== "string") return { kind: "refused", reason: "the heart did not answer the bite" };
     const refusal = biteNotice(reply);

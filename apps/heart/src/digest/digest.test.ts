@@ -219,3 +219,83 @@ describe("the digest", () => {
     ]);
   });
 });
+
+describe("releases in the digest (HEART-110)", () => {
+  it("records a promotion as an action to undo and a major as a note, and a sync keeps them", async () => {
+    const t = setup();
+    t.digest.recordRelease("app", {
+      tag: "v0.4.0",
+      title: "v0.3.5 promoted to stable v0.4.0",
+      detail: "ran 96 hours healthy",
+      undoable: true,
+    });
+    t.digest.recordRelease("app", {
+      tag: "v1.0.0",
+      title: "Major release v1.0.0",
+      detail: "on your command",
+      undoable: false,
+    });
+    await t.digest.sync("app");
+    const view = await t.digest.view("app");
+    expect(view.items.map((i) => [i.kind, i.ref, i.verbs])).toEqual([
+      ["action", "release:v0.4.0", ["undo"]],
+      ["note", "release:v1.0.0", []],
+    ]);
+  });
+});
+
+describe("the sweep section (HEART-126)", () => {
+  const sweep = {
+    open: [
+      {
+        id: 4,
+        title: "Stale flag",
+        path: "docs/ops.md",
+        detail: "names --old",
+        kind: "docs",
+        card: "APP-1",
+        reason: "docs",
+        failures: 0,
+        createdAt: "2026-12-03T00:00:00.000Z",
+      },
+    ],
+    metrics: {
+      findings: 6,
+      merged: 4,
+      findingsPerMergedCard: 1.5,
+      sweeps: 2,
+      sweptItems: 7,
+      itemsPerSweep: 3.5,
+      ended: 8,
+      obsolete: 2,
+      obsoleteShare: 0.25,
+    },
+  };
+
+  it("shows the open ledger and its metrics in the digest", async () => {
+    const t = setup();
+    t.sources.sweep = sweep;
+    expect((await t.digest.view("app")).sweep).toEqual(sweep);
+  });
+
+  it("lists each open item with promote and drop, then the metrics, in the digest's text", async () => {
+    const t = setup();
+    t.sources.sweep = sweep;
+    expect(digestText(await t.digest.view("app"))).toContain(
+      [
+        "Sweep ledger (1 open):",
+        "  sweep #4 Stale flag (docs/ops.md) [promote, drop]",
+        "  1.5 findings per merged card this week (6/4), 3.5 items per sweep, 25% obsolete",
+      ].join("\n"),
+    );
+  });
+
+  it("leaves the section out of the text while the ledger never held anything", async () => {
+    const t = setup();
+    t.sources.sweep = {
+      open: [],
+      metrics: { ...sweep.metrics, findings: 0, sweeps: 0, sweptItems: 0, ended: 0, obsolete: 0 },
+    };
+    expect(digestText(await t.digest.view("app"))).not.toContain("Sweep ledger");
+  });
+});

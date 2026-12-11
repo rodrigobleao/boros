@@ -1,0 +1,508 @@
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import {
+  type Card,
+  type ChatMode,
+  DEFAULT_CHAT_TITLE,
+  type RuntimeId,
+  type SessionInfo,
+  type Tier,
+} from "@boros/shared";
+import type { Heart } from "../heart";
+import { inspectorTools } from "../inspector/registry";
+import type { InspectorContext, InspectorTool } from "../inspector/types";
+import { projectContext } from "../project/context";
+import { cardChatTitle, titleFromMessage } from "../sessions/chats";
+import { typedCommand } from "../sessions/protocol";
+import { transcriptFile } from "../status/board";
+import { maskSecrets } from "../transcripts/mask";
+import { BOROS_HEAD_TITLE } from "./support";
+
+/** Head chats: Boros Heads, card chats, their facts and the messages boros adds to them. */
+export class HeartHeads {
+  /**
+   * The read-only inspector tools a session of this project gets (ADR 0049): a project's session reads its own
+   * project, a global one (null) every project. Every read goes through the database's reads or a service's.
+   */
+  inspectorTools(this: Heart, project: string | null): InspectorTool[] {
+    return inspectorTools(this.inspectorContext(project));
+  }
+
+  /** What the inspector tools of a session of this project read: the heart's own reads and services. */
+  inspectorContext(this: Heart, project: string | null): InspectorContext {
+    const db = this.d.db;
+    return {
+      project,
+      db: {
+        get: (sql, ...params) => db.get(sql, ...params),
+        all: (sql, ...params) => db.all(sql, ...params),
+        kvGet: (key) => db.kvGet(key),
+      },
+      cards: {
+        list: (slug) =>
+          db
+            .all<{ json: string; updated_at: string }>(
+              slug === null
+                ? "SELECT json, updated_at FROM cards ORDER BY project, rowid"
+                : "SELECT json, updated_at FROM cards WHERE project = ? ORDER BY rowid",
+              ...(slug === null ? [] : [slug]),
+            )
+            .map((r) => ({ card: JSON.parse(r.json) as Card, updatedAt: r.updated_at })),
+      },
+      sessions: this.sessions,
+      notifier: this.notifier,
+      digest: this.digest,
+      interviews: this.interviews,
+      usage: this.usage,
+      updater: this.updater,
+      settings: () => this.d.settings.get(),
+      scheduling: {
+        input: (cards) => this.schedulingInput(cards),
+        load: () => ({
+          active: this.activeCount(),
+          resuming: this.resumeList().length,
+          signals: this.signals(),
+        }),
+        allows: (slug, card) => this.economy.hungry(slug) && this.economy.eligible(slug)(card),
+        hold: (slug, card) => this.cardHold(slug, card),
+      },
+      // The inner backend, not the cached one: a finished state read there wakes the heart, and an inspector only reads.
+      checks: async (slug, card, branch) => {
+        const found = this.projects.list().find((p) => p.slug === slug);
+        if (!found) throw new Error(`project ${slug} is not registered`);
+        return this.d.backend.checks(found, card, branch);
+      },
+      paths: this.d.paths,
+      now: this.now,
+      build: () => this.build,
+      footprint: () => this.janitor.footprint(),
+    };
+  }
+
+  /**
+   * Why a Ready card may not start for a reason outside the scheduler's own functions: the same checks the tick makes
+   * (HeartScheduling.startable and tick), told in words. Null when none holds it.
+   */
+  cardHold(this: Heart, project: string, card: Card): string | null {
+    const key = `${project}/${card.id}`;
+    if (this.running.has(key)) return "it is starting now";
+    if (this.editing.has(key)) return "it is being edited";
+    if (this.scopePending(project, card.id)) return "the judge is deciding its refreshed write scope";
+    const safety = this.safetyHold(project, this.resumeList().includes(key));
+    if (safety) return safety;
+    const wake = this.wakeups.holding(project, card.id, this.now());
+    if (wake) return `quota: paused for the ${wake.window} window until ${wake.wakeAt}`;
+    const main = this.mainHold(project, card);
+    if (main) return main;
+    if (this.connectivity.isOffline()) return "offline: nothing new starts until the connection is back";
+    const reserve = this.connectivity.readReserve(this.d.settings.get().github.readReserve);
+    if (reserve) return `GitHub's read budget is low: nothing new starts until ${reserve.toISOString()}`;
+    if (this.updater.holding()) return "a self-update is due: new cards wait for the restart";
+    return null;
+  }
+
+  // ---------- heads ----------
+
+  /**
+   * The current Boros Head of a project, or the global head when project is null. Created on first use. Project-wide
+   * events go to it (ADR 0027).
+   */
+  head(
+    this: Heart,
+    projectSlug: string | null,
+    override?: { runtime: RuntimeId; tier: Tier },
+    seed?: string,
+  ): SessionInfo {
+    const key = projectSlug ?? "";
+    const existing = this.heads.get(key);
+    if (existing && !override) {
+      const info = this.sessions.get(existing);
+      if (info && info.state !== "ended") return info;
+    }
+    if (projectSlug !== null) {
+      const current = this.sessions.chats.currentBoros(projectSlug);
+      if (current) return this.reviveChat(current.sessionId, override, seed);
+      const id = randomUUID();
+      this.sessions.chats.register(id, projectSlug, "boros", null);
+      const info = this.spawnProjectHead(projectSlug, { id, title: BOROS_HEAD_TITLE, override });
+      this.heads.set(key, info.id);
+      return info;
+    }
+    // After a restart the interview continues where it stopped: seed the new head with the previous one.
+    if (!seed && !existing) seed = this.previousGlobalConversation();
+    const info = this.sessions.start({
+      project: null,
+      kind: "global",
+      role: "head",
+      risk: null,
+      title: BOROS_HEAD_TITLE,
+      cardId: null,
+      cwd: this.d.paths.settingsRepo,
+      level: "planner",
+      instructions:
+        this.instructions.global(this.projects.list()) +
+        (seed ? `\n\n---\n\n## Conversation so far\n${seed}` : ""),
+      readDirs: [
+        ...this.projects.list().flatMap((p) => p.repos.map((r) => r.path)),
+        this.d.paths.prey,
+        this.d.paths.references,
+        this.d.paths.status,
+      ],
+      skillDirs: [join(this.d.paths.brain, "skills")],
+      allowWebSearch: true,
+      override,
+    });
+    if (existing && override) this.sessions.end(existing);
+    this.heads.set(key, info.id);
+    return this.sessions.get(info.id) ?? info;
+  }
+
+  /** Start a project's head session: the chat's agent, in the project's main repository (read-only). */
+  spawnProjectHead(
+    this: Heart,
+    projectSlug: string,
+    opts: { id: string; title: string; seed?: string; override?: { runtime: RuntimeId; tier: Tier } },
+  ): SessionInfo {
+    const project = this.projects.get(projectSlug);
+    const [main, ...others] = project.repos;
+    if (!main) throw new Error(`project ${projectSlug} has no repository`);
+    const info = this.sessions.start({
+      id: opts.id,
+      project: projectSlug,
+      kind: "head",
+      role: "head",
+      risk: null,
+      title: opts.title,
+      cardId: null,
+      // The head runs in the project's main repository (read-only), so the runtime loads its own rules.
+      cwd: main.path,
+      level: "planner",
+      instructions:
+        this.instructions.head(
+          project,
+          this.d.settings.get(),
+          `${projectContext(project, this.prey, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
+        ) + (opts.seed ? `\n\n---\n\n## Conversation so far\n${opts.seed}` : ""),
+      readDirs: [
+        ...others.map((r) => r.path),
+        this.d.paths.prey,
+        this.d.paths.references,
+        this.status.dir(projectSlug),
+      ],
+      skillDirs: [join(this.d.paths.brain, "skills")],
+      allowWebSearch: true,
+      override: opts.override,
+    });
+    this.status.schedule(project);
+    return this.sessions.get(info.id) ?? info;
+  }
+
+  /**
+   * Run an open chat's head again, reseeded from the chat's own messages: after a restart, or with another model.
+   * The chat keeps its id, history and mode.
+   */
+  reviveChat(
+    this: Heart,
+    sessionId: string,
+    override?: { runtime: RuntimeId; tier: Tier },
+    seed?: string,
+  ): SessionInfo {
+    const info = this.sessions.get(sessionId);
+    const chat = this.sessions.chats.get(sessionId);
+    if (!info || !chat) throw new Error("unknown chat");
+    if (info.chat?.archivedAt) throw new Error("this chat is archived; it is in History");
+    if (this.sessions.isLive(sessionId) && !override) return info;
+    const history = seed ?? this.conversationOf(sessionId);
+    if (this.sessions.isLive(sessionId)) this.sessions.end(sessionId);
+    const started = this.spawnProjectHead(chat.project, {
+      id: sessionId,
+      title: info.title,
+      seed: history,
+      override,
+    });
+    if (chat.info.kind === "boros") this.heads.set(chat.project, sessionId);
+    return started;
+  }
+
+  /** A chat's own last messages, to seed its head. */
+  conversationOf(this: Heart, sessionId: string): string | undefined {
+    const text = this.sessions
+      .messages(sessionId)
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .slice(-30)
+      .map((m) => `${m.role}: ${m.text}`)
+      .join("\n");
+    return text || undefined;
+  }
+
+  /** The global head's previous conversation (project heads are revived from their own chat). */
+  previousGlobalConversation(this: Heart): string | undefined {
+    const last = this.d.db.get<{ id: string }>(
+      "SELECT id FROM sessions WHERE kind = ? AND project IS NULL ORDER BY started_at DESC LIMIT 1",
+      "global",
+    );
+    return last ? this.conversationOf(last.id) : undefined;
+  }
+
+  /** A fresh Boros Head: the old one moves to History and project-wide events go to the new one. */
+  newBorosHead(this: Heart, projectSlug: string): SessionInfo {
+    this.projects.get(projectSlug);
+    const current = this.sessions.chats.currentBoros(projectSlug);
+    if (current) this.archiveChat(current.sessionId);
+    this.heads.delete(projectSlug);
+    return this.head(projectSlug);
+  }
+
+  /** A free chat ("+"): titled from its first message unless the user names it. */
+  createChat(this: Heart, projectSlug: string, title?: string): SessionInfo {
+    this.projects.get(projectSlug);
+    const id = randomUUID();
+    this.sessions.chats.register(id, projectSlug, "free", null);
+    if (title) this.sessions.chats.setTitleSource(id, "user");
+    return this.spawnProjectHead(projectSlug, { id, title: title ?? DEFAULT_CHAT_TITLE });
+  }
+
+  /**
+   * The chat about a card: the open one if there is one (no head starts), else a new one titled
+   * "<ID> · <card title>", which opens with `message`.
+   */
+  async openCardChat(
+    this: Heart,
+    projectSlug: string,
+    cardId: string,
+    message?: string,
+    mode?: ChatMode,
+  ): Promise<{ session: SessionInfo; created: boolean }> {
+    const project = this.projects.get(projectSlug);
+    const open = this.sessions.chats.forCard(projectSlug, cardId);
+    const opened = open && this.sessions.get(open.sessionId);
+    if (opened) return { session: opened, created: false };
+    const card = await this.findCard(project, cardId);
+    // Two taps at once: the first to get here owns the chat.
+    const again = this.sessions.chats.forCard(projectSlug, cardId);
+    const raced = again && this.sessions.get(again.sessionId);
+    if (raced) return { session: raced, created: false };
+    const id = randomUUID();
+    this.sessions.chats.register(id, projectSlug, "card", cardId);
+    const spawned = this.spawnProjectHead(projectSlug, { id, title: cardChatTitle(card) });
+    // Set before the opening message, so the head's first questions already follow it.
+    const session = mode ? this.sessions.setChatMode(id, mode) : spawned;
+    if (message)
+      void this.chat(id, message).catch((e) => this.problem(e, `the opening message of ${cardId}'s chat`));
+    return { session, created: true };
+  }
+
+  /** The user renamed a chat: it is never renamed automatically again. */
+  renameChat(this: Heart, sessionId: string, title: string): SessionInfo {
+    const chat = this.sessions.chats.get(sessionId);
+    if (!chat) throw new Error("only a project's chats can be renamed");
+    this.sessions.chats.setTitleSource(sessionId, "user");
+    const info = this.sessions.setTitle(sessionId, title);
+    this.status.schedule(this.projects.get(chat.project));
+    return info;
+  }
+
+  /** Take a chat out of the sidebar: it stays readable in History. */
+  archiveChat(this: Heart, sessionId: string): SessionInfo | undefined {
+    const chat = this.sessions.chats.get(sessionId);
+    if (!chat) throw new Error("only a project's chats can be archived");
+    this.sessions.chats.archive(sessionId);
+    // A lick all interview the user drops (or whose card ended) frees its slot for the next card.
+    this.interviews.chatArchived(sessionId);
+    if (this.heads.get(chat.project) === sessionId) this.heads.delete(chat.project);
+    this.sessions.close(sessionId);
+    this.headNotes.delete(sessionId);
+    const project = this.projects.list().find((p) => p.slug === chat.project);
+    if (project) this.status.schedule(project);
+    return this.sessions.refresh(sessionId);
+  }
+
+  /** A message from the user in any chat tab. */
+  async chat(this: Heart, sessionId: string, text: string): Promise<void> {
+    const info = this.sessions.get(sessionId);
+    if (!info) throw new Error("unknown session");
+    await this.systemEvents.userMessage(this.hub, info, () => this.takeChat(sessionId, text));
+  }
+
+  async takeChat(this: Heart, sessionId: string, text: string): Promise<void> {
+    this.d.db.kvSet("activity.last", this.now().toISOString());
+    let info = this.sessions.get(sessionId);
+    if (!info) throw new Error("unknown session");
+    if (info.kind === "fang" || info.kind === "chew") {
+      if (this.runner.deliverReply(sessionId, text)) {
+        this.wake();
+        return;
+      }
+      if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
+      // A reviewer's output is a verdict, never a head's request: it takes no messages.
+      if (info.kind === "chew")
+        throw new Error("The reviewer works on its own. Write to the card's fang or to the boros chat.");
+      // Steering inside the card's scope; scope changes are redirected by the fang protocol itself.
+      void this.sessions.send(sessionId, text);
+      return;
+    }
+    if (info.kind === "head") {
+      if (info.chat?.archivedAt) throw new Error("this chat is archived; it is in History");
+      // After a restart the chat's head starts again from the chat's own messages.
+      if (!this.sessions.isLive(sessionId)) info = this.reviveChat(sessionId);
+    } else if (info.state === "ended") throw new Error("this chat has ended; it is in the Trail");
+    // A bare command typed in a head's chat runs at once. shed, evolve and the skills stay on their buttons.
+    const typed = typedCommand(text);
+    if (typed && (info.kind === "head" || info.kind === "global")) {
+      this.sessionMessage(info.project, sessionId, text, "user");
+      let reply: string;
+      try {
+        reply = await this.command(info.project, typed.command, typed.arg);
+      } catch (e) {
+        reply = `${typed.command} failed: ${e instanceof Error ? e.message : String(e)}`;
+      }
+      this.sessionMessage(info.project, sessionId, reply);
+      return;
+    }
+    if (info.kind === "head" && info.chat?.kind === "free" && info.chat.titleSource === "default") {
+      this.sessions.chats.setTitleSource(sessionId, "auto");
+      info = this.sessions.setTitle(sessionId, titleFromMessage(text));
+      if (info.project) this.status.schedule(this.projects.get(info.project));
+    }
+    if (info.kind === "head" && info.project) await this.refreshStatus(info.project);
+    if (info.kind === "rescue") {
+      // A conversation with the user; its output requests nothing from the heart.
+      await this.sessions.send(sessionId, text);
+      return;
+    }
+    await this.headTurn(info, text, "user");
+  }
+
+  /** Who answers a project head's questions: the user (manual) or the judge (autonomous). */
+  setChatMode(this: Heart, sessionId: string, mode: ChatMode): SessionInfo {
+    const info = this.sessions.setChatMode(sessionId, mode);
+    this.sessionMessage(
+      info.project,
+      sessionId,
+      mode === "autonomous"
+        ? "Autonomous mode: the judge answers this chat's next questions for you and records each answer as a provisional decision."
+        : "Manual mode: this chat's next questions wait for your answers.",
+    );
+    return info;
+  }
+
+  /** The board from GitHub and the status files from it, so a head never reads cards that changed or vanished. */
+  async refreshStatus(this: Heart, projectSlug: string): Promise<void> {
+    const project = this.projects.list().find((p) => p.slug === projectSlug);
+    if (!project) return;
+    await this.cards(project).catch((e) => this.problem(e, "card list"));
+    await this.status.write(project).catch((e) => this.problem(e, "status files"));
+  }
+
+  /** Where a project's status files are, for the head's instructions. */
+  statusFacts(this: Heart, projectSlug: string): string {
+    const dir = this.status.dir(projectSlug);
+    return `Card status (ADR 0012), refreshed by the heart on every card or session event and masked: ${join(dir, "cards.md")} (every unfinished card: status, question, last error, tokens, changed files, report); ${join(dir, transcriptFile("<CARD>"))} (last entries of each active card); ${join(dir, "chats.md")} (the project's open chats and the card or subject each is shaping: another chat may be working on the same card).`;
+  }
+
+  /**
+   * Sent to a head before a user message when there is something to tell: stuck cards and the outcome of its
+   * confirmed actions. Where the full status lives is in its instructions.
+   */
+  headFacts(this: Heart, info: SessionInfo): string | undefined {
+    if (info.kind !== "head" && info.kind !== "global") return undefined;
+    const orphan = `none:${info.project ?? ""}`;
+    const current = this.heads.get(info.project ?? "") === info.id;
+    const notes = [
+      ...(this.headNotes.get(info.id) ?? []),
+      ...(current ? (this.headNotes.get(orphan) ?? []) : []),
+    ];
+    this.headNotes.delete(info.id);
+    if (current) this.headNotes.delete(orphan);
+    const stuck = info.project ? this.status.summary(info.project) : "";
+    const offline = this.connectivity.statusLine();
+    const running = this.unfinishedActions(info.project, info.id, current);
+    if (!stuck && notes.length === 0 && !offline && running.length === 0) return undefined;
+    const lines = ["[boros facts, from the heart — not written by the user]"];
+    if (offline) lines.push(offline);
+    if (stuck && info.project)
+      lines.push(`Stuck cards (details in ${join(this.status.dir(info.project), "cards.md")}):\n${stuck}`);
+    if (notes.length > 0) lines.push(`Results of your actions:\n${notes.map((n) => `- ${n}`).join("\n")}`);
+    if (running.length > 0)
+      lines.push(
+        `Your actions still running (each result reaches this chat when it ends; do not send them again):\n${running.map((n) => `- ${n}`).join("\n")}`,
+      );
+    return lines.join("\n");
+  }
+
+  /**
+   * Tell a head something. With `sessionId` (the chat whose action it is about) only that chat hears it; without,
+   * it is project-wide and goes to the project's current Boros Head (ADR 0027).
+   */
+  noteForHead(this: Heart, projectSlug: string | null, note: string, sessionId?: string): void {
+    const target = sessionId ?? this.borosHeadId(projectSlug);
+    const key = target ?? `none:${projectSlug ?? ""}`;
+    this.headNotes.set(key, [...(this.headNotes.get(key) ?? []), note]);
+    // Kept in the chat: results of background work (an adoption) must survive a reload.
+    if (target) this.sessionMessage(projectSlug, target, note);
+    else this.systemMessage(projectSlug, note);
+  }
+
+  /** The chat project-wide events go to: the live Boros Head, or after a restart the stored current one. */
+  borosHeadId(this: Heart, projectSlug: string | null): string | undefined {
+    return (
+      this.heads.get(projectSlug ?? "") ??
+      (projectSlug ? this.sessions.chats.currentBoros(projectSlug)?.sessionId : undefined)
+    );
+  }
+
+  systemMessage(this: Heart, projectSlug: string | null, text: string, sessionId?: string): void {
+    const headId = sessionId ?? this.borosHeadId(projectSlug);
+    this.hub.publish(
+      {
+        type: "chat.message",
+        message: {
+          id: `sys-${Date.now()}-${Math.random()}`,
+          sessionId: headId ?? "",
+          role: "system",
+          text,
+          at: this.now().toISOString(),
+        },
+      },
+      projectSlug,
+    );
+  }
+
+  /** A message from the heart kept in a session's chat history. */
+  sessionMessage(
+    this: Heart,
+    projectSlug: string | null,
+    sessionId: string,
+    text: string,
+    role: "system" | "user" = "system",
+  ): void {
+    const message = {
+      id: randomUUID(),
+      sessionId,
+      role,
+      text: this.d.settings.get().transcripts.maskSecrets ? maskSecrets(text) : text,
+      at: this.now().toISOString(),
+    };
+    this.d.db.run(
+      "INSERT INTO messages (id, session_id, role, text, at) VALUES (?, ?, ?, ?, ?)",
+      message.id,
+      message.sessionId,
+      message.role,
+      message.text,
+      message.at,
+    );
+    this.hub.publish({ type: "chat.message", message }, projectSlug);
+  }
+
+  /** Model switch from the chat selector (decision 34). */
+  switchModel(this: Heart, sessionId: string, runtime: RuntimeId, tier: Tier): SessionInfo {
+    const info = this.sessions.get(sessionId);
+    if (!info) throw new Error("unknown session");
+    if (info.kind === "head") return this.reviveChat(sessionId, { runtime, tier });
+    if (info.kind === "global")
+      return this.head(info.project, { runtime, tier }, this.conversationOf(sessionId));
+    throw new Error(
+      "A running card switches model through a handoff: pause it (bask), then resume with another model.",
+    );
+  }
+}

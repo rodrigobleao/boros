@@ -1,0 +1,119 @@
+# Module map
+
+Where the code of the heart's three largest files went when HEART-106 split them by subject, so that cards on
+different subjects get write scopes that do not overlap and can run at once. Give a card the module of its subject
+as write scope, not the whole of `heart.ts` or `runner.ts`.
+
+`heart.ts` and `pipeline/runner.ts` keep only their class's fields, constructor (the wiring) and the few methods
+other modules reach through a `Pick<…>`. Every other method lives in a *mixin*: a class of methods on one subject that
+declare `this: Heart` (or `this: CardRunner`); `mixins()` in `heart/mixins.ts` copies them onto the class's base, so
+a method still calls the others as `this.x()`. Add a method to its subject's mixin (or a new mixin listed in the
+class's `extends mixins<…>(…)` and its `…Methods` interface), never to `heart.ts` or `runner.ts`.
+
+Paths are relative to `apps/heart/src/` unless they start with `apps/`, `brain/` or `scripts/`.
+
+## `heart.ts` (4502 lines → 750)
+
+| Module | Subject | Methods |
+| --- | --- | --- |
+| `heart/lifecycle.ts` (490) | Starting, recovering after a restart, stopping and draining the heart; its health and the connection. | `cardSessionProject`, `fangEvent`, `start`, `sweepDisk`, `removeEndedWorktree`, `recover`, `recoverCards`, `resumeList`, `saveResumeList`, `rememberResume`, `stop`, `brainVersion`, `health`, `resumeHeld`, `connectivityState`, `afterBoot`, `checkpointRunning`, `runningCards`, `idle`, `leases`, `refreshScopesOnce`, `carryOn`, `finishTurn`, `drainFang` |
+| `heart/cards.ts` (377) | The card cache and card status changes: what the tick reads and every write goes through. `boardView` adds what only the board shows: a queued Ready card's place and wait reason, a finished card's done time (FIX-69). `setCardStatus` is the one way a status changes, and records its `card.status_changed` event in the transaction that caches it (ADR 0072). | `cachedCard`, `cards`, `boardCards`, `boardView`, `doneTimes`, `cachedCards`, `replaceCards`, `cardMigrations`, `resumeMigrations`, `migrationLines`, `wake`, `tickSoon`, `cardStatuses`, `cardDetails`, `cacheCard`, `setCardStatus`, `dropWorktree`, `writeCachedCard`, `syncLease`, `repairLeases` |
+| `heart/heads.ts` (498) | Head chats: Boros Heads, card chats, their facts, inspector tools and the messages boros adds to them. | `inspectorTools`, `head`, `spawnProjectHead`, `reviveChat`, `conversationOf`, `previousGlobalConversation`, `newBorosHead`, `createChat`, `openCardChat`, `renameChat`, `archiveChat`, `chat`, `setChatMode`, `refreshStatus`, `statusFacts`, `headFacts`, `noteForHead`, `borosHeadId`, `systemMessage`, `sessionMessage`, `switchModel`, `inspectorContext`, `cardHold` |
+| `heart/interviews.ts` (302) | Head turns and interviews: lick all, quota pauses and the judge answering for the user. | `resumeInterviews`, `continueInterview`, `inBackground`, `headTurn`, `pauseInterview`, `continuePausedInterviews`, `answerForUser`, `researchInterview`, `interviewGaveUp` |
+| `heart/head-output.ts` (214) | Reading a head's reply: running the commands its actions name, confirming or rejecting the actions that wait for the user, and handing results back to the head. | `handleHeadOutput`, `runForHead`, `reportCommands`, `retryActions`, `listPendingActions`, `confirmation`, `approveAction`, `rejectAction`, `execute`, `serialized` |
+| `heart/head-batches.ts` (507) | The actions of one head message, persisted (FIX-104): each ends done, failed or not run and says so in its chat, also across a restart. | `openBatch`, `settleBatch`, `runBatch`, `runAction`, `startAction`, `endAction`, `queueForUser`, `confirmedAction`, `unfinishedActions`, `resumeHeadBatches`, `resumeBatch`, `reviveForResult`, `effectOf` |
+| `heart/actions.ts` (422) | Running head card actions at once (ADR 0026), their audit and undo. | `executeNow`, `audit`, `cancelCard`, `closeCard`, `commitOnDefaultBranch`, `undo` |
+| `heart/digest.ts` (221) | The digest the user audits and the summaries of eat and lick all runs. | `digestOf`, `digestAct`, `acknowledgeDigest`, `digestSources`, `runEnded`, `runFacts` |
+| `heart/card-changes.ts` (646) | Changing cards: scope widening, follow-ups, retries, edits, rescue, and the checks head actions share. | `widenScope`, `createFollowUps`, `makeCritical`, `retryCard`, `editCard`, `startRescue`, `shipRescue`, `abortRescue`, `unknownCards`, `newCard`, `ownProject`, `refuseDeadDependencies`, `refuseUnknownContracts`, `findCard`, `unfinishedCard`, `scopeRefresher`, `refreshScopes`, `refreshScopesInBackground`, `scopePass`, `freshScope`, `scopePending`, `replan` |
+| `heart/commands.ts` (352) | Commands the user and the heads send: eat, bite, bask, rattle and the rest. A bite starts, refuses or defers its card into the persisted start queue (FIX-69). | `command`, `bite`, `biteCard`, `eatReply`, `rattle`, `rattleAll`, `todayWeAreFeasting`, `setTodayWeAreFeasting` |
+| `heart/scheduling.ts` (1095) | The scheduler tick: which cards start, the express and urgent slots, and the merge lock. After the cards a restart interrupted, the cards bites deferred start in their queue's order (FIX-69). An eat stays on while a blocked card waits for its automatic retry (FIX-207). | `schedulingInput`, `mergeOutcome`, `pick`, `startable`, `reservedReason`, `resumeRecovered`, `startQueued`, `busyCards`, `resumeApproval`, `launch`, `withLatestEdits`, `mergeLock`, `signals`, `diskStatus`, `machineStatus`, `activeCount`, `expressBusy`, `resumeParked`, `startUrgent`, `startExpress`, `preemptForUrgent`, `markStarted`, `runningIn`, `tick`, `startDueRetries`, `reservationRound`, `releasedNow`, `testCombined`, `approveBatch`, `pruneQueue`, `lateTick`, `reconcileLeases`, `wakeDueQuota`, `quotaWaits` |
+| `heart/update-drain.ts` (113) | A batched self-update and its drain (FIX-75): what the restart waits for and which cards may still start. | `inReview`, `restartBlockers`, `runSamples`, `endsBefore`, `fitsBefore`, `overlapsRunning`, `noteBackfill`, `feastUpdate`, `updateStatus` |
+| `heart/quota.ts` (276) | Research sessions and waits for a runtime's quota, quota readings, and waking what waited. | `researchSessions`, `researchTurn`, `waitForResearchQuota`, `tellResearch`, `wakeResearch`, `cancelResearch`, `quotaReset`, `quotaRestored`, `limitsChanged`, `readQuotas`, `staleQuota`, `wakeInterviews`, `resumeQuota` |
+| `heart/problems.ts` (132) | Notifications and the problems the heart reports or files. | `notify`, `problem`, `reportProblem`, `machineProblem`, `fileProblem` |
+| `heart/main-health.ts` (644) | Main's health (FIX-110): watching each default branch, holding new cards while it is red, and its fix or revert. | `watchMain`, `observeMain`, `readMain`, `ciDidNotRun`, `suspectMain`, `mainFailure`, `openIncident`, `notifyIncident`, `fileMainFix`, `fileMainFixOnce`, `lastGreenBefore`, `fileFlaky`, `closeIncident`, `followIncidents`, `revertCulprit`, `mergeRevert`, `revertApproved`, `culpritOf`, `mainHold`, `mainFixes`, `startMainFixes`, `mainRedFor`, `mainKnownRedFor`, `mainGreenFor`, `runningWaits` |
+| `heart/releases.ts` (75) | boros's own releases as the heart sees them (HEART-110): what it runs, the major command and the digest. | `runningRelease`, `recordRelease`, `requestMajorRelease`, `undoRelease`, `releaseNotices` |
+| `heart/support.ts` (376) | The file's types, constants and helper functions (re-exported from `heart.ts` where they were exported). | — |
+| `heart.ts` | State, constructor and wiring and `now`, `scopeLabel`. | — |
+
+## `pipeline/runner.ts` (3452 lines → 170)
+
+| Module | Subject | Methods |
+| --- | --- | --- |
+| `pipeline/runner/control.ts` (152) | What the heart asks of running cards: their fang, cancelling, replies, approvals and pending requests. | `fangOf`, `question`, `cancel`, `amend`, `current`, `cancelledWhy`, `deliverReply`, `waiterFor`, `approve`, `isMerging`, `pendingApprovals`, `pendingScopes`, `decideScope`, `pendingWrites`, `decideWrite`, `activeCards` |
+| `pipeline/runner/parking.ts` (243) | Pausing cards for quota and parking them for other cards, and waking them again. | `wakeQuota`, `parkedCards`, `resumeParked`, `wakeParked`, `pausable`, `requestPause`, `pauseRequested`, `quotaBack`, `waitForQuota`, `takePause`, `park`, `catchUp` |
+| `pipeline/runner/branches.ts` (406) | Card branches, worktrees, pull requests and retries. | `prepareRetry`, `prepareScratch`, `checkpoint`, `isRetry`, `retryOf`, `saveRetry`, `branchOf`, `blockedWhy`, `interrupted`, `runBranch`, `openWorktree`, `pullRequest`, `mergedPullRequest`, `finishMerged`, `keepWork`, `rebaseRetry` |
+| `pipeline/runner/run.ts` (468) | Running a card from start to its outcome, and stopping it. | `run`, `blockCrashed`, `removeAgentTemp`, `execute`, `keepLessons`, `stop`, `cancelled` |
+| `pipeline/runner/approval.ts` (290) | CI, the user's approval and the merge. | `parkedApproval`, `canResumeApproval`, `resumeApproval`, `startMerging`, `approvalKey`, `keepApproval`, `approvedBefore`, `forgetApproval`, `swallow` |
+| `pipeline/runner/conversation.ts` (310) | The fang's conversation: its turns, facts and token budget. | `relatedFacts`, `converse`, `conversation`, `budgetOf`, `extendBudget`, `overrun`, `heartStop`, `blockCause` |
+| `pipeline/runner/decisions.ts` (264) | Questions the fang asks (the judge, research, the user) and its write requests. | `decide`, `research`, `recordDecisions`, `handleWrite`, `awaitWrite`, `writeApproved` |
+| `pipeline/runner/scope.ts` (380) | Widening a card's write scope while its fang runs. | `runningScopes`, `grantScope`, `widen`, `askUserScope`, `judgeScope`, `widenedFiles`, `askScope` |
+| `pipeline/runner/findings.ts` (220) | Findings and bugs the fang reports, and the recovery plan of a blocked card. | `followUp`, `reportBug`, `judgeDuplicates`, `planRecovery`, `planScopeRecovery` |
+| `pipeline/runner/reviewing.ts` (203) | The reviewer, the review round of a card run and the verifier of its findings (ADR 0048). | `chew`, `reviewRound`, `verify` |
+| `pipeline/runner/turns.ts` (195) | Keeping a card's turns alive: the stall watchdog, holds while offline and the switch to the next AI. | `watchedTurn`, `interruptStalled`, `untilStall`, `holdOffline`, `sendHeld`, `waitOnline`, `failOver` |
+| `pipeline/runner/support.ts` (430) | The file's types, constants and helper functions (re-exported from `pipeline/runner.ts` where they were exported). | — |
+| `pipeline/runner.ts` | State, constructor and wiring and `review`, `waitForChecks`, `awaitApproval`, `awaitingApproval`. | — |
+
+`heart/mixins.ts` holds `mixins()`, which both classes use. `pipeline/runner/failover.ts` and `pipeline/runner/resume.ts`
+(helpers, not mixins) came with HEART-17 and FIX-81 and stay as they are.
+
+## `heart.test.ts` (9276 lines)
+
+The shared setup (`setup`, `newCard`, `until`, `chatSays`, `createCards`, `report`, `approve`, `stopHeart`,
+`replaceHeart`) moved to `apps/heart/test/heart-setup.ts`. The `describe` blocks moved, unchanged, to:
+
+| Test file | Lines | `describe` blocks |
+| --- | --- | --- |
+| `heart.test.ts` | 1161 | heart end to end (fake agents, real git); run summaries (UI-35); scheduling safety; results of immediate head actions; write requests for protected paths |
+| `heart/cache-and-update.test.ts` | 776 | card cache and reconcile with GitHub (HEART-54); self-update while eat keeps starting cards (FIX-46) |
+| `heart/chats-and-machine.test.ts` | 391 | several head chats per project (ADR 0027); the machine (principles 7 and 9) |
+| `heart/decisions.test.ts` | 688 | interview questions (ADR 0021); the decision ledger (ADR 0025); the judge |
+| `heart/edits-and-audit.test.ts` | 519 | the user edits backlog and Ready cards; audit instead of approval (ADR 0026) |
+| `heart/fang-reports.test.ts` | 940 | problems a fang finds outside its scope; findings the fang judges against the open cards; CI on the pull request; a fang asking to widen its write scope; a card whose fang finishes past its token budget; a card that passes its token budget while its fang still asks (the FIX-28 sequence); findings about a file that changed on main since the card started; bugs found mid-run (report_bug) |
+| `heart/head-cards.test.ts` | 1102 | the head sees and acts on cards (ADR 0012); backlog cards (ADR 0020); a failed action stops the ones that depend on it (FIX-49) |
+| `heart/heart-cards.test.ts` | 711 | the lessons pull request; rescue sessions (ADR 0014); adopting prey items without agents (ADR 0016); card ids; cancelling a card; card branches |
+| `heart/lick-all.test.ts` | 519 | lick all: an interview queue over the backlog (ADR 0030); lick all when a head action fails (FIX-25) |
+| `heart/quota.test.ts` | 599 | a runtime quota exhausted while a card's question is researched; a runtime quota exhausted while a card runs; lick all across a quota pause (principle 5); quota without probes (HEART-14); quota readings that expire or belong to an old plan (FIX-90) |
+| `heart/retries.test.ts` | 1075 | retrying a blocked card; blocked-card recovery (ADR 0040) |
+| `heart/turns.test.ts` | 600 | a fang that makes no progress (HEART-66); losing the internet (FIX-77); routing on the AI list (ADR 0031) |
+| `heart/board-storage.test.ts` | 229 | a card storage migration under way (FIX-48); the board's cards never wait on GitHub (FIX-59) |
+
+## `db/migrations.ts` (435 lines)
+
+Each migration is its own file `db/migrations/NNNN-what.ts` exporting `migration` (version `NNNN`). `db/migrations.ts`
+lists them in the order they are applied, with the same versions as before; `db/migrations/migrations.test.ts` checks
+that the files and the list agree. A new migration is a new file with the next number, appended to the list.
+
+| Version | File |
+| --- | --- |
+| 1 | `db/migrations/0001-initial-schema.ts` |
+| 2 | `db/migrations/0002-catalog-becomes-prey.ts` |
+| 3 | `db/migrations/0003-decision-ledger.ts` |
+| 4 | `db/migrations/0004-audit-instead-of-approval.ts` |
+| 5 | `db/migrations/0005-head-chats.ts` |
+| 6 | `db/migrations/0006-interview-queue.ts` |
+| 7 | `db/migrations/0007-interview-quota-pause.ts` |
+| 8 | `db/migrations/0008-interview-retries.ts` |
+| 9 | `db/migrations/0009-usage-ledger.ts` |
+| 10 | `db/migrations/0010-card-ids.ts` |
+| 11 | `db/migrations/0011-runs.ts` |
+| 12 | `db/migrations/0012-card-recovery.ts` |
+| 13 | `db/migrations/0013-pending-lessons.ts` |
+| 14 | `db/migrations/0014-request-effort.ts` |
+| 15 | `db/migrations/0015-card-migrations.ts` |
+| 16 | `db/migrations/0016-merge-outcomes.ts` |
+| 17 | `db/migrations/0017-quota-fractions.ts` |
+
+## `brain/CHANGELOG.md`
+
+Unreleased entries are fragments, one file per card, under `brain/changelog.d/` (the `[Unreleased]` section moved
+there, one fragment per card it named). `scripts/changelog.mjs release <x.y.z>` assembles them into a version section
+of `brain/CHANGELOG.md`; the brain version is still the newest `## [x.y.z]` there.
+
+## What it changes for parallel cards
+
+The scheduler lets at most `scheduler.sharedFileConcurrency` (2) running cards share a file, and every shared file
+is a conflict to resolve at merge (FIX-87). Before the split, every card that changed the heart's behaviour named
+`heart.ts`, `heart.test.ts` or `runner.ts` (and brain cards `brain/CHANGELOG.md`), so among startable cards at most
+one such card could run without overlap, and at most two at all. After it, a card names the module of its
+subject: up to 12 heart subjects, 11 runner subjects and 13 heart test files can be worked on at once, and brain
+cards each write their own fragment.

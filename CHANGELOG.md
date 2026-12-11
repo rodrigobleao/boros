@@ -1,0 +1,530 @@
+# Changelog
+
+All notable changes to boros are documented in this file. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and boros follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.4.22] - 2026-12-11
+
+### Fixed
+
+- An eat ends while a card still waits for its automatic retry, which then never starts (FIX-207)
+
+## [0.4.21] - 2026-12-11
+
+### Fixed
+
+- Flaky CI on boros's main: apps/heart/src/heart.test.ts (FIX-206)
+
+## [0.4.20] - 2026-12-11
+
+### Fixed
+
+- Heart answers a deferred bite and persists the queue of cards waiting to start (FIX-69)
+- Board shows a Queued column, handles a deferred bite and sorts Done by newest (FIX-205)
+
+## [0.4.19] - 2026-12-11
+
+### Added
+
+- Event log: system events for heart lifecycle, eat and quota, holds, commands, user messages and notifications (HEART-138)
+- Event log: paged API, live socket stream and documentation (HEART-139)
+- Turn the heart's own failure cards into eval cases (HEART-62)
+
+### Fixed
+
+- Eval checks have no time limit, so a hung check blocks the run (FIX-204)
+
+## [0.4.18] - 2026-12-11
+
+### Added
+
+- Event log: card status changes and stops write one event in their transaction (HEART-137)
+
+### Fixed
+
+- Optimistic edit compares only priorityCritical (FIX-201)
+
+## [0.4.17] - 2026-12-11
+
+### Added
+
+- AI list: success rate and cost per merged card per model and role (UI-29)
+- Event log foundation: events table, closed kind union, writer, named consumers and retention (HEART-97)
+- Heart set_priority head action (HEART-136)
+
+### Fixed
+
+- A refused resume after a supervision restart crashes the card with 'session is not running' (FIX-202)
+- Heart does not wire the CI fix protocol from paths.brain (FIX-95)
+- A just-started agent is read as 'process gone' from a cached ps snapshot (FIX-203)
+- The "boros is updating itself" line disappears once the heart is back after a self-update (FIX-116)
+
+## [0.4.16] - 2026-12-11
+
+### Added
+
+- Accept priority and rank in card actions and the card edit (HEART-121)
+- A card that changes behaviour updates the docs that describe it, in the same PR (BRAIN-6)
+
+### Fixed
+
+- A card awaiting approval is registered only after an async git check at boot, so an approve right after a restart is refused (FIX-161)
+- A head message's actions run twice, and an already-done result counts as a failure (FIX-132)
+
+## [0.4.15] - 2026-12-11
+
+### Added
+
+- A finding or card that duplicates an open one joins it instead of creating another (HEART-109)
+
+### Fixed
+
+- Flaky CI on boros's main: apps/heart/src/heart.test.ts (FIX-200)
+
+## [0.4.14] - 2026-12-11
+
+### Added
+
+- Sweep cards: trigger batched sweeps per area and record each item's outcome (HEART-125)
+- Durable resume: ADR superseding 0005 and the empirical record of a transcript after a quota refusal (HEART-119)
+- Sweep in the Digest: open ledger with audited promote and drop, plus sweep metrics (HEART-126)
+- Show attempt states on the board and in the card modal; document the supervision layer (HEART-124)
+- Chew reviews in one batched, line-anchored review per round, with findings tracked open/resolved across rounds (HEART-103)
+- Notify with a random dark phrase when a usage window resets (HEART-35)
+
+### Fixed
+
+- A Ready card whose start is in flight (leased, in heart.running, inside freshScope) can still be picked by the tick, whe (FIX-192)
+- A reused cut-short worktree can keep a half-deleted node_modules (FIX-198)
+- Eat ends while a Ready card waits on the judge's scope decision or a replan (FIX-170)
+- updateDrainMinutes comment describes the old drain (FIX-193)
+- Digest lists an already-satisfied card as merged (FIX-199)
+
+## [0.4.13] - 2026-12-11
+
+### Fixed
+
+- A slow automatic retry sets a cancelled card back to Ready (FIX-191)
+- A card whose goal already holds is blocked as no_changes instead of closing as done (FIX-176)
+
+## [0.4.12] - 2026-12-11
+
+### Added
+
+- Card priority levels and rank in the shared schema and GitHub storage (HEART-82)
+- Supervise fang, chew and judge attempts: replace HEART-66's timer and FIX-61's no-progress rule (HEART-122)
+- Scheduler orders ready cards by priority level and rank, and exposes the queue (HEART-120)
+- Supervise interview and rescue attempts with the same supervisor (HEART-123)
+
+### Fixed
+
+- Worktree removals outside branches.ts are not recorded, so a cut-short one can still be committed (FIX-194)
+- CardRunner's removal record duplicates the one now in git.ts (FIX-197)
+- Autopilot: stall pickup, pre-existing blocked cards and the nothing-running anomaly check (FIX-189)
+
+## [0.4.11] - 2026-12-11
+
+### Added
+
+- Kill switch and circuit breakers for the orchestrator (HEART-36)
+- Durable resume: checkpoint cards on shutdown and self-update; needs_decision no longer blocks updates (HEART-118)
+- Sweep ledger: triage small fang findings into a sweep_items table (HEART-108)
+- Supervision core: heartbeat sampling, attempt states, ladder decisions and settings (HEART-107)
+
+### Fixed
+
+- Autopilot: escalation ladder for blocked cards and the push_rejected cause (FIX-61)
+- Judge refused for quota in a head chat outside lick all sends its questions to research (FIX-40)
+- A wip commit after a restart recorded the deletion of tracked root files (FIX-146)
+
+## [0.4.10] - 2026-12-11
+
+### Fixed
+
+- DRAIN_REASON is no longer used (FIX-187)
+- main-health test flaky under a loaded parallel run (FIX-188)
+- Waiting cards count each other as writers of a shared file and wait for each other (FIX-190)
+
+## [0.4.9] - 2026-12-10
+
+### Added
+
+- Durable resume: resume cascade on boot from a card's stored session and worktree (HEART-22)
+
+### Fixed
+
+- Janitor over-budget sweep overstates what deleting a candidate frees (FIX-184)
+- Union merge of a compact migration registry duplicates lines (FIX-185)
+- An interview ends when it decides: promote, keep in backlog or drop all close its session and free its slot (FIX-51)
+- The board reconcile spends the GraphQL budget every minute and hits the reserve each hour (FIX-186)
+- Flaky self-update tests in cache-and-update.test.ts (FIX-168)
+
+## [0.4.8] - 2026-12-10
+
+### Fixed
+
+- Flaky test: updater keeps the old version times out (FIX-125)
+- Cache-read budget test fails under load on its 10 s deadline (FIX-140)
+- Restart message says an unpushed card starts from the default branch (FIX-80)
+- Dropping a cancelled card's worktree can lose work mid-rebase (FIX-152)
+- The heart overwrites a card edited on GitHub with its cached copy (FIX-177)
+- Migration renumbering duplicates a migration already merged from an inherited commit (FIX-179)
+- A concurrent git fetch makes the release fail with 'cannot lock ref' (FIX-178)
+- When the GitHub budget is in reserve the scheduler keeps starting cards that crash in a loop (FIX-181)
+- Warm-cache test in heart.test.ts has a 300 ms wall-clock limit (FIX-100)
+- The head cannot add to a card's description without its current text (FIX-93)
+- The disk footprint counts every worktree's node_modules in full: pnpm clones files on APFS, not hard links (FIX-180)
+- No regression test for migrations inherited from a squash-merged commit (FIX-182)
+- Lessons cards stay awaiting_approval while they merge (FIX-89)
+- inspect_scheduler does not show the GitHub read-budget hold (FIX-183)
+- No regression test for closing a rescue whose work cannot be kept (FIX-153)
+
+## [0.4.7] - 2026-12-10
+
+### Added
+
+- One GitHub client for the whole heart: serial queue, spaced writes, retry-after, rate budget from headers, write outbox (HEART-95)
+- Write scope hygiene: expanded scopes are narrowed, a size cap is enforced and an oversized card is split before it starts (HEART-114)
+
+### Fixed
+
+- Module map does not list heart/head-batches.ts (FIX-174)
+
+## [0.4.6] - 2026-12-10
+
+### Changed
+
+- CI under five minutes and off the agents' CPU: parallel jobs per check, hosted runners for pull requests (HEART-116)
+
+### Fixed
+
+- CI-fix guard rejects edits to the card's own lines in a test file that exists on main (FIX-167)
+- A GitHub server error on a board write crashes and blocks the card instead of holding it until GitHub answers (FIX-171)
+- Flaky-CI cards list passed test files as failing (FIX-144)
+- boros upgrade runs launchctl bootstrap right after bootout, which can leave the heart's agent unloaded (FIX-151)
+- Closing a rescue removes its worktree even when keeping the work failed (FIX-143)
+- ADR numbers are unique: renumber the duplicates and number new ADRs at merge, like migrations (HEART-113)
+- Pass the usage ledger's problem callback to SessionManager (FIX-45)
+- Operations doc still says the heart runs from ~/Dev/boros until HEART-50 merges (FIX-105)
+- CI-fix rejection message still says any change to a base test file is refused (FIX-172)
+- A GitHub server error on an issue comment or a card listing is not treated as a GitHub outage (FIX-173)
+- Operations doc says only a critical fix skips the update batch window (FIX-162)
+- Watchdog install runs bootstrap right after bootout without retrying (FIX-175)
+- HeartPlistOptions still declares the unused stateDir option (FIX-142)
+- Crash suite quota-paused case times out under load (FIX-169)
+- Every cancel_card gets a result: cancellations ran or were dropped without being reported (FIX-104)
+
+## [0.4.5] - 2026-12-10
+
+### Added
+
+- A fang proves its work before the pull request: one test per acceptance criterion, scope, lint and typecheck checked by the heart (HEART-115)
+
+### Changed
+
+- A card's next run reuses its worktree and node_modules instead of deleting and re-checking it out (HEART-111)
+
+### Fixed
+
+- Every pull request CI run is recorded and a confirmed flaky test is quarantined with an owner and an expiry (FIX-139)
+- ADR 0060 limits the batch-window exception to critical fixes (FIX-163)
+
+## [0.4.4] - 2026-12-10
+
+### Fixed
+
+- A pending self-update holds every new card start for as long as a review runs, far past the drain deadline (FIX-160)
+- until() in heart test setup times out silently (FIX-145)
+- A card's branch is brought onto the default branch before its pull request and before every review round, by the same fang (FIX-138)
+- A broken card worktree is recreated from the card's branch instead of crashing the run (FIX-130)
+- The boros CLI uses the running heart's home and token, and its Release line says what the heart really runs (FIX-129)
+- The heart test suite is not green on ubuntu-latest: the approval-crash retry test times out on Linux (FIX-164)
+
+## [0.4.3] - 2026-12-10
+
+### Added
+
+- Merge queue for every card: each merge is tested on top of main and the cards ahead; high-risk cards join it only after a durable approval; a red batch drops the culprit by itself (FIX-57)
+
+### Fixed
+
+- An update's urgency survives a heart restart: a critical merge never falls back into the batch window (FIX-128)
+
+## [0.4.2] - 2026-12-10
+
+### Added
+
+- Watchdog: own launchd agent, health poll, restart ladder and notifications (HEART-89)
+
+### Fixed
+
+- A glob with a wildcard in its file name overlaps the whole directory, serialising unrelated cards (FIX-150)
+- Moving from main to the release checkout takes the heart down for minutes and restarts every running card (FIX-135)
+- ADR 0058 lacks the back-link to ADR 0060 (FIX-141)
+
+## [0.4.1] - 2026-12-10
+
+### Fixed
+
+- The heart's event loop is blocked by synchronous SQLite reads: health takes 50-100 s and ticks are minutes apart (FIX-120)
+- ADR 0040 ci_failed remedy outdated by the in-run CI fix (FIX-96)
+- ADR 0038 needs a superseding ADR for batched self-updates and drain backfill (FIX-82)
+- Unused token budget logic in card edit (FIX-113)
+- doctor.test.ts passes the obsolete stateDir option to heartPlist (FIX-103)
+- Rescued cards merge without migration renumbering (FIX-114)
+- Reattached API-key sessions keep a token the new heart's proxy does not know (FIX-118)
+- Release numbers are MAJOR.STABLE.DAILY: daily releases bump the third, a proven release becomes stable, major only on the user's command (HEART-110)
+- A running card's lease keeps a stale write scope that holds every existing migration, so every card that adds a migration waits (FIX-136)
+- README still states version 1.0.0 (FIX-122)
+- A run that ends blocked deletes its worktree with --force and loses the uncommitted work, including a conflict resolution (FIX-137)
+- Flaky CI on boros's main: apps/heart/src/evals/cli.test.ts, apps/heart/src/release/version.test.ts, apps/heart/src/notifications/route.test.ts, apps/heart/src/cli/keys.test.ts, apps/heart/src/decision (FIX-127)
+
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- Inspector: machine, economy and heart tools (quota, disk, version, updater, logs) (HEART-85)
+
+### Fixed
+
+- SessionManager lets buildPolicy pick the state paths itself (FIX-78)
+- The write scope refresh expands the migrations registry into every existing migration (FIX-134)
+- Heart tests can read the machine's real boros config file (FIX-79)
+- A card whose fang session is lost mid-run stays in_progress until the next restart (FIX-85)
+
+## [0.3.1] - 2026-12-10
+
+### Fixed
+
+- CI that did not run is not a failed card: infrastructure failures pause the pipeline, one incident, automatic recovery (FIX-97)
+
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- Inspector: queue tools (scheduler picture, interview queue, merge queue, eat state) (HEART-84)
+
+### Fixed
+
+- a stopped status board writes no status files (#569) (heart)
+- retry a failed release and install it without a terminal (#563) (update)
+- Flaky test 'prey copies > cannot recognise an older version without the prey's history' fails CI at random (FIX-86)
+
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- Third review round by a stronger AI: a rescue role (Fable first) for review_exhausted (HEART-112)
+
+### Fixed
+
+- Flaky test: apps/ui icons.test.ts "referenced PNGs > have the size the manifest declares" times out under load (FIX-112)
+- An existing install gets HEART-102's launchd settings: the heart refreshes its own plist so restarts keep the session supervisor (FIX-119)
+- never merge before a pushed commit's CI has appeared (#558) (heart)
+
+## [0.1.0] - 2026-12-09
+
+### Added
+
+- BOROS v1.0.0
+- rescue sessions and self-update (ADR 0014) (#22)
+- adopt catalog items without agents (ADR 0016) (#31)
+- Rosé Pine Moon theme with the user's purple accent (#38) (ui)
+- colour tokens in two layers, and the rest of Rosé Pine Moon (#39) (ui)
+- always a project, Boros Head, rose on hover and focus (#40) (ui)
+- Voice input in the chat with the browser's speech recognition (UI-1)
+- Retry a blocked card from its existing branch: retry_card head action and retry endpoint (HEART-10)
+- problems a fang finds outside its scope become FIX cards (#47)
+- Retry button on blocked cards in the board (UI-4)
+- Backlog with Near-term and Long-term lanes that the scheduler never picks (HEART-12)
+- 'Lick this' button on backlog cards starts the interview in the chat (UI-22)
+- Card details modal on the board (UI-11)
+- Show the Long-term column right before Done on the board (UI-21)
+- Endpoint for the user to edit backlog and Ready cards (HEART-18)
+- Edit button on backlog and Ready cards (UI-23)
+- control the running heart from this Mac with a local token (#109) (cli)
+- Structured interview questions any AI can emit (HEART-13)
+- Step-by-step pop-up form for interview questions (UI-24)
+- Questions form starts at question 1 with recommended answers chosen (UI-25)
+- create_cards waits for the user's tap (HEART-19)
+- Claude-style chat rendered locally (UI-7)
+- eat checks the Ready queue before starting (HEART-21)
+- Optimistic board: cards move at once with a loader (UI-8)
+- Settings in collapsible sections (UI-15)
+- the fang that found a problem judges whether a card has it (#152) (runner)
+- Decision ledger: researched autonomous decisions, a dependency graph and cheap swaps (HEART-34)
+- Autonomous answers to fang and interview questions: a judge decides, nothing waits (HEART-26)
+- Scope widening inside the repository needs no tap (HEART-27)
+- Digest and notifications: audit, never unblock (HEART-38)
+- Several head chats per project: card chats, free chats, results and confirmations where they belong (UI-26)
+- lick all: an interview queue over the backlog, a few head chats at a time (HEART-39)
+- Project switcher as tabs on wide screens (UI-14)
+- Commands as composer chips: arm bite, strike or milk, send with text (UI-9)
+- Chat extras: copy, jump to latest, timestamps, grouped tool calls (UI-20)
+- Logo: snake with spots and a rattle, as proper PWA icons (UI-19)
+- Prey adoption without metadata: files copied unchanged, recognised by content against the prey's history (HEART-48)
+- End-to-end test of the main path in CI (HEART-51)
+- Spec Kit reader: derive cards from specs/ folders (HEART-44)
+- GitHub native fields instead of boros labels (HEART-46)
+- Digest as a modal on the home; Inbox with filters; every notification opens as a modal (UI-27)
+- Run summary: when an eat or a lick all ends, a modal tells what happened (UI-35)
+- Blocked-card recovery: a remedy per cause for conflicts, CI, crashes and scope, with backoff and the digest (HEART-24)
+- Prey lesson proposals keep the prey's plugin marketplace in sync (HEART-81)
+- Settings: choose the model and the effort for each kind of action, Fable included (HEART-105)
+- Crash-only test in CI: kill -9 the heart in every card state and prove nothing is lost (HEART-94)
+- Card ids in chats are links that open the card's modal (UI-36)
+- Flow metrics in the digest: merge rate, fix rounds, unattended share, lead time, approval wait, change fail rate (HEART-101)
+- The Decisions list lives in the Digest, not under the Board (UI-37)
+- The board hides empty columns, and an empty board offers 'Create new card' that opens the head (UI-39)
+- A card's chat starts with the card's description (UI-40)
+- Every card shows its risk on the board: high, medium and low, each with its own look (UI-42)
+- Eval suite core: golden cases replayed at their base commit, outcome graders, pass@1 and pass^k (HEART-30)
+- SQLite state is replicated continuously to another disk and restored by itself on boot (HEART-93)
+- Undoing a cancel does not reopen the pull request, and a retry reuses a closed one (FIX-23)
+- Reviewer findings send a card back only with evidence (HEART-32)
+- AI list: routing by role, risk and capability, with fallback on availability failures (HEART-17)
+- Eval cases from merged cards: boros eval extract and boros eval seed (HEART-60)
+- Head inspector: read-only inspection tools for heads, judge and rescue (cards, session messages, notifications) (HEART-76)
+- Quota without probes: signals ADR and the Codex read-only rate-limit reader (HEART-14)
+- Install like a mature desktop tool: data location asked once, stored in a local config file (HEART-70)
+- ACP runtime adapter, proven with OpenCode (HEART-55)
+- Health contract: GET /api/health for the out-of-band watchdog (HEART-79)
+- Wait for an unmounted data volume and report it instead of failing (HEART-73)
+- Heart-side releases of boros: daily and patch-on-fix, semver from commits, Keep a Changelog, tag and GitHub release (HEART-64)
+- boros move: relocate data and projects with verification and rollback (HEART-74)
+- Persisted quota wake-ups instead of in-memory timers (HEART-23)
+- Stable channel: the heart runs tagged releases from ~/.boros/release, development happens on main (HEART-50)
+- Model routing as an explicit role × risk matrix the user sets exactly (UI-44)
+- Learned window capacity, exhaustion forecast and reset at a stored resetsAt (HEART-53)
+- Self-healing CI: per-job CI record with flaky detection and a verified fix for a red pull request (HEART-29)
+- API keys in the macOS Keychain, reaching runtimes only through a loopback proxy (HEART-57)
+- Usage screen: ledger metrics, quota forecast and cost per merged card (UI-13)
+- Agent sessions run under a session supervisor outside the heart, so the heart can restart and update at any time (HEART-102)
+
+### Fixed
+
+- conclusive isolation test with reasons and a log (doctor)
+- isolation evidence from files, not from the agent's words (doctor)
+- drop cached cards whose issue is gone (#21) (heart)
+- typed commands run in the heart; heads never read stale cards (#23) (heart)
+- real memory pressure on macOS; eat says what started (#24) (scheduler)
+- let executors write pnpm's fixed /tmp lock folders (#30) (sandbox)
+- restart onto the checkout whenever it moves on main (#32) (update)
+- boros in lowercase in the doctor's output (#35) (cli)
+- rebuild the UI when boros updates itself (#36) (update)
+- pushes reach iPhones; failures are kept; drop the old prey key (#37) (notifications)
+- Projects instead of All projects; list dividers use the border role (#41) (ui)
+- needs you only when a card waits for the user; reviewers stop running checks; card ids never reused (#44)
+- Push-to-talk voice dictation with WhatsApp-style lock, live pt-BR text and reliable repeat use (UI-5)
+- cancelling a card closes its open pull request (#56) (heart)
+- tell the user when the checkout keeps boros from updating (#57) (update)
+- run cancelled CI again instead of blocking the card (#58) (heart)
+- a used-up quota pauses the card instead of blocking it (#59) (runner)
+- Report results and validation errors of immediate head actions back to the head chat (HEART-11)
+- a fang's wider write scope comes from the user's tap; no FIX for files main already changed (#62)
+- show each card's write scope and acceptance criteria to the head (#63) (status)
+- read object findings and never drop an unreadable review (#67) (review)
+- Renaming a card loses the branch of its earlier work (FIX-2)
+- tell agents which named cards are merged, fetched by the heart (#102) (runner)
+- bite <id> waits for blockers; no dependency on dead cards (#103) (scheduler)
+- read the card list twice before a card is missing; log failures (#91) (heart)
+- review the current card; a done report past budget ends it (#107) (runner)
+- Drop the retried-card rename guard in Heart.editCard (FIX-3)
+- a cancelled card that is not running leaves no worktree (#108) (heart)
+- Keep the sidebar fixed on Prey, Settings and Notifications (UI-6)
+- Head rules still say create_cards runs without a tap (FIX-4)
+- an eat paused for quota resumes once the window resets (#130) (feast)
+- Architecture doc omits the create_cards tap (FIX-6)
+- plan-cards skill does not mention the create_cards tap (FIX-5)
+- keep the last usage reading across a heart restart (#135) (feast)
+- Self-update off-main test can time out under load (FIX-9)
+- A reply to a waiting fang is not stored as a user message (FIX-8)
+- POST /api/chat reports success when delivery fails (FIX-7)
+- Heart tests time out on a loaded machine (FIX-12)
+- Real-git heart tests time out under load (FIX-10)
+- Shed skill still waits for plain-text approval before release (FIX-11)
+- a finding that repeats an open card becomes a comment on it (#151) (heart)
+- Editing the protected path list does not require elevation (FIX-14)
+- ADR 0012 still says card actions wait for a tap (FIX-17)
+- heart problems become FIX cards; follow-ups wait for their card (#183) (heart)
+- Stale lesson about confirmCards and ADR 0023 (FIX-16)
+- Heart tests leave their temporary folders behind (FIX-21)
+- runIsolationTest never removes its boros-isolation-* work folder (FIX-22)
+- Environment errors become machine warnings; the heart guards the disk and cleans up (HEART-40)
+- A card is fixed in place, never cancelled and recreated: contracts are checked at creation and editable (FIX-13)
+- A card is never left in limbo: a crashed run blocks its card, and boot reconciles orphaned statuses (HEART-41)
+- Detect an early quota reset: retry paused work, read resets from the provider, add boros resume (HEART-43)
+- Disk hygiene: a temp folder per session, an hourly janitor and a disk budget (HEART-42)
+- say what a fang does while its card is in review (#218) (ui)
+- Tests leave no boros-e2e-* folders in the shared temp folder (FIX-27)
+- lick all resumes by itself after a quota pause (FIX-24)
+- README still shows the old boros logo (FIX-29)
+- Fang protocol still says to keep the boros-prey metadata line (FIX-30)
+- Research refused for quota records a fallback decision instead of waiting (FIX-28)
+- An autonomous interview whose action fails hears the error and tries again (FIX-25)
+- fold tool calls in the chat into one clickable word (#278) (ui)
+- evolve skill finds adopted items by the removed metadata (FIX-31)
+- Architecture doc describes the removed prey metadata (FIX-34)
+- Judge refused for quota sends a fang's question to research instead of waiting (FIX-36)
+- A budget overrun never hides the fang's real question, and does not stop the card for the user (FIX-35)
+- Icon PNG render test times out under load (FIX-38)
+- Spec says prey items carry their version in frontmatter (FIX-39)
+- reply_fang comment still mentions waiting for a budget (FIX-42)
+- Head instructions still say a fang can wait for a budget (FIX-41)
+- interview skill still expects boros-prey metadata (FIX-32)
+- Research quota wait ignores the retry setting, boros resume and early resets (FIX-37)
+- accept a dependency link GitHub already holds (#319) (heart)
+- The heart assigns new card ids, so concurrent chats never collide (FIX-26)
+- Heads can close a card as done when its fix already landed on main (FIX-47)
+- The heart never updates itself while eat keeps starting cards (FIX-46)
+- Commands written inside a sentence are recognised, or the head runs them (FIX-50)
+- The head can edit backlog cards in place (FIX-49)
+- Bugs found mid-run: a card at once, the blocked fang yields its slot, an express slot for critical fixes (HEART-65)
+- The heart's own lessons commit blocks a retried card as out of scope (FIX-55)
+- An open PR is never overwritten: a card with an open PR always resumes on its branch, pushes use --force-with-lease only (FIX-63)
+- A card awaiting the user's approval is not running: a restart keeps it, and it never blocks a self-update (FIX-56)
+- a lesson the heart added in two runs does not block the retried card (#381) (heart)
+- DecisionService keeps its own unused quota wait (FIX-44)
+- The heart never starts without its state volume, and the volume mounts itself back with backoff and an alert (FIX-62)
+- Lessons learned leave the card branch: stored by the heart and proposed in one periodic lessons PR (FIX-64)
+- Heart's rebase discards a conflict resolution made by merging main (FIX-54)
+- Approval notifications carry no project (FIX-53)
+- Head rules still say lessons are added in each card's pull request (FIX-67)
+- Heart problem in UI-35: Command failed with exit code 1: git push -u origin feat/UI-35-run-summary-when- (FIX-58)
+- Architecture doc still says lessons travel in each card's PR (FIX-66)
+- Record an ADR for the periodic lessons pull request (FIX-71)
+- ADR needed: adoption by content supersedes the metadata key (FIX-33)
+- Brain changelog lacks the FIX-67 head rules entry (FIX-70)
+- Lesson schema comment describes the old lessons flow (FIX-68)
+- A first run killed before its first push loses its work: the leftover branch is deleted (FIX-73)
+- Spec decision 18b still puts project lessons in the card's PR (FIX-72)
+- A long migration of card storage never blocks the board, status or eat (FIX-48)
+- A card interrupted by a restart resumes its agent's own session, with its whole context (FIX-81)
+- Watchdog for stuck fangs: no progress for N minutes frees the slot (HEART-66)
+- update_card can change a card's priorityCritical (FIX-52)
+- The board shows its last known cards instantly after a reload, and never waits on GitHub to render (FIX-59)
+- Optimistic concurrency: overlapping write scopes no longer serialise the eat; conflicts are resolved at merge (FIX-87)
+- The board shows its last known cards instantly after a reload, and never waits on GitHub to render (FIX-59)
+- Approving a merge shows 'merging' at once, and a second approve is a no-op, never an error (FIX-60)
+- Cards paused by a self-update drain resume by themselves after the restart (FIX-65)
+- A merge GitHub reports as 'already in progress' crashes the card although the pull request merges (FIX-88)
+- Modals show one scrollbar: the dialog itself never scrolls, only its body (UI-43)
+- BoardBody timing test is flaky under load (FIX-92)
+- A blocked card is retried without checking whether its pull request already merged (FIX-91)
+- A restart puts a just-blocked card back to Ready when its lease was not released yet (FIX-74)
+- A card blocked by failing CI carries the failing jobs' log to its retry and its block reason (FIX-94)
+- A card waiting for exclusive files is never starved: no new card takes those files until it starts (FIX-99)
+- Losing the internet pauses boros cleanly and resumes it by itself, never fails cards (FIX-77)
+- Quota readings are normalised, expire when stale, and follow a plan change (FIX-90)
+- shorten update notes in the middle so their conclusion stays (#524) (update)
+- Critical priority applies to every card type, not only fixes (FIX-111)
+- Self-updates are batched: running cards are not interrupted by every merge (FIX-75)
+- Migrations never block parallel cards: numbered at merge, not at start (FIX-108)
+- Write scopes follow the code: refresh every card's scope after files are split or moved (FIX-107)
+- The scope refresh never holds up the tick: after FIX-107's first boot the heart did not tick for 20+ minutes (FIX-117)
+- A red main stops the line: boros detects it, fixes main first, and never blames cards for it (FIX-110)
+- Planner guidance should name new migrations as `migrations/*-what.ts` in write scopes (FIX-115)
+- index hot ledger queries and stop stalls reading as offline (#546) (heart)

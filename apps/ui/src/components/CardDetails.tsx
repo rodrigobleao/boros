@@ -1,9 +1,10 @@
-import { BacklogLane, type Card, CardDetails } from "@boros/shared";
+import { BacklogLane, type Card, CardAttempts, CardCost, CardDetails, CardPriority } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { type AttemptView, cardAttemptView } from "../lib/attempt-state";
 import { retryBlocked, saveEdit } from "../lib/board-actions";
 import { useOptimisticBoard } from "../lib/board-react";
 import {
@@ -14,7 +15,15 @@ import {
   isOutsideTap,
   liveFields,
 } from "../lib/card-details";
-import { checkEdit, editFields, editForm, isEditable, LANE_LABEL } from "../lib/card-edit";
+import {
+  checkEdit,
+  editFields,
+  editForm,
+  isEditable,
+  LANE_LABEL,
+  PRIORITY_LABEL,
+  PRIORITY_OPTIONS,
+} from "../lib/card-edit";
 import { cardChatLinks } from "../lib/chats";
 import { DIALOG_BODY, DIALOG_COLUMN, WIDE_DIALOG } from "../lib/dialog-layout";
 import { useLive } from "../lib/hooks";
@@ -183,6 +192,42 @@ export function CardActions({
   );
 }
 
+/**
+ * What each card's agent attempt is doing now (HEART-124), shared by the board and the card modal. Polled: a stall
+ * is the supervision's reading of time passing, which no event announces.
+ */
+export function useCardAttempts(project: string) {
+  return useQuery({
+    queryKey: ["attempts", project],
+    queryFn: async () =>
+      CardAttempts.parse(await api("GET", `/api/projects/${encodeURIComponent(project)}/attempts`)),
+    refetchInterval: 15_000,
+  });
+}
+
+/** A card's attempt state: a dot and its label, with what it means as the tooltip. */
+export function AttemptChip({ view }: { view: AttemptView }) {
+  return (
+    <span title={view.detail} className={clsx("inline-flex items-center gap-1", view.className)}>
+      <span aria-hidden="true" className={clsx("size-2 rounded-full", view.dot)} />
+      <span>{view.label}</span>
+      <span className="sr-only">: {view.detail}</span>
+    </span>
+  );
+}
+
+/** What the card actually cost so far, per phase. */
+function useCardCost(project: string, id: string) {
+  return useQuery({
+    queryKey: ["card-cost", project, id],
+    queryFn: async () =>
+      CardCost.parse(
+        await api("GET", `/api/usage/cards/${encodeURIComponent(project)}/${encodeURIComponent(id)}`),
+      ),
+    refetchInterval: 60_000,
+  });
+}
+
 /** The card's live state, refreshed whenever the heart pushes an update that may have changed it. */
 function useCardDetails(project: string, id: string) {
   const qc = useQueryClient();
@@ -281,26 +326,34 @@ function CardEditForm({
           </select>
         </label>
       )}
-      {fields.includes("tokenBudget") && (
+      {fields.includes("priority") && (
         <label className="flex flex-col gap-1">
-          <span className="text-muted">Token budget</span>
-          <input
-            value={form.tokenBudget}
-            onChange={(e) => change({ tokenBudget: e.target.value })}
-            inputMode="numeric"
+          <span className="text-muted">Priority</span>
+          <select
+            value={form.priority}
+            onChange={(e) => change({ priority: CardPriority.parse(e.target.value) })}
             className={INPUT}
-          />
+          >
+            {PRIORITY_OPTIONS.map((priority) => (
+              <option key={priority} value={priority}>
+                {PRIORITY_LABEL[priority]}
+              </option>
+            ))}
+          </select>
         </label>
       )}
-      {fields.includes("priorityCritical") && (
-        <label className="flex items-center gap-2">
+      {fields.includes("rank") && (
+        <label className="flex flex-col gap-1">
+          <span className="text-muted">Rank (optional, 1 first)</span>
           <input
-            type="checkbox"
-            checked={form.priorityCritical}
-            onChange={(e) => change({ priorityCritical: e.target.checked })}
-            className="accent-accent"
+            type="number"
+            min={1}
+            step={1}
+            inputMode="numeric"
+            value={form.rank}
+            onChange={(e) => change({ rank: e.target.value })}
+            className={INPUT}
           />
-          Critical priority
         </label>
       )}
       {problems.length > 0 && (
@@ -356,6 +409,9 @@ export function CardDetailsModal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const details = useCardDetails(project, card.id);
+  const cost = useCardCost(project, card.id);
+  const attempts = useCardAttempts(project);
+  const attempt = cardAttemptView(attempts.data, card.id);
   const pending = useIsPending(project, card.id);
   // The card as it was when editing started; null while viewing.
   const [editing, setEditing] = useState<Card | null>(() => (startEditing && isEditable(card) ? card : null));
@@ -408,6 +464,12 @@ export function CardDetailsModal({
             <>
               <section className="mb-4">
                 <h3 className="mb-2 font-semibold">Live state</h3>
+                {attempt && (
+                  <p className="mb-2">
+                    <span className="text-muted">Agent: </span>
+                    <AttemptChip view={attempt} />
+                  </p>
+                )}
                 {details.isPending && (
                   <p role="status" className="text-muted">
                     Loading…
@@ -418,7 +480,7 @@ export function CardDetailsModal({
                     Could not load the live state: {details.error.message}
                   </p>
                 )}
-                {details.data && <Fields fields={liveFields(details.data)} />}
+                {details.data && <Fields fields={liveFields(details.data, cost.data)} />}
                 {details.data && (
                   <nav aria-label="Card sessions" className="mt-2 flex flex-wrap gap-3">
                     {cardChatLinks(details.data).map((l) => (

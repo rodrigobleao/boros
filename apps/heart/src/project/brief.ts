@@ -1,4 +1,4 @@
-import { type Card, type CardStatus, cardMentions, issueCardId, type Project } from "@boros/shared";
+import type { Card, CardStatus, Project } from "@boros/shared";
 
 /** What a fang or chew is told about its card, besides the project's own files. */
 export function cardBrief(
@@ -11,7 +11,7 @@ export function cardBrief(
 ): string {
   const others = project.repos.filter((r) => r.name !== card.repo);
   return [
-    `## Card ${card.id}${card.alias ? ` (formerly ${card.alias})` : ""}: ${card.title}`,
+    `## Card ${card.id}: ${card.title}`,
     `- Repository: ${card.repo} · Type: ${card.type} · Risk: ${card.risk} · Version: ${card.version}`,
     `- Write scope: ${card.writeScope.join(", ")}`,
     `- Depends on: ${card.dependsOn.join(", ") || "nothing"} · Consumes: ${card.consumes.join(", ") || "nothing"} · Produces: ${card.produces.join(", ") || "nothing"}`,
@@ -31,18 +31,13 @@ export function cardBrief(
     .join("\n");
 }
 
-/** A bare issue reference in a card's text: an issue of the card's own repository (ADR 0035). */
-const OWN_ISSUE = /(?<![\w/#-])#(\d+)(?![\w#])/g;
+const CARD_ID = /\b[A-Z][A-Z0-9]*-\d+\b/g;
 
-/**
- * The other cards a card depends on or mentions in its title, criteria or description, in that order: `repo#12`,
- * `#12` (in the card's own repository) and old `AREA-N` ids.
- */
+/** The other cards a card depends on or mentions in its title, criteria or description, in that order. */
 export function relatedCardIds(card: Card): string[] {
   const text = [card.title, ...card.acceptance, card.description ?? ""].join("\n");
-  const own = [...text.matchAll(OWN_ISSUE)].map((m) => issueCardId(card.repo, Number(m[1])));
-  const ids = [...card.dependsOn, ...cardMentions(text), ...own];
-  return [...new Set(ids)].filter((id) => id !== card.id && id !== card.alias);
+  const ids = [...card.dependsOn, ...(text.match(CARD_ID) ?? [])];
+  return [...new Set(ids)].filter((id) => id !== card.id);
 }
 
 export interface RelatedCard {
@@ -66,7 +61,7 @@ export function relatedCardsBrief(related: RelatedCard[], base: string): string 
     }`;
   return [
     "### Related cards (from boros, fetched now)",
-    `Cards merge by squash: a merged card is one new commit on ${base} that closes its issue (\`Closes #<number>\`), or for a card with an old id one whose subject holds \`(<ID>):\`. Its branch's own commits never reach ${base}, so commit ancestry never proves or disproves a merge. Your sandbox cannot fetch and local branches may lag: trust this list and \`${base}\`, which boros fetched for you.`,
+    `Cards merge by squash: a merged card is one new commit on ${base} whose subject holds \`(<ID>):\`. Its branch's own commits never reach ${base}, so commit ancestry never proves or disproves a merge. Your sandbox cannot fetch and local branches may lag: trust this list and \`${base}\`, which boros fetched for you.`,
     ...related.map(line),
   ].join("\n");
 }

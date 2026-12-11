@@ -32,6 +32,11 @@ export interface InterviewQueueDeps {
   publish: (project: string) => void;
   /** A lick all started over these cards, in order (its run summary reports each one's outcome). */
   started?: (project: string, cards: Array<{ card: string; title: string }>) => void;
+  /**
+   * What an open interview's session waits for now (HEART-123): the user (a question only the user answers) or a
+   * used-up quota (a pause). The heart passes it to the session supervision, where a wait is never a stall.
+   */
+  report?: (sessionId: string, wait: "user" | "quota") => void;
   /** An interview gave up after its retries. */
   failed?: (project: string, card: string, why: string) => void;
   /** The lick all ended (nothing queued or open is left). */
@@ -285,6 +290,7 @@ export class InterviewQueue {
       JSON.stringify(pause),
       sessionId,
     );
+    this.d.report?.(sessionId, "quota");
     return true;
   }
 
@@ -384,10 +390,14 @@ export class InterviewQueue {
    * promoted or cancelled ends and its chat is archived. Cheap: called for every cached card.
    */
   cardChanged(project: string, card: Pick<Card, "id" | "status">): void {
-    if (card.status === "backlog") return;
-    const e = this.entry(project, card.id);
+    if (card.status !== "backlog") this.concluded(project, card.id);
+  }
+
+  /** The card's interview concluded: it leaves the queue (its slot is free) and its chat is archived. */
+  concluded(project: string, cardId: string): void {
+    const e = this.entry(project, cardId);
     if (!e) return;
-    this.d.db.run("DELETE FROM interview_entries WHERE project = ? AND card_id = ?", project, card.id);
+    this.d.db.run("DELETE FROM interview_entries WHERE project = ? AND card_id = ?", project, cardId);
     if (e.session_id) this.d.archive(e.session_id);
     this.changed(project);
   }
@@ -403,7 +413,9 @@ export class InterviewQueue {
   /** An interview waits for a question only the user can answer: its chat stays open and its slot is freed. */
   waiting(sessionId: string): void {
     const e = this.bySession(sessionId);
-    if (!e || e.state === "waiting") return;
+    if (!e) return;
+    this.d.report?.(sessionId, "user");
+    if (e.state === "waiting") return;
     this.d.db.run(
       "UPDATE interview_entries SET state = 'waiting' WHERE project = ? AND card_id = ?",
       e.project,

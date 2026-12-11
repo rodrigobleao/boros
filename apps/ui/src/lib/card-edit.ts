@@ -1,16 +1,34 @@
-import { type BacklogLane, type Card, EditCardRequest } from "@boros/shared";
+import {
+  type BacklogLane,
+  type Card,
+  CardPriority,
+  CardRank,
+  cardPriority,
+  EditCardRequest,
+} from "@boros/shared";
 
 type EditField = keyof EditCardRequest;
 
 export const LANE_LABEL: Record<BacklogLane, string> = { "near-term": "Near-term", "long-term": "Long-term" };
 
-/** What the form holds; the token budget stays text until it is checked. */
+export const PRIORITY_LABEL: Record<CardPriority, string> = {
+  critical: "Critical",
+  high: "High",
+  normal: "Normal",
+  low: "Low",
+};
+
+/** The priority levels, most urgent first, as the select lists them. */
+export const PRIORITY_OPTIONS: readonly CardPriority[] = CardPriority.options;
+
+/** What the form holds. */
 export interface EditForm {
   title: string;
   description: string;
   lane: BacklogLane;
-  tokenBudget: string;
-  priorityCritical: boolean;
+  priority: CardPriority;
+  /** The rank as typed: empty for no rank. */
+  rank: string;
 }
 
 export function isEditable(card: Pick<Card, "status">): boolean {
@@ -20,8 +38,8 @@ export function isEditable(card: Pick<Card, "status">): boolean {
 /** The fields the form of an editable card shows. */
 export function editFields(card: Pick<Card, "status">): EditField[] {
   return card.status === "backlog"
-    ? ["title", "description", "lane"]
-    : ["title", "description", "tokenBudget", "priorityCritical"];
+    ? ["title", "description", "lane", "priority", "rank"]
+    : ["title", "description", "priority", "rank"];
 }
 
 export function editForm(card: Card): EditForm {
@@ -29,8 +47,8 @@ export function editForm(card: Card): EditForm {
     title: card.title,
     description: card.description ?? "",
     lane: card.backlog ?? "near-term",
-    tokenBudget: String(card.tokenBudget),
-    priorityCritical: card.priorityCritical,
+    priority: cardPriority(card),
+    rank: card.rank ? String(card.rank) : "",
   };
 }
 
@@ -56,16 +74,23 @@ export function checkEdit(card: Card, form: EditForm): { changes: EditCardReques
   text("description", "Description");
 
   if (fields.includes("lane") && form.lane !== before.lane) changes.lane = form.lane;
-  if (fields.includes("tokenBudget")) {
-    const raw = form.tokenBudget.trim();
-    const parsed = EditCardRequest.shape.tokenBudget.safeParse(/^\d+$/.test(raw) ? Number(raw) : Number.NaN);
-    if (!parsed.success) problems.push("Token budget must be a positive integer.");
-    else if (parsed.data !== card.tokenBudget) changes.tokenBudget = parsed.data;
+  if (fields.includes("priority") && form.priority !== before.priority) changes.priority = form.priority;
+  if (fields.includes("rank")) {
+    const rank = readRank(form.rank);
+    if (rank === undefined) problems.push("Rank must be a whole number from 1, or empty for no rank.");
+    else if (rank !== readRank(before.rank)) changes.rank = rank;
   }
-  if (fields.includes("priorityCritical") && form.priorityCritical !== before.priorityCritical)
-    changes.priorityCritical = form.priorityCritical;
 
   return { changes, problems };
+}
+
+/** A typed rank: null when empty, undefined when it is not a whole number from 1. */
+function readRank(text: string): CardRank | undefined {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const parsed = CardRank.safeParse(Number(trimmed));
+  return parsed.success ? parsed.data : undefined;
 }
 
 /**

@@ -3,17 +3,28 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useCallback, useEffect, useState } from "react";
+import { ApprovalBatch, useTrain } from "../components/ApprovalBatch";
 import { BoardBody } from "../components/BoardBody";
-import { BoardNotices, CardActions, CardDetailsModal, Loader } from "../components/CardDetails";
+import {
+  AttemptChip,
+  BoardNotices,
+  CardActions,
+  CardDetailsModal,
+  Loader,
+  useCardAttempts,
+} from "../components/CardDetails";
 import { Chat } from "../components/Chat";
 import { DigestBody, HomeDigest } from "../components/DigestViews";
 import { Inbox } from "../components/Inbox";
 import { InterviewQueue } from "../components/InterviewQueue";
 import { NotificationModal } from "../components/NotificationModal";
 import { PendingActionItem } from "../components/PendingAction";
+import { QueueList } from "../components/QueueList";
 import { RiskChip } from "../components/RiskChip";
 import { RunSummaryModal } from "../components/RunSummary";
+import { SweepSection } from "../components/Sweep";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
+import { type AttemptView, cardAttemptView } from "../lib/attempt-state";
 import { approveMerge, biteCard } from "../lib/board-actions";
 import { createCardTarget, starterText } from "../lib/board-empty";
 import { useBoardView, useOptimisticBoard } from "../lib/board-react";
@@ -144,7 +155,12 @@ export function ProjectChatPage() {
 
 export function DigestPage() {
   const { project } = useParams({ from: "/shell/p/$project/digest" });
-  return <DigestBody key={project} project={project} />;
+  return (
+    <>
+      <DigestBody key={project} project={project} />
+      <SweepSection key={`sweep-${project}`} project={project} />
+    </>
+  );
 }
 
 export function FangPage() {
@@ -229,6 +245,7 @@ export function TrailPage() {
 export function BoardPage() {
   const { project } = useParams({ from: "/shell/p/$project/board" });
   const cards = useCards(project);
+  const attempts = useCardAttempts(project);
   const optimistic = useOptimisticBoard();
   const view = useBoardView(optimistic.board, project, cards.data);
   const bite = (id: string) => void biteCard(optimistic, project, id);
@@ -274,6 +291,7 @@ export function BoardPage() {
             project={project}
             card={c}
             pending={view.pending.has(c.id)}
+            attempt={cardAttemptView(attempts.data, c.id)}
             onOpen={() => setSelected({ project, id: c.id, edit: false })}
             onEdit={() => setSelected({ project, id: c.id, edit: true })}
             onBite={() => bite(c.id)}
@@ -300,6 +318,7 @@ function CardItem({
   project,
   card,
   pending,
+  attempt,
   onOpen,
   onEdit,
   onBite,
@@ -309,6 +328,8 @@ function CardItem({
   card: Card;
   /** The card waits for the heart to report a change. */
   pending: boolean;
+  /** What the card's agent attempt is doing now (HEART-124); null when it has none. */
+  attempt: AttemptView | null;
   onOpen: () => void;
   onEdit: () => void;
   onBite: () => void;
@@ -362,7 +383,16 @@ function CardItem({
         </button>
       </p>
       <p className="mt-1 font-semibold">{card.title}</p>
+      {attempt && (
+        <p className="mt-1">
+          <AttemptChip view={attempt} />
+        </p>
+      )}
       {card.dependsOn.length > 0 && <p className="mt-1 text-muted">After {card.dependsOn.join(", ")}</p>}
+      {/* Queued by the heart (FIX-205): why it waits; it starts by itself. */}
+      {card.status === "ready" && card.startQueue && (
+        <p className="mt-1 text-muted">{card.startQueue.reason}</p>
+      )}
       {card.status === "backlog" && card.description && (
         <p className="mt-1 line-clamp-3 text-muted">{card.description}</p>
       )}
@@ -474,37 +504,11 @@ export function NotificationRoute() {
 }
 
 /** A merge waiting for the user. The heart names only the card, so its risk comes from the project's cards. */
-function MergeApproval({
-  project,
-  card,
-  onApprove,
-}: {
-  project: string;
-  card: string;
-  onApprove: () => void;
-}) {
-  const risk = useCards(project).data?.find((c) => c.id === card)?.risk;
-  return (
-    <li className="flex items-center justify-between gap-3 rounded-xl bg-surface px-4 py-3">
-      <span>
-        Merge card {card} in {project} {risk && <RiskChip risk={risk} />}
-      </span>
-      <button
-        type="button"
-        className="rounded-lg bg-warning px-3 py-1 text-on-warning hover:bg-accent-hover transition-colors"
-        onClick={onApprove}
-      >
-        Approve merge
-      </button>
-    </li>
-  );
-}
-
 export function ApprovalsPage() {
   const heart = useHeart();
-  const qc = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
-  const refresh = () => qc.invalidateQueries({ queryKey: ["state"] });
+  const train = useTrain();
+  const waiting = train.data?.waiting ?? [];
+  const actions = heart.data?.pendingActions ?? [];
   return (
     <div className="mx-auto max-w-3xl p-4">
       <h1 className="mb-1 text-xl font-semibold">Approvals</h1>
@@ -512,35 +516,28 @@ export function ApprovalsPage() {
         Merges and writes ask for Face ID or Touch ID. A head's card actions need only a tap, here or in its
         chat.
       </p>
-      {error && <p className="mb-3 text-danger">{error}</p>}
-      <ul className="flex flex-col gap-2">
-        {heart.data?.approvals.map((key) => {
-          const [project = "", card = ""] = key.split("/");
-          return (
-            <MergeApproval
-              key={key}
-              project={project}
-              card={card}
-              onApprove={async () => {
-                try {
-                  await api("POST", `/api/cards/${project}/${card}/approve`);
-                  await refresh();
-                } catch (e) {
-                  setError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-            />
-          );
-        })}
-        {heart.data?.pendingActions.map((a) => (
-          <li key={a.id}>
-            <PendingActionItem action={a} />
-          </li>
-        ))}
-        {(heart.data?.approvals.length ?? 0) + (heart.data?.pendingActions.length ?? 0) === 0 && (
-          <p className="text-muted">Nothing waiting for you.</p>
+      {train.error && <p className="mb-3 text-danger">{String(train.error)}</p>}
+      <section aria-labelledby="waiting-for-you" className="mb-6">
+        <h2 id="waiting-for-you" className="mb-2 text-lg font-semibold">
+          Waiting for you
+        </h2>
+        <ApprovalBatch waiting={waiting} />
+        {actions.length > 0 && (
+          <ul className="mt-3 flex flex-col gap-2">
+            {actions.map((a) => (
+              <li key={a.id}>
+                <PendingActionItem action={a} />
+              </li>
+            ))}
+          </ul>
         )}
-      </ul>
+      </section>
+      <section aria-labelledby="merge-queue">
+        <h2 id="merge-queue" className="mb-2 text-lg font-semibold">
+          Merge queue
+        </h2>
+        <QueueList queue={train.data?.queue ?? []} removed={train.data?.removed ?? []} />
+      </section>
     </div>
   );
 }

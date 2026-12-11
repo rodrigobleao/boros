@@ -1,5 +1,5 @@
-import type { Card, Project, UndoEntry } from "@boros/shared";
-import type { UndoLog } from "./undo-log";
+import { type Card, cardPriority, type Project, type UndoEntry, withPriorityChange } from "@boros/shared";
+import type { UndoLog, UndoRecord } from "./undo-log";
 
 /** What undoing needs from the heart: reading cards and changing them as a head action would. */
 export interface UndoDeps {
@@ -20,6 +20,11 @@ export interface UndoDeps {
   /** Move the card to a status no fang is needed for; a closed issue is reopened. */
   setStatus: (project: Project, card: Card, status: Card["status"]) => Promise<void>;
   comment: (project: Project, card: Card, body: string) => Promise<void>;
+  /**
+   * Send the sweep item a promote or drop ended back to the sweep ledger (HEART-126); resolves with what it did, in one
+   * line. Absent: sweep items cannot be undone.
+   */
+  reopenSweepItem?: (entry: UndoEntry) => string;
 }
 
 /** Statuses a card can hold with no fang running it. */
@@ -40,6 +45,13 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
   if (entry.undoneAt) throw new Error(`${id} was already undone: ${entry.undoNote ?? ""}`);
   if (!entry.undoable)
     throw new Error(`${id} (${entry.action}) cannot be undone: a reply to a fang stays sent`);
+  const reopen = (): string => {
+    if (!d.reopenSweepItem) throw new Error(`${id} (${entry.action}) cannot be undone here`);
+    return d.reopenSweepItem(entry);
+  };
+  // A dropped sweep item has no card to change: it only goes back to the ledger.
+  if (entry.action === "drop_sweep_item") return d.log.markUndone(id, reopen());
+  if (entry.action === "set_priority") return d.log.markUndone(id, await undoPriorities(d, record));
   const project = d.project(entry.project);
   const card = await d.findCard(project, entry.card);
   const reason = `The user undid ${id}: ${entry.summary}`;
@@ -111,8 +123,38 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
       await d.comment(project, card, `### boros reopened this card\n\n${reason}\n\n${note}`);
       break;
     }
+    // The card a sweep item became is cancelled first: a merged one keeps the item promoted.
+    case "promote_sweep_item":
+      note = `${await cancel()} ${reopen()}`;
+      break;
     case "reply_fang":
       throw new Error(`${id} cannot be undone`);
   }
   return d.log.markUndone(id, note);
+}
+
+/**
+ * Undo a set_priority (HEART-136): every card it changed gets back its previous priority and rank, whatever its status
+ * now, with its other fields as they are. A card that has since been closed keeps its values. Resolves with the note.
+ */
+async function undoPriorities(d: UndoDeps, { entry, befores }: UndoRecord): Promise<string> {
+  if (befores.length === 0) throw new Error(`${entry.id} kept no previous priorities`);
+  const project = d.project(entry.project);
+  const reason = `The user undid ${entry.id}: ${entry.summary}`;
+  const restored: string[] = [];
+  const kept: string[] = [];
+  for (const before of befores) {
+    const card = await d.findCard(project, before.id);
+    if (card.status === "done" || card.status === "cancelled") {
+      kept.push(`${card.id} (${card.status})`);
+      continue;
+    }
+    const previous = withPriorityChange(card, { priority: cardPriority(before), rank: before.rank ?? null });
+    await d.restore(project, previous);
+    await d.comment(project, card, `### boros restored this card's previous priority\n\n${reason}`);
+    restored.push(`${card.id} ${previous.priority}${previous.rank ? ` · rank ${previous.rank}` : ""}`);
+  }
+  const back = restored.length > 0 ? `Previous priorities restored: ${restored.join(", ")}.` : "";
+  const left = kept.length > 0 ? ` Left as they are: ${kept.join(", ")}.` : "";
+  return `${back}${left}`.trim();
 }

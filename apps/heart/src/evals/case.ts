@@ -14,7 +14,8 @@ const RelativePath = z
     "a path relative to the repository, without .. or empty parts",
   );
 
-const CASE_ID = /^[A-Z][A-Z0-9]*-\d+$/;
+/** A card id, or `problem-<card id>` for a case made from a failure of boros itself. */
+const CASE_ID = /^(problem-)?[A-Z][A-Z0-9]*-\d+$/;
 
 /**
  * A golden case (ADR 0034): a merged card frozen at its base commit, with the hidden tests taken from its real merge

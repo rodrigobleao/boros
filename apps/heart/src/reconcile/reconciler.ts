@@ -19,9 +19,10 @@ export interface ReconcilerDeps {
 
 /**
  * The backend's change check covers issues (ETag), board moves and deleted issues (fingerprint); in case GitHub
- * reports some change through neither, the cards are listed in full anyway once every this many intervals.
+ * reports some change through neither, every issue is read again once every this many intervals (hourly at the
+ * default interval): it is by far the most expensive read.
  */
-const FULL_LISTING_EVERY = 10;
+const FULL_LISTING_EVERY = 60;
 
 interface ProjectState {
   /** When the last reconcile started (ms), whether it worked or not; null: never in this process. */
@@ -30,8 +31,8 @@ interface ProjectState {
   etags: Record<string, string>;
   /** GitHub's `x-poll-interval`, in seconds. */
   pollSeconds: number | null;
-  /** When the cards were last listed in full (ms). */
-  listedAt: number | null;
+  /** When every card was last read again, not only what changed (ms). */
+  fullAt: number | null;
   /** Counts boros's own writes: a listing that started before one may not hold it. */
   writes: number;
   /** boros changed a card: reconcile at the next read, whatever the interval. */
@@ -52,7 +53,7 @@ export class Reconciler {
   private state(slug: string): ProjectState {
     let s = this.states.get(slug);
     if (!s) {
-      s = { at: null, etags: {}, pollSeconds: null, listedAt: null, writes: 0, due: false };
+      s = { at: null, etags: {}, pollSeconds: null, fullAt: null, writes: 0, due: false };
       this.states.set(slug, s);
     }
     return s;
@@ -94,7 +95,7 @@ export class Reconciler {
     s.due = false;
     const writes = s.writes;
     try {
-      const full = s.listedAt === null || now - s.listedAt >= FULL_LISTING_EVERY * this.intervalMs(s);
+      const full = s.fullAt === null || now - s.fullAt >= FULL_LISTING_EVERY * this.intervalMs(s);
       let etags: Record<string, string> = {};
       if (this.d.backend.changes) {
         const changes = await this.d.backend.changes(project, full ? {} : s.etags);
@@ -110,7 +111,7 @@ export class Reconciler {
       }
       this.d.replace(project, cards);
       s.etags = etags;
-      s.listedAt = now;
+      if (full) s.fullAt = now;
     } catch (e) {
       this.d.problem(e, `card reconcile of ${project.slug}`);
     }

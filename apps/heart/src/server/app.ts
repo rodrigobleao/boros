@@ -2,17 +2,28 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AcknowledgeDigestRequest,
+  ApproveBatchRequest,
   ClientMessage,
   Command,
+  type CommandReply,
   CreateChatRequest,
+  DEFAULT_USAGE_RANGE,
+  DropSweepItemRequest,
   EditCardRequest,
+  EventSubject,
+  EventsQuery,
   InboxQuery,
+  type QueueEntry,
   RenameChatRequest,
   RuntimeId,
+  type ServerMessage,
   SetChatModeRequest,
   StartInterviewsRequest,
   SwapDecisionRequest,
   Tier,
+  USAGE_FORECAST_NOTE,
+  USAGE_RANGES,
+  UsageRange,
 } from "@boros/shared";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
@@ -22,13 +33,20 @@ import { z } from "zod";
 import type { Passkeys } from "../auth/passkeys";
 import { decisionLines } from "../decisions/format";
 import { digestText } from "../digest/digest";
+import { followEvents } from "../events/stream";
 import type { Heart } from "../heart";
 import type { UserTap } from "../metrics/flow";
+import type { RuntimeStatus } from "../runtimes/types";
+import { safetyRoutes } from "../safety/routes";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
+import { cardAttempts } from "../supervision/cards";
 import { maskSecrets } from "../transcripts/mask";
+import { PHASES } from "../usage/ledger";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
+import { releaseRoutes } from "./release";
+import { routingRoutes } from "./routing";
 
 const COOKIE = "boros_session";
 
@@ -44,6 +62,10 @@ export interface AppDeps {
   cliToken?: string;
   /** First-run checklist (decision G7): what is still missing on this Mac. */
   setup?: () => Promise<SetupItem[]>;
+  /** Each runtime's status on this Mac, for Settings > AI and the routing matrix (ADR 0056). */
+  runtimeStatus?: () => Promise<Partial<Record<RuntimeId, RuntimeStatus>>>;
+  /** Runtimes that passed the isolation test: the same predicate the sessions use. */
+  isolated?: (runtime: RuntimeId) => boolean;
 }
 
 export interface SetupItem {
@@ -60,6 +82,76 @@ function origin(c: Context): { origin: string; rpID: string } {
     "localhost";
   const proto = c.req.header("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   return { origin: `${proto}://${host}`, rpID: host.split(":")[0] ?? "localhost" };
+}
+
+/** The connection a live socket writes to. */
+export interface LiveClient {
+  send(data: string): void;
+}
+
+/** One authenticated live socket: every hub message, the client's requests and the event streams it follows. */
+export function liveSocket(h: Heart) {
+  let unsubscribe: (() => void) | null = null;
+  const following = new Map<string, () => void>();
+  const write = (ws: LiveClient, message: ServerMessage) => ws.send(JSON.stringify(message));
+  const fail = (ws: LiveClient, err: unknown) => {
+    const why = err instanceof Error ? err.message : String(err);
+    ws.send(JSON.stringify({ type: "error", message: why }));
+  };
+  const follow = (ws: LiveClient, slug: string, after: number) => {
+    const { slug: project } = h.projects.get(slug);
+    following.get(project)?.();
+    following.set(
+      project,
+      followEvents({
+        log: h.events,
+        project,
+        after,
+        send: (events, next) => write(ws, { type: "events", project, events, next }),
+        failed: (e) => {
+          const why = e instanceof Error ? e.message : String(e);
+          console.error(maskSecrets(`event stream of ${project} ended: ${why}`));
+        },
+      }),
+    );
+  };
+  return {
+    onOpen: (_e: unknown, ws: LiveClient) => {
+      unsubscribe = h.hub.subscribe("*", (msg) => write(ws, msg));
+    },
+    onMessage: async (e: { data: unknown }, ws: LiveClient) => {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(String(e.data));
+      } catch {
+        return fail(ws, "invalid message");
+      }
+      const parsed = ClientMessage.safeParse(raw);
+      if (!parsed.success) return fail(ws, "invalid message");
+      const m = parsed.data;
+      try {
+        if (m.type === "chat.send") await h.chat(m.sessionId, m.text);
+        if (m.type === "command")
+          write(ws, {
+            type: "notification",
+            event: "head.question",
+            level: "passive",
+            title: m.command,
+            body: await h.command(m.project, m.command, m.arg),
+          });
+        if (m.type === "session.interrupt") await h.sessions.interrupt(m.sessionId);
+        if (m.type === "session.switch_model") h.switchModel(m.sessionId, m.runtime, m.tier);
+        if (m.type === "events.subscribe") follow(ws, m.project, m.after);
+      } catch (err) {
+        fail(ws, err);
+      }
+    },
+    onClose: () => {
+      unsubscribe?.();
+      for (const stop of following.values()) stop();
+      following.clear();
+    },
+  };
 }
 
 export function createApp(d: AppDeps) {
@@ -183,6 +275,8 @@ export function createApp(d: AppDeps) {
         status: projectStatus({ cards: h.cardStatuses(p.slug), sessions: h.sessions.list(p.slug) }),
       })),
       usage: h.usage.all(),
+      usageForecast: h.usage.all().flatMap((u) => h.usage.forecasts(u.runtime)),
+      usageForecastNote: USAGE_FORECAST_NOTE,
       feastRuntime: h.economy.runtime(),
       unread: h.notifier.unread(),
       approvals: h.runner.pendingApprovals(),
@@ -213,10 +307,20 @@ export function createApp(d: AppDeps) {
 
   // Answered from the cache, never waiting on GitHub once the project was listed (FIX-59).
   app.get("/api/projects/:slug/cards", async (c) =>
-    c.json(await h.boardCards(h.projects.get(c.req.param("slug")))),
+    c.json(await h.boardView(h.projects.get(c.req.param("slug")))),
   );
+  // The project's Ready cards in selection order (HEART-120).
+  app.get("/api/projects/:slug/queue", async (c) => {
+    const lines = await h.cardQueue(h.projects.get(c.req.param("slug")));
+    return c.json(lines.map(({ title: _title, ...entry }): QueueEntry => entry));
+  });
   app.get("/api/prey", async (c) => c.json(await h.prey.overview(h.projects.list())));
 
+  // What each card's agent attempt is doing now, as the session supervision sees it (HEART-124).
+  app.get("/api/projects/:slug/attempts", (c) => {
+    const sessions = h.sessions.list(c.req.param("slug"));
+    return c.json(cardAttempts(sessions, (id) => h.sessions.attemptState(id)));
+  });
   app.get("/api/sessions", (c) => {
     const project = c.req.query("project");
     return c.json(h.sessions.list(project === undefined ? null : project === "" ? null : project));
@@ -348,28 +452,35 @@ export function createApp(d: AppDeps) {
     }
   });
 
+  // A bite says whether it started, was refused or was deferred (FIX-69); other commands answer with their reply.
+  const commandReply = async (
+    project: string | null,
+    command: Parameters<Heart["command"]>[1],
+    arg: string | undefined,
+  ): Promise<CommandReply> => {
+    if (command !== "bite" || project === null) return { reply: await h.command(project, command, arg) };
+    const bite = await h.bite(project, arg);
+    return { reply: bite.text, bite };
+  };
   app.post("/api/command", async (c) => {
     const body = z
       .object({ project: z.string().nullable(), command: Command, arg: z.string().optional() })
       .parse(await c.req.json());
     if (body.command === "shed" && !elevated(c)) return deny(c);
-    return c.json({ reply: await h.command(body.project, body.command, body.arg) });
+    return c.json(await commandReply(body.project, body.command, body.arg));
   });
 
   // ---------- local CLI (ADR 0022): commands and messages, never a tap or Face ID ----------
   const CliCommand = z.enum(["bite", "eat", "bask", "rattle", "lick"]);
   const cliFailed = (c: Context, e: unknown) =>
     c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
-  // A card as typed: `#12`, `repo#12` or an old AREA-N id (ADR 0035), as the id the heart knows it by.
-  const cardId = (project: string, ref: string): Promise<string> =>
-    typeof h.resolveCard === "function" ? h.resolveCard(project, ref) : Promise.resolve(ref);
   app.post("/api/cli/command", async (c) => {
     const body = z
       .object({ project: z.string().min(1), command: CliCommand, arg: z.string().min(1).optional() })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "commands: bite, eat, bask, rattle, lick" }, 400);
     try {
-      return c.json({ reply: await h.command(body.data.project, body.data.command, body.data.arg) });
+      return c.json(await commandReply(body.data.project, body.data.command, body.data.arg));
     } catch (e) {
       return cliFailed(c, e);
     }
@@ -406,15 +517,11 @@ export function createApp(d: AppDeps) {
     const body = z
       .object({ project: z.string().min(1), card: z.string().min(1), text: z.string().min(1).max(20_000) })
       .parse(await c.req.json());
-    let card: string;
-    try {
-      card = await cardId(body.project, body.card);
-    } catch (e) {
-      return cliFailed(c, e);
-    }
     const fang = h.sessions
       .list(body.project)
-      .find((s) => (s.kind === "fang" || s.kind === "rescue") && s.cardId === card && s.state !== "ended");
+      .find(
+        (s) => (s.kind === "fang" || s.kind === "rescue") && s.cardId === body.card && s.state !== "ended",
+      );
     if (!fang) return c.json({ error: `${body.card} has no open fang chat` }, 404);
     try {
       await h.chat(fang.id, body.text);
@@ -428,9 +535,8 @@ export function createApp(d: AppDeps) {
       .object({ project: z.string().min(1), card: z.string().min(1), reason: RetryReason.optional() })
       .parse(await c.req.json());
     try {
-      const card = await cardId(body.project, body.card);
-      await h.retryCard(body.project, card, body.reason ?? "Retried from the CLI.");
-      tapped(body.project, card, "retry");
+      await h.retryCard(body.project, body.card, body.reason ?? "Retried from the CLI.");
+      tapped(body.project, body.card, "retry");
       return c.json({ ok: true });
     } catch (e) {
       return cliFailed(c, e);
@@ -445,8 +551,7 @@ export function createApp(d: AppDeps) {
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "usage: boros decisions <project> [card]" }, 400);
     try {
-      const card = body.data.card ? await cardId(body.data.project, body.data.card) : undefined;
-      return c.json({ reply: decisionLines(h.decisions.list(body.data.project, card)) });
+      return c.json({ reply: decisionLines(h.decisions.list(body.data.project, body.data.card)) });
     } catch (e) {
       return cliFailed(c, e);
     }
@@ -488,8 +593,7 @@ export function createApp(d: AppDeps) {
     const body = z.object({ project: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "usage: boros digest <project>" }, 400);
     try {
-      const single = h.projects?.list().find((p) => p.slug === body.data.project)?.repos.length === 1;
-      return c.json({ reply: digestText(await h.digestOf(body.data.project, true), single) });
+      return c.json({ reply: digestText(await h.digestOf(body.data.project, true)) });
     } catch (e) {
       return cliFailed(c, e);
     }
@@ -548,6 +652,46 @@ export function createApp(d: AppDeps) {
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }
+  });
+
+  // The sweep ledger in the digest (HEART-126): promote an open item to a card, or drop it; both are undo log entries.
+  app.post("/api/projects/:slug/sweep/:item/promote", async (c) => {
+    try {
+      const item = z.coerce.number().int().positive().parse(c.req.param("item"));
+      return c.json({ reply: await h.promoteSweepItem(c.req.param("slug"), item) });
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  });
+  app.post("/api/projects/:slug/sweep/:item/drop", async (c) => {
+    try {
+      const item = z.coerce.number().int().positive().parse(c.req.param("item"));
+      const body = DropSweepItemRequest.parse(await c.req.json());
+      return c.json({ reply: h.dropSweepItem(c.req.param("slug"), item, body.reason) });
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  });
+
+  // The usage screen (UI-13): the ledger, the quota forecast and what merged cards cost over a period.
+  app.get("/api/usage", (c) => {
+    const range = UsageRange.safeParse(c.req.query("range") ?? DEFAULT_USAGE_RANGE);
+    if (!range.success) return c.json({ error: `range must be one of ${USAGE_RANGES.join(", ")}` }, 400);
+    return c.json(h.usageMetrics.read(range.data));
+  });
+
+  app.get("/api/usage/cards/:project/:card", (c) => {
+    const project = c.req.param("project");
+    const card = c.req.param("card");
+    const found = h.sessions.ledger.cardCost(project, card);
+    return c.json({
+      project,
+      card,
+      phases: PHASES.flatMap((phase) => {
+        const cost = found[phase];
+        return cost ? [{ phase, ...cost }] : [];
+      }),
+    });
   });
 
   // Flow metrics (HEART-101): the same numbers the digest shows.
@@ -617,6 +761,23 @@ export function createApp(d: AppDeps) {
     return details ? c.json(details) : c.json({ error: `${project} has no card ${id}` }, 404);
   });
 
+  // The event log (ADR 0072), paged by seq. A card's events outlive it, so the card itself is not looked up.
+  const eventsOf = (c: Context, slug: string, card?: string) => {
+    const query = EventsQuery.safeParse(c.req.query());
+    if (!query.success) return c.json({ error: "after is a seq (0 or more) and limit is 1 to 500" }, 400);
+    if (!h.projects.list().some((p) => p.slug === slug)) return c.json({ error: `no project ${slug}` }, 404);
+    const { after, limit } = query.data;
+    return c.json(
+      card === undefined ? h.events.ofProject(slug, after, limit) : h.events.ofCard(slug, card, after, limit),
+    );
+  };
+  app.get("/api/projects/:slug/events", (c) => eventsOf(c, c.req.param("slug")));
+  app.get("/api/cards/:project/:id/events", (c) => {
+    const { project, id } = c.req.param();
+    if (!EventSubject.shape.card.safeParse(id).success) return c.json({ error: "invalid card id" }, 400);
+    return eventsOf(c, project, id);
+  });
+
   // Approvals: always biometric (decision 37).
   app.post("/api/cards/:project/:id/approve", async (c) => {
     const denied = requireElevation(c);
@@ -635,6 +796,27 @@ export function createApp(d: AppDeps) {
       console.error(`approve ${project}/${id}: reading the card failed`, e);
     }
     return c.json({ ok: status === "merging" || status === "done" });
+  });
+  // The Approvals page (FIX-57): cards waiting for the user's approval and the merge queue, per project or for all.
+  app.get("/api/projects/:slug/train", (c) => c.json(h.queue.view(c.req.param("slug"))));
+  app.get("/api/train", (c) => c.json(h.queue.view()));
+  // An approval batch: every kept card approved, every dropped card back to Ready or Cancelled, one Face ID.
+  app.post("/api/train/approve", async (c) => {
+    const denied = requireElevation(c);
+    if (denied) return denied;
+    const raw = await c.req.text();
+    let body: ApproveBatchRequest;
+    try {
+      body = ApproveBatchRequest.parse(raw ? JSON.parse(raw) : {});
+    } catch (e) {
+      return c.json({ error: `invalid approval batch: ${e instanceof Error ? e.message : String(e)}` }, 400);
+    }
+    const result = h.approveBatch(body);
+    for (const key of result.approved) {
+      const slash = key.indexOf("/");
+      tapped(key.slice(0, slash), key.slice(slash + 1), "approval");
+    }
+    return c.json(result);
   });
   // Retrying a blocked card is a card action: the passkey session's tap is enough, as in the chat.
   app.post("/api/cards/:project/:id/retry", async (c) => {
@@ -733,7 +915,8 @@ export function createApp(d: AppDeps) {
   });
 
   // Feast.
-  app.get("/api/feast", async (c) => c.json(await h.tick()));
+  // A snapshot: after a restart the app must not wait for the first tick to drop the update line (FIX-116).
+  app.get("/api/feast", (c) => c.json(h.feastSnapshot()));
   app.post("/api/feast/shares", async (c) => {
     const shares = z.record(z.string(), z.number().min(0).max(100)).parse(await c.req.json());
     d.settings.update({ feast: { shares } });
@@ -753,6 +936,26 @@ export function createApp(d: AppDeps) {
     const { on } = z.object({ on: z.boolean() }).parse(await c.req.json());
     h.setTodayWeAreFeasting(on);
     return c.json(await h.tick());
+  });
+
+  releaseRoutes(app, { heart: h, elevated });
+  safetyRoutes(app, {
+    safety: () => h.safety,
+    hasProject: (slug) => h.projects.list().some((p) => p.slug === slug),
+  });
+  routingRoutes(app, {
+    heart: {
+      get sessions() {
+        return h.sessions;
+      },
+      get usage() {
+        return h.usage;
+      },
+      cardDetails: (project, card) => h.cardDetails(project, card),
+    },
+    settings: d.settings,
+    runtimeStatus: d.runtimeStatus,
+    isolated: d.isolated,
   });
 
   // Settings: every tunable value, with defaults, overrides and a change log (decision 43).
@@ -814,37 +1017,7 @@ export function createApp(d: AppDeps) {
     "/ws",
     upgradeWebSocket((c) => {
       if (!authed(c)) return { onOpen: (_e, ws) => ws.close(4401, "unauthenticated") };
-      let unsubscribe: (() => void) | null = null;
-      return {
-        onOpen: (_e, ws) => {
-          unsubscribe = h.hub.subscribe("*", (msg) => ws.send(JSON.stringify(msg)));
-        },
-        onMessage: async (e, ws) => {
-          const parsed = ClientMessage.safeParse(JSON.parse(String(e.data)));
-          if (!parsed.success) return ws.send(JSON.stringify({ type: "error", message: "invalid message" }));
-          const m = parsed.data;
-          try {
-            if (m.type === "chat.send") await h.chat(m.sessionId, m.text);
-            if (m.type === "command")
-              ws.send(
-                JSON.stringify({
-                  type: "notification",
-                  event: "head.question",
-                  level: "passive",
-                  title: m.command,
-                  body: await h.command(m.project, m.command, m.arg),
-                }),
-              );
-            if (m.type === "session.interrupt") await h.sessions.interrupt(m.sessionId);
-            if (m.type === "session.switch_model") h.switchModel(m.sessionId, m.runtime, m.tier);
-          } catch (err) {
-            ws.send(
-              JSON.stringify({ type: "error", message: err instanceof Error ? err.message : String(err) }),
-            );
-          }
-        },
-        onClose: () => unsubscribe?.(),
-      };
+      return liveSocket(h);
     }),
   );
 

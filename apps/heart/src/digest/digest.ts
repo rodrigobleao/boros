@@ -6,8 +6,8 @@ import {
   type DigestDay,
   type DigestItem,
   type DigestKind,
+  type DigestSweep,
   type DigestVerb,
-  displayCardRef,
   type FlowMetrics,
   type Settings,
   type UndoEntry,
@@ -28,6 +28,16 @@ export interface DigestSources {
   idle: string[];
   /** One line per runtime. */
   quota: string[];
+  /** Flaky tests quarantined now (FIX-139); absent: none. */
+  quarantine?: Array<{
+    repo: string;
+    test: string;
+    owner: string | null;
+    expiresAt: string;
+    failures: number;
+  }>;
+  /** The sweep ledger's open items and metrics (HEART-126); absent: no sweep section. */
+  sweep?: DigestSweep;
 }
 
 export interface DigestDeps {
@@ -35,8 +45,6 @@ export interface DigestDeps {
   settings: () => Settings["notifications"];
   projects: () => string[];
   sources: (project: string) => Promise<DigestSources>;
-  /** Whether a project has one repository: its cards read `#12` there, `repo#12` otherwise (ADR 0035). */
-  singleRepo?: (project: string) => boolean;
   /** Send a project's digest to the user (a notification of event digest.ready). */
   send: (project: string, title: string, body: string, url: string) => void;
   now: () => Date;
@@ -68,6 +76,17 @@ const PARKED = new Set<Card["status"]>(["needs_decision", "awaiting_approval"]);
  * never resolves them and there is nothing to undo.
  */
 const EXTENSION_REF = "budget:";
+/**
+ * Refs of boros's own releases (HEART-110): a promotion to stable (an action, undone from the digest) or a major
+ * release (a note). Recorded when they happen, like budget extensions: a sync never resolves them.
+ */
+export const RELEASE_REF = "release:";
+/** Refs a sync leaves alone: recorded when they happen, never read from the undo log. */
+/** Refs of quarantined flaky tests (FIX-139): notes synced from the CI record, resolved when the test leaves it. */
+export const QUARANTINE_REF = "quarantine:";
+/** Refs of cards an interview kept in the backlog (FIX-51): notes, recorded when it happens. */
+const KEPT_REF = "kept:";
+const recorded = (ref: string) => ref.startsWith(EXTENSION_REF) || ref.startsWith(RELEASE_REF);
 /** Days of rates a digest shows. */
 const STAT_DAYS = 7;
 
@@ -89,11 +108,6 @@ const minutes = (hhmm: string) => {
  */
 export class DigestService {
   constructor(private readonly d: DigestDeps) {}
-
-  /** How the digest names a card. */
-  private ref(project: string, id: string): string {
-    return displayCardRef(id, this.d.singleRepo?.(project) ?? false);
-  }
 
   /** A merged card goes in the next digest, collapsed with the others into one line. */
   recordMerged(project: string, card: Pick<Card, "id" | "title">): void {
@@ -128,9 +142,55 @@ export class DigestService {
       project,
       `${EXTENSION_REF}${card.id}`,
       card.id,
-      `${this.ref(project, card.id)}: token budget extended automatically`,
+      `${card.id}: token budget extended automatically`,
       detail,
       this.d.now().toISOString(),
+    );
+  }
+
+  /**
+   * A release of boros the user should know about (HEART-110): a promotion to stable, which they may undo, or a major
+   * release (or its request), which only informs. One item per tag and kind.
+   */
+  recordRelease(
+    project: string,
+    release: { tag: string; title: string; detail: string; undoable: boolean },
+  ): void {
+    this.d.db.run(
+      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, ?, ?, NULL, ?, ?, ?)
+       ON CONFLICT(project, kind, ref) DO UPDATE SET title = excluded.title, detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, resolved = 0`,
+      project,
+      release.undoable ? "action" : "note",
+      `${RELEASE_REF}${release.tag}`,
+      release.title,
+      release.detail,
+      this.d.now().toISOString(),
+    );
+  }
+
+  /** A card its interview kept in the backlog, and why. Kept again, it comes back to the inbox. */
+  recordKept(project: string, card: Pick<Card, "id" | "title">, why: string): void {
+    this.d.db.run(
+      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'note', ?, ?, ?, ?, ?)
+       ON CONFLICT(project, kind, ref) DO UPDATE SET title = excluded.title, detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, resolved = 0`,
+      project,
+      `${KEPT_REF}${card.id}`,
+      card.id,
+      `${card.id} ${card.title}: kept in the backlog`,
+      why,
+      this.d.now().toISOString(),
+    );
+  }
+
+  /** Whether the card was recorded as kept in the backlog at or after `since` (ISO). */
+  keptSince(project: string, card: string, since: string): boolean {
+    return (
+      this.d.db.get<{ ref: string }>(
+        "SELECT ref FROM digest_items WHERE project = ? AND kind = 'note' AND ref = ? AND created_at >= ?",
+        project,
+        `${KEPT_REF}${card}`,
+        since,
+      ) !== undefined
     );
   }
 
@@ -162,33 +222,43 @@ export class DigestService {
         kind: "decision" as const,
         ref: x.id,
         card: x.card,
-        title: `${x.id} · ${this.ref(project, x.card)}: ${x.question}`,
+        title: `${x.id} · ${x.card}: ${x.question}`,
         detail: `${x.choice}${x.rationale ? ` — ${x.rationale}` : ""} (confidence ${x.confidence}, ${x.door} door)`,
       })),
       ...sources.actions.map((x) => ({
         kind: "action" as const,
         ref: x.id,
         card: x.card,
-        title: `${x.id} · ${this.ref(project, x.card)}: ${x.action}`,
+        title: `${x.id} · ${x.card}: ${x.action}`,
         detail: x.summary,
       })),
       ...sources.stuck.map(({ card, why }) => ({
         kind: PARKED.has(card.status) ? ("parked" as const) : ("failure" as const),
         ref: card.id,
         card: card.id,
-        title: `${this.ref(project, card.id)} ${card.title} (${card.status})`,
+        title: `${card.id} ${card.title} (${card.status})`,
         detail: why,
+      })),
+      ...(sources.quarantine ?? []).map((q) => ({
+        kind: "note" as const,
+        ref: `${QUARANTINE_REF}${q.repo}:${q.test}`,
+        card: q.owner,
+        title: `Quarantined flaky test ${q.test} (${q.repo})`,
+        detail: `Until ${q.expiresAt.slice(0, 10)}, owned by ${q.owner ?? "no card"}; ${q.failures} flaky failure${q.failures === 1 ? "" : "s"} so far. A CI failure of only quarantined tests runs once more and never blocks a card.`,
       })),
     ];
     const at = this.d.now().toISOString();
     this.d.db.tx(() => {
-      for (const kind of ["decision", "action", "failure", "parked"] as const) {
+      // Notes are synced only for quarantined tests: every other note is recorded once, when it happens.
+      for (const kind of ["decision", "action", "failure", "parked", "note"] as const) {
         const now = new Map(current.filter((c) => c.kind === kind).map((c) => [c.ref, c]));
-        const rows = this.d.db.all<{ ref: string; acknowledged_at: string | null; resolved: number }>(
-          "SELECT ref, acknowledged_at, resolved FROM digest_items WHERE project = ? AND kind = ?",
-          project,
-          kind,
-        );
+        const rows = this.d.db
+          .all<{ ref: string; acknowledged_at: string | null; resolved: number }>(
+            "SELECT ref, acknowledged_at, resolved FROM digest_items WHERE project = ? AND kind = ?",
+            project,
+            kind,
+          )
+          .filter((r) => kind !== "note" || r.ref.startsWith(QUARANTINE_REF));
         const known = new Map(rows.map((r) => [r.ref, r]));
         for (const [ref, c] of now) {
           const row = known.get(ref);
@@ -224,7 +294,7 @@ export class DigestService {
             );
         }
         for (const r of rows)
-          if (!now.has(r.ref) && r.resolved === 0 && !r.ref.startsWith(EXTENSION_REF))
+          if (!now.has(r.ref) && r.resolved === 0 && !recorded(r.ref))
             this.d.db.run(
               "UPDATE digest_items SET resolved = 1, acknowledged_at = COALESCE(acknowledged_at, ?) WHERE project = ? AND kind = ? AND ref = ?",
               at,
@@ -266,6 +336,7 @@ export class DigestService {
       stats: this.stats(project),
       unopened: this.latest(project)?.opened_at === null,
       flow: this.flow(project),
+      ...(sources.sweep ? { sweep: sources.sweep } : {}),
     };
   }
 
@@ -379,7 +450,7 @@ export class DigestService {
       this.d.send(
         project,
         `${project}: your digest`,
-        digestText(digest, this.d.singleRepo?.(project) ?? false).slice(0, 300),
+        digestText(digest).slice(0, 300),
         `/p/${project}/digest`,
       );
       sent.push(project);
@@ -423,9 +494,11 @@ export class DigestService {
     const verbs: DigestVerb[] =
       r.kind === "decision"
         ? ["accept", "swap"]
-        : r.kind === "action" && !r.ref.startsWith(EXTENSION_REF) && actions.get(r.ref)?.undoable !== false
+        : r.kind === "action" && r.ref.startsWith(RELEASE_REF)
           ? ["undo"]
-          : [];
+          : r.kind === "action" && !recorded(r.ref) && actions.get(r.ref)?.undoable !== false
+            ? ["undo"]
+            : [];
     const decision = decisions.get(r.ref);
     const choice = decision?.choice.trim().toLowerCase();
     return {
@@ -452,12 +525,30 @@ const HEADINGS: Record<DigestKind, string> = {
   merged: "Merged",
 };
 
+const ratio = (n: number | null): string => (n === null ? "–" : String(Math.round(n * 10) / 10));
+
+/**
+ * The sweep section as text (HEART-126): the open items, each promotable or droppable, then the metrics. Nothing
+ * when the ledger is empty and no item was ever swept.
+ */
+export function sweepText(sweep: DigestSweep): string[] {
+  const m = sweep.metrics;
+  if (sweep.open.length === 0 && m.findings === 0 && m.sweeps === 0 && m.ended === 0) return [];
+  const lines = [`Sweep ledger (${sweep.open.length} open):`];
+  for (const i of sweep.open) lines.push(`  sweep #${i.id} ${i.title} (${i.path}) [promote, drop]`);
+  const share = m.obsoleteShare === null ? "–" : `${Math.round(m.obsoleteShare * 100)}%`;
+  lines.push(
+    `  ${ratio(m.findingsPerMergedCard)} findings per merged card this week (${m.findings}/${m.merged}), ${ratio(m.itemsPerSweep)} items per sweep, ${share} obsolete`,
+  );
+  return lines;
+}
+
 /**
  * A digest as text, in its order: decisions to audit, actions to undo, failures and parked cards, notes, why Ready cards did
  * not run, merged cards in one line, quota, then the week's flow metrics (last, so a notification cut short keeps
  * what waits for the user).
  */
-export function digestText(digest: Digest & { flow?: FlowMetrics }, singleRepo = false): string {
+export function digestText(digest: Digest & { flow?: FlowMetrics }): string {
   const lines: string[] = [];
   for (const kind of ["decision", "action", "failure", "parked", "note"] as const) {
     const items = digest.items.filter((i) => i.kind === kind);
@@ -470,10 +561,8 @@ export function digestText(digest: Digest & { flow?: FlowMetrics }, singleRepo =
   }
   if (digest.idle.length > 0) lines.push("Did not run:", ...digest.idle.map((l) => `  ${l}`));
   const merged = digest.items.filter((i) => i.kind === "merged");
-  if (merged.length > 0)
-    lines.push(
-      `Merged (${merged.length}): ${merged.map((i) => displayCardRef(i.ref, singleRepo)).join(", ")}`,
-    );
+  if (merged.length > 0) lines.push(`Merged (${merged.length}): ${merged.map((i) => i.ref).join(", ")}`);
+  if (digest.sweep) lines.push(...sweepText(digest.sweep));
   if (digest.quota.length > 0) lines.push(`Quota: ${digest.quota.join("; ")}`);
   if (lines.length === 0) lines.push("Nothing waits for you.");
   const flow = digest.flow ? flowText(digest.flow) : [];

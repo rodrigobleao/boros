@@ -42,6 +42,7 @@ const context = (c: Partial<CallContext> = {}): CallContext => ({
   project: "app",
   cardId: "APP-1",
   phase: "implement",
+  role: "fang",
   ...c,
 });
 
@@ -214,6 +215,38 @@ describe("usage ledger migration", () => {
     const db = new Db(file);
     expect(db.all("SELECT id, cost_usd FROM runs")).toEqual([{ id: "r1", cost_usd: 1.5 }]);
     expect(db.all("SELECT * FROM llm_calls")).toEqual([]);
+    db.close();
+  });
+});
+
+describe("what the per-role figures read", () => {
+  it("records the session's role with each call", () => {
+    const { spend, rows } = setup();
+    spend({ role: "chew" }, [call()], [total(7)]);
+    expect(rows().map((r) => r.role)).toEqual(["chew"]);
+  });
+
+  it("marks the session's last call with the model when a turn fails for availability", () => {
+    const { ledger, spend, rows } = setup();
+    spend({}, [call(), call()]);
+    spend({ sessionId: "s2" }, [call()]);
+    ledger.markUnavailable(context(), "auth");
+    expect(rows().map((r) => r.unavailable)).toEqual([null, "auth", null]);
+  });
+
+  it("leaves the role of a row written before it NULL", () => {
+    const file = join(tempDir("ledger-roles"), "state.db");
+    const old = new Db(file, { migrations: MIGRATIONS.filter((m) => m.version < 31) });
+    old.run(
+      `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, input_tokens, output_tokens,
+         cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens, web_search_requests,
+         session_id, phase, attempt, source, price_table_version)
+       VALUES ('v', 'a', 'p', 'claude', 'opus', 1, 1, 0, 0, 0, 0, 's', 'plan', 1, 'call', 'v')`,
+    );
+    old.close();
+
+    const db = new Db(file);
+    expect(db.all("SELECT role, unavailable FROM llm_calls")).toEqual([{ role: null, unavailable: null }]);
     db.close();
   });
 });

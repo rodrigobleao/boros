@@ -1,4 +1,4 @@
-import type { Card, EventName, FeastState, RuntimeId, UsageSnapshot } from "@boros/shared";
+import type { Card, EventName, FeastState, FeastUpdate, RuntimeId, UsageSnapshot } from "@boros/shared";
 import type { Db } from "../db/database";
 import { effectiveRisk } from "../scheduler/risk";
 import type { SettingsStore } from "../settings/store";
@@ -34,10 +34,10 @@ export class Economy {
     },
   ) {}
 
-  /** The runtime whose quota Feast plans around: the first AI of the list playing the fang role. */
+  /** The runtime whose quota Feast plans around: the first AI of the fang row's default chain (ADR 0056). */
   runtime(): RuntimeId {
     const s = this.d.settings.get();
-    const fangs = s.ais.filter((e) => e.roles.includes("fang"));
+    const fangs = s.routing.matrix.fang.default.flatMap((id) => s.ais.filter((e) => e.id === id));
     return (fangs.find((e) => s.runtimes[e.runtime].enabled) ?? fangs[0])?.runtime ?? "claude";
   }
 
@@ -296,6 +296,7 @@ export class Economy {
     running: (project: string) => string[],
     agents: { running: number; allowed: number; limitedBy: string | null },
     plan: { startAt: Date | null; reason: string },
+    update: FeastUpdate | null = null,
   ): FeastState {
     const actual = actualShares(states);
     const s = this.d.settings.get();
@@ -311,6 +312,7 @@ export class Economy {
       agentsRunning: agents.running,
       agentsAllowed: agents.allowed,
       limitedBy: agents.limitedBy,
+      update,
       alwaysFeasting: {
         enabled: s.alwaysFeasting.enabled,
         todayWeAreFeasting: this.todayWeAreFeasting(),

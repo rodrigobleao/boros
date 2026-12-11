@@ -1,5 +1,6 @@
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readFileSync,
   statSync,
@@ -151,6 +152,16 @@ describe("Janitor hourly leftovers", () => {
     expect(env.removedWorktrees.sort()).toEqual(["app/APP-1", "app/APP-2"]);
   });
 
+  it("never removes the worktree of a card with a stored checkpoint, whatever its status", async () => {
+    const env = setup({
+      cardStatus: () => "cancelled",
+      checkpointed: () => new Set(["app/APP-1"]),
+    });
+    for (const id of ["APP-1", "APP-2"]) mkdirSync(join(env.dirs.worktrees, "app", id), { recursive: true });
+    await env.janitor.sweep();
+    expect(env.removedWorktrees).toEqual(["app/APP-2"]);
+  });
+
   it("prunes transcripts through the sessions' retention rule and reports what went", async () => {
     let asked = 0;
     const env = setup({
@@ -281,6 +292,24 @@ describe("Janitor disk budget", () => {
     const transcript = write(join(env.dirs.transcripts, "s1.jsonl"), 100 * KB);
     await env.janitor.sweep();
     expect(existsSync(transcript)).toBe(true);
+  });
+
+  it("keeps deleting when a removed item frees less than its own size", async () => {
+    const env = setup(
+      { runningCards: () => new Set(["app/APP-1"]) },
+      { budgetGb: budgetGb(300 * KB), logMaxMb: 50 },
+    );
+    const stored = write(join(env.dirs.stores, "app", "pnpm", "pkg"), 200 * KB);
+    // Linked to the store: full size on its own, nothing in the total.
+    const shared = join(env.agentTemp, "tmp.Shared1");
+    mkdirSync(shared);
+    linkSync(stored, join(shared, "pkg"));
+    age(shared, DAY / 8);
+    const transcript = write(join(env.dirs.transcripts, "a.jsonl"), 200 * KB);
+    age(transcript, 60_000);
+    const report = await env.janitor.sweep();
+    expect(report.overBudget.map((r) => r.path)).toEqual([shared, transcript]);
+    expect(report.footprint.total).toBeLessThanOrEqual(300 * KB);
   });
 
   it("sends nothing while under the budget", async () => {

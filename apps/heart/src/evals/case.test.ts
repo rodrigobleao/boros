@@ -39,6 +39,12 @@ function loadError(dir: string): EvalCaseError {
 }
 
 describe("loading eval cases", () => {
+  it("accepts the problem-<card> id of a case made from a failure of boros", () => {
+    const dir = tempDir("evals-cases");
+    writeCase(dir, "problem-FIX-1", validCase("problem-FIX-1"));
+    expect(loadCases(dir).map((c) => c.id)).toEqual(["problem-FIX-1"]);
+  });
+
   it("loads valid cases ordered by id, with defaults", () => {
     const dir = tempDir("evals-cases");
     writeCase(dir, "HEART-2", validCase("HEART-2", { smoke: true }));

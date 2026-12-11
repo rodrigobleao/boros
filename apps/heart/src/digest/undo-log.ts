@@ -14,10 +14,14 @@ interface Row {
   undo_note: string | null;
 }
 
-/** An entry with the card as it was before the action (null when the action created it). */
+/**
+ * An entry with the card as it was before the action (null when the action created it). An action on several cards
+ * (set_priority) keeps every one of them in `befores`, and the first in `before`.
+ */
 export interface UndoRecord {
   entry: UndoEntry;
   before: Card | null;
+  befores: Card[];
 }
 
 /**
@@ -35,7 +39,8 @@ export class UndoLog {
     card: string;
     action: AuditedAction;
     summary: string;
-    before: Card | null;
+    /** Several cards for an action on several (stored as a JSON array). */
+    before: Card | Card[] | null;
   }): UndoEntry {
     return this.db.tx(() => {
       const n = this.db.get<{ n: number }>("SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM undo_log")?.n ?? 1;
@@ -58,10 +63,13 @@ export class UndoLog {
   get(id: string): UndoRecord | null {
     const row = this.row(id);
     if (!row) return null;
-    return {
-      entry: this.entryOf(row),
-      before: row.before_json ? Card.parse(JSON.parse(row.before_json)) : null,
-    };
+    const stored: unknown = row.before_json ? JSON.parse(row.before_json) : null;
+    const befores = Array.isArray(stored)
+      ? stored.map((c) => Card.parse(c))
+      : stored
+        ? [Card.parse(stored)]
+        : [];
+    return { entry: this.entryOf(row), before: befores[0] ?? null, befores };
   }
 
   /** A project's entries, oldest first; only those not undone yet when `open`. */

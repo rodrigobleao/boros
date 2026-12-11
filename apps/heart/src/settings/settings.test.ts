@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type AiEntry,
+  type LegacyAiEntry,
   RISK_LEVELS,
   type Risk,
   ROLES,
@@ -13,7 +13,7 @@ import {
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { tempDir } from "../../test/temp";
-import { resolveRole } from "./roles";
+import { resolveRole } from "../routing/resolve";
 import { SettingsStore } from "./store";
 
 const brain = join(import.meta.dirname, "../../../../brain");
@@ -99,6 +99,19 @@ describe("SettingsStore", () => {
     const { s } = store();
     expect(s.get().scheduler.maxAgents).toBe(6);
     expect(s.get().alwaysFeasting.weeklyReserve).toBe(0.2);
+  });
+
+  it("ships the circuit breaker thresholds, a level for breaker.opened and the safety module as protected (HEART-36)", () => {
+    const { s } = store();
+    expect(s.get().safety.breakers).toEqual({
+      redCiRuns: 3,
+      reviewExhaustedCards: 2,
+      blockedCards: 3,
+      coolDownMinutes: 30,
+      maxCoolDownMinutes: 240,
+    });
+    expect(s.get().notifications.events["breaker.opened"]).toBe("active");
+    expect(s.get().scope.projects.boros).toContain("apps/heart/src/safety/**");
   });
 
   it("provides a cache dir per package manager with the variables that point at it", () => {
@@ -264,7 +277,7 @@ describe("resolveRole", () => {
   it("never gives execution to a runtime that failed isolation", () => {
     const { s } = store();
     s.update({ runtimes: { codex: { enabled: true } } });
-    expect(resolveRole(s.get(), "handoff", null, (r) => r !== "codex").runtime).toBe("claude");
+    expect(resolveRole(s.get(), "handoff", null, (r: RuntimeId) => r !== "codex").runtime).toBe("claude");
   });
 });
 
@@ -387,7 +400,7 @@ describe("the AI list", () => {
   });
 });
 
-describe("routing on the AI list", () => {
+describe("routing a patch of the AI list (ADR 0031)", () => {
   const caps = {
     toolUse: true,
     contextWindow: 200_000,
@@ -396,7 +409,7 @@ describe("routing on the AI list", () => {
     web: true,
     resume: true,
   };
-  const ai = (id: string, patch: Partial<AiEntry> = {}): AiEntry => ({
+  const ai = (id: string, patch: Partial<LegacyAiEntry> = {}): LegacyAiEntry => ({
     id,
     runtime: "claude",
     model: id,
@@ -407,7 +420,7 @@ describe("routing on the AI list", () => {
     riskCeiling: "high",
     ...patch,
   });
-  function withList(...ais: AiEntry[]) {
+  function withList(...ais: LegacyAiEntry[]) {
     const { s } = store();
     // Every role keeps a fallback at the end so the list stays valid.
     s.update({ runtimes: { codex: { enabled: true } }, ais: [...ais, ai("last", { roles: [...ROLES] })] });
@@ -433,15 +446,17 @@ describe("routing on the AI list", () => {
 
   it("skips entries on a disabled runtime and executors on a runtime that failed isolation", () => {
     const s = withList(ai("codex", { runtime: "codex", roles: ["fang", "chew"] }));
-    expect(resolveRole(s, "fang", "high", (r) => r !== "codex").ai).toBe("last");
-    expect(resolveRole(s, "chew", "high", (r) => r !== "codex").ai).toBe("codex");
+    expect(resolveRole(s, "fang", "high", (r: RuntimeId) => r !== "codex").ai).toBe("last");
+    expect(resolveRole(s, "chew", "high", (r: RuntimeId) => r !== "codex").ai).toBe("codex");
     const off = { ...s, runtimes: { ...s.runtimes, codex: { ...s.runtimes.codex, enabled: false } } };
     expect(resolveRole(off, "chew", "high").ai).toBe("last");
   });
 
   it("skips an entry that rests after an availability failure, unless every eligible entry rests", () => {
     const s = withList(ai("first"));
-    expect(resolveRole(s, "fang", "low", { cooling: (e) => e.id === "first" }).ai).toBe("last");
+    expect(resolveRole(s, "fang", "low", { cooling: (e: { id: string }) => e.id === "first" }).ai).toBe(
+      "last",
+    );
     expect(resolveRole(s, "fang", "low", { cooling: () => true }).ai).toBe("first");
   });
 
@@ -449,7 +464,10 @@ describe("routing on the AI list", () => {
     const s = withList(ai("claude-a"), ai("gpt", { runtime: "codex", family: "openai" }));
     const other = resolveRole(s, "chew", "high", { avoidFamily: "anthropic" });
     expect(other).toMatchObject({ ai: "gpt", sameFamily: false });
-    const same = resolveRole(s, "chew", "high", { avoidFamily: "anthropic", cooling: (e) => e.id === "gpt" });
+    const same = resolveRole(s, "chew", "high", {
+      avoidFamily: "anthropic",
+      cooling: (e: { id: string }) => e.id === "gpt",
+    });
     expect(same).toMatchObject({ ai: "claude-a", sameFamily: true });
   });
 });

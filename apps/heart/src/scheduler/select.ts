@@ -1,13 +1,14 @@
-import type { Card } from "@boros/shared";
+import { type Card, type CardPriority, cardPriority } from "@boros/shared";
 import {
   type ConcurrencyRules,
   conflictWith,
   type Holder,
   region,
   STRICT_RULES,
+  scopesMeet,
   within,
 } from "./concurrency";
-import { parseScope, type Scope, scopesOverlap } from "./scope";
+import { parseScope, type Scope } from "./scope";
 
 export interface SchedulingInput {
   cards: Card[];
@@ -19,7 +20,22 @@ export interface SchedulingInput {
   rules?: ConcurrencyRules;
   /** Scheduling rounds each Ready card has waited for a write scope (see ScopeWaits). */
   waited?: ReadonlyMap<string, number>;
+  /**
+   * Aged cards whose reservation was released (held more than RESERVATION_MAX_MS, FIX-110): they still go first, but
+   * hold no file back.
+   */
+  released?: ReadonlySet<string>;
+  /**
+   * What running cards wait for before they can end (a card parked for a fix, a card waiting for main to be green):
+   * a reservation that waits for one of them while it holds back what that one waits for is a cycle (FIX-110).
+   */
+  waitsOn?: ReadonlyMap<string, readonly string[]>;
+  /** Cards approved and waiting in the merge queue: a card depending on one of them may start from its branch. */
+  queued?: ReadonlySet<string>;
 }
+
+/** A reservation held longer than this is released, with a log line (FIX-110). */
+export const RESERVATION_MAX_MS = 60 * 60_000;
 
 /** After this many rounds waiting for a file, a card goes ahead of later cards that would take the same file. */
 export const AGED_ROUNDS = 2;
@@ -44,12 +60,21 @@ export function frozenContracts(cards: Card[]): Set<string> {
   return new Set(cards.flatMap((c) => c.consumes).filter((id) => !pending.has(id)));
 }
 
-/** What a card waits for: each dependency that is not done, each consumed contract that is not frozen. */
-export function blockers(card: Card, byId: Map<string, Card>, frozen: Set<string>): string[] {
-  const deps = card.dependsOn
+/**
+ * What a card waits for: each dependency that is not done, each consumed contract that is not frozen. A single
+ * dependency waiting in the merge queue (`queued`, FIX-57) does not hold it: the card starts from that card's branch.
+ */
+export function blockers(
+  card: Card,
+  byId: Map<string, Card>,
+  frozen: Set<string>,
+  queued: ReadonlySet<string> = new Set(),
+): string[] {
+  const open = card.dependsOn
     .map((id) => ({ id, status: byId.get(id)?.status }))
-    .filter((d) => d.status !== "done")
-    .map((d) => `${d.id} (${d.status ?? "no such card"})`);
+    .filter((d) => d.status !== "done");
+  const fromQueue = open.length === 1 && open[0] !== undefined && queued.has(open[0].id);
+  const deps = (fromQueue ? [] : open).map((d) => `${d.id} (${d.status ?? "no such card"})`);
   const contracts = card.consumes
     .filter((c) => !frozen.has(c))
     .map((c) => `contract ${c} (produced by an unfinished card)`);
@@ -57,8 +82,13 @@ export function blockers(card: Card, byId: Map<string, Card>, frozen: Set<string
 }
 
 /** A card is ready when its status is ready and nothing blocks it: every dependency done, every contract frozen. */
-export function isReady(card: Card, byId: Map<string, Card>, frozen: Set<string>): boolean {
-  return card.status === "ready" && blockers(card, byId, frozen).length === 0;
+export function isReady(
+  card: Card,
+  byId: Map<string, Card>,
+  frozen: Set<string>,
+  queued?: ReadonlySet<string>,
+): boolean {
+  return card.status === "ready" && blockers(card, byId, frozen, queued).length === 0;
 }
 
 /** How many open cards depend on this one, directly or transitively (the critical path weight). */
@@ -96,13 +126,38 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** Selection order (decision 22): critical bugs → critical path → lowest version → oldest. */
+/** Priority levels, most urgent first: a lower index goes first. */
+const LEVEL: Record<CardPriority, number> = { critical: 0, high: 1, normal: 2, low: 3 };
+
+/** A card's rank for sorting: ranked cards (lower rank first) before unranked ones. */
+function rankKey(card: Card): number {
+  return card.rank ?? Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Among critical cards only, a fix goes before the other types: it repairs a bug while the others add work (FIX-111).
+ * Below critical, the type does not matter.
+ */
+function fixFirst(card: Card): number {
+  return cardPriority(card) === "critical" && card.type === "fix" ? 0 : 1;
+}
+
+/**
+ * Selection order (ADR 0070, superseding ADR 0052's ordering): priority level (critical → high → normal → low) →
+ * rank (ranked before unranked, lower first) → among critical cards, a fix first → critical path (cards it unblocks)
+ * → lowest version → oldest. planBatch still lets a card that waited for its files more than AGED_ROUNDS go ahead
+ * (FIX-99).
+ */
 export function orderReady(ready: Card[], all: Card[]): Card[] {
   const weight = new Map(ready.map((c) => [c.id, unblockCount(c, all)]));
   return [...ready].sort((a, b) => {
-    const crit =
-      Number(b.type === "fix" && b.priorityCritical) - Number(a.type === "fix" && a.priorityCritical);
-    if (crit !== 0) return crit;
+    const level = LEVEL[cardPriority(a)] - LEVEL[cardPriority(b)];
+    if (level !== 0) return level;
+    const ra = rankKey(a);
+    const rb = rankKey(b);
+    if (ra !== rb) return ra < rb ? -1 : 1;
+    const fix = fixFirst(a) - fixFirst(b);
+    if (fix !== 0) return fix;
     const path = (weight.get(b.id) ?? 0) - (weight.get(a.id) ?? 0);
     if (path !== 0) return path;
     const ver = compareVersions(a.version, b.version);
@@ -114,16 +169,44 @@ export function orderReady(ready: Card[], all: Card[]): Card[] {
 /** Ready cards in selection order. */
 export function readyQueue(input: SchedulingInput): Card[] {
   const byId = new Map(input.cards.map((c) => [c.id, c]));
-  const ready = input.cards.filter((c) => isReady(c, byId, input.frozenContracts));
+  const ready = input.cards.filter((c) => isReady(c, byId, input.frozenContracts, input.queued));
   return orderReady(ready, input.cards);
+}
+
+/**
+ * The order planBatch considers the Ready cards passing `filter` in: cards whose start is in flight (they hold a
+ * lease), then cards that waited for their files more than AGED_ROUNDS rounds (FIX-99), then the rest; each group in
+ * orderReady's order.
+ */
+export function selectionOrder(input: SchedulingInput, filter: (c: Card) => boolean = () => true): Card[] {
+  const queue = readyQueue(input).filter(filter);
+  const competing = new Set(queue.map((c) => c.id));
+  const leasedHere = new Set(input.leased.filter((h) => competing.has(h.id)).map((h) => h.id));
+  const waited = input.waited ?? new Map<string, number>();
+  const starting = (c: Card) => leasedHere.has(c.id);
+  const aged = (c: Card) => (waited.get(c.id) ?? 0) > AGED_ROUNDS;
+  return [
+    ...queue.filter(starting),
+    ...queue.filter((c) => !starting(c) && aged(c)),
+    ...queue.filter((c) => !starting(c) && !aged(c)),
+  ];
 }
 
 export interface BatchPlan {
   picked: Card[];
   /** Ready cards (passing the filter) that wait for a write scope, with why. */
   waiting: Map<string, string>;
+  /** For each waiting card, the cards whose end (a running card) or start (an aged card ahead) frees it. */
+  blockedBy: Map<string, string[]>;
   /** Cards that wait because files they would write are reserved for an aged card (FIX-99), with the reservation. */
   reserved: Map<string, Reservation>;
+  /** The aged cards holding a reservation in this plan. */
+  reserving: Set<string>;
+  /**
+   * Reservations ignored because they formed a cycle: `card` was let past `by`'s reservation, since `until` (what
+   * `by` waits for) waits on `card` itself (FIX-110).
+   */
+  broken: Array<{ by: string; card: string; until: string }>;
 }
 
 /** Files held for an aged card that waits for them: no later card takes them until it starts (FIX-99). */
@@ -157,6 +240,13 @@ export type Want = (c: Card) => boolean;
  * `filter` says which Ready cards compete (they all reserve, in order); `want` which of them may be picked. A path that
  * starts one given card passes the project's filter and that card as `want`, so it respects the reservations of the
  * cards ahead of it.
+ *
+ * The lease of a card competing in this plan (a Ready card whose start is still in flight, or a lease kept over a
+ * restart) is no writer for the other leased cards (FIX-190): such cards go first, in order, and each one holds its
+ * files against them only once it could take them next to the cards ahead of it, so two waiting cards with leases on a
+ * shared file never count each other as writers and wait for each other. Against every card without a lease, each
+ * lease still counts, whether its card waits or not: a start in flight (a main fix launches whatever the write scopes)
+ * keeps the shared-file limit.
  */
 export function planBatch(
   input: SchedulingInput,
@@ -168,39 +258,79 @@ export function planBatch(
   const waited = input.waited ?? new Map<string, number>();
   const picked: Card[] = [];
   const waiting = new Map<string, string>();
+  const blockedBy = new Map<string, string[]>();
   const reserved = new Map<string, Reservation>();
-  const holders: Holder[] = [...input.leased];
   const held: Reservation[] = [];
-  const queue = readyQueue(input).filter(filter);
+  const ordered = selectionOrder(input, filter);
+  const competing = new Set(ordered.map((c) => c.id));
+  const leasedHere = new Set(input.leased.filter((h) => competing.has(h.id)).map((h) => h.id));
+  const holders: Holder[] = input.leased.filter((h) => !competing.has(h.id));
   const aged = (c: Card) => (waited.get(c.id) ?? 0) > AGED_ROUNDS;
-  const ordered = [...queue.filter(aged), ...queue.filter((c) => !aged(c))];
+  const starting = (c: Card) => leasedHere.has(c.id);
+  // Leases of leased cards that wait in this plan: they still hold their files against the cards without a lease.
+  const inFlight: Holder[] = [];
+  const released = input.released ?? new Set<string>();
+  const reserving = new Set<string>();
+  const broken: BatchPlan["broken"] = [];
   const reserve = (card: Card, until: string | null) => {
+    if (released.has(card.id)) return;
+    reserving.add(card.id);
     const rounds = waited.get(card.id) ?? 0;
     for (const scope of scopesOf(card))
       if (!within(scope, rules.mergeable)) held.push({ by: card.id, region: scope, until, rounds });
   };
   for (const card of ordered) {
     const me = holder(card.id, scopesOf(card), card);
-    const conflict = conflictWith(me, holders, rules);
-    const behind = reservationOn(me, held, rules);
+    const conflict = conflictWith(me, starting(card) ? holders : [...holders, ...inFlight], rules);
+    let behind = reservationOn(me, held, rules);
+    // A reservation waiting on a card that waits on this one never clears: the cycle is broken, this card goes.
+    const until = behind?.reservation.until;
+    if (behind && until && waitsFor(until.split(" or "), card.id, input.waitsOn)) {
+      broken.push({ by: behind.reservation.by, card: card.id, until });
+      behind = null;
+    }
     if (behind) reserved.set(card.id, behind.reservation);
     const why = conflict?.reason ?? (behind ? reservationReason(behind.reservation, behind.glob) : null);
     // What frees the card: the running card it conflicts with, or the aged card ahead of it starting and ending.
-    const until = conflict?.until ?? behind?.reservation.by;
-    if (why !== null && until !== undefined) {
+    const freedBy = conflict?.until ?? behind?.reservation.by;
+    if (why !== null && freedBy !== undefined) {
       waiting.set(card.id, why);
-      if (aged(card)) reserve(card, until);
+      blockedBy.set(card.id, freedBy.split(" or "));
+      if (aged(card)) reserve(card, freedBy);
+      if (starting(card)) inFlight.push(me);
       continue;
     }
     if (!want(card) || picked.length >= slots) {
       // It could start but is not picked here: its files still wait for it, not for a card behind it.
       if (aged(card)) reserve(card, null);
+      // A card whose start is in flight keeps the files its lease holds.
+      if (starting(card)) holders.push(me);
       continue;
     }
     picked.push(card);
     holders.push(me);
   }
-  return { picked, waiting, reserved };
+  return { picked, waiting, blockedBy, reserved, reserving, broken };
+}
+
+/** Whether any of `from` waits, directly or through the cards it waits for, on `target`. */
+function waitsFor(
+  from: readonly string[],
+  target: string,
+  waitsOn: ReadonlyMap<string, readonly string[]> | undefined,
+): boolean {
+  if (!waitsOn) return false;
+  const seen = new Set<string>();
+  const stack = [...from];
+  while (stack.length > 0) {
+    const id = stack.pop() as string;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const next = waitsOn.get(id) ?? [];
+    if (next.includes(target)) return true;
+    stack.push(...next);
+  }
+  return false;
 }
 
 /** The first reservation of another card that a card's scope would take, with the file they share. */
@@ -212,7 +342,7 @@ function reservationOn(
   for (const h of held) {
     if (h.by === me.id) continue;
     for (const s of me.scopes) {
-      if (!scopesOverlap(s, h.region)) continue;
+      if (!scopesMeet(s, h.region, rules)) continue;
       const shared = region(s, h.region);
       if (!within(shared, rules.mergeable)) return { reservation: h, glob: shared.glob };
     }

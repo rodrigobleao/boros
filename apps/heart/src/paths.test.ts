@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { tempDir } from "../test/temp";
-import { borosPaths, processPaths } from "./paths";
+import { borosPaths, dataDir, processPaths } from "./paths";
 
 function withConfig(yaml: string | null) {
   const dir = tempDir("paths");
@@ -78,5 +78,22 @@ describe("processPaths", () => {
     writeFileSync(file, "dataDir: relative\n");
     expect(processPaths()).toBe(first);
     expect(() => borosPaths()).toThrow(/invalid boros config/);
+  });
+});
+
+describe("dataDir", () => {
+  it("says where the data folder came from: env, plist, config, then the default", () => {
+    const { file } = withConfig("dataDir: /from/config\n");
+    const env = { BOROS_CONFIG: file };
+    expect(dataDir({ ...env, BOROS_HOME: "/from/env" }, "/from/plist")).toEqual({
+      home: "/from/env",
+      source: "env",
+    });
+    expect(dataDir(env, "/from/plist")).toEqual({ home: "/from/plist", source: "plist" });
+    expect(dataDir(env)).toEqual({ home: "/from/config", source: "config" });
+    expect(dataDir({ BOROS_CONFIG: withConfig(null).file })).toEqual({
+      home: join(homedir(), ".boros"),
+      source: "default",
+    });
   });
 });

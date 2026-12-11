@@ -1,0 +1,481 @@
+import type { Card, Project, QuestionGroup, RuntimeId, SessionInfo } from "@boros/shared";
+import type { QuotaWindow } from "../feast/usage";
+import type { Heart } from "../heart";
+import type { PauseMatch, QuotaPause } from "../interviews/queue";
+import type { JudgeQuestion } from "../judge/judge";
+import { projectContext } from "../project/context";
+import type { JudgeAnswer } from "../sessions/protocol";
+import { AUTONOMOUS_ROUNDS, type JudgeWait } from "./support";
+
+/** The reason of the research verdict the judge returns for a question it did not answer (judge/judge.ts). */
+const NO_VERDICT = "The judge gave no verdict.";
+
+/** Set once the interviews the earlier heart left open after their conclusion were closed (FIX-51). */
+const CLOSE_CONCLUDED_ONCE = "interviews.close-concluded.once";
+
+/** What a card says about its interview's chat, which stays readable in History. */
+const chatLink = (project: string, sessionId: string) =>
+  `The interview's chat is archived in boros: \`/p/${project}/chat/${sessionId}\``;
+
+/** Head turns and interviews: lick all, quota pauses and the judge answering for the user. */
+export class HeartInterviews {
+  /**
+   * After a restart lick all continues (ADR 0030): interviews whose chat is gone end, autonomous ones are told to go
+   * on where they stopped (nobody else would write to them), and free slots open the next cards. The continue turns
+   * run in the background: this resolves without waiting for any agent.
+   */
+  async resumeInterviews(this: Heart): Promise<void> {
+    this.closeConcludedInterviews();
+    const open = (sessionId: string) => {
+      const chat = this.sessions.chats.get(sessionId);
+      return chat !== undefined && !chat.info.archivedAt;
+    };
+    for (const { sessionId } of this.interviews.recover(open)) {
+      if (this.sessions.chatMode(sessionId) !== "autonomous" || this.unpausing.has(sessionId)) continue;
+      this.inBackground(this.continueInterview(sessionId), `resuming the interview in chat ${sessionId}`);
+    }
+    await this.interviews.pumpAll();
+  }
+
+  /**
+   * A card's interview is over: its chat's session ends, the chat is archived and the card leaves lick all, which
+   * frees its slot. Returns the archived chat, or null when the card had none open.
+   */
+  closeInterview(this: Heart, project: string, cardId: string): string | null {
+    const chat = this.sessions.chats.forCard(project, cardId);
+    if (chat) this.archiveChat(chat.sessionId);
+    this.interviews.concluded(project, cardId);
+    return chat?.sessionId ?? null;
+  }
+
+  /** Close the interview of a card that left the backlog, and link its chat from the card. */
+  endInterview(this: Heart, projectSlug: string, cardId: string): void {
+    const sessionId = this.closeInterview(projectSlug, cardId);
+    if (!sessionId) return;
+    // Deferred: cacheCard calls this from inside database transactions.
+    const link = Promise.resolve().then(async () => {
+      const project = this.projects.get(projectSlug);
+      const card = this.cachedCard(projectSlug, cardId);
+      if (!card) return;
+      await this.backend.comment(
+        project,
+        card,
+        `### boros ended this card's interview\n\n${chatLink(projectSlug, sessionId)}`,
+      );
+    });
+    this.inBackground(link, `linking ${cardId}'s interview chat from the card`);
+  }
+
+  /** An interview decided against promoting: the card records why, the digest lists it and the interview ends. */
+  async keepCard(this: Heart, project: Project, card: Card, reason: string): Promise<void> {
+    const chat = this.sessions.chats.forCard(project.slug, card.id);
+    const link = chat ? `\n\n${chatLink(project.slug, chat.sessionId)}` : "";
+    await this.backend.comment(
+      project,
+      card,
+      `### boros kept this card in the ${card.backlog ?? "near-term"} backlog\n\n${reason}${link}`,
+    );
+    this.digest.recordKept(project.slug, card, reason);
+    this.closeInterview(project.slug, card.id);
+    this.hub.publish({ type: "digest.updated", project: project.slug }, project.slug);
+  }
+
+  /**
+   * Once, on the first boot with FIX-51: close the interviews left open although they concluded. An interview is a
+   * card chat that was sent `lick <ID>`; it concluded when its card is no longer in the backlog.
+   */
+  closeConcludedInterviews(this: Heart): void {
+    if (this.d.db.kvGet(CLOSE_CONCLUDED_ONCE)) return;
+    for (const project of this.projects.list()) {
+      for (const { sessionId, info } of this.sessions.chats.open(project.slug)) {
+        if (info.kind !== "card" || !info.cardId) continue;
+        const card = this.cachedCard(project.slug, info.cardId);
+        if (!card || card.status === "backlog") continue;
+        const lick = new RegExp(`^lick\\s+${card.id}\\b`, "i");
+        if (!this.sessions.messages(sessionId).some((m) => m.role === "user" && lick.test(m.text))) continue;
+        this.endInterview(project.slug, card.id);
+      }
+    }
+    this.d.db.kvSet(CLOSE_CONCLUDED_ONCE, this.now().toISOString());
+  }
+
+  /** Tell an interview's head that boros restarted, and handle its answer like any head turn. */
+  async continueInterview(this: Heart, sessionId: string): Promise<void> {
+    const info = this.reviveChat(sessionId);
+    await this.headTurn(
+      info,
+      "boros restarted during this interview: continue it where it stopped.",
+      "heart",
+    );
+  }
+
+  /** A head turn nobody awaits; `idle()` does. */
+  inBackground(this: Heart, work: Promise<void>, where: string): void {
+    const run: Promise<void> = work
+      .catch((e: unknown) => this.problem(e, where))
+      .finally(() => this.continuing.delete(run));
+    this.continuing.add(run);
+  }
+
+  /**
+   * Send a head its message and act on what it answers. A lick all interview refused for quota is paused instead:
+   * the refusal answers nothing, and the heart sends the message again by itself (principle 5). `resuming` is the
+   * pause whose message this turn sends again.
+   */
+  async headTurn(
+    this: Heart,
+    info: SessionInfo,
+    text: string,
+    from: "user" | "heart",
+    opts: { round?: number; resuming?: QuotaPause; reporting?: boolean } = {},
+  ): Promise<void> {
+    this.headTurns.set(info.id, (this.headTurns.get(info.id) ?? 0) + 1);
+    const paused = this.interviews.unpause(info.id) ?? opts.resuming;
+    const message = opts.resuming?.message ?? text;
+    const turn = await this.sessions.send(info.id, text, from, this.headFacts(info));
+    if (turn.escalated) {
+      // The supervision gave the interview's attempt up (HEART-123): its text is boros's, not the head's.
+      this.interviewEscalated(info.project, info.id, turn.escalated.reason);
+      return;
+    }
+    if (turn.quota) {
+      const refusal = { runtime: info.runtime, ...turn.quota };
+      if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
+    }
+    if (paused) {
+      // A try that failed for another reason answered nothing either: it stays paused until the next one.
+      if (turn.isError) {
+        const refusal = { runtime: info.runtime, window: paused.window, resetsAt: null };
+        if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
+      } else this.quotaRestored(info.runtime, paused.window, new Date(paused.since));
+    }
+    await this.handleHeadOutput(info.project, turn.text, info.id, opts.round, opts.reporting);
+  }
+
+  /**
+   * Pause an interview until its window resets, or until the next try (`feast.quotaRetryMinutes`) in case the
+   * provider reset it early, whichever comes first. Only the first pause of a refusal is told in the chat. False when
+   * the chat is not an interview of lick all.
+   */
+  pauseInterview(
+    this: Heart,
+    project: string | null,
+    sessionId: string,
+    refusal: { runtime: string; window: QuotaWindow; resetsAt: string | null },
+    message: string,
+    previous?: QuotaPause | null,
+  ): boolean {
+    const now = this.now().getTime();
+    const minutes = this.d.settings.get().feast.quotaRetryMinutes;
+    const resets = refusal.resetsAt ? Date.parse(refusal.resetsAt) : Number.NaN;
+    const untilReset = Number.isFinite(resets)
+      ? Math.max(0, resets - now) + (this.d.quotaMarginMs ?? 60_000)
+      : minutes * 60_000;
+    const retryAt = new Date(now + Math.min(untilReset, minutes * 60_000)).toISOString();
+    const paused = this.interviews.pause(sessionId, {
+      runtime: refusal.runtime,
+      window: refusal.window,
+      retryAt,
+      since: previous?.since ?? new Date(now).toISOString(),
+      message,
+    });
+    if (paused && !previous) {
+      const at = new Date(now + untilReset).toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      this.sessionMessage(
+        project,
+        sessionId,
+        `Paused: the runtime's ${refusal.window} quota is used up. The interview continues by itself at ${at}; boros tries again every ${minutes} minutes in case it resets early.`,
+      );
+    }
+    return paused;
+  }
+
+  /** Send every interview whose quota pause is due its message again, in the background. */
+  continuePausedInterviews(this: Heart): void {
+    const now = this.now().getTime();
+    for (const { project: _project, card, sessionId, ...pause } of this.interviews.pausedByQuota()) {
+      if (Date.parse(pause.retryAt) > now || this.unpausing.has(sessionId)) continue;
+      this.unpausing.add(sessionId);
+      const send = async () => {
+        try {
+          await this.headTurn(
+            this.reviveChat(sessionId),
+            `The runtime's quota stopped your last turn: continue it where it stopped. The message you were answering:\n\n${pause.message}`,
+            "heart",
+            { resuming: pause },
+          );
+        } catch (e) {
+          // Tried again later, not on every tick.
+          const retry = this.d.settings.get().feast.quotaRetryMinutes * 60_000;
+          this.interviews.pause(sessionId, { ...pause, retryAt: new Date(now + retry).toISOString() });
+          throw e;
+        } finally {
+          this.unpausing.delete(sessionId);
+        }
+      };
+      this.inBackground(send(), `continuing ${card}'s interview after a quota pause`);
+    }
+  }
+
+  /**
+   * An autonomous head chat asked questions: the judge answers each one (directly or through a research session),
+   * each answer becomes a provisional link, and the answers go to the head as the user's reply would. Only an
+   * irreducible question waits for the user.
+   */
+  async answerForUser(
+    this: Heart,
+    projectSlug: string,
+    headId: string,
+    groups: QuestionGroup[],
+    round: number,
+  ): Promise<void> {
+    const asked = groups.flatMap((g) => g.questions);
+    if (round >= AUTONOMOUS_ROUNDS) {
+      this.notify(
+        "head.question",
+        "Questions wait for you",
+        `The judge answered ${round} rounds in a row; this one is yours.`,
+        `/p/${projectSlug}`,
+      );
+      this.sessionMessage(
+        projectSlug,
+        headId,
+        `The judge answered ${round} rounds of questions in a row, so this round waits for you.`,
+      );
+      this.interviews.waiting(headId);
+      return;
+    }
+    const project = this.projects.get(projectSlug);
+    const questions: JudgeQuestion[] = asked.map((q) => ({
+      id: q.id,
+      text: q.text,
+      options: q.options.map((o) => o.label),
+      recommended: q.options[q.recommended]?.label,
+    }));
+    this.sessionMessage(projectSlug, headId, `The judge answers ${questions.length} question(s) for you.`);
+    const verdicts = await this.judgeHead(project, headId, questions);
+    if (!verdicts) return;
+    const answers: string[] = [];
+    const links: string[] = [];
+    const waiting: string[] = [];
+    for (const [i, q] of questions.entries()) {
+      const verdict = verdicts[i];
+      if (!verdict || verdict.verdict === "user") {
+        waiting.push(`${q.text} (${verdict?.why || "only you can answer it"})`);
+        continue;
+      }
+      try {
+        const decision =
+          verdict.verdict === "research"
+            ? (await this.researchInterview(project, q)).decision
+            : await this.decisions.recordJudged(
+                project,
+                null,
+                q,
+                verdict.verdict === "decide"
+                  ? verdict
+                  : {
+                      id: q.id,
+                      verdict: "decide",
+                      choice: q.recommended ?? q.options[0] ?? "the head's recommendation",
+                      rationale: `The head's recommendation; the judge refused another answer: ${verdict.why}`,
+                      confidence: "low",
+                      reversalCost: "medium",
+                      door: "two-way",
+                    },
+              );
+        answers.push(`${q.text}: ${decision.choice}`);
+        links.push(`${decision.id}: ${decision.choice}`);
+      } catch (e) {
+        waiting.push(`${q.text} (the judge's answer failed: ${e instanceof Error ? e.message : String(e)})`);
+      }
+    }
+    if (links.length > 0)
+      this.sessionMessage(
+        projectSlug,
+        headId,
+        `The judge answered for you, provisionally (accept or swap with \`boros decisions\`):\n${links.map((l) => `- ${l}`).join("\n")}`,
+      );
+    if (waiting.length > 0) {
+      this.notify(
+        "head.question",
+        "Only you can answer",
+        waiting.join("; ").slice(0, 200),
+        `/p/${projectSlug}`,
+      );
+      this.sessionMessage(
+        projectSlug,
+        headId,
+        `Waiting for your answer:\n${waiting.map((w) => `- ${w}`).join("\n")}`,
+      );
+      // A lick all interview frees its slot: its chat stays open for the user (ADR 0030).
+      this.interviews.waiting(headId);
+    }
+    if (answers.length === 0) return;
+    const reply =
+      waiting.length > 0
+        ? `${answers.join("\n")}\n\nThe user answers the other question(s) themselves.`
+        : answers.join("\n");
+    const info = this.sessions.get(headId);
+    if (!info || info.state === "ended") return;
+    await this.headTurn(info, reply, "heart", { round: round + 1 });
+  }
+
+  /**
+   * The judge's verdicts on a head chat's questions. A judge refused for quota gives none: researching or asking the
+   * user instead would answer nothing (principle 5). A lick all interview is paused; any other chat waits here and
+   * asks the judge again. Null when these verdicts are no longer wanted from this call.
+   */
+  async judgeHead(
+    this: Heart,
+    project: Project,
+    headId: string,
+    questions: JudgeQuestion[],
+  ): Promise<JudgeAnswer[] | null> {
+    const turns = this.headTurns.get(headId);
+    let paused: { runtime: RuntimeId; window: QuotaWindow; since: Date } | null = null;
+    for (;;) {
+      const mark = this.usage.refusalMark();
+      const verdicts = await this.judge.judge({ project, card: null, risk: null, questions });
+      const unanswered = verdicts.some((v) => v.verdict === "research" && v.why === NO_VERDICT);
+      if (!unanswered) {
+        if (paused) this.quotaRestored(paused.runtime, paused.window, paused.since);
+        return verdicts;
+      }
+      const refused = this.usage.refusalSince(mark);
+      if (!refused) return verdicts;
+      const again =
+        "The quota stopped the judge before your questions were answered: ask them again in a boros-questions block.";
+      if (this.pauseInterview(project.slug, headId, refused, again)) return null;
+      await this.waitForJudgeQuota(project.slug, headId, refused, paused === null);
+      paused ??= { runtime: refused.runtime, window: refused.window, since: this.now() };
+      const chat = this.sessions.chats.get(headId);
+      if (!chat || chat.info.archivedAt || this.headTurns.get(headId) !== turns) return null;
+      if (this.sessions.chatMode(headId) !== "autonomous") {
+        this.sessionMessage(project.slug, headId, "The questions above wait for your answers.");
+        return null;
+      }
+    }
+  }
+
+  /**
+   * Wait until the window resets, or until the next try (`feast.quotaRetryMinutes`) in case the provider reset it
+   * early, whichever comes first. Only the first pause of a refusal is told in the chat.
+   */
+  async waitForJudgeQuota(
+    this: Heart,
+    project: string,
+    headId: string,
+    refusal: { runtime: string; window: QuotaWindow; resetsAt: string | null },
+    first: boolean,
+  ): Promise<void> {
+    const now = this.now().getTime();
+    const minutes = this.d.settings.get().feast.quotaRetryMinutes;
+    const resets = refusal.resetsAt ? Date.parse(refusal.resetsAt) : Number.NaN;
+    const untilReset = Number.isFinite(resets)
+      ? Math.max(0, resets - now) + (this.d.quotaMarginMs ?? 60_000)
+      : minutes * 60_000;
+    let wait: JudgeWait | undefined;
+    const woken = new Promise<void>((resolve) => {
+      // Unreferenced: a waiting judge never keeps a stopping heart alive.
+      const timer = setTimeout(resolve, Math.min(untilReset, minutes * 60_000));
+      timer.unref();
+      wait = {
+        project,
+        runtime: refusal.runtime,
+        window: refusal.window,
+        wake: () => {
+          clearTimeout(timer);
+          resolve();
+        },
+      };
+      this.judgeWaits.add(wait);
+    });
+    if (first) {
+      const at = new Date(now + untilReset).toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      this.sessionMessage(
+        project,
+        headId,
+        `Paused: the runtime's ${refusal.window} quota is used up. The judge answers these questions by itself at ${at}; boros tries again every ${minutes} minutes in case it resets early.`,
+      );
+    }
+    await woken;
+    if (wait) this.judgeWaits.delete(wait);
+  }
+
+  /** End matching judge waits now; returns one "interview" for each. */
+  wakeJudges(this: Heart, match: PauseMatch): string[] {
+    const hits = [...this.judgeWaits].filter((w) =>
+      "project" in match
+        ? w.project === match.project
+        : w.runtime === match.runtime && w.window === match.window,
+    );
+    for (const wait of hits) wait.wake();
+    return hits.map(() => "interview");
+  }
+
+  /** A research session decides an interview question; the project's checkout is its read-only workspace. */
+  researchInterview(this: Heart, project: Project, q: JudgeQuestion) {
+    const repo = project.repos[0];
+    if (!repo) throw new Error(`project ${project.slug} has no repository`);
+    return this.decisions.research({
+      project,
+      card: null,
+      risk: "medium",
+      worktree: repo.path,
+      readDirs: project.repos.slice(1).map((r) => r.path),
+      brief: projectContext(project, this.prey, this.d.paths.references),
+      report: {
+        status: "research_request",
+        summary: q.text,
+        question: q.text,
+        options: q.options,
+        recommendation: q.recommended,
+        kind: q.kind,
+        decisions: [],
+        lessons: [],
+        findings: [],
+      },
+    });
+  }
+
+  /**
+   * The session supervision gave an interview's attempt up (HEART-123): it stalled past the ladder or reached its cap
+   * twice. Like an interview whose actions kept failing, it leaves its slot, its chat says so and the digest says why;
+   * the user's next message in the chat starts a new attempt.
+   */
+  interviewEscalated(this: Heart, projectSlug: string | null, sessionId: string, reason: string): void {
+    const why = `boros's supervision gave its turn up: ${reason}`;
+    this.interviews.giveUp(sessionId, why.replace(/\s+/g, " ").slice(0, 300));
+    this.sessionMessage(
+      projectSlug,
+      sessionId,
+      `The interview stopped: ${why}. This chat stays open for you; write in it to go on.`,
+    );
+    if (projectSlug) this.hub.publish({ type: "digest.updated", project: projectSlug }, projectSlug);
+  }
+
+  /** An interview's actions kept failing: it leaves its slot, its chat says so and the digest says why. */
+  interviewGaveUp(
+    this: Heart,
+    projectSlug: string | null,
+    sessionId: string,
+    failures: string[],
+    retries: number,
+  ): void {
+    const why = `its head's actions still failed after ${retries} retr${retries === 1 ? "y" : "ies"}: ${failures.join("; ")}`;
+    this.interviews.giveUp(sessionId, why.replace(/\s+/g, " ").slice(0, 300));
+    this.sessionMessage(
+      projectSlug,
+      sessionId,
+      `lick all moved on: ${why}. This chat stays open for you; the digest lists it.`,
+    );
+    if (projectSlug) this.hub.publish({ type: "digest.updated", project: projectSlug }, projectSlug);
+  }
+}

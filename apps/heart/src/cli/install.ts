@@ -1,4 +1,12 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { type BorosConfig, readConfig, writeConfig } from "../config/config";
@@ -46,11 +54,6 @@ export interface HeartPlistOptions {
   /** The tsx binary and the heart's entry point. */
   program: string[];
   repo: string;
-  /**
-   * The real state folder. No longer part of the plist: the boot step waits for its volume (HEART-73), so launchd
-   * keeps the agent alive at all times.
-   */
-  stateDir?: string;
   /** The state folder's identity, which the heart checks at boot (BOROS_HOME_ID). */
   homeId: string;
   /** Folder of heart.log and heart.err.log (~/Library/Logs/boros). */
@@ -67,6 +70,7 @@ export function heartEntry(repo: string): string {
  * The heart's agent. It runs the boot step and is always kept alive: while the data or projects folder's volume is
  * not mounted, the boot step waits for it and reports the wait, then starts the heart; the heart's boot guard
  * refuses anything else.
+ * AbandonProcessGroup: when the heart exits, launchd leaves the session supervisor it started running (ADR 0058).
  */
 export function heartPlist(o: HeartPlistOptions): string {
   const env: Record<string, string> = { ...o.env, BOROS_HOME_ID: o.homeId };
@@ -77,6 +81,7 @@ export function heartPlist(o: HeartPlistOptions): string {
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>
+  <key>AbandonProcessGroup</key><true/>
   <key>EnvironmentVariables</key><dict>${envDict(env)}</dict>
   <key>StandardOutPath</key><string>${xml(join(o.logs, "heart.log"))}</string>
   <key>StandardErrorPath</key><string>${xml(join(o.logs, "heart.err.log"))}</string>`);
@@ -158,6 +163,36 @@ export function upgradeHeartPlist(plistXml: string, logs: string): string {
       /(<key>StandardErrorPath<\/key>\s*<string>)[^<]*(<\/string>)/,
       `$1${xml(join(logs, "heart.err.log"))}$2`,
     );
+}
+
+/**
+ * Brings the installed heart's plist up to date at boot with the settings a self-update cannot reach (only `boros
+ * install` writes the whole file): AbandonProcessGroup (ADR 0058). Only the file changes: launchd reads it when it
+ * next loads the agent, and the running heart is never unloaded. True when the file changed; throws for a file it
+ * cannot read as a property list.
+ */
+export function refreshHeartPlist(o: {
+  plist: string;
+  notify: (title: string, body: string) => void;
+}): boolean {
+  if (!existsSync(o.plist)) return false;
+  const before = readFileSync(o.plist, "utf8");
+  if (before.includes("<key>AbandonProcessGroup</key>")) return false;
+  const after = before.replace(
+    /<\/dict>\s*<\/plist>\s*$/,
+    "  <key>AbandonProcessGroup</key><true/>\n</dict></plist>\n",
+  );
+  if (after === before)
+    throw new Error(`${o.plist} is not a property list boros can update: run \`boros install\``);
+  // Swapped in whole: a half-written plist would keep the heart from ever loading again.
+  const next = `${o.plist}.next`;
+  writeFileSync(next, after);
+  renameSync(next, o.plist);
+  o.notify(
+    "boros updated its launchd agent",
+    "Added AbandonProcessGroup to the heart's plist, so launchd leaves the session supervisor running when the heart exits. The running heart was not unloaded: launchd reads the change when it next loads the agent (login or reboot).",
+  );
+  return true;
 }
 
 /** Where boros keeps its data and the projects, as absolute paths. */

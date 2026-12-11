@@ -150,3 +150,99 @@ describe("the failed jobs of a ref", () => {
     ]);
   });
 });
+
+describe("running a ref's failed jobs again", () => {
+  it("reruns only the failed jobs of the workflow runs behind failed checks", async () => {
+    const calls: string[] = [];
+    const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const url = String(input instanceof Request ? input.url : input);
+      calls.push(`${init?.method ?? "GET"} ${new URL(url).pathname}${new URL(url).search}`);
+      if (url.includes("/check-runs"))
+        return json({
+          total_count: 2,
+          check_runs: [
+            { ...run(1, "check", "failure"), check_suite: { id: 11 } },
+            { ...run(2, "docs", "success"), check_suite: { id: 12 } },
+          ],
+        });
+      if (url.includes("/actions/runs?"))
+        return json({ total_count: 1, workflow_runs: [{ id: 99, conclusion: "failure" }] });
+      return json({}, 201);
+    };
+    await GitHub.withToken("test", fetch).rerunFailed("o/r", "abc");
+    expect(calls.filter((c) => c.startsWith("GET /repos/o/r/actions/runs"))).toEqual([
+      "GET /repos/o/r/actions/runs?check_suite_id=11",
+    ]);
+    expect(calls.filter((c) => c.startsWith("POST"))).toEqual([
+      "POST /repos/o/r/actions/runs/99/rerun-failed-jobs",
+    ]);
+  });
+});
+
+describe("release lookups", () => {
+  /** A GitHub that answers every request with `body` and `status`. */
+  const answering = (status: number, body: unknown) =>
+    GitHub.withToken("test", async () => json(body, status));
+
+  it("reads a missing tag as null and a missing release as false", async () => {
+    const gh = answering(404, { message: "Not Found" });
+    expect(await gh.tagCommit("o/r", "v0.1.0")).toBeNull();
+    expect(await gh.hasRelease("o/r", "v0.1.0")).toBe(false);
+  });
+
+  it("reads the commit a tag points to", async () => {
+    const gh = answering(200, { ref: "refs/tags/v0.1.0", object: { sha: "abc", type: "commit" } });
+    expect(await gh.tagCommit("o/r", "v0.1.0")).toBe("abc");
+    expect(await gh.hasRelease("o/r", "v0.1.0")).toBe(true);
+  });
+
+  it("refuses the merge commit of a pull request that is not merged", async () => {
+    const gh = answering(200, { merged: false, merge_commit_sha: "abc" });
+    await expect(gh.mergeCommit("o/r", 7)).rejects.toThrow("not merged");
+  });
+});
+
+describe("reviewPullRequest", () => {
+  const review = { body: "### Review round 1", comments: [{ path: "src/a.ts", line: 3, body: "broken" }] };
+
+  /** A GitHub that records the reviews sent to it and refuses those with line comments when `refuses`. */
+  function reviewing(refuses: number | null) {
+    const gh = GitHub.withToken("test-token");
+    const sent: Array<Record<string, unknown>> = [];
+    gh.octokit.hook.wrap("request", async (_request, options) => {
+      const sentOptions = options as unknown as Record<string, unknown>;
+      const comments = sentOptions.comments as unknown[] | undefined;
+      sent.push(sentOptions);
+      if (refuses && comments)
+        throw new RequestError("Line could not be resolved", refuses, {
+          request: { method: "POST", url: "https://api.github.test/reviews", headers: {} },
+        });
+      return { status: 200, url: options.url, headers: {}, data: {} };
+    });
+    return { gh, sent };
+  }
+
+  it("posts the body and every line comment as one comment review", async () => {
+    const t = reviewing(null);
+    await t.gh.reviewPullRequest("acme/app", 7, { ...review, commit: "abc" });
+    expect(t.sent).toHaveLength(1);
+    expect(t.sent[0]).toMatchObject({
+      pull_number: 7,
+      event: "COMMENT",
+      commit_id: "abc",
+      comments: [{ path: "src/a.ts", line: 3, side: "RIGHT", body: "broken" }],
+    });
+  });
+
+  it("moves the comments into the body when GitHub refuses their lines", async () => {
+    const t = reviewing(422);
+    await t.gh.reviewPullRequest("acme/app", 7, review);
+    expect(t.sent).toHaveLength(2);
+    expect(t.sent[1]?.body).toBe("### Review round 1\n\n**src/a.ts:3**\n\nbroken");
+  });
+
+  it("fails with GitHub's error on any other refusal", async () => {
+    const t = reviewing(404);
+    await expect(t.gh.reviewPullRequest("acme/app", 7, review)).rejects.toThrow("Line could not be resolved");
+  });
+});

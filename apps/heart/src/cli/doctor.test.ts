@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { IDENTITY_FILE } from "../volume/home";
-import { expectedHomeId, stateVolumeChecks } from "./doctor";
+import { expectedHomeId, homeChecks, installedHeartHome, stateVolumeChecks } from "./doctor";
 import { heartPlist } from "./install";
 
 const ID = "4f0cdc99-fdf0-499a-9e2f-eacdc96ea99e";
@@ -60,11 +60,64 @@ describe("expectedHomeId", () => {
     const dir = tempDir("doctor");
     const plist = join(dir, "dev.boros.heart.plist");
     expect(expectedHomeId({}, plist)).toBeUndefined();
-    writeFileSync(
-      plist,
-      heartPlist({ program: ["tsx"], repo: "/r", stateDir: "/s", homeId: ID, logs: "/l", env: {} }),
-    );
+    writeFileSync(plist, heartPlist({ program: ["tsx"], repo: "/r", homeId: ID, logs: "/l", env: {} }));
     expect(expectedHomeId({}, plist)).toBe(ID);
     expect(expectedHomeId({ BOROS_HOME_ID: "env-id" }, plist)).toBe("env-id");
+  });
+});
+
+describe("homeChecks", () => {
+  function installed(configured: string | null) {
+    const root = tempDir("doctor");
+    const config = join(root, "config.yaml");
+    const dir = join(root, "home");
+    mkdirSync(dir);
+    if (configured !== null) writeFileSync(config, `dataDir: ${dir}\n`);
+    const plist = join(root, "heart.plist");
+    writeFileSync(plist, heartPlist({ program: ["tsx"], repo: root, homeId: ID, logs: root, env: {} }));
+    return { root, config, dir, plist };
+  }
+
+  it("fails when BOROS_HOME does not exist", () => {
+    const w = installed("home");
+    const missing = join(w.root, "gone");
+    expect(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: missing }, w.plist)).toEqual([
+      { status: "fail", text: expect.stringContaining("does not exist") },
+    ]);
+    expect(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: missing }, w.plist)[0]?.text).toContain(w.dir);
+  });
+
+  it("fails when BOROS_HOME is not the installed heart's data folder", () => {
+    const w = installed("home");
+    const [check] = homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: w.root }, w.plist);
+    expect(check?.status).toBe("fail");
+    expect(check?.text).toContain(`the installed heart uses ${w.dir}`);
+  });
+
+  it("says nothing without BOROS_HOME, or when it is the heart's folder", () => {
+    const w = installed("home");
+    expect(homeChecks({ BOROS_CONFIG: w.config }, w.plist)).toEqual([]);
+    expect(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: w.dir }, w.plist)).toEqual([]);
+  });
+
+  it("only reports a missing folder where no heart is installed", () => {
+    const w = installed("home");
+    const none = join(w.root, "none.plist");
+    expect(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: w.root }, none)).toEqual([]);
+    expect(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: join(w.root, "gone") }, none)).toHaveLength(1);
+  });
+
+  it("reads the installed heart's folder from its plist, then its config file", () => {
+    const w = installed("home");
+    expect(installedHeartHome({ BOROS_CONFIG: w.config }, w.plist)).toEqual({
+      home: w.dir,
+      source: "config",
+    });
+    writeFileSync(w.plist, "<dict><key>BOROS_HOME</key><string>/from/plist</string></dict>");
+    expect(installedHeartHome({ BOROS_CONFIG: w.config }, w.plist)).toEqual({
+      home: "/from/plist",
+      source: "plist",
+    });
+    expect(installedHeartHome({}, join(w.root, "none.plist"))).toBeNull();
   });
 });

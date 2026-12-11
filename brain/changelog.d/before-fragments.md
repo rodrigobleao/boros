@@ -1,0 +1,110 @@
+### Added
+- Research protocol (`protocols/research.md`): a research session answers a fang's question with a provisional
+  decision in a `boros-decision` block, read-only, with the runtime's web tools only and its own token cap (ADR 0025).
+- Judge protocol (`protocols/judge.md`): the judge answers fangs' questions and the questions of a head chat in
+  autonomous mode instead of the user, in a `boros-judgement` block: decide, research, deny, or leave an irreducible
+  action (credentials, payments, deleting data, publishing outside) to the user. It runs on the `judge` role
+  (default: the runtime's reasoning model), read-only, without a fang's transcript.
+- Defaults: the `judge` role (`roles.judge`).
+- Head and global head rules and the interview skill: each round of questions is sent as one `boros-questions` block
+  (ADR 0021); the heart adds the `All recommended` combination and the answer arrives as plain text.
+- Head rules: `lick <ID>` for a backlog card (the board's "Lick this" button) starts the interview about that card and
+  ends with `promote_card`, never a new card.
+- Backlog cards (ADR 0020): status `backlog` in two lanes, `near-term` and `long-term`, that the scheduler never
+  starts. The head creates them without an interview (`create_cards` with `backlog` and `description`) and moves
+  them to Ready with `promote_card` after the interview and the user's tap; head rules and the plan-cards skill
+  explain both.
+- Default `sandbox.cacheDirs`: executors get a writable package cache per project for pnpm (store), npm (cache) and
+  yarn (cache), under `~/.boros/stores/<project>/<tool>`, with the environment variables that point each tool at it.
+- Head rules: `retry_card` runs a blocked card again from its existing branch and pull request, after the user's tap
+  (also `POST /api/cards/:project/:id/retry`).
+- Fang protocol: protected paths (`.claude/skills`, `agents`, `commands`, `hooks`) are written through a
+  `write_request` (a prey copy or fang-authored files), applied by the heart after the user's approval.
+- Head rules: card status files (`~/.boros/status/<project>/`) and three card actions, `reply_fang`, `cancel_card`
+  and `update_card`, which run after the user's tap in the chat (ADR 0012).
+- Rescue protocol (`protocols/rescue.md`): a supervised agent the user talks to directly, for what cards cannot fix,
+  shipped through review and CI; the head proposes one with `start_rescue` (ADR 0014).
+- Default `sandbox.cacheDirs.pnpm.locks`: pnpm's fixed `/tmp` lock folders, writable by executors (ADR 0015).
+- Head rules: `adopt_items` copies prey items unchanged in one pull request without agents (ADR 0016); the
+  interview, evolve and hatch skills use it for items that need no adapting.
+
+### Changed
+- Head rules: a project has several head chats (Boros Head, card chats, free chats); action results come back in the
+  chat that sent the action, project-wide events go to the current Boros Head, and a card id being created by
+  another chat is refused (ADR 0027).
+- Head rules: the user's standing rules about how boros operates are recorded in boros's `docs/principles.md`
+  (and an ADR when needed), and boros cards are planned consistent with it (ADR 0028).
+- Head rules, `interview` and `plan-cards` skills: card actions (`create_cards`, `promote_card`, `update_card`,
+  `cancel_card`, `retry_card`, `reply_fang`) run at once and are audited in each project's digest, where the user may
+  undo them; a tap no longer approves them. `adopt_items` still waits for a tap; `release`, `create_project` and
+  `start_rescue` for Face ID (ADR 0026).
+- Defaults: notification levels `passive`, `active` and `time_sensitive` replace priorities and the per-period push
+  table; new events `card.one_way_door`, `main.red` and `digest.ready`; `digestAt` (null: when sleep ends) replaces
+  `summaryOnSleepEnd`.
+- Fang protocol: a widening of the write scope with paths inside the repository that match no protected pattern and
+  no running card's scope is granted at once, with the fang's justification on the card's issue; a protected path, a
+  path with wildcards, a path outside the repository or one overlapping a running card's scope goes to the judge
+  (grant, hand the change to that card, follow-up card, or deny); after 3 denied widenings on a card the next waits
+  for the user's tap.
+- Chew protocol: the reviewer comments on each file outside a widened card's original write scope.
+- Defaults: `scope.protected` (`.github/**`, `.claude/**`, `AGENTS.md`, `CLAUDE.md`, package manifests and
+  lockfiles) and `scope.projects` (patterns a project adds; boros adds the Constitution, `brain/defaults.yaml`, the
+  sandbox, scheduler, merge rules, settings schema, updater and the widening rules).
+- Fang protocol: questions go to the judge first, which may decide, research or deny them; a card denied 3 times in a
+  row, or 10 times in its last 50 questions, has its question researched, then proposes a split, and never waits.
+- Head rules: a head chat is manual (the user answers its questions) unless the user switches it to autonomous in the
+  chat header; then the judge answers each question and the answers come back as the user's reply would.
+- Fang protocol: `needs_decision` and `research_request` no longer wait for the user; they are researched and decided
+  provisionally, and the fang continues. Only a one-way door's irreversible final step (`"irreversible": true`), a
+  wider write scope or an exhausted budget wait. Questions carry a `kind`; the decisions of a final report become
+  provisional decisions of the card (ADR 0025).
+- Fang protocol: when other cards are open, the fang judges its findings against them in a `boros-duplicates` block;
+  a finding that repeats an open card becomes a comment on it instead of a new card.
+- shed skill: the head sends the release notes, the version tag and the `release` action in the same message, and the
+  user's Face ID is the approval; it no longer waits for approval in plain text first (ADR 0023).
+- plan-cards skill: before sending cards, they are checked against every unfinished card in the status file; hidden
+  dependencies (types, schemas, contracts, files one card creates and another reads) become `dependsOn`, ordered so
+  every intermediate main passes the checks; a new prerequisite of an unfinished card is added to it with
+  `update_card` (or raised with the user when that card is in progress, in review or done); cards with overlapping
+  write scopes always have a dependency between them.
+- Head rules and the interview skill: the head decides alone whatever best practice, the project's conventions, its
+  ADRs and long-term scale settle (SOLID, clean boundaries, no dead code) and states those decisions in the summary;
+  it asks only questions whose answer changes the outcome and that only the user can decide (product behaviour,
+  preference, cost, risk), dropping those of low relevance; with nothing left to ask, it goes straight to the summary
+  with the action.
+- Head and global head rules and the interview skill: the `boros-questions` format no longer has combinations, and
+  the `All recommended` one is gone (ADR 0024).
+- Head rules and the interview, plan-cards, strike, milk, evolve and hatch skills: the head sends the summary and the
+  action in the same message, and the user's tap (or Face ID) on the action is the approval; it no longer asks for
+  approval in plain text first (ADR 0023).
+- Head rules: a `create_cards` with any card that is not a backlog card waits for the user's tap; backlog-only
+  batches still run at once (ADR 0023).
+- plan-cards skill: step 3 says a `create_cards` with any card that is not a backlog card waits for the user's tap,
+  which approves the interview summary, and that backlog-only batches still run at once (ADR 0023).
+- Fang and chew protocols: whether another card is merged comes from the "Related cards" section boros writes (the
+  heart fetches for them); squash merges mean commit ancestry never proves a merge. Head rules and the plan-cards
+  skill: a card that needs another merged first lists it in `dependsOn`.
+- Head rules: `dependsOn` names only cards that exist and are not cancelled (the heart refuses others); the status
+  file lists the ids of done and cancelled cards so they are never reused. `bite <id>` waits for the same
+  dependencies and contracts as the scheduler.
+- Chew protocol: the verdict's example shows a finding as one string with file, line and rule. The heart also reads
+  findings written as objects, and when a verdict cannot be read it gives the fang the review's own text.
+- Head rules: `update_card` replaces whole lists; the status files now show each card's write scope and acceptance
+  criteria to start from.
+- Fang protocol: a file outside the write scope is asked for with `"scope"`; the user widens the scope with a tap
+  in the chat, never with an answer, and the heart updates the card and its issue.
+- Follow-up cards are not created for a file that changed on main since the card started: it may be fixed already.
+- Fang protocol: problems found outside the card's scope go in the report's `findings`; the heart turns each into a
+  `FIX-N` card, ready to run.
+- Chew protocol: the reviewer no longer runs the project's checks; the fang runs them and CI gates the merge. Its
+  read-only sandbox made every attempt fail.
+- Plan-cards: card ids are never reused, not even those of cancelled or done cards; the heart refuses them.
+- Head rules: acceptance criteria ask for the project's checks only on cards that change code, configuration or
+  tests.
+- Head rules: the status files outrank the conversation so far; typed `bite`, `eat`, `bask`, `rattle` go to the heart.
+- Fang protocol: a prey copy identical to the prey's current version is applied without asking (ADR 0013).
+- Head rules: `create_cards` runs without a confirming tap, and the result of every action, rejections included,
+  stays in the chat and reaches the head on its next turn.
+
+### Renamed
+- The tool is written `boros`, in lowercase, everywhere; the catalog is now **prey** (`boros-prey`) (ADR 0018).

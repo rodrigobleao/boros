@@ -1,3 +1,5 @@
+import { BiteAnswer, HeartRuns } from "@boros/shared";
+import type { HomeSource } from "../paths";
 import { type WaitStatus, waitingMessage } from "../volume/wait";
 
 /** A request to the heart's local control endpoints (ADR 0022). */
@@ -17,6 +19,8 @@ export const CONTROL_USAGE = [
   "boros say <project|global> <text>  write to the boros chat; prints its answer",
   "boros reply <project> <card> <text>  answer a card's fang",
   "boros retry <project> <card> [reason]  run a blocked card again",
+  "boros kill [project]               engage the kill switch: stop running cards, start none (global: no GitHub write)",
+  "boros revive [project]             release the kill switch: stopped cards start again",
   "boros decisions <project> [card]   decisions of a project, or of one card",
   "boros decisions accept <id>        accept a provisional decision",
   "boros decisions swap <id> [option] swap a decision; a backlog card implements it",
@@ -67,6 +71,9 @@ const COMMANDS: Record<string, string> = { status: "rattle", eat: "eat", bite: "
 /** The request for a control command line, or null when it is unknown or incomplete. */
 export function controlRequest(argv: string[]): ControlRequest | null {
   const [cmd, project, ...rest] = argv;
+  // The kill switch (HEART-36): without a project it is the global one.
+  if (cmd === "kill" || cmd === "revive")
+    return rest.length === 0 ? { path: `/api/cli/${cmd}`, body: project ? { project } : {} } : null;
   if (!cmd || !project) return null;
   if (cmd === "decisions") return decisionsRequest([project, ...rest]);
   if (cmd === "digest") return digestRequest(project, rest);
@@ -124,10 +131,51 @@ export async function sendControl(deps: ControlDeps, request: ControlRequest): P
     return typeof value === "string" ? value : "";
   };
   if (!res.ok) throw new HeartAnswerError(field("error") || `the heart answered ${res.status}`);
+  const bite = BiteAnswer.safeParse(
+    typeof data === "object" && data !== null ? Reflect.get(data, "bite") : undefined,
+  );
+  if (bite.success) return biteText(bite.data);
   return field("reply") || "ok";
 }
 
+/** What `boros bite` prints (FIX-69): the heart's reply, saying whether the card was refused or deferred, and when a deferred card starts. */
+export function biteText(answer: BiteAnswer): string {
+  if (answer.outcome === "started") return answer.text;
+  if (answer.outcome === "refused") return `Refused: ${answer.text}`;
+  const when = answer.startsWhen ?? "once nothing holds it";
+  const at = answer.startsAt ? ` (expected by ${answer.startsAt})` : "";
+  return `Deferred: ${answer.text}\n${answer.card ?? "The card"} waits in the start queue and starts by itself ${when}${at}.`;
+}
+
+/** What the running heart says it runs (GET /api/health); rejects when it does not answer. */
+export async function readHeartRuns(deps: ControlDeps): Promise<HeartRuns> {
+  const res = await deps.fetch(`http://127.0.0.1:${deps.port}/api/health`, {
+    headers: { authorization: `Bearer ${deps.token}` },
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!res.ok) throw new Error(`the heart answered ${res.status}`);
+  const parsed = HeartRuns.safeParse(await res.json());
+  if (!parsed.success) throw new Error("the heart's health report could not be read");
+  return parsed.data;
+}
+
+/** The error for a CLI token that is not there, naming where its folder came from. */
+export function noTokenMessage(
+  file: string,
+  from: { source: HomeSource; config: string; plist: string },
+): string {
+  const where: Record<HomeSource, string> = {
+    env: "BOROS_HOME in the environment",
+    plist: `BOROS_HOME in ${from.plist}`,
+    config: `dataDir in ${from.config}`,
+    default: "the default data folder",
+  };
+  return `no CLI token at ${file} (its folder comes from ${where[from.source]}): start the heart once (it creates it)`;
+}
+
 export interface RunControlDeps {
+  /** Why this environment's BOROS_HOME cannot control the heart, or null; nothing is sent then. */
+  homeProblem?: () => string | null;
   /** Reads the CLI token and the port and sends the request; rejects when the heart cannot be reached. */
   send: () => Promise<string>;
   /** The boot step's wait status (readWaitStatus(waitStatusFile())), or null when it is not waiting. */
@@ -144,6 +192,8 @@ export type ControlOutcome = { ok: true; text: string } | { ok: false; text: str
  * any other command fails with it. An error the heart answered with is always reported as it is.
  */
 export async function runControl(command: string, deps: RunControlDeps): Promise<ControlOutcome> {
+  const wrongHome = deps.homeProblem?.();
+  if (wrongHome) return { ok: false, text: wrongHome };
   try {
     return { ok: true, text: await deps.send() };
   } catch (e) {

@@ -9,7 +9,8 @@ import { borosPaths } from "../paths";
 import { FakeAdapter } from "../runtimes/fake";
 import { SettingsStore } from "../settings/store";
 import { PAGE_CHARS } from "./page";
-import { inspectorToolNames } from "./registry";
+import type { MachineProbe } from "./probe";
+import { inspectorToolNames, inspectorTools } from "./registry";
 import type { InspectorTool } from "./types";
 
 const brain = join(import.meta.dirname, "../../../../brain");
@@ -17,7 +18,7 @@ const brain = join(import.meta.dirname, "../../../../brain");
 let heart: Heart | null = null;
 afterEach(() => heart?.stop());
 
-function setup() {
+function setup(load: { cpu?: number; memory?: number; rateLimitedRecently?: boolean } = {}) {
   const root = tempDir("inspector");
   const paths = borosPaths({
     BOROS_HOME: join(root, "home"),
@@ -43,8 +44,10 @@ function setup() {
     update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
     agentTempDirs: [],
     now: () => new Date("2026-12-09T12:00:00Z"),
+    // The machine's load is given, so no test reads the real machine.
+    signals: () => ({ cpu: 0, memory: 0, rateLimitedRecently: false, mergeQueue: 0, ...load }),
   });
-  return { heart, db, backend };
+  return { heart, db, backend, settings };
 }
 
 function card(id: string, extra: Partial<Card> = {}): Card {
@@ -312,14 +315,205 @@ describe("inspector tools", () => {
       inspect_session_messages: [{ sessionId: "s-fang-1" }, { sessionId: "nope" }],
       inspect_card_sessions: [{ cardId: "APP-1" }],
       inspect_notifications: [{ since: "2026-01-01T00:00:00Z" }, { since: "2026-01-01", card: "APP-1" }],
+      inspect_scheduler: [{}],
+      inspect_interviews: [{}],
+      inspect_merge_queue: [{}],
+      inspect_eat: [{}],
+      inspect_economy: [{}, { project: "app" }],
+      inspect_machine: [{}],
+      inspect_heart: [{}],
+      inspect_logs: [{}, { log: "error", lines: 5, contains: "x" }],
     };
     expect(Object.keys(inputs).sort()).toEqual(inspectorToolNames().sort());
+    // The machine is faked: these tools would otherwise read this Mac's disk, git checkout and heart logs.
+    const machine: MachineProbe = {
+      freeDiskGb: () => 10,
+      git: async () => "a".repeat(40),
+      tail: async () => "log line",
+    };
     for (const project of ["app", null])
-      for (const t of heart.inspectorTools(project))
+      for (const t of inspectorTools({ ...heart.inspectorContext(project), machine }))
         for (const input of [...(inputs[t.name] ?? []), undefined, { bogus: 1 }]) await t.handler(input);
     expect(dump(db)).toBe(before.db);
     expect(JSON.stringify([...backend.cards], null, 0)).toBe(before.backend);
     expect(backend.comments).toEqual([]);
     expect(backend.prs).toEqual([]);
+  });
+});
+
+/** Caches a card the way the heart's card cache holds it. */
+function cache(db: Db, c: Card, updatedAt = "2026-12-08T10:00:00.000Z"): void {
+  db.run(
+    "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    c.project,
+    c.id,
+    c.status,
+    c.risk,
+    JSON.stringify(c),
+    updatedAt,
+  );
+}
+
+describe("inspector queue tools", () => {
+  it("tells why each Ready card does not start, one card for each kind of reason", async () => {
+    const { heart, db, settings } = setup();
+    settings.update({ scheduler: { maxAgents: 1, sharedFileConcurrency: 1 } });
+    heart.running.set("app/APP-1", Promise.resolve());
+    cache(db, card("APP-1", { status: "in_progress", writeScope: ["src/a/**"] }));
+    db.run(
+      "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-1', ?, '2026-12-08T10:00:00Z')",
+      JSON.stringify([{ repo: "web", glob: "src/a/**" }]),
+    );
+    cache(db, card("APP-2", { status: "backlog" }));
+    cache(db, card("APP-10", { dependsOn: ["APP-2"], writeScope: ["src/b/**"] }));
+    cache(db, card("APP-12", { consumes: ["ghost"], writeScope: ["src/c/**"] }));
+    cache(db, card("APP-13", { writeScope: ["src/a/deep/**"] }));
+    cache(db, card("APP-14", { writeScope: ["src/z/**"] }));
+    cache(db, card("PAU-1", { project: "paused", writeScope: ["src/p/**"] }));
+    cache(db, card("OFF-1", { project: "off", writeScope: ["src/o/**"] }));
+    db.run("INSERT INTO eats (project, state, reason, started_at) VALUES ('app', 'eating', NULL, 'x')");
+    db.run(
+      "INSERT INTO eats (project, state, reason, started_at) VALUES ('paused', 'paused', 'session quota used', 'x')",
+    );
+    const out = await tool(heart.inspectorTools(null), "inspect_scheduler").handler({});
+    expect(out).toContain("Running: 1 card(s)");
+    expect(out).toMatch(/app\/APP-10 .*unmet dependency: APP-2 \(backlog\)/);
+    expect(out).toMatch(/app\/APP-12 .*unproduced contract: .*ghost/);
+    expect(out).toMatch(/app\/APP-13 .*scope overlap: .*APP-1/);
+    expect(out).toMatch(/app\/APP-14 .*parallelism limit/);
+    expect(out).toMatch(/paused\/PAU-1 .*eat paused: session quota used/);
+    expect(out).toMatch(/off\/OFF-1 .*eat is off/);
+  });
+
+  it("starts a card that nothing holds, and lists Ready cards in pick order", async () => {
+    const { heart, db } = setup();
+    cache(db, card("APP-5", { createdAt: "2026-12-02T00:00:00Z", writeScope: ["src/y/**"] }));
+    cache(db, card("APP-4", { createdAt: "2026-12-01T00:00:00Z", writeScope: ["src/x/**"] }));
+    db.run("INSERT INTO eats (project, state, reason, started_at) VALUES ('app', 'eating', NULL, 'x')");
+    const out = await tool(heart.inspectorTools(null), "inspect_scheduler").handler({});
+    expect(out.indexOf("APP-4")).toBeLessThan(out.indexOf("APP-5"));
+    expect(out).toMatch(/APP-4 .*starts at the next tick/);
+    expect(out).toMatch(/APP-5 .*starts at the next tick/);
+  });
+
+  it("names a card paused for quota and when it wakes", async () => {
+    const { heart, db } = setup();
+    cache(db, card("APP-1"));
+    db.run("INSERT INTO eats (project, state, reason, started_at) VALUES ('app', 'eating', NULL, 'x')");
+    db.run(
+      `INSERT INTO quota_wakeups (project, card_id, runtime, quota_window, wake_at, parked, attempts, loops, created_at)
+       VALUES ('app', 'APP-1', 'fake', 'weekly', '2026-12-10T00:00:00.000Z', 0, 0, 0, '2026-12-09T11:00:00.000Z')`,
+    );
+    const out = await tool(heart.inspectorTools("app"), "inspect_scheduler").handler({});
+    expect(out).toContain("quota: paused for the weekly window until 2026-12-10T00:00:00.000Z");
+  });
+
+  it("names a red main as what holds a card", async () => {
+    const { heart, db } = setup();
+    cache(db, card("APP-1"));
+    db.run("INSERT INTO eats (project, state, reason, started_at) VALUES ('app', 'eating', NULL, 'x')");
+    heart.mainHealth.set("app", "web", {
+      phase: "red",
+      sha: "abc",
+      head: "abc",
+      lastGreen: null,
+      since: "2026-12-09T11:00:00Z",
+      openedAt: "2026-12-09T11:00:00Z",
+      failure: { summary: "test failed", details: "" },
+      fixCard: "FIX-1",
+      revert: null,
+      notified: true,
+    });
+    const out = await tool(heart.inspectorTools("app"), "inspect_scheduler").handler({});
+    expect(out).toMatch(/APP-1 .*main of web is red since .*FIX-1/);
+  });
+
+  it("shows the interview queue with entries, age, slots in use and its limit", async () => {
+    const { heart, db } = setup();
+    db.run(
+      "INSERT INTO interview_queues (project, lane, mode, state, started_at) VALUES ('app', 'near-term', 'autonomous', 'running', '2026-12-09T10:00:00Z')",
+    );
+    db.run(
+      `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, cost_usd, started_at)
+       VALUES ('s-int', 'app', 'head', 'live', 't', 'APP-2', 'fake', 'standard', 'head', 0, '2026-12-09T11:00:00Z')`,
+    );
+    const entry = (card: string, state: string, position: number, session: string | null) =>
+      db.run(
+        "INSERT INTO interview_entries (project, card_id, title, position, state, session_id) VALUES ('app', ?, ?, ?, ?, ?)",
+        card,
+        `Title ${card}`,
+        position,
+        state,
+        session,
+      );
+    entry("APP-2", "open", 1, "s-int");
+    entry("APP-3", "queued", 2, null);
+    const out = await tool(heart.inspectorTools("app"), "inspect_interviews").handler({});
+    expect(out).toMatch(/Project app: lane near-term, autonomous mode, queue running.*Slots 1\/\d+ in use/);
+    expect(out).toContain("- APP-2 [open] age=1h0m session=s-int");
+    expect(out).toContain("- APP-3 [queued] age=2h0m (queue's)");
+  });
+
+  it("lists the merge queue in order with approval needs", async () => {
+    const { heart, db } = setup();
+    cache(db, card("APP-21", { status: "awaiting_approval", risk: "high" }), "2026-12-08T09:00:00.000Z");
+    cache(db, card("APP-20", { status: "review" }), "2026-12-08T08:00:00.000Z");
+    cache(db, card("APP-22", { status: "ready" }));
+    db.kvSet("pr:app/APP-20", JSON.stringify({ number: 7, url: "u", branch: "b" }));
+    const out = await tool(heart.inspectorTools("app"), "inspect_merge_queue").handler({});
+    expect(out.indexOf("APP-20")).toBeLessThan(out.indexOf("APP-21"));
+    expect(out).not.toContain("APP-22");
+    expect(out).toMatch(/APP-20 \[review\].*PR #7 checks=unknown approval=not needed/);
+    expect(out).toMatch(/APP-21 \[awaiting_approval\].*approval=needed, waiting for the user/);
+  });
+
+  it("shows the CI state of each card in the merge queue as the heart's backend reads it", async () => {
+    const { heart, db, backend } = setup();
+    heart.projects.upsert({
+      slug: "app",
+      name: "App",
+      repos: [{ name: "web", path: "/nowhere", github: "me/app" }],
+    });
+    cache(db, card("APP-20", { status: "review" }));
+    db.kvSet("branch:app/APP-20", "feat/APP-20");
+    backend.checkStates = ["pending"];
+    const out = await tool(heart.inspectorTools("app"), "inspect_merge_queue").handler({});
+    expect(out).toMatch(/APP-20 \[review\].*checks=pending/);
+  });
+
+  it("says why a card's CI state cannot be read", async () => {
+    const { heart, db } = setup();
+    cache(db, card("APP-20", { status: "review" }));
+    db.kvSet("branch:app/APP-20", "feat/APP-20");
+    const out = await tool(heart.inspectorTools("app"), "inspect_merge_queue").handler({});
+    expect(out).toContain("checks=unreadable (project app is not registered)");
+  });
+
+  it("names the provider rate limit as the parallelism limit", async () => {
+    const { heart, db } = setup({ rateLimitedRecently: true });
+    heart.running.set("app/APP-1", Promise.resolve());
+    cache(db, card("APP-1", { status: "in_progress", writeScope: ["src/a/**"] }));
+    db.run(
+      "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-1', ?, 'x')",
+      JSON.stringify([{ repo: "web", glob: "src/a/**" }]),
+    );
+    cache(db, card("APP-2", { writeScope: ["src/b/**"] }));
+    cache(db, card("APP-3", { writeScope: ["src/c/**"] }));
+    db.run("INSERT INTO eats (project, state, reason, started_at) VALUES ('app', 'eating', NULL, 'x')");
+    const out = await tool(heart.inspectorTools(null), "inspect_scheduler").handler({});
+    expect(out).toMatch(/APP-3 .*parallelism limit: provider rate limit/);
+  });
+
+  it("says per project whether eat is on, paused or off, and why", async () => {
+    const { heart, db } = setup();
+    cache(db, card("APP-1"));
+    db.run(
+      "INSERT INTO eats (project, state, reason, started_at) VALUES ('app', 'paused', 'weekly quota', 'x')",
+    );
+    cache(db, card("OTH-1", { project: "other" }));
+    const out = await tool(heart.inspectorTools(null), "inspect_eat").handler({});
+    expect(out).toMatch(/^Always Feasting: (on|off)/);
+    expect(out).toContain("app: paused — weekly quota");
+    expect(out).toMatch(/other: off — /);
   });
 });

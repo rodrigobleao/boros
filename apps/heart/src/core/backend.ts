@@ -1,21 +1,23 @@
-import {
-  type Card,
-  type CardStatus,
-  isLegacyCardId,
-  issueCardId,
-  issueNumberOf,
-  type Project,
-} from "@boros/shared";
+import type { Card, CardStatus, Project, RepoRef } from "@boros/shared";
+import { type CiInspection, inspectionFrom } from "../ci/classify";
+import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
 import type { FailedJob } from "../github/ci-log";
-import type { GitHub } from "../github/github";
+import type { GitHub, PullRequestReview } from "../github/github";
 import type { MigrationStore } from "../github/migration-store";
 import { type CardChanges, type CardStoreHooks, GitHubCards } from "../github/native";
-import { closesIssue } from "../pipeline/pull-request";
+import { assertRemoteWrite } from "../safety/gate";
 
 export type { CardChanges } from "../github/native";
 
 export type CheckState = "success" | "pending" | "failure" | "cancelled" | "none";
 
+/** One check run (a CI job) on a commit, as the latest run of each job reports it. `conclusion` is null while it runs. */
+export interface CheckRun {
+  id: number;
+  name: string;
+  sha: string;
+  conclusion: string | null;
+}
 /** `closed` is closed without a merge. */
 export type PullRequestState = "open" | "closed" | "merged";
 
@@ -31,10 +33,6 @@ export interface CardsBackend {
   keepMigrations?(store: MigrationStore, now: () => Date): void;
   /** Run an unfinished migration of the project again, if it is due; returns before the cards are moved. */
   resumeMigration?(project: Project): Promise<void>;
-  /**
-   * Create a card's issue. The card's id is a placeholder: the card returned is identified by its issue,
-   * `<repo>#<number>` (ADR 0035).
-   */
   createCard(project: Project, card: Card): Promise<Card>;
   setStatus(project: Project, card: Card, status: CardStatus): Promise<void>;
   /** Rewrite a card's issue (title, body, board fields, milestone, dependencies) from the card. */
@@ -42,6 +40,8 @@ export interface CardsBackend {
   comment(project: Project, card: Card, body: string): Promise<void>;
   /** Comment on one of the card's pull requests. */
   commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void>;
+  /** One review on one of the card's pull requests, with comments anchored to lines of the change (HEART-103). */
+  reviewPullRequest(project: Project, card: Card, pr: number, review: PullRequestReview): Promise<void>;
   openPullRequest(
     project: Project,
     card: Card,
@@ -60,28 +60,69 @@ export interface CardsBackend {
    * wrappers that cache writes need not forward it.
    */
   failedJobs?(project: Project, card: Card, branch: string): Promise<FailedJob[]>;
-  /** Run the branch's cancelled CI again. */
+  /** Run the branch's failed and cancelled CI jobs again: jobs that never started as well as cancelled ones. */
   rerunChecks(project: Project, card: Card, branch: string): Promise<void>;
+  /** Each job of CI on a branch's latest commit; null when the backend cannot tell jobs apart. */
+  checkRuns(project: Project, card: Card, branch: string): Promise<CheckRun[] | null>;
+  /** The log of one check run ("" when it has none). */
+  checkLog(project: Project, card: Card, runId: number): Promise<string>;
+  /** Run these check runs (jobs) again on the same commit. */
+  rerunCheckRuns(project: Project, card: Card, runIds: number[]): Promise<void>;
+  /**
+   * CI on a ref (a branch or a commit) of one of the project's repositories, by repository name: how boros watches
+   * main (FIX-110). Absent: main is never watched. A read only: wrappers that cache writes need not forward it.
+   */
+  refChecks?(project: Project, repo: string, ref: string): Promise<CheckState>;
+  /** The failed CI jobs of a repository's ref, with their raw logs (see failedJobs). */
+  refFailedJobs?(project: Project, repo: string, ref: string): Promise<FailedJob[]>;
+  /** Run the failed jobs of a repository's ref again: a failure that passes then is a flaky test (FIX-110). */
+  rerunFailedJobs?(project: Project, repo: string, ref: string): Promise<void>;
+  /**
+   * What GitHub Actions records about a ref's CI (jobs, their steps and annotations), for the CI classifier (FIX-97).
+   * Absent: CI is judged by its check state alone. Read through the raw backend: no card is written.
+   */
+  inspectCi?(repo: RepoRef, ref: string): Promise<CiInspection | null>;
   merge(project: Project, card: Card, pr: number, title: string): Promise<void>;
   /** Close the open pull requests of a card's branch, with a comment. Returns their numbers; branches are kept. */
   closePullRequests(project: Project, card: Card, comment: string): Promise<number[]>;
 }
 
-/**
- * A branch of this card: `<type>/<number>-<slug>` (ADR 0035), or `<type>/<ID>-<slug>` for a branch started under
- * the card's old id (`fix/RESCUE-1-rescue`).
- */
-export function isCardBranch(branch: string, card: Pick<Card, "id" | "alias">): boolean {
-  const names = [issueNumberOf(card.id), card.alias, isLegacyCardId(card.id) ? card.id : undefined].filter(
-    (n) => n !== undefined && n !== null,
-  );
-  return names.some((n) => new RegExp(`^[^/]+/${String(n).replace(/[^A-Za-z0-9-]/g, "")}-`).test(branch));
+/** A branch of this card: `<type>/<ID>-<slug>`, `fix/RESCUE-1-rescue`, `chore/ADOPT-1-catalog`. */
+export function isCardBranch(branch: string, cardId: string): boolean {
+  return new RegExp(`^[^/]+/${cardId.replace(/[^A-Za-z0-9-]/g, "")}-`).test(branch);
 }
 
 function repoOf(project: Project, card: Card): string {
   const repo = project.repos.find((r) => r.name === card.repo);
   if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
   return repo.github;
+}
+
+function repoNamed(project: Project, name: string): string {
+  const repo = project.repos.find((r) => r.name === name);
+  if (!repo) throw new Error(`project ${project.slug} has no repo "${name}"`);
+  return repo.github;
+}
+
+const GRAPHQL_SERVER_ERROR = /something went wrong while executing your query/i;
+
+/** Whether GitHub failed a request on its side. A lost connection is not one, although Octokit gives it status 500. */
+function isServerError(e: unknown): boolean {
+  if (!(e instanceof Error) || isNetworkError(e)) return false;
+  const status = "status" in e ? e.status : undefined;
+  return (typeof status === "number" && status >= 500) || GRAPHQL_SERVER_ERROR.test(e.message);
+}
+
+/**
+ * Run a GitHub call, naming a server error as a GitHub outage, as the card writes of GitHubCards do (FIX-171,
+ * FIX-173): boros then holds and queues instead of failing.
+ */
+async function onGitHub<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    throw isServerError(e) ? new GitHubUnavailableError(e) : e;
+  }
 }
 
 export class GitHubBackend implements CardsBackend {
@@ -119,7 +160,7 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async listCards(project: Project): Promise<Card[]> {
-    return (await this.cards()).listCards(project);
+    return onGitHub(async () => (await this.cards()).listCards(project));
   }
 
   async changes(project: Project, etags: Record<string, string>): Promise<CardChanges> {
@@ -127,6 +168,7 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async createCard(project: Project, card: Card): Promise<Card> {
+    assertRemoteWrite("createCard", project.slug);
     return (await this.cards()).createCard(project, card);
   }
 
@@ -135,16 +177,31 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async updateCard(project: Project, card: Card): Promise<void> {
+    assertRemoteWrite("updateCard", project.slug);
     await (await this.cards()).updateCard(project, card);
   }
 
   async comment(project: Project, card: Card, body: string): Promise<void> {
-    if (card.issue) await (await this.gh()).comment(repoOf(project, card), card.issue.number, body);
+    assertRemoteWrite("comment", project.slug);
+    const issue = card.issue;
+    if (!issue) return;
+    await onGitHub(async () => (await this.gh()).comment(repoOf(project, card), issue.number, body));
   }
 
   async commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void> {
+    assertRemoteWrite("commentPullRequest", project.slug);
     // A pull request is an issue to GitHub's comment API.
     await (await this.gh()).comment(repoOf(project, card), pr, body);
+  }
+
+  async reviewPullRequest(
+    project: Project,
+    card: Card,
+    pr: number,
+    review: PullRequestReview,
+  ): Promise<void> {
+    assertRemoteWrite("reviewPullRequest", project.slug);
+    await (await this.gh()).reviewPullRequest(repoOf(project, card), pr, review);
   }
 
   async openPullRequest(
@@ -155,6 +212,7 @@ export class GitHubBackend implements CardsBackend {
     title: string,
     body: string,
   ) {
+    assertRemoteWrite("openPullRequest", project.slug);
     return (await this.gh()).openPullRequest(repoOf(project, card), branch, base, title, body);
   }
 
@@ -163,6 +221,7 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async reopenPullRequest(project: Project, card: Card, pr: number): Promise<boolean> {
+    assertRemoteWrite("reopenPullRequest", project.slug);
     return (await this.gh()).reopenPullRequest(repoOf(project, card), pr);
   }
 
@@ -175,16 +234,53 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async rerunChecks(project: Project, card: Card, branch: string): Promise<void> {
-    await (await this.gh()).rerunCancelled(repoOf(project, card), branch);
+    assertRemoteWrite("rerunChecks", project.slug);
+    await (await this.gh()).rerunUnsuccessful(repoOf(project, card), branch);
+  }
+
+  async inspectCi(repo: RepoRef, ref: string): Promise<CiInspection | null> {
+    return inspectionFrom(await (await this.gh()).ciPayloads(repo.github, ref));
+  }
+
+  async checkRuns(project: Project, card: Card, branch: string): Promise<CheckRun[]> {
+    return (await this.gh()).checkRuns(repoOf(project, card), branch);
+  }
+
+  async checkLog(project: Project, card: Card, runId: number): Promise<string> {
+    return (await this.gh()).jobLog(repoOf(project, card), runId);
+  }
+
+  async rerunCheckRuns(project: Project, card: Card, runIds: number[]): Promise<void> {
+    assertRemoteWrite("rerunCheckRuns", project.slug);
+    const gh = await this.gh();
+    for (const id of runIds) await gh.rerunJob(repoOf(project, card), id);
+  }
+
+  async refChecks(project: Project, repo: string, ref: string): Promise<CheckState> {
+    return (await this.gh()).checks(repoNamed(project, repo), ref);
+  }
+
+  async refFailedJobs(project: Project, repo: string, ref: string): Promise<FailedJob[]> {
+    return (await this.gh()).failedJobs(repoNamed(project, repo), ref);
+  }
+
+  async rerunFailedJobs(project: Project, repo: string, ref: string): Promise<void> {
+    assertRemoteWrite("rerunFailedJobs", project.slug);
+    await (await this.gh()).rerunFailed(repoNamed(project, repo), ref);
   }
 
   async merge(project: Project, card: Card, pr: number, title: string): Promise<void> {
-    // The body closes the card's issue: it is how a merged card is found on the default branch (ADR 0035).
-    await (await this.gh()).squashMerge(repoOf(project, card), pr, title, closesIssue(project, card));
+    assertRemoteWrite("merge", project.slug);
+    await (await this.gh()).squashMerge(repoOf(project, card), pr, title);
   }
 
   async closePullRequests(project: Project, card: Card, comment: string): Promise<number[]> {
-    return (await this.gh()).closePullRequests(repoOf(project, card), (b) => isCardBranch(b, card), comment);
+    assertRemoteWrite("closePullRequests", project.slug);
+    return (await this.gh()).closePullRequests(
+      repoOf(project, card),
+      (b) => isCardBranch(b, card.id),
+      comment,
+    );
   }
 }
 
@@ -201,12 +297,21 @@ export class MemoryBackend implements CardsBackend {
     reopenRefused?: boolean;
   }> = [];
   comments: Array<{ card: string; body: string }> = [];
-  prComments: Array<{ card: string; pr: number; body: string }> = [];
+  /** Comments and reviews on pull requests; a review also keeps its line comments. */
+  prComments: Array<{ card: string; pr: number; body: string; comments?: PullRequestReview["comments"] }> =
+    [];
   /** CI states returned one per call, then `none`; branches whose CI was run again. */
   checkStates: CheckState[] = [];
   reruns: string[] = [];
+  /** Jobs returned one list per call; none left: the backend cannot tell jobs apart (null). */
+  jobRuns: CheckRun[][] = [];
+  /** Logs of check runs by id; check runs run again, by id. */
+  logs = new Map<number, string>();
+  rerunRuns: number[] = [];
   /** What reading the failed jobs gives: their logs, or the error the read fails with. */
   failedJobLogs: FailedJob[] | Error = [];
+  /** What GitHub would record about a ref's CI, by ref (a branch or a sha); absent refs have none. */
+  ciRecords = new Map<string, CiInspection>();
 
   private key(project: string, id: string) {
     return `${project}/${id}`;
@@ -216,18 +321,10 @@ export class MemoryBackend implements CardsBackend {
     return [...this.cards.values()].filter((c) => c.project === project.slug);
   }
 
-  private lastIssue = 0;
-
-  /**
-   * As GitHub: the card is identified by its new issue. A card with an old `AREA-N` id keeps it, as one created
-   * before ADR 0035 would have: tests seed such cards.
-   */
   async createCard(_project: Project, card: Card): Promise<Card> {
-    this.lastIssue = Math.max(this.lastIssue, this.cards.size) + 1;
-    const number = this.lastIssue;
-    const id = isLegacyCardId(card.id) ? card.id : issueCardId(card.repo, number);
-    const withIssue = { ...card, id, issue: { number, url: `memory://${id}` } };
-    this.cards.set(this.key(card.project, id), withIssue);
+    assertRemoteWrite("createCard", card.project);
+    const withIssue = { ...card, issue: { number: this.cards.size + 1, url: `memory://${card.id}` } };
+    this.cards.set(this.key(card.project, card.id), withIssue);
     return withIssue;
   }
 
@@ -238,6 +335,7 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async updateCard(_project: Project, card: Card): Promise<void> {
+    assertRemoteWrite("updateCard", card.project);
     const k = this.key(card.project, card.id);
     const current = this.cards.get(k);
     if (!current) throw new Error(`no card ${card.id}`);
@@ -245,14 +343,27 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async comment(_project: Project, card: Card, body: string): Promise<void> {
+    assertRemoteWrite("comment", card.project);
     this.comments.push({ card: card.id, body });
   }
 
   async commentPullRequest(_project: Project, card: Card, pr: number, body: string): Promise<void> {
+    assertRemoteWrite("commentPullRequest", card.project);
     this.prComments.push({ card: card.id, pr, body });
   }
 
+  async reviewPullRequest(
+    _project: Project,
+    card: Card,
+    pr: number,
+    review: PullRequestReview,
+  ): Promise<void> {
+    assertRemoteWrite("reviewPullRequest", card.project);
+    this.prComments.push({ card: card.id, pr, body: review.body, comments: review.comments });
+  }
+
   async openPullRequest(_project: Project, card: Card, branch: string) {
+    assertRemoteWrite("openPullRequest", card.project);
     const number = this.prs.length + 1;
     this.prs.push({ card: card.id, branch, number, merged: false });
     return { number, url: `memory://pr/${number}` };
@@ -266,6 +377,7 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async reopenPullRequest(_project: Project, _card: Card, pr: number): Promise<boolean> {
+    assertRemoteWrite("reopenPullRequest", null);
     const p = this.prs.find((x) => x.number === pr);
     if (!p || p.merged || p.reopenRefused) return false;
     p.closed = false;
@@ -282,10 +394,48 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async rerunChecks(_project: Project, _card: Card, branch: string): Promise<void> {
+    assertRemoteWrite("rerunChecks", null);
     this.reruns.push(branch);
   }
 
+  async checkRuns(_project: Project, _card: Card, _branch: string): Promise<CheckRun[] | null> {
+    return this.jobRuns.shift() ?? null;
+  }
+
+  async checkLog(_project: Project, _card: Card, runId: number): Promise<string> {
+    return this.logs.get(runId) ?? "";
+  }
+
+  async rerunCheckRuns(_project: Project, _card: Card, runIds: number[]): Promise<void> {
+    assertRemoteWrite("rerunCheckRuns", null);
+    this.rerunRuns.push(...runIds);
+  }
+
+  /** CI on a repository's ref (main's health): `none` unless a test sets it. */
+  refCheck: (repo: string, ref: string) => CheckState = () => "none";
+  /** The failed jobs of a repository's ref, and the refs whose failed jobs ran again. */
+  refFailedJobLogs: FailedJob[] = [];
+  refReruns: string[] = [];
+
+  async refChecks(_project: Project, repo: string, ref: string): Promise<CheckState> {
+    return this.refCheck(repo, ref);
+  }
+
+  async refFailedJobs(): Promise<FailedJob[]> {
+    return this.refFailedJobLogs;
+  }
+
+  async rerunFailedJobs(_project: Project, repo: string, ref: string): Promise<void> {
+    assertRemoteWrite("rerunFailedJobs", null);
+    this.refReruns.push(`${repo}@${ref}`);
+  }
+
+  async inspectCi(_repo: RepoRef, ref: string): Promise<CiInspection | null> {
+    return this.ciRecords.get(ref) ?? null;
+  }
+
   async merge(_project: Project, _card: Card, pr: number): Promise<void> {
+    assertRemoteWrite("merge", null);
     const p = this.prs.find((x) => x.number === pr);
     // As GitHub does.
     if (p?.closed) throw new Error("Pull Request is not mergeable");
@@ -293,7 +443,8 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async closePullRequests(_project: Project, card: Card): Promise<number[]> {
-    const open = this.prs.filter((p) => !p.merged && !p.closed && isCardBranch(p.branch, card));
+    assertRemoteWrite("closePullRequests", card.project);
+    const open = this.prs.filter((p) => !p.merged && !p.closed && isCardBranch(p.branch, card.id));
     for (const p of open) p.closed = true;
     return open.map((p) => p.number);
   }

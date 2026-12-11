@@ -1,0 +1,287 @@
+import type { RuntimeId } from "@boros/shared";
+import type { Refuse } from "../events/system";
+import { type QuotaWindow, windowText } from "../feast/usage";
+import type { Heart } from "../heart";
+import type { PauseMatch } from "../interviews/queue";
+import type { QuotaReading, RuntimeAdapter } from "../runtimes/types";
+import type { SessionManager } from "../sessions/manager";
+import { QUOTA_READ_MAX_AGE_MS, type ResearchRun } from "./support";
+
+/** Research sessions and waits for a runtime's quota, and waking what waited. */
+export class HeartQuota {
+  // ---------- quota pauses (principle 5: resume by itself as soon as it can) ----------
+
+  /**
+   * The sessions the research runs on. A refusal for quota is waited out here, like a card's or an interview's pause,
+   * so the decision service only ever sees turns the runtime accepted.
+   */
+  researchSessions(this: Heart): Pick<SessionManager, "start" | "send" | "end"> {
+    return {
+      start: (spec) => {
+        const info = this.sessions.start(spec);
+        this.researches.set(info.id, {
+          project: info.project ?? "",
+          cardId: spec.cardId ?? null,
+          cancelled: false,
+          abandoned: false,
+          pause: null,
+        });
+        return info;
+      },
+      send: (sessionId, text, from) => this.researchTurn(sessionId, text, from),
+      end: (sessionId) => {
+        const abandoned = this.researches.get(sessionId)?.abandoned;
+        this.researches.delete(sessionId);
+        this.sessions.end(sessionId);
+        // The service ends its session before it records: throwing here keeps a cancelled card free of a decision
+        // that nothing was researched for.
+        if (abandoned) throw new Error("its card was cancelled while the research waited for quota");
+      },
+    };
+  }
+
+  /**
+   * One turn of a research session. While the runtime refuses it for quota, wait for the window to reset or the next
+   * try (`feast.quotaRetryMinutes`), whichever comes first, then send the same message again; a reset seen in a
+   * provider reading or the user's resume wakes it sooner, and cancelling its card ends it.
+   */
+  async researchTurn(
+    this: Heart,
+    sessionId: string,
+    text: string,
+    from: Parameters<SessionManager["send"]>[2],
+  ): ReturnType<SessionManager["send"]> {
+    const run = this.researches.get(sessionId);
+    const unanswered = { text: "", isError: true, costUsd: 0, tokens: 0 };
+    if (run?.abandoned) return unanswered;
+    let paused: { window: QuotaWindow; since: Date } | null = null;
+    for (;;) {
+      const turn = await this.sessions.send(sessionId, text, from);
+      if (!run) return turn;
+      const runtime = this.sessions.get(sessionId)?.runtime ?? null;
+      if (!turn.quota) {
+        if (paused && !turn.isError) {
+          this.tellResearch(run, "Resumed: the runtime accepts work again.");
+          if (runtime) this.quotaRestored(runtime, paused.window, paused.since);
+        }
+        return turn;
+      }
+      if (!run.cancelled) {
+        const first = paused === null;
+        paused ??= { window: turn.quota.window, since: this.now() };
+        await this.waitForResearchQuota(run, runtime, turn.quota, first);
+      }
+      if (run.cancelled) {
+        run.abandoned = true;
+        return { ...unanswered, tokens: turn.tokens };
+      }
+    }
+  }
+
+  /** Only the first pause of a refusal is told to the user. */
+  async waitForResearchQuota(
+    this: Heart,
+    run: ResearchRun,
+    runtime: RuntimeId | null,
+    quota: { window: QuotaWindow; resetsAt: string | null },
+    first: boolean,
+  ): Promise<void> {
+    const now = this.now().getTime();
+    const minutes = this.d.settings.get().feast.quotaRetryMinutes;
+    const resets = quota.resetsAt ? Date.parse(quota.resetsAt) : Number.NaN;
+    const untilReset = Number.isFinite(resets)
+      ? Math.max(0, resets - now) + (this.d.quotaMarginMs ?? 60_000)
+      : minutes * 60_000;
+    if (first) {
+      const at = new Date(now + untilReset).toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const what = run.cardId ?? "An interview's research";
+      const why = `The runtime's ${quota.window} quota is used up.`;
+      const then = `continues by itself at ${at}; boros tries again every ${minutes} minutes in case it resets early.`;
+      this.notify(
+        "card.handoff",
+        `${what} paused until ${at}`,
+        `${why} The research ${then}`,
+        run.cardId ? `/p/${run.project}/board` : `/p/${run.project}`,
+      );
+      this.tellResearch(run, `Paused: the runtime's ${quota.window} quota is used up. The research ${then}`);
+    }
+    await new Promise<void>((resolve) => {
+      // Unreferenced: a waiting research never keeps a stopping heart alive.
+      const timer = setTimeout(resolve, Math.min(untilReset, minutes * 60_000));
+      timer.unref();
+      run.pause = {
+        runtime,
+        window: quota.window,
+        wake: () => {
+          clearTimeout(timer);
+          resolve();
+        },
+      };
+    });
+    run.pause = null;
+  }
+
+  /** A card's research is told in its fang's chat. */
+  tellResearch(this: Heart, run: ResearchRun, text: string): void {
+    const fang = run.cardId ? this.runner.fangOf(run.project, run.cardId) : null;
+    if (fang) this.sessionMessage(run.project, fang, text);
+  }
+
+  /** End matching research pauses now; returns their cards (or "interview"). */
+  wakeResearch(this: Heart, match: PauseMatch): string[] {
+    const woken: string[] = [];
+    for (const { project, cardId, pause } of this.researches.values()) {
+      if (!pause) continue;
+      const hit =
+        "project" in match
+          ? project === match.project
+          : pause.runtime === match.runtime && pause.window === match.window;
+      if (!hit) continue;
+      pause.wake();
+      woken.push(cardId ?? "interview");
+    }
+    return woken;
+  }
+
+  cancelResearch(this: Heart, project: string, cardId: string): void {
+    for (const run of this.researches.values()) {
+      if (run.project !== project || run.cardId !== cardId) continue;
+      run.cancelled = true;
+      run.pause?.wake();
+    }
+  }
+
+  /** A provider reading showed that a window of `runtime` reset: its paused cards and paused eats resume. */
+  quotaReset(this: Heart, runtime: RuntimeId, window: QuotaWindow): void {
+    // Stored wake-ups become due at once: parked cards start on the next tick.
+    if (this.runner.wakeQuota({ runtime, window }).length > 0) this.tickSoon();
+    this.wakeResearch({ runtime, window });
+    this.wakeJudges({ runtime, window });
+    this.wakeInterviews({ runtime, window });
+    const why = `The ${window === "weekly" ? "weekly" : "session"} window of ${runtime} reset`;
+    const projects = this.projects.list().map((p) => p.slug);
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
+  }
+
+  /**
+   * A card paused for quota had a turn accepted again: the provider has room on that window, whatever the last
+   * reading said. Everything else waiting on it resumes, and a reading older than the pause stops counting.
+   */
+  quotaRestored(this: Heart, runtime: RuntimeId, window: QuotaWindow, since: Date): void {
+    this.usage.restored(runtime, window, since);
+    if (this.runner.wakeQuota({ runtime, window }).length > 0) this.tickSoon();
+    this.wakeResearch({ runtime, window });
+    this.wakeJudges({ runtime, window });
+    this.wakeInterviews({ runtime, window });
+    const why = `${runtime} accepts work again`;
+    const projects = this.projects.list().map((p) => p.slug);
+    if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
+  }
+
+  /**
+   * A runtime's plan or limits changed (the user changed the plan in Settings, or its readings contradicted the
+   * stored ones): its readings were cleared, and every project's digest notes it once.
+   */
+  limitsChanged(this: Heart, runtime: RuntimeId, why: string): void {
+    const at = this.now().toISOString();
+    for (const p of this.projects.list())
+      this.digest.recordNote(p.slug, {
+        ref: `quota-limits:${runtime}:${at}`,
+        title: `${runtime}: plan or limits changed`,
+        detail: `boros saw that ${why} (${at}). Its quota readings were cleared; the next reading tells.`,
+      });
+  }
+
+  /**
+   * Read the quota of every runtime that has a read-only reader (ADR 0055). At boot all of them; later, only when an
+   * eat is paused for quota and the stored reading is older than five minutes. Never starts a model turn; failures
+   * are logged and the tick goes on.
+   */
+  async readQuotas(this: Heart, boot: boolean): Promise<void> {
+    if (!boot) {
+      const paused = this.projects.list().some((p) => {
+        const e = this.economy.eatState(p.slug);
+        return e.state === "paused" && e.reason === "usage";
+      });
+      if (!paused) return;
+    }
+    for (const [runtime, adapter] of Object.entries(this.d.adapters) as Array<[RuntimeId, RuntimeAdapter]>) {
+      if (!adapter.readQuota) continue;
+      await this.usage
+        .refresh(
+          runtime,
+          () => adapter.readQuota?.() as Promise<QuotaReading>,
+          (m) => this.d.log?.warn(m),
+          boot ? undefined : QUOTA_READ_MAX_AGE_MS,
+        )
+        .catch((e: unknown) => this.problem(e, "quota reader"));
+    }
+  }
+
+  /**
+   * Quota windows whose last reading expired with no new one: their use is unknown since then, and boros plans on
+   * them with its conservative defaults. One line per runtime, for the status and the head's status file.
+   */
+  staleQuota(this: Heart): string[] {
+    return this.usage
+      .all()
+      .filter((u) => u.session.unknownSince || u.weekly.unknownSince)
+      .map(
+        (u) =>
+          `Quota: ${u.runtime} session ${windowText(u.session)}, weekly ${windowText(u.weekly)} (no reading since; boros plans on it conservatively).`,
+      );
+  }
+
+  /** End matching interview pauses now; returns their cards. */
+  wakeInterviews(this: Heart, match: PauseMatch): string[] {
+    const cards = this.interviews.wake(match);
+    // After the current work: this is also called while a session's events are being read.
+    if (cards.length > 0) void Promise.resolve().then(() => this.continuePausedInterviews());
+    return cards;
+  }
+
+  /**
+   * `boros resume <project>`: the user says the quota is back. Every quota pause of the project ends at once: its
+   * stored wake-ups become due, its paused cards resend their message in the same session and branch, parked ones
+   * start again on their branch, its paused interviews continue, and an eat paused for quota resumes. The last
+   * readings' percentages stop counting, so the eat is not paused again by them; the next reading tells.
+   */
+  async resumeQuota(this: Heart, projectSlug: string, actor: "user" | "head" = "user"): Promise<string> {
+    return this.systemEvents.command(
+      { project: this.eventProject(projectSlug), actor, command: "resume" },
+      (refuse) => this.runResume(projectSlug, refuse),
+    );
+  }
+
+  async runResume(this: Heart, projectSlug: string, refuse: Refuse): Promise<string> {
+    const project = this.projects.get(projectSlug);
+    this.d.db.kvSet("activity.last", this.now().toISOString());
+    const cards = [
+      ...this.runner.wakeQuota({ project: project.slug }),
+      ...this.wakeResearch({ project: project.slug }),
+      ...this.wakeJudges({ project: project.slug }),
+    ];
+    const interviews = this.wakeInterviews({ project: project.slug });
+    const eat = this.economy.eatState(project.slug);
+    const quotaEat = eat.state === "paused" && eat.reason === "usage";
+    if (cards.length === 0 && interviews.length === 0 && !quotaEat)
+      return refuse(`Nothing of ${project.slug} is paused for quota.`);
+    for (const runtime of new Set([this.economy.runtime(), ...this.usage.all().map((u) => u.runtime)])) {
+      this.usage.forget(runtime, "session");
+      this.usage.forget(runtime, "weekly");
+    }
+    if (quotaEat) this.economy.resume(project.slug, "You resumed it");
+    await this.tick();
+    return [
+      cards.length > 0 ? `Resumed ${cards.join(", ")}: each continues in its own session.` : null,
+      interviews.length > 0 ? `Resumed the interview(s) of ${interviews.join(", ")}.` : null,
+      quotaEat ? `The eat of ${project.slug} resumed.` : null,
+      "If the quota is still used up, they pause again by themselves.",
+    ]
+      .filter((l): l is string => l !== null)
+      .join(" ");
+  }
+}

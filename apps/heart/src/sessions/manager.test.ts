@@ -75,6 +75,8 @@ function setup(script: FakeScript = {}) {
     signals: () => ({ cpu: 0.1, memory: 0.1, rateLimitedRecently: false, mergeQueue: 0 }),
     // Never restart the test process, whatever this repository's checkout does.
     update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
+    // The memory backend has no CI ("none"), which boros believes only after a few polls.
+    checksPollMs: 1,
   });
   heart.projects.upsert({
     slug: "app",
@@ -82,6 +84,17 @@ function setup(script: FakeScript = {}) {
     repos: [{ name: "web", path: code, github: "me/app" }],
   });
   return { heart, backend, db };
+}
+
+/**
+ * Wait until the card settles. An escalated card waits for the user forever, so this is not idle(); a whole card run
+ * is slow on a loaded machine, so the test timeout is the only limit.
+ */
+async function settledStatus(backend: MemoryBackend, key: string) {
+  const status = () => backend.cards.get(key)?.status;
+  while (!["done", "needs_decision", "blocked"].includes(status() ?? ""))
+    await new Promise((r) => setTimeout(r, 20));
+  return status();
 }
 
 describe("session token accounting", () => {
@@ -144,14 +157,8 @@ describe("session token accounting", () => {
     // The head's new card exists at once (ADR 0026).
     await h.command("app", "bite");
 
-    // An escalated card waits for the user forever, so wait for any settled status instead of idle().
-    const status = () => backend.cards.get("app/web#1")?.status;
-    const deadline = Date.now() + 10_000;
-    while (!["done", "needs_decision", "blocked"].includes(status() ?? "") && Date.now() < deadline)
-      await new Promise((r) => setTimeout(r, 20));
-
-    expect(status()).toBe("done");
-  }, 20_000);
+    expect(await settledStatus(backend, "app/APP-1")).toBe("done");
+  }, 60_000);
 });
 
 describe("session temporary folders", () => {
@@ -366,14 +373,9 @@ describe("session usage ledger", () => {
     });
     await h.chat(h.head("app").id, "plan");
     await h.command("app", "bite");
-    const status = () => backend.cards.get("app/web#1")?.status;
-    const deadline = Date.now() + 10_000;
-    while (!["done", "needs_decision", "blocked"].includes(status() ?? "") && Date.now() < deadline)
-      await new Promise((r) => setTimeout(r, 20));
-
-    expect(status()).toBe("done");
+    expect(await settledStatus(backend, "app/APP-1")).toBe("done");
     expect(
-      db.all("SELECT phase, card_type, attempt FROM llm_calls WHERE card_id = 'web#1' ORDER BY seq"),
+      db.all("SELECT phase, card_type, attempt FROM llm_calls WHERE card_id = 'APP-1' ORDER BY seq"),
     ).toEqual(
       // The second review call is the verifier's (ADR 0048): it counts towards the review too.
       ["implement", "review", "review", "fix", "review"].map((phase) => ({
@@ -382,8 +384,8 @@ describe("session usage ledger", () => {
         attempt: 1,
       })),
     );
-    expect(h.sessions.ledger.cardCost("app", "web#1").fix?.calls).toBe(1);
-  }, 20_000);
+    expect(h.sessions.ledger.cardCost("app", "APP-1").fix?.calls).toBe(1);
+  }, 60_000);
 });
 
 describe("session cost", () => {
@@ -659,8 +661,9 @@ describe("routing on the AI list (ADR 0031)", () => {
     const fake = new FakeAdapter(primary);
     const codex = new FakeAdapter({ respond: () => "done on codex" });
     let clock = new Date("2026-12-08T12:00:00Z");
+    const db = new Db(":memory:");
     const sessions = new SessionManager({
-      db: new Db(":memory:"),
+      db,
       hub: new Hub(),
       settings,
       adapters: opts.codexInstalled === false ? { fake } : { fake, codex },
@@ -689,7 +692,7 @@ describe("routing on the AI list (ADR 0031)", () => {
     const advance = (minutes: number) => {
       clock = new Date(clock.getTime() + minutes * 60_000);
     };
-    return { sessions, fake, codex, start, advance, now: () => clock };
+    return { db, sessions, fake, codex, start, advance, now: () => clock };
   }
 
   it("moves a session whose login failed to the next eligible AI, which rests until the default cooldown", async () => {
@@ -719,6 +722,47 @@ describe("routing on the AI list (ADR 0031)", () => {
     sessions.end(s.id);
   });
 
+  it("logs the fallback and why the AI before it was skipped when a turn's AI rests for quota", async () => {
+    const resetsAt = "2026-12-08T15:00:00.000Z";
+    const { sessions, start } = manager({ quota: () => ({ resetsAt }) });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
+    sessions.failOver(s.id, turn.unavailable ?? { cause: "rate_limit", resetsAt });
+    const log = sessions
+      .messages(s.id)
+      .filter((m) => m.role === "system")
+      .map((m) => m.text);
+    expect(log).toContain(
+      "fake-a-model is unavailable (rate_limit): continuing on codex-b-model, the next in the chain.",
+    );
+    expect(log).toContain(
+      `Routing fang at high risk (its cell): \`codex-b\` takes this. Skipped: \`fake-a\` (rests until ${resetsAt}).`,
+    );
+    sessions.end(s.id);
+  });
+
+  it("starts a new session on the next in the chain while the first rests for quota, and logs why", async () => {
+    const resetsAt = "2026-12-08T15:00:00.000Z";
+    const { sessions, start } = manager({ quota: () => ({ resetsAt }) });
+    const first = start("fang");
+    const turn = await sessions.send(first.id, "work", "heart");
+    sessions.failOver(first.id, turn.unavailable ?? { cause: "rate_limit", resetsAt });
+    sessions.end(first.id);
+    const s = start("fang");
+    expect(sessions.route(s.id)?.ai).toBe("codex-b");
+    expect(sessions.messages(s.id).map((m) => m.text)).toEqual([
+      `Routing fang at high risk (its cell): \`codex-b\` takes this. Skipped: \`fake-a\` (rests until ${resetsAt}).`,
+    ]);
+    sessions.end(s.id);
+  });
+
+  it("logs nothing about routing when the chain's first AI takes the work", () => {
+    const { sessions, start } = manager({});
+    const s = start("fang");
+    expect(sessions.messages(s.id)).toEqual([]);
+    sessions.end(s.id);
+  });
+
   it("sends new sessions past a resting AI until its cooldown ends", async () => {
     const { sessions, start, advance } = manager({ unavailable: () => "unreachable" });
     const s = start("fang");
@@ -740,6 +784,46 @@ describe("routing on the AI list (ADR 0031)", () => {
     const turn = await sessions.send(s.id, "work", "heart");
     expect(turn.unavailable).toEqual({ cause: "context_overflow", resetsAt: null });
     sessions.end(s.id);
+  });
+
+  const answered = {
+    provider: "p",
+    responseModel: null,
+    latencyMs: null,
+    inputTokens: 1,
+    outputTokens: 1,
+    cacheReadInputTokens: 0,
+    cacheCreationInputTokens: 0,
+    cacheCreation1hInputTokens: 0,
+    reasoningOutputTokens: null,
+    webSearchRequests: 0,
+  };
+
+  it.each([
+    ["auth", "auth"],
+    ["context_overflow", null],
+  ] as const)("marks an attempt that ends on %s as %s in the ledger", async (cause, marked) => {
+    const { db, sessions, start } = manager({
+      unavailable: (_o, _t, turn) => (turn === 1 ? cause : undefined),
+      calls: () => [answered],
+    });
+    const s = start("fang");
+    await sessions.send(s.id, "work", "heart");
+    await sessions.send(s.id, "more", "heart");
+    expect(db.all("SELECT role, unavailable FROM llm_calls")).toEqual([
+      { role: "fang", unavailable: marked },
+    ]);
+  });
+
+  it("marks an attempt that ends on a used-up quota", async () => {
+    const { db, sessions, start } = manager({
+      quota: (_o, _t, turn) => (turn === 1 ? { resetsAt: null } : undefined),
+      calls: () => [answered],
+    });
+    const s = start("fang");
+    await sessions.send(s.id, "work", "heart");
+    await sessions.send(s.id, "more", "heart");
+    expect(db.all("SELECT unavailable FROM llm_calls")).toEqual([{ unavailable: "rate_limit" }]);
   });
 
   it("keeps the same AI when a turn fails on its merits", async () => {

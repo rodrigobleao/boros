@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HealthReport } from "@boros/shared";
+import { HealthReport, HeartRuns } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { MemoryBackend } from "../core/backend";
@@ -75,7 +75,9 @@ describe("GET /api/health", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     const report = HealthReport.parse(body);
-    expect(report).toEqual(body);
+    // The folder the heart runs from, for `boros status`; version 1 readers ignore it.
+    expect(body).toEqual({ ...report, checkout: join(import.meta.dirname, "../../../..") });
+    expect(HeartRuns.parse(body)).toEqual({ heart: report.heart, checkout: expect.any(String) });
     expect(report).toMatchObject({
       contract: 1,
       lastTickAt: null,
@@ -85,6 +87,8 @@ describe("GET /api/health", () => {
     });
     expect(report.heart.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(report.heart.version).not.toBe("unknown");
+    expect(report.heart.version).not.toBe("1.0.0");
+    expect(report.heart.version).toMatch(/^\d+\.\d+\.\d+(-dev\+[0-9a-f]{7})?$/);
     expect(report.uptimeSeconds).toBeGreaterThanOrEqual(0);
   });
 
@@ -156,21 +160,55 @@ describe("the health report's build", () => {
   it("takes the version from the release tag of the booted commit", async () => {
     const { dir, git } = repo();
     git("tag", "v2.0.0");
-    expect(await readBuild(dir)).toEqual({ version: "2.0.0", commit: git("rev-parse", "HEAD") });
+    expect(await readBuild(dir)).toEqual({
+      version: "2.0.0",
+      commit: git("rev-parse", "HEAD"),
+      checkout: dir,
+    });
   });
 
-  it("takes the package version outside a release", async () => {
+  it("says <latest tag>-dev+<short sha> on main past a release, never the package version", async () => {
     const { dir, git } = repo();
-    expect(await readBuild(dir)).toEqual({ version: "1.2.3", commit: git("rev-parse", "HEAD") });
+    git("tag", "v0.3.5");
+    git("tag", "v0.4.0");
+    git("commit", "-q", "--allow-empty", "-m", "fix: after the release");
+    const sha = git("rev-parse", "HEAD");
+    expect(await readBuild(dir)).toEqual({
+      version: `0.4.0-dev+${sha.slice(0, 7)}`,
+      commit: sha,
+      checkout: dir,
+    });
+  });
+
+  it("says 0.0.0-dev+<short sha> before the first release", async () => {
+    const { dir, git } = repo();
+    const sha = git("rev-parse", "HEAD");
+    expect(await readBuild(dir)).toEqual({
+      version: `0.0.0-dev+${sha.slice(0, 7)}`,
+      commit: sha,
+      checkout: dir,
+    });
   });
 
   it("says unknown for a folder that is no checkout", async () => {
-    expect(await readBuild(join(tempDir("none"), "missing"))).toEqual({ version: "unknown", commit: null });
+    const dir = join(tempDir("none"), "missing");
+    expect(await readBuild(dir)).toEqual({ version: "unknown", commit: null, checkout: dir });
   });
 
   it("reports a closed database as not writable", () => {
     const db = new Db(":memory:");
     db.close();
     expect(probeDatabase(db)).toMatchObject({ writable: false, error: expect.any(String) });
+  });
+});
+
+describe("package versions", () => {
+  it("are 0.0.0 in every package.json: the release tag is the version (HEART-110)", () => {
+    const root = join(import.meta.dirname, "../../../..");
+    const manifests = ["package.json", "apps/heart", "apps/ui", "apps/supervisor", "packages/shared"].map(
+      (p) => (p.endsWith(".json") ? join(root, p) : join(root, p, "package.json")),
+    );
+    for (const file of manifests)
+      expect([file, JSON.parse(readFileSync(file, "utf8")).version]).toEqual([file, "0.0.0"]);
   });
 });

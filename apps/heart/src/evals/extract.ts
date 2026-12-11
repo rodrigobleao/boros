@@ -72,14 +72,6 @@ export async function mainHistory(repo: string): Promise<Commit[]> {
     .map((l) => ({ sha: l.slice(0, 40), subject: l.slice(41) }));
 }
 
-/**
- * Cases and their merge commits are named by `AREA-N` card ids, which only cards made before ADR 0035 have (as an
- * alias): such a card is looked at under that id. A newer card keeps its `repo#N` id and makes no case.
- */
-export function byOldId(card: Card): Card {
-  return card.alias ? { ...card, id: card.alias } : card;
-}
-
 /** The card's commits on the default branch (`type(ID): …`), newest first. A revert does not match. */
 export function commitsOf(history: Commit[], cardId: string): Commit[] {
   const subject = new RegExp(`^[a-z]+\\(${cardId}\\)!?:`);
@@ -268,7 +260,7 @@ export async function commitCases(dir: string, cases: EvalCase[], message: strin
 
 /** `boros eval extract <card>`: one merged card becomes a case, committed to the eval suite. */
 export async function extractCase(source: CaseSource, cardId: string): Promise<EvalCase> {
-  const card = (await source.backend.listCards(source.project)).map(byOldId).find((c) => c.id === cardId);
+  const card = (await source.backend.listCards(source.project)).find((c) => c.id === cardId);
   if (!card) throw new ExtractError(cardId, `project ${source.project.slug} has no such card`);
   const suite = await openSuite(source.evalsDir);
   const existing = suite.cases.find((c) => c.id === cardId);
