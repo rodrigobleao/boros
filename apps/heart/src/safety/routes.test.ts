@@ -1,0 +1,99 @@
+import { SafetyState } from "@boros/shared";
+import { Hono } from "hono";
+import { describe, expect, it } from "vitest";
+import { safetyRoutes } from "./routes";
+import { Safety } from "./safety";
+
+function api() {
+  const kv = new Map<string, string>();
+  const safety = new Safety({
+    kv: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) },
+    now: () => new Date("2026-12-10T10:00:00Z"),
+    settings: () => ({
+      breakers: {
+        redCiRuns: 3,
+        reviewExhaustedCards: 2,
+        blockedCards: 3,
+        coolDownMinutes: 30,
+        maxCoolDownMinutes: 240,
+      },
+    }),
+    projects: () => ["app", "web"],
+    running: () => [],
+    abort: () => {},
+    eating: () => false,
+    resumeEat: () => {},
+    record: () => {},
+    notify: () => {},
+    changed: () => {},
+  });
+  const app = new Hono();
+  safetyRoutes(app, { safety: () => safety, hasProject: (slug) => slug === "app" || slug === "web" });
+  const post = (path: string, body?: unknown) =>
+    app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+    });
+  const state = async () => SafetyState.parse(await (await app.request("/api/safety")).json());
+  return { safety, post, state };
+}
+
+describe("the safety API", () => {
+  it("GET /api/safety returns the global and per-project kill state and each project's breaker", async () => {
+    const { safety, post, state } = api();
+    expect(
+      (await post("/api/safety/kill", { project: "app", engaged: true, reason: "bad deploy" })).status,
+    ).toBe(200);
+    for (const card of ["A-1", "A-2"]) safety.blocked("web", card, "review_exhausted", card);
+    expect(await state()).toEqual({
+      global: null,
+      projects: [
+        {
+          project: "app",
+          kill: { at: "2026-12-10T10:00:00.000Z", reason: "bad deploy" },
+          breaker: { state: "closed", cause: null, openedAt: null, halfOpenAt: null, trial: null },
+        },
+        {
+          project: "web",
+          kill: null,
+          breaker: {
+            state: "open",
+            cause: expect.stringContaining("exhausted review rounds"),
+            openedAt: "2026-12-10T10:00:00.000Z",
+            halfOpenAt: "2026-12-10T10:30:00.000Z",
+            trial: null,
+          },
+        },
+      ],
+    });
+  });
+
+  it("POST /api/safety/breakers/:project/close closes a breaker by hand", async () => {
+    const { safety, post, state } = api();
+    for (const card of ["A-1", "A-2"]) safety.blocked("web", card, "review_exhausted", card);
+    const res = await post("/api/safety/breakers/web/close");
+    expect(await res.json()).toMatchObject({ reply: expect.stringMatching(/is closed/) });
+    expect((await state()).projects[1]?.breaker.state).toBe("closed");
+    expect((await post("/api/safety/breakers/nope/close")).status).toBe(404);
+  });
+
+  it("the CLI's kill and revive engage and release the global or a project's kill switch", async () => {
+    const { post, state } = api();
+    await post("/api/cli/kill", {});
+    expect((await state()).global).toMatchObject({ reason: "engaged with `boros kill`" });
+    await post("/api/cli/kill", { project: "web" });
+    expect((await state()).projects[1]?.kill).not.toBeNull();
+    await post("/api/cli/revive", {});
+    expect((await state()).global).toBeNull();
+    const revived = await post("/api/cli/revive", { project: "web" });
+    expect(await revived.json()).toMatchObject({ reply: expect.stringMatching(/released for web/) });
+    expect((await state()).projects[1]?.kill).toBeNull();
+  });
+
+  it("refuses a kill request it cannot read", async () => {
+    const { post } = api();
+    expect((await post("/api/safety/kill", { engaged: "yes" })).status).toBe(400);
+    expect((await post("/api/cli/kill", { project: "nope" })).status).toBe(404);
+  });
+});

@@ -101,6 +101,19 @@ describe("SettingsStore", () => {
     expect(s.get().alwaysFeasting.weeklyReserve).toBe(0.2);
   });
 
+  it("ships the circuit breaker thresholds, a level for breaker.opened and the safety module as protected (HEART-36)", () => {
+    const { s } = store();
+    expect(s.get().safety.breakers).toEqual({
+      redCiRuns: 3,
+      reviewExhaustedCards: 2,
+      blockedCards: 3,
+      coolDownMinutes: 30,
+      maxCoolDownMinutes: 240,
+    });
+    expect(s.get().notifications.events["breaker.opened"]).toBe("active");
+    expect(s.get().scope.projects.boros).toContain("apps/heart/src/safety/**");
+  });
+
   it("provides a cache dir per package manager with the variables that point at it", () => {
     const { s } = store();
     const { cacheDirs } = s.get().sandbox;

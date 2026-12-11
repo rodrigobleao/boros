@@ -30,6 +30,7 @@ import { digestText } from "../digest/digest";
 import type { Heart } from "../heart";
 import type { UserTap } from "../metrics/flow";
 import type { RuntimeStatus } from "../runtimes/types";
+import { safetyRoutes } from "../safety/routes";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { maskSecrets } from "../transcripts/mask";
@@ -803,6 +804,10 @@ export function createApp(d: AppDeps) {
   });
 
   releaseRoutes(app, { heart: h, elevated });
+  safetyRoutes(app, {
+    safety: () => h.safety,
+    hasProject: (slug) => h.projects.list().some((p) => p.slug === slug),
+  });
   routingRoutes(app, {
     heart: {
       get sessions() {

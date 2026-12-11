@@ -13,6 +13,7 @@ Setup is in the [README](../README.md). This page covers running, updating and f
 | `boros doctor --isolation` | Also proves each runtime's sandbox (spends a few tokens) |
 | `boros upgrade` | Moves the heart to the newest [release](#releases-and-rollback) and restarts it; the database migrates on start. With no release yet (or when the move fails): pull, install, build and restart, moving the locations an older install kept in the heart's plist to the config file |
 | `boros move [--data-dir <dir>] [--dev-root <dir>]` | Moves the data and/or projects folder, with verification and rollback ([moving folders](#moving-the-data-or-projects-folder)) |
+| `boros kill [project]` / `boros revive [project]` | Engage or release the [kill switch](#kill-switch-and-circuit-breakers), of a project or global |
 | `boros watchdog status` / `restart` / `install` | The [watchdog](#watchdog)'s last health reading, last ladder steps and the heart's crash count; ask it to restart the heart; reinstall its copy and agent |
 
 The service is `dev.boros.heart` (launchd). It listens on `127.0.0.1:7414`; `tailscale serve --bg 7414` publishes it
@@ -518,6 +519,37 @@ while worktrees hold clones of it: they count in full from the next measurement.
 as of the last sweep, and the machine's free space. Under `scheduler.minFreeDiskGb` (default 5 GB) free, no new card
 starts, the janitor sweeps at once, and a time-sensitive `disk.low` push is sent (at most once an hour; ADR 0029).
 Other machine problems (the network, memory) stay `machine.problem`, which is `active`.
+
+## Kill switch and circuit breakers
+
+Two brakes on the orchestrator (HEART-36). Both are kept in the state database (`kv` keys `safety.kill` and
+`safety.breaker.<project>`), survive a restart, and each engage, release, opening and closing is a note in the
+project's digest. `GET /api/safety` returns the global and per-project kill switches and each project's breaker
+(state, cause, opened at, half-open at).
+
+**Kill switch** (the user's brake):
+
+- `boros kill <project>` engages a project's kill switch: its running cards' agent turns are interrupted within one
+  tick and each card goes back to Ready, its work committed on its branch and its worktree kept. No card of the
+  project starts (tick, bite, retries, resumes), and the head's card actions in that project are refused with the
+  reason in the chat.
+- `boros kill` (no project) engages the global one: the same for every project, and every remote write is refused
+  with `kill switch engaged`: no push, pull request, merge, comment, issue write, CI rerun or release reaches GitHub or
+  a git remote. Board status moves still go through, so stopped cards show as Ready.
+- `boros revive [project]` releases it: the next tick starts the stopped cards again on their existing branches (a
+  project that was eating keeps eating).
+- From the app: `POST /api/safety/kill` with `{ "project"?: "<slug>", "engaged": true | false, "reason"?: "…" }`.
+
+**Circuit breakers** (boros's own brake, thresholds in `safety.breakers` of the settings):
+
+- A project's breaker opens after 3 consecutive red CI runs on its cards, 2 consecutive cards blocked by exhausted
+  review rounds, or 3 consecutive cards blocked for `ci_failed`, `review_exhausted` or `crash` (conflict, quota,
+  `ci_cancelled`, infrastructure and `out_of_scope` stops never count). A merge ends every streak.
+- Open: no new card of the project starts; running cards go on and may merge. A `breaker.opened` notification (level
+  `active`) names the cause.
+- After the cool-down (30 minutes) the breaker is half-open: exactly one card starts. Its merge closes the breaker;
+  its failure opens it again with double the cool-down, up to 4 hours.
+- `POST /api/safety/breakers/<project>/close` closes it by hand.
 
 ## A red main
 

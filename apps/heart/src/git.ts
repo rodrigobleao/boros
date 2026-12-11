@@ -13,6 +13,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { execa } from "execa";
 import { z } from "zod";
+import { assertRemoteWrite, remoteRefusal } from "./safety/gate";
 
 /** A line of a conflict marker, as a conflicted file holds them. */
 export const CONFLICT_MARKER = /^(<{7}( |$)|={7}$|>{7}( |$))/m;
@@ -148,6 +149,7 @@ export class Git {
   ) {}
 
   async run(...args: string[]): Promise<string> {
+    if (args[0] === "push") assertRemoteWrite("push");
     const refused = unsafePush(args);
     if (refused) throw new Error(refused);
     const r = await this.exec(args);
@@ -156,7 +158,7 @@ export class Git {
   }
 
   async tryRun(...args: string[]): Promise<{ ok: boolean; out: string }> {
-    const refused = unsafePush(args);
+    const refused = (args[0] === "push" ? remoteRefusal("push") : null) ?? unsafePush(args);
     if (refused) return { ok: false, out: refused };
     const r = await this.exec(args);
     if (r.timedOut) return { ok: false, out: `git ${args[0]} timed out` };

@@ -19,6 +19,8 @@ export const CONTROL_USAGE = [
   "boros say <project|global> <text>  write to the boros chat; prints its answer",
   "boros reply <project> <card> <text>  answer a card's fang",
   "boros retry <project> <card> [reason]  run a blocked card again",
+  "boros kill [project]               engage the kill switch: stop running cards, start none (global: no GitHub write)",
+  "boros revive [project]             release the kill switch: stopped cards start again",
   "boros decisions <project> [card]   decisions of a project, or of one card",
   "boros decisions accept <id>        accept a provisional decision",
   "boros decisions swap <id> [option] swap a decision; a backlog card implements it",
@@ -69,6 +71,9 @@ const COMMANDS: Record<string, string> = { status: "rattle", eat: "eat", bite: "
 /** The request for a control command line, or null when it is unknown or incomplete. */
 export function controlRequest(argv: string[]): ControlRequest | null {
   const [cmd, project, ...rest] = argv;
+  // The kill switch (HEART-36): without a project it is the global one.
+  if (cmd === "kill" || cmd === "revive")
+    return rest.length === 0 ? { path: `/api/cli/${cmd}`, body: project ? { project } : {} } : null;
   if (!cmd || !project) return null;
   if (cmd === "decisions") return decisionsRequest([project, ...rest]);
   if (cmd === "digest") return digestRequest(project, rest);

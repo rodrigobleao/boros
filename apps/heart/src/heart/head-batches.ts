@@ -177,6 +177,17 @@ export class HeartHeadBatches {
       this.endAction(row, "not_run", skipped, held);
       return;
     }
+    // A kill switch covering the project refuses every head action (HEART-36); the global one covers every chat.
+    const target = action.action === "create_cards" ? (action.project ?? project) : project;
+    const killed = this.safety.killReason(target);
+    if (killed) {
+      const refused = `${name} refused: ${killed}`;
+      this.noteForHead(project, refused, sessionId);
+      outcome.failures.push(refused);
+      failed.push({ name, why: killed, cards });
+      this.endAction(row, "not_run", refused);
+      return;
+    }
     if (action.action === "run_command") {
       const refused = !project
         ? "commands run from a project's chat"

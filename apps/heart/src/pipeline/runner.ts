@@ -105,6 +105,8 @@ export class CardRunner extends mixins<RunnerMethods>(
       pauseFor: string[] | null;
     }
   >();
+  /** Runs a kill switch aborted (project/card -> why): they end in Ready, keeping their branch and worktree (HEART-36). */
+  aborts = new Map<string, string>();
   /** The question each waiting fang asked the user (session id -> question). */
   questions = new Map<string, string>();
   /** Fangs waiting for the user to widen their card's write scope (request id -> pending request). */

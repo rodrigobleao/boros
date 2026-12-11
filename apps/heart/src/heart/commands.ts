@@ -45,6 +45,8 @@ export class HeartCommands {
         if (!target && arg)
           return `${arg} is not a card of ${project.slug}. Check the id on the board or with rattle, then bite it again.`;
         if (!target) {
+          const safety = this.safetyHold(project.slug, false);
+          if (safety) return `No card can start: ${safety}.`;
           // Ready cards that only main's incident holds: say so rather than "no card is ready" (FIX-110).
           const heldBy = cards
             .filter((c) => c.status === "ready")
@@ -66,6 +68,14 @@ export class HeartCommands {
           return `${target.id} cannot start yet: it waits for ${waits.join(", ")}. Bite those first, or eat ${project.slug}: it starts once they are done.`;
         if (this.editing.has(`${project.slug}/${target.id}`))
           return `${target.id} is being edited: try again in a moment.`;
+        // A kill switch or an open circuit breaker holds the project's cards (HEART-36).
+        const safety = this.safetyHold(project.slug, false);
+        if (safety) {
+          const next = this.safety.killReason(project.slug)
+            ? `Release it with \`boros revive${this.safety.kill.global() ? "" : ` ${project.slug}`}\``
+            : `Wait for its half-open try, or close the breaker (POST /api/safety/breakers/${project.slug}/close)`;
+          return `${target.id} cannot start: ${safety}. ${next}, then bite it again.`;
+        }
         // Main is red: nothing but its fix starts (FIX-110).
         const held = this.mainHold(project.slug, target);
         if (held) {

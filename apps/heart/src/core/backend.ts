@@ -5,6 +5,7 @@ import type { FailedJob } from "../github/ci-log";
 import type { GitHub } from "../github/github";
 import type { MigrationStore } from "../github/migration-store";
 import { type CardChanges, type CardStoreHooks, GitHubCards } from "../github/native";
+import { assertRemoteWrite } from "../safety/gate";
 
 export type { CardChanges } from "../github/native";
 
@@ -165,6 +166,7 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async createCard(project: Project, card: Card): Promise<Card> {
+    assertRemoteWrite("createCard", project.slug);
     return (await this.cards()).createCard(project, card);
   }
 
@@ -173,16 +175,19 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async updateCard(project: Project, card: Card): Promise<void> {
+    assertRemoteWrite("updateCard", project.slug);
     await (await this.cards()).updateCard(project, card);
   }
 
   async comment(project: Project, card: Card, body: string): Promise<void> {
+    assertRemoteWrite("comment", project.slug);
     const issue = card.issue;
     if (!issue) return;
     await onGitHub(async () => (await this.gh()).comment(repoOf(project, card), issue.number, body));
   }
 
   async commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void> {
+    assertRemoteWrite("commentPullRequest", project.slug);
     // A pull request is an issue to GitHub's comment API.
     await (await this.gh()).comment(repoOf(project, card), pr, body);
   }
@@ -195,6 +200,7 @@ export class GitHubBackend implements CardsBackend {
     title: string,
     body: string,
   ) {
+    assertRemoteWrite("openPullRequest", project.slug);
     return (await this.gh()).openPullRequest(repoOf(project, card), branch, base, title, body);
   }
 
@@ -203,6 +209,7 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async reopenPullRequest(project: Project, card: Card, pr: number): Promise<boolean> {
+    assertRemoteWrite("reopenPullRequest", project.slug);
     return (await this.gh()).reopenPullRequest(repoOf(project, card), pr);
   }
 
@@ -215,6 +222,7 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async rerunChecks(project: Project, card: Card, branch: string): Promise<void> {
+    assertRemoteWrite("rerunChecks", project.slug);
     await (await this.gh()).rerunUnsuccessful(repoOf(project, card), branch);
   }
 
@@ -231,6 +239,7 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async rerunCheckRuns(project: Project, card: Card, runIds: number[]): Promise<void> {
+    assertRemoteWrite("rerunCheckRuns", project.slug);
     const gh = await this.gh();
     for (const id of runIds) await gh.rerunJob(repoOf(project, card), id);
   }
@@ -244,14 +253,17 @@ export class GitHubBackend implements CardsBackend {
   }
 
   async rerunFailedJobs(project: Project, repo: string, ref: string): Promise<void> {
+    assertRemoteWrite("rerunFailedJobs", project.slug);
     await (await this.gh()).rerunFailed(repoNamed(project, repo), ref);
   }
 
   async merge(project: Project, card: Card, pr: number, title: string): Promise<void> {
+    assertRemoteWrite("merge", project.slug);
     await (await this.gh()).squashMerge(repoOf(project, card), pr, title);
   }
 
   async closePullRequests(project: Project, card: Card, comment: string): Promise<number[]> {
+    assertRemoteWrite("closePullRequests", project.slug);
     return (await this.gh()).closePullRequests(
       repoOf(project, card),
       (b) => isCardBranch(b, card.id),
@@ -296,6 +308,7 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async createCard(_project: Project, card: Card): Promise<Card> {
+    assertRemoteWrite("createCard", card.project);
     const withIssue = { ...card, issue: { number: this.cards.size + 1, url: `memory://${card.id}` } };
     this.cards.set(this.key(card.project, card.id), withIssue);
     return withIssue;
@@ -308,6 +321,7 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async updateCard(_project: Project, card: Card): Promise<void> {
+    assertRemoteWrite("updateCard", card.project);
     const k = this.key(card.project, card.id);
     const current = this.cards.get(k);
     if (!current) throw new Error(`no card ${card.id}`);
@@ -315,14 +329,17 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async comment(_project: Project, card: Card, body: string): Promise<void> {
+    assertRemoteWrite("comment", card.project);
     this.comments.push({ card: card.id, body });
   }
 
   async commentPullRequest(_project: Project, card: Card, pr: number, body: string): Promise<void> {
+    assertRemoteWrite("commentPullRequest", card.project);
     this.prComments.push({ card: card.id, pr, body });
   }
 
   async openPullRequest(_project: Project, card: Card, branch: string) {
+    assertRemoteWrite("openPullRequest", card.project);
     const number = this.prs.length + 1;
     this.prs.push({ card: card.id, branch, number, merged: false });
     return { number, url: `memory://pr/${number}` };
@@ -336,6 +353,7 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async reopenPullRequest(_project: Project, _card: Card, pr: number): Promise<boolean> {
+    assertRemoteWrite("reopenPullRequest", null);
     const p = this.prs.find((x) => x.number === pr);
     if (!p || p.merged || p.reopenRefused) return false;
     p.closed = false;
@@ -352,6 +370,7 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async rerunChecks(_project: Project, _card: Card, branch: string): Promise<void> {
+    assertRemoteWrite("rerunChecks", null);
     this.reruns.push(branch);
   }
 
@@ -364,6 +383,7 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async rerunCheckRuns(_project: Project, _card: Card, runIds: number[]): Promise<void> {
+    assertRemoteWrite("rerunCheckRuns", null);
     this.rerunRuns.push(...runIds);
   }
 
@@ -382,6 +402,7 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async rerunFailedJobs(_project: Project, repo: string, ref: string): Promise<void> {
+    assertRemoteWrite("rerunFailedJobs", null);
     this.refReruns.push(`${repo}@${ref}`);
   }
 
@@ -390,6 +411,7 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async merge(_project: Project, _card: Card, pr: number): Promise<void> {
+    assertRemoteWrite("merge", null);
     const p = this.prs.find((x) => x.number === pr);
     // As GitHub does.
     if (p?.closed) throw new Error("Pull Request is not mergeable");
@@ -397,6 +419,7 @@ export class MemoryBackend implements CardsBackend {
   }
 
   async closePullRequests(_project: Project, card: Card): Promise<number[]> {
+    assertRemoteWrite("closePullRequests", card.project);
     const open = this.prs.filter((p) => !p.merged && !p.closed && isCardBranch(p.branch, card.id));
     for (const p of open) p.closed = true;
     return open.map((p) => p.number);
