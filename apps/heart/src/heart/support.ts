@@ -129,6 +129,14 @@ export function defaultAgentTempDirs(): string[] {
   return [join(tmp, `claude-${process.getuid?.() ?? 0}`)];
 }
 
+/** A head chat outside lick all whose judge waits for quota. */
+export interface JudgeWait {
+  project: string;
+  runtime: string;
+  window: QuotaWindow;
+  wake: () => void;
+}
+
 /** A research session under way, and its wait while the runtime refuses it for quota. */
 export interface ResearchRun {
   project: string;

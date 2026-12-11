@@ -622,3 +622,99 @@ describe("quota readings that expire or belong to an old plan (FIX-90)", () => {
     );
   });
 });
+
+describe("a judge refused for quota in a head chat outside lick all", () => {
+  const fenced = (block: string, body: unknown) => `\`\`\`${block}\n${JSON.stringify(body)}\n\`\`\``;
+  const asked = fenced("boros-questions", {
+    groups: [
+      {
+        title: "Storage",
+        questions: [
+          {
+            id: "db",
+            text: "Which database?",
+            options: [{ label: "SQLite" }, { label: "Postgres" }],
+            recommended: 0,
+            reason: "simplest",
+          },
+        ],
+      },
+    ],
+  });
+  const verdict = fenced("boros-judgement", {
+    answers: [
+      {
+        id: "db",
+        verdict: "decide",
+        choice: "Postgres",
+        rationale: "simplest",
+        confidence: "high",
+        reversalCost: "low",
+        door: "two-way",
+      },
+    ],
+  });
+
+  /** An autonomous chat outside lick all whose judge is refused for quota `times` times. */
+  function refusedSetup(times: number) {
+    let left = times;
+    const isJudge = (opts: { instructions: string }) => opts.instructions.includes("You are the boros judge");
+    const headHeard: string[] = [];
+    const t = setup({
+      quota: (opts) => (isJudge(opts) && left-- > 0 ? { resetsAt: null } : undefined),
+      respond: (opts, text) => {
+        if (isJudge(opts)) return verdict;
+        headHeard.push(text);
+        return headHeard.length === 1 ? asked : "Thanks, planning now.";
+      },
+    });
+    const head = t.heart.head("app");
+    t.heart.setChatMode(head.id, "autonomous");
+    const refused = () => chatSays(t.heart, head.id, "Paused: the runtime's session quota");
+    const judges = () => t.fake.sessions.filter(isJudge).length;
+    return { ...t, head, headHeard, refused, judges };
+  }
+
+  it("waits and asks the judge again, researching nothing", async () => {
+    const t = refusedSetup(2);
+    t.settings.update({ feast: { quotaRetryMinutes: 0.001 } });
+    await t.heart.chat(t.head.id, "plan");
+    expect(t.judges()).toBe(3);
+    expect(t.headHeard.at(-1)).toMatch(/Which database\?: Postgres$/);
+    expect(t.heart.decisions.list("app", "interview").map((d) => d.origin)).toEqual(["judge"]);
+    const pauses = t.heart.sessions.messages(t.head.id).filter((m) => m.text.startsWith("Paused:"));
+    expect(pauses).toHaveLength(1);
+  });
+
+  it("asks a waiting judge again at once on boros resume", async () => {
+    const t = refusedSetup(1);
+    const turn = t.heart.chat(t.head.id, "plan");
+    await until(t.refused);
+    await t.heart.resumeQuota("app");
+    await turn;
+    expect(t.judges()).toBe(2);
+    expect(t.headHeard.at(-1)).toMatch(/Which database\?: Postgres$/);
+  });
+
+  it("leaves the questions to the user when the chat turns manual while the judge waits", async () => {
+    const t = refusedSetup(1);
+    const turn = t.heart.chat(t.head.id, "plan");
+    await until(t.refused);
+    t.heart.setChatMode(t.head.id, "manual");
+    await t.heart.resumeQuota("app");
+    await turn;
+    expect(t.judges()).toBe(1);
+    expect(t.headHeard).toHaveLength(1);
+  });
+
+  it("drops the questions when the chat moves on while the judge waits", async () => {
+    const t = refusedSetup(1);
+    const turn = t.heart.chat(t.head.id, "plan");
+    await until(t.refused);
+    await t.heart.chat(t.head.id, "never mind");
+    await t.heart.resumeQuota("app");
+    await turn;
+    expect(t.judges()).toBe(1);
+    expect(t.headHeard).toHaveLength(2);
+  });
+});
