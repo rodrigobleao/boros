@@ -168,8 +168,61 @@ function removeDependencies(dir: string): void {
 
 /** How long to wait before each retry of a fetch that met a locked ref. */
 const LOCKED_REF_RETRY_MS = [100, 500, 2000];
-/** A fetch that takes this long is hung: it is killed so the ones queued behind it run. */
-const FETCH_TIMEOUT_MS = 10 * 60_000;
+/** A command moving commits to or from a remote that takes this long is hung: it is killed so the ones behind it run. */
+const TRANSFER_TIMEOUT_MS = 10 * 60_000;
+/** A command that only asks a remote what it holds (`ls-remote`, `remote show`) is hung after this long. */
+const QUERY_TIMEOUT_MS = 60_000;
+
+/** Subcommands of `git remote` that talk to the remote; the others (`get-url`, `add`…) only read the config. */
+const REMOTE_SUBCOMMANDS = new Set(["update", "prune", "show", "set-head"]);
+
+/**
+ * The git command `args` run, past the options before it (`-c key=value`, `-C dir`).
+ */
+function commandOf(args: readonly string[]): { command: string; rest: readonly string[] } {
+  let i = 0;
+  while (i < args.length && args[i]?.startsWith("-")) i += args[i] === "-c" || args[i] === "-C" ? 2 : 1;
+  return { command: args[i] ?? "", rest: args.slice(i + 1) };
+}
+
+/**
+ * Whether `args` talk to a remote, and so may hang on the network (FIX-223): every such command runs with a
+ * timeout. `set-head` only talks to the remote with `--auto`; `show` not with `-n`.
+ */
+export function remoteKind(args: readonly string[]): "transfer" | "query" | null {
+  const { command, rest } = commandOf(args);
+  if (["fetch", "push", "pull", "clone", "fetch-pack", "send-pack"].includes(command)) return "transfer";
+  if (command === "ls-remote") return "query";
+  if (command === "archive" && rest.some((a) => a.startsWith("--remote"))) return "query";
+  if (command === "remote") {
+    const sub = rest.find((a) => !a.startsWith("-")) ?? "";
+    if (!REMOTE_SUBCOMMANDS.has(sub)) return null;
+    if (sub === "set-head" && !rest.some((a) => a === "-a" || a === "--auto")) return null;
+    if (sub === "show" && rest.includes("-n")) return null;
+    return sub === "show" ? "query" : "transfer";
+  }
+  if (command === "submodule" && rest.includes("update")) return "transfer";
+  return null;
+}
+
+/**
+ * The process tree of a remote command is killed whole, ssh included: killing git alone leaves its ssh holding the
+ * output open, and the command never ends. So it runs in a process group of its own, which a terminal's Ctrl-C would
+ * no longer reach: only without a terminal (the heart, a test) is it moved there.
+ */
+const OWN_GROUP = !process.stdin.isTTY;
+
+/** Kills every process of the group `pid` leads; false when it could not (already gone, or not allowed). */
+function killGroup(pid: number | undefined): boolean {
+  if (pid === undefined) return false;
+  try {
+    process.kill(-pid, "SIGKILL");
+    return true;
+  } catch {
+    // Called from a timer: a throw here would be uncaught. The caller then kills git itself.
+    return false;
+  }
+}
 
 /** The last fetch queued of each repository, by its common git folder. */
 const fetches = new Map<string, Promise<unknown>>();
@@ -208,14 +261,20 @@ function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
 export class Git {
   constructor(
     private readonly cwd: string,
-    private readonly options: { fetchTimeoutMs?: number } = {},
+    private readonly options: {
+      /** How long a fetch may take; the remote command timeout otherwise. */
+      fetchTimeoutMs?: number;
+      /** How long any command talking to a remote may take (FIX-223); by default 10 minutes, 1 for a query. */
+      remoteTimeoutMs?: number;
+    } = {},
   ) {}
 
   async run(...args: string[]): Promise<string> {
     if (args[0] === "push") assertRemoteWrite("push");
     const refused = unsafePush(args);
     if (refused) throw new Error(refused);
-    const r = await this.exec(args);
+    const { r, timedOut } = await this.exec(args);
+    if (timedOut) throw new Error(`git ${commandOf(args).command} timed out`);
     if (r.failed) throw r;
     return r.stdout.trim();
   }
@@ -223,9 +282,42 @@ export class Git {
   async tryRun(...args: string[]): Promise<{ ok: boolean; out: string }> {
     const refused = (args[0] === "push" ? remoteRefusal("push") : null) ?? unsafePush(args);
     if (refused) return { ok: false, out: refused };
-    const r = await this.exec(args);
-    if (r.timedOut) return { ok: false, out: `git ${args[0]} timed out` };
+    const { r, timedOut } = await this.exec(args);
+    if (timedOut) return { ok: false, out: `git ${commandOf(args).command} timed out` };
     return { ok: r.exitCode === 0, out: `${r.stdout}\n${r.stderr}`.trim() };
+  }
+
+  /** How long `args` may run, or null for a command that does not talk to a remote. */
+  private timeoutOf(args: readonly string[]): number | null {
+    const kind = remoteKind(args);
+    if (kind === null) return null;
+    if (commandOf(args).command === "fetch" && this.options.fetchTimeoutMs !== undefined)
+      return this.options.fetchTimeoutMs;
+    return this.options.remoteTimeoutMs ?? (kind === "query" ? QUERY_TIMEOUT_MS : TRANSFER_TIMEOUT_MS);
+  }
+
+  /** Runs git once; a remote command past its timeout is killed with its whole process tree (FIX-223). */
+  private async once(args: string[]) {
+    const timeout = this.timeoutOf(args);
+    if (timeout === null)
+      return { r: await execa("git", args, { cwd: this.cwd, reject: false }), timedOut: false };
+    const child = execa("git", args, {
+      cwd: this.cwd,
+      reject: false,
+      // Without a terminal nobody could answer a prompt: git fails at once instead of waiting.
+      ...(OWN_GROUP ? { detached: true, env: { GIT_TERMINAL_PROMPT: "0" } } : {}),
+    });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      // With a terminal git keeps its group: its own kill is all there is (its children may outlive it).
+      if (!OWN_GROUP || !killGroup(child.pid)) child.kill("SIGKILL");
+    }, timeout);
+    try {
+      return { r: await child, timedOut };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -233,20 +325,13 @@ export class Git {
    * outside this process is tried again (FIX-178).
    */
   private async exec(args: string[]) {
-    const fetching = args[0] === "fetch";
-    const once = () =>
-      execa("git", args, {
-        cwd: this.cwd,
-        reject: false,
-        ...(fetching ? { timeout: this.options.fetchTimeoutMs ?? FETCH_TIMEOUT_MS } : {}),
-      });
-    if (!fetching) return once();
+    if (commandOf(args).command !== "fetch") return this.once(args);
     return inTurn(repositoryOf(this.cwd), async () => {
-      let r = await once();
+      let r = await this.once(args);
       for (const wait of LOCKED_REF_RETRY_MS) {
-        if (!r.failed || !r.stderr.includes("cannot lock ref")) break;
+        if (r.timedOut || !r.r.failed || !r.r.stderr.includes("cannot lock ref")) break;
         await new Promise((done) => setTimeout(done, wait));
-        r = await once();
+        r = await this.once(args);
       }
       return r;
     });

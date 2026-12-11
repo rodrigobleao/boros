@@ -439,6 +439,12 @@ windows are not touched by an outage.
 
 A network error while the probe answers is a blip: it is handled as before (a `machine.problem` at most once per hour).
 
+A remote that never answers cannot stop the heart either (FIX-223): every git command that talks to a remote (`fetch`,
+`push`, `pull`, `ls-remote`, `remote update`…) runs with a timeout, 10 minutes for one that moves commits and 1 minute
+for one that only asks what the remote holds, unless its caller sets a shorter one. Past it, git is killed with every
+process it started (ssh included, so nothing is left holding its output), the command counts as failed and the caller
+goes on.
+
 ## State replica and snapshots
 
 The state database (`state.db`) is copied continuously to another disk (ADR 0047), by the heart itself:
@@ -627,7 +633,8 @@ project's digest. `GET /api/safety` returns the global and per-project kill swit
 ## A red main
 
 A red default branch stops the line (FIX-110). The heart reads CI on each repository's default branch every two
-minutes, after each merge and whenever a card's CI fails.
+minutes, after each merge and whenever a card's CI fails. Where that branch is comes from `git ls-remote` inside the
+tick: an origin that does not answer within 30 seconds makes that reading fail, and the tick goes on (FIX-223).
 
 - A failure is first suspected: its failed jobs run again. If they pass, it was a flaky test: a non-critical
   `Flaky CI …` card is filed (Ready with the test files the log names, otherwise in the near-term backlog) and no

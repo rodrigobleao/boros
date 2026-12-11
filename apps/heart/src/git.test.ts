@@ -34,11 +34,16 @@ function repo(): { code: string; remote: string } {
 
 /** Runs `body` with a fake `git` first on PATH: `script` handles a fetch, the real git everything else. */
 async function withFakeFetch(script: string, body: () => Promise<void>): Promise<void> {
+  return withFakeGit("fetch", script, body);
+}
+
+/** Runs `body` with a fake `git` first on PATH: `script` handles `command`, the real git everything else. */
+async function withFakeGit(command: string, script: string, body: () => Promise<void>): Promise<void> {
   const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   const bin = tempDir("fake-git");
   writeFileSync(
     join(bin, "git"),
-    `#!/bin/sh\nif [ "$1" = fetch ]; then\n${script}\nfi\nexec "${real}" "$@"\n`,
+    `#!/bin/sh\nif [ "$1" = ${command} ]; then\n${script}\nfi\nexec "${real}" "$@"\n`,
   );
   chmodSync(join(bin, "git"), 0o755);
   const path = process.env.PATH;
@@ -81,6 +86,71 @@ describe("fetching", () => {
       expect(await first).toEqual({ ok: false, out: "git fetch timed out" });
       expect((await second).ok).toBe(true);
     });
+  });
+});
+
+/** Whether the process `pid` still runs. */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("a remote command that never ends (FIX-223)", () => {
+  // The stub stands for git waiting on ssh: a child that sleeps and holds git's output open.
+  const sleepingChild = (pidFile: string) => `sleep 30 & echo $! > "${pidFile}"; wait; exit 0`;
+
+  it.each([
+    ["ls-remote", ["ls-remote", "origin", "refs/heads/main"]],
+    ["fetch", ["fetch", "origin"]],
+    ["push", ["push", "origin", "main"]],
+    ["pull", ["pull", "--ff-only"]],
+    ["remote", ["remote", "update"]],
+  ])("kills `git %s` and its children once its timeout expires", async (command, args) => {
+    const r = repo();
+    const pidFile = join(r.code, "..", "child.pid");
+    await withFakeGit(command, sleepingChild(pidFile), async () => {
+      const started = Date.now();
+      const result = await new Git(r.code, { remoteTimeoutMs: 500 }).tryRun(...args);
+      expect(result).toEqual({ ok: false, out: `git ${command} timed out` });
+      expect(Date.now() - started).toBeLessThan(10_000);
+    });
+    const child = Number(readFileSync(pidFile, "utf8").trim());
+    await vi.waitFor(() => expect(alive(child)).toBe(false), { timeout: 5_000 });
+  });
+
+  it("throws from run once its timeout expires", async () => {
+    const r = repo();
+    const pidFile = join(r.code, "..", "child.pid");
+    await withFakeGit("ls-remote", sleepingChild(pidFile), async () => {
+      await expect(new Git(r.code, { remoteTimeoutMs: 500 }).run("ls-remote", "origin")).rejects.toThrow(
+        "git ls-remote timed out",
+      );
+    });
+  });
+
+  it("leaves a local command that takes long alone", async () => {
+    const r = repo();
+    await withFakeGit("status", "sleep 1; exit 0", async () => {
+      expect((await new Git(r.code, { remoteTimeoutMs: 200 }).tryRun("status")).ok).toBe(true);
+    });
+  });
+
+  it("gives up on a real ls-remote whose server never answers", async () => {
+    const r = repo();
+    const pidFile = join(r.code, "..", "pack.pid");
+    const hang = join(r.code, "..", "hang.sh");
+    writeFileSync(hang, `#!/bin/sh\necho $$ > "${pidFile}"\nexec sleep 30\n`);
+    chmodSync(hang, 0o755);
+    git(r.code, "config", "remote.origin.uploadpack", hang);
+    const result = await new Git(r.code, { remoteTimeoutMs: 1_000 }).tryRun("ls-remote", "origin");
+    expect(result).toEqual({ ok: false, out: "git ls-remote timed out" });
+    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true));
+    const server = Number(readFileSync(pidFile, "utf8").trim());
+    await vi.waitFor(() => expect(alive(server)).toBe(false), { timeout: 5_000 });
   });
 });
 
