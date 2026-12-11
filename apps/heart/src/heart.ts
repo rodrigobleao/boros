@@ -765,6 +765,7 @@ export class Heart extends mixins<HeartMethods>(
       backend: this.backend,
       cardIds: this.cardIds,
       settings: () => d.settings.get().sweep,
+      scope: () => d.settings.get().scope,
       judge: this.judge,
       now: this.now,
       problem: (e, where) => this.problem(e, where),
@@ -809,6 +810,7 @@ export class Heart extends mixins<HeartMethods>(
       recordMerge: (p, c, repoPath) => this.prey.recordMerge(p.slug, c.id, repoPath, true),
       merged: (project) => this.updater.merged(project),
       now: this.now,
+      scope: () => d.settings.get().scope,
     });
     this.lessons = new LessonsService({
       db: d.db,
@@ -822,6 +824,7 @@ export class Heart extends mixins<HeartMethods>(
       setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
       cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
       approvalRisks: () => d.settings.get().quality.approvalRisks,
+      scope: () => d.settings.get().scope,
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       mergeLock: (fn) => this.mergeLock(fn),
       merged: (project) => this.updater.merged(project),

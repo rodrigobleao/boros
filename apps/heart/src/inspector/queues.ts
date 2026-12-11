@@ -48,7 +48,7 @@ function eatReason(ctx: InspectorContext, slug: string, card: Card): string | nu
   const eat = eatOf(ctx, slug);
   if (eat.state === "paused") return `eat paused${eat.reason ? `: ${eat.reason}` : ""}`;
   const af = ctx.settings().alwaysFeasting;
-  const risk = effectiveRisk(card, slug);
+  const risk = effectiveRisk(card, slug, ctx.settings());
   if (af.enabled && af.eligibleRisks.includes(risk))
     return "eat is off; only Always Feasting may start it, when its plan says so";
   return af.enabled
@@ -258,7 +258,10 @@ const inspectMergeQueue = defineTool({
           checks = `unreadable (${e instanceof Error ? e.message : String(e)})`;
         }
       }
-      const approval = needsApproval(effectiveRisk(card, card.project), settings.quality.approvalRisks);
+      const approval = needsApproval(
+        effectiveRisk(card, card.project, settings),
+        settings.quality.approvalRisks,
+      );
       out.push(
         `${i + 1}. ${key} [${card.status}] since ${since} ${pr} checks=${checks} approval=${approval ? (card.status === "awaiting_approval" ? "needed, waiting for the user" : "needed") : "not needed"} — ${card.title}`,
       );

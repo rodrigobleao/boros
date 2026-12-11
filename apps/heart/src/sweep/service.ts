@@ -15,6 +15,8 @@ export interface SweepServiceDeps {
   backend: Pick<CardsBackend, "createCard" | "comment">;
   cardIds: Pick<CardIds, "assign">;
   settings: () => Settings["sweep"];
+  /** The scope settings: the project's own protected patterns make a card high risk. */
+  scope: () => Settings["scope"];
   /** Absent: an item that failed too many sweeps becomes a card of its own. */
   judge?: TriageJudge;
   now: () => Date;
@@ -134,7 +136,7 @@ export class SweepService {
     this.d.db.kvSet(areaKey(project.slug, id), due.area);
     const card = await this.d.backend.createCard(project, {
       ...draft,
-      risk: effectiveRisk(draft, project.slug),
+      risk: effectiveRisk(draft, project.slug, { scope: this.d.scope() }),
     });
     this.d.ledger.take(
       project.slug,
@@ -244,7 +246,7 @@ export class SweepService {
     };
     const card = await this.d.backend.createCard(project, {
       ...draft,
-      risk: effectiveRisk(draft, project.slug),
+      risk: effectiveRisk(draft, project.slug, { scope: this.d.scope() }),
     });
     this.d.ledger.close(project.slug, item.id, "promoted", `${reason} (${card.id})`);
     await this.d.backend

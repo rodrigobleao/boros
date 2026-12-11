@@ -211,7 +211,7 @@ export class RunnerRun {
       const merged = await this.mergedPullRequest(project, card);
       if (merged) return await this.finishMerged(project, card, repo.path, merged);
     }
-    const risk = effectiveRisk(card, project.slug);
+    const risk = effectiveRisk(card, project.slug, s);
     const git = new Git(repo.path);
     const worktree = join(this.d.worktreesDir, project.slug, card.id);
     const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;

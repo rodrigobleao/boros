@@ -138,7 +138,7 @@ export class RunnerApproval {
       const outcome = await this.swallow({
         project,
         card: current,
-        risk: effectiveRisk(current, project.slug),
+        risk: effectiveRisk(current, project.slug, this.d.settings.get()),
         git,
         worktree,
         branch,

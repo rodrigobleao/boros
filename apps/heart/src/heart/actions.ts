@@ -3,6 +3,7 @@ import {
   cardPriority,
   EditCardRequest,
   type Project,
+  type Settings,
   type UndoEntry,
   withPriorityChange,
 } from "@boros/shared";
@@ -81,7 +82,12 @@ const samePriority = (a: Card, b: Card): boolean =>
  * What a card already shows of an action sent for it (FIX-132): the action is reported as done, not run again and
  * not failed. Null when it still has something to do, or cannot be done.
  */
-function alreadyInPlace(action: CardAction, card: Card, project: string): string | null {
+function alreadyInPlace(
+  action: CardAction,
+  card: Card,
+  project: string,
+  settings: Pick<Settings, "scope">,
+): string | null {
   switch (action.action) {
     case "cancel_card":
       return card.status === "cancelled" ? "is already cancelled" : null;
@@ -100,7 +106,7 @@ function alreadyInPlace(action: CardAction, card: Card, project: string): string
       const { risk, ...fields } = action.fields;
       const promoted: Record<string, unknown> = card;
       const same =
-        card.risk === effectiveRisk({ ...card, risk }, project) &&
+        card.risk === effectiveRisk({ ...card, risk }, project, settings) &&
         Object.entries(fields).every(([key, value]) => sameValue(promoted[key], value));
       return same ? `is already ${card.status}, with these fields` : null;
     }
@@ -126,7 +132,7 @@ export class HeartActions {
     ) {
       const project = this.ownProject(projectSlug);
       const card = await this.findCard(project, action.card);
-      const state = alreadyInPlace(action, card, project.slug);
+      const state = alreadyInPlace(action, card, project.slug, this.d.settings.get());
       if (state) {
         note(projectSlug, `${card.id} ${state}: ${action.action} had nothing left to do.`);
         return;
@@ -300,7 +306,7 @@ export class HeartActions {
         this.refuseUnknownContracts(all, [promoted]);
         const over = refuseOverCap([promoted], this.d.settings.get().scheduler.scopeCap);
         if (over) throw new Error(over);
-        const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug) };
+        const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug, this.d.settings.get()) };
         // The fields first, still in the backlog: the move to Ready is a status change, with its event.
         const planned: Card = { ...ready, status: "backlog" };
         await this.backend.updateCard(project, planned);
@@ -481,7 +487,7 @@ export class HeartActions {
       const audited: string[] = [];
       for (const [i, c] of cards.entries()) {
         const card = this.newCard(target, c);
-        const withRisk = { ...card, risk: effectiveRisk(card, target) };
+        const withRisk = { ...card, risk: effectiveRisk(card, target, this.d.settings.get()) };
         const saved = await this.backend.createCard(project, withRisk).catch((e) => {
           // The failed card may have left an issue behind, so its id stays reserved; the rest are free.
           this.cardIds.release(target, ids.slice(i + 1));

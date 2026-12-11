@@ -291,7 +291,7 @@ export class HeartCardChanges {
         audit: (p, id, action, summary, before) => {
           this.audit(p, id, action, summary, before);
         },
-        risk: (c, p) => effectiveRisk(c, p),
+        risk: (c, p) => effectiveRisk(c, p, this.d.settings.get()),
         now: () => this.now(),
         warn: (message) => this.d.log?.warn(message),
       },
@@ -518,7 +518,7 @@ export class HeartCardChanges {
       };
       const card = await this.backend.createCard(project, {
         ...draft,
-        risk: effectiveRisk(draft, project.slug),
+        risk: effectiveRisk(draft, project.slug, this.d.settings.get()),
       });
       await this.backend.comment(project, card, `### Found by ${from.id}\n\n${f.detail}`).catch(() => {});
       if (same?.kind === "card" && stalls)

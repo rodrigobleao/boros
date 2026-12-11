@@ -258,7 +258,7 @@ export class Economy {
     return (c) =>
       this.eatState(project).state === "eating" ||
       this.probes.has(project) ||
-      risks.includes(effectiveRisk(c, project));
+      risks.includes(effectiveRisk(c, project, this.d.settings.get()));
   }
 
   states(projects: string[], hasStartable: (project: string) => boolean): ProjectFeastState[] {

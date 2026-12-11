@@ -146,7 +146,7 @@ export class HeartProblems {
       };
       const card = await this.backend.createCard(project, {
         ...draft,
-        risk: effectiveRisk(draft, project.slug),
+        risk: effectiveRisk(draft, project.slug, this.d.settings.get()),
       });
       this.d.db.kvSet(key, card.id);
       await this.backend
