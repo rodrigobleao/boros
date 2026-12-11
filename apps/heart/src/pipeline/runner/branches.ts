@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { branchName, type Card, type Project } from "@boros/shared";
 import { brokenWorktree, Git, keptRef, restedWorktree, setWorktreeAside } from "../../git";
@@ -26,14 +26,6 @@ import {
   SavedPullRequest,
   STOPPED,
 } from "./support";
-
-const removalKey = (worktree: string): string => `removing:${worktree}`;
-
-/** Which file or folder is at `path`: one made again there has another inode. */
-const inodeOf = (path: string): string | null => {
-  const found = statSync(path, { throwIfNoEntry: false });
-  return found ? String(found.ino) : null;
-};
 
 /** Card branches, worktrees, pull requests and retries. */
 export class RunnerBranches {
@@ -256,10 +248,6 @@ export class RunnerBranches {
     // Recorded before the leftover worktree goes: a kill before the new one is added must not lose this.
     const marker = `interrupted:${project.slug}/${card.id}`;
     if (interrupted) this.d.db.kvSet(marker, "1");
-    // What a removal cut short left behind is not the card's work: the removal is finished, and nothing is kept.
-    if (this.removalCutShort(worktree)) {
-      await this.removeKeptWorktree(git, worktree);
-    }
     // A run cut short by a restart leaves its work uncommitted: keep it before anything touches the worktree. One
     // git cannot read is set aside or removed, and made again.
     const message = `wip(${card.id}): kept before ${retry ? "a retry" : "a new run"}`;
@@ -328,7 +316,7 @@ export class RunnerBranches {
           `Could not reuse ${card.id}'s worktree`,
           `${worktree} is made again: ${errorText(e)}`.slice(0, 500),
         );
-        await this.removeKeptWorktree(git, worktree);
+        await git.removeWorktree(worktree);
       }
     }
     if ("base" in to) return git.addWorktree(worktree, to.branch, to.base);
@@ -350,7 +338,7 @@ export class RunnerBranches {
     message: string,
   ): Promise<void> {
     if (!(await this.keepOrReport(project, card, worktree, message))) return;
-    if (!(await git.ownsWorktree(worktree))) return this.removeKeptWorktree(git, worktree);
+    if (!(await git.ownsWorktree(worktree))) return git.removeWorktree(worktree);
     try {
       await new Git(worktree).rest();
     } catch (e) {
@@ -359,7 +347,7 @@ export class RunnerBranches {
         `Could not keep ${card.id}'s worktree for its next run`,
         `${worktree} is removed, its work kept: ${errorText(e)}`.slice(0, 500),
       );
-      await this.removeKeptWorktree(git, worktree);
+      await git.removeWorktree(worktree);
     }
   }
 
@@ -443,38 +431,8 @@ export class RunnerBranches {
     return "merged";
   }
 
-  /**
-   * Remove a worktree whose work is kept, recording it first. The heart's process can end in the middle (a drain
-   * restart), leaving a worktree that still opens but misses files: committing it would record their deletion.
-   * What git does not remove is removed here, so the record never stays on a folder another worktree could be added
-   * into.
-   */
-  async removeKeptWorktree(this: CardRunner, git: Git, worktree: string): Promise<void> {
-    const folder = inodeOf(worktree);
-    if (folder !== null)
-      this.d.db.kvSet(removalKey(worktree), `${folder}:${inodeOf(join(worktree, ".git")) ?? ""}`);
-    await git.removeWorktree(worktree);
-    rmSync(worktree, { recursive: true, force: true, maxRetries: 3 });
-    this.d.db.kvSet(removalKey(worktree), "");
-  }
-
-  /**
-   * Whether the folder at `worktree` is what a removal that never finished left of it. A worktree added into the same
-   * folder since has a `.git` file of its own, so it is not.
-   */
-  removalCutShort(this: CardRunner, worktree: string): boolean {
-    const [folder, gitFile] = this.d.db.kvGet(removalKey(worktree))?.split(":") ?? [];
-    if (!folder || inodeOf(worktree) !== folder) return false;
-    const now = inodeOf(join(worktree, ".git"));
-    return now === null || now === gitFile;
-  }
-
-  /**
-   * Keep whatever is uncommitted in a worktree, on the card's branch or its kept ref (see Git.keepWork). One partly
-   * removed holds nothing to keep: its work was kept before the removal started.
-   */
+  /** Keep whatever is uncommitted in a worktree, on the card's branch or its kept ref (see Git.keepWork). */
   async keepWork(this: CardRunner, worktree: string, message: string, branch?: string): Promise<boolean> {
-    if (this.removalCutShort(worktree)) return false;
     return new Git(worktree).keepWork(message, branch);
   }
 
@@ -530,7 +488,7 @@ export class RunnerBranches {
     message: string,
   ): Promise<boolean> {
     if (!(await this.keepOrReport(project, card, worktree, message))) return false;
-    await this.removeKeptWorktree(git, worktree);
+    await git.removeWorktree(worktree);
     return true;
   }
 
