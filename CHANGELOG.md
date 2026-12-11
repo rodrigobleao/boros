@@ -6,6 +6,18 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.16] - 2026-12-11
+
+### Added
+
+- Accept priority and rank in card actions and the card edit (HEART-121)
+- A card that changes behaviour updates the docs that describe it, in the same PR (BRAIN-6)
+
+### Fixed
+
+- A card awaiting approval is registered only after an async git check at boot, so an approve right after a restart is refused (FIX-161)
+- A head message's actions run twice, and an already-done result counts as a failure (FIX-132)
+
 ## [0.4.15] - 2026-12-11
 
 ### Added
