@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Card } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
@@ -20,6 +21,7 @@ import {
   restoreKept,
   stopComment,
   unusedBranch,
+  waitDependencies,
 } from "./recovery";
 
 const brain = join(import.meta.dirname, "../../../../brain");
@@ -605,5 +607,39 @@ describe("cards blocked by an exhausted review before the rescue round (HEART-11
     const { recovery } = store();
     block(recovery, "budget_exhausted");
     expect(recovery.due()).toEqual([]);
+  });
+});
+
+describe("waitDependencies", () => {
+  const card = (id: string, dependsOn: string[] = [], status: Card["status"] = "ready") => ({
+    id,
+    dependsOn,
+    status,
+  });
+
+  it("adds the named cards the card does not depend on yet, done ones too", () => {
+    const cards = [card("A-1", ["A-2"]), card("A-2"), card("A-3"), card("A-4", [], "done")];
+    expect(waitDependencies(cards, "A-1", ["A-2", "A-3", "A-3", "A-4"])).toEqual({
+      add: ["A-3", "A-4"],
+      cycles: [],
+    });
+  });
+
+  it("leaves out unknown and cancelled cards and the card itself", () => {
+    const cards = [card("A-1"), card("A-2", [], "cancelled")];
+    expect(waitDependencies(cards, "A-1", ["A-1", "A-2", "A-9"])).toEqual({ add: [], cycles: [] });
+  });
+
+  it("refuses a dependency that would close a cycle, through any number of cards", () => {
+    const cards = [card("A-1"), card("A-2", ["A-3"]), card("A-3", ["A-1"])];
+    expect(waitDependencies(cards, "A-1", ["A-2"])).toEqual({
+      add: [],
+      cycles: [["A-1", "A-2", "A-3", "A-1"]],
+    });
+  });
+
+  it("does not see a cycle through a finished card", () => {
+    const cards = [card("A-1"), card("A-2", ["A-1"], "done")];
+    expect(waitDependencies(cards, "A-1", ["A-2"])).toEqual({ add: ["A-2"], cycles: [] });
   });
 });

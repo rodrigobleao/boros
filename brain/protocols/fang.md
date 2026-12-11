@@ -158,6 +158,22 @@ restart the card then: check that the bug is gone and continue.
 {"status": "report_bug", "summary": "the shared test setup fails", "blocks": "card", "findings": [{"title": "Test setup imports a removed module", "path": "test/setup.ts", "detail": "vitest: Cannot find module './db' from test/setup.ts on every test run.", "kind": "bug"}]}
 ```
 
+### Waiting for other cards (status `blocked`)
+
+When your card cannot be done until other cards are, do not only say so: name them, and boros makes them your card's
+dependencies instead of blocking it. Your work is kept on your branch, the card goes back to Ready and starts again by
+itself once they are done, with their work merged in.
+
+- Cards that already exist: list their ids in `"waitFor"`.
+- Problems you are filing now that must be fixed first: add `"blocks": "card"` with them in `findings`.
+
+```boros-report
+{"status": "blocked", "summary": "the migration helper this card needs is not there yet", "waitFor": ["APP-12"]}
+```
+
+A dependency that would close a cycle is not added, and the card's issue says so. With nothing left to wait for, the
+card stops as blocked.
+
 ## Protected paths (status `write_request`)
 
 You cannot write `.claude/skills/**`, `.claude/agents/**`, `.claude/commands/**` or `.claude/hooks/**`. When the

@@ -178,8 +178,13 @@ export const FangReport = z.object({
   irreversible: z.boolean().optional(),
   /** With needs_decision or research_request: a short kebab-case label of what the decision is about. */
   kind: z.string().optional(),
-  /** With report_bug: what the bugs in `findings` stop. Absent: nothing. */
+  /**
+   * With report_bug or blocked: what the bugs in `findings` stop. Absent: nothing. On a blocked report, anything but
+   * "none" says the card waits for the cards that track them (FIX-218).
+   */
   blocks: BugBlocks.optional(),
+  /** With status blocked: ids of the cards this one waits for. Unknown ones are ignored (FIX-218). */
+  waitFor: z.array(z.unknown()).max(20).optional().catch(undefined),
   /** After a review: findings the fang says are wrong (FindingDispute), validated one by one. */
   disputes: z.array(z.unknown()).max(20).optional().catch(undefined),
   /** On a sweep card: what became of each sweep item (SweepOutcome), validated one by one. */

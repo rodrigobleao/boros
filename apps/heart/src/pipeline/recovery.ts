@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import type { Card } from "@boros/shared";
 import { z } from "zod";
 import type { Db } from "../db/database";
 import { numberMigrations, type Renumbering, touchedRegistries } from "../db/migration-numbering";
@@ -78,6 +79,47 @@ export const RESCUE_PICKUP = "blocked before the rescue round existed: retried o
 
 /** The kv key that says a card's rescue round was spent: never a second one, also after a restart (HEART-112). */
 export const rescueKey = (project: string, card: string): string => `rescue-round:${project}/${card}`;
+
+/** The kv key naming the card a follow-up was filed from and made to run after (FIX-218). */
+export const findingOfKey = (project: string, card: string): string => `finding-of:${project}/${card}`;
+
+/**
+ * Of the cards a fang's stop names, those that become new dependencies of its card (FIX-218): known, not cancelled and
+ * not held already (done ones too: the card's next run takes their work first). One that, through unfinished cards,
+ * depends on the card itself would close a cycle: it is left out and returned as that cycle.
+ */
+export function waitDependencies(
+  cards: ReadonlyArray<Pick<Card, "id" | "status" | "dependsOn">>,
+  card: string,
+  named: readonly string[],
+): { add: string[]; cycles: string[][] } {
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  const held = new Set(byId.get(card)?.dependsOn ?? []);
+  const seen = new Set<string>();
+  /** The way from `id` back to the card, when it has one. */
+  const back = (id: string): string[] | null => {
+    if (id === card) return [id];
+    const c = byId.get(id);
+    if (!c || c.status === "done" || c.status === "cancelled" || seen.has(id)) return null;
+    seen.add(id);
+    for (const dep of c.dependsOn) {
+      const rest = back(dep);
+      if (rest) return [id, ...rest];
+    }
+    return null;
+  };
+  const add: string[] = [];
+  const cycles: string[][] = [];
+  for (const id of new Set(named)) {
+    const status = byId.get(id)?.status;
+    if (id === card || held.has(id) || status === undefined || status === "cancelled") continue;
+    seen.clear();
+    const way = back(id);
+    if (way) cycles.push([card, ...way]);
+    else add.push(id);
+  }
+  return { add, cycles };
+}
 
 /** The wait before the n-th automatic retry of a cause (n from 1): 10 s doubled each time, at most 5 minutes. */
 export function backoffMs(n: number): number {
