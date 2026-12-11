@@ -6,6 +6,16 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.27] - 2026-12-11
+
+### Added
+
+- Resolve card references in head actions (HEART-152)
+
+### Fixed
+
+- name the board's type field Card type, not the reserved Type (#906) (github)
+
 ## [0.4.26] - 2026-12-11
 
 ### Added
