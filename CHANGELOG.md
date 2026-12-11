@@ -6,6 +6,13 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.29] - 2026-12-11
+
+### Fixed
+
+- A card issue that fails validation is ignored without a word (FIX-227)
+- A split card's fang keeps doing its pieces' work and stops out of scope (FIX-222)
+
 ## [0.4.28] - 2026-12-11
 
 ### Fixed
