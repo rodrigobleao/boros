@@ -319,6 +319,12 @@ export class HeartHeads {
 
   /** A message from the user in any chat tab. */
   async chat(this: Heart, sessionId: string, text: string): Promise<void> {
+    const info = this.sessions.get(sessionId);
+    if (!info) throw new Error("unknown session");
+    await this.systemEvents.userMessage(this.hub, info, () => this.takeChat(sessionId, text));
+  }
+
+  async takeChat(this: Heart, sessionId: string, text: string): Promise<void> {
     this.d.db.kvSet("activity.last", this.now().toISOString());
     let info = this.sessions.get(sessionId);
     if (!info) throw new Error("unknown session");

@@ -12,9 +12,11 @@ import { DecisionService } from "./decisions/service";
 import { DigestService } from "./digest/digest";
 import { UndoLog } from "./digest/undo-log";
 import { EventConsumers } from "./events/consumers";
+import { RecordingEconomy, RecordingUsageTracker } from "./events/feast";
 import { EventLog } from "./events/log";
-import { Economy } from "./feast/economy";
-import { UsageTracker } from "./feast/usage";
+import { SystemEvents } from "./events/system";
+import type { Economy } from "./feast/economy";
+import type { UsageTracker } from "./feast/usage";
 import { QuotaWakeups } from "./feast/wakeups";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
@@ -150,6 +152,10 @@ export class Heart extends mixins<HeartMethods>(
   /** The append-only event log and its named consumers (ADR 0072). */
   readonly events: EventLog;
   readonly eventConsumers: EventConsumers;
+  /** Records the heart's lifecycle, eats, quota, holds, commands, user messages and notifications. */
+  readonly systemEvents: SystemEvents;
+  /** The version in `heart.started`, until `heart.stopped` is recorded; null otherwise. */
+  startedAs: { version: string | null } | null = null;
   readonly projects: Projects;
   readonly sessions: SessionManager;
   /** Swaps sessions' tokens for API keys on the loopback (HEART-57). */
@@ -317,6 +323,16 @@ export class Heart extends mixins<HeartMethods>(
       for (const p of this.projects.list()) this.status.schedule(p);
       if (online) void this.resumeHeld().finally(() => this.wake());
     });
+    this.connectivity.onChange((online) => {
+      const state = online ? "online" : this.connectivity.githubDown() ? "github_down" : "offline";
+      this.systemEvents.recordChange("connectivity", state, {
+        kind: "connectivity.changed",
+        project: "",
+        card: null,
+        actor: "heart",
+        data: { state },
+      });
+    });
     this.reconciler = new Reconciler({
       backend: d.backend,
       intervalSeconds: () => d.settings.get().github.reconcileSeconds,
@@ -356,6 +372,12 @@ export class Heart extends mixins<HeartMethods>(
       warn: (m) => d.log?.warn(m),
       now: this.now,
     });
+    this.systemEvents = new SystemEvents({
+      db: d.db,
+      log: this.events,
+      warn: (m) => d.log?.warn(m),
+    });
+    this.systemEvents.followNotifications(this.hub);
     this.safety = new Safety({
       kv: { get: (k) => d.db.kvGet(k), set: (k, v) => d.db.kvSet(k, v) },
       now: this.now,
@@ -394,7 +416,8 @@ export class Heart extends mixins<HeartMethods>(
     this.references = new References(d.paths.references, d.referenceUrl);
     this.prey = new PreyService({ dir: d.paths.prey, db: d.db, github: d.github, now: this.now });
     this.notifier = new Notifier(d.db, this.hub, d.settings, d.paths.vapid, this.now);
-    this.usage = new UsageTracker(
+    this.usage = new RecordingUsageTracker(
+      this.systemEvents,
       d.db,
       this.hub,
       (e, t, b) => this.notify(e, t, b),
@@ -411,7 +434,7 @@ export class Heart extends mixins<HeartMethods>(
     this.hub.subscribe("*", (msg) => {
       if (msg.type === "card.updated") recordReady(d.db, msg.project, msg.cardId, msg.status, this.now());
     });
-    this.economy = new Economy({
+    this.economy = new RecordingEconomy(this.systemEvents, {
       db: d.db,
       settings: d.settings,
       usage: this.usage,
@@ -833,7 +856,10 @@ export class Heart extends mixins<HeartMethods>(
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       kvGet: (k) => d.db.kvGet(k),
       kvSet: (k, v) => d.db.kvSet(k, v),
-      restart: () => process.exit(0),
+      restart: () => {
+        this.recordStopped();
+        process.exit(0);
+      },
       // The heart runs releases from this checkout (ADR 0042); only this machine's own heart moves its agent there.
       releaseDir: d.paths.release,
       ...(resolve(d.paths.home) === resolve(processPaths().home)

@@ -89,7 +89,7 @@ export class HeartHeadOutput {
         ? (["lick", action.lane ? `all ${action.lane}` : "all"] as const)
         : ([action.command, action.card] as const);
     try {
-      return `${line}: ${await this.command(projectSlug, command, arg)}`;
+      return `${line}: ${await this.command(projectSlug, command, arg, "head")}`;
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       this.d.log?.warn(`${line} in ${projectSlug ?? "the global chat"} failed: ${why}`);

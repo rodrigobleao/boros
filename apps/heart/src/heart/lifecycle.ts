@@ -52,6 +52,12 @@ export class HeartLifecycle {
 
   start(this: Heart, tickMs = 5_000): void {
     this.tickMs = tickMs;
+    const started = { version: null };
+    this.startedAs = started;
+    // The version is read from git at boot: the event follows as soon as it is known.
+    void this.build.then(({ version }) => {
+      if (this.startedAs === started) this.recordStarted(version);
+    });
     // A heart that boots during an outage keeps probing until the connection returns.
     this.connectivity.start();
     this.updater.watchConnection(() => this.connectivity.isOffline());
@@ -77,6 +83,34 @@ export class HeartLifecycle {
       .catch((e) => this.problem(e));
     this.timer = setInterval(() => this.wake(), tickMs);
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
+  }
+
+  recordStarted(this: Heart, version: string): void {
+    if (!this.startedAs || this.startedAs.version !== null) return;
+    this.startedAs.version = version;
+    this.systemEvents.record({
+      kind: "heart.started",
+      project: "",
+      card: null,
+      actor: "heart",
+      data: { version },
+    });
+  }
+
+  /** Once per start, before the process ends on purpose; a crash leaves no `heart.stopped`. */
+  recordStopped(this: Heart): void {
+    if (!this.startedAs) return;
+    const version = this.startedAs.version ?? "unknown";
+    // A heart stopped before its version was read still says that it started.
+    this.recordStarted(version);
+    this.startedAs = null;
+    this.systemEvents.record({
+      kind: "heart.stopped",
+      project: "",
+      card: null,
+      actor: "heart",
+      data: { version },
+    });
   }
 
   /**
@@ -380,6 +414,7 @@ export class HeartLifecycle {
   }
 
   stop(this: Heart): void {
+    this.recordStopped();
     this.connectivity.stop();
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
