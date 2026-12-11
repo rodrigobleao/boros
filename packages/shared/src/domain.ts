@@ -160,6 +160,30 @@ export const DOOR_TYPES = ["one-way", "two-way"] as const;
 export const DoorType = z.enum(DOOR_TYPES);
 export type DoorType = z.infer<typeof DoorType>;
 
+/**
+ * What an agent attempt is doing, as the supervision layer sees it (HEART-107). Only `stalled` makes the ladder step
+ * in; the waiting states never count as a stall.
+ */
+export const ATTEMPT_STATES = [
+  "working",
+  "running-tool",
+  "waiting-model",
+  "waiting-quota",
+  "waiting-network",
+  "waiting-user",
+  "stalled",
+] as const;
+export const AttemptState = z.enum(ATTEMPT_STATES);
+export type AttemptState = z.infer<typeof AttemptState>;
+
+/**
+ * The supervision ladder's steps (HEART-107): (a) nudge, (b) kill-and-resume, (c) escalate, and the attempt cap's
+ * resume-with-wrap-up. Each step taken is recorded on its attempt.
+ */
+export const LADDER_STEPS = ["nudge", "kill-and-resume", "resume-with-wrap-up", "escalate"] as const;
+export const LadderStep = z.enum(LADDER_STEPS);
+export type LadderStep = z.infer<typeof LadderStep>;
+
 /** Where a decision came from: a research session, the judge, a fang's final report, or the user's swap. */
 export const DECISION_ORIGINS = ["research", "judge", "report", "swap"] as const;
 export const DecisionOrigin = z.enum(DECISION_ORIGINS);

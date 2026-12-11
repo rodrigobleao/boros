@@ -376,6 +376,15 @@ sweep:
   maxOpenItems: 50
   maxDetailChars: 800
 
+# Supervision of each agent attempt (HEART-107). An attempt with no agent event for stallMinutes, or whose running
+# tool shows no CPU and no new output for toolStallMinutes, is stalled: it is nudged, then killed and resumed, then
+# escalated. After attemptCapMinutes of active work it resumes with a wrap-up; a second cap escalates. Waiting for
+# quota, the network or the user never counts (0: never).
+supervision:
+  stallMinutes: 20
+  toolStallMinutes: 15
+  attemptCapMinutes: 240
+
 # Widening a card's write scope. A fang's request for paths inside the repository that match no protected pattern
 # and no running card's write scope is granted at once; anything else goes to the judge.
 scope:

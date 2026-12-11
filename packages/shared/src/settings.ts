@@ -565,6 +565,21 @@ export const SettingsSchema = z.object({
       maxDetailChars: 800,
     }),
   /**
+   * The supervision layer (HEART-107): how long an agent attempt may show no progress before its ladder steps in
+   * (nudge, then kill-and-resume, then escalate), and how long an attempt may work before it is asked to wrap up.
+   * 0 turns a limit off. Waiting for quota, the network or the user never counts.
+   */
+  supervision: z
+    .object({
+      /** Minutes without an agent event (working or waiting for the model) before an attempt is stalled. */
+      stallMinutes: z.number().min(0),
+      /** Minutes a running tool may show no CPU and no new output before the attempt is stalled. */
+      toolStallMinutes: z.number().min(0),
+      /** Minutes of active work after which an attempt resumes with a wrap-up; a second cap escalates. */
+      attemptCapMinutes: z.number().min(0),
+    })
+    .default({ stallMinutes: 20, toolStallMinutes: 15, attemptCapMinutes: 240 }),
+  /**
    * Widening a card's write scope. A path inside the repository that matches no protected pattern and no running
    * card's write scope is granted at once; anything else is decided by the judge.
    */
