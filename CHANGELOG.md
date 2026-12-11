@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.28] - 2026-12-11
+
+### Fixed
+
+- A hung git ls-remote stops the heart's tick: only fetch has a timeout (FIX-223)
+
 ## [0.4.27] - 2026-12-11
 
 ### Added
