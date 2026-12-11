@@ -16,7 +16,10 @@ import type { FangReport } from "../../sessions/protocol";
 import type { CardRunner } from "../runner";
 import {
   classifyWidening,
+  grantsProtected,
+  heartGrants,
   isFree,
+  protectedGrantNote,
   protectedPatterns,
   type RunningScope,
   type WideningPath,
@@ -200,8 +203,10 @@ export class RunnerScope {
 
   /**
    * A fang asked to widen its write scope. Paths inside the repository that match no protected pattern and no
-   * running card's scope are granted at once, with the fang's justification on the card's issue; anything else is
-   * decided by the judge, or by the user's tap once the judge denied the card's widenings SCOPE_DENIALS times.
+   * running card's scope are granted at once, with the fang's justification on the card's issue; so are protected
+   * paths when high risk needs no approval under `quality.approvalRisks`, the card then becoming high risk (FIX-208).
+   * Anything else is decided by the judge, or by the user's tap once the judge denied the card's widenings
+   * SCOPE_DENIALS times.
    * Resolves with the card and the message that resumes the fang, null if the card was cancelled, or undefined when
    * the request names no path at all, or `onlyFree` is set and the heart may not grant it by itself.
    */
@@ -214,24 +219,29 @@ export class RunnerScope {
     onlyFree = false,
   ): Promise<{ card: Card; message: string } | null | undefined> {
     if (!this.d.widenScope) return undefined;
+    const settings = this.d.settings.get();
     const paths = classifyWidening(report.scope, {
       repo: card.repo,
-      protectedPatterns: protectedPatterns(this.d.settings.get(), project.slug),
+      protectedPatterns: protectedPatterns(settings, project.slug),
       running: this.runningScopes(project, card),
       frozen: await this.acceptedAdrs(project, card, report.scope ?? []),
     });
     if (paths.length === 0) return undefined;
     const why = (report.question ?? report.summary).trim();
     const list = paths.map((p) => p.path).join(", ");
-    if (paths.every(isFree)) {
+    const protectedOk = grantsProtected(settings.quality.approvalRisks);
+    if (paths.every((p) => heartGrants(p, protectedOk))) {
+      const note = protectedGrantNote(paths);
       const widened = await this.grantScope(
         project,
-        card,
+        // A protected path makes the card high risk (FIX-208).
+        note.length > 0 ? { ...card, risk: "high" } : card,
         paths.map((p) => p.path),
         [
           "### Write scope widened (inside the repository, granted by the heart)",
           "",
           `Added: ${list}`,
+          ...note,
           "",
           `**The fang's justification:** ${why}`,
         ],
@@ -239,7 +249,9 @@ export class RunnerScope {
       this.d.tell(
         project.slug,
         sessionId,
-        `Widened ${card.id}'s write scope with ${list}: inside the repository, no protected path, no running card's scope.`,
+        note.length > 0
+          ? `Widened ${card.id}'s write scope with ${list}: protected, granted because high risk needs no approval; the card is now high risk.`
+          : `Widened ${card.id}'s write scope with ${list}: inside the repository, no protected path, no running card's scope.`,
       );
       return {
         card: widened,

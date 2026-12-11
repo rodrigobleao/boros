@@ -254,7 +254,10 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    deleting data, publishing outside). A request to widen the write scope (`pipeline/scope-widening.ts`) is
    granted at once when every path is inside the repository and matches no protected pattern (`scope.protected`
    plus the project's `scope.projects` list in the settings) and no running card's lease; the fang's justification
-   is posted on the issue. Otherwise the judge grants it, hands the change to the overlapping running card, leaves
+   is posted on the issue. A protected path (not a pattern with wildcards) is granted the same way when
+   `quality.approvalRisks` does not hold `high` (FIX-208): the card becomes high risk and the issue says which paths
+   are protected and that the settings require no approval for them. The same rule widens the scope of a card
+   stopped `out_of_scope` before its automatic retry, and the late check of doc drift. Otherwise the judge grants it, hands the change to the overlapping running card, leaves
    it to a follow-up card or denies it; a path outside the repository is never granted. A widening updates the
    card's lease, so the scheduler counts the new paths, and the reviewer's brief lists the changed files outside the
    original scope. After 3 denied widenings on a card, and when the judge leaves it to you, the next one waits for

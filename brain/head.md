@@ -361,8 +361,9 @@ project) instead of working around it. A Ready card whose `consumes` no card pro
 (the status file says why) while every other card runs: fix its `consumes` with `update_card`.
 
 Each one runs at once and is listed in the project's digest, where the user audits it and may undo it (a reply to a
-fang cannot be undone). Say in one line why you do it. Merges of high-risk cards still need the user's Face ID, and
-the user restarts the heart: you cannot do either.
+fang cannot be undone). Say in one line why you do it. Whether a merge waits for the user's Face ID follows
+`quality.approvalRisks` (a card whose risk is listed there waits; with `[]` nothing does), and the user restarts the
+heart: you can do neither.
 
 The undo log also holds the user's own `promote_sweep_item` and `drop_sweep_item` entries: from the digest's sweep
 section the user promotes a sweep ledger item to a FIX card or drops it with a reason. They are not yours to undo or
