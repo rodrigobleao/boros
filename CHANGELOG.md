@@ -6,6 +6,22 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.23] - 2026-12-11
+
+### Added
+
+- Card references and old-id aliases (shared and db) (HEART-45)
+- Digest hygiene: routine digest items expire after notifications.routineExpiryDays (HEART-80)
+- Add the CardHistory schema and the attempts read model (HEART-69)
+- Board storage reads cards by issue reference with old ids as aliases (HEART-140)
+- Record every card attempt's outcome from the runner (HEART-145)
+
+### Fixed
+
+- A closed card's board status is rewritten to ready (FIX-131)
+- A protected path is never widened by the heart, even when settings require no approval (FIX-208)
+- The paths that make a boros card high risk are hardcoded instead of read from settings (FIX-209)
+
 ## [0.4.22] - 2026-12-11
 
 ### Fixed
