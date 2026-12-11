@@ -728,6 +728,19 @@ export class HeartScheduling {
     if (github && !this.connectivity.followsBudget())
       await this.connectivity.followBudget(async () => (await github()).client.queue);
     const reserve = this.connectivity.readReserve(s.github.readReserve);
+    const heldUntil = reserve?.toISOString() ?? null;
+    this.systemEvents.recordChange(
+      "budgetHold",
+      heldUntil ?? "",
+      {
+        kind: "budget.hold_changed",
+        project: "",
+        card: null,
+        actor: "heart",
+        data: { until: heldUntil },
+      },
+      "",
+    );
     // Offline (FIX-77): nothing new starts; held cards resume first once the connection is back.
     const offline = this.connectivity.isOffline();
     if (offline) {

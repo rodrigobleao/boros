@@ -1,10 +1,16 @@
 import { z } from "zod";
 import { CardStatus, CardType } from "./domain";
+import { COMMANDS } from "./protocol";
+import { EventName, NotificationLevel, RuntimeId } from "./settings";
 
 /** Who did what an event records: the user, the heart itself, or the agent of a kind of session. */
 export const EVENT_ACTORS = ["user", "heart", "head", "fang", "chew", "judge", "rescue", "research"] as const;
 export const EventActor = z.enum(EVENT_ACTORS);
 export type EventActor = z.infer<typeof EventActor>;
+
+/** Every command boros takes: the app's, plus `lick` and `resume`. */
+const EventCommand = z.enum([...COMMANDS, "lick", "resume"]);
+const QuotaWindowName = z.enum(["session", "weekly"]);
 
 /**
  * Every event kind with the shape of its data: a closed union (ADR 0072). A new kind is added here and nowhere else.
@@ -18,6 +24,32 @@ export const EVENT_DATA = {
   "card.merged": z.object({ pr: z.number().int().positive() }),
   "heart.started": z.object({ version: z.string().min(1) }),
   "heart.stopped": z.object({ version: z.string().min(1) }),
+  "eat.changed": z.object({
+    state: z.enum(["eating", "paused", "idle"]),
+    /** Why it is paused; null otherwise. */
+    reason: z.enum(["usage", "bask"]).nullable(),
+  }),
+  /** A runtime refused work: its window is used up. */
+  "quota.refused": z.object({
+    runtime: RuntimeId,
+    window: QuotaWindowName,
+    resetsAt: z.iso.datetime().nullable(),
+  }),
+  "quota.reset": z.object({ runtime: RuntimeId, window: QuotaWindowName }),
+  /** The runtime's plan or limits changed: its readings were cleared. */
+  "quota.limits_changed": z.object({ runtime: RuntimeId }),
+  "connectivity.changed": z.object({ state: z.enum(["online", "offline", "github_down"]) }),
+  /** GitHub's read budget holds new cards until `until`; null when the hold ends. */
+  "budget.hold_changed": z.object({ until: z.iso.datetime().nullable() }),
+  "command.run": z.object({ command: EventCommand, result: z.enum(["ok", "refused", "failed"]) }),
+  /** A message the user wrote, by reference: its text stays in the chat. */
+  "user.message": z.object({ message: z.uuid(), session: z.string().min(1) }),
+  /** A notification, by reference: its text stays in the Inbox. */
+  "notification.created": z.object({
+    notification: z.uuid(),
+    event: EventName,
+    level: NotificationLevel,
+  }),
 } as const;
 
 export type EventKind = keyof typeof EVENT_DATA;

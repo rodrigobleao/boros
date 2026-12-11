@@ -1,4 +1,5 @@
 import type { RuntimeId } from "@boros/shared";
+import type { Refuse } from "../events/system";
 import { type QuotaWindow, windowText } from "../feast/usage";
 import type { Heart } from "../heart";
 import type { PauseMatch } from "../interviews/queue";
@@ -248,7 +249,14 @@ export class HeartQuota {
    * start again on their branch, its paused interviews continue, and an eat paused for quota resumes. The last
    * readings' percentages stop counting, so the eat is not paused again by them; the next reading tells.
    */
-  async resumeQuota(this: Heart, projectSlug: string): Promise<string> {
+  async resumeQuota(this: Heart, projectSlug: string, actor: "user" | "head" = "user"): Promise<string> {
+    return this.systemEvents.command(
+      { project: this.eventProject(projectSlug), actor, command: "resume" },
+      (refuse) => this.runResume(projectSlug, refuse),
+    );
+  }
+
+  async runResume(this: Heart, projectSlug: string, refuse: Refuse): Promise<string> {
     const project = this.projects.get(projectSlug);
     this.d.db.kvSet("activity.last", this.now().toISOString());
     const cards = [
@@ -260,7 +268,7 @@ export class HeartQuota {
     const eat = this.economy.eatState(project.slug);
     const quotaEat = eat.state === "paused" && eat.reason === "usage";
     if (cards.length === 0 && interviews.length === 0 && !quotaEat)
-      return `Nothing of ${project.slug} is paused for quota.`;
+      return refuse(`Nothing of ${project.slug} is paused for quota.`);
     for (const runtime of new Set([this.economy.runtime(), ...this.usage.all().map((u) => u.runtime)])) {
       this.usage.forget(runtime, "session");
       this.usage.forget(runtime, "weekly");
