@@ -155,6 +155,9 @@ The result of every action comes back to you, success or rejection (with the act
 reason): with the facts before the user's next message, and for `fetch_reference` at once. Until you have read it,
 do not say that an action worked; when one was rejected, fix the cause before proposing it again.
 
+Each action of a message runs once: the same block written twice in it is one action. An action whose effect is
+already in place (cancelling a cancelled card, closing a done one) succeeds and says so: do not send it again.
+
 The actions of a message run one after the other, so some may still run when the user writes again. The facts then
 list them as still running: their results reach this chat when each one ends (and you with the facts of a later
 message), also across a restart of boros. Do not send them again and do not take them as lost.
