@@ -9,9 +9,10 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../lib/api";
 import { introCardId } from "../lib/card-intro";
+import { ChatDrafts } from "../lib/chat-draft";
 import { groupTools } from "../lib/chat-groups";
 import { CHAT_MODE_HELP, chatModeOf, hasChatMode, otherMode, switchChatMode } from "../lib/chat-mode";
 import { awaitingReply } from "../lib/chat-view";
@@ -20,7 +21,6 @@ import {
   activeOption,
   type Composer,
   disarm,
-  EMPTY,
   isArmable,
   keyDown,
   outgoing,
@@ -55,6 +55,17 @@ const COMMAND_HELP: Record<Command, string> = {
   hatch: "Start a new project",
   coil: "Adopt an existing repository",
 };
+
+// Outside the chat component, so what was typed is still there after looking at another tab.
+const drafts = new ChatDrafts();
+
+/** A chat's composer, kept per chat until it is sent. */
+function useComposer(chat: string | undefined): [Composer, (change: (c: Composer) => Composer) => void] {
+  const read = () => drafts.get(chat);
+  const composer = useSyncExternalStore(drafts.subscribe, read, read);
+  const update = useCallback((change: (c: Composer) => Composer) => drafts.update(chat, change), [chat]);
+  return [composer, update];
+}
 
 /** A command the head offers instead of running: nothing starts until the user taps Run. */
 function RunOffer({ id, command }: { id: string; command: RunCommandAction }) {
@@ -327,7 +338,7 @@ export function Chat(props: ChatProps) {
 function ChatView({ session, project, commands, starter, onStarted }: ChatProps) {
   const messages = useMessages(session?.id);
   const heart = useHeart();
-  const [composer, setComposer] = useState<Composer>(EMPTY);
+  const [composer, setComposer] = useComposer(session?.id);
   const menuId = useId();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -353,11 +364,8 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
     return () => unread.open(null);
   }, [sessionId]);
 
-  // A command armed in one chat must not follow the user into another.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the chat changes
-  useEffect(() => {
-    setComposer((c) => ({ ...c, armed: null, menu: null }));
-  }, [sessionId]);
+  // A chat left with the slash menu open comes back with it closed.
+  useEffect(() => () => setComposer((c) => (c.menu === null ? c : { ...c, menu: null })), [setComposer]);
 
   const confirmed = (command: Command) =>
     !confirm.includes(command) || window.confirm(`${command}: ${COMMAND_HELP[command]}?`);
@@ -396,7 +404,7 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
     setComposer((c) => prefill(c, starter));
     input.current?.focus();
     onStarted?.();
-  }, [starter, writable, onStarted]);
+  }, [starter, writable, onStarted, setComposer]);
 
   async function send(e?: FormEvent) {
     e?.preventDefault();
@@ -549,7 +557,7 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
               if (!r.handled) return;
               e.preventDefault();
               if (r.send) void send();
-              else setComposer(r.state);
+              else setComposer(() => r.state);
             }}
             rows={1}
             readOnly={dictating}
