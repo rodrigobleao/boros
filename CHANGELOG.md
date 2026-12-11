@@ -6,6 +6,25 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-12-11
+
+### Added
+
+- Sweep cards: trigger batched sweeps per area and record each item's outcome (HEART-125)
+- Durable resume: ADR superseding 0005 and the empirical record of a transcript after a quota refusal (HEART-119)
+- Sweep in the Digest: open ledger with audited promote and drop, plus sweep metrics (HEART-126)
+- Show attempt states on the board and in the card modal; document the supervision layer (HEART-124)
+- Chew reviews in one batched, line-anchored review per round, with findings tracked open/resolved across rounds (HEART-103)
+- Notify with a random dark phrase when a usage window resets (HEART-35)
+
+### Fixed
+
+- A Ready card whose start is in flight (leased, in heart.running, inside freshScope) can still be picked by the tick, whe (FIX-192)
+- A reused cut-short worktree can keep a half-deleted node_modules (FIX-198)
+- Eat ends while a Ready card waits on the judge's scope decision or a replan (FIX-170)
+- updateDrainMinutes comment describes the old drain (FIX-193)
+- Digest lists an already-satisfied card as merged (FIX-199)
+
 ## [0.4.13] - 2026-12-11
 
 ### Fixed
