@@ -12,6 +12,7 @@ import {
   cardToIssue,
   closedBoardDrift,
   isBorosLabel,
+  issueProblems,
   issueStateFor,
   issueToCard,
   issueTypeFor,
@@ -25,10 +26,24 @@ import { alreadyLinked, type ListedCard, migrateCards, retryAt } from "./migrati
 import { MigrationStore } from "./migration-store";
 import type { Board, BoardItem, GitHubIssues, Milestone, RawIssue } from "./port";
 
+/** An open issue that holds a card but is not one. */
+export interface InvalidIssue {
+  /** `owner/name` of the issue's repository. */
+  repo: string;
+  number: number;
+  title: string;
+  problems: string[];
+}
+
 /** What the store tells the heart. */
 export interface CardStoreHooks {
   /** A problem the user must fix (a heart.problem notification). */
   problem?: (title: string, body: string) => void;
+  /**
+   * An open issue holds a boros-card block or a spec line and does not become a card: `problems` names each failing
+   * field and its allowed values. Called on every listing that reads the issue; the receiver says it once.
+   */
+  invalid?: (issue: InvalidIssue) => void;
   /** A project's boros labels were moved to native fields: one digest entry. */
   migrated?: (project: string, summary: string) => void;
   /** A line for the heart's log (what reading GitHub cost); stderr when absent, so a command's output stays clean. */
@@ -456,13 +471,21 @@ export class GitHubCards {
     const phases = specPhases(project, all);
     const specs = this.options.specs ? memoSpecs(this.options.specs) : undefined;
     for (const { repo, issue: i } of all) {
-      const card = issueToCard(
-        { ...rest(i), ...context(project, repo, i, phases), state_reason: i.stateReason, labels: i.labels },
-        { ...this.options, specs },
-      );
+      const input = {
+        ...rest(i),
+        ...context(project, repo, i, phases),
+        state_reason: i.stateReason,
+        labels: i.labels,
+      };
+      const card = issueToCard(input, { ...this.options, specs });
+      if (!card) this.reportInvalid(repo, i, issueProblems(input, { ...this.options, specs }));
       if (card && card.project === project.slug) cards.push(card);
     }
     return withAliasedDeps(cards);
+  }
+
+  private reportInvalid(repo: string, issue: RawIssue, problems: string[] | null): void {
+    if (problems) this.hooks.invalid?.({ repo, number: issue.number, title: issue.title, problems });
   }
 
   /** The listed issues as cards, with the board status of closed ones reconciled (reconcileClosed). */
@@ -525,18 +548,17 @@ export class GitHubCards {
         const id = byIssue.get(`${b.repo}#${b.number}`) ?? cardIdOfTitle(b.title);
         return id ? [id] : [];
       });
-      const card = issueToCard(
-        {
-          ...rest(issue),
-          ...context(project, repo, issue, phases),
-          state_reason: issue.stateReason,
-          labels: issue.labels,
-          milestone: issue.milestone,
-          board: values,
-          blockedBy,
-        },
-        read,
-      );
+      const input = {
+        ...rest(issue),
+        ...context(project, repo, issue, phases),
+        state_reason: issue.stateReason,
+        labels: issue.labels,
+        milestone: issue.milestone,
+        board: values,
+        blockedBy,
+      };
+      const card = issueToCard(input, read);
+      if (!card) this.reportInvalid(repo, issue, issueProblems(input, read));
       if (!card || card.project !== project.slug) continue;
       cards.push(card);
       if (closedBoardDrift(card, values)) drift?.(card, issue);

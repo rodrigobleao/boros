@@ -4,6 +4,7 @@ import {
   cardToIssue,
   closedBoardDrift,
   isBorosLabel,
+  issueProblems,
   issueStateFor,
   issueToCard,
   issueTypeFor,
@@ -263,5 +264,49 @@ describe("cards read by issue reference (HEART-140)", () => {
     expect(issue.title).toBe("WEB-12 Password reset");
     expect(issue.body).toContain("id: WEB-12");
     expect(issue.body).not.toContain("web#7");
+  });
+});
+
+describe("why an open issue is not a card (FIX-227)", () => {
+  const issue = (body: string, state: "open" | "closed" = "open") => ({
+    number: 3,
+    html_url: "u",
+    title: "WEB-12 Password reset",
+    body,
+    state,
+    labels: [{ name: "status:ready" }],
+  });
+  const bodyOf = (edit: (b: string) => string) => edit(cardToIssue(card).body);
+
+  it("reads a valid block as a card with no problems", () => {
+    expect(issueProblems(issue(bodyOf((b) => b)))).toBeNull();
+  });
+
+  it("names a missing version", () => {
+    const body = bodyOf((b) => b.replace(/^version: .*\n/m, ""));
+    expect(issueToCard(issue(body))).toBeNull();
+    expect(issueProblems(issue(body))?.join("\n")).toContain("version: missing");
+  });
+
+  it("names an invalid type with its allowed values", () => {
+    const body = bodyOf((b) => b.replace(/^type: .*$/m, "type: chore2"));
+    expect(issueProblems(issue(body))).toEqual([expect.stringMatching(/^type: must be one of feat, .*fix/)]);
+  });
+
+  it("names a runnable card with no write scope", () => {
+    const body = bodyOf((b) => b.replace(/^writeScope:[\s\S]*?(?=^\w)/m, "writeScope: []\n"));
+    expect(issueProblems(issue(body))?.join("\n")).toContain("writeScope");
+  });
+
+  it("reports a malformed YAML block instead of throwing", () => {
+    const body = "```boros-card\nid: [oops\n  : :\n```\n";
+    expect(issueToCard(issue(body))).toBeNull();
+    expect(issueProblems(issue(body))?.[0]).toContain("not valid YAML");
+  });
+
+  it("says nothing about a closed issue or one that holds no card", () => {
+    const body = bodyOf((b) => b.replace(/^version: .*\n/m, ""));
+    expect(issueProblems(issue(body, "closed"))).toBeNull();
+    expect(issueProblems(issue("just a bug report"))).toBeNull();
   });
 });

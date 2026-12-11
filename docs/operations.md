@@ -143,6 +143,14 @@ minute with "API rate limit already exceeded" until GitHub lets the account thro
 its last cached cards meanwhile (seen on 2026-12-10). Space bulk `gh` work out, check `gh api rate_limit` first, and
 prefer the heart's CLI (`boros status`, `boros bite`, `boros retry`) over raw `gh` calls when the heart is running.
 
+### An issue that is not a valid card
+
+An open issue with a `boros-card` block or a spec line that does not become a card (a missing version, a type or risk
+outside its allowed values, a runnable card with no write scope, a block that is not valid YAML) is not ignored
+silently: boros comments once on the issue, naming each failing field and its allowed values, and sends one
+`heart.problem`. It says nothing more for the same problems, across restarts. Edit the issue: once it is valid the
+card is listed; a different problem is said again.
+
 ### What reading the cards costs
 
 Every minute (`github.reconcileSeconds`), and right after boros changes a card, the heart asks GitHub whether a
