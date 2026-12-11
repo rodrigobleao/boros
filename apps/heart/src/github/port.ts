@@ -22,6 +22,8 @@ export interface RawIssue {
   stateReason: string | null;
   /** When the issue last changed (ISO 8601, GitHub's clock). Board values are not the issue's. */
   updatedAt: string;
+  /** When the issue was opened (ISO 8601); absent where the source does not say. */
+  createdAt?: string;
   labels: string[];
   milestone: string | null;
   blockedBy: IssueRef[];

@@ -75,7 +75,13 @@ describe("GitHub native card fields", () => {
     );
     expect(gh.boards).toHaveLength(1);
     expect(gh.boards[0]?.title).toBe(boardTitle(project));
-    expect(gh.boards[0]?.fields.map((f) => f.name).sort()).toEqual(["Card status", "Lane", "Priority"]);
+    expect(gh.boards[0]?.fields.map((f) => f.name).sort()).toEqual([
+      "Card status",
+      "Lane",
+      "Priority",
+      "Risk",
+      "Type",
+    ]);
     expect([...gh.labels.values()].every((s) => s.size === 0)).toBe(true);
     expect(gh.issues.every((i) => i.labels.length === 0)).toBe(true);
     const board = gh.boards[0]?.id ?? "";
@@ -99,7 +105,7 @@ describe("GitHub native card fields", () => {
     const again = new GitHubCards(gh);
     await again.createCard(project, card({ id: "WEB-2" }));
     expect(gh.boards).toHaveLength(1);
-    expect(gh.writes.filter((w) => w.startsWith("createField"))).toHaveLength(3);
+    expect(gh.writes.filter((w) => w.startsWith("createField"))).toHaveLength(5);
   });
 
   it("adds a missing option to an existing field", async () => {
