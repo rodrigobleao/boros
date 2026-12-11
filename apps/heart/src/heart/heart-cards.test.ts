@@ -819,3 +819,86 @@ describe("a card edited on GitHub while it runs (FIX-177)", () => {
     });
   });
 });
+
+describe("eval cases of the heart's own failures", () => {
+  const RED_MAIN = "Main is red: CI fails on web's main at abc1234";
+
+  /** APP-1, a fix of the title given, runs and merges: the merge commits its code and test on main. */
+  async function mergedFix(title: string, checks?: () => Promise<{ ok: boolean; output: string }>) {
+    const files = { "src/a.ts": "export const a = 1;\n", "src/a.test.ts": "expect(a).toBe(1);\n" };
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level === "planner") return "ok";
+        if (opts.level === "investigator") return approve;
+        mkdirSync(join(opts.cwd, "src"), { recursive: true });
+        for (const [path, content] of Object.entries(files)) writeFileSync(join(opts.cwd, path), content);
+        return report("done");
+      },
+    });
+    const evalsDir = join(env.root, "evals");
+    env.settings.update({ evals: { dir: evalsDir } });
+    const replayed: string[] = [];
+    env.heart.problemChecks = () => async (args) => {
+      replayed.push(args.cwd);
+      if (checks) return checks();
+      return { ok: existsSync(join(args.cwd, "src/a.ts")), output: "" };
+    };
+    const merge = env.backend.merge.bind(env.backend);
+    env.backend.merge = async (...args: Parameters<typeof merge>) => {
+      await merge(...args);
+      mkdirSync(join(env.code, "src"), { recursive: true });
+      for (const [path, content] of Object.entries(files)) writeFileSync(join(env.code, path), content);
+      git(env.code, "add", "-A");
+      git(env.code, "commit", "-qm", "fix(APP-1): the fix");
+    };
+    const card = Card.parse({
+      ...newCard("APP-1", { type: "fix", title }),
+      project: "app",
+      status: "ready",
+      createdAt: new Date().toISOString(),
+    });
+    await env.backend.createCard(env.heart.projects.get("app"), card);
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+    const comments = () =>
+      env.backend.comments.map((c) => c.body).filter((b) => b.startsWith("### Eval case"));
+    const status = () => env.heart.cachedCard("app", "APP-1")?.status;
+    return { ...env, evalsDir, replayed, comments, status };
+  }
+
+  it("adds the case problem-<card> once the merge is recorded and says so on the issue", async () => {
+    const t = await mergedFix(RED_MAIN);
+    expect(t.status()).toBe("done");
+    expect(existsSync(join(t.evalsDir, "cases/problem-APP-1/case.yaml"))).toBe(true);
+    expect(t.comments()).toEqual([
+      "### Eval case\n\nAdded the eval case `problem-APP-1` (holdout: yes) from this merge.",
+    ]);
+  });
+
+  it("converts nothing for a card the heart did not file", async () => {
+    const t = await mergedFix("Fix the login");
+    expect(t.status()).toBe("done");
+    expect(t.replayed).toEqual([]);
+    expect(t.comments()).toEqual([]);
+    expect(existsSync(t.evalsDir)).toBe(false);
+  });
+
+  it("keeps the merge and logs the card and the step when the conversion throws", async () => {
+    const t = await mergedFix(RED_MAIN, () => Promise.reject(new Error("sandbox broke")));
+    expect(t.status()).toBe("done");
+    expect(t.logged).toContain('warn eval case of APP-1 failed at step "replaying the case": sandbox broke');
+  });
+
+  it("makes a case that a restart cut short", async () => {
+    const t = await mergedFix(RED_MAIN, () => Promise.reject(new Error("the heart stopped")));
+    t.db.kvSet("eval.problem.pending.app/APP-1", new Date().toISOString());
+    t.heart.problemChecks = () => async (args) => ({
+      ok: existsSync(join(args.cwd, "src/a.ts")),
+      output: "",
+    });
+    t.heart.repairLeases();
+    await t.heart.idle();
+    expect(existsSync(join(t.evalsDir, "cases/problem-APP-1/case.yaml"))).toBe(true);
+    expect(t.db.kvGet("eval.problem.pending.app/APP-1")).toBeNull();
+  });
+});

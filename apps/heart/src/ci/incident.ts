@@ -91,6 +91,14 @@ function commitLines(commits: readonly MainCommit[]): string {
 
 const short = (sha: string | null) => (sha ? sha.slice(0, 12) : "unknown");
 
+const RED_MAIN_TITLE = "Main is red: CI fails on ";
+const FLAKY_TITLE = "Flaky CI on ";
+
+/** Whether the CI incident service filed this card: the red main's fix or a flaky test's. */
+export function isIncidentCard(card: Pick<Card, "title" | "type">): boolean {
+  return card.type === "fix" && (card.title.startsWith(RED_MAIN_TITLE) || card.title.startsWith(FLAKY_TITLE));
+}
+
 /** The critical fix filed for a red main: everything but its id, creation time and risk. */
 export function fixCardDraft(m: {
   project: string;
@@ -103,7 +111,7 @@ export function fixCardDraft(m: {
   scope: string[];
 }): Omit<Card, "id" | "createdAt"> {
   return {
-    title: `Main is red: CI fails on ${m.repo}'s ${m.defaultBranch} at ${m.sha.slice(0, 7)}`,
+    title: `${RED_MAIN_TITLE}${m.repo}'s ${m.defaultBranch} at ${m.sha.slice(0, 7)}`,
     project: m.project,
     repo: m.repo,
     type: "fix",
@@ -181,7 +189,7 @@ export function flakyCardDraft(m: {
   const ready = m.tests.length > 0;
   return {
     title:
-      `Flaky CI on ${m.repo}'s ${m.defaultBranch}: ${ready ? m.tests.join(", ") : "a job failed, then passed on a re-run"}`.slice(
+      `${FLAKY_TITLE}${m.repo}'s ${m.defaultBranch}: ${ready ? m.tests.join(", ") : "a job failed, then passed on a re-run"}`.slice(
         0,
         200,
       ),

@@ -254,6 +254,8 @@ export class HeartCards {
       const card = this.cachedCard(l.project, l.card_id);
       if (card) this.syncLease(l.project, card);
     }
+    // The same first step of a restart picks up the eval cases it cut short (HEART-62).
+    this.resumeProblemCases();
   }
 
   /**
@@ -304,7 +306,10 @@ export class HeartCards {
           .comment(project, card, `Closed its pull request(s): ${closed.map((n) => `#${n}`).join(", ")}.`)
           .catch(() => {});
     }
-    if (status === "done" && merged) this.digest.recordMerged(project.slug, card);
+    if (status === "done" && merged) {
+      this.digest.recordMerged(project.slug, card);
+      this.queueProblemCase(project, { ...(this.cachedCard(project.slug, card.id) ?? card), status });
+    }
     this.hub.publish({ type: "card.updated", project: project.slug, cardId: card.id, status }, project.slug);
   }
 
