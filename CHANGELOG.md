@@ -6,6 +6,21 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.26] - 2026-12-11
+
+### Added
+
+- issueToCard reads spec-backed issues and legacy boros-card issues (HEART-149)
+- Detector registry: system-level signals from the event log (throughput, bursts, shared causes, flapping) (HEART-129)
+- Resolve card references in dependsOn and scheduler dependency checks (HEART-141)
+
+### Fixed
+
+- The head reads a project checkout nobody updates, so it plans on stale code (FIX-212)
+- A fang's stop that names cards to wait for blocks the card instead of making them dependencies (FIX-218)
+- Rerunning CI that is already running crashes the card's run (FIX-220)
+- unit (heart) CI sometimes fails at teardown on a leftover e2e temp folder (FIX-219)
+
 ## [0.4.25] - 2026-12-11
 
 ### Added
