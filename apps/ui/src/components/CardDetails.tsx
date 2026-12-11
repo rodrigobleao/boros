@@ -1,4 +1,4 @@
-import { BacklogLane, type Card, CardAttempts, CardCost, CardDetails } from "@boros/shared";
+import { BacklogLane, type Card, CardAttempts, CardCost, CardDetails, CardPriority } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -15,7 +15,15 @@ import {
   isOutsideTap,
   liveFields,
 } from "../lib/card-details";
-import { checkEdit, editFields, editForm, isEditable, LANE_LABEL } from "../lib/card-edit";
+import {
+  checkEdit,
+  editFields,
+  editForm,
+  isEditable,
+  LANE_LABEL,
+  PRIORITY_LABEL,
+  PRIORITY_OPTIONS,
+} from "../lib/card-edit";
 import { cardChatLinks } from "../lib/chats";
 import { DIALOG_BODY, DIALOG_COLUMN, WIDE_DIALOG } from "../lib/dialog-layout";
 import { useLive } from "../lib/hooks";
@@ -318,15 +326,34 @@ function CardEditForm({
           </select>
         </label>
       )}
-      {fields.includes("priorityCritical") && (
-        <label className="flex items-center gap-2">
+      {fields.includes("priority") && (
+        <label className="flex flex-col gap-1">
+          <span className="text-muted">Priority</span>
+          <select
+            value={form.priority}
+            onChange={(e) => change({ priority: CardPriority.parse(e.target.value) })}
+            className={INPUT}
+          >
+            {PRIORITY_OPTIONS.map((priority) => (
+              <option key={priority} value={priority}>
+                {PRIORITY_LABEL[priority]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {fields.includes("rank") && (
+        <label className="flex flex-col gap-1">
+          <span className="text-muted">Rank (optional, 1 first)</span>
           <input
-            type="checkbox"
-            checked={form.priorityCritical}
-            onChange={(e) => change({ priorityCritical: e.target.checked })}
-            className="accent-accent"
+            type="number"
+            min={1}
+            step={1}
+            inputMode="numeric"
+            value={form.rank}
+            onChange={(e) => change({ rank: e.target.value })}
+            className={INPUT}
           />
-          Critical priority
         </label>
       )}
       {problems.length > 0 && (

@@ -1,4 +1,4 @@
-import type { Card, CardCost, CardDetails, ServerMessage } from "@boros/shared";
+import { type Card, type CardCost, type CardDetails, cardPriority, type ServerMessage } from "@boros/shared";
 import { COLUMN_LABEL } from "./backlog";
 import { cardCostLines } from "./usage";
 
@@ -41,8 +41,8 @@ export function cardSections(card: Card): Section[] {
         field("Repository", [card.repo]),
         { ...field("Risk", [card.risk]), risk: card.risk },
         field("Version", [card.version]),
-        // The same for every type: critical starts a card first, a critical fix before any other (FIX-111).
-        field("Priority", [card.priorityCritical ? "critical" : "normal"]),
+        // The same for every type: the level orders cards first, then the rank (ADR 0070).
+        field("Priority", [`${cardPriority(card)}${card.rank ? ` · rank ${card.rank}` : ""}`]),
         field("Status", [COLUMN_LABEL[card.status]]),
         field("Lane", [lane]),
         field("Description", [card.description]),

@@ -291,6 +291,8 @@ export class DecisionService {
         status: "backlog",
         backlog: "near-term",
         version: origin?.version ?? "v1",
+        priority: "normal",
+        rank: null,
         priorityCritical: false,
         skills: [],
         dependsOn: [],

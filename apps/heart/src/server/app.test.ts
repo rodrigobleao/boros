@@ -1,8 +1,15 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AttemptState, CardAttempts, type CardStatus, type SessionInfo } from "@boros/shared";
+import {
+  type AttemptState,
+  Card,
+  CardAttempts,
+  type CardStatus,
+  type SessionInfo,
+  withCardPriority,
+} from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { setup as heartSetup, report, stopHeart } from "../../test/heart-setup";
+import { setup as heartSetup, newCard, report, stopHeart } from "../../test/heart-setup";
 import type { Heart } from "../heart";
 import { createApp } from "./app";
 
@@ -206,5 +213,150 @@ describe("card attempt states (HEART-124)", () => {
     );
     const r = await t.app.request("/api/projects/app/attempts");
     expect(await r.json()).toEqual([]);
+  });
+});
+
+/** A real heart whose project `app` holds these Ready cards (or any other status given), its head and the app. */
+async function seeded(cards: Array<Partial<Card> & { id: string }>) {
+  // The head answers each message with the reply set by `say`.
+  let next = "ok";
+  const t = heartSetup({
+    respond: (opts) => {
+      if (opts.level !== "planner") return "ok";
+      const answer = next;
+      next = "ok";
+      return answer;
+    },
+  });
+  const project = t.heart.projects.get("app");
+  for (const [i, c] of cards.entries())
+    await t.backend.createCard(
+      project,
+      withCardPriority(
+        Card.parse({
+          ...newCard(c.id),
+          writeScope: [`src/${c.id}/**`],
+          project: "app",
+          status: "ready",
+          createdAt: `2026-12-0${i + 1}T00:00:00Z`,
+          ...c,
+        }),
+        c.priority ?? "normal",
+      ),
+    );
+  const head = t.heart.head("app");
+  /** The head sends this action block; card actions run at once (ADR 0026). */
+  const say = async (action: unknown) => {
+    next = `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+    await t.heart.chat(head.id, "do it");
+  };
+  const card = (id: string) => t.backend.cards.get(`app/${id}`);
+  const priorityOf = (id: string) => {
+    const c = card(id);
+    return c && { priority: c.priority, rank: c.rank, priorityCritical: c.priorityCritical };
+  };
+  const { app } = createApp({
+    heart: t.heart,
+    settings: t.settings,
+    passkeys: {} as never,
+    uiDist: join(t.root, "no-ui"),
+    settingsRepo: t.paths.settingsRepo,
+    authDisabled: true,
+  });
+  const edit = (id: string, body: unknown) =>
+    app.request(`/api/cards/app/${id}/edit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  return { ...t, say, card, priorityOf, edit };
+}
+
+describe("priority and rank in card actions and the card edit (HEART-121)", () => {
+  afterEach(stopHeart);
+  const ready = (id: string, extra: Record<string, unknown> = {}) => ({ ...newCard(id), ...extra });
+
+  it("create_cards takes priority and rank for Ready and backlog cards", async () => {
+    const t = await seeded([]);
+    await t.say({
+      action: "create_cards",
+      cards: [
+        ready("APP-?1", { priority: "high", rank: 3 }),
+        {
+          id: "APP-?2",
+          title: "Idea",
+          repo: "web",
+          type: "fix",
+          description: "x",
+          backlog: "near-term",
+          priority: "critical",
+        },
+        ready("APP-?3"),
+      ],
+    });
+    expect(t.priorityOf("APP-1")).toEqual({ priority: "high", rank: 3, priorityCritical: false });
+    expect(t.priorityOf("APP-2")).toEqual({ priority: "critical", rank: null, priorityCritical: true });
+    expect(t.priorityOf("APP-3")).toEqual({ priority: "normal", rank: null, priorityCritical: false });
+  });
+
+  it("promote_card takes priority and rank", async () => {
+    const t = await seeded([{ id: "APP-1", status: "backlog", backlog: "near-term" }]);
+    await t.say({
+      action: "promote_card",
+      card: "APP-1",
+      fields: {
+        writeScope: ["src/APP-1/**"],
+        acceptance: ["it works"],
+        tokenBudget: 300000,
+        risk: "low",
+        priority: "critical",
+        rank: 1,
+      },
+    });
+    expect(t.card("APP-1")?.status).toBe("ready");
+    expect(t.priorityOf("APP-1")).toEqual({ priority: "critical", rank: 1, priorityCritical: true });
+  });
+
+  it("update_card sets priority and rank, and clears the rank with null", async () => {
+    const t = await seeded([{ id: "APP-1", priority: "critical", rank: 2 }]);
+    await t.say({ action: "update_card", card: "APP-1", reason: "x", changes: { priority: "low" } });
+    expect(t.priorityOf("APP-1")).toEqual({ priority: "low", rank: 2, priorityCritical: false });
+    await t.say({ action: "update_card", card: "APP-1", reason: "x", changes: { rank: null } });
+    expect(t.priorityOf("APP-1")).toEqual({ priority: "low", rank: null, priorityCritical: false });
+  });
+
+  it("update_card sets the priority and rank of a backlog card", async () => {
+    const t = await seeded([{ id: "APP-1", status: "backlog", backlog: "near-term" }]);
+    await t.say({
+      action: "update_card",
+      card: "APP-1",
+      reason: "x",
+      changes: { priority: "high", rank: 1 },
+    });
+    expect(t.priorityOf("APP-1")).toEqual({ priority: "high", rank: 1, priorityCritical: false });
+    expect(t.card("APP-1")?.status).toBe("backlog");
+  });
+
+  it.each([
+    ["ready", {}],
+    ["backlog", { status: "backlog" as const, backlog: "near-term" as const }],
+  ])("the user's edit sets priority and rank of a %s card", async (_status, extra) => {
+    const t = await seeded([{ id: "APP-1", priority: "critical", ...extra }]);
+    expect((await t.edit("APP-1", { priority: "high", rank: 4 })).status).toBe(200);
+    expect(t.priorityOf("APP-1")).toEqual({ priority: "high", rank: 4, priorityCritical: false });
+  });
+
+  it("the user's edit refuses a rank below 1", async () => {
+    const t = await seeded([{ id: "APP-1" }]);
+    expect((await t.edit("APP-1", { rank: 0 })).status).toBe(400);
+    expect(t.priorityOf("APP-1")?.rank).toBeNull();
+  });
+
+  it("the user's edit still accepts the deprecated priorityCritical", async () => {
+    const t = await seeded([{ id: "APP-1" }]);
+    expect((await t.edit("APP-1", { priorityCritical: true })).status).toBe(200);
+    expect(t.priorityOf("APP-1")).toEqual({ priority: "critical", rank: null, priorityCritical: true });
+    expect((await t.edit("APP-1", { priorityCritical: false })).status).toBe(200);
+    expect(t.priorityOf("APP-1")).toEqual({ priority: "normal", rank: null, priorityCritical: false });
   });
 });

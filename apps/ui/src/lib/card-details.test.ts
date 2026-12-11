@@ -93,6 +93,11 @@ describe("a card's fields", () => {
       expect(field(card({ type, priorityCritical: true }), "Priority")?.values).toEqual(["critical"]);
   });
 
+  it("shows the priority level and rank", () => {
+    expect(field(card({ priority: "high", rank: 2 }), "Priority")?.values).toEqual(["high · rank 2"]);
+    expect(field(card({ priority: "low", rank: null }), "Priority")?.values).toEqual(["low"]);
+  });
+
   it("marks the Risk field so the modal shows it as a chip", () => {
     expect(field(card({ risk: "medium" }), "Risk")?.risk).toBe("medium");
   });

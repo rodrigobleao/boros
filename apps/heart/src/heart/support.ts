@@ -190,6 +190,8 @@ export const BACKLOG_CHANGES: ReadonlySet<string> = new Set<keyof CardChanges>([
   "acceptance",
   "dependsOn",
   "lane",
+  "priority",
+  "rank",
   "priorityCritical",
 ]);
 
@@ -298,6 +300,8 @@ export function describeAction(action: HeadAction): string {
         c.writeScope ? `write scope ${c.writeScope.join(", ")}` : "",
         c.acceptance ? `acceptance criteria:\n${c.acceptance.map((a) => `  - ${a}`).join("\n")}` : "",
         c.lane ? `lane ${c.lane}` : "",
+        c.priority !== undefined ? `priority ${c.priority}` : "",
+        c.rank !== undefined ? (c.rank === null ? "no rank" : `rank ${c.rank}`) : "",
         c.priorityCritical !== undefined ? `priority ${c.priorityCritical ? "critical" : "normal"}` : "",
       ].filter(Boolean);
       return `Update ${action.card} (${action.reason}): ${parts.join("; ")}`;
@@ -308,6 +312,7 @@ export function describeAction(action: HeadAction): string {
         `Promote ${action.card} from the backlog to Ready: risk ${f.risk}`,
         `budget ${f.tokenBudget.toLocaleString("en")} tokens`,
         `write scope ${f.writeScope.join(", ")}`,
+        f.priority ? `priority ${f.priority}${f.rank ? ` · rank ${f.rank}` : ""}` : "",
         f.dependsOn?.length ? `depends on ${f.dependsOn.join(", ")}` : "",
         `acceptance criteria:\n${f.acceptance.map((a) => `  - ${a}`).join("\n")}`,
       ]
@@ -377,8 +382,8 @@ export const RUNS_BY_ITSELF: ReadonlySet<CardStatus> = new Set<CardStatus>([
 
 /** What the user may edit, by the card's status. */
 export const EDITABLE = {
-  backlog: ["title", "description", "lane"],
-  ready: ["title", "description", "tokenBudget", "priorityCritical"],
+  backlog: ["title", "description", "lane", "priority", "rank"],
+  ready: ["title", "description", "tokenBudget", "priority", "rank", "priorityCritical"],
 } as const;
 
 /** Rounds of questions the judge answers in a row for an autonomous chat before one waits for the user. */

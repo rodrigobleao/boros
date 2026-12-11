@@ -1,6 +1,6 @@
 import type { Card } from "@boros/shared";
 import { describe, expect, it, vi } from "vitest";
-import { checkEdit, editFields, editForm, isEditable, saveCardEdit } from "./card-edit";
+import { checkEdit, editFields, editForm, isEditable, PRIORITY_OPTIONS, saveCardEdit } from "./card-edit";
 
 function card(over: Partial<Card> = {}): Card {
   return {
@@ -12,6 +12,8 @@ function card(over: Partial<Card> = {}): Card {
     risk: "low",
     status: "ready",
     version: "v1",
+    priority: "normal",
+    rank: null,
     priorityCritical: false,
     skills: [],
     dependsOn: [],
@@ -48,21 +50,34 @@ describe("which cards can be edited", () => {
 });
 
 describe("the edit form", () => {
-  it("edits title, description and lane of a backlog card", () => {
-    expect(editFields(idea)).toEqual(["title", "description", "lane"]);
+  it("edits title, description, lane, priority and rank of a backlog card", () => {
+    expect(editFields(idea)).toEqual(["title", "description", "lane", "priority", "rank"]);
   });
 
-  it("edits title, description and critical priority of a Ready card", () => {
-    expect(editFields(card())).toEqual(["title", "description", "priorityCritical"]);
+  it("edits title, description, priority and rank of a Ready card", () => {
+    expect(editFields(card())).toEqual(["title", "description", "priority", "rank"]);
   });
 
   it("starts with the card's values", () => {
-    expect(editForm(card({ priorityCritical: true }))).toEqual({
+    expect(editForm(card({ priority: "high", rank: 2 }))).toEqual({
       title: "Login",
       description: "Why.",
       lane: "near-term",
-      priorityCritical: true,
+      priority: "high",
+      rank: "2",
     });
+  });
+
+  it("starts with an empty rank when the card has none", () => {
+    expect(editForm(card()).rank).toBe("");
+  });
+
+  it("reads a card stored with only the old critical flag as critical", () => {
+    expect(editForm(card({ priority: undefined, priorityCritical: true })).priority).toBe("critical");
+  });
+
+  it("offers every priority level, most urgent first", () => {
+    expect(PRIORITY_OPTIONS).toEqual(["critical", "high", "normal", "low"]);
   });
 
   it("starts with an empty description when the card has none", () => {
@@ -76,8 +91,23 @@ describe("the changed fields", () => {
   });
 
   it("holds only what changed on a Ready card", () => {
-    const form = { ...editForm(card()), priorityCritical: true };
-    expect(checkEdit(card(), form).changes).toEqual({ priorityCritical: true });
+    const form = { ...editForm(card()), priority: "critical" as const };
+    expect(checkEdit(card(), form).changes).toEqual({ priority: "critical" });
+  });
+
+  it("holds a new priority and rank of a backlog card", () => {
+    const form = { ...editForm(idea), priority: "low" as const, rank: " 3 " };
+    expect(checkEdit(idea, form).changes).toEqual({ priority: "low", rank: 3 });
+  });
+
+  it("holds a null rank when the rank is cleared", () => {
+    const ranked = card({ rank: 4 });
+    expect(checkEdit(ranked, { ...editForm(ranked), rank: "" }).changes).toEqual({ rank: null });
+  });
+
+  it("leaves out an unchanged rank", () => {
+    const ranked = card({ rank: 4 });
+    expect(checkEdit(ranked, { ...editForm(ranked), rank: "04" }).changes).toEqual({});
   });
 
   it("holds the new lane of a backlog card", () => {
@@ -96,8 +126,8 @@ describe("the changed fields", () => {
   });
 
   it("never holds fields the card's status does not edit", () => {
-    const form = { ...editForm(idea), priorityCritical: true };
-    expect(checkEdit(idea, form)).toEqual({ changes: {}, problems: [] });
+    const form = { ...editForm(card()), lane: "long-term" as const };
+    expect(checkEdit(card(), form)).toEqual({ changes: {}, problems: [] });
   });
 
   it("leaves out an absent description that stays empty", () => {
@@ -118,6 +148,10 @@ describe("invalid input", () => {
     expect(problems({ description: "" })).toEqual(["Description cannot be empty."]);
   });
 
+  it.each(["0", "-1", "1.5", "two"])("reports a rank of %s", (rank) => {
+    expect(problems({ rank })).toEqual(["Rank must be a whole number from 1, or empty for no rank."]);
+  });
+
   it("reports what the heart's schema refuses", () => {
     expect(problems({ description: "## Acceptance criteria" })).toEqual([
       expect.stringMatching(/^Description: must not contain the headings/),
@@ -132,6 +166,12 @@ describe("saving an edit", () => {
     const send = request();
     await saveCardEdit("app", card(), { ...editForm(card()), title: "Sign in" }, send);
     expect(send.mock.calls).toEqual([["POST", "/api/cards/app/APP-1/edit", { title: "Sign in" }]]);
+  });
+
+  it("sends a new priority and rank", async () => {
+    const send = request();
+    await saveCardEdit("app", card(), { ...editForm(card()), priority: "high", rank: "1" }, send);
+    expect(send.mock.calls).toEqual([["POST", "/api/cards/app/APP-1/edit", { priority: "high", rank: 1 }]]);
   });
 
   it("calls nothing when nothing changed", async () => {

@@ -1,5 +1,14 @@
 import { z } from "zod";
-import { AttemptState, BacklogLane, Card, type CardStatus, DigestItem, Project } from "./domain";
+import {
+  AttemptState,
+  BacklogLane,
+  Card,
+  CardPriority,
+  CardRank,
+  type CardStatus,
+  DigestItem,
+  Project,
+} from "./domain";
 import { type EventName, type NotificationLevel, Risk, Role, RuntimeId, Tier } from "./settings";
 
 export const COMMANDS = [
@@ -418,7 +427,9 @@ const ISSUE_HEADINGS = ["## Description", "## Acceptance criteria"];
 
 /**
  * What the user may edit on a card (POST /api/cards/:project/:id/edit). Which of these a card accepts depends on its
- * status, checked by the heart: `lane` only in the backlog, `tokenBudget` and `priorityCritical` only in Ready.
+ * status, checked by the heart: `lane` only in the backlog, `tokenBudget` only in Ready, `priority` and `rank` (null
+ * removes it) in both. `priorityCritical` is the old flag, still read in Ready until a sweep removes it: send
+ * `priority` instead.
  */
 export const EditCardRequest = z
   .strictObject({
@@ -440,9 +451,16 @@ export const EditCardRequest = z
       .optional(),
     lane: BacklogLane.optional(),
     tokenBudget: Card.shape.tokenBudget.optional(),
+    priority: CardPriority.optional(),
+    rank: CardRank.optional(),
+    /** @deprecated send `priority`. */
     priorityCritical: z.boolean().optional(),
   })
-  .refine((r) => Object.values(r).some((v) => v !== undefined), "give at least one field to edit");
+  .refine((r) => Object.values(r).some((v) => v !== undefined), "give at least one field to edit")
+  .refine(
+    (r) => r.priority === undefined || r.priorityCritical === undefined,
+    "give priority or priorityCritical, not both",
+  );
 export type EditCardRequest = z.infer<typeof EditCardRequest>;
 
 /** Client -> heart */
