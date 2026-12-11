@@ -5,6 +5,7 @@ import {
   ApproveBatchRequest,
   ClientMessage,
   Command,
+  type CommandReply,
   CreateChatRequest,
   DEFAULT_USAGE_RANGE,
   DropSweepItemRequest,
@@ -306,7 +307,7 @@ export function createApp(d: AppDeps) {
 
   // Answered from the cache, never waiting on GitHub once the project was listed (FIX-59).
   app.get("/api/projects/:slug/cards", async (c) =>
-    c.json(await h.boardCards(h.projects.get(c.req.param("slug")))),
+    c.json(await h.boardView(h.projects.get(c.req.param("slug")))),
   );
   // The project's Ready cards in selection order (HEART-120).
   app.get("/api/projects/:slug/queue", async (c) => {
@@ -451,12 +452,22 @@ export function createApp(d: AppDeps) {
     }
   });
 
+  // A bite says whether it started, was refused or was deferred (FIX-69); other commands answer with their reply.
+  const commandReply = async (
+    project: string | null,
+    command: Parameters<Heart["command"]>[1],
+    arg: string | undefined,
+  ): Promise<CommandReply> => {
+    if (command !== "bite" || project === null) return { reply: await h.command(project, command, arg) };
+    const bite = await h.bite(project, arg);
+    return { reply: bite.text, bite };
+  };
   app.post("/api/command", async (c) => {
     const body = z
       .object({ project: z.string().nullable(), command: Command, arg: z.string().optional() })
       .parse(await c.req.json());
     if (body.command === "shed" && !elevated(c)) return deny(c);
-    return c.json({ reply: await h.command(body.project, body.command, body.arg) });
+    return c.json(await commandReply(body.project, body.command, body.arg));
   });
 
   // ---------- local CLI (ADR 0022): commands and messages, never a tap or Face ID ----------
@@ -469,7 +480,7 @@ export function createApp(d: AppDeps) {
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "commands: bite, eat, bask, rattle, lick" }, 400);
     try {
-      return c.json({ reply: await h.command(body.data.project, body.data.command, body.data.arg) });
+      return c.json(await commandReply(body.data.project, body.data.command, body.data.arg));
     } catch (e) {
       return cliFailed(c, e);
     }

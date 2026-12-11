@@ -27,6 +27,29 @@ export const COMMANDS = [
 export const Command = z.enum(COMMANDS);
 export type Command = z.infer<typeof Command>;
 
+/**
+ * What a bite did (FIX-69): `started` the card; `refused` it, with what to do first; or `deferred` it, with why it
+ * waits and, when known, what it waits for (`startsWhen`) or the time it should start (`startsAt`). A deferred card
+ * joins the heart's start queue and starts by itself once it can, even across a restart.
+ */
+export const BITE_OUTCOMES = ["started", "refused", "deferred"] as const;
+export const BiteOutcome = z.enum(BITE_OUTCOMES);
+export type BiteOutcome = z.infer<typeof BiteOutcome>;
+export const BiteAnswer = z.object({
+  outcome: BiteOutcome,
+  /** The card bitten or picked; null when the bite named no card and none could be picked. */
+  card: z.string().nullable(),
+  /** The heart's reply, as `reply` carries it. */
+  text: z.string(),
+  startsWhen: z.string().nullable(),
+  startsAt: z.string().nullable(),
+});
+export type BiteAnswer = z.infer<typeof BiteAnswer>;
+
+/** The heart's answer to a command: its reply, and for a bite what it did. */
+export const CommandReply = z.object({ reply: z.string(), bite: BiteAnswer.optional() });
+export type CommandReply = z.infer<typeof CommandReply>;
+
 /** The commands a head may run, or offer to run, when the user asks for one in words. */
 export const HEAD_COMMANDS = ["eat", "bite", "bask", "resume", "lick_all"] as const;
 export const HeadCommand = z.enum(HEAD_COMMANDS);

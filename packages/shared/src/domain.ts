@@ -105,6 +105,13 @@ export const Card = z.object({
   /** Reference implementations the card ports (strike): read-only checkouts pinned to a commit. */
   references: z.array(Reference).default([]),
   issue: z.object({ number: z.number().int(), url: z.string() }).optional(),
+  /**
+   * Board only, never stored (FIX-69): a Ready card's place in the queue of cards waiting to start (1 starts first)
+   * and why it waits there.
+   */
+  startQueue: z.object({ position: z.number().int().positive(), reason: z.string() }).optional(),
+  /** Board only, never stored (FIX-69): when a done or cancelled card was merged or closed, if boros recorded it. */
+  doneAt: z.string().optional(),
 });
 export type Card = z.infer<typeof Card>;
 
