@@ -760,7 +760,6 @@ export class Heart extends mixins<HeartMethods>(
       followUps: (project, card, findings, sessionId, blocks) =>
         this.createFollowUps(project, card, findings, sessionId, blocks),
       slotFreed: () => this.tickSoon(),
-      updating: () => this.updater.holding() || this.updater.isPending(),
       decisions: this.decisions,
       judge: this.judge,
       denials: new DenialTracker(d.db),

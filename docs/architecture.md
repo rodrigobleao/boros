@@ -302,7 +302,9 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    are protected and that the settings require no approval for them. The same rule widens the scope of a card
    stopped `out_of_scope` before its automatic retry, and the late check of doc drift. A card whose files outside its
    scope are kept from it only by running cards' leases does not stop (FIX-222): it keeps its work, frees its slot and
-   waits for those cards to end (as a parked card), then its scope is widened with the files and it goes on. Otherwise the judge grants it, hands the change to the overlapping running card, leaves
+   waits within its run for those cards to end (as a parked card, also while boros updates itself), then its scope is
+   widened with the files and it goes on; a card that itself waits for this one holds nothing from it, so two cards
+   never wait for each other. The `out_of_scope` stop and its remedy (ADR 0040) are unchanged. Otherwise the judge grants it, hands the change to the overlapping running card, leaves
    it to a follow-up card or denies it; a path outside the repository is never granted. A widening updates the
    card's lease, so the scheduler counts the new paths, and the reviewer's brief lists the changed files outside the
    original scope. After 3 denied widenings on a card, and when the judge leaves it to you, the next one waits for

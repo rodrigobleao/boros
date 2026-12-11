@@ -39,9 +39,6 @@ import {
 
 const NO_DOCS: DocPlan = { docs: [], frozenAdrs: [], inScope: [], outside: [] };
 
-/** How many times a card waits for overlapping running cards before an out_of_scope stop (FIX-222). */
-const OVERLAP_WAITS = 3;
-
 /** What became of files outside the write scope that only running cards' scopes kept from being granted. */
 export type OverlapWait = { kind: "widened"; card: Card } | { kind: "stop" } | { kind: "cancelled" };
 
@@ -55,6 +52,25 @@ function overlapWaits(runner: object): Map<string, string[]> {
     OVERLAP_WAITING.set(runner, waits);
   }
   return waits;
+}
+
+/**
+ * The cards that wait for `card` to end, directly or through other waiting cards (`waiters`: card -> the cards it
+ * waits for). Such a card writes nothing until `card` ends, so its scope never keeps a file from `card`.
+ */
+export function waitingOn(waiters: Map<string, string[]>, card: string): Set<string> {
+  const found = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [id, waitFor] of waiters) {
+      if (id === card || found.has(id)) continue;
+      if (waitFor.some((w) => w === card || found.has(w))) {
+        found.add(id);
+        grew = true;
+      }
+    }
+  }
+  return found;
 }
 
 /** Widening a card's write scope while its fang runs. */
@@ -112,9 +128,12 @@ export class RunnerScope {
   /**
    * Files outside the write scope whose only obstacle is a running card's overlapping scope (FIX-222): the card keeps
    * its work, frees its slot and waits for those cards to end, then its scope is widened with the files and it goes on
-   * (`widened`). A file the heart could not grant without asking even then (outside the repository, protected), a
-   * file no running card holds, or a running card that itself waits for this one, ends in `stop`: the out_of_scope
-   * stop and its recovery as before.
+   * (`widened`). It waits within its run, as long as some running card holds a file, also while boros updates itself
+   * (a restart puts a parked card back in Ready, and its next run waits again): such a card never stops
+   * `out_of_scope`, so it never reaches the digest. A card that itself waits for this one (parked, or about to) holds
+   * nothing from it: two cards never wait for each other. `stop` is only for what waiting cannot solve: a file the
+   * heart could not grant without asking even with no card running (outside the repository, protected), or files no
+   * running card holds, whose out_of_scope stop widens the scope in its own recovery as before.
    */
   async waitForOverlap(
     this: CardRunner,
@@ -124,25 +143,45 @@ export class RunnerScope {
     worktree: string,
     outside: string[],
   ): Promise<OverlapWait> {
-    if (!this.d.widenScope || this.d.updating?.()) return { kind: "stop" };
-    const ended = new Set<string>();
-    for (let round = 0; round <= OVERLAP_WAITS; round++) {
+    if (!this.d.widenScope) return { kind: "stop" };
+    const key = `${project.slug}/${card.id}`;
+    const waits = overlapWaits(this);
+    const waited: string[] = [];
+    // The cards just waited for have ended, even while their leases are still being released.
+    let ended = new Set<string>();
+    for (;;) {
       const settings = this.d.settings.get();
-      const paths = classifyWidening(outside, {
-        repo: card.repo,
-        protectedPatterns: protectedPatterns(settings, project.slug),
-        // A card waited for has ended, even while its lease is still being released.
-        running: this.runningScopes(project, card).filter((r) => !ended.has(r.card)),
-      });
+      const classify = (running: RunningScope[]) =>
+        classifyWidening(outside, {
+          repo: card.repo,
+          protectedPatterns: protectedPatterns(settings, project.slug),
+          running,
+        });
+      // From here to the claim in `waits` nothing awaits: two cards that hold each other's files cannot both decide
+      // to wait. Cards parked and cards about to park (park awaits before it registers the card) both count.
+      const waiters = new Map<string, string[]>(
+        [...waits.entries()]
+          .filter(([k]) => k.startsWith(`${project.slug}/`))
+          .map(([k, waitFor]) => [k.slice(project.slug.length + 1), waitFor]),
+      );
+      for (const p of this.parked.values()) if (p.project === project.slug) waiters.set(p.card, p.waitFor);
+      const yielding = waitingOn(waiters, card.id);
+      const all = this.runningScopes(project, card);
+      const paths = classify(all.filter((r) => !ended.has(r.card) && !yielding.has(r.card)));
       const protectedOk = grantsProtected(settings.quality.approvalRisks);
       if (paths.length === 0 || !paths.every((p) => heartGrants({ ...p, overlaps: [] }, protectedOk)))
         return { kind: "stop" };
       const overlaps = [...new Set(paths.flatMap((p) => p.overlaps))];
       if (overlaps.length === 0) {
-        // Nothing overlapped from the start: the stop's own recovery widens the scope.
-        if (round === 0) return { kind: "stop" };
+        const holders = [...new Set(classify(all).flatMap((p) => p.overlaps))];
+        // No running card holds them, and none did: the stop's own recovery widens the scope.
+        if (holders.length === 0 && waited.length === 0) return { kind: "stop" };
         const note = protectedGrantNote(paths);
         const list = paths.map((p) => p.path).join(", ");
+        const why =
+          waited.length > 0
+            ? `it waited for ${[...new Set(waited)].join(", ")} to end`
+            : `${holders.join(", ")} ${holders.length === 1 ? "waits" : "wait"} for this card to end and ${holders.length === 1 ? "writes" : "write"} nothing meanwhile`;
         const widened = await this.grantScope(
           project,
           note.length > 0 ? { ...card, risk: "high" } : card,
@@ -153,22 +192,12 @@ export class RunnerScope {
             `Added: ${list}`,
             ...note,
             "",
-            `**Why:** the card's run changed these files outside the write scope while running cards' scopes held them; it waited for ${[...ended].join(", ")} to end, and nothing else keeps them from it (FIX-222).`,
+            `**Why:** the card's run changed these files outside the write scope while running cards' scopes held them; ${why}, and nothing else keeps them from it (FIX-222).`,
           ],
         );
         this.d.tell(project.slug, sessionId, `Widened ${card.id}'s write scope with ${list}.`);
         return { kind: "widened", card: widened };
       }
-      if (round === OVERLAP_WAITS) return { kind: "stop" };
-      // Two cards waiting for each other would wait forever. Checked and claimed with no await between, against the
-      // cards parked and those about to park (park awaits before it registers the card).
-      const waits = overlapWaits(this);
-      const key = `${project.slug}/${card.id}`;
-      const waitsForThis = [
-        ...[...this.parked.values()].map((p) => ({ key: `${p.project}/${p.card}`, waitFor: p.waitFor })),
-        ...[...waits.entries()].map(([k, waitFor]) => ({ key: k, waitFor })),
-      ].some((p) => overlaps.some((id) => p.key === `${project.slug}/${id}`) && p.waitFor.includes(card.id));
-      if (waitsForThis) return { kind: "stop" };
       waits.set(key, overlaps);
       const files = paths
         .filter((p) => p.overlaps.length > 0)
@@ -184,9 +213,9 @@ export class RunnerScope {
       ).finally(() => waits.delete(key));
       if (blocked === null) return { kind: "cancelled" };
       this.d.sessions.setState(sessionId, "waiting_user");
-      for (const id of overlaps) ended.add(id);
+      waited.push(...overlaps);
+      ended = new Set(overlaps);
     }
-    return { kind: "stop" };
   }
 
   /** The other cards running in the project, with their write scopes as leased now (widenings included). */
