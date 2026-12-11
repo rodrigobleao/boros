@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  AcceptDigestRequest,
   AcknowledgeDigestRequest,
   ApproveBatchRequest,
   ClientMessage,
@@ -649,6 +650,16 @@ export function createApp(d: AppDeps) {
     try {
       const body = AcknowledgeDigestRequest.parse(await c.req.json());
       return c.json({ acknowledged: h.acknowledgeDigest(c.req.param("slug"), body.items) });
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  });
+
+  // Batch accept (HEART-147): every named item must be an open decision item, or nothing changes.
+  app.post("/api/projects/:slug/digest/accept", async (c) => {
+    try {
+      const body = AcceptDigestRequest.parse(await c.req.json());
+      return c.json({ accepted: await h.acceptDigest(c.req.param("slug"), body.items) });
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }

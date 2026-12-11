@@ -64,6 +64,7 @@ interface ItemRow {
   title: string;
   detail: string;
   created_at: string;
+  expired_at: string | null;
 }
 
 interface Current {
@@ -97,6 +98,21 @@ export const ROUTINE_KINDS = ["merged", "action", "note"] as const satisfies rea
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Days of rates a digest shows. */
 const STAT_DAYS = 7;
+/** Days between two weekly summaries of old provisional decisions, and the age that makes a decision old (HEART-147). */
+const WEEK_DAYS = 7;
+/** kv key of a project's last weekly summary: when it was sent and the digest (seq) that carried it. */
+const weeklyKey = (project: string) => `digest.weekly:${project}`;
+
+/** The weekly summary of old provisional decisions a digest carries (HEART-147). */
+export type OldProvisional = NonNullable<Digest["oldProvisional"]>;
+
+/**
+ * A provisional decision the digest pins on top until it is accepted or swapped (HEART-147): one that is hard to
+ * walk back, behind a one-way door or with a high reversal cost.
+ */
+export function pinnedDecision(d: Pick<Decision, "door" | "reversalCost">): boolean {
+  return d.door === "one-way" || d.reversalCost === "high";
+}
 
 /** A local calendar day, YYYY-MM-DD. */
 export function localDay(d: Date): string {
@@ -351,15 +367,32 @@ export class DigestService {
    * week's flow metrics.
    */
   async view(project: string): Promise<Digest & { flow: FlowMetrics }> {
+    return (await this.compose(project)).digest;
+  }
+
+  /** The digest as it stands, with the decisions it was built from. */
+  private async compose(
+    project: string,
+  ): Promise<{ digest: Digest & { flow: FlowMetrics }; decisions: Map<string, Decision> }> {
     const sources = await this.sync(project);
     const decisions = new Map(sources.decisions.map((x) => [x.id, x]));
     const actions = new Map(sources.actions.map((x) => [x.id, x]));
     const items = this.openRows(project)
       .map((r) => this.itemOf(r, decisions, actions))
-      .sort((a, b) => DIGEST_KINDS.indexOf(a.kind) - DIGEST_KINDS.indexOf(b.kind) || a.id - b.id);
-    return {
+      .sort(
+        (a, b) =>
+          Number(b.pinned) - Number(a.pinned) ||
+          DIGEST_KINDS.indexOf(a.kind) - DIGEST_KINDS.indexOf(b.kind) ||
+          a.id - b.id,
+      );
+    const weekly = this.lastWeekly(project);
+    const latest = this.latest(project);
+    const digest = {
       project,
       items,
+      // The latest digest sent carried the weekly summary: it still shows, with what is still old and open.
+      oldProvisional:
+        weekly && latest && weekly.seq === latest.seq ? this.oldProvisional(items, decisions) : null,
       idle: sources.idle,
       quota: sources.quota,
       stats: this.stats(project),
@@ -367,6 +400,7 @@ export class DigestService {
       flow: this.flow(project),
       ...(sources.sweep ? { sweep: sources.sweep } : {}),
     };
+    return { digest, decisions };
   }
 
   /** One open item, or null. */
@@ -384,6 +418,30 @@ export class DigestService {
     const latest = this.latest(project);
     if (latest && latest.opened_at === null)
       this.d.db.run("UPDATE digests SET opened_at = ? WHERE seq = ?", this.d.now().toISOString(), latest.seq);
+  }
+
+  /**
+   * The open decision items of the project among `items` (HEART-147), and the ids that are not one: what a batch
+   * accept may take.
+   */
+  openDecisions(
+    project: string,
+    items: number[],
+  ): { found: Array<{ id: number; ref: string }>; unknown: number[] } {
+    const open = new Map(
+      this.openRows(project)
+        .filter((r) => r.kind === "decision")
+        .map((r) => [r.seq, r.ref]),
+    );
+    const ids = [...new Set(items)];
+    const found: Array<{ id: number; ref: string }> = [];
+    const unknown: number[] = [];
+    for (const id of ids) {
+      const ref = open.get(id);
+      if (ref === undefined) unknown.push(id);
+      else found.push({ id, ref });
+    }
+    return { found, unknown };
   }
 
   /** Acknowledge items, one by one; "all" takes every open item. Resolves with those it acknowledged. */
@@ -457,7 +515,7 @@ export class DigestService {
     if (!this.due()) return [];
     const sent: string[] = [];
     for (const project of this.d.projects()) {
-      const digest = await this.view(project);
+      const { digest, decisions } = await this.compose(project);
       const last = this.d.db.get<{ sent_at: string }>(
         "SELECT sent_at FROM digests WHERE project = ? ORDER BY seq DESC LIMIT 1",
         project,
@@ -476,10 +534,17 @@ export class DigestService {
         now.toISOString(),
         digest.items.length,
       );
+      // The weekly summary (HEART-147): the first digest sent a week or more after the previous one, if any is old.
+      const previous = this.lastWeekly(project);
+      const weeklyDue = !previous || now.getTime() - Date.parse(previous.at) >= WEEK_DAYS * DAY_MS;
+      const summary = weeklyDue ? this.oldProvisional(digest.items, decisions) : null;
+      const seq = this.latest(project)?.seq;
+      if (summary && seq !== undefined)
+        this.d.db.kvSet(weeklyKey(project), JSON.stringify({ at: now.toISOString(), seq }));
       this.d.send(
         project,
         `${project}: your digest`,
-        digestText(digest).slice(0, 300),
+        digestText({ ...digest, oldProvisional: summary }).slice(0, 300),
         `/p/${project}/digest`,
       );
       sent.push(project);
@@ -512,6 +577,29 @@ export class DigestService {
     );
   }
 
+  /** The project's last weekly summary of old provisional decisions: when it was sent, and in which digest. */
+  private lastWeekly(project: string): { at: string; seq: number } | null {
+    const raw = this.d.db.kvGet(weeklyKey(project));
+    if (!raw) return null;
+    try {
+      const v = JSON.parse(raw) as { at?: unknown; seq?: unknown };
+      if (typeof v.at === "string" && typeof v.seq === "number") return { at: v.at, seq: v.seq };
+    } catch (e) {
+      console.warn(`the weekly digest summary of ${project} could not be read; starting over`, e);
+    }
+    return null;
+  }
+
+  /** The open decision items whose provisional decision is older than a week, or null when there is none. */
+  private oldProvisional(items: DigestItem[], decisions: Map<string, Decision>): OldProvisional | null {
+    const cutoff = this.d.now().getTime() - WEEK_DAYS * DAY_MS;
+    const old = items.filter((i) => {
+      const d = i.kind === "decision" ? decisions.get(i.ref) : undefined;
+      return d !== undefined && Date.parse(d.createdAt) < cutoff;
+    });
+    return old.length > 0 ? { count: old.length, items: old.map((i) => i.id) } : null;
+  }
+
   private openRows(project: string): ItemRow[] {
     return this.d.db.all<ItemRow>(
       "SELECT * FROM digest_items WHERE project = ? AND acknowledged_at IS NULL ORDER BY seq",
@@ -528,7 +616,7 @@ export class DigestService {
           : r.kind === "action" && !recorded(r.ref) && actions.get(r.ref)?.undoable !== false
             ? ["undo"]
             : [];
-    const decision = decisions.get(r.ref);
+    const decision = r.kind === "decision" ? decisions.get(r.ref) : undefined;
     const choice = decision?.choice.trim().toLowerCase();
     return {
       id: r.seq,
@@ -541,6 +629,8 @@ export class DigestService {
       at: r.created_at,
       verbs,
       swapOptions: decision ? decision.options.filter((o) => o.trim().toLowerCase() !== choice) : [],
+      pinned: decision !== undefined && pinnedDecision(decision),
+      expired: r.expired_at !== null,
     };
   }
 }
@@ -579,15 +669,26 @@ export function sweepText(sweep: DigestSweep): string[] {
  */
 export function digestText(digest: Digest & { flow?: FlowMetrics }): string {
   const lines: string[] = [];
-  for (const kind of ["decision", "action", "failure", "parked", "note"] as const) {
-    const items = digest.items.filter((i) => i.kind === kind);
-    if (items.length === 0) continue;
-    lines.push(`${HEADINGS[kind]}:`);
+  const section = (heading: string, items: Digest["items"]) => {
+    if (items.length === 0) return;
+    lines.push(`${heading}:`);
     for (const i of items) {
       const verbs = i.verbs.length > 0 ? ` [${i.verbs.join(", ")}]` : "";
       lines.push(`  #${i.id} ${i.title}${verbs}`, ...(i.detail ? [`     ${i.detail}`] : []));
     }
-  }
+  };
+  // Decisions hard to walk back come first, until accepted or swapped (HEART-147).
+  section(
+    "Pinned decisions",
+    digest.items.filter((i) => i.pinned === true),
+  );
+  const old = digest.oldProvisional;
+  if (old) lines.push(`${old.count} provisional decisions older than a week`);
+  for (const kind of ["decision", "action", "failure", "parked", "note"] as const)
+    section(
+      HEADINGS[kind],
+      digest.items.filter((i) => i.kind === kind && i.pinned !== true),
+    );
   if (digest.idle.length > 0) lines.push("Did not run:", ...digest.idle.map((l) => `  ${l}`));
   const merged = digest.items.filter((i) => i.kind === "merged");
   if (merged.length > 0) lines.push(`Merged (${merged.length}): ${merged.map((i) => i.ref).join(", ")}`);

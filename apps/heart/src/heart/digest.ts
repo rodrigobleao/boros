@@ -72,6 +72,30 @@ export class HeartDigest {
     return reply;
   }
 
+  /**
+   * Accept the decisions of several open digest items at once (HEART-147): each is accepted in the ledger, audited as
+   * accepted and its item acknowledged. Any id that is not an open decision item of the project fails the whole
+   * request, naming those ids, before anything changes. Resolves with the decisions accepted.
+   */
+  async acceptDigest(this: Heart, projectSlug: string, items: number[]): Promise<string[]> {
+    const project = this.projects.get(projectSlug);
+    await this.digest.sync(project.slug);
+    const { found, unknown } = this.digest.openDecisions(project.slug, items);
+    if (unknown.length > 0)
+      throw new Error(
+        `not open decision items of ${project.slug}'s digest: ${unknown.map((id) => `#${id}`).join(", ")}`,
+      );
+    const accepted: string[] = [];
+    for (const { id, ref } of found) {
+      const d = this.decisions.accept(ref);
+      this.digest.recordAudit(project.slug, d.id, "accepted");
+      this.digest.acknowledge(project.slug, [id]);
+      accepted.push(d.id);
+    }
+    this.hub.publish({ type: "digest.updated", project: project.slug }, project.slug);
+    return accepted;
+  }
+
   /** Acknowledge items of a project's digest, one by one, or every open one. */
   acknowledgeDigest(this: Heart, projectSlug: string, items: number[] | "all"): number[] {
     const project = this.projects.get(projectSlug);
