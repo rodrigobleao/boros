@@ -50,7 +50,8 @@ export function parsePs(output: string): PsRow[] {
 
 /**
  * The machine's process table read with `ps` (HEART-122). A process's CPU is its whole tree's: a test runner's
- * workers count for the command that started them. One snapshot serves every read within `cacheMs`.
+ * workers count for the command that started them. One snapshot serves every read within `cacheMs`, except for a
+ * pid it does not list: that process may have started since, so ps is run again before it counts as gone.
  */
 export class PsProcessTable implements ProcessTree {
   private snapshot: { at: number; rows: Map<number, PsRow>; children: Map<number, PsRow[]> } | null = null;
@@ -67,7 +68,12 @@ export class PsProcessTable implements ProcessTree {
   ) {}
 
   read(pid: number): ProcessInfo | null {
-    const s = this.table();
+    const cached = this.snapshot;
+    let s = this.table();
+    if (s === cached && !s.rows.has(pid)) {
+      this.snapshot = null;
+      s = this.table();
+    }
     const row = s.rows.get(pid);
     if (!row) return null;
     let cpuMs = 0;

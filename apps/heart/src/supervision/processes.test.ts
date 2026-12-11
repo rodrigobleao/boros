@@ -38,6 +38,14 @@ describe("PsProcessTable (HEART-122)", () => {
     expect(t.read(999)).toBeNull();
   });
 
+  it("finds a process started after the cached snapshot", () => {
+    let out = PS;
+    const t = new PsProcessTable({ ps: () => out, now: () => 0 });
+    t.read(100);
+    out = `${PS}\n  300   100 Thu Dec 10 10:10:00 2026   0:01.00`;
+    expect(t.read(300)?.pid).toBe(300);
+  });
+
   it("lists a process's children oldest first", () => {
     const { t } = table();
     expect(t.children(100).map((p) => p.pid)).toEqual([150, 200]);
