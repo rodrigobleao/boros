@@ -50,6 +50,22 @@ Before it opens the pull request, boros looks up each named test in your branch 
 scripts of the packages you touched. If something is missing or fails, you get one message naming it: fix it and report
 again with the complete map.
 
+### A card that is already satisfied (`alreadyDone`)
+
+Sometimes the default branch already meets the card: another card did the work, or the problem is gone. Then change
+nothing, and never invent a change to have one: report `done` with `alreadyDone`, one entry per acceptance criterion
+with the evidence that it holds today (the file and line, the test by name and its result, the command you ran and what
+it printed).
+
+```boros-report
+{"status": "done", "summary": "…", "alreadyDone": [{"criterion": 1, "evidence": "src/reset.ts:40 mails the link; reset.test.ts 'mails a reset link' passes"}]}
+```
+
+Use it only when your branch differs in nothing from the default branch and **every** criterion holds: a separate
+session checks each claim against the code. Confirmed, the card closes as done with your evidence on its issue and no
+pull request; not confirmed, or with a criterion missing, it stops as having produced no changes. When part of the card
+is still missing, implement that part and report as usual.
+
 ## Conflicts with the default branch
 
 When you finish, and before every review round, boros brings your branch onto the current default branch (ADR 0062,

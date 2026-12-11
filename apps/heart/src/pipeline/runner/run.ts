@@ -1,6 +1,7 @@
 import { realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, Project } from "@boros/shared";
+import { z } from "zod";
 import { isBudgetRefusal } from "../../connectivity/connectivity";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
@@ -8,10 +9,11 @@ import { LESSONS_FILE } from "../../project/lessons";
 import { effectiveRisk, needsApproval } from "../../scheduler/risk";
 import { parseScope } from "../../scheduler/scope";
 import type { StartSession } from "../../sessions/manager";
-import type { FangReport } from "../../sessions/protocol";
+import { type FangReport, parseVerification } from "../../sessions/protocol";
 import { proofMessage, proofSection } from "../proof";
 import { type BlockCause, stopComment } from "../recovery";
 import { answeredAfterRestart, lastReport, resumedPrompt, resumeSeed, seededPrompt } from "../resume";
+import { verifierList } from "../review";
 import type { CardRunner } from "../runner";
 import { scopeMatcher } from "../write-request";
 import { freshSessionNote } from "./resume";
@@ -31,6 +33,33 @@ import {
   STOPPED,
   unchangedReport,
 } from "./support";
+
+/** A fang's claim that the card is already satisfied: the evidence per criterion. */
+const AlreadyDone = z.array(
+  z.object({ criterion: z.number().int().min(1), evidence: z.string().trim().min(1).max(2_000) }),
+);
+
+/** The evidence of each acceptance criterion, in order; null unless the claim covers every one of them. */
+function claimedEvidence(acceptance: string[], claim: unknown): string[] | null {
+  const read = AlreadyDone.safeParse(claim);
+  if (!read.success || acceptance.length === 0) return null;
+  const evidence = acceptance.map((_, i) =>
+    read.data
+      .filter((e) => e.criterion === i + 1)
+      .map((e) => e.evidence)
+      .join(" "),
+  );
+  return evidence.every((e) => e !== "") ? evidence : null;
+}
+
+/** What the verifier is told when it checks such a claim instead of review findings (there is no diff). */
+const CLAIM_CHECK = [
+  "## What you verify in this session",
+  "There is no review and no diff: the run changed nothing, because its fang says the default branch already meets",
+  "this card. Each numbered item below is its claim that one acceptance criterion already holds, with its evidence.",
+  "Confirm an item only when you find in the code of your worktree that the criterion is really met: read the code and",
+  "its tests, never take the evidence on trust. When in doubt, do not confirm. Answer for every item.",
+].join("\n");
 
 /** Running a card from start to its outcome, and stopping it. */
 export class RunnerRun {
@@ -394,8 +423,28 @@ export class RunnerRun {
             outside,
           );
         }
-        if (changed.length === 0)
-          return await this.stop(project, card, fang.id, worktree, "No changes were produced.", "no_changes");
+        if (changed.length === 0) {
+          const evidence = implemented ? claimedEvidence(card.acceptance, report.alreadyDone) : null;
+          let why = "No changes were produced.";
+          if (evidence) {
+            const rejected = await this.checkAlreadyDone(
+              project,
+              card,
+              risk,
+              worktree,
+              `${brief}\n\n${CLAIM_CHECK}`,
+              evidence,
+            );
+            if (this.cancelledWhy(project, card)) return await cancelled();
+            if (rejected === null) {
+              // The default branch holds the work: the worktree has nothing to keep.
+              merged = true;
+              return await this.finishAlreadyDone(project, card, fang.id, report, evidence);
+            }
+            why = `${why} The fang said the card is already satisfied, but the check did not confirm it:\n${rejected}`;
+          }
+          return await this.stop(project, card, fang.id, worktree, why, "no_changes");
+        }
         if (!implemented) break;
         const proven = await this.proveWork(project, card, fang.id, worktree, changed, report);
         if (this.cancelledWhy(project, card)) return await cancelled();
@@ -531,6 +580,98 @@ export class RunnerRun {
         );
       }
     }
+  }
+
+  /**
+   * A second, independent session checks an "already satisfied" claim against the code (the review verifier). Null when
+   * it confirms every criterion; otherwise why not. No readable answer confirms nothing.
+   */
+  async checkAlreadyDone(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    risk: Card["risk"],
+    worktree: string,
+    brief: string,
+    evidence: string[],
+  ): Promise<string | null> {
+    const claims = card.acceptance.map((criterion, i) => ({
+      severity: "blocking" as const,
+      summary: `Criterion ${i + 1} already holds: ${criterion}`,
+      evidence: evidence[i] ?? "",
+    }));
+    const session = this.d.sessions.start({
+      project: project.slug,
+      kind: "chew",
+      role: "chew",
+      risk,
+      title: `Check that ${card.id} is already done`,
+      cardId: card.id,
+      cwd: worktree,
+      level: "investigator",
+      instructions: this.d.instructions.verify(brief, "", verifierList(claims)),
+      readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
+      skillDirs: [],
+      allowWebSearch: false,
+    });
+    try {
+      const turn = await this.sendHeld(
+        project,
+        card,
+        session.id,
+        "Verify the claims now. Finish with the boros-verification block.",
+      );
+      const answers = turn.isError ? null : parseVerification(turn.text);
+      if (!answers) return "The check gave no readable answer.";
+      const rejected = claims.flatMap((_, i) => {
+        const answer = answers.findings.find((a) => a.finding === i + 1);
+        if (answer?.confirmed) return [];
+        return [`- Criterion ${i + 1}: ${answer?.why || "not confirmed"}`];
+      });
+      return rejected.length === 0 ? null : rejected.join("\n");
+    } finally {
+      this.d.sessions.end(session.id);
+    }
+  }
+
+  /** Mark a card done whose goal the default branch already meets: the evidence on its issue, no pull request. */
+  async finishAlreadyDone(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    report: FangReport,
+    evidence: string[],
+  ): Promise<Outcome> {
+    const quoted = card.acceptance
+      .map((criterion, i) => `${i + 1}. ${criterion}\n   > ${(evidence[i] ?? "").replace(/\n/g, "\n   > ")}`)
+      .join("\n");
+    await this.d.backend.comment(
+      project,
+      card,
+      `### boros marks this card done: already satisfied\n\nThe run changed nothing: the default branch already meets every acceptance criterion, as a separate session confirmed. No pull request is opened.\n\n${quoted}`,
+    );
+    // A pull request an earlier run left open has nothing left to merge.
+    await this.d.backend
+      .closePullRequests(project, card, `Closed: card ${card.id} is already satisfied.`)
+      .catch((e: unknown) =>
+        this.d.notify("heart.problem", `Could not close ${card.id}'s pull request`, errorText(e)),
+      );
+    await this.recordDecisions(project, card, report, sessionId);
+    this.keepLessons(project, card, report);
+    await this.d.setCardStatus(project, card, "done");
+    this.saveRetry(project.slug, card.id, null);
+    this.forgetApproval(project.slug, card.id);
+    this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
+    this.d.tell(project.slug, sessionId, "Card done: already satisfied.");
+    this.d.sessions.end(sessionId);
+    this.d.notify(
+      "card.finished",
+      `${card.id} done`,
+      `Already satisfied: ${card.title}`,
+      `/p/${project.slug}`,
+    );
+    return "merged";
   }
 
   keepLessons(this: CardRunner, project: Project, card: Card, report: FangReport): void {
