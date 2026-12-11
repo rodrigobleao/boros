@@ -174,6 +174,19 @@ If GitHub's REST API refuses the board's items (the heart logs `GitHub REST refu
 read through GraphQL, which adds 1 point per 100 items to every check and listing: about 420 points an hour for an
 idle board of 600 items.
 
+## The checkouts the heads read
+
+A head runs in the project's own checkout (read-only), so before every head turn the heart brings that checkout to
+origin's default branch: it fetches and runs `git merge --ff-only`. A project's head does this for its project's
+repositories, the global head for every project's.
+
+The heart only moves a checkout that is on the default branch and clean (no changed or untracked files). It never
+switches branches, never overwrites a file (ignored files included) and never runs the repository's git hooks. A
+checkout it cannot move is left as it is, and the head's facts say why and how far behind origin it is. The head is
+told once per chat, and again only when the reason changes or the checkout gets stuck again after having been current.
+A fetch that fails or takes more than 30 seconds is told the same way, and the turn goes on; offline, nothing is
+fetched.
+
 ## Releases and rollback
 
 The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release` (`release/` in the state folder).

@@ -440,3 +440,67 @@ describe("a worktree removal cut short (FIX-194)", () => {
     expect(existsSync(join(folder, "own.txt"))).toBe(true);
   });
 });
+
+describe("followOrigin", () => {
+  /** A clone whose origin's main moved on by one commit that adds `file`. */
+  function behind(file = "new.txt"): string {
+    const { code, remote } = repo();
+    const other = join(code, "..", "other");
+    git(join(code, ".."), "clone", "-q", remote, other);
+    writeFileSync(join(other, file), "theirs\n");
+    git(other, "add", "-f", file);
+    git(other, "commit", "-qm", "theirs");
+    git(other, "push", "-q", "origin", "main");
+    return code;
+  }
+  const commitOf = (code: string) => git(code, "rev-parse", "HEAD").trim();
+
+  it("fast-forwards a clean checkout of the default branch", async () => {
+    const code = behind();
+
+    expect(await new Git(code).followOrigin()).toEqual({ kind: "current" });
+    expect(readFileSync(join(code, "new.txt"), "utf8")).toBe("theirs\n");
+  });
+
+  it("leaves a checkout with its own commits that origin lacks too", async () => {
+    const code = behind();
+    git(code, "commit", "-q", "--allow-empty", "-m", "mine");
+    const before = commitOf(code);
+
+    expect(await new Git(code).followOrigin()).toMatchObject({ reason: "diverged", behind: 1 });
+    expect(commitOf(code)).toBe(before);
+  });
+
+  it("never replaces an ignored file the branch now tracks", async () => {
+    const code = behind(".env");
+    writeFileSync(join(code, ".git", "info", "exclude"), ".env\n");
+    writeFileSync(join(code, ".env"), "mine\n");
+
+    expect(await new Git(code).followOrigin()).toMatchObject({ reason: "refused", behind: 1 });
+    expect(readFileSync(join(code, ".env"), "utf8")).toBe("mine\n");
+  });
+
+  it("never runs the repository's hooks", async () => {
+    const code = behind();
+    const ran = join(code, "..", "hook-ran");
+    writeFileSync(join(code, ".git", "hooks", "post-merge"), `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 });
+
+    await new Git(code).followOrigin();
+
+    expect(existsSync(ran)).toBe(false);
+  });
+
+  it("leaves a detached checkout detached", async () => {
+    const code = behind();
+    git(code, "checkout", "-q", "--detach");
+
+    expect(await new Git(code).followOrigin()).toMatchObject({ reason: "branch", branch: null, behind: 1 });
+  });
+
+  it("does nothing without an origin", async () => {
+    const code = behind();
+    git(code, "remote", "remove", "origin");
+
+    expect(await new Git(code).followOrigin()).toEqual({ kind: "no_origin" });
+  });
+});
