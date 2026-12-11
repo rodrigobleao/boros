@@ -9,6 +9,8 @@ import { CRASH_REASON } from "../pipeline/runner/resume";
 import { healthReport } from "../server/health";
 import type { Reattached } from "../sessions/manager";
 import { parseFangReport } from "../sessions/protocol";
+import { outboxRoundTrip, probeBoot, requestRollback } from "../update/boot-probe";
+import { BURST_WINDOW_MS, ProblemBurst } from "../update/boot-probe-burst";
 import { moveRestartsSessions } from "../update/supervisor-change";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
 import { ADOPT, DRAIN_TURN_MS, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } from "./support";
@@ -23,6 +25,22 @@ const ABORT_WAIT_MS = 30_000;
 const ENDED: ReadonlySet<CardStatus> = new Set<CardStatus>(["done", "cancelled", "blocked"]);
 /** The cards the one-off refreshes: every planned card nobody works on. */
 const PLANNED: ReadonlySet<CardStatus> = new Set<CardStatus>(["backlog", "ready"]);
+
+/** The event consumer that watches heart.problem after a self-update (HEART-154). */
+const PROBLEM_CONSUMER = "boot-probe.problems";
+/** Hearts whose problems are watched already: a consumer is registered once. */
+const watchedProblems = new WeakSet<Heart>();
+
+/** How long the boot after a self-update is watched (tests shorten it). */
+export interface BootTiming {
+  /** The least time before the update counts as healthy. */
+  healthyAfterMs?: number;
+  /** How long after the boot identical problems count as a burst. */
+  burstWindowMs?: number;
+  burstSize?: number;
+  /** The wait between two boot probes. */
+  probeRetryMs?: number;
+}
 
 /** Starting, recovering after a restart, stopping and draining the heart. */
 export class HeartLifecycle {
@@ -480,24 +498,41 @@ export class HeartLifecycle {
   }
 
   /**
-   * After a self-update: report how it went once this boot is healthy, and run the doctor. A rollback by the
-   * deploy guard is reported at once.
+   * After a self-update: the boot is healthy only once every project passed its round trip and the heart ran a full
+   * tick (the boot probe), and no burst of identical heart.problem came within the burst window (HEART-154). Then the
+   * update is reported and the doctor runs. A failed probe or a burst rolls back through the deploy guard, with one
+   * notification from the rolled-back heart. A rollback by the deploy guard is reported at once.
    */
-  afterBoot(this: Heart, doctor: () => Promise<{ ok: boolean; output: string }>): void {
+  afterBoot(
+    this: Heart,
+    doctor: () => Promise<{ ok: boolean; output: string }>,
+    timing: BootTiming = {},
+  ): void {
     const record = deployRecord(this.d.paths.home);
     if (!record) return;
-    const rolled = record as typeof record & { rolledBack?: boolean };
+    const rolled = record as typeof record & { rolledBack?: boolean; reason?: string };
     if (rolled.rolledBack) {
       this.d.db.kvSet("update.blocked", record.to);
       clearDeploy(this.d.paths.home);
+      const name = record.toTag ?? record.to.slice(0, 7);
+      const why = typeof rolled.reason === "string" ? rolled.reason : "did not stay up";
       this.notify(
         "heart.problem",
         "boros rolled back an update",
-        `${record.to.slice(0, 7)} did not stay up; boros is back on ${record.from.slice(0, 7)}. Start a rescue to fix it.`,
+        `${name} ${why}`.slice(0, 220) +
+          `; boros is back on ${record.from.slice(0, 7)}. Start a rescue to fix it.`,
       );
       return;
     }
-    const timer = setTimeout(() => {
+    const watch = { probed: false, waited: false, failed: false };
+    const fail = (why: string) => {
+      if (watch.failed) return;
+      watch.failed = true;
+      clearTimeout(timer);
+      this.inBackground(this.rollBackUpdate(why), "rolling back the update");
+    };
+    const healthy = () => {
+      if (watch.failed || !watch.probed || !watch.waited) return;
       clearDeploy(this.d.paths.home);
       void doctor().then((r) => {
         if (r.ok)
@@ -508,8 +543,74 @@ export class HeartLifecycle {
           );
         else this.notify("heart.problem", "boros updated, but boros doctor failed", r.output.slice(-300));
       });
-    }, HEALTHY_AFTER_MS);
+    };
+    const windowMs = timing.burstWindowMs ?? BURST_WINDOW_MS;
+    const burst = new ProblemBurst({
+      since: this.now(),
+      windowMs,
+      size: timing.burstSize,
+      onBurst: (text, count) =>
+        fail(
+          `sent the same heart.problem ${count} times right after its boot (${text.replace(/\s+/g, " ")})`,
+        ),
+    });
+    this.watchProblems(burst);
+    const timer = setTimeout(
+      () => {
+        watch.waited = true;
+        healthy();
+      },
+      Math.max(timing.healthyAfterMs ?? HEALTHY_AFTER_MS, windowMs),
+    );
     timer.unref?.();
+    this.inBackground(
+      probeBoot({
+        projects: () => this.projects.list(),
+        listCards: (p) => this.d.backend.listCards(p),
+        roundTrip: (p) => outboxRoundTrip(this.d.db, p.repos[0]?.github ?? p.slug, this.now()),
+        tick: () => this.tick(),
+        offline: async (e) => (await this.connectivity.failed(e)) === "offline",
+        stopped: () => this.startedAs === null,
+        retryMs: timing.probeRetryMs,
+      }).then((outcome) => {
+        if (outcome.ok === true) {
+          watch.probed = true;
+          healthy();
+        } else if (outcome.ok === false) fail(`failed its boot probe: ${outcome.why}`);
+      }),
+      "the boot probe",
+    );
+  }
+
+  /** Every heart.problem notification sent from now on reaches `burst`, read from the event log (ADR 0072). */
+  watchProblems(this: Heart, burst: ProblemBurst): void {
+    if (watchedProblems.has(this)) return;
+    watchedProblems.add(this);
+    this.eventConsumers.register(PROBLEM_CONSUMER, (event) => {
+      if (event.kind !== "notification.created" || event.data.event !== "heart.problem") return;
+      const row = this.d.db.get<{ title: string; body: string }>(
+        "SELECT title, body FROM notifications WHERE id = ?",
+        event.data.notification,
+      );
+      if (row) burst.seen(`${row.title}: ${row.body}`, new Date(event.at));
+    });
+  }
+
+  /**
+   * The update failed its boot probe or burst: the deploy guard rolls it back at the next boot (its existing path),
+   * so running cards are checkpointed and the heart restarts now. The rolled-back heart sends the one notification.
+   */
+  async rollBackUpdate(this: Heart, why: string): Promise<void> {
+    if (!requestRollback(this.d.paths.home, why)) return;
+    this.d.log?.warn(`the update ${why}: rolling it back`);
+    await this.checkpointRunning();
+    const restart = this.d.update?.restart;
+    if (restart) {
+      restart();
+      return;
+    }
+    this.recordStopped();
+    process.exit(0);
   }
 
   /**

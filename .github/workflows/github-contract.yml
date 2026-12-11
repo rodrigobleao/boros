@@ -1,0 +1,36 @@
+name: GitHub contract
+# HEART-154 (ADR 0076): the GitHub port against a sandbox repository and board, compared with the in-memory fake every
+# test uses. Scheduled, never on pull requests: it reaches GitHub. When they disagree it files one FIX card.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    name: GitHub contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # A token with the repo and project scopes on the sandbox and on this repository. Without it the suite is skipped.
+      BOROS_CONTRACT_TOKEN: ${{ secrets.BOROS_CONTRACT_TOKEN }}
+      # owner/name of the sandbox repository (a repository variable).
+      BOROS_CONTRACT_REPO: ${{ vars.BOROS_CONTRACT_REPO }}
+      # The FIX card goes on this repository's board.
+      BOROS_CONTRACT_FILE_REPO: ${{ github.repository }}
+    steps:
+      - name: Skip without its secret
+        if: env.BOROS_CONTRACT_TOKEN == ''
+        run: echo "::notice title=GitHub contract skipped::the BOROS_CONTRACT_TOKEN secret is not set; set it and the BOROS_CONTRACT_REPO variable to run the suite"
+      - uses: actions/checkout@v4
+        if: env.BOROS_CONTRACT_TOKEN != ''
+      - uses: pnpm/action-setup@v4
+        if: env.BOROS_CONTRACT_TOKEN != ''
+      - uses: actions/setup-node@v4
+        if: env.BOROS_CONTRACT_TOKEN != ''
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+        if: env.BOROS_CONTRACT_TOKEN != ''
+      - run: pnpm test:contract
+        if: env.BOROS_CONTRACT_TOKEN != ''
