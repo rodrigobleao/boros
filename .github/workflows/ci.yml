@@ -1,7 +1,7 @@
 name: CI
 # Every check is its own job, in parallel, on GitHub-hosted runners (ADR 0064): CI stays under five minutes and off the
 # machine that runs the heart and its agents. The `CI passed` job sums them up and is the one check a merge needs.
-# Runners: docs/operations.md, section 'CI runners'.
+# Runners: docs/operations/ci-runners.md.
 on:
   push: { branches: [main] }
   pull_request:

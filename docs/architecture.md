@@ -107,7 +107,7 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   as `stalled` or `attempt_cap`). `GET /api/projects/:slug/attempts` reports each card's attempt state
   (`supervision/cards.ts`: the stalled session first, then one at work, then one waiting) for the board and the card
   modal (HEART-124). Its settings are `supervision.stallMinutes`, `supervision.toolStallMinutes` and
-  `supervision.attemptCapMinutes` (see [operations](operations.md#agent-supervision)).
+  `supervision.attemptCapMinutes` (see [operations](operations/agent-supervision.md)).
 - **Interviews** (`interviews/queue.ts`): `lick all`, a persistent queue of backlog interviews per project (ADR 0030).
   It keeps `interview.maxParallel` card chats open, opens the next when one ends (card promoted or cancelled, chat
   dropped) or waits for the user, holds while the session window is at `feast.stopAtUsage`, and survives restarts.

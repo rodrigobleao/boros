@@ -69,7 +69,7 @@ export class HeartReleases {
       this.notify(
         "card.handoff",
         "boros backed up its database before a breaking migration",
-        `The backup is ${backup}. To restore it, stop the heart and copy it over state.db (docs/operations.md).`,
+        `The backup is ${backup}. To restore it, stop the heart and copy it over state.db (docs/operations/releases-and-rollback.md).`,
       );
   }
 }
