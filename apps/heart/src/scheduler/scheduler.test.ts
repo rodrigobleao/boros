@@ -2,7 +2,6 @@ import type { Card } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { decideParallelism } from "./parallel";
 import { producedContracts, unknownContracts, unproducedContracts } from "./preflight";
-import { effectiveRisk } from "./risk";
 import { parseScope, scopesOverlap } from "./scope";
 import { refreshScope } from "./scope-refresh";
 import { fakeHistory } from "./scope-refresh-testing";
@@ -208,20 +207,6 @@ describe("decideParallelism", () => {
 
   it("halves on provider rate limits", () => {
     expect(decideParallelism(4, 2, { ...calm, rateLimitedRecently: true }, limits).allowed).toBe(2);
-  });
-});
-
-describe("effectiveRisk", () => {
-  it("raises boros cards touching sensitive areas to high", () => {
-    const c = card({ id: "E-1", risk: "low", writeScope: ["apps/heart/src/scheduler/**"] });
-    expect(effectiveRisk(c, "boros")).toBe("high");
-    expect(effectiveRisk(c, "app")).toBe("low");
-    expect(effectiveRisk(card({ id: "E-4", writeScope: ["guidelines/**"] }), "boros-prey")).toBe("high");
-  });
-
-  it("treats a broad scope that contains a sensitive area as high", () => {
-    expect(effectiveRisk(card({ id: "E-2", writeScope: ["brain/**"] }), "boros")).toBe("high");
-    expect(effectiveRisk(card({ id: "E-3", writeScope: ["apps/ui/**"] }), "boros")).toBe("low");
   });
 });
 

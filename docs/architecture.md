@@ -275,8 +275,11 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 7. A **chew** session reviews. Only blocking findings that cite evidence or a rule, and that a separate verifier
    session confirms against the code, go back to the fang, up to the configured rounds (ADR 0048). Nits are posted as
    one comment on the PR, pre-existing problems become follow-up cards; neither starts a round.
-8. High-risk cards wait for your approval (Face ID / Touch ID). Paths that change boros's own safety (Constitution,
-   defaults, migrations, sandbox, scheduler, merge rules, settings schema) are always high risk.
+8. High-risk cards wait for your approval when `quality.approvalRisks` holds `high` (Face ID / Touch ID). A card
+   whose write scope can touch one of its project's own protected patterns (`scope.projects[<slug>]` in the
+   settings; for boros: Constitution, defaults, sandbox, scheduler, merge rules, scope widening, update, safety,
+   settings schema) is always high risk, and so is every card of `boros-prey`. The generic `scope.protected` list
+   (manifests, lockfiles, agent files) does not raise risk (FIX-209).
 9. The **merge queue** merges one PR at a time: it rebases the branch on the latest default branch, waits for CI and
    squash-merges. A red CI is classified from GitHub Actions' own records (`apps/heart/src/ci/`, FIX-97):
    *infrastructure* (jobs that ran no step: billing, no runner, an outage) never blocks the card, it opens one CI

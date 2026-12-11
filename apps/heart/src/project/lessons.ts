@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Card, CardStatus, EventName, Project, Risk } from "@boros/shared";
+import type { Card, CardStatus, EventName, Project, Risk, Settings } from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
@@ -230,6 +230,8 @@ export interface LessonsDeps {
   /** The card's status as the heart knows it now: the user may cancel it while it waits. */
   cardStatus: (project: string, card: string) => CardStatus | null;
   approvalRisks: () => Risk[];
+  /** The scope settings: the project's own protected patterns make a card high risk. */
+  scope: () => Settings["scope"];
   notify: (event: EventName, title: string, body: string, url?: string) => void;
   mergeLock: <T>(fn: () => Promise<T>) => Promise<T>;
   merged: (project: Project) => void;
@@ -424,7 +426,7 @@ export class LessonsService {
       references: [],
       createdAt: this.d.now().toISOString(),
     };
-    return { ...card, risk: effectiveRisk(card, project.slug) };
+    return { ...card, risk: effectiveRisk(card, project.slug, { scope: this.d.scope() }) };
   }
 
   private async createCard(project: Project, repo: Repo): Promise<Card> {

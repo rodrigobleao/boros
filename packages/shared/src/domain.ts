@@ -222,16 +222,6 @@ export function branchName(card: Pick<Card, "type" | "id" | "title">): string {
 export const BOROS_SLUG = "boros";
 export const PREY_SLUG = "boros-prey";
 
-/** Areas of the boros repository whose cards are always high risk (decision 10). */
-export const BOROS_SENSITIVE_PATHS = [
-  "brain/constitution.md",
-  "brain/defaults.yaml",
-  "apps/heart/src/sandbox/**",
-  "apps/heart/src/scheduler/**",
-  "apps/heart/src/merge/**",
-  "packages/shared/src/settings.ts",
-] as const;
-
 /**
  * The decision ledger (ADR 0025). A fang's question is researched and decided provisionally instead of waiting for
  * the user; every decision, and every decision a fang reports, is a link of its card the user may accept or swap.

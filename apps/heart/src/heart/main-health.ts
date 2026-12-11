@@ -249,7 +249,7 @@ export class HeartMainHealth {
     );
     const card = await this.backend.createCard(project, {
       ...draft,
-      risk: effectiveRisk(draft, project.slug),
+      risk: effectiveRisk(draft, project.slug, this.d.settings.get()),
     });
     this.mainHealth.update(project.slug, repo.name, (s) => ({ ...s, lastGreen, fixCard: card.id }));
     await this.backend
@@ -309,7 +309,7 @@ export class HeartMainHealth {
       const card: Card = { ...draft, id, createdAt: this.now().toISOString() };
       const created = await this.backend.createCard(project, {
         ...card,
-        risk: effectiveRisk(card, project.slug),
+        risk: effectiveRisk(card, project.slug, this.d.settings.get()),
       });
       await this.backend
         .comment(

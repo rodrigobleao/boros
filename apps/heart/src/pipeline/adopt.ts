@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { Card, CardStatus, EventName, Project } from "@boros/shared";
+import type { Card, CardStatus, EventName, Project, Settings } from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
@@ -33,6 +33,8 @@ export interface AdoptDeps {
   recordMerge: (project: Project, card: Card, repoPath: string) => void;
   merged: (project: Project) => void;
   now: () => Date;
+  /** The scope settings: the project's own protected patterns make a card high risk. */
+  scope: () => Settings["scope"];
 }
 
 /**
@@ -98,7 +100,7 @@ export class AdoptService {
       references: [],
       createdAt: this.d.now().toISOString(),
     };
-    if (effectiveRisk(draft, project.slug) === "high") {
+    if (effectiveRisk(draft, project.slug, { scope: this.d.scope() }) === "high") {
       this.d.cardIds.release(project.slug, [id]);
       throw new Error("these files are high risk in this project: adopt them with a card");
     }

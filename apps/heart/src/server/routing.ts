@@ -72,7 +72,7 @@ export function routingRoutes(app: Hono, d: RoutingDeps): void {
       const details = await d.heart.cardDetails(body.data.project, body.data.card);
       if (!details) return c.json({ error: `unknown card ${body.data.project}/${body.data.card}` }, 404);
       // The risk the card runs at: a boros card in a sensitive area is high whatever it says (scheduler/risk.ts).
-      risk = effectiveRisk(details.card, body.data.project);
+      risk = effectiveRisk(details.card, body.data.project, d.settings.get());
     }
     const explanation: RoutingExplanation = {
       risk,

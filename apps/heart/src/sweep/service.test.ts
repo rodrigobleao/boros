@@ -65,6 +65,7 @@ function setup(opts: { judge?: TriageJudge; now?: Date } = {}) {
     },
     cardIds: new CardIds(db),
     settings: () => settings,
+    scope: () => ({ protected: [], projects: {} }),
     ...(opts.judge ? { judge: opts.judge } : {}),
     now: () => now,
     problem: (e) => {
