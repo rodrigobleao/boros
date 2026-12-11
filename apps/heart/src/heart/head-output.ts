@@ -1,6 +1,7 @@
 import { commandLine, type RunCommandAction } from "@boros/shared";
 import type { Heart } from "../heart";
 import { type HeadAction, parseQuestions } from "../sessions/protocol";
+import { replacing } from "./actions";
 import { inRunOrder, type PendingAction, readActions } from "./support";
 
 /** Reading a head's reply: its commands and card actions, and the actions waiting for a tap. */
@@ -32,7 +33,15 @@ export class HeartHeadOutput {
     // Persisted before the first one runs: each gets a result, also across a restart (FIX-104).
     const batch =
       blocks.length > 0 ? this.openBatch(projectSlug, sessionId, inRunOrder(blocks), reporting) : null;
-    const { results, failures } = batch ? await this.runBatch(batch) : { results: [], failures: [] };
+    // A card this message cancels is being replaced: a new card of it never joins it (HEART-109).
+    const done = replacing(
+      this,
+      actions.flatMap((a) => (a.action === "cancel_card" ? [`${projectSlug}/${a.card}`] : [])),
+    );
+    const { results, failures } = batch
+      ? await this.runBatch(batch).finally(done)
+      : { results: [], failures: [] };
+    if (!batch) done();
     // The head hears the command results below; a restart before that tells them to the chat.
     if (batch && results.length === 0) this.settleBatch(batch);
     if (autonomous && actions.length > 0 && failures.length === 0)

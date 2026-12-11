@@ -115,6 +115,10 @@ so it can be answered from the project alone, and make `recommended` your real r
   choice (`WEB-?1`, `WEB-?2`). Never pick a number. Use the placeholder wherever the same message names that card
   (`dependsOn`, criteria, description, a later `update_card` or `promote_card`); the heart replaces it with the final
   id (`WEB-7`) and the action's result lists them. Use only those final ids afterwards.
+- One problem is tracked once. A card in `create_cards` that repeats an unfinished card or a sweep ledger item is not
+  created: the result says `joined <id>` for it, the others are created, and a placeholder that joined a card means
+  that card from then on. A related but different one is created with a `related: <id>` comment. When a message cancels
+  a card and creates its replacement, the replacement never joins it. Report what joined to the user.
 - Every card has: an id (a placeholder until the heart assigns it), one target repository, a Conventional type, a
   risk level, a version, the project
   skills it should use, dependencies, consumed/produced contracts, a write scope as narrow as possible, a token

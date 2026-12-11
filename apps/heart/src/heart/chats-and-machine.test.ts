@@ -10,17 +10,18 @@ afterEach(stopHeart);
 
 describe("several head chats per project (ADR 0027)", () => {
   const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
-  const create = (id: string) => block({ action: "create_cards", cards: [newCard(id)] });
+  const create = (id: string, title?: string) =>
+    block({ action: "create_cards", cards: [newCard(id, title ? { title } : {})] });
 
-  /** A head that does what the message ends with: "make APP-n" creates that card, "release" asks for a release. */
+  /** A head that does what the message ends with: "make APP-n [titled …]" creates that card, "release" releases. */
   function heads() {
     const instructions: string[] = [];
     const env = setup({
       respond: (opts, text) => {
         if (opts.level !== "planner") return "ok";
         instructions.push(opts.instructions);
-        const make = /make (APP-\d+)$/.exec(text);
-        if (make) return create(make[1] as string);
+        const make = /make (APP-\d+)(?: titled (.+))?$/.exec(text);
+        if (make) return create(make[1] as string, make[2]);
         if (text.endsWith("release")) return block({ action: "release", version: "v1.0.0", notes: "n" });
         return "ok";
       },
@@ -64,7 +65,11 @@ describe("several head chats per project (ADR 0027)", () => {
     const t = heads();
     const a = t.heart.createChat("app");
     const b = t.heart.createChat("app");
-    await Promise.all([t.heart.chat(a.id, "make APP-1"), t.heart.chat(b.id, "make APP-1")]);
+    // Two different cards: two reports of the same one would join (HEART-109).
+    await Promise.all([
+      t.heart.chat(a.id, "make APP-1 titled Login page"),
+      t.heart.chat(b.id, "make APP-1 titled Export the board"),
+    ]);
 
     const first = [a, b].filter((c) => chatSays(t.heart, c.id, "Created 1 card(s): APP-1 (#1)"));
     const second = [a, b].filter((c) => chatSays(t.heart, c.id, "Created 1 card(s): APP-2 (you sent APP-1"));

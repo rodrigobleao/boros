@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { relative, resolve, sep } from "node:path";
 import type { Card, EventName } from "@boros/shared";
 import type { Heart } from "../heart";
-import { sameProblem } from "../pipeline/duplicates";
+import { type Candidate, ProblemMatcher } from "../pipeline/duplicates";
 import { environmentCode } from "../scheduler/environment";
 import { effectiveRisk } from "../scheduler/risk";
 import { MACHINE_PROBLEM_EVERY_MS } from "./support";
@@ -79,54 +79,73 @@ export class HeartProblems {
     const shape = `${where}|${message.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
     const key = `problem.filed.${createHash("sha1").update(shape).digest("hex").slice(0, 16)}`;
     if (this.d.db.kvGet(key)) return;
-    const all = await this.backend.listCards(project);
     const title = `Heart problem in ${where}: ${message.replace(/\s+/g, " ").slice(0, 80)}`;
-    const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
-    if (open.some((c) => sameProblem({ title, path: file }, c))) {
-      this.d.db.kvSet(key, "duplicate");
-      return;
-    }
-    const [id = ""] = this.cardIds.assign(
-      project.slug,
-      all.map((c) => c.id),
-      ["FIX-?"],
+    const candidate: Candidate = { title, paths: [file], evidence: message.slice(0, 300) };
+    const matcher = new ProblemMatcher(this.judge);
+    // The judge is asked before filing, so that other problems do not wait for it (HEART-109).
+    await matcher.match(
+      project,
+      candidate,
+      this.trackedProblems(project, await this.backend.listCards(project)),
     );
-    const draft: Card = {
-      id,
-      title,
-      project: project.slug,
-      repo: repo.name,
-      type: "fix",
-      risk: "low",
-      status: "ready",
-      version: "v1",
-      priorityCritical: false,
-      skills: [],
-      dependsOn: [],
-      consumes: [],
-      produces: [],
-      writeScope: [file],
-      tokenBudget: 100_000,
-      acceptance: [
-        `The heart no longer reports this problem in ${where}: ${message.slice(0, 300)}`,
-        "A test reproduces the problem and passes after the fix.",
-        "The project's checks pass.",
-      ],
-      references: [],
-      createdAt: this.now().toISOString(),
-    };
-    const card = await this.backend.createCard(project, {
-      ...draft,
-      risk: effectiveRisk(draft, project.slug),
+    await this.filing(project, async () => {
+      if (this.d.db.kvGet(key)) return;
+      const all = await this.backend.listCards(project);
+      const { same, related } = await matcher.match(project, candidate, this.trackedProblems(project, all));
+      // A bug does not wait for a sweep: it becomes a card, and the sweep item that recorded it ends.
+      const promote = same !== undefined && this.waitingItem(project, same);
+      if (same && !promote) {
+        await this.joinProblem(project, same, "the heart", `${where}: ${message.slice(0, 300)}`);
+        this.d.db.kvSet(key, same.ref);
+        this.noteForHead(project.slug, `A problem of the heart joined ${same.ref}: ${title}.`);
+        return;
+      }
+      const [id = ""] = this.cardIds.assign(
+        project.slug,
+        all.map((c) => c.id),
+        ["FIX-?"],
+      );
+      const draft: Card = {
+        id,
+        title,
+        project: project.slug,
+        repo: repo.name,
+        type: "fix",
+        risk: "low",
+        status: "ready",
+        version: "v1",
+        priorityCritical: false,
+        skills: [],
+        dependsOn: [],
+        consumes: [],
+        produces: [],
+        writeScope: [file],
+        tokenBudget: 100_000,
+        acceptance: [
+          `The heart no longer reports this problem in ${where}: ${message.slice(0, 300)}`,
+          "A test reproduces the problem and passes after the fix.",
+          "The project's checks pass.",
+        ],
+        references: [],
+        createdAt: this.now().toISOString(),
+      };
+      const card = await this.backend.createCard(project, {
+        ...draft,
+        risk: effectiveRisk(draft, project.slug),
+      });
+      this.d.db.kvSet(key, card.id);
+      await this.backend
+        .comment(
+          project,
+          card,
+          `### Found by the heart\n\n${where}: ${message}\n\n\`\`\`\n${stack.split("\n").slice(0, 12).join("\n")}\n\`\`\``,
+        )
+        .catch(() => {});
+      if (same?.kind === "sweep")
+        this.sweep.close(project.slug, same.item, "promoted", `${card.id} fixes it`);
+      const link = same ?? related;
+      if (link) await this.relateCard(project, card, link);
+      this.noteForHead(project.slug, `A problem of the heart became ${card.id}: ${title}.`);
     });
-    this.d.db.kvSet(key, card.id);
-    await this.backend
-      .comment(
-        project,
-        card,
-        `### Found by the heart\n\n${where}: ${message}\n\n\`\`\`\n${stack.split("\n").slice(0, 12).join("\n")}\n\`\`\``,
-      )
-      .catch(() => {});
-    this.noteForHead(project.slug, `A problem of the heart became ${card.id}: ${title}.`);
   }
 }

@@ -2,10 +2,16 @@ import { Card, EditCardRequest, type Project, type UndoEntry } from "@boros/shar
 import { undoAction } from "../digest/undo";
 import { Git } from "../git";
 import type { Heart } from "../heart";
+import { type Candidate, type Match, ProblemMatcher } from "../pipeline/duplicates";
 import { PREY_SLUG } from "../projects";
 import { effectiveRisk } from "../scheduler/risk";
 import { refuseOverCap } from "../scheduler/scope-cap";
-import { type HeadAction, resolveCardRefs } from "../sessions/protocol";
+import {
+  type BacklogNewCard,
+  type HeadAction,
+  type ReadyNewCard,
+  resolveCardRefs,
+} from "../sessions/protocol";
 import { auditNote, BACKLOG_CHANGES, describeAction, describeNewCard } from "./support";
 
 /** The card's description with `text` added after a blank line, under the same rules as a replaced one. */
@@ -17,6 +23,19 @@ function appendedDescription(card: Card, text: string): string {
       `the description of ${card.id} with the appended text is refused: ${read.error.issues.map((i) => i.message).join("; ")}`,
     );
   return joined;
+}
+
+/** The cards each heart's current head message cancels, as `project/card`: a new card never joins one of them. */
+const cancelling = new WeakMap<Heart, Set<string>>();
+
+/** Told which cards a head's message cancels while its actions run: their replacements are cards of their own. */
+export function replacing(heart: Heart, cards: string[]): () => void {
+  const set = cancelling.get(heart) ?? new Set<string>();
+  cancelling.set(heart, set);
+  for (const card of cards) set.add(card);
+  return () => {
+    for (const card of cards) set.delete(card);
+  };
 }
 
 /** Running head card actions at once (ADR 0026), their audit and undo. */
@@ -41,80 +60,7 @@ export class HeartActions {
         if (!target) throw new Error("cards belong to a project");
         if (target !== projectSlug && target !== PREY_SLUG)
           throw new Error(`a chat can only create cards in its own project or in ${PREY_SLUG}`);
-        const project = this.projects.get(target);
-        const sent = action.cards.map((c) => c.id);
-        const repeated = sent.filter((id, i) => sent.indexOf(id) !== i);
-        if (repeated.length > 0)
-          throw new Error(
-            `card id(s) repeated in one action: ${[...new Set(repeated)].join(", ")}. Give each new card its own placeholder.`,
-          );
-        // The heart assigns the ids: never one a card used before, nor one another chat is creating.
-        const existing = await this.backend.listCards(project);
-        const ids = this.cardIds.assign(
-          target,
-          existing.map((c) => c.id),
-          sent,
-        );
-        const renamed = new Map(sent.map((id, i) => [id, ids[i] ?? id]));
-        const refs = new Map([...assigned, ...renamed]);
-        const cards = action.cards.map((c) => ({
-          ...resolveCardRefs(c, refs),
-          id: renamed.get(c.id) ?? c.id,
-        }));
-        try {
-          this.refuseDeadDependencies(
-            existing,
-            new Map(ids.map((id) => [id, "ready" as const])),
-            cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
-          );
-          this.refuseUnknownContracts(
-            existing,
-            cards.map((c) => ({
-              id: c.id,
-              consumes: "consumes" in c ? c.consumes : [],
-              produces: "produces" in c ? c.produces : [],
-            })),
-          );
-          // No Ready card wider than the cap (HEART-114): the head splits it before creating it.
-          const over = refuseOverCap(
-            cards.map((c) => ({ id: c.id, writeScope: "writeScope" in c ? c.writeScope : undefined })),
-            this.d.settings.get().scheduler.scopeCap,
-          );
-          if (over) throw new Error(over);
-        } catch (e) {
-          this.cardIds.release(target, ids);
-          throw e;
-        }
-        const created: string[] = [];
-        const audited: string[] = [];
-        for (const [i, c] of cards.entries()) {
-          const card = this.newCard(target, c);
-          const withRisk = { ...card, risk: effectiveRisk(card, target) };
-          const saved = await this.backend.createCard(project, withRisk).catch((e) => {
-            // The failed card may have left an issue behind, so its id stays reserved; the rest are free.
-            this.cardIds.release(target, ids.slice(i + 1));
-            const before = created.length > 0 ? ` Created before the failure: ${created.join(", ")}.` : "";
-            throw new Error(`creating ${c.id}: ${e instanceof Error ? e.message : String(e)}.${before}`, {
-              cause: e,
-            });
-          });
-          const asked = sent[i] ?? saved.id;
-          assigned.set(asked, saved.id);
-          const tags = [
-            asked !== saved.id ? `you sent ${asked}` : "",
-            saved.issue ? `#${saved.issue.number}` : "",
-            saved.backlog ? `backlog ${saved.backlog}` : "",
-          ]
-            .filter(Boolean)
-            .join(", ");
-          created.push(tags ? `${saved.id} (${tags})` : saved.id);
-          if (saved.status === "ready")
-            audited.push(this.audit(target, saved.id, "create_cards", describeNewCard(c), null).id);
-        }
-        note(
-          projectSlug,
-          `Created ${created.length} card(s)${target !== projectSlug ? ` in ${target}` : ""}: ${created.join(", ")}${auditNote(audited)}`,
-        );
+        await this.createHeadCards(projectSlug, target, action.cards, assigned, note);
         return;
       }
       case "fetch_reference": {
@@ -311,6 +257,163 @@ export class HeartActions {
         return;
       }
     }
+  }
+
+  /**
+   * Which of the head's new cards are already tracked (HEART-109), by the id the head sent. A card that depends on
+   * the tracked one follows it up, one that produces a contract it lacks is more than it, and one the message cancels
+   * is being replaced: none of these is its duplicate.
+   */
+  async matchNewCards(
+    this: Heart,
+    project: Project,
+    matcher: ProblemMatcher,
+    cards: Array<BacklogNewCard | ReadyNewCard>,
+    existing: Card[],
+    assigned: Map<string, string>,
+  ): Promise<Map<string, Match>> {
+    const cancelled = cancelling.get(this);
+    // The cards this message already created are its own: they are not duplicates of one another.
+    const own = new Set(assigned.values());
+    const tracked = this.trackedProblems(project, existing).filter(
+      (t) => !own.has(t.ref) && !cancelled?.has(`${project.slug}/${t.ref}`),
+    );
+    const matches = new Map<string, Match>();
+    for (const c of cards) {
+      const dependsOn = "dependsOn" in c ? c.dependsOn : [];
+      const produces = "produces" in c ? c.produces : [];
+      const candidate: Candidate = {
+        planned: true,
+        title: c.title,
+        paths: "writeScope" in c ? c.writeScope : [],
+        evidence: ("acceptance" in c ? c.acceptance.join(" ") : (c.description ?? "")).slice(0, 600),
+      };
+      const match = await matcher.match(
+        project,
+        candidate,
+        tracked.filter((t) => !dependsOn.includes(t.ref)),
+      );
+      const { same } = match;
+      if (!same) {
+        matches.set(c.id, match);
+        continue;
+      }
+      // A dependency needs a card to wait for: a sweep item is none.
+      const awaited = cards.some((o) => "dependsOn" in o && o.dependsOn.includes(c.id));
+      const more = same.kind === "card" ? produces.some((p) => !same.card.produces.includes(p)) : awaited;
+      matches.set(c.id, more ? { related: same } : match);
+    }
+    return matches;
+  }
+
+  /** create_cards: the cards already tracked join what tracks them, the rest are created (HEART-109). */
+  async createHeadCards(
+    this: Heart,
+    projectSlug: string | null,
+    target: string,
+    wanted: Array<BacklogNewCard | ReadyNewCard>,
+    assigned: Map<string, string>,
+    note: (project: string | null, text: string) => void,
+  ): Promise<void> {
+    const project = this.projects.get(target);
+    const sent = wanted.map((c) => c.id);
+    const repeated = sent.filter((id, i) => sent.indexOf(id) !== i);
+    if (repeated.length > 0)
+      throw new Error(
+        `card id(s) repeated in one action: ${[...new Set(repeated)].join(", ")}. Give each new card its own placeholder.`,
+      );
+    const matcher = new ProblemMatcher(this.judge);
+    // The judge is asked before filing, so that other problems do not wait for it.
+    await this.matchNewCards(project, matcher, wanted, await this.backend.listCards(project), assigned);
+    await this.filing(project, async () => {
+      const existing = await this.backend.listCards(project);
+      const matches = await this.matchNewCards(project, matcher, wanted, existing, assigned);
+      const fresh = wanted.filter((c) => !matches.get(c.id)?.same);
+      // The heart assigns the ids: never one a card used before, nor one another chat is creating.
+      const sent = fresh.map((c) => c.id);
+      const ids = this.cardIds.assign(
+        target,
+        existing.map((c) => c.id),
+        sent,
+      );
+      const renamed = new Map(sent.map((id, i) => [id, ids[i] ?? id]));
+      for (const [id, { same }] of matches) if (same?.kind === "card") renamed.set(id, same.ref);
+      const refs = new Map([...assigned, ...renamed]);
+      const cards = fresh.map((c) => ({
+        ...resolveCardRefs(c, refs),
+        id: renamed.get(c.id) ?? c.id,
+      }));
+      try {
+        this.refuseDeadDependencies(
+          existing,
+          new Map(ids.map((id) => [id, "ready" as const])),
+          cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
+        );
+        this.refuseUnknownContracts(
+          existing,
+          cards.map((c) => ({
+            id: c.id,
+            consumes: "consumes" in c ? c.consumes : [],
+            produces: "produces" in c ? c.produces : [],
+          })),
+        );
+        // No Ready card wider than the cap (HEART-114): the head splits it before creating it.
+        const over = refuseOverCap(
+          cards.map((c) => ({ id: c.id, writeScope: "writeScope" in c ? c.writeScope : undefined })),
+          this.d.settings.get().scheduler.scopeCap,
+        );
+        if (over) throw new Error(over);
+      } catch (e) {
+        this.cardIds.release(target, ids);
+        throw e;
+      }
+      const joined: string[] = [];
+      for (const c of wanted) {
+        const same = matches.get(c.id)?.same;
+        if (!same) continue;
+        const evidence = "acceptance" in c ? c.acceptance.join(" ") : (c.description ?? "");
+        await this.joinProblem(project, same, "the head", `${c.title}: ${evidence}`);
+        if (same.kind === "card") assigned.set(c.id, same.ref);
+        const status = same.kind === "card" ? `, ${same.card.status}` : "";
+        joined.push(`joined ${same.ref} (you sent ${c.id}${status})`);
+      }
+      const created: string[] = [];
+      const audited: string[] = [];
+      for (const [i, c] of cards.entries()) {
+        const card = this.newCard(target, c);
+        const withRisk = { ...card, risk: effectiveRisk(card, target) };
+        const saved = await this.backend.createCard(project, withRisk).catch((e) => {
+          // The failed card may have left an issue behind, so its id stays reserved; the rest are free.
+          this.cardIds.release(target, ids.slice(i + 1));
+          const before = created.length > 0 ? ` Created before the failure: ${created.join(", ")}.` : "";
+          throw new Error(`creating ${c.id}: ${e instanceof Error ? e.message : String(e)}.${before}`, {
+            cause: e,
+          });
+        });
+        const asked = sent[i] ?? saved.id;
+        assigned.set(asked, saved.id);
+        const related = matches.get(asked)?.related;
+        if (related) await this.relateCard(project, saved, related);
+        const tags = [
+          asked !== saved.id ? `you sent ${asked}` : "",
+          saved.issue ? `#${saved.issue.number}` : "",
+          saved.backlog ? `backlog ${saved.backlog}` : "",
+          related ? `related: ${related.ref}` : "",
+        ]
+          .filter(Boolean)
+          .join(", ");
+        created.push(tags ? `${saved.id} (${tags})` : saved.id);
+        if (saved.status === "ready")
+          audited.push(this.audit(target, saved.id, "create_cards", describeNewCard(c), null).id);
+      }
+      const where = target !== projectSlug ? ` in ${target}` : "";
+      const made =
+        created.length > 0
+          ? `Created ${created.length} card(s)${where}: ${created.join(", ")}`
+          : `Created no card${where}`;
+      const same = joined.length > 0 ? `; already tracked, so ${joined.join(", ")}` : "";
+      note(projectSlug, `${made}${same}${auditNote(audited)}`);
+    });
   }
 
   /** A card action a head ran without waiting goes in the undo log and the project's digest (ADR 0026). */

@@ -113,6 +113,29 @@ export class SweepLedger {
       .map(item);
   }
 
+  /** A project's items still being tracked: waiting for a sweep, taken by one or waiting for the judge. */
+  unfinished(project: string): SweepItem[] {
+    return this.db
+      .all<Row>(
+        "SELECT * FROM sweep_items WHERE project = ? AND status IN ('open', 'sweeping', 'fixed', 'judging') ORDER BY id",
+        project,
+      )
+      .map(item);
+  }
+
+  /** The same problem was found again (HEART-109): `note` joins the item's detail, once. */
+  alsoFound(project: string, id: number, note: string): void {
+    const detail = this.get(project, id)?.detail;
+    if (detail === undefined) throw new Error(`${project} has no sweep item #${id}`);
+    if (detail.includes(note)) return;
+    this.db.run(
+      "UPDATE sweep_items SET detail = ? WHERE project = ? AND id = ?",
+      `${detail}\n\n${note}`,
+      project,
+      id,
+    );
+  }
+
   /** How many items of a project are open. */
   openCount(project: string): number {
     return (
