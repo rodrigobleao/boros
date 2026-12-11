@@ -107,6 +107,21 @@ export function boardValuesFor(
   };
 }
 
+/**
+ * The status a closed card's board field must be given when it holds another one (FIX-131): the closing reason wins
+ * over the board (ADR 0037), so a board left at `ready` or `in_progress` follows the issue to done or cancelled. Null
+ * when the card is open, the board agrees, or the issue has no board status to correct.
+ */
+export function closedBoardDrift(
+  card: Pick<Card, "status">,
+  board: Partial<Record<BoardFieldKey, string>> | undefined,
+): "done" | "cancelled" | null {
+  if (card.status !== "done" && card.status !== "cancelled") return null;
+  const current = board?.status;
+  if (current === undefined || current === card.status) return null;
+  return card.status;
+}
+
 /** Done closes as completed, cancelled as not planned; every other status keeps the issue open. */
 export function issueStateFor(status: CardStatus): {
   state: "open" | "closed";

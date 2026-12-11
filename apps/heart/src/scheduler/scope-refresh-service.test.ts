@@ -191,6 +191,80 @@ describe("write scopes follow the code (FIX-107)", () => {
     expect(t.saved).toEqual([]);
   });
 
+  it("never rewrites a card closed while its refresh ran, nor posts on it (FIX-131)", async () => {
+    const r = tempRepo("refresher-closed");
+    r.write("src/a.ts", text(lines("alpha", 10)));
+    r.commit("init");
+    r.git("mv", "src/a.ts", "src/b.ts");
+    r.commit("rename");
+    const listed = card({ id: "A-1", writeScope: ["src/a.ts"] });
+    const done = { ...listed, status: "done" as const };
+    const t = setup(r.dir, undefined, { current: () => done });
+
+    expect(await t.refresher.refreshAll(t.project, [listed], new Set(["ready"]))).toEqual([done]);
+    expect(t.saved).toEqual([]);
+    expect(t.comments).toEqual([]);
+    expect(t.audits).toEqual([]);
+  });
+
+  it("refreshes only the write scope of the card as it is now, never its status from the list (FIX-131)", async () => {
+    const r = tempRepo("refresher-current");
+    r.write("src/a.ts", text(lines("alpha", 10)));
+    r.commit("init");
+    r.git("mv", "src/a.ts", "src/b.ts");
+    r.commit("rename");
+    const listed = card({ id: "A-1", writeScope: ["src/a.ts"] });
+    const t = setup(r.dir, undefined, { current: () => ({ ...listed, status: "blocked" }) });
+
+    await t.refresher.refreshAll(t.project, [listed], new Set(["ready"]));
+
+    expect(t.saved.map((c) => [c.status, c.writeScope])).toEqual([["blocked", ["src/b.ts"]]]);
+  });
+
+  it("skips closed cards whatever statuses it is asked for (FIX-131)", async () => {
+    const r = tempRepo("refresher-closed-statuses");
+    r.write("src/a.ts", text(lines("alpha", 10)));
+    r.commit("init");
+    r.git("mv", "src/a.ts", "src/b.ts");
+    r.commit("rename");
+    const t = setup(r.dir);
+    const cancelled = card({ id: "A-1", status: "cancelled", writeScope: ["src/a.ts"] });
+
+    await t.refresher.refreshAll(t.project, [cancelled], new Set(["cancelled", "done"]));
+
+    expect(t.saved).toEqual([]);
+  });
+
+  it("does not block a card the judge was asked about once it is closed (FIX-131)", async () => {
+    const r = tempRepo("refresher-closed-judge");
+    r.write("src/gone.ts", text(lines("gone", 10)));
+    r.commit("init");
+    r.remove("src/gone.ts");
+    r.write("src/other.ts", text(lines("other", 10)));
+    r.commit("delete");
+    const before = card({ id: "A-1", writeScope: ["src/gone.ts"] });
+    let current: Card = before;
+    const t = setup(
+      r.dir,
+      async (ask) => {
+        current = { ...before, status: "done" };
+        return [
+          decide(
+            ask.questions[0]?.id ?? "",
+            "Block the card until the head or the user gives it a new write scope",
+          ),
+        ];
+      },
+      { current: () => current },
+    );
+
+    await t.refresher.refreshAll(t.project, [before], new Set(["ready"]));
+    await until(() => !t.refresher.pending("app", "A-1"));
+
+    expect(t.statuses).toEqual([]);
+    expect(t.comments).toEqual([]);
+  });
+
   it("applies the judge's choice for a path whose successor is ambiguous", async () => {
     const r = tempRepo("refresher-ambiguous");
     r.write("src/mixed.ts", text(lines("alpha", 10)));

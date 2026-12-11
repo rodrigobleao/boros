@@ -120,6 +120,7 @@ export class HeartCardChanges {
     if (!refresher) {
       refresher = new ScopeRefresher({
         db: this.d.db,
+        current: (project, id) => this.cachedCard(project, id),
         save: async (project, card) => {
           await this.backend.updateCard(project, card);
           this.cacheCard(project.slug, card);

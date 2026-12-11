@@ -23,6 +23,11 @@ import { type GitReads, GitScopeHistory, type HistoryRange } from "./scope-refre
 /** What the refresh needs from the heart. */
 export interface ScopeRefreshDeps {
   db: Db;
+  /**
+   * The card as the heart knows it now, or null when it does not know it (FIX-131). A refresh reads git for a while:
+   * the card it was given may be stale by then, and its status must never be written back.
+   */
+  current?: (project: string, card: string) => Card | null;
   /** Save the card (its issue and the heart's copy). */
   save: (project: Project, card: Card) => Promise<void>;
   comment: (project: Project, card: Card, body: string) => Promise<void>;
@@ -79,6 +84,11 @@ export function newPass(): RefreshPass {
   return { histories: new Map(), reads: new Map() };
 }
 
+/** Done and cancelled cards are closed: nothing ever rewrites them (FIX-131). */
+function closed(status: CardStatus): boolean {
+  return status === "done" || status === "cancelled";
+}
+
 /** A history that reads each path's fate once. */
 function readOnce(history: ScopeHistory): ScopeHistory {
   const fates = new Map<string, Promise<PathFate>>();
@@ -129,7 +139,7 @@ export class ScopeRefresher {
     const heads = new Map<string, Promise<{ ref: string; sha: string } | null>>();
     const out: Card[] = [];
     for (const card of cards) {
-      if (!statuses.has(card.status) || this.pending(project.slug, card.id)) {
+      if (closed(card.status) || !statuses.has(card.status) || this.pending(project.slug, card.id)) {
         out.push(card);
         continue;
       }
@@ -212,6 +222,7 @@ export class ScopeRefresher {
     at: { ref: string; sha: string },
     pass: RefreshPass,
   ): Promise<Card> {
+    if (closed(card.status)) return card;
     const narrowed = await this.narrowOnce(project, card, repoPath, at, pass);
     return this.refreshSince(project, narrowed, repoPath, at, pass);
   }
@@ -223,6 +234,7 @@ export class ScopeRefresher {
     at: { ref: string; sha: string },
     pass: RefreshPass,
   ): Promise<Card> {
+    if (closed(card.status)) return card;
     const last = this.last(project.slug, card.id);
     const same = last !== null && JSON.stringify(last.scope) === JSON.stringify(card.writeScope);
     if (same && last.sha === at.sha) return card;
@@ -260,6 +272,8 @@ export class ScopeRefresher {
         : []),
     ];
     const updated = await this.apply(project, card, scope, lines, "boros refreshed");
+    // A card closed or edited meanwhile is left as it is now; nothing is remembered, so an edited scope is read anew.
+    if (!updated) return this.d.current?.(project.slug, card.id) ?? card;
     this.remember(project.slug, card.id, { sha: at.sha, scope: updated.writeScope, keep: [...keep] });
     this.recordFamilies(project.slug, updated, result.families);
     return updated;
@@ -298,6 +312,8 @@ export class ScopeRefresher {
       describeNarrowings(narrowing.narrowings),
       "boros narrowed",
     );
+    // Closed or edited meanwhile: left as it is now, and narrowed again at the next refresh.
+    if (!updated) return this.d.current?.(project.slug, card.id) ?? card;
     this.recordFamilies(project.slug, updated, split.families);
     this.d.db.kvSet(key, at.sha);
     return updated;
@@ -343,6 +359,7 @@ export class ScopeRefresher {
         describeNarrowings(named),
         "boros narrowed",
       );
+      if (!updated) return this.d.current?.(project.slug, card.id) ?? card;
       this.rememberNarrowed(project.slug, card, updated);
       this.recordFamilies(project.slug, updated, []);
       if (named.length === families.length) return updated;
@@ -429,7 +446,7 @@ export class ScopeRefresher {
     if (lines.length > 0 && JSON.stringify(scope) === JSON.stringify(card.writeScope))
       await this.post(project, card, `### Write scope kept\n\n${lines.map((l) => `- ${l}`).join("\n")}`);
     const updated = await this.apply(project, card, scope, lines, "boros and its judge narrowed");
-    this.rememberNarrowed(project.slug, card, updated);
+    if (updated) this.rememberNarrowed(project.slug, card, updated);
   }
 
   /**
@@ -442,23 +459,39 @@ export class ScopeRefresher {
       this.remember(project, before.id, { ...last, scope: after.writeScope });
   }
 
-  /** Save a new write scope: posted on the card and recorded in the undo log. Unchanged, nothing happens. */
+  /**
+   * The card as it is now, when the refresh computed from `card` still applies to it; null when it no longer does: it
+   * was closed meanwhile (never rewritten), or its write scope was edited (refreshed again at the next pass).
+   */
+  private now(project: Project, card: Card): Card | null {
+    const now = this.d.current?.(project.slug, card.id) ?? card;
+    if (closed(now.status)) return null;
+    return JSON.stringify(now.writeScope) === JSON.stringify(card.writeScope) ? now : null;
+  }
+
+  /**
+   * Save a new write scope: posted on the card and recorded in the undo log. Unchanged, nothing happens. Only the
+   * write scope changes: the rest of the card (its status above all) is the one it has now (FIX-131). Resolves with
+   * null, writing nothing, when the refresh no longer applies to the card (see `now`).
+   */
   private async apply(
     project: Project,
     card: Card,
     scope: string[],
     lines: string[],
     who: string,
-  ): Promise<Card> {
+  ): Promise<Card | null> {
     if (JSON.stringify(scope) === JSON.stringify(card.writeScope)) return card;
-    const updated = Card.parse({ ...card, writeScope: scope });
+    const now = this.now(project, card);
+    if (!now) return null;
+    const updated = Card.parse({ ...now, writeScope: scope });
     await this.d.save(project, updated);
     const list = lines.map((l) => `- ${l}`).join("\n");
     this.d.audit(
       project,
       card.id,
       `${who} ${card.id}'s write scope to follow the code: ${lines.join("; ")}`,
-      card,
+      now,
     );
     await this.post(
       project,
@@ -564,7 +597,10 @@ export class ScopeRefresher {
         );
       if (q.id === "empty") {
         if (choice === BLOCK) {
-          await this.d.setStatus(project, card, "blocked");
+          // A card closed or edited while the judge decided keeps what it has now.
+          const now = this.now(project, card);
+          if (!now) return;
+          await this.d.setStatus(project, now, "blocked");
           await this.post(
             project,
             card,
@@ -617,6 +653,7 @@ export class ScopeRefresher {
       this.d.note(project.slug, `${card.id}'s write scope could not be refreshed: ${left.join("; ")}`);
     }
     const updated = await this.apply(project, card, scope, lines, "boros and its judge refreshed");
+    if (!updated) return;
     this.remember(project.slug, card.id, { sha, scope: updated.writeScope, keep: [...kept] });
     this.recordFamilies(project.slug, updated, result.families);
   }

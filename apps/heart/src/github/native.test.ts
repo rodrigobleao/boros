@@ -808,3 +808,47 @@ describe("the heart while GitHub fails board writes (FIX-171)", () => {
     expect(t.status()).toBe("ready");
   });
 });
+
+describe("a closed issue whose board status is open (FIX-131)", () => {
+  async function closedOnGitHub(reason: "completed" | "not_planned") {
+    const t = nativeStore();
+    await t.store.createCard(project, card({ id: "WEB-1", status: "in_progress" }));
+    await t.store.createCard(project, card({ id: "WEB-2", status: "ready" }));
+    // Closed on GitHub (by hand, or a pull request that fixes it): the board keeps the status boros last wrote.
+    await t.gh.updateIssue("acme/web", 1, { state: "closed", stateReason: reason });
+    const status = (n: number) =>
+      t.gh.boardValues(t.gh.boards[0]?.id ?? "", t.gh.issue("acme/web", n).nodeId)["Card status"];
+    return { ...t, status };
+  }
+
+  it("is set to done on the board when the issue was closed as completed", async () => {
+    const t = await closedOnGitHub("completed");
+    expect(t.status(1)).toBe("in_progress");
+
+    const cards = await t.store.listCards(project);
+
+    expect(byId(cards, "WEB-1")?.status).toBe("done");
+    expect(t.status(1)).toBe("done");
+    expect(t.status(2)).toBe("ready");
+  });
+
+  it("is set to cancelled on the board when the issue was closed as not planned", async () => {
+    const t = await closedOnGitHub("not_planned");
+
+    const cards = await t.store.listCards(project);
+
+    expect(byId(cards, "WEB-1")?.status).toBe("cancelled");
+    expect(t.status(1)).toBe("cancelled");
+    expect(t.gh.issue("acme/web", 1).state).toBe("closed");
+  });
+
+  it("writes nothing once the board agrees", async () => {
+    const t = await closedOnGitHub("completed");
+    await t.store.listCards(project);
+    const writes = t.gh.writes.length;
+
+    await t.store.listCards(project);
+
+    expect(t.gh.writes.slice(writes)).toEqual([]);
+  });
+});
