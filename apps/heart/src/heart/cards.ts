@@ -1,7 +1,14 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { Card, CardDetails, CardMigration, CardStatus, Project } from "@boros/shared";
+import {
+  type Card,
+  type CardDetails,
+  type CardMigration,
+  type CardStatus,
+  normalizeCardPriority,
+  type Project,
+} from "@boros/shared";
 import { Git } from "../git";
 import type { Heart } from "../heart";
 import type { CardVersions } from "../reconcile/cached-backend";
@@ -17,7 +24,7 @@ export class HeartCards {
       project,
       id,
     );
-    return row ? (JSON.parse(row.json) as Card) : null;
+    return row ? cachedJson(row.json) : null;
   }
 
   // ---------- projects ----------
@@ -54,7 +61,7 @@ export class HeartCards {
   cachedCards(this: Heart, project: string): Card[] {
     return this.d.db
       .all<{ json: string }>("SELECT json FROM cards WHERE project = ? ORDER BY rowid", project)
-      .map((r) => JSON.parse(r.json) as Card);
+      .map((r) => cachedJson(r.json));
   }
 
   /** GitHub is the source of truth: the cache becomes its list, in its order, and a card gone from it leaves. */
@@ -64,7 +71,7 @@ export class HeartCards {
       const before = gone.get(c.id);
       gone.delete(c.id);
       // Compared as stored: JSON drops the fields a listing leaves undefined.
-      return !isDeepStrictEqual(before, JSON.parse(JSON.stringify(c)));
+      return !isDeepStrictEqual(before, JSON.parse(JSON.stringify(normalizeCardPriority(c))));
     });
     this.keepCardVersions();
     // Read before the rows are replaced: cacheCard needs to know which card left the backlog.
@@ -217,7 +224,7 @@ export class HeartCards {
       c.id,
       c.status,
       c.risk,
-      JSON.stringify(c),
+      JSON.stringify(normalizeCardPriority(c)),
       this.now().toISOString(),
     );
   }
@@ -300,4 +307,9 @@ export class HeartCards {
       this.problem(e, `keeping ${card.id}'s work before removing its worktree`);
     }
   }
+}
+
+/** A cached card, its priority normalised: rows cached before priority levels only hold priorityCritical. */
+function cachedJson(json: string): Card {
+  return normalizeCardPriority(JSON.parse(json) as Card);
 }

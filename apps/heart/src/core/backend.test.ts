@@ -6,7 +6,7 @@ import { cardToIssue } from "../github/cards";
 import { FakeIssues } from "../github/fake-issues";
 import { GitHub } from "../github/github";
 import { MigrationStore } from "../github/migration-store";
-import { GitHubBackend, isCardBranch } from "./backend";
+import { GitHubBackend, isCardBranch, MemoryBackend } from "./backend";
 
 const project: Project = {
   slug: "app",
@@ -130,6 +130,31 @@ describe("GitHubBackend on a GitHub server error (FIX-173)", () => {
   it("passes a lost connection through unchanged, although it carries status 500", async () => {
     const error = failure("getaddrinfo ENOTFOUND api.github.com", 500, "ENOTFOUND");
     for (const e of await failures(error)) expect(e).toBe(error);
+  });
+});
+
+describe("card priority and rank in the backends", () => {
+  it("round-trips priority and rank through the GitHub backend", async () => {
+    const issues = new FakeIssues();
+    const gh = fakeGitHub(issues);
+    const backend = new GitHubBackend(async () => gh);
+    const created = await backend.createCard(project, { ...card, priority: "high", rank: 3 });
+    expect((await backend.listCards(project))[0]).toMatchObject({ priority: "high", rank: 3 });
+    await backend.updateCard(project, { ...created, priority: "low", rank: 1 });
+    expect((await backend.listCards(project))[0]).toMatchObject({ priority: "low", rank: 1 });
+  });
+
+  it("round-trips priority and rank through the memory backend", async () => {
+    const backend = new MemoryBackend();
+    const created = await backend.createCard(project, { ...card, priority: "high", rank: 3 });
+    expect((await backend.listCards(project))[0]).toMatchObject({ priority: "high", rank: 3 });
+    await backend.updateCard(project, {
+      ...created,
+      priority: "critical",
+      priorityCritical: true,
+      rank: null,
+    });
+    expect((await backend.listCards(project))[0]).toMatchObject({ priority: "critical", rank: null });
   });
 });
 

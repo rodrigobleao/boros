@@ -1,4 +1,15 @@
-import { BacklogLane, CARD_STATUSES, Card, type CardStatus, type CardType } from "@boros/shared";
+import {
+  BacklogLane,
+  CARD_PRIORITIES,
+  CARD_STATUSES,
+  Card,
+  CardPriority,
+  CardRank,
+  type CardStatus,
+  type CardType,
+  normalizeCardPriority,
+  type PriorityFields,
+} from "@boros/shared";
 import YAML from "yaml";
 
 const FENCE = "boros-card";
@@ -8,7 +19,7 @@ const ACCEPTANCE = "## Acceptance criteria";
 /** The single-select fields of a project's board (ADR 0037) and their options. */
 export const BOARD_FIELDS = {
   status: { name: "Card status", options: [...CARD_STATUSES] },
-  priority: { name: "Priority", options: ["critical", "normal"] },
+  priority: { name: "Priority", options: [...CARD_PRIORITIES] },
   lane: { name: "Lane", options: [...BacklogLane.options] },
 } as const;
 
@@ -37,13 +48,16 @@ export function cardToIssue(
   mode: IssueMode = { kind: "labels" },
 ): { title: string; body: string; labels: string[] } {
   const native = mode.kind === "native";
+  const { priority, rank } = normalizeCardPriority(card);
   const meta = {
     id: card.id,
     project: card.project,
     repo: card.repo,
     type: card.type,
     risk: card.risk,
-    ...(native ? {} : { version: card.version, priorityCritical: card.priorityCritical }),
+    // Native: the priority lives on the board; the rank has no native place.
+    ...(native ? {} : { version: card.version, priority, priorityCritical: priority === "critical" }),
+    ...(rank !== null ? { rank } : {}),
     skills: card.skills,
     // Native: only the dependencies that have no issue to point to yet.
     ...(native
@@ -68,7 +82,7 @@ export function cardToIssue(
 }
 
 export function labelsFor(
-  card: Pick<Card, "status" | "type" | "risk" | "version" | "priorityCritical" | "backlog">,
+  card: Pick<Card, "status" | "type" | "risk" | "version" | "backlog"> & Partial<PriorityFields>,
 ): string[] {
   const labels = [
     `status:${card.status}`,
@@ -76,17 +90,19 @@ export function labelsFor(
     `risk:${card.risk}`,
     `version:${card.version}`,
   ];
-  if (card.priorityCritical) labels.push("priority:critical");
+  if (normalizeCardPriority(card).priority === "critical") labels.push("priority:critical");
   // The lane label only while the card is in the backlog: a promoted card loses it.
   if (card.status === "backlog" && card.backlog) labels.push(`backlog:${card.backlog}`);
   return labels;
 }
 
 /** The board values of a card: the lane only while it is in the backlog. */
-export function boardValuesFor(card: Pick<Card, "status" | "priorityCritical" | "backlog">): BoardValues {
+export function boardValuesFor(
+  card: Pick<Card, "status" | "backlog"> & Partial<PriorityFields>,
+): BoardValues {
   return {
     status: card.status,
-    priority: card.priorityCritical ? "critical" : "normal",
+    priority: normalizeCardPriority(card).priority,
     lane: card.status === "backlog" && card.backlog ? card.backlog : null,
   };
 }
@@ -131,8 +147,6 @@ export interface IssueInput {
   blockedBy?: string[];
 }
 
-const PRIORITY = new Set(["critical", "normal"]);
-
 export function issueToCard(issue: IssueInput): Card | null {
   const match = new RegExp(`\`\`\`${FENCE}\\n([\\s\\S]*?)\\n\`\`\``).exec(issue.body ?? "");
   if (!match?.[1]) return null;
@@ -162,17 +176,16 @@ export function issueToCard(issue: IssueInput): Card | null {
   // listed so its id is never reused.
   const closed = status === "cancelled" || status === "done";
   const lane = BacklogLane.safeParse(issue.board?.lane ?? meta.backlog ?? label("backlog:"));
-  const boardPriority = issue.board?.priority;
-  const priorityCritical =
-    boardPriority && PRIORITY.has(boardPriority)
-      ? boardPriority === "critical"
-      : labelNames.includes("priority:critical") || meta.priorityCritical === true;
+  const priority = issuePriority(issue.board?.priority, labelNames, meta);
+  const rank = CardRank.safeParse(meta.rank ?? null);
   const metaDeps = Array.isArray(meta.dependsOn) ? meta.dependsOn.map(String) : [];
   const dependsOn = [...new Set([...(issue.blockedBy ?? []), ...metaDeps])];
   const parsed = Card.safeParse({
     ...meta,
     version: issue.milestone ?? label("version:") ?? meta.version,
-    priorityCritical,
+    priority,
+    rank: rank.success ? rank.data : null,
+    priorityCritical: priority === "critical",
     dependsOn,
     title: issue.title.startsWith(`${id} `) ? issue.title.slice(id.length + 1) : issue.title,
     status,
@@ -185,6 +198,23 @@ export function issueToCard(issue: IssueInput): Card | null {
   // Only backlog and closed cards may lack a write scope: anything else could not be run.
   if (!inBacklog && !closed && parsed.data.writeScope.length === 0) return null;
   return parsed.data;
+}
+
+/**
+ * The board's value when it is a known priority; otherwise what the issue's labels or block say. Issues written before
+ * priority levels read as critical from the `priority:critical` label or `priorityCritical: true`; any other or
+ * missing value reads as normal.
+ */
+function issuePriority(
+  board: string | undefined,
+  labelNames: string[],
+  meta: Record<string, unknown>,
+): CardPriority {
+  const onBoard = CardPriority.safeParse(board);
+  if (onBoard.success) return onBoard.data;
+  if (labelNames.includes("priority:critical") || meta.priorityCritical === true) return "critical";
+  const inBlock = CardPriority.safeParse(meta.priority);
+  return inBlock.success ? inBlock.data : "normal";
 }
 
 function asStatus(value: string | undefined): CardStatus | undefined {
