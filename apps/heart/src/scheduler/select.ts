@@ -244,7 +244,9 @@ export type Want = (c: Card) => boolean;
  * while it still cannot start, its whole write scope (but the files a merge always resolves) is reserved for it: no
  * later card takes any of those files until it starts, so cards that keep taking its other files cannot starve it
  * (FIX-99). A reservation only holds back cards after its card in the order, so two aged cards that overlap start one
- * after the other, never waiting on each other.
+ * after the other, never waiting on each other. An aged card holds a reservation only while it could start once the
+ * files it waits for are free (HEART-160): it is next for all its files and waits only for running cards. An aged card
+ * that waits behind another one's reservation holds nothing, so smaller cards take its other files meanwhile.
  *
  * `filter` says which Ready cards compete (they all reserve, in order); `want` which of them may be picked. A path that
  * starts one given card passes the project's filter and that card as `want`, so it respects the reservations of the
@@ -305,7 +307,9 @@ export function planBatch(
     if (why !== null && freedBy !== undefined) {
       waiting.set(card.id, why);
       blockedBy.set(card.id, freedBy.split(" or "));
-      if (aged(card)) reserve(card, freedBy);
+      // It holds its files only while it could start once what it waits for is free: next for every one of its files,
+      // waiting only for running cards. Behind another card's reservation, it holds none, and smaller cards take them.
+      if (aged(card) && !behind) reserve(card, freedBy);
       if (starting(card)) inFlight.push(me);
       continue;
     }

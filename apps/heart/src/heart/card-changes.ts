@@ -12,12 +12,12 @@ import {
   trackedItem,
 } from "../pipeline/duplicates";
 import { findingOfKey } from "../pipeline/recovery";
-import { type ReplanResult, replanCard } from "../pipeline/replan";
+import { type ReplanResult, readSplit, replanCard } from "../pipeline/replan";
 import type { RetryFrom } from "../pipeline/runner";
 import { scopeMatcher } from "../pipeline/write-request";
 import { unknownContracts } from "../scheduler/preflight";
 import { effectiveRisk } from "../scheduler/risk";
-import { capReason, overCap } from "../scheduler/scope-cap";
+import { capReason, globFiles, overCap } from "../scheduler/scope-cap";
 import type { ScopeHistory } from "../scheduler/scope-refresh";
 import type { HistoryRange } from "../scheduler/scope-refresh-git";
 import { ScopeRefresher } from "../scheduler/scope-refresh-service";
@@ -70,6 +70,20 @@ function passesOf(heart: Heart): Map<string, Promise<unknown>> {
     passes.set(heart, map);
   }
   return map;
+}
+
+/** Statuses of the cards that write files now or may start next: the writers a folder glob is narrowed against. */
+const WRITERS: ReadonlySet<CardStatus> = new Set<CardStatus>([
+  "ready",
+  "in_progress",
+  "review",
+  "needs_decision",
+  "awaiting_approval",
+]);
+
+/** The Ready and running cards among `cards` (HEART-160). */
+function writersOf(cards: readonly Card[]): Card[] {
+  return cards.filter((c) => WRITERS.has(c.status));
 }
 
 /** The cards the tick refreshes before it plans: those that may start. */
@@ -141,6 +155,7 @@ export class HeartCardChanges {
         note: (project, text) => this.noteForHead(project, text),
         warn: (message) => this.d.log?.warn(message),
         history: histories.get(this),
+        files: (repoPath) => this.repoFiles.files(repoPath),
       });
       refreshers.set(this, refresher);
     }
@@ -160,7 +175,7 @@ export class HeartCardChanges {
   ): Promise<Card[]> {
     const open = cards.filter((c) => !HEART_CARD.test(c.id) && !this.running.has(`${project.slug}/${c.id}`));
     const refreshed = await this.scopeRefresher()
-      .refreshAll(project, open, statuses)
+      .refreshAll(project, open, statuses, writersOf(cards))
       .catch((e: unknown) => {
         this.problem(e, `refreshing the write scopes of ${project.slug}`);
         return open;
@@ -214,7 +229,7 @@ export class HeartCardChanges {
   async freshScope(this: Heart, project: Project, card: Card): Promise<Card | null> {
     if (HEART_CARD.test(card.id)) return card;
     const [fresh = card] = await this.scopeRefresher()
-      .refreshAll(project, [card], READY_ONLY)
+      .refreshAll(project, [card], READY_ONLY, writersOf(this.cachedCards(project.slug)))
       .catch((e: unknown) => {
         this.problem(e, `refreshing the write scope of ${card.id} before it starts`);
         return [card];
@@ -241,12 +256,18 @@ export class HeartCardChanges {
     // pieces wait on dependsOn. A card whose split failed starts as it is (principle 1).
     const cap = this.d.settings.get().scheduler.scopeCap;
     const failed = this.d.db.kvGet(replanFailedKey(project.slug, card.id));
-    if (overCap(narrowed.writeScope, cap) && failed !== JSON.stringify(narrowed.writeScope)) {
-      this.noteForHead(
-        project.slug,
-        `${card.id} waits: ${capReason(narrowed, cap)}. A replan session splits it.`,
-      );
-      const r = await this.replan(project, narrowed, capReason(narrowed, cap));
+    // A folder glob counts as the files it matches (HEART-160), but a piece of a split, whose entries the replan
+    // already checked against the cap, is never split again for its folders.
+    const files = readSplit(this.d.db, project.slug, card.id)
+      ? undefined
+      : globFiles(narrowed.repo, (repo) => {
+          const path = project.repos.find((r) => r.name === repo)?.path;
+          return path ? this.repoFiles.files(path) : null;
+        });
+    if (overCap(narrowed.writeScope, cap, files) && failed !== JSON.stringify(narrowed.writeScope)) {
+      const why = capReason(narrowed, cap, files);
+      this.noteForHead(project.slug, `${card.id} waits: ${why}. A replan session splits it.`);
+      const r = await this.replan(project, narrowed, why);
       if (r.ok && r.pieces[0]) return r.pieces[0];
       this.d.db.kvSet(replanFailedKey(project.slug, card.id), JSON.stringify(narrowed.writeScope));
       this.noteForHead(

@@ -426,14 +426,16 @@ describe("reservations for a card that waits for exclusive files (FIX-99)", () =
       ["A-1", AGED_ROUNDS + 1],
       ["B-1", AGED_ROUNDS + 1],
     ]);
-    // A-1 waits for X-1; B-1 waits behind A-1's reservation; C-1 waits behind B-1's.
+    // A-1 waits for X-1; B-1 waits behind A-1's reservation and, not next for its files, holds none (HEART-160):
+    // C-1 takes src/b.ts meanwhile.
     const held = plan([first, second, later], [as(x)], rules(), 6, waited);
-    expect(held.picked).toEqual([]);
+    expect(held.picked.map((c) => c.id)).toEqual(["C-1"]);
     expect(held.waiting.get("B-1")).toBe("src/a.ts is reserved for A-1 until X-1 ends (A-1 waited 3 rounds)");
-    expect(held.waiting.get("C-1")).toBe("src/b.ts is reserved for B-1 until A-1 ends (B-1 waited 3 rounds)");
-    // X-1 ends: A-1 starts first, B-1 waits for it.
+    expect(held.reserving).toEqual(new Set(["A-1"]));
+    // X-1 ends: A-1 starts first; B-1, now next for its files, waits for it and holds src/b.ts against C-1.
     const next = plan([first, second, later], [], rules(), 6, waited);
     expect(next.picked.map((c) => c.id)).toEqual(["A-1"]);
+    expect(next.waiting.get("C-1")).toBe("src/b.ts is reserved for B-1 until A-1 ends (B-1 waited 3 rounds)");
     // A-1 ends: B-1 starts before C-1.
     const last = plan([second, later], [], rules(), 6, waited);
     expect(last.picked.map((c) => c.id)).toEqual(["B-1"]);

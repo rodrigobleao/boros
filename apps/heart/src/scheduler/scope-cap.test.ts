@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capReason, overCap, refuseOverCap, scopeSize } from "./scope-cap";
+import { capReason, globFiles, overCap, refuseOverCap, scopeSize } from "./scope-cap";
 
 const paths = (n: number) => Array.from({ length: n }, (_, i) => `src/f${i}.ts`);
 
@@ -30,5 +30,34 @@ describe("the write scope cap (HEART-114)", () => {
     );
     expect(reason).toContain("A-2's write scope has 25 entries");
     expect(reason).not.toContain("A-1");
+  });
+});
+
+describe("folder globs count as the files they match (HEART-160)", () => {
+  const tracked: Record<string, string[]> = {
+    boros: [
+      ...Array.from({ length: 12 }, (_, i) => `apps/heart/src/heart/m${i}.ts`),
+      "apps/heart/src/heart.ts",
+      "docs/operations.md",
+    ],
+  };
+  const files = globFiles("boros", (repo) => tracked[repo] ?? null);
+
+  it("counts a folder glob as the files it matches on the default branch", () => {
+    expect(scopeSize(["apps/heart/src/heart/**", "docs/operations.md"], files)).toBe(13);
+  });
+
+  it("puts a card over the cap through one folder glob, and says why", () => {
+    const card = { id: "HEART-71", writeScope: ["apps/heart/src/heart/**", "docs/operations.md"] };
+    expect(overCap(card.writeScope, 10)).toBe(false);
+    expect(overCap(card.writeScope, 10, files)).toBe(true);
+    expect(capReason(card, 10, files)).toContain(
+      "HEART-71's write scope has 13 entries (a folder glob counts as the files it matches)",
+    );
+    expect(refuseOverCap([card], 10, files)).toContain("HEART-71");
+  });
+
+  it("counts a folder glob matching no file yet, or of an unknown repository, once", () => {
+    expect(scopeSize(["apps/new/**", "web:src/**", "src/a*.ts"], files)).toBe(3);
   });
 });

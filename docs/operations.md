@@ -551,7 +551,10 @@ each other's files only one waits.
 digest's "Did not run" says the same. A card that waited more than 2 rounds goes ahead of later cards that would take
 the same file, and its whole write scope (except lockfiles, changelogs and `scheduler.mergeablePaths`) is reserved for
 it until it starts: no later card takes any of those files, so cards that keep taking its other files cannot starve
-it (FIX-99). The cards held back say so: `src/heart.ts is reserved for HEART-106 until FIX-23 ends`. Every path that
+it (FIX-99). The reservation holds only while the aged card could start once the files it waits for are free: it is
+next for all its files and waits only for running cards. An aged card that waits behind another aged card's
+reservation holds nothing, and smaller cards take its other files meanwhile (HEART-160); it reserves again once it is
+next. The cards held back say so: `src/heart.ts is reserved for HEART-106 until FIX-23 ends`. Every path that
 starts a card respects reservations: eat, Self-consumption, a resumed card, an urgent or critical fix, and
 `bite <id>`, which answers with the reservation instead of starting the card. Cards that touch no reserved file keep
 filling free slots, and two aged cards on the same files start in their priority order.
@@ -571,6 +574,13 @@ deleted file's content went nowhere clearly, or the refresh would leave the card
 nothing is added to a scope without that decision. On the first boot with FIX-107, every backlog and Ready card of
 each project is refreshed once (kv `scope-refresh.once:<project>`); a backlog card's unclear paths are dropped
 instead of asked about, since it is planned again when promoted.
+
+A Ready card's folder glob (`dir/**`) over a folder that other Ready or running cards write is narrowed by the same
+refresh (HEART-160): to the folder's tracked files the card's text names, or else by the judge, and the card does not
+start (so it reserves nothing) until the judge has decided. Folders of migrations, changelogs and lockfiles stay
+whole; each folder glob is narrowed once, and a folder the judge keeps stays. Before a card starts, a folder glob
+counts toward `scheduler.scopeCap` as the files it matches on the default branch, so a card whose folders hold more
+files than the cap is split by a replan session first.
 
 A refresh changes only the write scope of the card as boros knows it when it saves, never its status: a card that
 was closed (done or cancelled) while the refresh read git or waited for the judge is left untouched, issue and board

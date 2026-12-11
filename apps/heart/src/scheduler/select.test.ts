@@ -219,3 +219,53 @@ describe("waiting never deadlocks (FIX-190, property)", () => {
     }
   });
 });
+
+describe("aged reservations hold only what their card could use (HEART-160)", () => {
+  // X-1 runs on src/a.ts. OLD-1, aged, waits for it. BIG-1, aged later, waits behind OLD-1's reservation on src/a.ts and
+  // also writes src/b.ts and src/c.ts, which two small cards want.
+  const running = card({ id: "X-1", writeScope: ["src/a.ts"], status: "in_progress" });
+  const old = card({ id: "OLD-1", writeScope: ["src/a.ts", "src/d.ts"], createdAt: "2026-12-01T00:00:00Z" });
+  const big = card({
+    id: "BIG-1",
+    writeScope: ["src/a.ts", "src/b.ts", "src/c.ts"],
+    createdAt: "2026-12-02T00:00:00Z",
+  });
+  const small1 = card({ id: "FIX-1", writeScope: ["src/b.ts"], createdAt: "2026-12-03T00:00:00Z" });
+  const small2 = card({ id: "FIX-2", writeScope: ["src/c.ts"], createdAt: "2026-12-04T00:00:00Z" });
+  const small3 = card({ id: "FIX-3", writeScope: ["src/d.ts"], createdAt: "2026-12-05T00:00:00Z" });
+  const waited = new Map([
+    ["OLD-1", AGED_ROUNDS + 1],
+    ["BIG-1", AGED_ROUNDS + 1],
+  ]);
+  const input = {
+    cards: [old, big, small1, small2, small3],
+    frozenContracts: new Set<string>(),
+    leased: [lease(running)],
+    rules: STRICT_RULES,
+    waited,
+  };
+
+  it("lets smaller cards take the files of an aged card that waits behind another one's reservation", () => {
+    const plan = planBatch(input, 4);
+    expect(plan.waiting.get("BIG-1")).toBe("its write scope overlaps X-1 (src/a.ts)");
+    // OLD-1 is ahead of it for src/a.ts: BIG-1 could not start once X-1 ends, so it holds nothing.
+    expect(plan.reserving).toEqual(new Set(["OLD-1"]));
+    expect(plan.picked.map((c) => c.id)).toEqual(["FIX-1", "FIX-2"]);
+  });
+
+  it("still holds the files of the aged card that is next for all of them", () => {
+    const plan = planBatch(input, 4);
+    // OLD-1 could start as soon as X-1 ends: its other file waits for it.
+    expect(plan.waiting.get("FIX-3")).toBe(
+      "src/d.ts is reserved for OLD-1 until X-1 ends (OLD-1 waited 3 rounds)",
+    );
+    expect(plan.reserved.get("FIX-3")).toMatchObject({ by: "OLD-1", until: "X-1" });
+  });
+
+  it("gives the aged card behind its reservation back once the first one starts", () => {
+    // X-1 ended: OLD-1 starts, and BIG-1, now next for its files, holds them while it waits for OLD-1.
+    const plan = planBatch({ ...input, cards: [old, big, small2], leased: [] }, 4);
+    expect(plan.picked.map((c) => c.id)).toEqual(["OLD-1"]);
+    expect(plan.reserved.get("FIX-2")).toMatchObject({ by: "BIG-1", until: "OLD-1" });
+  });
+});

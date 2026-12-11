@@ -125,7 +125,10 @@ so it can be answered from the project alone, and make `recommended` your real r
   budget and testable acceptance criteria. `references` only for ported implementations.
 - A Ready card's write scope holds at most `scheduler.scopeCap` entries (20 by default): `create_cards` and
   `promote_card` refuse a wider card, naming the cap and the count. Split the work into cards under it, chained by
-  `dependsOn`. A Ready card above the cap is split by a replan session before it starts.
+  `dependsOn`. A Ready card above the cap is split by a replan session before it starts; there a folder glob
+  (`dir/**`) counts as the files it matches on the default branch. Name the files a card changes rather than a
+  folder: a Ready card's folder glob that other Ready or running cards also write is narrowed to concrete files
+  (by the card's text, or by the judge) before it can start or hold any file for itself.
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
   the card producing it is done.
 - A card that changes a setting or a behaviour names in its write scope the docs that mention what it changes (search
