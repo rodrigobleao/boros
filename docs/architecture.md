@@ -180,7 +180,14 @@ installed and not resting; every link it skips carries the rule that skipped it,
 takes this?" (`POST /api/routing/explain`) and in the session's log. An AI may set an `effort` (low, medium, high,
 xhigh, max); it reaches runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort`
 option) and the others ignore it. Every row of `llm_calls` records the model and effort the session asked for
-(`request_model`, `request_effort`).
+(`request_model`, `request_effort`) and the routing role of the session (`role`; NULL on older rows). The last call of
+a turn that failed for availability also records why (`unavailable`).
+
+`usage-metrics/performance.ts` measures each (model, role) over 30 days, shown per link in the matrix and returned by
+`GET /api/routing` and the preview. An attempt (a session's calls on a card) succeeds when the card is done and no
+later attempt in the same role followed; it fails when one followed or the card ended blocked or cancelled;
+availability failures and open cards count as neither. The success rate needs 3 finished attempts. Cost per merged card
+is all the model's cost in the role over the merged cards it took part in, unknown when any call's cost is.
 
 | Role | Does | Permission level |
 | --- | --- | --- |
