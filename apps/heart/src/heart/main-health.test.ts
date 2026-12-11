@@ -84,7 +84,29 @@ async function redMainBoard() {
   };
   const status = (id: string) => env.backend.cards.get(`app/${id}`)?.status;
   const comments = (id: string) => env.backend.comments.filter((c) => c.card === id).map((c) => c.body);
-  return { ...env, project, notified, ci, cardCi, create, breakMain, later, status, comments, green };
+  /**
+   * Waits for the incident's fix to fail, then drops its automatic retry (ADR 0040). The retry comes due on the clock
+   * a test advances to read main again, and whether it runs before or after the incident closes depends on how the
+   * ticks interleave. Dropped before the clock moves, it never races the closing.
+   */
+  const fixFailed = async () => {
+    await until(() => status("FIX-1") === "blocked");
+    env.heart.recovery.clearPending("app", "FIX-1");
+  };
+  return {
+    ...env,
+    project,
+    notified,
+    ci,
+    cardCi,
+    create,
+    breakMain,
+    later,
+    status,
+    comments,
+    green,
+    fixFailed,
+  };
 }
 
 describe("a red main stops the line (FIX-110)", () => {
@@ -131,7 +153,7 @@ describe("a red main stops the line (FIX-110)", () => {
     expect(t.heart.runningCards()).toContain("app/FIX-1");
     expect(t.heart.runningCards()).not.toContain("app/APP-2");
     await t.heart.command("app", "bask");
-    await until(() => t.status("FIX-1") === "blocked");
+    await t.fixFailed();
 
     // The fix failed once: a revert of the culprit merge opens and goes through CI, then waits for the user's approval.
     await t.later(5_000);
@@ -156,6 +178,8 @@ describe("a red main stops the line (FIX-110)", () => {
     // A read of main started before the revert landed may still be under way: the next reading sees it.
     for (let i = 0; i < 3 && t.heart.mainHealth.incident("app", "web"); i++) await t.later();
     expect(t.heart.mainHealth.incident("app", "web")).toBeNull();
+    // The incident reads as closed before the closing ends, when another tick's reading closes it.
+    await until(() => t.status("FIX-1") === "cancelled");
     await until(() => t.status("APP-1") === "done");
     expect(t.heart.recovery.get("app", "APP-1")).toBeNull();
     const freed = t.heart.recovery.get("app", "APP-3");
@@ -284,7 +308,7 @@ describe("a red main stops the line (FIX-110)", () => {
     await t.later();
     await t.later(16 * 60_000);
     expect(await t.heart.command("app", "bite", "FIX-1")).toContain("Next: FIX-1");
-    await until(() => t.status("FIX-1") === "blocked");
+    await t.fixFailed();
     await t.heart.idle();
     await t.later(5_000);
     await until(() => t.heart.mainHealth.incident("app", "web")?.revert?.state === "approving");
@@ -294,6 +318,7 @@ describe("a red main stops the line (FIX-110)", () => {
     for (let i = 0; i < 3 && t.heart.mainHealth.incident("app", "web"); i++) await t.later();
     expect(t.heart.mainHealth.incident("app", "web")).toBeNull();
     await Promise.all(t.heart.reverting.values());
+    await until(() => t.status("FIX-1") === "cancelled");
     const revert = t.backend.prs.find((p) => p.branch.startsWith("fix/FIX-1-revert-"));
     expect(revert?.merged).toBeFalsy();
     expect(t.heart.runner.pendingApprovals()).not.toContain("app/FIX-1");
