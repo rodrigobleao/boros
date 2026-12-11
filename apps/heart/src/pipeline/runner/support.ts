@@ -252,6 +252,8 @@ export interface RunnerDeps {
   ) => Promise<string[]>;
   /** A card parked and freed its agent slot: another card may start at once. */
   slotFreed?: () => void;
+  /** boros's self-update is pending or draining: a card never parks to wait for another card meanwhile (FIX-222). */
+  updating?: () => boolean;
   /** A card of this project was merged (boros updates itself after its own merges, sooner for a critical fix). */
   merged?: (project: Project, card: Card) => void;
   /**

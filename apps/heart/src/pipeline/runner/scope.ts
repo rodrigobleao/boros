@@ -124,7 +124,7 @@ export class RunnerScope {
     worktree: string,
     outside: string[],
   ): Promise<OverlapWait> {
-    if (!this.d.widenScope) return { kind: "stop" };
+    if (!this.d.widenScope || this.d.updating?.()) return { kind: "stop" };
     const ended = new Set<string>();
     for (let round = 0; round <= OVERLAP_WAITS; round++) {
       const settings = this.d.settings.get();
