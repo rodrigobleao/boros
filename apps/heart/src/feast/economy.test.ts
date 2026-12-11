@@ -4,7 +4,9 @@ import { tempDir } from "../../test/temp";
 import { Hub } from "../core/hub";
 import { Db } from "../db/database";
 import { SettingsStore } from "../settings/store";
+import { UsageLedger } from "../usage/ledger";
 import { Economy } from "./economy";
+import { SESSION_PHRASES, WEEKLY_PHRASES } from "./reset-phrases";
 import { UsageTracker } from "./usage";
 
 const brain = join(import.meta.dirname, "../../../../brain");
@@ -286,5 +288,150 @@ describe("windows whose reading expired", () => {
     expect(plan.reason).toBe(
       "weekly usage unknown since 2026-12-05T14:00:00.000Z: cannot keep the weekly reserve safely",
     );
+  });
+});
+
+/** A tracker on a moving clock that records each notification and how much boros consumed (HEART-35). */
+function announcing(db = new Db(":memory:"), start = NOW) {
+  let at = start.getTime();
+  const now = () => new Date(at);
+  const notes: Array<{ event: string; title: string; body: string }> = [];
+  const heard: string[] = [];
+  const tracker = (random: () => number = Math.random) => {
+    const usage = new UsageTracker(
+      db,
+      new Hub(),
+      (event, title, body) => notes.push({ event, title, body }),
+      () => 0,
+      now,
+      () => "",
+      random,
+    );
+    usage.onReset((runtime, window) => heard.push(`${runtime}/${window}`));
+    return usage;
+  };
+  const usage = tracker();
+  const ledger = new UsageLedger({ db, problem: () => {}, now });
+  ledger.record(
+    {
+      sessionId: "s",
+      runtime: "claude",
+      requestModel: "opus",
+      requestEffort: null,
+      project: "app",
+      cardId: "APP-1",
+      phase: "implement",
+    },
+    {
+      inputTokens: 1,
+      outputTokens: 1,
+      cacheReadInputTokens: 0,
+      cacheCreationInputTokens: 0,
+      cacheCreation1hInputTokens: 0,
+      reasoningOutputTokens: null,
+      webSearchRequests: 0,
+      provider: "anthropic",
+      responseModel: "claude-opus-5-5",
+      latencyMs: 1,
+    },
+  );
+  const read = (
+    u: UsageTracker,
+    window: "session" | "weekly",
+    resetsAt: string,
+    utilization: number | null,
+    rejected = false,
+  ) =>
+    u.onRateLimit("claude", {
+      type: "rate_limit",
+      window,
+      windowMinutes: window === "weekly" ? 10080 : 300,
+      utilization,
+      resetsAt,
+      rejected,
+      source: "rate_limit_event",
+    });
+  const resets = () => notes.filter((n) => n.event === "usage.reset");
+  const calls = () => db.get<{ n: number }>("SELECT COUNT(*) AS n FROM llm_calls")?.n ?? 0;
+  const storedUsed = () =>
+    db.get<{ used: number | null }>("SELECT session_used AS used FROM usage ORDER BY rowid DESC LIMIT 1")
+      ?.used;
+  return {
+    db,
+    usage,
+    tracker,
+    read,
+    resets,
+    heard,
+    calls,
+    storedUsed,
+    advance: (minutes: number) => {
+      at += minutes * 60_000;
+    },
+  };
+}
+
+describe("usage.reset at a stored reset time (HEART-35)", () => {
+  it("sends one usage.reset with a session phrase on the first tick after the reset, wakes the listeners and clears the stale use, with no model call", () => {
+    const t = announcing();
+    t.read(t.usage, "session", "2026-12-05T14:30:00Z", 1, true);
+    t.advance(59);
+    t.usage.checkResets();
+    expect(t.resets()).toHaveLength(0);
+    t.advance(2);
+    t.usage.checkResets();
+    t.usage.checkResets();
+    expect(t.resets()).toHaveLength(1);
+    expect(SESSION_PHRASES).toContain(t.resets()[0]?.title);
+    expect(t.resets()[0]?.body).toBe("Claude's 5-hour window reset.");
+    expect(t.heard).toEqual(["claude/session"]);
+    expect(t.storedUsed()).toBeNull();
+    expect(t.calls()).toBe(1);
+  });
+
+  it("titles a weekly reset with a weekly phrase", () => {
+    const t = announcing();
+    t.read(t.usage, "weekly", "2026-12-05T14:30:00Z", 1, true);
+    t.advance(61);
+    t.usage.checkResets();
+    expect(t.resets()).toHaveLength(1);
+    expect(WEEKLY_PHRASES).toContain(t.resets()[0]?.title);
+    expect(t.resets()[0]?.body).toBe("Claude's weekly window reset.");
+  });
+
+  it("sends exactly one usage.reset when the reset passed while the heart was stopped", () => {
+    const t = announcing();
+    t.read(t.usage, "session", "2026-12-05T14:30:00Z", 1, true);
+    // The heart stops before the reset and starts after it: a new tracker on the same database.
+    t.advance(90);
+    const started = t.tracker();
+    started.checkResets();
+    expect(t.resets()).toHaveLength(1);
+    t.tracker().checkResets();
+    expect(t.resets()).toHaveLength(1);
+  });
+
+  it("sends nothing more for a reading that confirms a reset the tick already announced", () => {
+    const t = announcing();
+    t.read(t.usage, "session", "2026-12-05T14:30:00Z", 1, true);
+    t.advance(61);
+    t.usage.checkResets();
+    t.read(t.usage, "session", "2026-12-05T19:30:00Z", 0.01);
+    t.usage.checkResets();
+    expect(t.resets()).toHaveLength(1);
+    expect(t.heard).toEqual(["claude/session"]);
+  });
+
+  it("announces once from a reading that confirms the reset before the tick does", () => {
+    const t = announcing();
+    t.read(t.usage, "session", "2026-12-05T14:30:00Z", 1, true);
+    t.advance(30);
+    // The provider reset the window early: a reading of the next window.
+    t.read(t.usage, "session", "2026-12-05T19:00:00Z", 0.01);
+    t.advance(31);
+    t.usage.checkResets();
+    expect(t.resets()).toHaveLength(1);
+    expect(t.resets()[0]?.body).toBe("Claude's 5-hour window reset.");
+    expect(t.heard).toEqual(["claude/session"]);
   });
 });

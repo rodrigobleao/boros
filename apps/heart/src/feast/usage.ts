@@ -3,6 +3,7 @@ import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import type { AgentEvent, QuotaReading } from "../runtimes/types";
 import { WindowCapacity } from "./capacity";
+import { ResetPhrases, resetBody } from "./reset-phrases";
 
 type RateLimitEvent = Extract<AgentEvent, { type: "rate_limit" }>;
 export type QuotaWindow = "session" | "weekly";
@@ -83,6 +84,8 @@ export class UsageTracker {
   private changeListeners: Array<(runtime: RuntimeId, why: string) => void> = [];
   /** Learned window capacity and the cost boros consumed, from the usage ledger (HEART-53). */
   readonly capacity: WindowCapacity;
+  /** The usage.reset titles, without repeating the last ones (HEART-35). */
+  private readonly phrases: ResetPhrases;
 
   constructor(
     private readonly db: Db,
@@ -92,8 +95,11 @@ export class UsageTracker {
     private readonly now: () => Date = () => new Date(),
     /** The plan the user says each runtime is on (Settings); a change clears the runtime's readings. */
     private readonly plan: (runtime: RuntimeId) => string = () => "",
+    /** Chooses the usage.reset phrase; tests pass a fixed sequence. */
+    random: () => number = Math.random,
   ) {
     this.capacity = new WindowCapacity(db, now);
+    this.phrases = new ResetPhrases(db, random);
   }
 
   /**
@@ -301,7 +307,7 @@ export class UsageTracker {
     this.store(runtime, next);
     const view = this.view(runtime, next);
     this.thresholds(runtime, view);
-    if (reset) this.announceReset(runtime, e.window, reset, view);
+    if (reset && this.claimReset(runtime, e.window, reset)) this.announceReset(runtime, e.window, view);
   }
 
   /**
@@ -321,7 +327,9 @@ export class UsageTracker {
 
   /**
    * Fire usage.reset for each window boros consumed whose stored reset time has passed, once per window, so work
-   * paused on it resumes without a model call to read quota. A window boros made no call on fires nothing.
+   * paused on it resumes without a model call to read quota. A window boros made no call on fires nothing. Called on
+   * every tick against the injected clock, never from a timer (ADR 0051), so a reset that passed while the heart was
+   * stopped is announced on its first tick. The window's stale use is cleared before the listeners hear of it.
    */
   checkResets(): void {
     const now = this.now().getTime();
@@ -340,7 +348,9 @@ export class UsageTracker {
         // A reading left from long ago says nothing about a reset happening now.
         if (now - reset > length) continue;
         if (!this.capacity.consumedSince(runtime, new Date(reset - length))) continue;
-        this.announceReset(runtime, window, w.resetsAt, this.view(runtime, known));
+        if (!this.claimReset(runtime, window, w.resetsAt)) continue;
+        this.forget(runtime, window);
+        this.announceReset(runtime, window, this.get(runtime));
       }
     }
   }
@@ -443,17 +453,21 @@ export class UsageTracker {
       : null;
   }
 
-  /** usage.reset once per replaced window (keyed by its old reset time), then the listeners. */
-  private announceReset(runtime: RuntimeId, window: QuotaWindow, stored: string, u: UsageSnapshot): void {
+  /**
+   * Whether this replaced window (runtime, window and its old reset time) is announced now: true only the first time,
+   * whichever comes first of the tick and a confirming reading. Kept in the kv table, so it holds across restarts.
+   */
+  private claimReset(runtime: RuntimeId, window: QuotaWindow, stored: string): boolean {
     const key = `usage.${runtime}.${window}.${stored}.reset`;
-    if (this.db.kvGet(key)) return;
+    if (this.db.kvGet(key)) return false;
     this.db.kvSet(key, "1");
+    return true;
+  }
+
+  /** usage.reset with a random dark phrase as its title, then the listeners. */
+  private announceReset(runtime: RuntimeId, window: QuotaWindow, u: UsageSnapshot): void {
     const label = window === "weekly" ? "weekly" : windowLabel(u.session.minutes);
-    this.notify(
-      "usage.reset",
-      `${runtime}: the ${label} window reset`,
-      `It was due to reset at ${stored}. Work paused for quota resumes.`,
-    );
+    this.notify("usage.reset", this.phrases.next(window), resetBody(runtime, label));
     for (const listener of this.resetListeners) listener(runtime, window);
   }
 

@@ -242,7 +242,7 @@ notifications:
     usage.75: passive
     usage.90: active
     usage.weekly_reserve: active
-    usage.reset: passive
+    usage.reset: active
     version.ready_to_shed: passive
     brain.update_available: passive
     heart.problem: time_sensitive
