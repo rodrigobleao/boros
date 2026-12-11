@@ -96,6 +96,9 @@ export const LeaseScopes = z.array(z.object({ repo: z.string(), glob: z.string()
 /** The write scope a card had before its first widening (kv), so the reviewer sees what lies outside it. */
 export const originalScopeKey = (project: string, card: string) => `scope.original:${project}/${card}`;
 
+/** The docs boros added to a card's write scope (BRAIN-6): the reviewer checks them apart from the other widenings. */
+export const docScopeKey = (project: string, card: string) => `scope.docs:${project}/${card}`;
+
 /**
  * Which option the judge chose: the one it names exactly, or whose lead (the text before its colon) it names. Null
  * when it names none, which never grants anything.

@@ -35,6 +35,18 @@ heart commits, pushes, opens the pull request and merges — you only change fil
   delete an existing migration unless the card says so. Another card may take the same number meanwhile: boros
   renumbers your migration when the card merges, so never renumber it yourself and never escalate a taken number.
 
+## Docs and decisions
+
+A change of behaviour updates the docs that describe it, in the same pull request. boros adds the docs that mention
+what your card touches to your write scope, when the card starts and again from your diff, and lists them under
+"Docs this card must keep true": update whatever your change makes untrue. Drift your own change causes is never a
+finding: boros files no follow-up card for it and asks you to fix it here. `.claude/rules/lessons.md` stays the
+heart's.
+
+An accepted ADR is never edited, not even its status. When your change contradicts one (and the card or a decision
+allows it), write a new ADR in the same folder that supersedes it and links to it, and ask for its path with `"scope"`
+if it is not in your write scope yet.
+
 ## Prove your work (`criteria`)
 
 A `done` report maps every acceptance criterion, numbered from 1 in the card's order, to the test that covers it:

@@ -1,5 +1,6 @@
 import type { Settings } from "@boros/shared";
 import picomatch from "picomatch";
+import { FROZEN_ADR } from "../docscope/adr";
 import { parseScope, type Scope, scopesOverlap } from "../scheduler/scope";
 
 /** A running card whose write scope a widening may overlap. */
@@ -27,6 +28,8 @@ export interface WideningContext {
   protectedPatterns: string[];
   /** The other cards running now in the same project, with their current (possibly widened) scopes. */
   running: RunningScope[];
+  /** Asked paths that are accepted decision records on the default branch: never granted (BRAIN-6). */
+  frozen?: ReadonlySet<string>;
 }
 
 const GLOB = /[*?[\]{}!]/;
@@ -65,7 +68,7 @@ export function classifyWidening(asked: unknown[] | undefined, ctx: WideningCont
     if (path.startsWith(`${ctx.repo}:`)) path = path.slice(ctx.repo.length + 1);
     if (path === "" || seen.has(path)) continue;
     seen.add(path);
-    const outside = outsideWhy(path, ctx.repo);
+    const outside = outsideWhy(path, ctx.repo) ?? (ctx.frozen?.has(path) ? FROZEN_ADR : null);
     if (outside) {
       out.push({ path, outside, protectedBy: null, overlaps: [] });
       continue;

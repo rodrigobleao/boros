@@ -1,4 +1,6 @@
 import type { Card, Project } from "@boros/shared";
+import picomatch from "picomatch";
+import { fixHereMessage, widenedComment } from "../../docscope/messages";
 import { Git } from "../../git";
 import {
   type BugBlocks,
@@ -11,7 +13,11 @@ import { checkCriteria, type ProofEntry, quickChecks, sandboxedCheckExec } from 
 import type { BlockCause, RecoveryPlan } from "../recovery";
 import type { CardRunner } from "../runner";
 import { classifyWidening, isFree, protectedPatterns, wideningReason } from "../scope-widening";
+import { scopeMatcher } from "../write-request";
 import { baseOf, blockedNote } from "./support";
+
+/** Doc drift a fang reported on its own change, refused as a follow-up and not yet told to it (BRAIN-6). */
+const refusedDrift = new WeakMap<CardRunner, Map<string, Finding[]>>();
 
 /** What a fang proves and reports: its criteria map and checks, findings, bugs, and a blocked card's recovery plan. */
 export class RunnerFindings {
@@ -68,19 +74,24 @@ export class RunnerFindings {
     worktree: string,
     base: string,
     blocks: BugBlocks = "none",
+    /** The findings are the card's fang's own: doc drift of its change among them gets no card (BRAIN-6). */
+    fromFang = true,
   ): Promise<string[]> {
     const parsed = reported.flatMap((f) => {
       const r = Finding.safeParse(f);
       return r.success ? [r.data] : [];
     });
     if (parsed.length === 0 || !this.d.followUps) return [];
+    const rest = fromFang
+      ? await this.refuseDocDrift(project, card, parsed, sessionId, worktree, base)
+      : parsed;
     // A file that changed on main since this card's branch started may be fixed already (a retried card's branch is
     // older than main): never open a card for it.
     const wt = new Git(worktree);
     const fork = await wt.tryRun("merge-base", "HEAD", base);
     const findings: Finding[] = [];
     const stale: string[] = [];
-    for (const f of parsed) {
+    for (const f of rest) {
       const changed = fork.ok && !(await wt.tryRun("diff", "--quiet", fork.out, base, "--", f.path)).ok;
       if (changed) stale.push(f.path);
       else findings.push(f);
@@ -105,6 +116,98 @@ export class RunnerFindings {
   }
 
   /**
+   * A finding about a doc the card's own change touches gets no follow-up card (BRAIN-6): the doc is, or now joins,
+   * the card's write scope, and the fang fixes it here. Resolves with the other findings.
+   */
+  async refuseDocDrift(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    findings: Finding[],
+    sessionId: string,
+    worktree: string,
+    base: string,
+  ): Promise<Finding[]> {
+    const widened = await this.widenForDocs(project, card, worktree, base);
+    const own = new Set(widened.plan.docs.map((d) => d.path));
+    const inScope = scopeMatcher(widened.card);
+    const { docPatterns } = this.d.settings.get().sweep;
+    const isDoc = picomatch(docPatterns, { dot: true });
+    const paths = findings.map((f) => f.path.replace(/^\.\//, ""));
+    // A doc of the change that did not fit under the scope cap is added now; a protected one stays a finding.
+    const late = classifyWidening(
+      paths.filter((p) => own.has(p) && !inScope(p)),
+      {
+        repo: card.repo,
+        protectedPatterns: protectedPatterns(this.d.settings.get(), project.slug),
+        running: [],
+      },
+    )
+      .filter(isFree)
+      .map((p) => p.path);
+    const now =
+      late.length > 0 && this.d.widenScope
+        ? await this.grantScope(project, widened.card, late, widenedComment(late, []))
+        : widened.card;
+    const mine = scopeMatcher(now);
+    const kept: Finding[] = [];
+    const refused: Finding[] = [];
+    findings.forEach((f, i) => {
+      const path = paths[i] ?? f.path;
+      if (isDoc(path) && mine(path)) refused.push({ ...f, path });
+      else kept.push(f);
+    });
+    if (refused.length > 0) {
+      const byCard = refusedDrift.get(this) ?? new Map<string, Finding[]>();
+      refusedDrift.set(this, byCard.set(`${project.slug}/${card.id}`, refused));
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `No follow-up card for ${refused.map((f) => f.path).join(", ")}: fix it here: the file is in your scope.`,
+      );
+    }
+    return kept;
+  }
+
+  /** The refused doc drift the fang has not been told about yet, and forget it. */
+  takeDocDrift(this: CardRunner, project: Project, card: Card): Finding[] {
+    const byCard = refusedDrift.get(this);
+    const key = `${project.slug}/${card.id}`;
+    const refused = byCard?.get(key) ?? [];
+    byCard?.delete(key);
+    return refused;
+  }
+
+  /**
+   * Send the fang back to fix the doc drift it reported on its own change. Resolves with its report brought up to date,
+   * the one given when there was nothing to fix, or null when the card was cancelled meanwhile.
+   */
+  async fixDocDrift(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    base: string,
+    report: FangReport,
+  ): Promise<FangReport | null> {
+    const refused = this.takeDocDrift(project, card);
+    if (refused.length === 0 || report.status !== "done") return report;
+    const next = await this.converse(project, card, sessionId, worktree, fixHereMessage(refused));
+    if (!next) return null;
+    await this.followUp(project, card, next.findings, sessionId, worktree, base);
+    // Told once: a fang that reports the same drift again is not sent round in circles, the reviewer decides.
+    this.takeDocDrift(project, card);
+    if (next.status !== "done") return next;
+    return {
+      ...report,
+      decisions: [...new Set([...report.decisions, ...next.decisions])],
+      lessons: [...report.lessons, ...next.lessons],
+      criteria: next.criteria ?? report.criteria,
+    };
+  }
+
+  /**
    * A bug the fang reported mid-run: filed at once (deduplicated against the open cards). One that blocks this card
    * or every card parks it, keeping its work, until the cards tracking the bug end. Resolves with the message that
    * resumes the fang, or null when the card was cancelled meanwhile.
@@ -121,6 +224,9 @@ export class RunnerFindings {
     const base = await baseOf(worktree);
     const filed = await this.followUp(project, card, report.findings, sessionId, worktree, base, blocks);
     const finish = "Continue the card and finish with the boros-report block.";
+    const drift = this.takeDocDrift(project, card);
+    const fixHere = drift.length > 0 ? `${fixHereMessage(drift)}\n\n` : "";
+    if (fixHere && filed.length === 0) return `${fixHere}${finish}`;
     if (filed.length === 0) {
       if (blocks === "none")
         return `boros filed no card for what you reported (the chat says why). ${finish}`;
@@ -129,7 +235,7 @@ export class RunnerFindings {
       return `boros filed no card for what you reported (the chat says why). ${await this.catchUp(worktree, [])} If the bug still stops you, report blocked. ${finish}`;
     }
     if (blocks === "none")
-      return `boros filed ${filed.join(", ")} for what you reported: it runs after this card merges. ${finish}`;
+      return `${fixHere}boros filed ${filed.join(", ")} for what you reported: it runs after this card merges. ${finish}`;
     const why = `its fang found a bug that blocks ${blocks === "everything" ? "every card" : "it"}, filed as ${filed.join(", ")}`;
     const blocked = await this.park(project, card, sessionId, worktree, filed, why);
     if (!blocked) return null;
@@ -137,7 +243,7 @@ export class RunnerFindings {
       blocked.length > 0
         ? `${blockedNote(blocked)} If the bug still stops you, report blocked and say so.`
         : "";
-    return `${await this.catchUp(worktree, filed)}${stuck} ${finish}`;
+    return `${fixHere}${await this.catchUp(worktree, filed)}${stuck} ${finish}`;
   }
 
   /**

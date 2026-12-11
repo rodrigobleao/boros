@@ -171,7 +171,7 @@ export class RunnerReviewing {
         ),
         r.proof ?? "",
       );
-      const widened = await this.widenedFiles(project, this.current(project, card), worktree, base);
+      const widened = await this.scopeSections(project, card, worktree, base);
       const findings = await this.reviewRound(
         project,
         card,
@@ -225,6 +225,10 @@ export class RunnerReviewing {
       if (!report || this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
       await this.followUp(project, card, report.findings, fang, worktree, base);
+      const fixed = await this.fixDocDrift(project, card, fang, worktree, base, report);
+      if (!fixed || this.cancelledWhy(project, card))
+        return stopped(await this.cancelled(project, card, fang, worktree));
+      report = fixed;
       this.disputeFindings(project, card, r.pr, fang, report);
       if (report.status !== "done")
         return stopped(
@@ -283,7 +287,7 @@ export class RunnerReviewing {
       cardBrief(project, { ...current, risk }, { references: r.references, preyDir: this.d.preyDir }),
       r.proof ?? "",
     );
-    const widened = await this.widenedFiles(project, current, worktree, base);
+    const widened = await this.scopeSections(project, current, worktree, base);
     const findings = await this.reviewRound(
       project,
       card,
@@ -376,7 +380,8 @@ export class RunnerReviewing {
     ledger.save(key, settled.changed);
     const followUps = followUpsOf(sorted.preExisting);
     if (followUps.filed.length > 0)
-      await this.followUp(project, card, followUps.filed, fangId, worktree, base);
+      // Pre-existing problems are not this change's drift: none is refused, and none starts a round (ADR 0048).
+      await this.followUp(project, card, followUps.filed, fangId, worktree, base, "none", false);
     const posted = batchedReview({
       round,
       diff: review.diff,
