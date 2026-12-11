@@ -43,6 +43,8 @@ interface Watched {
   attempt: string;
   marker: string;
   wait: CardWait | null;
+  /** When the watch last saw progress (ms). */
+  progressAt: number;
 }
 
 /**
@@ -72,6 +74,12 @@ export class CardStallWatch {
     return this.watched.get(`${project}/${card}`)?.attempt ?? null;
   }
 
+  /** Whether the card showed progress after `at` (ms), or left the watched statuses: its stall is over. */
+  progressedSince(project: string, card: string, at: number): boolean {
+    const w = this.watched.get(`${project}/${card}`);
+    return w === undefined || w.progressAt > at;
+  }
+
   /** Sample every watched card of the project, and take the ladder step each one is due. */
   check(project: Project, cards: Card[]): StallStep[] {
     const steps: StallStep[] = [];
@@ -84,11 +92,17 @@ export class CardStallWatch {
       const wait = this.d.waiting(project.slug, card);
       let w = this.watched.get(key);
       if (!w) {
-        w = { attempt: `card:${key}@${this.d.now().toISOString()}`, marker, wait: null };
+        w = {
+          attempt: `card:${key}@${this.d.now().toISOString()}`,
+          marker,
+          wait: null,
+          progressAt: this.d.now().getTime(),
+        };
         this.watched.set(key, w);
         this.supervisor.start(w.attempt);
       } else if (w.marker !== marker || wait === "owned") {
         w.marker = marker;
+        w.progressAt = this.d.now().getTime();
         this.supervisor.event(w.attempt);
       }
       if (wait !== w.wait) {

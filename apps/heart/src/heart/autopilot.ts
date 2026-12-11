@@ -1,6 +1,7 @@
 import type { Card, Project } from "@boros/shared";
 import { IDLE_ANOMALY_MS, type IdleOutcome } from "../autopilot/anomaly";
 import type { CardWait } from "../autopilot/stall";
+import { type DetectorPass, lookbackMinutes, type TickInput } from "../detectors";
 import type { Heart } from "../heart";
 import { decideParallelism, type LoadSignals } from "../scheduler/parallel";
 import { unproducedContracts } from "../scheduler/preflight";
@@ -12,9 +13,19 @@ import { HEART_CARD } from "./support";
  * and the 'nothing running' anomaly check of eating projects.
  */
 export class HeartAutopilot {
-  /** Sample every project's cards in progress, in review or merging (the cache: the tick never waits on GitHub). */
-  watchStalls(this: Heart, projects: Project[]): void {
-    for (const project of projects) this.autopilot.watchStalls(project, this.cachedCards(project.slug));
+  /**
+   * The tick's one call to the detector registry (HEART-129): the stall watch, the 'nothing running' anomaly check and
+   * the circuit breakers, then the system-level detectors over the event log's recent window. A raised signal is
+   * logged once, whatever the ticks that see it again; a cleared one too.
+   */
+  detect(this: Heart, tick: Omit<TickInput, "now" | "events">): DetectorPass {
+    const now = this.now();
+    const events = this.eventWindow.read(now, lookbackMinutes(this.d.settings.get().detectors));
+    const pass = this.detectors.run({ ...tick, now, events });
+    for (const s of pass.raised)
+      this.d.log?.warn(`signal ${s.detector}:${s.key} (${s.severity}): ${s.summary}`);
+    for (const s of pass.cleared) this.d.log?.warn(`signal ${s.detector}:${s.key} is quiet again`);
+    return pass;
   }
 
   /**

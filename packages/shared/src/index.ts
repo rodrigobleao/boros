@@ -8,4 +8,5 @@ export * from "./queue";
 export * from "./routing";
 export * from "./settings";
 export * from "./shares";
+export * from "./signals";
 export * from "./spec";
