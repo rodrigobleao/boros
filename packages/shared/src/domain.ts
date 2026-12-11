@@ -318,6 +318,8 @@ export const AUDITED_ACTIONS = [
   "close_card",
   "retry_card",
   "reply_fang",
+  // One entry for every card it changed (HEART-136): `card` lists their ids, separated by ", ".
+  "set_priority",
   // The user's own actions on the sweep ledger from the digest (HEART-126): undone like a head's.
   "promote_sweep_item",
   "drop_sweep_item",

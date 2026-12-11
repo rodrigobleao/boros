@@ -1,4 +1,11 @@
-import { Card, EditCardRequest, type Project, type UndoEntry, withPriorityChange } from "@boros/shared";
+import {
+  Card,
+  cardPriority,
+  EditCardRequest,
+  type Project,
+  type UndoEntry,
+  withPriorityChange,
+} from "@boros/shared";
 import { undoAction } from "../digest/undo";
 import { Git } from "../git";
 import type { Heart } from "../heart";
@@ -61,6 +68,14 @@ export function holdsChanges(
 }
 
 const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Statuses whose cards set_priority changes: no fang runs them (HEART-136). */
+const SETTABLE = new Set<Card["status"]>(["backlog", "ready"]);
+
+const priorityText = (c: Card): string => `${cardPriority(c)}${c.rank ? ` · rank ${c.rank}` : ""}`;
+
+const samePriority = (a: Card, b: Card): boolean =>
+  cardPriority(a) === cardPriority(b) && (a.rank ?? null) === (b.rank ?? null);
 
 /**
  * What a card already shows of an action sent for it (FIX-132): the action is reported as done, not run again and
@@ -263,6 +278,11 @@ export class HeartActions {
         );
         const entry = this.audit(project.slug, updated.id, "update_card", describeAction(action), card);
         note(projectSlug, `Updated ${updated.id} (${changed}).${auditNote([entry.id])}`);
+        return;
+      }
+      case "set_priority": {
+        const project = this.ownProject(projectSlug);
+        note(projectSlug, await this.setPriorities(project, action));
         return;
       }
       case "promote_card": {
@@ -497,6 +517,99 @@ export class HeartActions {
     });
   }
 
+  /**
+   * set_priority (HEART-136): the priority and rank of several backlog or Ready cards, each issue rewritten, in one
+   * undo entry. An unknown, finished or running card refuses the whole action before anything changes; a write that
+   * fails puts back the cards already written. Resolves with the note for the head.
+   */
+  async setPriorities(
+    this: Heart,
+    project: Project,
+    action: Extract<HeadAction, { action: "set_priority" }>,
+  ): Promise<string> {
+    const all = new Map((await this.cards(project)).map((c) => [c.id, c]));
+    const refused = new Map<string, string[]>();
+    const refuse = (why: string, id: string): void => {
+      refused.set(why, [...(refused.get(why) ?? []), id]);
+    };
+    const wanted: Array<{ card: Card; updated: Card }> = [];
+    for (const want of action.cards) {
+      const card = all.get(want.card);
+      if (!card) refuse("unknown", want.card);
+      else if (card.status === "done" || card.status === "cancelled") refuse(card.status, card.id);
+      else if (this.running.has(`${project.slug}/${card.id}`) || !SETTABLE.has(card.status))
+        refuse("running or not in the backlog or Ready", `${card.id} (${card.status})`);
+      else
+        wanted.push({
+          card,
+          updated: withPriorityChange(card, { priority: want.priority, rank: want.rank }),
+        });
+    }
+    if (refused.size > 0)
+      throw new Error(
+        `set_priority changed nothing: ${[...refused].map(([why, ids]) => `${why}: ${ids.join(", ")}`).join("; ")}`,
+      );
+    const changing = wanted.filter(({ card, updated }) => !samePriority(card, updated));
+    const listed = (cards: Card[]): string => cards.map((c) => `${c.id} ${priorityText(c)}`).join(", ");
+    if (changing.length === 0)
+      return `${listed(wanted.map((w) => w.card))} already hold these priorities: set_priority had nothing left to do.`;
+    // Each write starts from the card as cached right now and changes only its priority and rank (FIX-131): the
+    // scheduler may start or change a listed card while earlier issues are written, and a copy read before those
+    // writes would put back its old status.
+    const priorityOf = (from: Card, to: Card): Card =>
+      withPriorityChange(this.cachedCard(project.slug, from.id) ?? from, {
+        priority: cardPriority(to),
+        rank: to.rank ?? null,
+      });
+    const written: Card[] = [];
+    const saved: Card[] = [];
+    for (const { card, updated } of changing) {
+      const fresh = priorityOf(card, updated);
+      try {
+        await this.backend.updateCard(project, fresh);
+      } catch (e) {
+        // One action, one outcome: the cards already written get their previous values back.
+        for (const before of written.reverse()) {
+          const restored = priorityOf(before, before);
+          await this.backend.updateCard(project, restored).then(
+            () => this.cacheCard(project.slug, restored),
+            (u) => this.problem(u, `restoring ${before.id}'s priority after a failed set_priority`),
+          );
+        }
+        throw new Error(
+          `set_priority changed nothing: writing ${card.id} failed: ${e instanceof Error ? e.message : String(e)}`,
+          { cause: e },
+        );
+      }
+      this.cacheCard(project.slug, fresh);
+      written.push(card);
+      saved.push(fresh);
+    }
+    for (const [i, { card }] of changing.entries()) {
+      const updated = saved[i] ?? card;
+      await this.backend
+        .comment(
+          project,
+          updated,
+          `### boros set this card's priority\n\n${priorityText(card)} → ${priorityText(updated)}.\n\n${action.reason}`,
+        )
+        .catch((e) => this.problem(e, `commenting on ${updated.id}'s priority`));
+      this.hub.publish(
+        { type: "card.updated", project: project.slug, cardId: updated.id, status: updated.status },
+        project.slug,
+      );
+    }
+    const ids = changing.map((c) => c.card.id);
+    const entry = this.audit(
+      project.slug,
+      ids.join(", "),
+      "set_priority",
+      describeAction(action),
+      changing.map((c) => c.card),
+    );
+    return `Set the priority of ${listed(saved)}.${auditNote([entry.id])}`;
+  }
+
   /** A card action a head ran without waiting goes in the undo log and the project's digest (ADR 0026). */
   audit(
     this: Heart,
@@ -504,7 +617,7 @@ export class HeartActions {
     card: string,
     action: UndoEntry["action"],
     summary: string,
-    before: Card | null,
+    before: Card | Card[] | null,
   ): UndoEntry {
     const entry = this.undoLog.record({ project, card, action, summary, before });
     this.hub.publish({ type: "digest.updated", project }, project);
