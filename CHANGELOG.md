@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.26] - 2026-12-11
+
+### Fixed
+
+- The head reads a project checkout nobody updates, so it plans on stale code (FIX-212)
+
 ## [0.4.25] - 2026-12-11
 
 ### Added
