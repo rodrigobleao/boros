@@ -87,6 +87,9 @@ export const QUARANTINE_REF = "quarantine:";
 /** Refs of cards an interview kept in the backlog (FIX-51): notes, recorded when it happens. */
 const KEPT_REF = "kept:";
 const recorded = (ref: string) => ref.startsWith(EXTENSION_REF) || ref.startsWith(RELEASE_REF);
+/** Kinds of routine items: they expire after notifications.routineExpiryDays (HEART-80); the others never do. */
+export const ROUTINE_KINDS = ["merged", "action", "note"] as const satisfies readonly DigestKind[];
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** Days of rates a digest shows. */
 const STAT_DAYS = 7;
 
@@ -138,7 +141,7 @@ export class DigestService {
   recordExtension(project: string, card: Pick<Card, "id">, detail: string): void {
     this.d.db.run(
       `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'action', ?, ?, ?, ?, ?)
-       ON CONFLICT(project, kind, ref) DO UPDATE SET detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, resolved = 0`,
+       ON CONFLICT(project, kind, ref) DO UPDATE SET detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, expired_at = NULL, resolved = 0`,
       project,
       `${EXTENSION_REF}${card.id}`,
       card.id,
@@ -158,7 +161,7 @@ export class DigestService {
   ): void {
     this.d.db.run(
       `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, ?, ?, NULL, ?, ?, ?)
-       ON CONFLICT(project, kind, ref) DO UPDATE SET title = excluded.title, detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, resolved = 0`,
+       ON CONFLICT(project, kind, ref) DO UPDATE SET title = excluded.title, detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, expired_at = NULL, resolved = 0`,
       project,
       release.undoable ? "action" : "note",
       `${RELEASE_REF}${release.tag}`,
@@ -172,7 +175,7 @@ export class DigestService {
   recordKept(project: string, card: Pick<Card, "id" | "title">, why: string): void {
     this.d.db.run(
       `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'note', ?, ?, ?, ?, ?)
-       ON CONFLICT(project, kind, ref) DO UPDATE SET title = excluded.title, detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, resolved = 0`,
+       ON CONFLICT(project, kind, ref) DO UPDATE SET title = excluded.title, detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, expired_at = NULL, resolved = 0`,
       project,
       `${KEPT_REF}${card.id}`,
       card.id,
@@ -275,7 +278,7 @@ export class DigestService {
             );
           else if (row.resolved === 1)
             this.d.db.run(
-              "UPDATE digest_items SET title = ?, detail = ?, created_at = ?, acknowledged_at = NULL, resolved = 0 WHERE project = ? AND kind = ? AND ref = ?",
+              "UPDATE digest_items SET title = ?, detail = ?, created_at = ?, acknowledged_at = NULL, expired_at = NULL, resolved = 0 WHERE project = ? AND kind = ? AND ref = ?",
               c.title,
               c.detail,
               at,
@@ -303,8 +306,28 @@ export class DigestService {
               r.ref,
             );
       }
+      this.expire(project);
     });
     return sources;
+  }
+
+  /**
+   * Acknowledge, as expired, the open routine items (merged, action, note) created more than
+   * notifications.routineExpiryDays ago (HEART-80). Their sources are untouched: an expired action stays in the undo
+   * log and can still be undone.
+   */
+  private expire(project: string): void {
+    const now = this.d.now();
+    const cutoff = new Date(now.getTime() - this.d.settings().routineExpiryDays * DAY_MS).toISOString();
+    this.d.db.run(
+      `UPDATE digest_items SET acknowledged_at = ?, expired_at = ?
+       WHERE project = ? AND acknowledged_at IS NULL AND kind IN (${ROUTINE_KINDS.map(() => "?").join(", ")}) AND created_at < ?`,
+      now.toISOString(),
+      now.toISOString(),
+      project,
+      ...ROUTINE_KINDS,
+      cutoff,
+    );
   }
 
   /** The project's flow metrics over the last 7 days: what the digest shows and the metrics API returns. */

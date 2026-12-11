@@ -256,6 +256,9 @@ notifications:
     breaker.opened: active
   # Each project's daily digest (local HH:MM); null sends it when the sleep period ends.
   digestAt: null
+  # Days an open routine digest item (merged card, action, note) stays in the inbox before it expires by itself;
+  # failures, parked cards and decisions never expire.
+  routineExpiryDays: 7
 
 transcripts:
   retentionDays: 30

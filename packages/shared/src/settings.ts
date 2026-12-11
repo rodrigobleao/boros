@@ -442,6 +442,8 @@ export const SettingsSchema = z.object({
     events: z.record(EventName, NotificationLevel),
     /** When each project's daily digest is sent (local HH:MM); null: when the sleep period ends. */
     digestAt: time.nullable(),
+    /** Days an open routine digest item (merged, action, note) stays before boros acknowledges it as expired. */
+    routineExpiryDays: z.number().int().min(1).default(7),
   }),
   transcripts: z.object({ retentionDays: z.number().int().min(1), maskSecrets: z.boolean() }),
   /** What boros may keep on disk (principle 9): the hourly janitor enforces it. */

@@ -273,6 +273,33 @@ describe("audit instead of approval (ADR 0026)", () => {
     expect(await t.nextTurn()).toContain("The user undid U-1");
   });
 
+  it("undoes an action whose digest item expired after routineExpiryDays (HEART-80)", async () => {
+    let now = new Date(2026, 11, 3, 12);
+    let asked = false;
+    const create = block({ action: "create_cards", cards: [newCard("APP-1")] });
+    const env = setup(
+      {
+        respond: () => {
+          if (asked) return "ok";
+          asked = true;
+          return create;
+        },
+      },
+      undefined,
+      { now: () => now },
+    );
+    await env.heart.chat(env.heart.head("app").id, "do it");
+    const [before] = env.heart.undoLog.list("app", true);
+    expect(before?.id).toBe("U-1");
+    expect((await env.heart.digestOf("app")).items.map((i) => i.ref)).toContain("U-1");
+    now = new Date(2026, 11, 11, 12);
+    expect((await env.heart.digestOf("app")).items.map((i) => i.ref)).not.toContain("U-1");
+    expect(env.heart.undoLog.list("app", true)).toEqual([before]);
+    const entry = await env.heart.undo("U-1");
+    expect(entry.undoNote).toBe("APP-1 was cancelled.");
+    expect(env.backend.cards.get("app/APP-1")?.status).toBe("cancelled");
+  });
+
   it("cancels a created card that already started, saying its work stays on its branch", async () => {
     const t = planningHead();
     await t.create(newCard("APP-1"));

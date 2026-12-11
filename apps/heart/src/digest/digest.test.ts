@@ -46,14 +46,14 @@ const action = (id: string, undoable = true): UndoEntry => ({
 const blocked = { id: "APP-3", title: "Card APP-3", status: "blocked" } as Card;
 
 /** A digest service over one project, with a clock the test moves and sources it changes. */
-function setup(db = new Db(":memory:"), digestAt: string | null = null) {
+function setup(db = new Db(":memory:"), digestAt: string | null = null, routineExpiryDays = 7) {
   // 2026-12-03 is a Thursday: 07:00 is sleep, 08:30 is awake (brain/defaults.yaml).
   let now = new Date(2026, 11, 3, 7, 0);
   const sources: DigestSources = { decisions: [], actions: [], stuck: [], idle: [], quota: [] };
   const sent: Array<{ project: string; body: string; url: string }> = [];
   const digest = new DigestService({
     db,
-    settings: () => ({ ...defaults.notifications, digestAt }),
+    settings: () => ({ ...defaults.notifications, digestAt, routineExpiryDays }),
     projects: () => ["app"],
     sources: async () => sources,
     send: (project, _title, body, url) => sent.push({ project, body, url }),
@@ -118,6 +118,86 @@ describe("the digest", () => {
     expect((await t.digest.view("app")).items).toEqual([]);
     t.sources.stuck.push({ card: blocked, why: "CI failed again" });
     expect((await t.digest.view("app")).items[0]?.detail).toBe("CI failed again");
+  });
+
+  describe("routine expiry (HEART-80)", () => {
+    const expiredAt = (t: ReturnType<typeof setup>, ref: string) =>
+      t.db.get<{ expired_at: string | null; acknowledged_at: string | null }>(
+        "SELECT expired_at, acknowledged_at FROM digest_items WHERE ref = ?",
+        ref,
+      );
+
+    it("defaults routineExpiryDays to 7 in brain/defaults.yaml", () => {
+      expect(defaults.notifications.routineExpiryDays).toBe(7);
+    });
+
+    it("keeps merged, action and note items open one day before routineExpiryDays", async () => {
+      const t = setup();
+      t.sources.actions.push(action("U-1"));
+      t.digest.recordMerged("app", { id: "APP-4", title: "Card APP-4" });
+      t.digest.recordNote("app", { ref: "n-1", title: "A note", detail: "" });
+      await t.digest.sync("app");
+      t.at(9, 7); // 6 days later
+      expect((await t.digest.view("app")).items.map((i) => i.ref)).toEqual(["U-1", "n-1", "APP-4"]);
+      expect(expiredAt(t, "U-1")?.expired_at).toBeNull();
+    });
+
+    it("keeps routine items open at exactly routineExpiryDays", async () => {
+      const t = setup();
+      t.digest.recordMerged("app", { id: "APP-4", title: "Card APP-4" });
+      t.at(10, 7); // exactly 7 days later
+      expect((await t.digest.view("app")).items.map((i) => i.ref)).toEqual(["APP-4"]);
+    });
+
+    it("expires merged, action and note items one day after routineExpiryDays, recording when", async () => {
+      const t = setup();
+      t.sources.actions.push(action("U-1"));
+      t.digest.recordMerged("app", { id: "APP-4", title: "Card APP-4" });
+      t.digest.recordNote("app", { ref: "n-1", title: "A note", detail: "" });
+      await t.digest.sync("app");
+      t.at(11, 7); // 8 days later
+      await t.digest.sync("app");
+      const at = new Date(2026, 11, 11, 7).toISOString();
+      for (const ref of ["U-1", "APP-4", "n-1"])
+        expect(expiredAt(t, ref)).toEqual({ expired_at: at, acknowledged_at: at });
+      expect((await t.digest.view("app")).items).toEqual([]);
+    });
+
+    it("never expires failure, parked or decision items", async () => {
+      const t = setup();
+      t.sources.stuck.push(
+        { card: blocked, why: "CI failed" },
+        { card: { id: "APP-6", title: "Card APP-6", status: "needs_decision" } as Card, why: "asks" },
+      );
+      t.sources.decisions.push(decision("D-1"));
+      await t.digest.sync("app");
+      t.at(30, 7);
+      expect((await t.digest.view("app")).items.map((i) => [i.kind, i.ref])).toEqual([
+        ["decision", "D-1"],
+        ["failure", "APP-3"],
+        ["parked", "APP-6"],
+      ]);
+      expect(expiredAt(t, "D-1")?.expired_at).toBeNull();
+    });
+
+    it("follows the setting's value", async () => {
+      const t = setup(new Db(":memory:"), null, 2);
+      t.digest.recordMerged("app", { id: "APP-4", title: "Card APP-4" });
+      t.at(4, 7);
+      expect((await t.digest.view("app")).items).toHaveLength(1);
+      t.at(6, 7);
+      expect((await t.digest.view("app")).items).toEqual([]);
+    });
+
+    it("reopens an expired item recorded again, without its expiry", async () => {
+      const t = setup();
+      t.digest.recordKept("app", { id: "APP-7", title: "Card APP-7" }, "too vague");
+      t.at(11, 7);
+      expect((await t.digest.view("app")).items).toEqual([]);
+      t.digest.recordKept("app", { id: "APP-7", title: "Card APP-7" }, "still vague");
+      expect((await t.digest.view("app")).items.map((i) => i.ref)).toEqual(["kept:APP-7"]);
+      expect(expiredAt(t, "kept:APP-7")?.expired_at).toBeNull();
+    });
   });
 
   it("reaches inbox zero item by item or in a batch, and refuses items that are not open", async () => {
