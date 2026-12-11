@@ -283,6 +283,20 @@ load or build is tried again an hour later and blocked only after three failed t
 undid is not tried again. Blocked tags are listed in `~/.boros/release-blocked.json`. To correct a release that runs
 but misbehaves, merge a `FIX` card or ship a rescue: it is released at once.
 
+**Proving a new release** (ADR 0076): after a self-update the boot counts as healthy only once every project listed its
+cards from GitHub, wrote and read back a harmless value (an outbox entry, removed in the same transaction) and the
+heart ran one full tick, and no burst of identical `heart.problem` came in the first 5 minutes (5 of the same). A
+probe that fails three times while the network is up, or a burst, checkpoints the running cards and restarts the heart;
+the boot guard then rolls back exactly as for a release that did not stay up, and the rolled-back heart sends one
+`heart.problem` naming the reason. During an outage the probe waits for the connection. `boros updated itself` comes
+after those 5 minutes.
+
+**GitHub contract suite:** `.github/workflows/github-contract.yml` runs `pnpm test:contract` daily (or by hand): the
+same scenario on the GitHub fake the tests use and on GitHub, against the sandbox repository named by the
+`BOROS_CONTRACT_REPO` variable, with the `BOROS_CONTRACT_TOKEN` secret (scopes `repo` and `project`). Without the
+secret the run is skipped with a notice. When the fake and GitHub disagree it files one FIX card on boros's board (or
+comments on the one still open) and fails.
+
 - **Two consecutive failing dailies** (the failing release and the one before it were both rolled back) send the heart
   back to the newest stable release instead, and it takes no daily older than the failing one again.
 - **Migrations are additive** (ADR 0061): they add tables, columns and indexes, so an older release runs on the newer
