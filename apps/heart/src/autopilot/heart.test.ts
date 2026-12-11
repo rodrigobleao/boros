@@ -1,8 +1,13 @@
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, newCard, report, setup, stopHeart } from "../../test/heart-setup";
+import { approve, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
 import type { FakeScript } from "../runtimes/fake";
+import { DbStepJournal } from "../supervision/journal";
+import { IDLE_ANOMALY_MS } from "./anomaly";
 import { LADDER_GRACE_MS } from "./ladder";
+import { CARD_STALL_MINUTES } from "./stall";
+
+const STALL_MS = CARD_STALL_MINUTES * 60_000;
 
 afterEach(stopHeart);
 
@@ -108,5 +113,128 @@ describe("autopilot in the heart's tick (FIX-61)", () => {
     await t.later(0);
     expect(t.status()).toBe("ready");
     expect(t.heart.autopilot.store.last("app", "APP-1", "unrecorded")?.step).toBe("rewrite");
+  });
+});
+
+describe("autopilot: cards blocked before it existed (FIX-189)", () => {
+  it("puts a card blocked before the feature existed on the ladder at the first tick, without any seen row", async () => {
+    const t = await heartWith({ respond: () => approve }, "blocked");
+    // Blocked before the autopilot: no recovery record, and its migration never saw it.
+    expect(t.db.get("SELECT 1 AS x FROM autopilot_seen WHERE card_id = 'APP-1'")).toBeUndefined();
+    await t.later(0);
+    expect(t.status()).toBe("ready");
+    expect(t.heart.autopilot.store.last("app", "APP-1", "unrecorded")?.step).toBe("rewrite");
+  });
+
+  it("gives a card blocked after its first pass the grace", async () => {
+    const t = await heartWith({ respond: () => approve }, "ready");
+    await t.later(0);
+    const card = t.backend.cards.get("app/APP-1");
+    if (!card) throw new Error("APP-1 is missing");
+    await t.heart.setCardStatus(t.project, card, "blocked");
+    await t.later(0);
+    expect(t.status()).toBe("blocked");
+  });
+});
+
+describe("autopilot: stalled cards climb the supervision ladder (FIX-189)", () => {
+  /** APP-1 left in progress with nothing running it: no event, no session, no queue entry. */
+  async function stalled(script: FakeScript = { respond: () => report("blocked", { summary: "stop" }) }) {
+    const t = await heartWith(script, "in_progress");
+    // The watch reads the card cache, as warm in a running heart as after this read.
+    await t.heart.cards(t.project);
+    const steps = () => {
+      const attempt = t.heart.autopilot.stalls.attemptOf("app", "APP-1");
+      return attempt ? new DbStepJournal(t.db).steps(attempt).map((s) => s.step) : [];
+    };
+    return { ...t, steps };
+  }
+
+  it("nudges a card in progress with no progress event for 30 minutes, then kills and resumes it", async () => {
+    const t = await stalled();
+    await t.later(0);
+    await t.later(STALL_MS - 60_000);
+    expect(t.steps()).toEqual([]);
+    await t.later(60_000);
+    expect(t.steps()).toEqual(["nudge"]);
+    expect(t.fangs()).toHaveLength(0);
+
+    await t.later(STALL_MS);
+    expect(t.steps()).toEqual(["nudge", "kill-and-resume"]);
+    await t.heart.idle();
+    // Resumed by the tick itself, though the project does not eat.
+    expect(t.fangs().length).toBeGreaterThan(0);
+  });
+
+  it("escalates a card that stays stalled after a kill-and-resume: blocked, and the escalation ladder picks it up", async () => {
+    const t = await stalled();
+    // Its resume never starts: the card stays stalled.
+    t.heart.launch = () => {};
+    await t.later(0);
+    await t.later(STALL_MS);
+    await t.later(STALL_MS);
+    await t.later(STALL_MS);
+    expect(t.steps()).toEqual(["nudge", "kill-and-resume", "escalate"]);
+    await until(() => t.status() === "blocked");
+    expect(t.heart.recovery.get("app", "APP-1")).toMatchObject({ cause: "stalled", dueAt: null });
+
+    await t.later(LADDER_GRACE_MS);
+    expect(t.status()).toBe("ready");
+    expect(t.heart.autopilot.store.last("app", "APP-1", "stalled")?.step).toBe("rewrite");
+  });
+
+  it("never stalls a card waiting for the quota", async () => {
+    const t = await stalled();
+    t.heart.wakeups.schedule({
+      project: "app",
+      card: "APP-1",
+      runtime: null,
+      window: "session",
+      wakeAt: "2026-12-11T10:00:00.000Z",
+      parked: false,
+      attempts: 0,
+      loops: 0,
+    });
+    await t.later(0);
+    await t.later(3 * STALL_MS);
+    expect(t.steps()).toEqual([]);
+  });
+});
+
+describe("autopilot: the nothing-running anomaly check (FIX-189)", () => {
+  it("starts a card after two minutes of Ready cards, quota available and nothing running while eating", async () => {
+    const t = await heartWith({ respond: () => report("blocked", { summary: "stop" }) });
+    // The scheduler's bug: its fair share never names a project.
+    t.heart.economy.next = () => null;
+    t.heart.economy.setEat("app", "eating", null);
+    await t.later(0);
+    await t.later(IDLE_ANOMALY_MS - 1000);
+    expect(t.fangs()).toHaveLength(0);
+    await t.later(1000);
+    await t.heart.idle();
+    expect(t.fangs()).toHaveLength(1);
+  });
+
+  it("files a bug when no card can start and nothing explains why", async () => {
+    const t = await heartWith({ respond: () => approve });
+    t.heart.economy.next = () => null;
+    t.heart.launch = () => {};
+    t.heart.economy.setEat("app", "eating", null);
+    await t.later(0);
+    await t.later(IDLE_ANOMALY_MS);
+    await until(() =>
+      t.heart.notifier.list().some((n) => n.event === "heart.problem" && n.title.includes("idle anomaly")),
+    );
+    expect(t.fangs()).toHaveLength(0);
+  });
+
+  it("does nothing while the project does not eat", async () => {
+    const t = await heartWith({ respond: () => approve });
+    t.heart.economy.next = () => null;
+    await t.later(0);
+    await t.later(2 * IDLE_ANOMALY_MS);
+    await t.heart.idle();
+    expect(t.fangs()).toHaveLength(0);
+    expect(t.status()).toBe("ready");
   });
 });

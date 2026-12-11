@@ -687,6 +687,8 @@ export class HeartScheduling {
       await this.startDueRetries(projects);
       // Blocked cards with no automatic retry left climb the escalation ladder, in the background (FIX-61).
       void this.autopilot.climb(projects, (p) => this.cards(p));
+      // Cards in progress, in review or merging with no progress event climb the supervision ladder (FIX-189).
+      this.watchStalls(projects);
     }
     this.resumeMigrations(projects);
     await this.readQuotas(false);
@@ -805,6 +807,9 @@ export class HeartScheduling {
             !this.ciHealth.paused(c.project),
         );
     }
+
+    // Ready cards, quota available and nothing running in an eating project: start one, or file the bug (FIX-189).
+    this.checkIdle(projects, cardsBy, holding || diskLow !== null);
 
     // A project held by a kill switch or an open breaker keeps its eat: its cards start once the hold ends (HEART-36).
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0 || this.safety.holdsEat(p), states);
