@@ -6,6 +6,18 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.19] - 2026-12-11
+
+### Added
+
+- Event log: system events for heart lifecycle, eat and quota, holds, commands, user messages and notifications (HEART-138)
+- Event log: paged API, live socket stream and documentation (HEART-139)
+- Turn the heart's own failure cards into eval cases (HEART-62)
+
+### Fixed
+
+- Eval checks have no time limit, so a hung check blocks the run (FIX-204)
+
 ## [0.4.18] - 2026-12-11
 
 ### Added
