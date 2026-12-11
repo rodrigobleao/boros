@@ -236,7 +236,15 @@ reads take only what was appended since) and, for the heart's own checks, the ti
   or half-open circuit breaker), then the system-level ones read from the event log, with thresholds in the
   `detectors` settings: `throughput` (cards started and none merged, a merge being a card's move to done), `bursts` (several cards of a project blocked at
   once), `shared-causes` (several cards blocked right after one release, outage, quota refusal or budget hold) and
-  `flapping` (a card entering the same status again and again, or the connection changing often).
+  `flapping` (a card entering the same status again and again, or the connection changing often), and last
+  `waiting-on-human` (HEART-155): a card blocked or in needs_decision, or an eating (or finished) project with Ready
+  cards and nothing running, for longer than `detectors.waitingOnHuman.minutes` (15) with no automatic retry, quota
+  pause or update pending. It reads the tick's cards, or the stored ones of a project that does not eat, and the
+  heart's facts (`HeartWaitingOnHuman.waitFacts`: recorded stops, pending retries and quota wake-ups, the eat). Each
+  case is claimed once in the kv table (`waiting-on-human.acted.<case>`), so neither later ticks nor a restart act on
+  it again; the heart then wakes the project's head with the stop reason, the recovery plan and what it waits for,
+  files a FIX card when the heart itself is the cause (a block with no recorded stop, a question no run waits for,
+  Ready cards nothing explains), and records a digest note with what the head did (its audited actions since).
 - **Adding a detector:** write `detectors/<name>.ts` exporting a function that returns a `Detector` (its thresholds
   from a settings getter, so a change applies without a restart), with a test fed with recorded events that fires it
   and one that shows it stays quiet on healthy input (`detectors/events.test.ts` records them through the real event

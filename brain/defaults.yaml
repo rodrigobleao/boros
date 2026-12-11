@@ -423,6 +423,10 @@ detectors:
     windowMinutes: 60
     repeats: 3
     connectivityChanges: 6
+  # A card blocked or in needs_decision, or an eating (or finished) project with Ready cards and nothing running, for
+  # this long with no automatic retry, quota pause or update pending: boros wakes the project's head (HEART-155).
+  waitingOnHuman:
+    minutes: 15
 
 # Widening a card's write scope. A fang's request for paths inside the repository that match no protected pattern
 # and no running card's write scope is granted at once; anything else goes to the judge.
