@@ -355,6 +355,9 @@ describe("a worktree removal cut short (FIX-194)", () => {
   /** A clone and a worktree of it on its own branch, holding one tracked file. */
   function added(): { code: string; worktree: string; tip: () => string } {
     const { code } = repo();
+    // keepWork commits with the repository's own identity, and CI has no global one.
+    git(code, "config", "user.name", "t");
+    git(code, "config", "user.email", "t@t");
     writeFileSync(join(code, TRACKED), "tracked\n");
     git(code, "add", "-A");
     git(code, "commit", "-qm", "a tracked file");
