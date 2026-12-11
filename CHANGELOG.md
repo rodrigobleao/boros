@@ -6,6 +6,16 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.25] - 2026-12-11
+
+### Added
+
+- Chat keeps the unsent draft when the user leaves and comes back (UI-48)
+
+### Fixed
+
+- cardOfSubject only recognises AREA-N card ids (FIX-215)
+
 ## [0.4.24] - 2026-12-11
 
 ### Added
