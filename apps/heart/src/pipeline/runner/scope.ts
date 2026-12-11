@@ -45,6 +45,18 @@ const OVERLAP_WAITS = 3;
 /** What became of files outside the write scope that only running cards' scopes kept from being granted. */
 export type OverlapWait = { kind: "widened"; card: Card } | { kind: "stop" } | { kind: "cancelled" };
 
+/** Per runner, the cards about to park for overlapping running cards (project/card -> the cards they wait for). */
+const OVERLAP_WAITING = new WeakMap<object, Map<string, string[]>>();
+
+function overlapWaits(runner: object): Map<string, string[]> {
+  let waits = OVERLAP_WAITING.get(runner);
+  if (!waits) {
+    waits = new Map();
+    OVERLAP_WAITING.set(runner, waits);
+  }
+  return waits;
+}
+
 /** Widening a card's write scope while its fang runs. */
 export class RunnerScope {
   /**
@@ -148,11 +160,16 @@ export class RunnerScope {
         return { kind: "widened", card: widened };
       }
       if (round === OVERLAP_WAITS) return { kind: "stop" };
-      // Two cards waiting for each other would wait forever.
-      const waitsForThis = [...this.parked.values()].some(
-        (p) => p.project === project.slug && overlaps.includes(p.card) && p.waitFor.includes(card.id),
-      );
+      // Two cards waiting for each other would wait forever. Checked and claimed with no await between, against the
+      // cards parked and those about to park (park awaits before it registers the card).
+      const waits = overlapWaits(this);
+      const key = `${project.slug}/${card.id}`;
+      const waitsForThis = [
+        ...[...this.parked.values()].map((p) => ({ key: `${p.project}/${p.card}`, waitFor: p.waitFor })),
+        ...[...waits.entries()].map(([k, waitFor]) => ({ key: k, waitFor })),
+      ].some((p) => overlaps.some((id) => p.key === `${project.slug}/${id}`) && p.waitFor.includes(card.id));
       if (waitsForThis) return { kind: "stop" };
+      waits.set(key, overlaps);
       const files = paths
         .filter((p) => p.overlaps.length > 0)
         .map((p) => p.path)
@@ -164,7 +181,7 @@ export class RunnerScope {
         worktree,
         overlaps,
         `it changed ${files}, in the write scope of running card ${overlaps.join(", ")}; its scope is widened with them once ${overlaps.length === 1 ? "that card ends" : "those cards end"}`,
-      );
+      ).finally(() => waits.delete(key));
       if (blocked === null) return { kind: "cancelled" };
       this.d.sessions.setState(sessionId, "waiting_user");
       for (const id of overlaps) ended.add(id);
