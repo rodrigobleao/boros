@@ -12,6 +12,23 @@ import type {
   RawIssue,
 } from "./port";
 
+/** Names of a GitHub Projects board's built-in fields: GitHub refuses a custom field with one of them. */
+const RESERVED_FIELD_NAMES = new Set([
+  "title",
+  "assignees",
+  "status",
+  "labels",
+  "linked pull requests",
+  "milestone",
+  "repository",
+  "reviewers",
+  "parent issue",
+  "sub-issues progress",
+  "type",
+  "tracks",
+  "tracked by",
+]);
+
 interface FakeIssue {
   repo: string;
   nodeId: string;
@@ -355,6 +372,11 @@ export class FakeIssues implements GitHubIssues {
   }
 
   async createField(boardId: string, name: string, options: string[]): Promise<BoardField> {
+    // GitHub refuses a field named like one of a board's built-in fields, whatever the case.
+    if (RESERVED_FIELD_NAMES.has(name.toLowerCase()))
+      throw new Error(
+        "Request failed due to following response errors:\n - Name cannot have a reserved value",
+      );
     this.writes.push(`createField ${boardId} ${name}`);
     const field: BoardField = {
       id: `F_${this.next()}`,

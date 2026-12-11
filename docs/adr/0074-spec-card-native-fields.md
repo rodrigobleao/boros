@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-11
 - Extends: [0037](0037-github-native-fields.md) (the board's fields, and where type and risk live)
+- Superseded in part by: [0075](0075-board-field-card-type.md) (the `Type` field is named `Card type`)
 
 ## Context
 
