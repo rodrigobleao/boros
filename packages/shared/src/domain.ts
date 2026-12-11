@@ -68,6 +68,8 @@ export const Card = z.object({
   risk: Risk,
   status: CardStatus,
   version: z.string(),
+  priority: z.enum(["critical", "high", "normal", "low"]).default("normal"),
+  rank: z.number().int().positive().nullable().default(null),
   priorityCritical: z.boolean().default(false),
   skills: z.array(z.string()),
   dependsOn: z.array(z.string()),
