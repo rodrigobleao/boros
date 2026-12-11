@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CardStatus } from "@boros/shared";
+import { type AttemptState, CardAttempts, type CardStatus, type SessionInfo } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { setup as heartSetup, report, stopHeart } from "../../test/heart-setup";
 import type { Heart } from "../heart";
@@ -151,5 +151,60 @@ describe("the sweep ledger in the digest (HEART-126)", () => {
     const r = await t.post(`/api/projects/app/sweep/${t.item.id}/drop`, { reason: "  " });
     expect(r.status).toBe(400);
     expect(t.env.heart.sweep.get("app", t.item.id)?.status).toBe("open");
+  });
+});
+
+/** The app over a fake heart whose sessions are the given ones, with the supervision's state of each. */
+function attemptsSetup(sessions: Array<Partial<SessionInfo>>, states: Record<string, AttemptState>) {
+  const listed: string[] = [];
+  const heart = {
+    sessions: {
+      list: (project: string | null) => {
+        listed.push(String(project));
+        return sessions;
+      },
+      attemptState: (id: string) => states[id] ?? null,
+    },
+  };
+  const { app } = createApp({
+    heart: heart as unknown as Heart,
+    settings: {} as never,
+    passkeys: {} as never,
+    uiDist: join(tmpdir(), "no-ui"),
+    settingsRepo: tmpdir(),
+    authDisabled: true,
+  });
+  return { app, listed };
+}
+
+describe("card attempt states (HEART-124)", () => {
+  it("answers each card's attempt state from the project's live supervised sessions", async () => {
+    const t = attemptsSetup(
+      [
+        { id: "f1", cardId: "APP-1", kind: "fang", state: "running" },
+        { id: "c2", cardId: "APP-2", kind: "chew", state: "running" },
+        { id: "h1", cardId: null, kind: "head", state: "running" },
+      ],
+      { f1: "stalled", c2: "waiting-quota", h1: "working" },
+    );
+    const r = await t.app.request("/api/projects/app/attempts");
+    expect(r.status).toBe(200);
+    expect(CardAttempts.parse(await r.json())).toEqual([
+      { cardId: "APP-1", state: "stalled", sessionId: "f1", kind: "fang" },
+      { cardId: "APP-2", state: "waiting-quota", sessionId: "c2", kind: "chew" },
+    ]);
+    expect(t.listed).toEqual(["app"]);
+  });
+
+  it("leaves out a card whose session ended or is not supervised", async () => {
+    const t = attemptsSetup(
+      [
+        { id: "f1", cardId: "APP-1", kind: "fang", state: "ended" },
+        { id: "f2", cardId: "APP-2", kind: "fang", state: "running" },
+      ],
+      { f1: "working" },
+    );
+    const r = await t.app.request("/api/projects/app/attempts");
+    expect(await r.json()).toEqual([]);
   });
 });

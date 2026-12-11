@@ -40,6 +40,12 @@ words come from the snake.
 | **write scope** | The files a card may change (`repo:glob`); two cards with overlapping scopes never run together |
 | **lease** | The lock a running card holds on its write scope |
 | **sweep ledger** | Small findings of fangs (documentation drift, cleanups) recorded per project instead of becoming FIX cards; a bug, or a finding that blocks anything, is always a card |
+| **supervision** | The heartbeat boros keeps on every agent attempt: it reads what the agent does, and nudges, restarts or gives up an agent that stops making progress |
+| **attempt** | One run of an agent session under supervision, from its first supervised turn until it ends or is given up; a wrap-up resumes the same attempt |
+| **attempt state** | What an attempt does now, shown on the board and in the card modal: working, running a tool, waiting for the model, for quota, for the network or for the user, or stalled |
+| **stalled** | An attempt with no progress for `supervision.stallMinutes` (a tool: no CPU and no output for `supervision.toolStallMinutes`); waits never count |
+| **ladder** | What the supervision does with a stalled attempt, step by step: nudge, kill and resume, escalate; at the attempt cap, resume with a wrap-up, then escalate |
+| **attempt cap** | The most active time one attempt may take (`supervision.attemptCapMinutes`) before it must wrap up |
 | **handoff** | The pack that lets another model or a later session continue a card |
 | **frozen contract** | An interface (API, schema, event) in code whose producing card is done; consumers may then run in parallel |
 | **risk** | low, medium or high; high needs your approval to merge |

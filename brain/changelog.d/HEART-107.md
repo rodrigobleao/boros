@@ -15,6 +15,9 @@
 - Rescues and interviews (a card's head chat) run under the same supervision ladder and attempt cap (HEART-123). Time
   waiting for the user, or for an interview's quota pause, never counts toward a stall or the cap; an interview the
   supervision gives up leaves its lick all slot, says why in its chat and is listed in the digest.
+- The board and the card modal show each card's attempt state (working, running a tool, thinking, waiting for quota,
+  the network or the user, stalled), from `GET /api/projects/:slug/attempts`; architecture, operations and the
+  glossary describe the supervision layer and its settings (HEART-124).
 
 ### Removed
 - `cards.stallMinutes`: it is `supervision.stallMinutes` now; an older settings file's value moves there on load

@@ -1,9 +1,10 @@
-import { BacklogLane, type Card, CardCost, CardDetails } from "@boros/shared";
+import { BacklogLane, type Card, CardAttempts, CardCost, CardDetails } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { type AttemptView, cardAttemptView } from "../lib/attempt-state";
 import { retryBlocked, saveEdit } from "../lib/board-actions";
 import { useOptimisticBoard } from "../lib/board-react";
 import {
@@ -183,6 +184,30 @@ export function CardActions({
   );
 }
 
+/**
+ * What each card's agent attempt is doing now (HEART-124), shared by the board and the card modal. Polled: a stall
+ * is the supervision's reading of time passing, which no event announces.
+ */
+export function useCardAttempts(project: string) {
+  return useQuery({
+    queryKey: ["attempts", project],
+    queryFn: async () =>
+      CardAttempts.parse(await api("GET", `/api/projects/${encodeURIComponent(project)}/attempts`)),
+    refetchInterval: 15_000,
+  });
+}
+
+/** A card's attempt state: a dot and its label, with what it means as the tooltip. */
+export function AttemptChip({ view }: { view: AttemptView }) {
+  return (
+    <span title={view.detail} className={clsx("inline-flex items-center gap-1", view.className)}>
+      <span aria-hidden="true" className={clsx("size-2 rounded-full", view.dot)} />
+      <span>{view.label}</span>
+      <span className="sr-only">: {view.detail}</span>
+    </span>
+  );
+}
+
 /** What the card actually cost so far, per phase. */
 function useCardCost(project: string, id: string) {
   return useQuery({
@@ -358,6 +383,8 @@ export function CardDetailsModal({
   const ref = useRef<HTMLDialogElement>(null);
   const details = useCardDetails(project, card.id);
   const cost = useCardCost(project, card.id);
+  const attempts = useCardAttempts(project);
+  const attempt = cardAttemptView(attempts.data, card.id);
   const pending = useIsPending(project, card.id);
   // The card as it was when editing started; null while viewing.
   const [editing, setEditing] = useState<Card | null>(() => (startEditing && isEditable(card) ? card : null));
@@ -410,6 +437,12 @@ export function CardDetailsModal({
             <>
               <section className="mb-4">
                 <h3 className="mb-2 font-semibold">Live state</h3>
+                {attempt && (
+                  <p className="mb-2">
+                    <span className="text-muted">Agent: </span>
+                    <AttemptChip view={attempt} />
+                  </p>
+                )}
                 {details.isPending && (
                   <p role="status" className="text-muted">
                     Loading…

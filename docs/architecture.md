@@ -92,6 +92,20 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   lets the rest of the heart await each turn. With the supervisor, it attaches again after a restart (`reattach`) and
   marks sessions lost when the supervisor goes away. A project has several head chats (Boros Head, card chats, free chats;
   `sessions/chats.ts`, ADR 0027); head action results and pending actions are routed to the session that sent them.
+- **Supervision** (`supervision/`, HEART-107, HEART-122, HEART-123): a heartbeat per agent attempt of fangs, chews,
+  judges, rescues and interviews. `attempt.ts` hears the session's events and samples its agent's and tool's processes
+  (`processes.ts`, a pid told apart from a reused one by its start time) and classifies the attempt into an **attempt
+  state**: `working`, `running-tool`, `waiting-model`, `waiting-quota`, `waiting-network`, `waiting-user` or
+  `stalled`. Progress is an agent event, a change of activity, a tool that used CPU or wrote output, or the end of a
+  wait; waits never count toward a stall or the cap. `ladder.ts` decides on each sample: a stalled agent is nudged in
+  its own session, then killed and resumed in place, then escalated; a tool with no CPU and no output is killed with
+  its process tree; an attempt at its cap is checkpointed and resumes with a wrap-up, and a second cap escalates.
+  Each step is recorded in `supervision_steps` (`journal.ts`) before it is taken; `sessions.ts` drives each turn
+  through the ladder for the SessionManager, and an escalation ends the turn for its caller (a fang's card is blocked
+  as `stalled` or `attempt_cap`). `GET /api/projects/:slug/attempts` reports each card's attempt state
+  (`supervision/cards.ts`: the stalled session first, then one at work, then one waiting) for the board and the card
+  modal (HEART-124). Its settings are `supervision.stallMinutes`, `supervision.toolStallMinutes` and
+  `supervision.attemptCapMinutes` (see [operations](operations.md#agent-supervision)).
 - **Interviews** (`interviews/queue.ts`): `lick all`, a persistent queue of backlog interviews per project (ADR 0030).
   It keeps `interview.maxParallel` card chats open, opens the next when one ends (card promoted or cancelled, chat
   dropped) or waits for the user, holds while the session window is at `feast.stopAtUsage`, and survives restarts.
