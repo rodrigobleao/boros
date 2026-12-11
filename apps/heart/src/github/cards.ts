@@ -7,6 +7,8 @@ import {
   CardRank,
   type CardStatus,
   type CardType,
+  isLegacyCardId,
+  issueCardId,
   normalizeCardPriority,
   type PriorityFields,
 } from "@boros/shared";
@@ -49,8 +51,11 @@ export function cardToIssue(
 ): { title: string; body: string; labels: string[] } {
   const native = mode.kind === "native";
   const { priority, rank } = normalizeCardPriority(card);
+  // A card read under its issue reference keeps its old id in the block and the title (HEART-140): a release before
+  // ADR 0035 still finds it there after a rollback, and the next read finds its alias.
+  const stored = storedId(card);
   const meta = {
-    id: card.id,
+    id: stored,
     project: card.project,
     repo: card.repo,
     type: card.type,
@@ -78,7 +83,13 @@ export function cardToIssue(
     ...(card.description ? [DESCRIPTION, card.description.trim(), ""] : []),
     ...(card.acceptance.length > 0 ? [ACCEPTANCE, ...card.acceptance.map((a) => `- ${a}`)] : []),
   ].join("\n");
-  return { title: `${card.id} ${card.title}`, body, labels: native ? [] : labelsFor(card) };
+  const title = isLegacyCardId(stored) ? `${stored} ${card.title}` : card.title;
+  return { title, body, labels: native ? [] : labelsFor(card) };
+}
+
+/** The id a card's issue block holds: its old `AREA-N` id when it has one, its own id otherwise. */
+export function storedId(card: Pick<Card, "id" | "alias">): string {
+  return card.alias ?? card.id;
 }
 
 export function labelsFor(
@@ -162,7 +173,26 @@ export interface IssueInput {
   blockedBy?: string[];
 }
 
-export function issueToCard(issue: IssueInput): Card | null {
+/** How a card is read. `issueIds`: under its issue reference (ADR 0035), the old `AREA-N` id as its alias. */
+export interface ReadOptions {
+  issueIds?: boolean;
+}
+
+/**
+ * The id a card is read under: with `issueIds`, its issue reference `<repo>#<number>` (`repo` is the card's repository
+ * name in the project) and its block's old id as alias; otherwise the block's id as it is.
+ */
+export function readIds(
+  blockId: string,
+  repo: string,
+  number: number,
+  { issueIds = false }: ReadOptions = {},
+): { id: string; alias?: string } {
+  if (!issueIds || !isLegacyCardId(blockId)) return { id: blockId };
+  return { id: issueCardId(repo, number), alias: blockId };
+}
+
+export function issueToCard(issue: IssueInput, options: ReadOptions = {}): Card | null {
   const match = new RegExp(`\`\`\`${FENCE}\\n([\\s\\S]*?)\\n\`\`\``).exec(issue.body ?? "");
   if (!match?.[1]) return null;
   const parsedMeta: unknown = YAML.parse(match[1]);
@@ -197,6 +227,7 @@ export function issueToCard(issue: IssueInput): Card | null {
   const dependsOn = [...new Set([...(issue.blockedBy ?? []), ...metaDeps])];
   const parsed = Card.safeParse({
     ...meta,
+    ...readIds(id, String(meta.repo ?? ""), issue.number, options),
     version: issue.milestone ?? label("version:") ?? meta.version,
     priority,
     rank: rank.success ? rank.data : null,

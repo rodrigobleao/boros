@@ -1,6 +1,7 @@
 import type { Card, CardStatus, Project, RepoRef } from "@boros/shared";
 import { type CiInspection, inspectionFrom } from "../ci/classify";
 import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
+import type { ReadOptions } from "../github/cards";
 import type { FailedJob } from "../github/ci-log";
 import type { GitHub, PullRequestReview } from "../github/github";
 import type { MigrationStore } from "../github/migration-store";
@@ -129,10 +130,14 @@ export class GitHubBackend implements CardsBackend {
   private store: { gh: GitHub; cards: GitHubCards } | null = null;
   private migrations: { store: MigrationStore; now: () => Date } | null = null;
 
-  /** `hooks` tell the heart about a missing token scope and a finished label migration (ADR 0037). */
+  /**
+   * `hooks` tell the heart about a missing token scope and a finished label migration (ADR 0037). `read.issueIds`
+   * lists cards under their issue reference, old ids as aliases (HEART-140); off by default.
+   */
   constructor(
     private readonly gh: () => Promise<GitHub>,
     private readonly hooks: CardStoreHooks = {},
+    private readonly read: ReadOptions = {},
   ) {}
 
   private async cards(): Promise<GitHubCards> {
@@ -144,6 +149,7 @@ export class GitHubBackend implements CardsBackend {
         this.hooks,
         kept ? () => kept.now().getTime() : undefined,
         kept?.store,
+        this.read,
       );
       this.store = { gh, cards };
     }

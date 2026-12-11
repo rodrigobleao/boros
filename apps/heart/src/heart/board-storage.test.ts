@@ -6,6 +6,7 @@ import { GitHubBackend } from "../core/backend";
 import { cardToIssue } from "../github/cards";
 import { FakeIssues } from "../github/fake-issues";
 import { GitHub } from "../github/github";
+import { GitHubCards } from "../github/native";
 import { createApp } from "../server/app";
 
 afterEach(stopHeart);
@@ -224,5 +225,80 @@ describe("the board's cards never wait on GitHub (FIX-59)", () => {
     t.advance(60);
     expect(await t.ids()).toEqual([]);
     github.release();
+  });
+});
+
+describe("cards created with an AREA-N id, read by their issue reference (HEART-140)", () => {
+  async function withOldCards() {
+    const issues = new FakeIssues();
+    const gh: GitHub = Object.assign(Object.create(GitHub.prototype) as GitHub, { issues });
+    const t = setup({ respond: () => "ok" }, undefined, {
+      backend: new GitHubBackend(async () => gh, {}, { issueIds: true }),
+    });
+    const project = t.heart.projects.list().find((p) => p.slug === "app");
+    if (!project) throw new Error("no app project");
+    // Written by a heart that still used AREA-N ids, which also cached them and stored state under them.
+    const old = new GitHubCards(issues, {}, () => 0);
+    const first = await old.createCard(
+      project,
+      Card.parse({ ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-05T00:00:00Z" }),
+    );
+    await old.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-2", { dependsOn: ["APP-1"] }),
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-05T00:00:00Z",
+      }),
+    );
+    t.heart.writeCachedCard("app", first);
+    t.db.kvSet("branch:app/APP-1", "feat/APP-1-card-app-1");
+    t.db.run(
+      "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', 'APP-1', '[]', '2026-12-05T00:00:00Z')",
+    );
+    return { ...t, issues, project };
+  }
+
+  it("lists them under their issue reference, with their dependencies resolved", async () => {
+    const t = await withOldCards();
+    const cards = await t.heart.cards(t.project);
+    expect(cards.map((c) => [c.id, c.alias, c.dependsOn])).toEqual([
+      ["web#1", "APP-1", []],
+      ["web#2", "APP-2", ["web#1"]],
+    ]);
+  });
+
+  it("resolves the old id to the card as an alias", async () => {
+    const t = await withOldCards();
+    await t.heart.cards(t.project);
+    expect(t.heart.cachedCard("app", "APP-1")?.id).toBe("web#1");
+    expect(t.heart.cachedCard("app", "APP-2")?.id).toBe("web#2");
+    expect(t.heart.cardAliases.resolve("app", t.heart.cachedCards("app"), "APP-1")).toMatchObject({
+      ok: true,
+      card: { id: "web#1" },
+    });
+  });
+
+  it("moves what the heart stored under the old id to the issue reference", async () => {
+    const t = await withOldCards();
+    await t.heart.cards(t.project);
+    expect(t.heart.cachedCards("app").map((c) => c.id)).toEqual(["web#1", "web#2"]);
+    expect(t.db.kvGet("branch:app/web#1")).toBe("feat/APP-1-card-app-1");
+    expect(t.db.kvGet("branch:app/APP-1")).toBeNull();
+    expect(t.db.all<{ card_id: string }>("SELECT card_id FROM leases WHERE project = 'app'")).toEqual([
+      { card_id: "web#1" },
+    ]);
+  });
+
+  it("keeps writing their issues, with the old id kept in them", async () => {
+    const t = await withOldCards();
+    const [card] = await t.heart.cards(t.project);
+    if (!card) throw new Error("no card listed");
+    await t.heart.setCardStatus(t.project, card, "blocked");
+    const issue = t.issues.issue("me/app", 1);
+    expect(issue.title).toBe("APP-1 Card APP-1");
+    expect(issue.body).toContain("id: APP-1");
+    expect(t.heart.cachedCard("app", "web#1")?.status).toBe("blocked");
   });
 });

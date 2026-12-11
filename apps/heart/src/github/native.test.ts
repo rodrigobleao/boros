@@ -233,6 +233,63 @@ describe("GitHub native card fields", () => {
   });
 });
 
+describe("cards read by issue reference (HEART-140)", () => {
+  function issueStore() {
+    const gh = new FakeIssues();
+    const old = new GitHubCards(gh, {}, () => 0);
+    const store = new GitHubCards(gh, {}, () => 0, undefined, { issueIds: true });
+    return { gh, old, store };
+  }
+
+  it("lists cards created with an AREA-N id under their issue, the old id as alias", async () => {
+    const { old, store } = issueStore();
+    await old.createCard(project, card({ id: "API-1", repo: "api" }));
+    await old.createCard(project, card({ id: "WEB-1" }));
+    const cards = await store.listCards(project);
+    expect(cards.map((c) => [c.id, c.alias])).toEqual([
+      ["web#1", "WEB-1"],
+      ["api#1", "API-1"],
+    ]);
+  });
+
+  it("resolves dependencies named by an old id to the cards they are aliases of", async () => {
+    const { old, store } = issueStore();
+    await old.createCard(project, card({ id: "API-1", repo: "api" }));
+    await old.createCard(project, card({ id: "WEB-1", dependsOn: ["API-1", "LATER-1"] }));
+    expect(byId(await store.listCards(project), "web#1")?.dependsOn).toEqual(["api#1", "LATER-1"]);
+  });
+
+  it("writes a card by either id and keeps its old id in the issue", async () => {
+    const { gh, old, store } = issueStore();
+    await old.createCard(project, card({ id: "WEB-1" }));
+    const [listed] = await store.listCards(project);
+    if (!listed) throw new Error("no card listed");
+    await store.setStatus(project, listed, "in_progress");
+    await store.updateCard(project, { ...listed, title: "Sign in" });
+    const again = new GitHubCards(gh, {}, () => 0, undefined, { issueIds: true });
+    await again.setStatus(project, { ...listed, id: "WEB-1", alias: undefined }, "review");
+    expect(gh.issue("acme/web", 1).title).toBe("WEB-1 Sign in");
+    expect(byId(await store.listCards(project), "web#1")).toMatchObject({
+      alias: "WEB-1",
+      title: "Sign in",
+      status: "review",
+    });
+  });
+
+  it("returns a new card under its issue reference", async () => {
+    const { store } = issueStore();
+    const created = await store.createCard(project, card({ id: "WEB-5" }));
+    expect(created).toMatchObject({ id: "web#1", alias: "WEB-5", issue: { number: 1 } });
+  });
+
+  it("keeps reading old ids while issue ids are off", async () => {
+    const { old } = issueStore();
+    const created = await old.createCard(project, card({ id: "WEB-5" }));
+    expect(created.id).toBe("WEB-5");
+    expect((await old.listCards(project)).map((c) => c.id)).toEqual(["WEB-5"]);
+  });
+});
+
 describe("migration from boros labels", () => {
   const legacy = (gh: FakeIssues, c: Card, state: "open" | "closed" = "open") => {
     const issue = cardToIssue(c);

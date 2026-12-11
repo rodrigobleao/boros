@@ -6,6 +6,7 @@ import {
   type CardDetails,
   type CardMigration,
   type CardStatus,
+  isLegacyCardId,
   normalizeCardPriority,
   type Project,
 } from "@boros/shared";
@@ -17,13 +18,21 @@ import { LESSONS, listedKey } from "./support";
 
 /** The card cache and card status changes: what the tick reads and every write goes through. */
 export class HeartCards {
-  /** The last status boros cached for a card, or null when it does not know it. */
+  /**
+   * The last status boros cached for a card, or null when it does not know it. An old `AREA-N` id finds the card it is
+   * the alias of (ADR 0035).
+   */
   cachedCard(this: Heart, project: string, id: string): Card | null {
-    const row = this.d.db.get<{ json: string }>(
-      "SELECT json FROM cards WHERE project = ? AND id = ?",
-      project,
-      id,
-    );
+    const row =
+      this.d.db.get<{ json: string }>("SELECT json FROM cards WHERE project = ? AND id = ?", project, id) ??
+      (isLegacyCardId(id)
+        ? this.d.db.get<{ json: string }>(
+            "SELECT json FROM cards WHERE project = ? AND (id = ? OR json_extract(json, '$.alias') = ?)",
+            project,
+            this.cardAliases.idOf(project, id) ?? id,
+            id,
+          )
+        : undefined);
     return row ? cachedJson(row.json) : null;
   }
 
@@ -102,12 +111,20 @@ export class HeartCards {
       .map((r) => cachedJson(r.json));
   }
 
-  /** GitHub is the source of truth: the cache becomes its list, in its order, and a card gone from it leaves. */
+  /**
+   * GitHub is the source of truth: the cache becomes its list, in its order, and a card gone from it leaves. A card
+   * cached under an old id and now listed under its issue reference is the same card (ADR 0035): what the heart
+   * stored under the old id moves to the new one, and the old id stays recorded as its alias.
+   */
   replaceCards(this: Heart, project: Project, cards: Card[]): void {
     const gone = new Map(this.cachedCards(project.slug).map((c) => [c.id, c]));
+    // The card a listed one was cached as: under its own id, or under its old id before it was read by its issue.
+    const cachedAs = (c: Card): string => (!gone.has(c.id) && c.alias && gone.has(c.alias) ? c.alias : c.id);
+    const renamed = new Map(cards.map((c) => [c.id, cachedAs(c)]));
     const changed = cards.filter((c) => {
-      const before = gone.get(c.id);
-      gone.delete(c.id);
+      const was = renamed.get(c.id) ?? c.id;
+      const before = gone.get(was);
+      gone.delete(was);
       // Compared as stored: JSON drops the fields a listing leaves undefined.
       return !isDeepStrictEqual(before, JSON.parse(JSON.stringify(normalizeCardPriority(c))));
     });
@@ -115,10 +132,13 @@ export class HeartCards {
     // Read before the rows are replaced: cacheCard needs to know which card left the backlog.
     const before = new Map(this.cachedCards(project.slug).map((c) => [c.id, c.status]));
     this.d.db.tx(() => {
+      // First, so that the leases and the rest of the state each card is cached with are under its listed id.
+      this.cardAliases.adopt(project.slug, cards);
+      for (const [id, was] of renamed) if (was !== id) this.backend.forget(project, was);
       for (const c of cards) this.backend.seen(project, c);
       for (const id of gone.keys()) this.backend.forget(project, id);
       this.d.db.run("DELETE FROM cards WHERE project = ?", project.slug);
-      for (const c of cards) this.cacheCard(project.slug, c, before.get(c.id) ?? null);
+      for (const c of cards) this.cacheCard(project.slug, c, before.get(renamed.get(c.id) ?? c.id) ?? null);
       this.d.db.kvSet(listedKey(project.slug), this.now().toISOString());
     });
     // A running card's own run works from the edited card too.

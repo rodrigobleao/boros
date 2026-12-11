@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ISSUE_CARD_ID, LEGACY_CARD_ID } from "./card-ref";
 import { CardStatus, CardType } from "./domain";
 import { COMMANDS } from "./protocol";
 import { EventName, NotificationLevel, RuntimeId } from "./settings";
@@ -61,10 +62,13 @@ export const EventSubject = z
   .object({
     /** The project's slug; "" for an event about boros as a whole. */
     project: z.string(),
-    /** The card it is about: such an event is kept with the card. Null for a system event, pruned with age. */
+    /**
+     * The card it is about, by its id when the event happened (`repo#number`, or an old `AREA-N`): such an event is
+     * kept with the card. Null for a system event, pruned with age.
+     */
     card: z
       .string()
-      .regex(/^[A-Z][A-Z0-9]*-\d+$/)
+      .refine((id) => ISSUE_CARD_ID.test(id) || LEGACY_CARD_ID.test(id), "repo#number or AREA-N")
       .nullable(),
     actor: EventActor,
   })

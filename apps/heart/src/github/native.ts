@@ -15,6 +15,9 @@ import {
   issueToCard,
   issueTypeFor,
   labelsFor,
+  type ReadOptions,
+  readIds,
+  storedId,
 } from "./cards";
 import { alreadyLinked, type ListedCard, migrateCards, retryAt } from "./migration";
 import { MigrationStore } from "./migration-store";
@@ -147,6 +150,11 @@ export class GitHubCards {
     private readonly now: () => number = () => Date.now(),
     /** Where migration progress is kept; the default forgets it with the process. */
     private readonly store: MigrationStore = new MigrationStore(new Db(":memory:")),
+    /**
+     * How cards are read. With `issueIds` (off until the heart reads every card by its issue reference, HEART-140), a
+     * card is listed under `<repo>#<number>` with its old `AREA-N` id as alias; either id finds its issue.
+     */
+    private readonly options: ReadOptions = {},
   ) {}
 
   /**
@@ -239,7 +247,7 @@ export class GitHubCards {
       }
     this.snapshots.set(project.slug, { issues, items });
     const index = this.projectIndex(project);
-    for (const [id, at] of this.located([...read.values()])) index.set(id, at);
+    for (const [id, at] of this.located(project, [...read.values()])) index.set(id, at);
     const order = project.repos.map((r) => r.github);
     const all = [...issues.values()].sort(
       (a, b) => order.indexOf(a.repo) - order.indexOf(b.repo) || a.issue.number - b.issue.number,
@@ -311,7 +319,11 @@ export class GitHubCards {
       const issue = cardToIssue(card);
       for (const l of issue.labels) await this.gh.ensureLabel(repo, l);
       const created = await this.gh.createIssue(repo, { ...issue, milestone: null, type: null });
-      return normalizeCardPriority({ ...card, issue: { number: created.number, url: created.url } });
+      return normalizeCardPriority({
+        ...card,
+        ...readIds(storedId(card), card.repo, created.number, this.options),
+        issue: { number: created.number, url: created.url },
+      });
     }
     const board = await this.board(project);
     const { resolved, unresolved } = await this.resolveDeps(project, board, card.dependsOn);
@@ -331,20 +343,23 @@ export class GitHubCards {
       databaseId: created.databaseId,
       nodeId: created.nodeId,
     };
-    this.projectIndex(project).set(card.id, located);
+    const ids = readIds(storedId(card), card.repo, created.number, this.options);
+    const index = this.projectIndex(project);
+    index.set(card.id, located);
+    index.set(ids.id, located);
     await this.setBoard(board, located.nodeId, boardValuesFor(card));
     await this.setDeps(project, located, resolved);
     const state = issueStateFor(card.status);
     if (state.state === "closed") await this.gh.updateIssue(repo, created.number, state);
-    return normalizeCardPriority({ ...card, issue: { number: created.number, url: created.url } });
+    return normalizeCardPriority({ ...card, ...ids, issue: { number: created.number, url: created.url } });
   }
 
   async updateCard(project: Project, card: Card): Promise<void> {
-    await this.writing(project, card.id, () => this.writeCard(project, card));
+    await this.writing(project, storedId(card), () => this.writeCard(project, card));
   }
 
   async setStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
-    await this.writing(project, card.id, () => this.writeStatus(project, card, status));
+    await this.writing(project, storedId(card), () => this.writeStatus(project, card, status));
   }
 
   private async writeCard(project: Project, card: Card): Promise<void> {
@@ -429,11 +444,11 @@ export class GitHubCards {
         throw new ProjectScopeMissingError(project.slug);
       }
       for (const i of issues) {
-        const card = issueToCard({ ...rest(i), state_reason: i.stateReason, labels: i.labels });
+        const card = issueToCard({ ...rest(i), state_reason: i.stateReason, labels: i.labels }, this.options);
         if (card && card.project === project.slug) cards.push(card);
       }
     }
-    return cards;
+    return withAliasedDeps(cards);
   }
 
   /** The listed issues as cards, with the board status of closed ones reconciled (reconcileClosed). */
@@ -459,25 +474,27 @@ export class GitHubCards {
     drifts: Array<{ card: Card; nodeId: string }>,
   ): Promise<void> {
     for (const { card, nodeId } of drifts)
-      await this.writing(project, card.id, () => this.setBoard(board, nodeId, boardValuesFor(card))).catch(
-        (e: unknown) =>
-          console.error(
-            `the board status of closed card ${card.id} (${project.slug}) could not be set to ${card.status}: ${e instanceof Error ? e.message : String(e)}`,
-          ),
+      await this.writing(project, storedId(card), () =>
+        this.setBoard(board, nodeId, boardValuesFor(card)),
+      ).catch((e: unknown) =>
+        console.error(
+          `the board status of closed card ${card.id} (${project.slug}) could not be set to ${card.status}: ${e instanceof Error ? e.message : String(e)}`,
+        ),
       );
   }
 
-  /** `drift` hears of each closed card whose board status holds another value. */
+  /**
+   * `drift` hears of each closed card whose board status holds another value. `options` default to the store's: the
+   * migration reads by the ids stored in the issues, whatever the listing reads by.
+   */
   private toCards(
     project: Project,
     all: Array<{ repo: string; issue: RawIssue }>,
     drift?: (card: Card, issue: RawIssue) => void,
+    options: ReadOptions = this.options,
   ): Card[] {
     const byIssue = new Map<string, string>();
-    for (const { repo, issue } of all) {
-      const id = cardIdOfTitle(issue.title);
-      if (id && issue.body.includes(FENCE)) byIssue.set(`${repo}#${issue.number}`, id);
-    }
+    for (const [key, ids] of this.cardIds(project, all, options)) byIssue.set(key, ids.id);
     const fieldKeys = new Map<string, BoardFieldKey>(
       (Object.keys(BOARD_FIELDS) as BoardFieldKey[]).map((k) => [BOARD_FIELDS[k].name, k]),
     );
@@ -492,19 +509,41 @@ export class GitHubCards {
         const id = byIssue.get(`${b.repo}#${b.number}`) ?? cardIdOfTitle(b.title);
         return id ? [id] : [];
       });
-      const card = issueToCard({
-        ...rest(issue),
-        state_reason: issue.stateReason,
-        labels: issue.labels,
-        milestone: issue.milestone,
-        board: values,
-        blockedBy,
-      });
+      const card = issueToCard(
+        {
+          ...rest(issue),
+          state_reason: issue.stateReason,
+          labels: issue.labels,
+          milestone: issue.milestone,
+          board: values,
+          blockedBy,
+        },
+        options,
+      );
       if (!card || card.project !== project.slug) continue;
       cards.push(card);
       if (closedBoardDrift(card, values)) drift?.(card, issue);
     }
-    return cards;
+    return withAliasedDeps(cards);
+  }
+
+  /**
+   * The ids of the issues that are cards, by `owner/repo#number`: the id stored in the issue and, with `issueIds`,
+   * the issue reference it is read under.
+   */
+  private cardIds(
+    project: Project,
+    all: Array<{ repo: string; issue: RawIssue }>,
+    options: ReadOptions,
+  ): Map<string, { id: string; alias?: string }> {
+    const ids = new Map<string, { id: string; alias?: string }>();
+    for (const { repo, issue } of all) {
+      const stored = cardIdOfTitle(issue.title);
+      const name = project.repos.find((r) => r.github.toLowerCase() === repo.toLowerCase())?.name;
+      if (stored && name && issue.body.includes(FENCE))
+        ids.set(`${repo}#${issue.number}`, readIds(stored, name, issue.number, options));
+    }
+    return ids;
   }
 
   /** Every issue of the project's repositories, refreshing the card index on the way. */
@@ -512,17 +551,25 @@ export class GitHubCards {
     const all: Array<{ repo: string; issue: RawIssue }> = [];
     for (const r of project.repos)
       for (const issue of await this.gh.listIssues(r.github, board.id)) all.push({ repo: r.github, issue });
-    this.index.set(project.slug, this.located(all));
+    this.index.set(project.slug, this.located(project, all));
     return all;
   }
 
-  /** Card id → its issue, of the issues that are cards. */
-  private located(all: Array<{ repo: string; issue: RawIssue }>): Map<string, Located> {
+  /** Card id → its issue, of the issues that are cards: by the id stored in the issue and the one it is read under. */
+  private located(project: Project, all: Array<{ repo: string; issue: RawIssue }>): Map<string, Located> {
+    const byKey = new Map(all.map((a) => [`${a.repo}#${a.issue.number}`, a]));
     const index = new Map<string, Located>();
-    for (const { repo, issue } of all) {
-      const id = cardIdOfTitle(issue.title);
-      if (id && issue.body.includes(FENCE))
-        index.set(id, { repo, number: issue.number, databaseId: issue.databaseId, nodeId: issue.nodeId });
+    for (const [key, ids] of this.cardIds(project, all, this.options)) {
+      const at = byKey.get(key);
+      if (!at) continue;
+      const located = {
+        repo: at.repo,
+        number: at.issue.number,
+        databaseId: at.issue.databaseId,
+        nodeId: at.issue.nodeId,
+      };
+      index.set(ids.id, located);
+      if (ids.alias) index.set(ids.alias, located);
     }
     return index;
   }
@@ -755,7 +802,7 @@ export class GitHubCards {
     const all = await this.listAll(project, board);
     const issues = new Map(all.map((a) => [a.issue.url, a]));
     const out = new Map<string, ListedCard>();
-    for (const card of this.toCards(project, all)) {
+    for (const card of this.toCards(project, all, undefined, {})) {
       const at = card.issue ? issues.get(card.issue.url) : undefined;
       if (at) out.set(card.id, { ...at, card });
     }
@@ -801,6 +848,16 @@ export class GitHubCards {
       }
     });
   }
+}
+
+/** Dependencies named by an old id (in the issue block) point to the card that id is now the alias of. */
+function withAliasedDeps(cards: Card[]): Card[] {
+  const byAlias = new Map(cards.flatMap((c) => (c.alias ? [[c.alias, c.id] as const] : [])));
+  if (byAlias.size === 0) return cards;
+  return cards.map((c) => {
+    if (!c.dependsOn.some((d) => byAlias.has(d))) return c;
+    return { ...c, dependsOn: [...new Set(c.dependsOn.map((d) => byAlias.get(d) ?? d))] };
+  });
 }
 
 function rest(i: RawIssue): { number: number; html_url: string; title: string; body: string; state: string } {
