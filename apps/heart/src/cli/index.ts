@@ -1,13 +1,21 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
+import { join } from "node:path";
 import { execa } from "execa";
 import { Passkeys } from "../auth/passkeys";
 import { ConfigError, configFile } from "../config/config";
 import { GitHubBackend } from "../core/backend";
 import { Hub } from "../core/hub";
 import { Db } from "../db/database";
-import { EVAL_USAGE, formatSuite, parseEvalArgs } from "../evals/cli";
+import {
+  EVAL_USAGE,
+  FROM_PROBLEM_USAGE,
+  formatSuite,
+  parseEvalArgs,
+  parseFromProblemArgs,
+  runFromProblem,
+} from "../evals/cli";
 import { ensureEvalsDir } from "../evals/repo";
 import { runEval } from "../evals/run";
 import { EvalStore } from "../evals/store";
@@ -223,16 +231,49 @@ async function evalCases(paths: BorosPaths, command: EvalCasesCommand): Promise<
   }
 }
 
+/** `boros eval from-problem <card>` (ADR 0034): the case of a merged card the heart filed for its own failure. */
+async function fromProblem(paths: BorosPaths, command: { card: string; project: string }): Promise<number> {
+  const db = new Db(paths.db);
+  const temp = evalTempRoot(paths.home);
+  try {
+    const backend = new GitHubBackend(() => GitHub.fromGhCli());
+    const result = await runFromProblem(
+      {
+        project: new Projects(paths.projectsFile).get(command.project),
+        backend,
+        db,
+        settings: new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain)).get(),
+        storesDir: paths.stores,
+        workDir: join(temp.path, "replay"),
+        hiddenDirs: [paths.worktrees],
+        brainVersion: new Instructions(paths.brain).version(),
+      },
+      command.card,
+    );
+    if (result.ok) say(result.text);
+    else fail(result.text);
+    return result.ok ? 0 : 1;
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+    return 1;
+  } finally {
+    temp.remove();
+    db.close();
+  }
+}
+
 /**
  * `boros eval run …` (ADR 0034): runs the selection on this Mac with the current brain, with no GitHub backend, and
  * stores the results in the heart's database.
  */
 async function evals(paths: BorosPaths, args: string[]): Promise<number> {
+  const problem = parseFromProblemArgs(args);
+  if (problem) return fromProblem(paths, problem);
   const command = parseEvalCaseArgs(args);
   if (command) return evalCases(paths, command);
   const parsed = parseEvalArgs(args);
   if (!parsed) {
-    say(`usage: ${EVAL_USAGE}\n${EVAL_CASES_USAGE}`);
+    say(`usage: ${EVAL_USAGE}\n${EVAL_CASES_USAGE}\n${FROM_PROBLEM_USAGE}`);
     return 1;
   }
   const { isolationResults } = await import("../main");
@@ -588,6 +629,7 @@ async function main() {
         say("usage: boros <install | start [--demo] | stop | pair | doctor [--isolation] | upgrade>");
         say(`       ${EVAL_USAGE}`);
         say(`       ${EVAL_CASES_USAGE.replaceAll("\n", "\n       ")}`);
+        say(`       ${FROM_PROBLEM_USAGE}`);
         say(`       ${INSTALL_USAGE}`);
         say(`       ${MOVE_USAGE}`);
         say(`       ${KEY_USAGE}`);

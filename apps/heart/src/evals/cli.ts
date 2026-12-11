@@ -1,4 +1,13 @@
+import { BOROS_SLUG, type Card } from "@boros/shared";
+import type { CardsBackend } from "../core/backend";
+import type { Db } from "../db/database";
 import type { EvalSelection } from "./case";
+import {
+  caseFromProblem,
+  conversionComment,
+  isHeartFailureCard,
+  type ProblemCaseDeps,
+} from "./from-problems";
 import type { SuiteResult } from "./store";
 
 export const EVAL_USAGE =
@@ -29,6 +38,37 @@ export function parseEvalArgs(args: string[]): { selection: EvalSelection; tunin
     selection = next;
   }
   return selection ? { selection, tuning } : null;
+}
+
+export const FROM_PROBLEM_USAGE =
+  "boros eval from-problem <card> [project]  make an eval case of a merged card the heart filed (project: boros)";
+
+/** `boros eval from-problem …` arguments (after `eval`), or null when they are incomplete or unknown. */
+export function parseFromProblemArgs(args: string[]): { card: string; project: string } | null {
+  const [verb, card, project = BOROS_SLUG, ...more] = args;
+  if (verb !== "from-problem" || more.length > 0) return null;
+  if (!card || !/^[A-Z][A-Z0-9]*-\d+$/.test(card) || !/^[a-z0-9][a-z0-9-]*$/.test(project)) return null;
+  return { card, project };
+}
+
+/**
+ * Run the conversion of one already merged card the heart filed, as the heart does after a merge; the outcome is
+ * also posted on the card's issue. Returns what to print, and whether a case was added.
+ */
+export async function runFromProblem(
+  deps: ProblemCaseDeps & { backend: CardsBackend; db: Db },
+  cardId: string,
+): Promise<{ ok: boolean; text: string }> {
+  const card: Card | undefined = (await deps.backend.listCards(deps.project)).find((c) => c.id === cardId);
+  const refused = (reason: string) => ({ ok: false, text: `${cardId}: no eval case: ${reason}` });
+  if (!card) return refused(`project ${deps.project.slug} has no such card`);
+  if (!isHeartFailureCard(deps.db, card))
+    return refused("the heart did not file it for a failure of its own");
+  const result = await caseFromProblem(deps, card);
+  await deps.backend.comment(deps.project, card, conversionComment(result));
+  return result.kind === "added"
+    ? { ok: true, text: `${result.caseId}: case added (holdout: ${result.holdout ? "yes" : "no"})` }
+    : refused(result.reason);
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
