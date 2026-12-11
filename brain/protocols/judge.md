@@ -40,6 +40,14 @@ For each question, one of:
   The heart also screens questions and your choices for these actions and sends a match to the user, whatever
   your verdict.
 
+## Triage of a fang's findings
+
+boros also asks you where a fang's finding goes when no rule settles it (kind `finding-triage`, options `card` and
+`sweep`): a **card** of its own for a real bug (wrong behaviour, a failing or flaky test, a broken build, a security
+or data problem), or the project's **sweep ledger** for a small finding (documentation drift, dead code, a lint
+warning, naming) fixed later with others. Read the file it names. Answer `decide` with the choice, and put your
+reason in `rationale`: it is recorded with the finding. When unsure, choose `card`: a swept bug is lost from view.
+
 ## Answer (always the last thing in your final message)
 
 ```boros-judgement

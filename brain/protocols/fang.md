@@ -71,11 +71,17 @@ The heart turns each one into a card of its own (`FIX-N`), ready to run, and tel
 not change: finish it normally. Inside your scope, fix the problem yourself instead.
 
 ```boros-report
-{"status": "done", "summary": "…", "findings": [{"title": "Unused import in Shell.tsx", "path": "apps/ui/src/components/Shell.tsx", "detail": "biome lint/correctness/noUnusedImports: `Tier` is imported and never used (line 3)."}]}
+{"status": "done", "summary": "…", "findings": [{"title": "Unused import in Shell.tsx", "path": "apps/ui/src/components/Shell.tsx", "detail": "biome lint/correctness/noUnusedImports: `Tier` is imported and never used (line 3).", "kind": "cleanup"}]}
 ```
 
 `path` is one file of this repository, relative to its root. `detail` says what is wrong and how it was found, so the
 next fang can fix it without searching.
+
+Add `"kind"` to each finding: `"bug"` (wrong behaviour, a failing or flaky test, a broken build), `"docs"`
+(documentation that drifted from the code) or `"cleanup"` (dead code, a lint warning, naming). A `docs` or `cleanup`
+finding, or one in a documentation file that is not a bug, is small: boros records it in the project's **sweep
+ledger**, to be fixed later with others, instead of a card, and tells you so. A bug, or anything you report as
+blocking, always becomes a card. Without a kind, the judge decides.
 
 When other cards are open, the heart then sends you them and your findings, and asks whether each finding is the same
 problem as one of them, however it is worded and in whichever file. Judge from what you saw in the code, and answer
@@ -98,7 +104,7 @@ your slot goes to other cards; you are resumed in the same session with the defa
 restart the card then: check that the bug is gone and continue.
 
 ```boros-report
-{"status": "report_bug", "summary": "the shared test setup fails", "blocks": "card", "findings": [{"title": "Test setup imports a removed module", "path": "test/setup.ts", "detail": "vitest: Cannot find module './db' from test/setup.ts on every test run."}]}
+{"status": "report_bug", "summary": "the shared test setup fails", "blocks": "card", "findings": [{"title": "Test setup imports a removed module", "path": "test/setup.ts", "detail": "vitest: Cannot find module './db' from test/setup.ts on every test run.", "kind": "bug"}]}
 ```
 
 ## Protected paths (status `write_request`)

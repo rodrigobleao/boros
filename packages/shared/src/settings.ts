@@ -540,6 +540,31 @@ export const SettingsSchema = z.object({
       },
     }),
   /**
+   * The sweep ledger (HEART-108): which of a fang's findings are small enough (documentation drift, cleanups) to be
+   * recorded in the ledger instead of becoming cards. A bug, or a finding that blocks anything, is always a card.
+   * Defaulted, so an older settings file without the section still loads.
+   */
+  sweep: z
+    .object({
+      /** Off: every finding becomes a card, as before the ledger. */
+      enabled: z.boolean(),
+      /** Repository-relative globs of documentation: a finding there that is not a bug is swept by rule. */
+      docPatterns: z.array(z.string().trim().min(1)),
+      /** Ask the judge about a finding no rule settles; without it, such a finding becomes a card. */
+      judge: z.boolean(),
+      /** At this many open items in a project's ledger, new findings become cards again until it is swept. */
+      maxOpenItems: z.number().int().min(1),
+      /** A finding's detail longer than this is not small: it becomes a card even when reported as a cleanup. */
+      maxDetailChars: z.number().int().min(1).max(2_000),
+    })
+    .default({
+      enabled: true,
+      docPatterns: ["**/*.md", "**/*.mdx", "docs/**"],
+      judge: true,
+      maxOpenItems: 50,
+      maxDetailChars: 800,
+    }),
+  /**
    * Widening a card's write scope. A path inside the repository that matches no protected pattern and no running
    * card's write scope is granted at once; anything else is decided by the judge.
    */

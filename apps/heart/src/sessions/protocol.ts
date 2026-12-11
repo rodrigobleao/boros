@@ -72,12 +72,23 @@ const AuthoredFiles = z.strictObject({
 export const WriteAsk = z.union([PreyCopy, AuthoredFiles]);
 export type WriteAsk = z.infer<typeof WriteAsk>;
 
-/** A problem the fang found outside its card's write scope: the heart turns it into a card (FIX-N). */
+/**
+ * What a finding is, as its fang sees it (HEART-108): a `bug` (wrong behaviour, a failing or flaky test, a broken
+ * build), `docs` (documentation that drifted from the code) or `cleanup` (dead code, a lint warning, naming).
+ */
+export const FindingKind = z.enum(["bug", "docs", "cleanup"]);
+export type FindingKind = z.infer<typeof FindingKind>;
+
+/**
+ * A problem the fang found outside its card's write scope: the heart turns it into a card (FIX-N), or records a small
+ * one (docs, cleanup) in the sweep ledger. An unknown `kind` is dropped rather than voiding the finding.
+ */
 export const Finding = z.object({
   title: z.string().trim().min(1).max(120),
   /** One file of the card's repository, relative to its root. */
   path: z.string().trim().min(1).max(300),
   detail: z.string().trim().min(1).max(2_000),
+  kind: FindingKind.optional().catch(undefined),
 });
 export type Finding = z.infer<typeof Finding>;
 

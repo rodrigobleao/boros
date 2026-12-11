@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   actionCards,
   dependsOnFailed,
+  Finding,
   findingText,
   needsTap,
   parseActions,
@@ -125,6 +126,26 @@ describe("parseFangReport with report_bug", () => {
 
   it("rejects an unknown blocks value", () => {
     expect(parseFangReport(reportBlock({ status: "report_bug", blocks: "all" }))).toBeNull();
+  });
+});
+
+describe("a finding's kind (HEART-108)", () => {
+  const base = {
+    title: "Stale command",
+    path: "docs/operations.md",
+    detail: "The doc names a removed flag.",
+  };
+
+  it("reads a kind the fang gives", () => {
+    expect(Finding.parse({ ...base, kind: "docs" }).kind).toBe("docs");
+  });
+
+  it("keeps a finding without a kind", () => {
+    expect(Finding.parse(base).kind).toBeUndefined();
+  });
+
+  it("drops an unknown kind instead of voiding the finding", () => {
+    expect(Finding.parse({ ...base, kind: "typo" })).toEqual(base);
   });
 });
 

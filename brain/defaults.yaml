@@ -362,6 +362,20 @@ safety:
     coolDownMinutes: 30
     maxCoolDownMinutes: 240
 
+# The sweep ledger (HEART-108): a fang's small findings (documentation drift, cleanups) are recorded in the ledger
+# instead of becoming FIX cards. A bug, or a finding that blocks anything, always becomes a card. A finding in a
+# documentation file that is not a bug is swept by rule; one no rule settles goes to the judge (when `judge` is on),
+# which records its reason. At maxOpenItems open items, or with a detail longer than maxDetailChars, a finding is a card.
+sweep:
+  enabled: true
+  docPatterns:
+    - "**/*.md"
+    - "**/*.mdx"
+    - "docs/**"
+  judge: true
+  maxOpenItems: 50
+  maxDetailChars: 800
+
 # Widening a card's write scope. A fang's request for paths inside the repository that match no protected pattern
 # and no running card's write scope is granted at once; anything else goes to the judge.
 scope:
