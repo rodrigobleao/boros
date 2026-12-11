@@ -29,8 +29,8 @@ import {
 
 const removalKey = (worktree: string): string => `removing:${worktree}`;
 
-/** Which folder is at `path`: a worktree made again there is another one. */
-const folderId = (path: string): string | null => {
+/** Which file or folder is at `path`: one made again there has another inode. */
+const inodeOf = (path: string): string | null => {
   const found = statSync(path, { throwIfNoEntry: false });
   return found ? String(found.ino) : null;
 };
@@ -259,7 +259,6 @@ export class RunnerBranches {
     // What a removal cut short left behind is not the card's work: the removal is finished, and nothing is kept.
     if (this.removalCutShort(worktree)) {
       await this.removeKeptWorktree(git, worktree);
-      rmSync(worktree, { recursive: true, force: true, maxRetries: 3 });
     }
     // A run cut short by a restart leaves its work uncommitted: keep it before anything touches the worktree. One
     // git cannot read is set aside or removed, and made again.
@@ -330,7 +329,6 @@ export class RunnerBranches {
           `${worktree} is made again: ${errorText(e)}`.slice(0, 500),
         );
         await this.removeKeptWorktree(git, worktree);
-        rmSync(worktree, { recursive: true, force: true, maxRetries: 3 });
       }
     }
     if ("base" in to) return git.addWorktree(worktree, to.branch, to.base);
@@ -448,19 +446,27 @@ export class RunnerBranches {
   /**
    * Remove a worktree whose work is kept, recording it first. The heart's process can end in the middle (a drain
    * restart), leaving a worktree that still opens but misses files: committing it would record their deletion.
+   * What git does not remove is removed here, so the record never stays on a folder another worktree could be added
+   * into.
    */
   async removeKeptWorktree(this: CardRunner, git: Git, worktree: string): Promise<void> {
-    const id = folderId(worktree);
-    if (id !== null) this.d.db.kvSet(removalKey(worktree), id);
+    const folder = inodeOf(worktree);
+    if (folder !== null)
+      this.d.db.kvSet(removalKey(worktree), `${folder}:${inodeOf(join(worktree, ".git")) ?? ""}`);
     await git.removeWorktree(worktree);
-    // A folder still there was not wholly removed: the record stays.
-    if (!existsSync(worktree)) this.d.db.kvSet(removalKey(worktree), "");
+    rmSync(worktree, { recursive: true, force: true, maxRetries: 3 });
+    this.d.db.kvSet(removalKey(worktree), "");
   }
 
-  /** Whether the folder at `worktree` is what a removal that never finished left of it. */
+  /**
+   * Whether the folder at `worktree` is what a removal that never finished left of it. A worktree added into the same
+   * folder since has a `.git` file of its own, so it is not.
+   */
   removalCutShort(this: CardRunner, worktree: string): boolean {
-    const id = folderId(worktree);
-    return id !== null && this.d.db.kvGet(removalKey(worktree)) === id;
+    const [folder, gitFile] = this.d.db.kvGet(removalKey(worktree))?.split(":") ?? [];
+    if (!folder || inodeOf(worktree) !== folder) return false;
+    const now = inodeOf(join(worktree, ".git"));
+    return now === null || now === gitFile;
   }
 
   /**
