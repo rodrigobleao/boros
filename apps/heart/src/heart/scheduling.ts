@@ -854,8 +854,6 @@ export class HeartScheduling {
       await this.startDueRetries(projects);
       // Blocked cards with no automatic retry left climb the escalation ladder, in the background (FIX-61).
       void this.autopilot.climb(projects, (p) => this.cards(p));
-      // Cards in progress, in review or merging with no progress event climb the supervision ladder (FIX-189).
-      this.watchStalls(projects);
       // The sweep ledger's items become sweep cards per area (HEART-125), in the background.
       this.sweepLedgers(projects);
     }
@@ -989,8 +987,28 @@ export class HeartScheduling {
         );
     }
 
-    // Ready cards, quota available and nothing running in an eating project: start one, or file the bug (FIX-189).
-    this.checkIdle(projects, cardsBy, holding || diskLow !== null, signals);
+    // The detector registry (HEART-129): cards in progress, in review or merging with no progress event climb the
+    // supervision ladder (FIX-189, offline it waits); Ready cards, quota available and nothing running in an eating
+    // project start one or file the bug (FIX-189); open breakers; then the system-level signals of the event log.
+    const resumesBefore = this.resumeList().length;
+    this.detect({
+      projects,
+      cardsBy,
+      holding: holding || diskLow !== null,
+      online: !offline && reserve === null,
+      load: signals,
+    });
+    // A card the stall watch killed and resumed starts again in this tick, as it did when the watch ran before the
+    // starts.
+    const resumes = this.resumeList().length;
+    if (!holding && !diskLow && resumes > resumesBefore) {
+      const busy = this.activeCount();
+      await this.resumeRecovered(
+        projects,
+        cardsBy,
+        decideParallelism(busy, resumes, signals, s.scheduler).allowed - busy,
+      );
+    }
 
     // A project held by a kill switch or an open breaker keeps its eat: its cards start once the hold ends (HEART-36).
     // So does one with a Ready card whose write scope the judge decides or a replan splits (FIX-170).

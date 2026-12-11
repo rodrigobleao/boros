@@ -9,6 +9,7 @@ import { Hub } from "./core/hub";
 import { CardAliases, CardIds } from "./db/card-ids";
 import { DecisionLedger } from "./decisions/ledger";
 import { DecisionService } from "./decisions/service";
+import { type DetectorRegistry, EventWindow, heartDetectors, type TickInput } from "./detectors";
 import { DigestService } from "./digest/digest";
 import { UndoLog } from "./digest/undo-log";
 import { EventConsumers } from "./events/consumers";
@@ -192,6 +193,10 @@ export class Heart extends mixins<HeartMethods>(
   readonly recovery: RecoveryStore;
   /** Blocked cards with no automatic retry left climb the escalation ladder instead of waiting (FIX-61). */
   readonly autopilot: Autopilot;
+  /** The detector registry (HEART-129): the tick's checks and the system-level signals read from the event log. */
+  readonly detectors: DetectorRegistry<TickInput>;
+  /** The recent window of the event log the detectors read. */
+  readonly eventWindow: EventWindow;
   /** Cards paused for quota, with when each continues: kept across restarts, resumed by the tick (HEART-23). */
   readonly wakeups: QuotaWakeups;
   /** Cards bites deferred, waiting to start in order; kept across restarts (FIX-69). */
@@ -650,6 +655,18 @@ export class Heart extends mixins<HeartMethods>(
         escalate: (project, card, reason) => this.stallEscalate(project, card, reason),
       },
     });
+    this.eventWindow = new EventWindow(d.db, this.events);
+    this.detectors = heartDetectors(
+      {
+        watchStalls: (project) => this.autopilot.watchStalls(project, this.cachedCards(project.slug)),
+        progressed: (project, card, at) => this.autopilot.stalls.progressedSince(project, card, at),
+        checkIdle: (input) => this.checkIdle(input.projects, input.cardsBy, input.holding, input.load),
+        idleHolds: (project) => this.autopilot.idle.holds(project),
+        breaker: (project) => this.safety.breakers.view(project),
+      },
+      () => d.settings.get().detectors,
+      (e, where) => this.problem(e, where),
+    );
     this.wakeups = new QuotaWakeups(d.db, this.now);
     this.biteQueue = new BiteQueue(d.db, (e) => this.problem(e));
     this.mainHealth = new MainHealthStore(d.db, this.now);

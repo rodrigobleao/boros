@@ -197,6 +197,33 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
   reconnects asks again with the last `next` it got. Neither moves a consumer's cursor. Events of a kind this release
   cannot read are left out.
 
+### Detector registry
+
+What boros watches about itself runs through one registry (HEART-129, `apps/heart/src/detectors/`), called once per
+tick (`HeartAutopilot.detect`, after the tick's starts). Each detector reads its input only, never a model or the
+network: the clock, the event log's recent window (`EventWindow`: the first read seeks the window's start, later
+reads take only what was appended since) and, for the heart's own checks, the tick's projects and cards.
+
+- **Types** (`packages/shared/src/signals.ts`): a `Detector` has a `name` and `detect(input)`, which returns
+  `Signal`s. A signal carries its dedup `key`, its `severity` (`info`, `warning`, `critical`), its `evidence` (event
+  `seq`s and facts) and a `quiet(input)` check.
+- **Registry** (`detectors/registry.ts`): a key detected again is the same open signal (its severity and evidence
+  follow the latest reading), never a new one. A signal a tick no longer detects stays open until its quiet check
+  holds, so a condition that flickers around its threshold is one signal. The heart logs each raised and cleared
+  signal once; `heart.detectors.open()` lists the open ones. A detector that throws is reported and skipped.
+- **Detectors**, in the order they run: `stalls` (the stall watch, which takes its ladder steps itself; it waits
+  while offline or in the GitHub budget's reserve), `idle` (the 'nothing running' anomaly check), `breakers` (an open
+  or half-open circuit breaker), then the system-level ones read from the event log, with thresholds in the
+  `detectors` settings: `throughput` (cards started and none merged), `bursts` (several cards of a project blocked at
+  once), `shared-causes` (several cards blocked right after one release, outage, quota refusal or budget hold) and
+  `flapping` (a card entering the same status again and again, or the connection changing often).
+- **Adding a detector:** write `detectors/<name>.ts` exporting a function that returns a `Detector` (its thresholds
+  from a settings getter, so a change applies without a restart), with a test fed with recorded events that fires it
+  and one that shows it stays quiet on healthy input (`detectors/events.test.ts` records them through the real event
+  log). Register it in `heartDetectors` (`detectors/index.ts`) and widen `lookbackMinutes` if it reads further back.
+  New thresholds go in `SettingsSchema.detectors` with a default and in `brain/defaults.yaml`. Its imports stay
+  within what `detectors/tick.test.ts` allows.
+
 ### Roles and runtimes
 
 Sessions have a role; the routing matrix in **Settings > AI > Routing** decides which AI of the catalogue

@@ -44,6 +44,11 @@ export class IdleAnomalyCheck {
 
   constructor(private readonly now: () => Date) {}
 
+  /** Whether the project's anomaly holds now (seen on its last sample). */
+  holds(project: string): boolean {
+    return this.since.has(project);
+  }
+
   observe(sample: IdleSample, actions: IdleActions): IdleOutcome | null {
     const anomalous =
       sample.consuming && sample.quotaAvailable && sample.running === 0 && sample.ready.length > 0;

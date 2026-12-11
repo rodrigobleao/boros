@@ -621,6 +621,8 @@ project's digest. `GET /api/safety` returns the global and per-project kill swit
 - After the cool-down (30 minutes) the breaker is half-open: exactly one card starts. Its merge closes the breaker;
   its failure opens it again with double the cool-down, up to 4 hours.
 - `POST /api/safety/breakers/<project>/close` closes it by hand.
+- An open or half-open breaker is also a signal of the [detector registry](architecture.md#detector-registry): the
+  heart's log names it once when it opens and once when it closes.
 
 ## A red main
 
