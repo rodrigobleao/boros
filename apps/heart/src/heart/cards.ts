@@ -198,9 +198,11 @@ export class HeartCards {
   /**
    * GitHub is the source of truth: the cache becomes its list, in its order, and a card gone from it leaves. A card
    * cached under an old id and now listed under its issue reference is the same card (ADR 0035): what the heart
-   * stored under the old id moves to the new one, and the old id stays recorded as its alias.
+   * stored under the old id moves to the new one, and the old id stays recorded as its alias; a dependency on that
+   * old id becomes one on the card's id (HEART-141).
    */
-  replaceCards(this: Heart, project: Project, cards: Card[]): void {
+  replaceCards(this: Heart, project: Project, listed: Card[]): void {
+    const cards = this.canonicalDependencies(project.slug, listed);
     const gone = new Map(this.cachedCards(project.slug).map((c) => [c.id, c]));
     // The card a listed one was cached as: under its own id, or under its old id before it was read by its issue.
     const cachedAs = (c: Card): string => (!gone.has(c.id) && c.alias && gone.has(c.alias) ? c.alias : c.id);
@@ -219,7 +221,8 @@ export class HeartCards {
       // First, so that the leases and the rest of the state each card is cached with are under its listed id.
       this.cardAliases.adopt(project.slug, cards);
       for (const [id, was] of renamed) if (was !== id) this.backend.forget(project, was);
-      for (const c of cards) this.backend.seen(project, c);
+      // As GitHub listed them: the base of the cached backend's merges is what its issues hold.
+      for (const c of listed) this.backend.seen(project, c);
       for (const id of gone.keys()) this.backend.forget(project, id);
       this.d.db.run("DELETE FROM cards WHERE project = ?", project.slug);
       for (const c of cards) this.cacheCard(project.slug, c, before.get(renamed.get(c.id) ?? c.id) ?? null);

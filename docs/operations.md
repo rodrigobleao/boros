@@ -143,6 +143,9 @@ minute with "API rate limit already exceeded" until GitHub lets the account thro
 its last cached cards meanwhile (seen on 2026-12-10). Space bulk `gh` work out, check `gh api rate_limit` first, and
 prefer the heart's CLI (`boros status`, `boros bite`, `boros retry`) over raw `gh` calls when the heart is running.
 
+A card argument of `boros bite`, `reply`, `retry` and `decisions` may be `#12`, `repo#12` or an old `AREA-N` id;
+an unknown one, or a bare `#12` that two repositories of the project have, is refused with the reason.
+
 ### What reading the cards costs
 
 Every minute (`github.reconcileSeconds`), and right after boros changes a card, the heart asks GitHub whether a

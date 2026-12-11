@@ -14,6 +14,7 @@ import {
   EventSubject,
   EventsQuery,
   InboxQuery,
+  parseCardRef,
   type QueueEntry,
   RenameChatRequest,
   RuntimeId,
@@ -475,6 +476,15 @@ export function createApp(d: AppDeps) {
   const CliCommand = z.enum(["bite", "eat", "bask", "rattle", "lick"]);
   const cliFailed = (c: Context, e: unknown) =>
     c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+  /** The id of the card a CLI argument names (`#12`, `repo#12`, an old `AREA-N` id), or why it names none. */
+  const cliCard = (
+    project: string,
+    ref: string,
+  ): Promise<{ ok: true; id: string } | { ok: false; reason: string }> =>
+    h.cardId(project, ref).then(
+      (id) => ({ ok: true as const, id }),
+      (e: unknown) => ({ ok: false as const, reason: e instanceof Error ? e.message : String(e) }),
+    );
   app.post("/api/cli/command", async (c) => {
     const body = z
       .object({ project: z.string().min(1), command: CliCommand, arg: z.string().min(1).optional() })
@@ -518,12 +528,13 @@ export function createApp(d: AppDeps) {
     const body = z
       .object({ project: z.string().min(1), card: z.string().min(1), text: z.string().min(1).max(20_000) })
       .parse(await c.req.json());
+    // `#12`, `repo#12` or an old id: the card's own id (HEART-141); an unknown or ambiguous one says why.
+    const card = await cliCard(body.project, body.card);
+    if (!card.ok) return c.json({ error: card.reason }, 404);
     const fang = h.sessions
       .list(body.project)
-      .find(
-        (s) => (s.kind === "fang" || s.kind === "rescue") && s.cardId === body.card && s.state !== "ended",
-      );
-    if (!fang) return c.json({ error: `${body.card} has no open fang chat` }, 404);
+      .find((s) => (s.kind === "fang" || s.kind === "rescue") && s.cardId === card.id && s.state !== "ended");
+    if (!fang) return c.json({ error: `${card.id} has no open fang chat` }, 404);
     try {
       await h.chat(fang.id, body.text);
       return c.json({ ok: true });
@@ -535,9 +546,11 @@ export function createApp(d: AppDeps) {
     const body = z
       .object({ project: z.string().min(1), card: z.string().min(1), reason: RetryReason.optional() })
       .parse(await c.req.json());
+    const card = await cliCard(body.project, body.card);
+    if (!card.ok) return c.json({ error: card.reason }, 404);
     try {
-      await h.retryCard(body.project, body.card, body.reason ?? "Retried from the CLI.");
-      tapped(body.project, body.card, "retry");
+      await h.retryCard(body.project, card.id, body.reason ?? "Retried from the CLI.");
+      tapped(body.project, card.id, "retry");
       return c.json({ ok: true });
     } catch (e) {
       return cliFailed(c, e);
@@ -552,7 +565,11 @@ export function createApp(d: AppDeps) {
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "usage: boros decisions <project> [card]" }, 400);
     try {
-      return c.json({ reply: decisionLines(h.decisions.list(body.data.project, body.data.card)) });
+      // A card reference names its card's decisions; any other name (such as `interview`) is kept as it is.
+      const named = body.data.card;
+      const card = named && parseCardRef(named) ? await cliCard(body.data.project, named) : null;
+      if (card && !card.ok) return c.json({ error: card.reason }, 404);
+      return c.json({ reply: decisionLines(h.decisions.list(body.data.project, card ? card.id : named)) });
     } catch (e) {
       return cliFailed(c, e);
     }

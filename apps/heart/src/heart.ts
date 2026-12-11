@@ -24,6 +24,7 @@ import { MigrationStore } from "./github/migration-store";
 import { HeartActions } from "./heart/actions";
 import { HeartAutopilot } from "./heart/autopilot";
 import { HeartCardChanges } from "./heart/card-changes";
+import { HeartCardRefs } from "./heart/card-refs";
 import { HeartCards } from "./heart/cards";
 import { HeartCommands } from "./heart/commands";
 import { HeartDigest } from "./heart/digest";
@@ -118,6 +119,7 @@ export interface HeartMethods
     HeartHeadBatches,
     HeartActions,
     HeartCardChanges,
+    HeartCardRefs,
     HeartDigest,
     HeartQuota,
     HeartProblems,
@@ -143,6 +145,7 @@ export class Heart extends mixins<HeartMethods>(
   HeartHeadBatches,
   HeartActions,
   HeartCardChanges,
+  HeartCardRefs,
   HeartDigest,
   HeartQuota,
   HeartProblems,

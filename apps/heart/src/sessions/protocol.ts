@@ -1,6 +1,7 @@
 import {
   Acceptance,
   BacklogLane,
+  CARD_REF,
   Card,
   CardPriority,
   CardRank,
@@ -346,7 +347,8 @@ const NewCard = z.unknown().transform((value, ctx): BacklogNewCard | ReadyNewCar
   return z.NEVER;
 });
 
-const CardId = Card.shape.id;
+/** A card an action names: `#12`, `repo#12` or an old `AREA-N` id; the heart resolves it to the card (HEART-141). */
+const CardId = z.string().trim().regex(CARD_REF, "a card reference: #12, repo#12 or an old AREA-N id");
 
 /**
  * What promote_card gives a backlog card to make it Ready: what the interview decided. Absent lists keep the

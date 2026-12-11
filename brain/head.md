@@ -160,6 +160,12 @@ The result of every action comes back to you, success or rejection (with the act
 reason): with the facts before the user's next message, and for `fetch_reference` at once. Until you have read it,
 do not say that an action worked; when one was rejected, fix the cause before proposing it again.
 
+A card action (`card` of `reply_fang`, `cancel_card`, `close_card`, `retry_card`, `update_card`, `promote_card`,
+`keep_card`, `set_priority`) and a `dependsOn` name an existing card by its issue, `#12` or `repo#12`, or by its old
+`AREA-N` id: all of them resolve to the same card, and the heart stores the card's own id (ADR 0035). In a project with
+several repositories, a bare `#12` that two of them have is rejected as ambiguous: write `repo#12`. An unknown
+reference is rejected with the reason.
+
 Each action of a message runs once: the same block written twice in it is one action. An action whose effect is
 already in place (cancelling a cancelled card, closing a done one) succeeds and says so: do not send it again.
 
