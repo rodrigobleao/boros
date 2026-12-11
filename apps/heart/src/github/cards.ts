@@ -2,33 +2,46 @@ import {
   BacklogLane,
   CARD_PRIORITIES,
   CARD_STATUSES,
+  CARD_TYPES,
   Card,
   CardPriority,
   CardRank,
+  CardSpec,
   type CardStatus,
-  type CardType,
+  CardType,
   isLegacyCardId,
   issueCardId,
+  NO_TOKEN_BUDGET,
   normalizeCardPriority,
   type PriorityFields,
+  RISK_LEVELS,
+  Risk,
 } from "@boros/shared";
 import YAML from "yaml";
+import { type SpecSource, specDraft } from "../specs/source";
 
 const FENCE = "boros-card";
 const DESCRIPTION = "## Description";
 const ACCEPTANCE = "## Acceptance criteria";
 
-/** The single-select fields of a project's board (ADR 0037) and their options. */
+/** The single-select fields of a project's board (ADR 0037, Type and Risk ADR 0074) and their options. */
 export const BOARD_FIELDS = {
   status: { name: "Card status", options: [...CARD_STATUSES] },
   priority: { name: "Priority", options: [...CARD_PRIORITIES] },
   lane: { name: "Lane", options: [...BacklogLane.options] },
+  // Set for spec-backed cards only (ADR 0074): their issue has no block to hold type and risk.
+  type: { name: "Type", options: [...CARD_TYPES] },
+  risk: { name: "Risk", options: [...RISK_LEVELS] },
 } as const;
 
 export type BoardFieldKey = keyof typeof BOARD_FIELDS;
 
-/** A card's values on the board; `null` clears the field. */
-export type BoardValues = Record<BoardFieldKey, string | null>;
+/**
+ * A card's values on the board; `null` clears the field. Type and risk are set only for spec-backed cards: a missing
+ * key leaves the field as it is.
+ */
+export type BoardValues = Record<"status" | "priority" | "lane", string | null> &
+  Partial<Record<"type" | "risk", string | null>>;
 
 /** Label prefixes boros used before native fields (ADR 0037); `priority:critical` is the only priority label. */
 const LABEL_PREFIXES = ["status:", "type:", "risk:", "version:", "backlog:"];
@@ -50,6 +63,7 @@ export function cardToIssue(
   mode: IssueMode = { kind: "labels" },
 ): { title: string; body: string; labels: string[] } {
   const native = mode.kind === "native";
+  if (card.spec) return specIssue(card, card.spec, native);
   const { priority, rank } = normalizeCardPriority(card);
   // A card read under its issue reference keeps its old id in the block and the title (HEART-140): a release before
   // ADR 0035 still finds it there after a rollback, and the next read finds its alias.
@@ -87,6 +101,40 @@ export function cardToIssue(
   return { title, body, labels: native ? [] : labelsFor(card) };
 }
 
+/**
+ * A spec-backed card's issue (ADR 0036): the line naming its spec folder and phase, then the human-readable sections.
+ * No block: type, risk, version, priority and lane live in GitHub's native fields (ADR 0037), or in labels while the
+ * project is not on a board; write scope, dependencies and acceptance in the spec; no token budget (principle 11).
+ */
+function specIssue(
+  card: Card,
+  spec: CardSpec,
+  native: boolean,
+): { title: string; body: string; labels: string[] } {
+  const body = [
+    specLine(spec),
+    "",
+    ...(card.description ? [DESCRIPTION, card.description.trim(), ""] : []),
+    ...(card.acceptance.length > 0 ? [ACCEPTANCE, ...card.acceptance.map((a) => `- ${a}`)] : []),
+  ]
+    .join("\n")
+    .trim();
+  return { title: card.title, body, labels: native ? [] : labelsFor(card) };
+}
+
+/** The first line of a spec-backed card's issue: `Spec: \`specs/001-albums\`, phase \`US1\``. */
+export function specLine(spec: CardSpec): string {
+  return `Spec: \`${spec.dir}\`, phase \`${spec.phase}\``;
+}
+
+/** The spec folder and phase an issue body names on a line of its own; null when it names none. */
+export function specOfBody(body: string): CardSpec | null {
+  const m = /^Spec: `([^`\n]+)`, phase `([^`\n]+)`$/m.exec(body);
+  if (!m) return null;
+  const parsed = CardSpec.safeParse({ dir: m[1], phase: m[2] });
+  return parsed.success ? parsed.data : null;
+}
+
 /** The id a card's issue block holds: its old `AREA-N` id when it has one, its own id otherwise. */
 export function storedId(card: Pick<Card, "id" | "alias">): string {
   return card.alias ?? card.id;
@@ -109,12 +157,15 @@ export function labelsFor(
 
 /** The board values of a card: the lane only while it is in the backlog. */
 export function boardValuesFor(
-  card: Pick<Card, "status" | "backlog"> & Partial<PriorityFields>,
+  card: Pick<Card, "status" | "backlog"> &
+    Partial<PriorityFields> &
+    Partial<Pick<Card, "spec" | "type" | "risk">>,
 ): BoardValues {
   return {
     status: card.status,
     priority: normalizeCardPriority(card).priority,
     lane: card.status === "backlog" && card.backlog ? card.backlog : null,
+    ...(card.spec ? { type: card.type ?? null, risk: card.risk ?? null } : {}),
   };
 }
 
@@ -171,11 +222,22 @@ export interface IssueInput {
   board?: Partial<Record<BoardFieldKey, string>>;
   /** Ids of the cards this one is blocked by (native issue dependencies). */
   blockedBy?: string[];
+  /** When the issue was opened (ISO 8601): a spec-backed card's creation time. */
+  created_at?: string | null;
+  /**
+   * Where the issue was listed: the project's slug and the repository's name in it. A spec-backed issue names neither
+   * (no block), so it is read only with them.
+   */
+  where?: { project: string; repo: string };
+  /** The card ids of the other phases of the same spec, by phase: a spec dependency names a phase. */
+  specPhases?: Record<string, string>;
 }
 
 /** How a card is read. `issueIds`: under its issue reference (ADR 0035), the old `AREA-N` id as its alias. */
 export interface ReadOptions {
   issueIds?: boolean;
+  /** The specs merged on each repository's default branch; without it, only closed and backlog spec cards read. */
+  specs?: SpecSource;
 }
 
 /**
@@ -192,24 +254,39 @@ export function readIds(
   return { id: issueCardId(repo, number), alias: blockId };
 }
 
+/**
+ * A spec dependency whose phase has no issue yet: it names no card, so the card waits for it (`no such card`) until
+ * that phase's issue exists.
+ */
+export function pendingPhase(spec: CardSpec, phase: string): string {
+  return `${spec.dir}#${phase}`;
+}
+
+/**
+ * The card an issue holds: a legacy issue's `boros-card` block, or a spec-backed issue's spec line (ADR 0036). Null
+ * when the issue is not a card, or is an open card that could not run (no write scope).
+ */
 export function issueToCard(issue: IssueInput, options: ReadOptions = {}): Card | null {
   const match = new RegExp(`\`\`\`${FENCE}\\n([\\s\\S]*?)\\n\`\`\``).exec(issue.body ?? "");
-  if (!match?.[1]) return null;
-  const parsedMeta: unknown = YAML.parse(match[1]);
-  if (typeof parsedMeta !== "object" || parsedMeta === null) return null;
-  const meta = parsedMeta as Record<string, unknown>;
+  if (match?.[1]) return legacyCard(issue, match[1], options);
+  const spec = specOfBody(issue.body ?? "");
+  return spec ? specCard(issue, spec, options) : null;
+}
+
+/** What legacy and spec-backed issues read alike: status, lane, priority and the human-readable sections. */
+function commonFields(issue: IssueInput, meta: Record<string, unknown>) {
   const labelNames = issue.labels.map((l) => (typeof l === "string" ? l : (l.name ?? "")));
   const label = (prefix: string) => labelNames.find((l) => l.startsWith(prefix))?.slice(prefix.length);
   const boardStatus = asStatus(issue.board?.status);
   const labelStatus = asStatus(label("status:"));
   const body = issue.body ?? "";
-  const acceptance = body
-    .split(ACCEPTANCE)[1]
-    ?.split("\n")
-    .filter((l) => l.startsWith("- "))
-    .map((l) => l.slice(2).trim());
+  const acceptance =
+    body
+      .split(ACCEPTANCE)[1]
+      ?.split("\n")
+      .filter((l) => l.startsWith("- "))
+      .map((l) => l.slice(2).trim()) ?? [];
   const description = body.split(DESCRIPTION)[1]?.split(ACCEPTANCE)[0]?.trim();
-  const id = String(meta.id ?? "");
   const status: CardStatus =
     issue.state === "closed"
       ? issue.state_reason === "not_planned" || labelStatus === "cancelled" || boardStatus === "cancelled"
@@ -222,28 +299,102 @@ export function issueToCard(issue: IssueInput, options: ReadOptions = {}): Card 
   const closed = status === "cancelled" || status === "done";
   const lane = BacklogLane.safeParse(issue.board?.lane ?? meta.backlog ?? label("backlog:"));
   const priority = issuePriority(issue.board?.priority, labelNames, meta);
+  return {
+    label,
+    status,
+    inBacklog,
+    closed,
+    acceptance,
+    description: description || undefined,
+    backlog: inBacklog ? (lane.success ? lane.data : "near-term") : undefined,
+    priority,
+    priorityCritical: priority === "critical",
+  };
+}
+
+/** Acceptance as stored: a card that can run always has some. */
+function acceptanceOf(found: string[], runnable: boolean): string[] {
+  return found.length > 0 ? found : runnable ? ["(see issue)"] : [];
+}
+
+/** Only backlog and closed cards may lack a write scope: anything else could not be run. */
+function runnableOrNull(card: Card, inBacklog: boolean, closed: boolean): Card | null {
+  return !inBacklog && !closed && card.writeScope.length === 0 ? null : card;
+}
+
+function legacyCard(issue: IssueInput, block: string, options: ReadOptions): Card | null {
+  const parsedMeta: unknown = YAML.parse(block);
+  if (typeof parsedMeta !== "object" || parsedMeta === null) return null;
+  const meta = parsedMeta as Record<string, unknown>;
+  const c = commonFields(issue, meta);
+  const id = String(meta.id ?? "");
   const rank = CardRank.safeParse(meta.rank ?? null);
   const metaDeps = Array.isArray(meta.dependsOn) ? meta.dependsOn.map(String) : [];
   const dependsOn = [...new Set([...(issue.blockedBy ?? []), ...metaDeps])];
   const parsed = Card.safeParse({
     ...meta,
     ...readIds(id, String(meta.repo ?? ""), issue.number, options),
-    version: issue.milestone ?? label("version:") ?? meta.version,
-    priority,
+    version: issue.milestone ?? c.label("version:") ?? meta.version,
+    priority: c.priority,
     rank: rank.success ? rank.data : null,
-    priorityCritical: priority === "critical",
+    priorityCritical: c.priorityCritical,
     dependsOn,
     title: issue.title.startsWith(`${id} `) ? issue.title.slice(id.length + 1) : issue.title,
-    status,
-    acceptance: acceptance && acceptance.length > 0 ? acceptance : inBacklog || closed ? [] : ["(see issue)"],
-    ...(description ? { description } : {}),
-    backlog: inBacklog ? (lane.success ? lane.data : "near-term") : undefined,
+    status: c.status,
+    acceptance: acceptanceOf(c.acceptance, !c.inBacklog && !c.closed),
+    ...(c.description ? { description: c.description } : {}),
+    backlog: c.backlog,
     issue: { number: issue.number, url: issue.html_url },
   });
-  if (!parsed.success) return null;
-  // Only backlog and closed cards may lack a write scope: anything else could not be run.
-  if (!inBacklog && !closed && parsed.data.writeScope.length === 0) return null;
-  return parsed.data;
+  return parsed.success ? runnableOrNull(parsed.data, c.inBacklog, c.closed) : null;
+}
+
+/**
+ * A spec-backed card (ADR 0036): its id is its issue; type, risk, version, priority and lane come from GitHub's native
+ * fields (labels while the project is not on a board); write scope, dependencies, acceptance, skills and references
+ * from its phase of the spec merged on the default branch. A field cleared on GitHub reads as `feat` and `high` risk,
+ * the cautious default.
+ */
+function specCard(issue: IssueInput, spec: CardSpec, options: ReadOptions): Card | null {
+  if (!issue.where) return null;
+  const { project, repo } = issue.where;
+  const c = commonFields(issue, {});
+  const type = CardType.safeParse(issue.board?.type ?? c.label("type:"));
+  const risk = Risk.safeParse(issue.board?.risk ?? c.label("risk:"));
+  const draft = options.specs ? specDraft(options.specs, repo, spec.dir, spec.phase) : null;
+  const phaseDeps = (draft?.dependsOn ?? []).map(
+    (phase) => issue.specPhases?.[phase] ?? pendingPhase(spec, phase),
+  );
+  const parsed = Card.safeParse({
+    id: issueCardId(repo, issue.number),
+    title: issue.title,
+    project,
+    repo,
+    type: type.success ? type.data : "feat",
+    risk: risk.success ? risk.data : "high",
+    status: c.status,
+    version: issue.milestone ?? c.label("version:"),
+    priority: c.priority,
+    rank: null,
+    priorityCritical: c.priorityCritical,
+    skills: draft?.skills ?? [],
+    dependsOn: [...new Set([...phaseDeps, ...(issue.blockedBy ?? [])])],
+    consumes: [],
+    produces: [],
+    writeScope: draft?.writeScope ?? [],
+    tokenBudget: NO_TOKEN_BUDGET,
+    acceptance: acceptanceOf(
+      draft && draft.acceptance.length > 0 ? draft.acceptance : c.acceptance,
+      !c.inBacklog && !c.closed,
+    ),
+    ...(c.description ? { description: c.description } : {}),
+    backlog: c.backlog,
+    createdAt: issue.created_at ?? "",
+    references: draft?.references ?? [],
+    spec,
+    issue: { number: issue.number, url: issue.html_url },
+  });
+  return parsed.success ? runnableOrNull(parsed.data, c.inBacklog, c.closed) : null;
 }
 
 /**

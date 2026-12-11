@@ -50,6 +50,7 @@ const IssueNode = z.object({
   state: z.enum(["OPEN", "CLOSED"]),
   stateReason: z.string().nullable(),
   updatedAt: z.string(),
+  createdAt: z.string().optional(),
   milestone: z.object({ title: z.string() }).nullable(),
   labels: z.object({ nodes: z.array(z.object({ name: z.string() }).nullable()) }).nullable(),
   blockedBy: z
@@ -115,7 +116,7 @@ function issueSelection(withBoard: boolean): string {
     ? `projectItems(first: 5) { nodes { id project { id } fieldValues(first: 30) { nodes {
          ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField { name } } } } } } }`
     : "";
-  return `id databaseId number url title body state stateReason updatedAt
+  return `id databaseId number url title body state stateReason updatedAt createdAt
           milestone { title }
           labels(first: 50) { nodes { name } }
           blockedBy(first: 50) { nodes { number title repository { nameWithOwner } } }
@@ -165,6 +166,7 @@ function toIssue(n: z.infer<typeof IssueNode>, boardId: string | null): RawIssue
     state: n.state === "OPEN" ? "open" : "closed",
     stateReason: n.stateReason ? n.stateReason.toLowerCase() : null,
     updatedAt: n.updatedAt,
+    ...(n.createdAt ? { createdAt: n.createdAt } : {}),
     labels: (n.labels?.nodes ?? []).flatMap((l) => (l ? [l.name] : [])),
     milestone: n.milestone?.title ?? null,
     blockedBy: (n.blockedBy?.nodes ?? []).flatMap((b) =>

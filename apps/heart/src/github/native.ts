@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { type Card, type CardStatus, normalizeCardPriority, type Project } from "@boros/shared";
+import { type Card, type CardStatus, issueCardId, normalizeCardPriority, type Project } from "@boros/shared";
 import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
 import { Db } from "../db/database";
+import { memoSpecs } from "../specs/source";
 import {
   BOARD_FIELDS,
   type BoardFieldKey,
@@ -17,6 +18,7 @@ import {
   labelsFor,
   type ReadOptions,
   readIds,
+  specOfBody,
   storedId,
 } from "./cards";
 import { alreadyLinked, type ListedCard, migrateCards, retryAt } from "./migration";
@@ -321,7 +323,7 @@ export class GitHubCards {
       const created = await this.gh.createIssue(repo, { ...issue, milestone: null, type: null });
       return normalizeCardPriority({
         ...card,
-        ...readIds(storedId(card), card.repo, created.number, this.options),
+        ...this.createdIds(card, created.number),
         issue: { number: created.number, url: created.url },
       });
     }
@@ -343,7 +345,7 @@ export class GitHubCards {
       databaseId: created.databaseId,
       nodeId: created.nodeId,
     };
-    const ids = readIds(storedId(card), card.repo, created.number, this.options);
+    const ids = this.createdIds(card, created.number);
     const index = this.projectIndex(project);
     index.set(card.id, located);
     index.set(ids.id, located);
@@ -352,6 +354,12 @@ export class GitHubCards {
     const state = issueStateFor(card.status);
     if (state.state === "closed") await this.gh.updateIssue(repo, created.number, state);
     return normalizeCardPriority({ ...card, ...ids, issue: { number: created.number, url: created.url } });
+  }
+
+  /** A new card's ids: a spec-backed card is its issue from the start (it has no block to hold another id). */
+  private createdIds(card: Card, number: number): { id: string; alias?: string } {
+    if (card.spec) return { id: issueCardId(card.repo, number) };
+    return readIds(storedId(card), card.repo, number, this.options);
   }
 
   async updateCard(project: Project, card: Card): Promise<void> {
@@ -431,22 +439,28 @@ export class GitHubCards {
 
   private async readLabels(project: Project): Promise<Card[]> {
     const cards: Card[] = [];
+    const all: Array<{ repo: string; issue: RawIssue }> = [];
     for (const r of project.repos) {
       const issues = await this.gh.listIssues(r.github, null);
       // An open card without a status label lives on a board this token cannot read.
       if (
         issues.some(
-          (i) =>
-            i.state === "open" && i.body.includes(FENCE) && !i.labels.some((l) => l.startsWith("status:")),
+          (i) => i.state === "open" && isCardBody(i.body) && !i.labels.some((l) => l.startsWith("status:")),
         )
       ) {
         this.migrated.add(project.slug);
         throw new ProjectScopeMissingError(project.slug);
       }
-      for (const i of issues) {
-        const card = issueToCard({ ...rest(i), state_reason: i.stateReason, labels: i.labels }, this.options);
-        if (card && card.project === project.slug) cards.push(card);
-      }
+      all.push(...issues.map((issue) => ({ repo: r.github, issue })));
+    }
+    const phases = specPhases(project, all);
+    const specs = this.options.specs ? memoSpecs(this.options.specs) : undefined;
+    for (const { repo, issue: i } of all) {
+      const card = issueToCard(
+        { ...rest(i), ...context(project, repo, i, phases), state_reason: i.stateReason, labels: i.labels },
+        { ...this.options, specs },
+      );
+      if (card && card.project === project.slug) cards.push(card);
     }
     return withAliasedDeps(cards);
   }
@@ -498,8 +512,10 @@ export class GitHubCards {
     const fieldKeys = new Map<string, BoardFieldKey>(
       (Object.keys(BOARD_FIELDS) as BoardFieldKey[]).map((k) => [BOARD_FIELDS[k].name, k]),
     );
+    const phases = specPhases(project, all);
+    const read: ReadOptions = { ...options, ...(options.specs ? { specs: memoSpecs(options.specs) } : {}) };
     const cards: Card[] = [];
-    for (const { issue } of all) {
+    for (const { repo, issue } of all) {
       const values: Partial<Record<BoardFieldKey, string>> = {};
       for (const [name, value] of Object.entries(issue.boardItem?.values ?? {})) {
         const key = fieldKeys.get(name);
@@ -512,13 +528,14 @@ export class GitHubCards {
       const card = issueToCard(
         {
           ...rest(issue),
+          ...context(project, repo, issue, phases),
           state_reason: issue.stateReason,
           labels: issue.labels,
           milestone: issue.milestone,
           board: values,
           blockedBy,
         },
-        options,
+        read,
       );
       if (!card || card.project !== project.slug) continue;
       cards.push(card);
@@ -539,9 +556,12 @@ export class GitHubCards {
     const ids = new Map<string, { id: string; alias?: string }>();
     for (const { repo, issue } of all) {
       const stored = cardIdOfTitle(issue.title);
-      const name = project.repos.find((r) => r.github.toLowerCase() === repo.toLowerCase())?.name;
-      if (stored && name && issue.body.includes(FENCE))
+      const name = repoName(project, repo);
+      if (!name) continue;
+      if (stored && issue.body.includes(FENCE))
         ids.set(`${repo}#${issue.number}`, readIds(stored, name, issue.number, options));
+      else if (!issue.body.includes(FENCE) && specOfBody(issue.body))
+        ids.set(`${repo}#${issue.number}`, { id: issueCardId(name, issue.number) });
     }
     return ids;
   }
@@ -802,7 +822,7 @@ export class GitHubCards {
     const all = await this.listAll(project, board);
     const issues = new Map(all.map((a) => [a.issue.url, a]));
     const out = new Map<string, ListedCard>();
-    for (const card of this.toCards(project, all, undefined, {})) {
+    for (const card of this.toCards(project, all, undefined, { specs: this.options.specs })) {
       const at = card.issue ? issues.get(card.issue.url) : undefined;
       if (at) out.set(card.id, { ...at, card });
     }
@@ -858,6 +878,61 @@ function withAliasedDeps(cards: Card[]): Card[] {
     if (!c.dependsOn.some((d) => byAlias.has(d))) return c;
     return { ...c, dependsOn: [...new Set(c.dependsOn.map((d) => byAlias.get(d) ?? d))] };
   });
+}
+
+/** Whether an issue body holds a card: a legacy block or a spec-backed card's spec line (ADR 0036). */
+function isCardBody(body: string): boolean {
+  return body.includes(FENCE) || specOfBody(body) !== null;
+}
+
+/** The repository's name in the project; GitHub's spelling of `owner/name` may differ in case. */
+function repoName(project: Project, github: string): string | undefined {
+  return project.repos.find((r) => r.github.toLowerCase() === github.toLowerCase())?.name;
+}
+
+/**
+ * The card ids of spec-backed issues by spec and phase (`<repo name>\n<spec dir>` → phase → id): an open issue wins
+ * over a closed one for the same phase, then the oldest.
+ */
+function specPhases(
+  project: Project,
+  all: Array<{ repo: string; issue: RawIssue }>,
+): Map<string, Record<string, string>> {
+  const out = new Map<string, Record<string, string>>();
+  const chosen = new Map<string, RawIssue>();
+  for (const { repo, issue } of all) {
+    const name = repoName(project, repo);
+    const spec = issue.body.includes(FENCE) ? null : specOfBody(issue.body);
+    if (!name || !spec) continue;
+    const key = `${name}\n${spec.dir}`;
+    const at = `${key}\n${spec.phase}`;
+    const before = chosen.get(at);
+    const better =
+      !before ||
+      (before.state === "closed" && issue.state === "open") ||
+      (before.state === issue.state && issue.number < before.number);
+    if (!better) continue;
+    chosen.set(at, issue);
+    out.set(key, { ...out.get(key), [spec.phase]: issueCardId(name, issue.number) });
+  }
+  return out;
+}
+
+/** What a spec-backed issue cannot say itself: where it was listed, when it was opened and its spec's other phases. */
+function context(
+  project: Project,
+  github: string,
+  issue: RawIssue,
+  phases: Map<string, Record<string, string>>,
+): { where?: { project: string; repo: string }; created_at?: string; specPhases?: Record<string, string> } {
+  const name = repoName(project, github);
+  if (!name) return {};
+  const spec = specOfBody(issue.body);
+  return {
+    where: { project: project.slug, repo: name },
+    ...(issue.createdAt ? { created_at: issue.createdAt } : {}),
+    ...(spec ? { specPhases: phases.get(`${name}\n${spec.dir}`) ?? {} } : {}),
+  };
 }
 
 function rest(i: RawIssue): { number: number; html_url: string; title: string; body: string; state: string } {

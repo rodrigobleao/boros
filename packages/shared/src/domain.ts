@@ -69,6 +69,22 @@ export type CardPriority = z.infer<typeof CardPriority>;
 export const CardRank = z.number().int().positive().nullable();
 export type CardRank = z.infer<typeof CardRank>;
 
+/**
+ * Where a spec-backed card comes from (ADR 0036): its spec folder (`specs/<NNN>-<name>`) and the phase of that spec's
+ * tasks.md it implements (`setup`, `foundational`, `US<n>` or `polish`).
+ */
+export const CardSpec = z.object({
+  dir: z.string().regex(/^specs\/\d{3,}-[a-z0-9]+(-[a-z0-9]+)*$/, "specs/<NNN>-<name>"),
+  phase: z.string().regex(/^(setup|foundational|polish|US[1-9]\d*)$/, "setup, foundational, US<n> or polish"),
+});
+export type CardSpec = z.infer<typeof CardSpec>;
+
+/**
+ * The token budget of a card that has none (principle 11: measure, never estimate): spec-backed cards store no budget,
+ * and read with this one so no budget alert or overrun ever fires for them.
+ */
+export const NO_TOKEN_BUDGET = Number.MAX_SAFE_INTEGER;
+
 export const Card = z.object({
   /** Its issue, `<repo>#<number>` (ADR 0035); an `AREA-N` id only in cards stored before that. */
   id: z.string().refine((id) => ISSUE_CARD_ID.test(id) || LEGACY_CARD_ID.test(id), "repo#number or AREA-N"),
@@ -108,6 +124,11 @@ export const Card = z.object({
   createdAt: z.string(),
   /** Reference implementations the card ports (strike): read-only checkouts pinned to a commit. */
   references: z.array(Reference).default([]),
+  /**
+   * Set on spec-backed cards (ADR 0036): their write scope, dependencies and acceptance come from the spec merged on
+   * the default branch, and their issue holds no `boros-card` block.
+   */
+  spec: CardSpec.optional(),
   issue: z.object({ number: z.number().int(), url: z.string() }).optional(),
   /**
    * Board only, never stored (FIX-69): a Ready card's place in the queue of cards waiting to start (1 starts first)
