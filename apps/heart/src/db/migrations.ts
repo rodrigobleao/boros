@@ -24,6 +24,7 @@ import { migration as m23 } from "./migrations/0023-ci-quarantine";
 import { migration as m24 } from "./migrations/0024-head-action-batches";
 import { migration as m25 } from "./migrations/0025-one-github-client";
 import { migration as m26 } from "./migrations/0026-sweep-small-fang";
+import { migration as m27 } from "./migrations/0027-one-supervision-layer";
 import type { Migration } from "./migrations/migration";
 
 export type { Migration } from "./migrations/migration";
@@ -61,4 +62,5 @@ export const MIGRATIONS: Migration[] = [
   m24,
   m25,
   m26,
+  m27,
 ].sort((a, b) => a.version - b.version);
