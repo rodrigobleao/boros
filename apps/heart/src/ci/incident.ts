@@ -1,4 +1,4 @@
-import type { Card } from "@boros/shared";
+import { type Card, parseCardRef } from "@boros/shared";
 import { Git } from "../git";
 import type { MainFailure } from "./main-health";
 
@@ -73,9 +73,13 @@ export function fixScope(changed: readonly string[], tests: readonly string[]): 
   return files.length === 0 || files.length > MAX_SCOPE ? ["**"] : files;
 }
 
-/** The card id a squash merge's subject names (`feat(APP-1): …`), or null. */
+/**
+ * The card a squash merge's subject names (`feat(web#12): …`, or an old `feat(APP-1): …`), or null. The reference is
+ * returned as written: an old id may be an alias now, which the heart's card lookup resolves.
+ */
 export function cardOfSubject(subject: string): string | null {
-  return /\(([A-Z][A-Z0-9]*-\d+)\):/.exec(subject)?.[1] ?? null;
+  const scopes = Array.from(subject.matchAll(/\(([^()\s]+)\):/g), (m) => m[1] ?? "");
+  return scopes.find((scope) => parseCardRef(scope) !== null) ?? null;
 }
 
 /** Plain text for an issue's description: no line may open a heading the issue body is split on. */
