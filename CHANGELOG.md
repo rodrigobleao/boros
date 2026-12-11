@@ -6,6 +6,13 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.20] - 2026-12-11
+
+### Fixed
+
+- Heart answers a deferred bite and persists the queue of cards waiting to start (FIX-69)
+- Board shows a Queued column, handles a deferred bite and sorts Done by newest (FIX-205)
+
 ## [0.4.19] - 2026-12-11
 
 ### Added
