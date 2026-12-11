@@ -1,5 +1,6 @@
 import type { Card, Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
+import { RefusedWriteError } from "../connectivity/connectivity";
 import { MemoryBackend } from "../core/backend";
 import { CachedBackend, mergeCard, type QueuedWrite, type WriteOutbox } from "./cached-backend";
 
@@ -275,6 +276,36 @@ describe("CachedBackend", () => {
       await expect(t.backend.updateCard(project, card)).rejects.toThrow("no card APP-1");
       expect(t.queue).toEqual([]);
     });
+  });
+});
+
+describe("applying a queued write GitHub refuses (FIX-224)", () => {
+  const refuse = (inner: MemoryBackend, status: number, message: string) => {
+    inner.comment = async () => {
+      throw Object.assign(new Error(message), { status });
+    };
+  };
+
+  it("names a permanent refusal by the write's kind, card and content", async () => {
+    const t = setup();
+    refuse(t.inner, 422, "Validation Failed");
+    const error = await t.backend
+      .apply(project, { kind: "comment", project: "app", card, body: "the note" })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RefusedWriteError);
+    expect((error as Error).message).toContain("comment of app/APP-1");
+    expect((error as Error).message).toContain("the note");
+    expect((error as Error).message).toContain("Validation Failed");
+  });
+
+  it("lets a refusal that passes through unchanged, so the write stays queued", async () => {
+    const t = setup();
+    refuse(t.inner, 429, "Too Many Requests");
+    const error = await t.backend
+      .apply(project, { kind: "comment", project: "app", card, body: "the note" })
+      .catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(RefusedWriteError);
+    expect((error as Error).message).toBe("Too Many Requests");
   });
 });
 

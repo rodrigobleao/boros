@@ -22,11 +22,43 @@ const PENDING_CASE = "eval.problem.pending.";
 /** Each heart's conversions run one at a time: a replay runs the project's checks twice. */
 const conversions = new WeakMap<Heart, Promise<void>>();
 
+/** A `heart.problem` cause the heart told about (FIX-224): how many times since, and when it last notified. */
+interface Alert {
+  at: number;
+  since: Date;
+  held: number;
+}
+const alerts = new WeakMap<Heart, Map<string, Alert>>();
+
+/**
+ * The burst watch of a heart that just updated (HEART-154, ADR 0076). A repeat held back from the alerts still
+ * counts as a heart.problem sent, so the burst rollback keeps seeing five identical problems in its window.
+ */
+export const heldProblemWatch = new WeakMap<Heart, { seen(text: string, at: Date): void }>();
+
 /** Notifications and the problems the heart reports or files. */
 export class HeartProblems {
   // ---------- notifications ----------
 
   notify(this: Heart, event: EventName, title: string, body: string, url?: string): void {
+    // The same cause repeating is one alert with a count, not one per occurrence (FIX-224).
+    if (event === "heart.problem") {
+      const now = this.now();
+      const seen = alerts.get(this) ?? new Map<string, Alert>();
+      alerts.set(this, seen);
+      for (const [k, a] of seen)
+        if (now.getTime() - a.at >= MACHINE_PROBLEM_EVERY_MS && a.held === 0) seen.delete(k);
+      const key = `${title}|${body.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
+      const last = seen.get(key);
+      if (last && now.getTime() - last.at < MACHINE_PROBLEM_EVERY_MS) {
+        last.held += 1;
+        heldProblemWatch.get(this)?.seen(`${title}: ${body}`, now);
+        return;
+      }
+      if (last?.held)
+        body = `${body.slice(0, 250)} (${last.held + 1} times since ${last.since.toISOString().slice(11, 16)} UTC)`;
+      seen.set(key, { at: now.getTime(), since: now, held: 0 });
+    }
     void this.notifier.emit(event, title, body, url).catch(() => {});
   }
 

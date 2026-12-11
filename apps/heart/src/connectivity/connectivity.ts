@@ -57,6 +57,36 @@ export class GitHubUnavailableError extends Error {
   }
 }
 
+/** GitHub refused a queued write for good (FIX-224): it would fail every time, so it is reported once and dropped. */
+export class RefusedWriteError extends Error {
+  /** `write` says the write's kind, card and content. */
+  constructor(write: string, cause: unknown) {
+    super(`GitHub refused ${write}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = "RefusedWriteError";
+  }
+}
+
+/**
+ * Whether GitHub refused a request for a reason that passes (FIX-224): a rate limit (429, or 403 naming one), a
+ * timeout or a lock (408, 423), a token that may be renewed (401), or the client's own budget refusal. The same
+ * write succeeds later, so it is kept and sent again; any other refusal (404, 422…) would never succeed.
+ */
+export function isTransientRefusal(e: unknown): boolean {
+  if (isBudgetRefusal(e)) return true;
+  for (
+    let err = e, depth = 0;
+    err !== undefined && err !== null && depth < 5;
+    err = field(err, "cause"), depth++
+  ) {
+    const status = field(err, "status");
+    if (typeof status !== "number") continue;
+    if ([401, 408, 423, 429].includes(status)) return true;
+    const message = err instanceof Error ? err.message : "";
+    return status === 403 && /rate limit|abuse|secondary|retry (?:later|after)/i.test(message);
+  }
+  return false;
+}
+
 /**
  * Whether an error is GitHub's client refusing a read because the rate budget is down to the reserve kept for writes
  * (RateBudgetError, ADR 0067), itself or as the cause of another error (FIX-181). No fault of the card's: the read
@@ -220,7 +250,8 @@ export class Connectivity<W> {
    * is no network error.
    */
   async failed(e: unknown): Promise<NetworkVerdict> {
-    const github = e instanceof GitHubUnavailableError;
+    // A read refused for the budget is no outage: the runner sends the card back to Ready (FIX-181).
+    const github = e instanceof GitHubUnavailableError || (!isBudgetRefusal(e) && isTransientRefusal(e));
     if (!github && !isNetworkError(e)) return "other";
     if (this.since) return "offline";
     if (github) {
@@ -333,8 +364,9 @@ export class Connectivity<W> {
   }
 
   /**
-   * Apply the queued writes in order. A network or GitHub server error stops there and keeps the rest; any other
-   * error drops that write with a log line, as it would never succeed.
+   * Apply the queued writes in order. A network error, a GitHub server error or a refusal that passes (a rate limit)
+   * stops there and keeps the write and the rest; any other refusal would never succeed: it is reported once with a
+   * notification (the error says the write's kind, card and content) and dropped (FIX-224).
    */
   private flush(): Promise<Flushed> {
     if (this.flushing) return this.flushing;
@@ -354,9 +386,15 @@ export class Connectivity<W> {
         await this.d.apply(next);
         applied++;
       } catch (e) {
-        if (e instanceof GitHubUnavailableError) return { applied, outage: "github" };
-        if (isNetworkError(e)) return { applied, outage: "network" };
+        const refused = e instanceof RefusedWriteError;
+        if (!refused && (e instanceof GitHubUnavailableError || isTransientRefusal(e)))
+          return { applied, outage: "github" };
+        if (!refused && isNetworkError(e)) return { applied, outage: "network" };
         this.d.log?.(`queued GitHub write dropped: ${e instanceof Error ? e.message : String(e)}`);
+        this.d.notify(
+          "GitHub refused a queued card write",
+          (e instanceof Error ? e.message : String(e)).slice(0, 300),
+        );
       }
       // Re-read: writes queued while this one was applied went after it, at the end.
       const left = this.queued().slice(1);
@@ -387,7 +425,7 @@ export class Connectivity<W> {
     if (announce && github)
       this.d.notify(
         `GitHub is failing since ${clock(at)}`,
-        `GitHub answers board writes with server errors. The writes wait in order, cards that would start are held and nothing new starts; boros tries again every ${every} s and resumes everything by itself.`,
+        `GitHub refuses or fails board writes. The writes wait in order, cards that would start are held and nothing new starts; boros tries again every ${every} s and resumes everything by itself.`,
       );
     else if (announce)
       this.d.notify(
