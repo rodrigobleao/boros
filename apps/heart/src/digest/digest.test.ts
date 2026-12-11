@@ -46,14 +46,14 @@ const action = (id: string, undoable = true): UndoEntry => ({
 const blocked = { id: "APP-3", title: "Card APP-3", status: "blocked" } as Card;
 
 /** A digest service over one project, with a clock the test moves and sources it changes. */
-function setup(db = new Db(":memory:"), digestAt: string | null = null, routineExpiryDays = 7) {
+function setup(db = new Db(":memory:"), digestAt: string | null = null) {
   // 2026-12-03 is a Thursday: 07:00 is sleep, 08:30 is awake (brain/defaults.yaml).
   let now = new Date(2026, 11, 3, 7, 0);
   const sources: DigestSources = { decisions: [], actions: [], stuck: [], idle: [], quota: [] };
   const sent: Array<{ project: string; body: string; url: string }> = [];
   const digest = new DigestService({
     db,
-    settings: () => ({ ...defaults.notifications, digestAt, routineExpiryDays }),
+    settings: () => ({ ...defaults.notifications, digestAt }),
     projects: () => ["app"],
     sources: async () => sources,
     send: (project, _title, body, url) => sent.push({ project, body, url }),
@@ -121,6 +121,25 @@ describe("the digest", () => {
   });
 
   describe("routine expiry (HEART-80)", () => {
+    /** A digest service whose routine items expire after `days`, with a fake clock starting 2026-12-03 07:00. */
+    function setup(days = defaults.notifications.routineExpiryDays) {
+      const db = new Db(":memory:");
+      let now = new Date(2026, 11, 3, 7, 0);
+      const sources: DigestSources = { decisions: [], actions: [], stuck: [], idle: [], quota: [] };
+      const digest = new DigestService({
+        db,
+        settings: () => defaults.notifications,
+        projects: () => ["app"],
+        sources: async () => sources,
+        send: () => {},
+        now: () => now,
+        routineExpiryDays: () => days,
+      });
+      const at = (day: number, h: number, m = 0) => {
+        now = new Date(2026, 11, day, h, m);
+      };
+      return { db, digest, sources, at };
+    }
     const expiredAt = (t: ReturnType<typeof setup>, ref: string) =>
       t.db.get<{ expired_at: string | null; acknowledged_at: string | null }>(
         "SELECT expired_at, acknowledged_at FROM digest_items WHERE ref = ?",
@@ -181,7 +200,7 @@ describe("the digest", () => {
     });
 
     it("follows the setting's value", async () => {
-      const t = setup(new Db(":memory:"), null, 2);
+      const t = setup(2);
       t.digest.recordMerged("app", { id: "APP-4", title: "Card APP-4" });
       t.at(4, 7);
       expect((await t.digest.view("app")).items).toHaveLength(1);

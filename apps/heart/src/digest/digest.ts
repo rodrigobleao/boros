@@ -48,6 +48,11 @@ export interface DigestDeps {
   /** Send a project's digest to the user (a notification of event digest.ready). */
   send: (project: string, title: string, body: string, url: string) => void;
   now: () => Date;
+  /**
+   * Days an open routine item (merged, action, note) stays before it expires (notifications.routineExpiryDays,
+   * HEART-80); absent: routine items never expire.
+   */
+  routineExpiryDays?: () => number;
 }
 
 interface ItemRow {
@@ -317,8 +322,9 @@ export class DigestService {
    * log and can still be undone.
    */
   private expire(project: string): void {
+    if (!this.d.routineExpiryDays) return;
     const now = this.d.now();
-    const cutoff = new Date(now.getTime() - this.d.settings().routineExpiryDays * DAY_MS).toISOString();
+    const cutoff = new Date(now.getTime() - this.d.routineExpiryDays() * DAY_MS).toISOString();
     this.d.db.run(
       `UPDATE digest_items SET acknowledged_at = ?, expired_at = ?
        WHERE project = ? AND acknowledged_at IS NULL AND kind IN (${ROUTINE_KINDS.map(() => "?").join(", ")}) AND created_at < ?`,
