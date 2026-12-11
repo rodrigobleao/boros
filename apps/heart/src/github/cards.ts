@@ -24,12 +24,12 @@ const FENCE = "boros-card";
 const DESCRIPTION = "## Description";
 const ACCEPTANCE = "## Acceptance criteria";
 
-/** The single-select fields of a project's board (ADR 0037) and their options. */
+/** The single-select fields of a project's board (ADR 0037, Type and Risk ADR 0074) and their options. */
 export const BOARD_FIELDS = {
   status: { name: "Card status", options: [...CARD_STATUSES] },
   priority: { name: "Priority", options: [...CARD_PRIORITIES] },
   lane: { name: "Lane", options: [...BacklogLane.options] },
-  // Spec-backed cards only (HEART-149): their issue has no block to hold type and risk.
+  // Set for spec-backed cards only (ADR 0074): their issue has no block to hold type and risk.
   type: { name: "Type", options: [...CARD_TYPES] },
   risk: { name: "Risk", options: [...RISK_LEVELS] },
 } as const;
