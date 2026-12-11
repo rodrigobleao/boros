@@ -1,12 +1,12 @@
 import type { Card, FeastUpdate, Project } from "@boros/shared";
 import { clock } from "../connectivity/connectivity";
 import type { Heart } from "../heart";
-import { endsBy, estimateMinutes, type RunSample, runHistory } from "../scheduler/estimate";
+import type { RunSample } from "../scheduler/estimate";
 import { anyOverlap, parseScope, type Scope } from "../scheduler/scope";
 
 /**
- * A batched self-update and its drain (FIX-75): what the restart waits for, which running cards end in time, which
- * cards may still start (backfill), and what the board and the head show meanwhile.
+ * A batched self-update and its drain (FIX-75): what the restart waits for, and what the board and the head show
+ * meanwhile. The drain waits only for agent turns under way, never for cards to end (HEART-118).
  */
 export class HeartUpdateDrain {
   /** Running cards in review: a restart cannot checkpoint them, so it waits for them. */
@@ -27,36 +27,13 @@ export class HeartUpdateDrain {
     ];
   }
 
-  /** The project's past card runs, read once per memo (one tick). */
-  runSamples(this: Heart, project: string, memo?: Map<string, RunSample[]>): RunSample[] {
-    const known = memo?.get(project);
-    if (known) return known;
-    const history = runHistory(this.d.db, project);
-    memo?.set(project, history);
-    return history;
-  }
-
-  /** Whether a running card is expected to end by `deadline` (ms), from its start and the p80 of past runs. */
-  endsBefore(this: Heart, key: string, deadline: number): boolean {
-    const slash = key.indexOf("/");
-    const project = key.slice(0, slash);
-    const id = key.slice(slash + 1);
-    const card = this.runner.activeCards().find((a) => a.project === project && a.card.id === id)?.card;
-    const lease = this.d.db.get<{ started_at: string }>(
-      "SELECT started_at FROM leases WHERE project = ? AND card_id = ?",
-      project,
-      id,
-    );
-    if (!card || !lease) return false;
-    const started = Date.parse(lease.started_at);
-    if (!Number.isFinite(started)) return false;
-    return endsBy(started, estimateMinutes(card, this.runSamples(project)), this.now().getTime(), deadline);
-  }
-
-  /** Whether a card started now is expected to end by `deadline` (ms): only those start during a drain. */
-  fitsBefore(this: Heart, card: Card, deadline: number, memo: Map<string, RunSample[]>): boolean {
-    const now = this.now().getTime();
-    return endsBy(now, estimateMinutes(card, this.runSamples(card.project, memo)), now, deadline);
+  /**
+   * Whether a card may start while an update drains (backfill, FIX-75). Never since HEART-118: a drain no longer
+   * waits for cards to end, only for the turns under way, and no new turn starts meanwhile, so a card started then
+   * would only be checkpointed before its first turn.
+   */
+  fitsBefore(this: Heart, _card: Card, _deadline: number, _memo: Map<string, RunSample[]>): boolean {
+    return false;
   }
 
   /**

@@ -26,7 +26,7 @@ import type {
   ResearchContext,
   RunnerDeps,
 } from "./runner/support";
-import { RunnerTurns } from "./runner/turns";
+import { RunnerTurns, type TurnGate } from "./runner/turns";
 
 export type {
   Outcome,
@@ -130,6 +130,12 @@ export class CardRunner extends mixins<RunnerMethods>(
   freshened = new Set<string>();
   /** The checkpoints running cards leave when the heart's process ends on purpose (HEART-22). */
   readonly checkpoints: CardCheckpoints;
+  /** Fang turns under way (session id -> the card's project/card and the turn), which a self-update waits for. */
+  inTurn = new Map<string, { key: string; turn: Promise<unknown> }>();
+  /** While a self-update is about to restart, no fang starts a new turn (HEART-118); null while turns may start. */
+  turnGate: TurnGate | null = null;
+  /** Fang sessions whose turn boros aborted for a restart: if it is called off, they are told and go on. */
+  abortedForRestart = new Set<string>();
 
   /** Running cards whose last CI wait ended because a CI incident holds them (project/card, FIX-97). */
   ciWaits = new Set<string>();

@@ -414,15 +414,26 @@ describe("self-update (ADR 0014)", () => {
 describe("batched self-updates (FIX-75)", () => {
   const MINUTE = 60_000;
 
-  /** An updater with a 45-minute batch window and a 30-minute drain, whose work, estimate and clock the test drives. */
+  /** An updater with a 45-minute batch window and a 30-minute drain, whose work, turns and clock the test drives. */
   function batching(c: ReturnType<typeof checkout>) {
-    const s = { busy: false, unsafe: false, endsBy: true, now: 0, checkpoints: 0, restarts: 0 };
+    const s = {
+      busy: false,
+      unsafe: false,
+      turning: true,
+      now: 0,
+      checkpoints: 0,
+      restarts: 0,
+      parked: [] as Array<number | null>,
+    };
     const u = new Updater({
       repoDir: c.repo,
       home: c.home,
       busy: () => s.busy,
       unsafe: () => s.unsafe,
-      endsBy: () => s.endsBy,
+      turning: () => s.turning,
+      parkTurns: (maxMs) => {
+        s.parked.push(maxMs);
+      },
       checkpoint: async () => {
         s.checkpoints++;
       },
@@ -513,18 +524,18 @@ describe("batched self-updates (FIX-75)", () => {
     expect(u.urgency()).toBeNull();
   });
 
-  it("does not wait for cards that cannot end before the deadline: it checkpoints them at once", async () => {
+  it("never waits for running cards to finish: with no turn under way it checkpoints them at once (HEART-118)", async () => {
     const c = checkout();
     const { u, s } = batching(c);
     await u.maybeUpdate();
     u.merged(boros(c.repo), "a rescue was merged");
     s.busy = true;
-    s.endsBy = false;
+    s.turning = false;
     expect(await u.maybeUpdate()).toBe("restarting");
     expect(s.checkpoints).toBe(1);
   });
 
-  it("waits for cards expected to end before the deadline, and checkpoints them once it passes", async () => {
+  it("waits for the turns under way with new turns parked, and checkpoints at the deadline (HEART-118)", async () => {
     const c = checkout();
     const { u, s } = batching(c);
     await u.maybeUpdate();
@@ -532,9 +543,53 @@ describe("batched self-updates (FIX-75)", () => {
     s.busy = true;
     expect(await u.maybeUpdate()).toBe("waiting");
     expect(u.drain()).toEqual({ since: 0, deadline: 30 * MINUTE });
+    // No new turn starts while it waits, for at most the drain plus a margin.
+    expect(s.parked[0]).toBeGreaterThanOrEqual(30 * MINUTE);
+    s.now = 10 * MINUTE;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    expect(s.checkpoints).toBe(0);
     s.now = 30 * MINUTE;
     expect(await u.maybeUpdate()).toBe("restarting");
     expect(s.checkpoints).toBe(1);
+    expect(s.parked).not.toContain(null);
+  });
+
+  it("restarts as soon as the last turn under way ends, without waiting for the deadline (HEART-118)", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo), "a rescue was merged");
+    s.busy = true;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.now = MINUTE;
+    s.turning = false;
+    expect(await u.maybeUpdate()).toBe("restarting");
+    expect(s.checkpoints).toBe(1);
+  });
+
+  it("lets turns start again when the update does not restart after all (HEART-118)", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo), "a rescue was merged");
+    s.busy = true;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    s.turning = false;
+    git(c.repo, "switch", "-q", "-c", "feature");
+    expect(await u.maybeUpdate()).not.toBe("restarting");
+    expect(s.restarts).toBe(0);
+    expect(s.parked.at(-1)).toBeNull();
+  });
+
+  it("lets turns go on while it waits for work a restart cannot checkpoint (HEART-118)", async () => {
+    const c = checkout();
+    const { u, s } = batching(c);
+    await u.maybeUpdate();
+    u.merged(boros(c.repo), "a rescue was merged");
+    s.busy = true;
+    s.unsafe = true;
+    expect(await u.maybeUpdate()).toBe("waiting");
+    expect(s.parked).toEqual([null]);
   });
 
   it("never checkpoints a card in review or merging, even past the deadline", async () => {
@@ -544,7 +599,7 @@ describe("batched self-updates (FIX-75)", () => {
     u.merged(boros(c.repo), "a rescue was merged");
     s.busy = true;
     s.unsafe = true;
-    s.endsBy = false;
+    s.turning = false;
     expect(await u.maybeUpdate()).toBe("waiting");
     s.now = 60 * MINUTE;
     expect(await u.maybeUpdate()).toBe("waiting");

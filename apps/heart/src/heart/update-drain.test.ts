@@ -217,55 +217,29 @@ describe("batched self-updates (FIX-75)", SLOW, () => {
 });
 
 describe("the drain of a self-update (FIX-75)", SLOW, () => {
-  /**
-   * BOR-1 runs (it waits for the user) while an update drains: past fixes took 5 minutes, features two hours. Ready: a
-   * small fix, a long feature, and a small fix whose write scope overlaps BOR-1's.
-   */
-  async function draining() {
-    // Each card writes inside its own write scope: a file outside it blocks the card instead of finishing it.
+  it("starts no Ready card while an update drains, not even a small one that would fit (HEART-118)", async () => {
+    // BOR-1's fang is in the middle of its first turn: the drain waits for that turn, and no turn starts meanwhile.
     const t = borosHeart({
-      respond: asksFirst,
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
       writes: (opts): Record<string, string> =>
         opts.instructions.includes("Card BOR-2") ? { "docs/a.md": "a\n" } : { "notes/a.md": "a\n" },
+      hang: (opts, _text, turn) => opts.level === "executor" && turn === 0,
     });
     t.settings.update({ scheduler: { maxAgents: 4 } });
     await history(t, "fix", 5, 5, 6);
-    await history(t, "feat", 120, 120, 130);
     await t.add("BOR-1", { type: "fix" });
     await t.heart.command("boros", "bite", "BOR-1");
-    await until(() => t.status("BOR-1") === "needs_decision", WAIT);
+    await until(() => t.heart.runner.turnsRunning().length === 1, WAIT);
     await t.add("BOR-2", { type: "fix", writeScope: ["docs/**"] });
-    await t.add("BOR-3", { type: "feat", writeScope: ["other/**"] });
-    await t.add("BOR-4", { type: "fix", writeScope: ["notes/**"] });
     t.c.merge("another merge");
     t.heart.updater.merged(t.project);
     await t.heart.tick();
-    return t;
-  }
-
-  it("backfills a free slot with a small card that fits before the deadline, saying why, but not a long one", async () => {
-    const t = await draining();
-    const drain = t.heart.updater.drain();
-    expect(drain).not.toBeNull();
+    expect(t.heart.updater.drain()).not.toBeNull();
     await t.heart.command("boros", "eat");
-    await until(() => t.status("BOR-2") === "done", WAIT);
-    expect(t.status("BOR-2")).toBe("done");
-    const note = t.backend.comments.find((c) => c.card === "BOR-2" && c.body.includes("backfill"));
-    expect(note?.body).toContain(
-      `backfill: fits before the update at ${clock(new Date(drain?.deadline ?? 0))}`,
-    );
-    expect(t.status("BOR-3")).toBe("ready");
-    expect(t.restartedOn).toEqual([]);
-  });
-
-  it("never backfills a card whose write scope overlaps a running card's", async () => {
-    const t = await draining();
-    await t.heart.command("boros", "eat");
-    await until(() => t.status("BOR-2") === "done", WAIT);
-    expect(t.status("BOR-2")).toBe("done");
     await t.heart.tick();
-    expect(t.status("BOR-4")).toBe("ready");
-    expect(t.db.all("SELECT id FROM sessions WHERE card_id = 'BOR-4'")).toEqual([]);
+    expect(t.status("BOR-2")).toBe("ready");
+    expect(t.db.all("SELECT id FROM sessions WHERE card_id = 'BOR-2'")).toEqual([]);
+    expect(t.restartedOn).toEqual([]);
   });
 
   it("checkpoints at once a card that cannot end before the deadline; the next heart's first tick runs it again", async () => {
@@ -293,7 +267,7 @@ describe("the drain of a self-update (FIX-75)", SLOW, () => {
     expect(t.status("BOR-1")).toBe("done");
   });
 
-  it("waits for a card expected to end before the deadline instead of checkpointing it", async () => {
+  it("never waits for a card waiting for the user, even one past runs expect to end in time (HEART-118)", async () => {
     const t = borosHeart({ respond: asksFirst, writes: { "notes/a.md": "a\n" } });
     await history(t, "feat", 5, 5, 5);
     await t.add("BOR-1");
@@ -302,8 +276,8 @@ describe("the drain of a self-update (FIX-75)", SLOW, () => {
     t.c.merge("another merge");
     t.heart.updater.merged(t.project);
     await t.heart.tick();
-    expect(t.restartedOn).toEqual([]);
-    expect(t.heart.runningCards()).toEqual(["boros/BOR-1"]);
+    expect(t.restartedOn).toEqual([t.c.latest()]);
+    expect(t.heart.runner.checkpoints.get("boros", "BOR-1")?.question).toContain("Which library?");
   });
 
   it("never checkpoints a card in review: the restart waits for its review", async () => {

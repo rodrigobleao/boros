@@ -16,6 +16,9 @@ import { ADOPT, DRAIN_TURN_MS, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } f
 /** Set per project once the one-off scope refresh of FIX-107 ran. */
 export const SCOPE_REFRESH_ONCE = "scope-refresh.once";
 
+/** How long a restart waits for the fang turns it aborts to end before it checkpoints their cards anyway. */
+const ABORT_WAIT_MS = 30_000;
+
 /** Statuses of a card whose run is over: it never resumes, so its checkpoint is cleared (HEART-22). */
 const ENDED: ReadonlySet<CardStatus> = new Set<CardStatus>(["done", "cancelled", "blocked"]);
 /** The cards the one-off refreshes: every planned card nobody works on. */
@@ -474,12 +477,14 @@ export class HeartLifecycle {
   }
 
   /**
-   * Right before the process ends on purpose (a self-update past its drain deadline): every running card's work is
-   * committed on its branch with its checkpoint stored, so it resumes its session in the same worktree after the
-   * restart (HEART-22). A card awaiting approval runs nothing: it waits for the approval again. Holds the merge lock,
-   * so no merge starts while the restart is near.
+   * Right before the process ends on purpose (a self-update): fang turns still under way past the drain deadline are
+   * aborted (HEART-118), then every running card's work is committed on its branch with its checkpoint stored, so it
+   * resumes its session in the same worktree after the restart (HEART-22). A card waiting for the user keeps its
+   * question, and the answer resumes the same session. A card awaiting approval runs nothing: it waits for the
+   * approval again. Holds the merge lock, so no merge starts while the restart is near.
    */
   async checkpointRunning(this: Heart, reason: CheckpointReason = "self-update"): Promise<void> {
+    await this.runner.abortTurns(ABORT_WAIT_MS);
     await this.mergeLock(() => this.checkpointCards(reason));
   }
 

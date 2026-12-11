@@ -47,6 +47,11 @@ export const DEPLOY_FILE = "deploy.json";
  */
 export const RELEASE_TRIES = 3;
 const RETRY_MS = 3_600_000;
+/**
+ * How long past the drain deadline the turn gate stays closed at most: the restart comes right after the deadline,
+ * and a gate that outlives a restart that never comes would hold every card (HEART-118).
+ */
+const PARK_MARGIN_MS = 5 * 60_000;
 /** A boot that stays up this long is healthy. */
 export const HEALTHY_AFTER_MS = 120_000;
 /** How long the heart waits for the relaunch to stop it before it exits by itself. */
@@ -96,15 +101,24 @@ export interface UpdaterDeps {
   /** Names the work `unsafe` reports ("boros/BOR-1", "a merge"): what the update waited for. */
   blockers?: () => string[];
   /**
-   * Whether some running work is expected to end by `deadline` (ms): the drain waits for it. Work that is not
-   * expected to end in time is checkpointed at once instead of holding the restart. Defaults to true.
+   * Whether some running agent turn has not ended yet: the drain waits for it, at most until its deadline (HEART-118).
+   * It never waits for cards to finish: between turns they are checkpointed and resume after the restart. Defaults
+   * to true (the drain lasts until its deadline).
    */
-  endsBy?: (deadline: number) => boolean;
+  turning?: () => boolean;
+  /**
+   * Stop agents from starting new turns while the update drains (`maxMs`: for at most that long), or let them start
+   * again (`null`) when the update does not restart after all (HEART-118).
+   */
+  parkTurns?: (maxMs: number | null) => void;
   /** How long changes are collected before the drain starts (ms). Defaults to 0: the drain starts at once. */
   batchMs?: () => number;
-  /** Keeps the work of every running card so it resumes after the restart; called right before it. */
+  /**
+   * Keeps the work of every running card so it resumes after the restart; called right before it. Turns still under
+   * way past the drain deadline are aborted first.
+   */
   checkpoint?: () => Promise<void>;
-  /** How long running work may keep the update waiting before it is checkpointed (ms). Defaults to 10 minutes. */
+  /** How long running agent turns may keep the update waiting before they are aborted and checkpointed (ms). Defaults to 10 minutes. */
   drainMs?: () => number;
   /**
    * Whether updating from commit `from` to `to` replaces the session supervisor (ADR 0058). Only then does the update
@@ -155,10 +169,11 @@ export interface UpdaterDeps {
  * minutes restart the heart once per window. A critical card, a rescue or a change to the update or recovery code
  * skips the window, also after a restart that came before it applied (see UrgencyStore). Then the heart starts no new card or interview (see `holding`). An update of the heart alone
  * restarts at once (only work a restart cannot checkpoint holds it): the sessions run in the session supervisor and
- * the next heart attaches to them again (ADR 0058). An update that replaces the supervisor drains: small cards that
- * fit before the deadline may still start (backfill), and the update runs as soon as nothing runs that may still end
- * in time. Past the drain deadline, running cards are checkpointed and resume after the restart, so a continuous eat
- * never keeps boros on old code (ADR 0038). Work a restart cannot checkpoint (a merge, a card in review) is always
+ * the next heart attaches to them again (ADR 0058). An update that replaces the supervisor drains: no agent starts a
+ * new turn, and the update runs as soon as every turn under way has ended (HEART-118); it never waits for cards to
+ * finish, nor for a card waiting on the user. Past the drain deadline, turns still under way are aborted. Running
+ * cards are checkpointed and resume their sessions after the restart, so a continuous eat never keeps boros on old
+ * code (ADR 0038). Work a restart cannot checkpoint (a merge, a card in review) is always
  * waited for, but it holds new work only until the drain deadline (FIX-160): past it, cards start again while the
  * update stays pending. Once that work ends the heart holds again, so cards that reached review meanwhile get one more
  * window instead of postponing the update for ever.
@@ -433,15 +448,20 @@ export class Updater {
       // From here no new work starts (holding; backfill only while a supervisor update drains).
       this.drainSince = this.now();
     }
-    // Work a restart cannot checkpoint holds every update. Running cards hold only one that replaces the supervisor
-    // (ADR 0058), while they may still end before the drain deadline; a heart-only update restarts at once.
+    // Work a restart cannot checkpoint holds every update; meanwhile agents' turns go on. Running cards hold only an
+    // update that replaces the supervisor (ADR 0058), and only while a turn is under way before the drain deadline:
+    // no new turn starts meanwhile (HEART-118). A heart-only update restarts at once.
     const { replaces } = await this.decide(git);
     const deadline = this.drainSince + this.drainMs();
-    if (this.d.busy() && (this.unsafe() || (replaces && this.now() < deadline && this.endsBy(deadline)))) {
+    const busy = this.d.busy();
+    if (busy && this.unsafe()) {
+      this.d.parkTurns?.(null);
       // Records what it waits for past the deadline, even if nothing else asks whether the heart holds.
       this.yielding();
       return "waiting";
     }
+    if (replaces && busy) this.d.parkTurns?.(Math.max(0, deadline - this.now()) + PARK_MARGIN_MS);
+    if (busy && replaces && this.now() < deadline && this.turning()) return "waiting";
     // Applying holds again; work that turns unsafe meanwhile gets a window of its own (see `settle`).
     if (this.waited) this.heldAgain = this.now();
     this.gaveWayTo = null;
@@ -463,6 +483,8 @@ export class Updater {
       return to ? await this.restartOnto(git, to, to) : "current";
     } finally {
       this.updating = false;
+      // No restart after all (a failed or empty update): the agents start turns again.
+      if (!this.restarting) this.d.parkTurns?.(null);
       // An update that turned out to replace the supervisor waits again, as a drain (see restartOnto).
       if (!this.pending && this.moved === null && this.release === null) {
         this.plan = null;
@@ -709,8 +731,8 @@ export class Updater {
     return (this.d.unsafe ?? this.d.busy)();
   }
 
-  private endsBy(deadline: number): boolean {
-    return this.d.endsBy?.(deadline) ?? true;
+  private turning(): boolean {
+    return this.d.turning?.() ?? true;
   }
 
   /**
