@@ -199,6 +199,18 @@ describe("a Claude transcript after a quota refusal mid-turn", () => {
     expect(tail.sessionIds).toEqual(["s"]);
   });
 
+  it("still ends in the refusal when newer Claude versions append bookkeeping entries after it", () => {
+    // Measured on 46 boros fang transcripts on 2026-12-11 (ADR 0071): entries such as these follow the refusal, and
+    // 41 of the 46 sessions went on under the same session id once the message was sent again.
+    const bookkeeping = ["api-request-blob", "last-prompt", "ai-title", "cost-state", "tools-used"].map(
+      (type) => JSON.stringify({ type, sessionId: "s" }),
+    );
+    const tail = transcriptTail([REFUSED_MID_TURN, ...bookkeeping].join("\n"));
+    expect(tail.quotaRefused).toBe(true);
+    expect(tail.toolResultsBefore).toBe(1);
+    expect(tail.sessionIds).toEqual(["s"]);
+  });
+
   it("is not a refusal once the resent message was answered, and skips a line cut short by a kill", () => {
     const answered = [
       REFUSED_MID_TURN,
