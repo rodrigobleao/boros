@@ -86,7 +86,9 @@ sessions are marked lost. Heads, the judge and rescue run there too: their inspe
 answers the calls the supervisor relays to it (a call waiting during a restart is answered by the next heart).
 
 - **Server** (`server/app.ts`): REST for the UI, one WebSocket for live updates, static PWA. Binds to `127.0.0.1`;
-  `tailscale serve` is the only way in from other devices.
+  `tailscale serve` is the only way in from other devices. When the app reconnects it refetches everything it holds,
+  and `GET /api/feast` answers with a snapshot that waits for no tick, so what a restart made untrue (the self-update
+  line) goes at once.
 - **Sessions** (`sessions/manager.ts`): starts an agent session on the AI the routing matrix picks (`routing/`), persists
   every message, masks secrets in transcripts, tracks cost and usage, stops loops (same tool call repeated), and
   lets the rest of the heart await each turn. With the supervisor, it attaches again after a restart (`reattach`) and
