@@ -184,7 +184,7 @@ export class HeartCommands {
           const scope = this.scopeWaits.reason(project.slug, c.id);
           return scope ? [`- waits: ${c.id}: ${scope}`] : [];
         }),
-      ...queueLines(await this.cardQueue(project)),
+      ...queueLines(this.queueOf(project.slug, cards)),
       ...this.migrationLines(project.slug),
     ];
     const machine = this.machineStatus();

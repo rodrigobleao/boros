@@ -119,8 +119,12 @@ export class HeartScheduling {
    * the card cache (boardCards): it never waits on GitHub once the project was listed.
    */
   async cardQueue(this: Heart, project: Project): Promise<QueueLine[]> {
-    const cards = this.asPlanned(project.slug, await this.boardCards(project));
-    return queueEntries(this.schedulingInput(cards), (c) => !HEART_CARD.test(c.id));
+    return this.queueOf(project.slug, await this.boardCards(project));
+  }
+
+  /** The queue of a project's cards already read (rattle reads them itself). */
+  queueOf(this: Heart, slug: string, cards: Card[]): QueueLine[] {
+    return queueEntries(this.schedulingInput(this.asPlanned(slug, cards)), (c) => !HEART_CARD.test(c.id));
   }
 
   /**
