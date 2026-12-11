@@ -848,7 +848,14 @@ export class HeartScheduling {
     this.checkIdle(projects, cardsBy, holding || diskLow !== null, signals);
 
     // A project held by a kill switch or an open breaker keeps its eat: its cards start once the hold ends (HEART-36).
-    this.economy.finish(slugs, (p) => this.runningIn(p).length > 0 || this.safety.holdsEat(p), states);
+    // So does one with a Ready card whose write scope the judge decides or a replan splits (FIX-170).
+    const scopePendingIn = (p: string) =>
+      (cardsBy.get(p) ?? []).some((c) => c.status === "ready" && this.scopePending(p, c.id));
+    this.economy.finish(
+      slugs,
+      (p) => this.runningIn(p).length > 0 || this.safety.holdsEat(p) || scopePendingIn(p),
+      states,
+    );
     this.continuePausedInterviews();
     // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
     if (!holding) await this.interviews.pumpAll();
