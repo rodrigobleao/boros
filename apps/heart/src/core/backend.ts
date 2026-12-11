@@ -2,7 +2,7 @@ import type { Card, CardStatus, Project, RepoRef } from "@boros/shared";
 import { type CiInspection, inspectionFrom } from "../ci/classify";
 import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
 import type { FailedJob } from "../github/ci-log";
-import type { GitHub } from "../github/github";
+import type { GitHub, PullRequestReview } from "../github/github";
 import type { MigrationStore } from "../github/migration-store";
 import { type CardChanges, type CardStoreHooks, GitHubCards } from "../github/native";
 import { assertRemoteWrite } from "../safety/gate";
@@ -40,6 +40,8 @@ export interface CardsBackend {
   comment(project: Project, card: Card, body: string): Promise<void>;
   /** Comment on one of the card's pull requests. */
   commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void>;
+  /** One review on one of the card's pull requests, with comments anchored to lines of the change (HEART-103). */
+  reviewPullRequest(project: Project, card: Card, pr: number, review: PullRequestReview): Promise<void>;
   openPullRequest(
     project: Project,
     card: Card,
@@ -192,6 +194,16 @@ export class GitHubBackend implements CardsBackend {
     await (await this.gh()).comment(repoOf(project, card), pr, body);
   }
 
+  async reviewPullRequest(
+    project: Project,
+    card: Card,
+    pr: number,
+    review: PullRequestReview,
+  ): Promise<void> {
+    assertRemoteWrite("reviewPullRequest", project.slug);
+    await (await this.gh()).reviewPullRequest(repoOf(project, card), pr, review);
+  }
+
   async openPullRequest(
     project: Project,
     card: Card,
@@ -285,7 +297,9 @@ export class MemoryBackend implements CardsBackend {
     reopenRefused?: boolean;
   }> = [];
   comments: Array<{ card: string; body: string }> = [];
-  prComments: Array<{ card: string; pr: number; body: string }> = [];
+  /** Comments and reviews on pull requests; a review also keeps its line comments. */
+  prComments: Array<{ card: string; pr: number; body: string; comments?: PullRequestReview["comments"] }> =
+    [];
   /** CI states returned one per call, then `none`; branches whose CI was run again. */
   checkStates: CheckState[] = [];
   reruns: string[] = [];
@@ -336,6 +350,16 @@ export class MemoryBackend implements CardsBackend {
   async commentPullRequest(_project: Project, card: Card, pr: number, body: string): Promise<void> {
     assertRemoteWrite("commentPullRequest", card.project);
     this.prComments.push({ card: card.id, pr, body });
+  }
+
+  async reviewPullRequest(
+    _project: Project,
+    card: Card,
+    pr: number,
+    review: PullRequestReview,
+  ): Promise<void> {
+    assertRemoteWrite("reviewPullRequest", card.project);
+    this.prComments.push({ card: card.id, pr, body: review.body, comments: review.comments });
   }
 
   async openPullRequest(_project: Project, card: Card, branch: string) {

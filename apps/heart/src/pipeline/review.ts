@@ -1,4 +1,13 @@
-import { type Finding, findingText, type ReviewFinding, type Verification } from "../sessions/protocol";
+import type { Db } from "../db/database";
+import type { PullRequestReview } from "../github/github";
+import {
+  type ChewVerdict,
+  type Finding,
+  FindingDispute,
+  findingText,
+  type ReviewFinding,
+  type Verification,
+} from "../sessions/protocol";
 
 /**
  * What the heart makes of a reviewer's findings (ADR 0048). Only blocking findings that cite evidence or a rule may
@@ -110,4 +119,324 @@ export function reviewComment(parts: {
     );
   if (sections.length === 0) return null;
   return `### Review notes (they do not block this card)\n\n${sections.join("\n\n")}`;
+}
+
+/**
+ * Where a tracked finding stands (HEART-103): `open` was sent to the fang and not yet seen fixed, `resolved` a later
+ * review found fixed, `disputed` the fang or the verifier disagrees with the reviewer.
+ */
+export type FindingState = "open" | "resolved" | "disputed";
+
+/** A blocking finding followed across the review rounds of one pull request. */
+export interface TrackedFinding {
+  id: number;
+  state: FindingState;
+  summary: string;
+  file?: string;
+  line?: string;
+  rule?: string;
+  evidence?: string;
+  /** Why it is disputed. */
+  why?: string;
+  openedRound: number;
+  updatedRound: number;
+}
+
+export interface LedgerKey {
+  project: string;
+  card: string;
+  pr: number;
+}
+
+interface FindingRow {
+  id: number;
+  state: FindingState;
+  file: string | null;
+  line: string | null;
+  summary: string;
+  rule: string | null;
+  evidence: string | null;
+  why: string | null;
+  opened_round: number;
+  updated_round: number;
+}
+
+/** The findings of each pull request's review, kept across rounds, runs and restarts. */
+export class ReviewLedger {
+  constructor(private readonly db: Db) {}
+
+  list(key: LedgerKey): TrackedFinding[] {
+    return this.db
+      .all<FindingRow>(
+        "SELECT * FROM review_findings WHERE project = ? AND card = ? AND pr = ? ORDER BY id",
+        key.project,
+        key.card,
+        key.pr,
+      )
+      .map((r) => ({
+        id: r.id,
+        state: r.state,
+        summary: r.summary,
+        ...(r.file !== null ? { file: r.file } : {}),
+        ...(r.line !== null ? { line: r.line } : {}),
+        ...(r.rule !== null ? { rule: r.rule } : {}),
+        ...(r.evidence !== null ? { evidence: r.evidence } : {}),
+        ...(r.why !== null ? { why: r.why } : {}),
+        openedRound: r.opened_round,
+        updatedRound: r.updated_round,
+      }));
+  }
+
+  save(key: LedgerKey, findings: TrackedFinding[]): void {
+    for (const f of findings)
+      this.db.run(
+        `INSERT INTO review_findings
+           (project, card, pr, id, state, file, line, summary, rule, evidence, why, opened_round, updated_round)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(project, card, pr, id) DO UPDATE SET state = excluded.state, file = excluded.file,
+           line = excluded.line, summary = excluded.summary, rule = excluded.rule, evidence = excluded.evidence,
+           why = excluded.why, updated_round = excluded.updated_round`,
+        key.project,
+        key.card,
+        key.pr,
+        f.id,
+        f.state,
+        f.file ?? null,
+        f.line ?? null,
+        f.summary,
+        f.rule ?? null,
+        f.evidence ?? null,
+        f.why ?? null,
+        f.openedRound,
+        f.updatedRound,
+      );
+  }
+
+  /** Record the fang's disputes of open findings; unreadable ones and other numbers are ignored. */
+  dispute(key: LedgerKey, disputes: unknown[]): TrackedFinding[] {
+    const open = this.list(key).filter((f) => f.state === "open");
+    const disputed = disputes.flatMap((d) => {
+      const read = FindingDispute.safeParse(d);
+      const found = read.success ? open.find((f) => f.id === read.data.finding) : undefined;
+      return read.success && found ? [{ ...found, state: "disputed" as const, why: read.data.why }] : [];
+    });
+    this.save(key, disputed);
+    return disputed;
+  }
+}
+
+const normalised = (summary: string) =>
+  summary
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/[.!\s]+$/, "");
+
+/** The earlier finding `f` is about: the one it names, else the one with its file and summary. */
+function earlierOf(f: ReviewFinding, earlier: TrackedFinding[]): TrackedFinding | undefined {
+  return (
+    earlier.find((e) => e.id === f.previous) ??
+    earlier.find((e) => e.file === f.file && normalised(e.summary) === normalised(f.summary))
+  );
+}
+
+function asRaised(e: TrackedFinding): ReviewFinding {
+  const { file, line, rule, evidence } = e;
+  return {
+    severity: "blocking",
+    summary: e.summary,
+    ...(file !== undefined ? { file } : {}),
+    ...(line !== undefined ? { line } : {}),
+    ...(rule !== undefined ? { rule } : {}),
+    ...(evidence !== undefined ? { evidence } : {}),
+    previous: e.id,
+  };
+}
+
+/**
+ * Read a verdict against the earlier rounds: what it raises (a finding about an earlier one carries its number) and
+ * the resolved findings it repeats without saying the code regressed, which are never raised again. An open or
+ * disputed finding the reviewer only lists as still open is raised too.
+ */
+export function recheck(
+  verdict: ChewVerdict,
+  earlier: TrackedFinding[],
+): { raised: ReviewFinding[]; repeated: ReviewFinding[] } {
+  const raised: ReviewFinding[] = [];
+  const repeated: ReviewFinding[] = [];
+  for (const finding of verdict.findings) {
+    const { previous: _, ...f } = finding;
+    const old = earlierOf(finding, earlier);
+    if (!old) raised.push(f);
+    else if (old.state !== "resolved") raised.push({ ...asRaised(old), ...f, previous: old.id });
+    // A regression brings its own evidence: what was seen before it was fixed proves nothing now.
+    else if (f.regressed) raised.push({ ...f, previous: old.id });
+    else repeated.push({ ...f, previous: old.id });
+  }
+  if (verdict.verdict === "changes")
+    for (const old of earlier) {
+      if (old.state === "resolved" || raised.some((f) => f.previous === old.id)) continue;
+      if (verdict.previous?.some((p) => p.finding === old.id && p.state === "open"))
+        raised.push(asRaised(old));
+    }
+  return { raised, repeated };
+}
+
+/**
+ * The ledger after a round. A confirmed finding is open; one the verifier rejected is disputed (a rejected regression
+ * stays resolved). Of the others, one the reviewer calls resolved is resolved, and so is every open one of a round
+ * that sends nothing back. `sent` numbers the confirmed findings, in their order.
+ */
+export function settle(
+  earlier: TrackedFinding[],
+  round: number,
+  review: {
+    verdict: ChewVerdict;
+    confirmed: ReviewFinding[];
+    rejected: Array<{ finding: ReviewFinding; why: string }>;
+  },
+): { changed: TrackedFinding[]; sent: TrackedFinding[]; resolved: TrackedFinding[] } {
+  const changed = new Map<number, TrackedFinding>();
+  let last = Math.max(0, ...earlier.map((e) => e.id));
+  const track = (f: ReviewFinding, state: FindingState, why?: string): TrackedFinding => {
+    const old = earlier.find((e) => e.id === f.previous && !changed.has(e.id));
+    const { summary, file, line, rule, evidence } = f;
+    const next: TrackedFinding = {
+      id: old?.id ?? ++last,
+      state,
+      summary,
+      ...(file !== undefined ? { file } : {}),
+      ...(line !== undefined ? { line } : {}),
+      ...(rule !== undefined ? { rule } : {}),
+      ...(evidence !== undefined ? { evidence } : {}),
+      ...(why !== undefined ? { why } : {}),
+      openedRound: old?.openedRound ?? round,
+      updatedRound: round,
+    };
+    changed.set(next.id, next);
+    return next;
+  };
+  const sent = review.confirmed.map((f) => track(f, "open"));
+  for (const { finding, why } of review.rejected) {
+    if (earlier.some((e) => e.id === finding.previous && e.state === "resolved")) continue;
+    track(finding, "disputed", `the verifier did not confirm it: ${why}`);
+  }
+  const resolved: TrackedFinding[] = [];
+  for (const old of earlier) {
+    if (old.state === "resolved" || changed.has(old.id)) continue;
+    const said = review.verdict.previous?.some((p) => p.finding === old.id && p.state === "resolved");
+    if (!said && !(sent.length === 0 && old.state === "open")) continue;
+    const { why: _, ...rest } = old;
+    const next: TrackedFinding = { ...rest, state: "resolved", updatedRound: round };
+    changed.set(next.id, next);
+    resolved.push(next);
+  }
+  return { changed: [...changed.values()], sent, resolved };
+}
+
+/** A tracked finding in one line, with its number after it. */
+export function trackedText(f: TrackedFinding): string {
+  return `${findingText({ ...f, severity: "blocking" })} [F${f.id}]`;
+}
+
+/** A finding as the fang is sent it: its line, numbered, then its evidence. */
+export function sentText(f: TrackedFinding): string {
+  return f.evidence
+    ? `${trackedText(f)}\n   Evidence: ${f.evidence.replace(/\n/g, "\n   ")}`
+    : trackedText(f);
+}
+
+/** What the next reviewer is told of the earlier rounds; empty on the first. */
+export function earlierSection(earlier: TrackedFinding[]): string {
+  if (earlier.length === 0) return "";
+  const lines = earlier.map(
+    (f) =>
+      `- F${f.id} (${f.state}) ${findingText({ ...f, severity: "blocking" })}${f.why ? ` — disputed because: ${f.why}` : ""}`,
+  );
+  return [
+    "## Findings of earlier review rounds",
+    "",
+    ...lines,
+    "",
+    "Check every open and disputed one against the code and give its state in the verdict's `previous`. Raise a resolved one again only if the code regressed.",
+  ].join("\n");
+}
+
+/** The lines of the new side of a diff that a review comment can be anchored to, by file. */
+export function anchorableLines(diff: string): Map<string, Set<number>> {
+  const files = new Map<string, Set<number>>();
+  let lines: Set<number> | null = null;
+  let at = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
+  for (const text of diff.split("\n")) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (text.startsWith("\\")) continue;
+      if (!text.startsWith("+")) oldLeft--;
+      if (!text.startsWith("-")) {
+        newLeft--;
+        lines?.add(at++);
+      }
+      continue;
+    }
+    if (text.startsWith("+++ ")) {
+      lines = null;
+      if (text.startsWith("+++ b/")) {
+        lines = new Set();
+        files.set(text.slice("+++ b/".length).replace(/\t$/, ""), lines);
+      }
+      continue;
+    }
+    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text);
+    if (!hunk) continue;
+    oldLeft = Number(hunk[1] ?? 1);
+    at = Number(hunk[2]);
+    newLeft = Number(hunk[3] ?? 1);
+  }
+  return files;
+}
+
+/** The most of a review's body GitHub takes. */
+const MAX_BODY = 60_000;
+
+/**
+ * The one review a round posts on the pull request: what goes to the fang, what is resolved, and the notes that do not
+ * block, with a comment on every line of the change a finding or a nit names. Null when there is nothing to say.
+ */
+export function batchedReview(round: {
+  round: number;
+  diff: string;
+  sent: TrackedFinding[];
+  resolved: TrackedFinding[];
+  repeated: ReviewFinding[];
+  nits: ReviewFinding[];
+  /** The notes of reviewComment. */
+  notes: string | null;
+}): PullRequestReview | null {
+  const anchors = anchorableLines(round.diff);
+  const comments: PullRequestReview["comments"] = [];
+  /** Anchor a comment to the finding's line; false when the change does not show that line. */
+  const anchor = (file: string | undefined, line: string | undefined, body: string): boolean => {
+    const at = Number.parseInt(line ?? "", 10);
+    if (!file || !anchors.get(file)?.has(at)) return false;
+    comments.push({ path: file, line: at, body });
+    return true;
+  };
+  const sections: string[] = [];
+  const section = (title: string, items: string[]) => {
+    if (items.length > 0) sections.push(`#### ${title}\n\n${items.map((i) => `- ${i}`).join("\n")}`);
+  };
+  section(
+    "To fix",
+    round.sent.map((f) => (anchor(f.file, f.line, sentText(f)) ? trackedText(f) : sentText(f))),
+  );
+  section("Resolved since the last round", round.resolved.map(trackedText));
+  section(
+    "Not raised again: already resolved",
+    round.repeated.map((f) => `${findingText(f)} [F${f.previous}]`),
+  );
+  for (const nit of round.nits) anchor(nit.file, nit.line, `Nit: ${findingWithEvidence(nit)}`);
+  if (round.notes) sections.push(round.notes);
+  if (sections.length === 0) return null;
+  const body = [`### Review round ${round.round}`, ...sections].join("\n\n");
+  return { body: body.slice(0, MAX_BODY), comments };
 }

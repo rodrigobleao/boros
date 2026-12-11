@@ -10,7 +10,19 @@ import {
   type Verification,
 } from "../../sessions/protocol";
 import type { CheckedOutReferences } from "../ci-heal";
-import { confirmed, findingWithEvidence, followUpsOf, reviewComment, triage, verifierList } from "../review";
+import {
+  batchedReview,
+  confirmed,
+  earlierSection,
+  followUpsOf,
+  ReviewLedger,
+  recheck,
+  reviewComment,
+  sentText,
+  settle,
+  triage,
+  verifierList,
+} from "../review";
 import type { CardRunner } from "../runner";
 import { sameFamilyComment } from "./failover";
 import { type ReviewRoundFindings, rescueRound, roundsAppendix, roundsSummary } from "./rescue-round";
@@ -169,6 +181,7 @@ export class RunnerReviewing {
         widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
         r.pr,
         fang,
+        round,
       );
       if (findings.length === 0) return { kind: "approved", rounds: round, report };
       asked.push({ round, findings });
@@ -212,6 +225,7 @@ export class RunnerReviewing {
       if (!report || this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
       await this.followUp(project, card, report.findings, fang, worktree, base);
+      this.disputeFindings(project, card, r.pr, fang, report);
       if (report.status !== "done")
         return stopped(
           await this.stop(project, card, fang, worktree, report.summary, this.blockCause(report)),
@@ -261,6 +275,7 @@ export class RunnerReviewing {
     if (fixed.kind === "stopped") return fixed;
     if (this.cancelledWhy(project, card))
       return { kind: "stopped", outcome: await this.cancelled(project, card, fang, worktree) };
+    this.disputeFindings(project, card, r.pr, fang, fixed.report);
     const ready = await this.integrateRound(r);
     if (ready) return ready;
     const current = this.current(project, card);
@@ -278,6 +293,7 @@ export class RunnerReviewing {
       widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
       r.pr,
       fang,
+      (asked.at(-1)?.round ?? 0) + 1,
     );
     if (findings.length === 0) return { kind: "done", approved: true, report: fixed.report };
     const rounds = [...asked, { round: (asked.at(-1)?.round ?? 0) + 1, findings }];
@@ -295,11 +311,31 @@ export class RunnerReviewing {
     return { kind: "done", approved: false, outcome };
   }
 
+  /** Record the findings the fang disputes in its report: the next review decides them. */
+  disputeFindings(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    pr: number,
+    fangId: string,
+    report: FangReport,
+  ): void {
+    const ledger = new ReviewLedger(this.d.db);
+    const disputed = ledger.dispute({ project: project.slug, card: card.id, pr }, report.disputes ?? []);
+    if (disputed.length > 0)
+      this.d.tell(
+        project.slug,
+        fangId,
+        `Disputed ${disputed.map((f) => `F${f.id}`).join(", ")}: the next review decides.`,
+      );
+  }
+
   /**
    * One review round of a card run (ADR 0048). Resolves with the findings that send the card back to its fang:
-   * blocking ones that cite evidence or a rule and that the verifier confirmed. Nits and set-aside findings are posted
-   * as one comment on the pull request; pre-existing problems become follow-up cards. An unreadable verdict still
-   * goes to the fang as text, so no change merges unreviewed.
+   * blocking ones that cite evidence or a rule and that the verifier confirmed. They are tracked across rounds
+   * (HEART-103): a resolved one is not raised again unless it regressed. The round posts one review on the pull
+   * request, anchored to lines, with nits and set-aside findings; pre-existing problems become follow-up cards. An
+   * unreadable verdict still goes to the fang as text, so no change merges unreviewed.
    */
   async reviewRound(
     this: CardRunner,
@@ -311,10 +347,24 @@ export class RunnerReviewing {
     brief: string,
     pr: number,
     fangId: string,
+    round: number,
   ): Promise<string[]> {
-    const review = await this.chew(project, card, risk, worktree, base, brief, fangId);
+    const ledger = new ReviewLedger(this.d.db);
+    const key = { project: project.slug, card: card.id, pr };
+    const earlier = ledger.list(key);
+    const told = earlierSection(earlier);
+    const review = await this.chew(
+      project,
+      card,
+      risk,
+      worktree,
+      base,
+      told ? `${brief}\n\n${told}` : brief,
+      fangId,
+    );
     if (review.kind === "unread") return [review.text];
-    const sorted = triage(review.verdict.verdict, review.verdict.findings);
+    const { raised, repeated } = recheck(review.verdict, earlier);
+    const sorted = triage(review.verdict.verdict, raised);
     const verified =
       sorted.blocking.length > 0
         ? confirmed(
@@ -322,20 +372,30 @@ export class RunnerReviewing {
             await this.verify(project, card, risk, worktree, brief, review.diff, sorted.blocking),
           )
         : { confirmed: [], rejected: [] };
+    const settled = settle(earlier, round, { verdict: review.verdict, ...verified });
+    ledger.save(key, settled.changed);
     const followUps = followUpsOf(sorted.preExisting);
     if (followUps.filed.length > 0)
       await this.followUp(project, card, followUps.filed, fangId, worktree, base);
-    const comment = reviewComment({
+    const posted = batchedReview({
+      round,
+      diff: review.diff,
+      sent: settled.sent,
+      resolved: settled.resolved,
+      repeated,
       nits: sorted.nits,
-      unsupported: sorted.unsupported,
-      rejected: verified.rejected,
-      unfiled: followUps.unfiled,
+      notes: reviewComment({
+        nits: sorted.nits,
+        unsupported: sorted.unsupported,
+        rejected: verified.rejected,
+        unfiled: followUps.unfiled,
+      }),
     });
-    if (comment)
+    if (posted)
       await this.d.backend
-        .commentPullRequest(project, card, pr, comment)
+        .reviewPullRequest(project, card, pr, { ...posted, commit: await new Git(worktree).head() })
         .catch((e: unknown) =>
-          this.d.notify("heart.problem", `Could not comment on ${card.id}'s pull request`, errorText(e)),
+          this.d.notify("heart.problem", `Could not review ${card.id}'s pull request`, errorText(e)),
         );
     const set = sorted.unsupported.length + verified.rejected.length;
     if (set > 0)
@@ -344,7 +404,7 @@ export class RunnerReviewing {
         fangId,
         `Set aside ${set} review finding(s): ${sorted.unsupported.length} without evidence or a rule, ${verified.rejected.length} the verifier did not confirm. They are on the pull request.`,
       );
-    return verified.confirmed.map(findingWithEvidence);
+    return settled.sent.map(sentText);
   }
 
   /**

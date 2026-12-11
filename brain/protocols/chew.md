@@ -47,9 +47,21 @@ Use `"changes"` with findings, most severe first. Each finding is an object:
 {"verdict": "changes", "findings": [{"severity": "blocking", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped from the board", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")", "rule": "AGENTS.md: ids are never reused"}, {"severity": "nit", "file": "src/cards.ts", "line": 40, "summary": "`list` would read better as `cards`"}]}
 ```
 
+**Earlier rounds.** When the brief lists "Findings of earlier review rounds" (`F1`, `F2`, …), check each open and
+disputed one against the code and say what you found in `previous`: `"resolved"` when it is fixed, or when the fang's
+dispute is right, `"open"` when it still holds. A finding that is about an earlier one names it with
+`"previous": <number>`. Never raise a resolved finding again, unless the code regressed: then add `"regressed": true`
+and the evidence you see now.
+
+```boros-verdict
+{"verdict": "changes", "previous": [{"finding": 1, "state": "resolved"}, {"finding": 2, "state": "open"}], "findings": [{"previous": 3, "regressed": true, "severity": "blocking", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped again", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")"}]}
+```
+
+Your findings are posted as one review on the pull request, on their lines: give `line` as a line the change shows.
+
 **Evidence rule.** A blocking finding sends the card back to its fang only when it has `evidence` or a `rule`, and
 only after a separate verifier confirms it against the code. A blocking finding with neither is set aside; so is
-one the verifier does not confirm. Nits are posted as one comment on the pull request and pre-existing problems
+one the verifier does not confirm. Nits are posted with the round's review and pre-existing problems
 become follow-up cards: neither ever starts another round. A plain string finding is read as a nit.
 
 Never approve with blocking findings. Judge against the card, the project's rules and the Constitution, not personal

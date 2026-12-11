@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Card, CardStatus, type Project } from "@boros/shared";
 import { z } from "zod";
 import type { CardChanges, CardsBackend, CheckRun, CheckState, PullRequestState } from "../core/backend";
+import type { PullRequestReview } from "../github/github";
 
 /** A card write that waits in the outbox while boros is offline (FIX-77), applied in order when it is back. */
 export const QueuedWrite = z.discriminatedUnion("kind", [
@@ -237,6 +238,10 @@ export class CachedBackend implements CardsBackend {
 
   commentPullRequest(project: Project, card: Card, pr: number, body: string): Promise<void> {
     return this.inner.commentPullRequest(project, card, pr, body);
+  }
+
+  reviewPullRequest(project: Project, card: Card, pr: number, review: PullRequestReview): Promise<void> {
+    return this.inner.reviewPullRequest(project, card, pr, review);
   }
 
   openPullRequest(

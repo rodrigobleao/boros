@@ -123,6 +123,27 @@ export function sweepOutcomes(reported: unknown[] | undefined): SweepOutcome[] {
   });
 }
 
+/** An earlier review finding's number, as agents write it: `3` or `"F3"`. */
+const FindingRef = z.union([
+  z.number().int().positive(),
+  z
+    .string()
+    .trim()
+    .regex(/^F?[1-9]\d*$/i)
+    .transform((s) => Number(s.replace(/^f/i, ""))),
+]);
+
+/** A fang's disagreement with a review finding (HEART-103): the next review decides it. */
+export const FindingDispute = z.object({
+  finding: FindingRef,
+  why: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((s) => s.slice(0, 2_000)),
+});
+export type FindingDispute = z.infer<typeof FindingDispute>;
+
 export const FangReport = z.object({
   status: z.enum(["done", "blocked", "needs_decision", "research_request", "write_request", "report_bug"]),
   summary: z.string(),
@@ -157,6 +178,8 @@ export const FangReport = z.object({
   kind: z.string().optional(),
   /** With report_bug: what the bugs in `findings` stop. Absent: nothing. */
   blocks: BugBlocks.optional(),
+  /** After a review: findings the fang says are wrong (FindingDispute), validated one by one. */
+  disputes: z.array(z.unknown()).max(20).optional().catch(undefined),
   /** On a sweep card: what became of each sweep item (SweepOutcome), validated one by one. */
   sweep: z.array(z.unknown()).max(100).optional(),
 });
@@ -192,6 +215,10 @@ export interface ReviewFinding {
   line?: string;
   rule?: string;
   evidence?: string;
+  /** The finding of an earlier round this one is about (HEART-103). */
+  previous?: number;
+  /** With `previous` naming a resolved finding: the code broke again. */
+  regressed?: boolean;
 }
 
 const VerdictFinding = z.union([
@@ -208,9 +235,11 @@ const VerdictFinding = z.union([
       rule: optionalText(1_000),
       summary: optionalText(2_000),
       evidence: optionalText(4_000),
+      previous: FindingRef.optional().catch(undefined),
+      regressed: z.boolean().optional().catch(undefined),
     })
     .transform(
-      ({ severity, file, line, rule, summary, evidence, ...rest }): ReviewFinding => ({
+      ({ severity, file, line, rule, summary, evidence, previous, regressed, ...rest }): ReviewFinding => ({
         severity,
         // An object with no summary keeps what it said, read as JSON.
         summary: summary ?? JSON.stringify(rest).slice(0, 2_000),
@@ -218,6 +247,8 @@ const VerdictFinding = z.union([
         ...(line !== undefined && String(line).trim() ? { line: String(line).trim() } : {}),
         ...(rule ? { rule } : {}),
         ...(evidence ? { evidence } : {}),
+        ...(previous !== undefined ? { previous } : {}),
+        ...(regressed ? { regressed } : {}),
       }),
     ),
 ]);
@@ -229,6 +260,12 @@ export function findingText(f: ReviewFinding): string {
   return `${where}${f.summary}${why}`;
 }
 
+/** What the reviewer found of one finding of an earlier round (HEART-103). */
+const PreviousFinding = z.object({
+  finding: FindingRef,
+  state: z.enum(["resolved", "open"]),
+});
+
 export const ChewVerdict = z.object({
   verdict: z.enum(["approve", "changes"]),
   /** Read one by one: an empty or unreadable finding is dropped, never the whole verdict. */
@@ -238,6 +275,17 @@ export const ChewVerdict = z.object({
     .transform((items) =>
       items.flatMap((item) => {
         const read = VerdictFinding.safeParse(item);
+        return read.success ? [read.data] : [];
+      }),
+    ),
+  /** The state of each earlier round's finding, read one by one like the findings. */
+  previous: z
+    .array(z.unknown())
+    .optional()
+    .catch(undefined)
+    .transform((items) =>
+      items?.flatMap((item) => {
+        const read = PreviousFinding.safeParse(item);
         return read.success ? [read.data] : [];
       }),
     ),

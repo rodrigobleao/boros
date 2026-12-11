@@ -27,6 +27,14 @@ export interface OutboxReplay {
   failed: string[];
 }
 
+/** One review of a pull request: its body and the comments anchored to lines of the change (HEART-103). */
+export interface PullRequestReview {
+  body: string;
+  comments: Array<{ path: string; line: number; body: string }>;
+  /** The commit the lines belong to; GitHub takes the pull request's latest without it. */
+  commit?: string;
+}
+
 /** Clock slack when looking for a replayed comment: GitHub's clock may run behind this machine's. */
 const REPLAY_SLACK_MS = 10 * 60_000;
 
@@ -195,6 +203,29 @@ export class GitHub {
     const { owner, repo } = this.split(fullName);
     const { data } = await this.octokit.rest.pulls.create({ owner, repo, head, base, title, body });
     return { number: data.number, url: data.html_url };
+  }
+
+  /**
+   * Post one review on a pull request, its line comments batched with it. It is a comment review: GitHub lets nobody
+   * approve or request changes on their own pull request. GitHub refuses the whole review (422) when a line is not
+   * part of the pull request's diff or the commit was not pushed: the comments then go into the body, so no finding
+   * is lost.
+   */
+  async reviewPullRequest(fullName: string, number: number, review: PullRequestReview): Promise<void> {
+    const { owner, repo } = this.split(fullName);
+    const target = { owner, repo, pull_number: number, event: "COMMENT" as const };
+    try {
+      await this.octokit.rest.pulls.createReview({
+        ...target,
+        body: review.body,
+        ...(review.commit ? { commit_id: review.commit } : {}),
+        comments: review.comments.map((c) => ({ ...c, side: "RIGHT" })),
+      });
+    } catch (e) {
+      if (!(e instanceof RequestError && e.status === 422) || review.comments.length === 0) throw e;
+      const moved = review.comments.map((c) => `**${c.path}:${c.line}**\n\n${c.body}`).join("\n\n");
+      await this.octokit.rest.pulls.createReview({ ...target, body: `${review.body}\n\n${moved}` });
+    }
   }
 
   async pullRequestState(fullName: string, number: number): Promise<"open" | "closed" | "merged"> {
