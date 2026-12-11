@@ -123,7 +123,7 @@ export class HeartActions {
     assigned: Map<string, string>,
   ): Promise<void> {
     const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
-    // `#12`, `repo#12` and old ids name the same card: every step below sees the card's own id (HEART-141).
+    // A dependsOn naming `#12`, `repo#12` or an old id: every step below sees the card's own id (HEART-141).
     const action = await this.resolveActionCards(projectSlug, sent);
     if (
       action.action === "cancel_card" ||

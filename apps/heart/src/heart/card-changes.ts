@@ -1,14 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  Card,
-  type CardStatus,
-  type EditCardRequest,
-  isAmbiguousCardRef,
-  type Project,
-  parseCardRef,
-  withPriorityChange,
-} from "@boros/shared";
+import { Card, type CardStatus, type EditCardRequest, type Project, withPriorityChange } from "@boros/shared";
 import type { Heart } from "../heart";
 import {
   type Candidate,
@@ -668,9 +660,9 @@ export class HeartCardChanges {
     const project = this.projects.get(projectSlug);
     const card = await this.findCard(project, cardId);
     if (card.status !== "blocked")
-      throw new Error(`${card.id} is ${card.status}, not blocked: only blocked cards can be retried`);
+      throw new Error(`${cardId} is ${card.status}, not blocked: only blocked cards can be retried`);
     if (HEART_CARD.test(card.id))
-      throw new Error(`${card.id} is run by the heart, not by a fang: it cannot be retried`);
+      throw new Error(`${cardId} is run by the heart, not by a fang: it cannot be retried`);
     // The user's retry replaces any automatic one, and its cause counts from zero again (ADR 0040).
     this.recovery.drop(project.slug, card.id);
     const retry = await this.runner.prepareRetry(project, card, reason, from);
@@ -843,26 +835,16 @@ export class HeartCardChanges {
   }
 
   /**
-   * A card by reference (`#12`, `repo#12`, its id or an old `AREA-N` id), read from the backend. GitHub's issue list
-   * has once left out a card that existed: before saying a card is missing, read the list once more. An ambiguous
-   * `#12` is refused with the cards it matches.
+   * A card by id, read from the backend. GitHub's issue list has once left out a card that existed: before saying a
+   * card is missing, read the list once more.
    */
   async findCard(this: Heart, project: Project, id: string): Promise<Card> {
-    const cards = await this.cards(project);
-    const first = this.cardByRef(project.slug, cards, id);
-    if (first.ok) return first.card;
-    if (isAmbiguousCardRef(cards, id) || !parseCardRef(id))
-      throw new Error(`${project.slug}: ${first.reason}`);
-    const listed = await this.cards(project);
-    const again = this.cardByRef(project.slug, listed, id);
-    if (!again.ok)
-      throw new Error(
-        isAmbiguousCardRef(listed, id)
-          ? `${project.slug}: ${again.reason}`
-          : `${project.slug} has no card ${id.trim()}`,
-      );
+    const first = (await this.cards(project)).find((c) => c.id === id);
+    if (first) return first;
+    const again = (await this.cards(project)).find((c) => c.id === id);
+    if (!again) throw new Error(`${project.slug} has no card ${id}`);
     this.d.log?.warn(`${project.slug}: the card list left out ${id}; it was there on a second read`);
-    return again.card;
+    return again;
   }
 
   async unfinishedCard(this: Heart, project: Project, id: string): Promise<Card> {

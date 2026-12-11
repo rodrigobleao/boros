@@ -201,21 +201,6 @@ describe("close_card", () => {
   });
 });
 
-describe("card references in card actions (HEART-141)", () => {
-  const block = (card: string) =>
-    `\`\`\`boros-action\n${JSON.stringify({ action: "cancel_card", card, reason: "x" })}\n\`\`\``;
-
-  it.each(["#12", "web#12", "WEB-3"])("accepts %s as the card", (card) => {
-    const { actions, errors } = parseActions(block(card));
-    expect(errors).toEqual([]);
-    expect(actions).toMatchObject([{ action: "cancel_card", card }]);
-  });
-
-  it.each(["12", "Web#12", "hello"])("rejects %s as the card", (card) => {
-    expect(parseActions(block(card)).errors).toHaveLength(1);
-  });
-});
-
 describe("card id placeholders", () => {
   const backlog = (id: string) => ({
     id,

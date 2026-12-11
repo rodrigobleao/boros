@@ -24,13 +24,6 @@ function fakeHeart() {
       said.push({ sessionId, text });
     }),
     retryCard: vi.fn(async () => ({ branch: "b", found: true })),
-    // APP-1 is the old id of app#1; #9 names nothing; #4 is in two repositories.
-    cardId: vi.fn(async (project: string, ref: string) => {
-      if (["#1", "app#1", "APP-1"].includes(ref)) return "APP-1";
-      if (ref === "#4")
-        throw new Error(`${project}: #4 is ambiguous: app#4 and web#4; name the repository (repo#4)`);
-      throw new Error(`${project} has no card ${ref}`);
-    }),
     resumeQuota: vi.fn(async (project: string) => `resumed ${project}`),
     sessions: {
       list: () => sessions,
@@ -143,29 +136,6 @@ describe("local CLI control", () => {
     );
     expect(t.said).toEqual([{ sessionId: "fang-1", text: "continue" }]);
     expect((await t.call("/api/cli/reply", { project: "app", card: "APP-9", text: "x" })).status).toBe(404);
-  });
-
-  it("names a card by #<number>, repo#<number> or its old id in reply and retry", async () => {
-    const t = setup();
-    expect((await t.call("/api/cli/reply", { project: "app", card: "#1", text: "a" })).status).toBe(200);
-    expect((await t.call("/api/cli/reply", { project: "app", card: "app#1", text: "b" })).status).toBe(200);
-    expect(t.said).toEqual([
-      { sessionId: "fang-1", text: "a" },
-      { sessionId: "fang-1", text: "b" },
-    ]);
-    expect((await t.call("/api/cli/retry", { project: "app", card: "#1" })).status).toBe(200);
-    expect(t.heart.retryCard).toHaveBeenCalledWith("app", "APP-1", "Retried from the CLI.");
-  });
-
-  it("rejects an unknown or ambiguous card reference with the reason", async () => {
-    const t = setup();
-    const unknown = await t.call("/api/cli/retry", { project: "app", card: "#9" });
-    expect(unknown.status).toBe(404);
-    expect(await unknown.json()).toEqual({ error: "app has no card #9" });
-    const ambiguous = await t.call("/api/cli/reply", { project: "app", card: "#4", text: "x" });
-    expect(ambiguous.status).toBe(404);
-    expect(((await ambiguous.json()) as { error: string }).error).toMatch(/#4 is ambiguous: app#4 and web#4/);
-    expect(t.heart.retryCard).not.toHaveBeenCalled();
   });
 
   it("retries a blocked card", async () => {

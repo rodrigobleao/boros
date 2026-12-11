@@ -1,10 +1,4 @@
-import {
-  type BiteAnswer,
-  type CardStatus,
-  type FeastState,
-  isAmbiguousCardRef,
-  type Project,
-} from "@boros/shared";
+import type { BiteAnswer, CardStatus, FeastState, Project } from "@boros/shared";
 import type { Refuse } from "../events/system";
 import type { Heart } from "../heart";
 import { describePreflight, preflight, unproducedContracts, unproducedReason } from "../scheduler/preflight";
@@ -166,16 +160,14 @@ export class HeartCommands {
     const cards = await this.cards(project);
     // With main red, its fix is the next card (FIX-110).
     const fix = cards.find((c) => c.status === "ready" && this.mainFixes(project.slug).includes(c.id));
-    // `#12`, `repo#12` or an old id: the same card (HEART-141).
-    const named = arg ? this.cardByRef(project.slug, cards, arg) : null;
-    if (named && !named.ok)
+    const target = arg
+      ? cards.find((c) => c.id === arg.replace(/^#/, ""))
+      : (fix ?? this.pick(cards, () => true));
+    if (!target && arg)
       return refused(
         null,
-        arg && isAmbiguousCardRef(cards, arg)
-          ? `${named.reason}, then bite it again.`
-          : `${arg} is not a card of ${project.slug}. Check the id on the board or with rattle, then bite it again.`,
+        `${arg} is not a card of ${project.slug}. Check the id on the board or with rattle, then bite it again.`,
       );
-    const target = named?.ok ? named.card : (fix ?? this.pick(cards, () => true));
     if (!target) {
       const safety = this.safetyHold(project.slug, false);
       if (safety) return refused(null, `No card can start: ${safety}.`);

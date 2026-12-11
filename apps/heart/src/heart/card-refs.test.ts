@@ -4,7 +4,7 @@ import { approve, chatSays, newCard, setup, stopHeart } from "../../test/heart-s
 
 afterEach(stopHeart);
 
-describe("card references in head actions, dependencies and commands (HEART-141)", () => {
+describe("card references in dependsOn (HEART-141)", () => {
   const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
 
   /**
@@ -43,35 +43,22 @@ describe("card references in head actions, dependencies and commands (HEART-141)
     return { ...env, project, head, say, card, says };
   }
 
-  it("retries a card named by its old id", async () => {
-    const t = await withIssueCards();
-    await t.say({ action: "retry_card", card: "WEB-3", reason: "flaky" });
-    expect(t.card("web#12")?.status).toBe("ready");
-  });
-
-  it("cancels a card named by repo#<number>", async () => {
-    const t = await withIssueCards();
-    await t.say({ action: "cancel_card", card: "api#12", reason: "not needed" });
-    expect(t.card("api#12")?.status).toBe("cancelled");
-    expect(t.card("web#12")?.status).toBe("blocked");
-  });
-
-  it("updates a card named by #<number>, its dependencies named by old id and #<number>", async () => {
+  it("updates a card's dependencies named by old id and #<number> to the cards' ids", async () => {
     const t = await withIssueCards();
     await t.say({
       action: "update_card",
-      card: "#8",
+      card: "web#8",
       reason: "order",
       changes: { dependsOn: ["WEB-3", "#7"] },
     });
     expect(t.card("web#8")?.dependsOn).toEqual(["web#12", "web#7"]);
   });
 
-  it("promotes a backlog card named by its old id, with a dependency named by #<number>", async () => {
+  it("promotes a backlog card with a dependency named by #<number>", async () => {
     const t = await withIssueCards();
     await t.say({
       action: "promote_card",
-      card: "WEB-7",
+      card: "web#7",
       fields: {
         writeScope: ["src/**"],
         acceptance: ["it works"],
@@ -81,18 +68,6 @@ describe("card references in head actions, dependencies and commands (HEART-141)
       },
     });
     expect(t.card("web#7")).toMatchObject({ status: "ready", dependsOn: ["web#8"] });
-  });
-
-  it("answers the fang of a card named by #<number> or its old id", async () => {
-    const t = await withIssueCards();
-    for (const ref of ["#7", "web#7", "WEB-7"])
-      expect(
-        await t.heart.resolveActionCards("app", { action: "reply_fang", card: ref, text: "go" }),
-      ).toEqual({
-        action: "reply_fang",
-        card: "web#7",
-        text: "go",
-      });
   });
 
   it("creates a card whose dependency names an existing card by its old id", async () => {
@@ -109,20 +84,20 @@ describe("card references in head actions, dependencies and commands (HEART-141)
     expect(cards.find((c) => c.id === "web#8")?.dependsOn).toEqual(["web#12"]);
   });
 
-  it("bites a card named by its old id, and refuses an ambiguous #<number>", async () => {
+  it("reads stored dependencies on #<number> and repo#<number> as the cards' ids, an ambiguous one as written", async () => {
     const t = await withIssueCards();
-    const ambiguous = await t.heart.bite("app", "#12");
-    expect(ambiguous).toMatchObject({ outcome: "refused", card: null });
-    expect(ambiguous.text).toContain("#12 is ambiguous: web#12 and api#12; name the repository (repo#12)");
-    expect((await t.heart.bite("app", "WEB-3")).card).toBe("web#12");
-  });
-
-  it("rejects a bare #<number> that two repositories have, with a reason", async () => {
-    const t = await withIssueCards();
-    await t.say({ action: "cancel_card", card: "#12", reason: "which one?" });
-    expect(t.says("#12 is ambiguous: web#12 and api#12; name the repository (repo#12)")).toBe(true);
-    expect(t.card("web#12")?.status).toBe("blocked");
-    expect(t.card("api#12")?.status).toBe("ready");
+    await t.backend.createCard(
+      t.project,
+      Card.parse({
+        ...newCard("web#9"),
+        project: "app",
+        createdAt: "2026-12-11T00:00:00Z",
+        status: "ready",
+        dependsOn: ["#7", "api#12", "#12"],
+      }),
+    );
+    const cards = await t.heart.cards(t.project);
+    expect(cards.find((c) => c.id === "web#9")?.dependsOn).toEqual(["web#7", "api#12", "#12"]);
   });
 
   it("rejects an ambiguous dependency with a reason", async () => {
@@ -132,24 +107,9 @@ describe("card references in head actions, dependencies and commands (HEART-141)
     expect(t.card("web#8")?.dependsOn).toEqual(["WEB-3"]);
   });
 
-  it("rejects an unknown reference with a reason", async () => {
+  it("rejects an unknown dependency with a reason", async () => {
     const t = await withIssueCards();
-    await t.say({ action: "retry_card", card: "#99", reason: "x" });
-    expect(t.says("app has no card #99")).toBe(true);
     await t.say({ action: "update_card", card: "web#8", reason: "x", changes: { dependsOn: ["web#99"] } });
     expect(t.says("web#8 depends on web#99 (no such card)")).toBe(true);
-  });
-
-  it("refuses set_priority naming one card twice under two references", async () => {
-    const t = await withIssueCards();
-    await t.say({
-      action: "set_priority",
-      reason: "x",
-      cards: [
-        { card: "#7", priority: "high" },
-        { card: "WEB-7", priority: "low" },
-      ],
-    });
-    expect(t.says("set_priority changed nothing: web#7 named twice")).toBe(true);
   });
 });
