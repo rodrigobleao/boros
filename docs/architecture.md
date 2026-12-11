@@ -112,8 +112,10 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
 - **Provisioning** (`provisioning/`): creating repositories (hatch), registering existing ones (coil), reference
   checkouts and prey proposals. Called only when a head asks.
 - **Prey service** (`prey/`): what fits a project, what it adopted, and the evidence for each item.
-- **Scheduler** (`scheduler/`): ready cards (dependencies done, contracts frozen), ordering (critical cards of any
-  type, a critical fix first → critical path → lowest version → oldest; ADR 0052), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
+- **Scheduler** (`scheduler/`): ready cards (dependencies done, contracts frozen), ordering (priority level
+  critical → high → normal → low → rank, ranked before unranked and lower first → among critical cards a fix first →
+  critical path → lowest version → oldest; ADR 0070, superseding ADR 0052's ordering; the express slot stays for
+  critical fixes), the queue in that order (`GET /api/projects/:slug/queue`, the next five in rattle), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
   `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs and `scheduler.mergeablePaths` never block; any other
   shared file takes up to `scheduler.sharedFileConcurrency` cards, and the conflict is resolved when the later card
   merges. Migrations, `scheduler.exclusivePaths`, a code symbol two cards' plans both name and refactors still lock. A

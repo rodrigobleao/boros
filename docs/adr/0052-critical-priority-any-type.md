@@ -1,6 +1,6 @@
 # 0052. Critical priority applies to every card type
 
-- Status: accepted
+- Status: accepted; its ordering is superseded by [0070](0070-priority-levels.md) (priority levels and rank)
 - Date: 2026-12-09
 
 ## Context

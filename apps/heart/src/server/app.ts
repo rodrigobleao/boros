@@ -9,6 +9,7 @@ import {
   DEFAULT_USAGE_RANGE,
   EditCardRequest,
   InboxQuery,
+  type QueueEntry,
   RenameChatRequest,
   RuntimeId,
   SetChatModeRequest,
@@ -231,6 +232,11 @@ export function createApp(d: AppDeps) {
   app.get("/api/projects/:slug/cards", async (c) =>
     c.json(await h.boardCards(h.projects.get(c.req.param("slug")))),
   );
+  // The project's Ready cards in selection order (HEART-120).
+  app.get("/api/projects/:slug/queue", async (c) => {
+    const lines = await h.cardQueue(h.projects.get(c.req.param("slug")));
+    return c.json(lines.map(({ title: _title, ...entry }): QueueEntry => entry));
+  });
   app.get("/api/prey", async (c) => c.json(await h.prey.overview(h.projects.list())));
 
   app.get("/api/sessions", (c) => {
