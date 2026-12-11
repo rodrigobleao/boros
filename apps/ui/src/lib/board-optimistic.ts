@@ -62,7 +62,10 @@ function isConfirmed(change: PendingChange, card: Card | undefined): boolean {
         patched.description === card.description &&
         patched.backlog === card.backlog &&
         patched.tokenBudget === card.tokenBudget &&
-        patched.priorityCritical === card.priorityCritical
+        patched.priorityCritical === card.priorityCritical &&
+        // The defaults stand for an absent field: removing a rank (null) is confirmed by a card without one.
+        (patched.priority ?? "normal") === (card.priority ?? "normal") &&
+        (patched.rank ?? null) === (card.rank ?? null)
       );
     }
   }
