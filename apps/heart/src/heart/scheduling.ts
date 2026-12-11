@@ -850,6 +850,9 @@ export class HeartScheduling {
         // A retry for CI would only run CI against the incident: it stays due until the incident closes (FIX-97).
         if (CI_CAUSES.has(due.cause) && this.ciHealth.paused(project.slug, due.card)) continue;
         const card = (await this.cards(project)).find((c) => c.id === due.card);
+        // Ticks overlap, each with its own due list: another may have taken this retry during an await. No await
+        // may come between this check and clearPending below, which claims it (FIX-191).
+        if (this.recovery.get(project.slug, due.card)?.dueAt !== due.dueAt) continue;
         if (card?.status !== "blocked") {
           // Retried, cancelled or finished meanwhile: nothing is left to retry.
           if (!card || card.status === "done" || card.status === "cancelled")
@@ -871,7 +874,11 @@ export class HeartScheduling {
           "branch",
           { cause: due.cause, blocked: due.reason },
         );
-        await this.setCardStatus(project, card, "ready");
+        // Preparing is slow (a fetch, a comment): the card may have been cancelled or taken back meanwhile. A dropped
+        // recovery says so even while that status change is still on its way to the cache.
+        const latest = (await this.cards(project)).find((c) => c.id === card.id);
+        if (latest?.status !== "blocked" || !this.recovery.get(project.slug, card.id)) continue;
+        await this.setCardStatus(project, latest, "ready");
       } catch (e) {
         this.recovery.clearPending(
           due.project,
