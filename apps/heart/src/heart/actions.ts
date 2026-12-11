@@ -553,25 +553,40 @@ export class HeartActions {
     const listed = (cards: Card[]): string => cards.map((c) => `${c.id} ${priorityText(c)}`).join(", ");
     if (changing.length === 0)
       return `${listed(wanted.map((w) => w.card))} already hold these priorities: set_priority had nothing left to do.`;
+    // Each write starts from the card as cached right now and changes only its priority and rank (FIX-131): the
+    // scheduler may start or change a listed card while earlier issues are written, and a copy read before those
+    // writes would put back its old status.
+    const priorityOf = (from: Card, to: Card): Card =>
+      withPriorityChange(this.cachedCard(project.slug, from.id) ?? from, {
+        priority: cardPriority(to),
+        rank: to.rank ?? null,
+      });
     const written: Card[] = [];
+    const saved: Card[] = [];
     for (const { card, updated } of changing) {
+      const fresh = priorityOf(card, updated);
       try {
-        await this.backend.updateCard(project, updated);
+        await this.backend.updateCard(project, fresh);
       } catch (e) {
         // One action, one outcome: the cards already written get their previous values back.
-        for (const before of written.reverse())
-          await this.backend
-            .updateCard(project, before)
-            .catch((u) => this.problem(u, `restoring ${before.id}'s priority after a failed set_priority`));
+        for (const before of written.reverse()) {
+          const restored = priorityOf(before, before);
+          await this.backend.updateCard(project, restored).then(
+            () => this.cacheCard(project.slug, restored),
+            (u) => this.problem(u, `restoring ${before.id}'s priority after a failed set_priority`),
+          );
+        }
         throw new Error(
           `set_priority changed nothing: writing ${card.id} failed: ${e instanceof Error ? e.message : String(e)}`,
           { cause: e },
         );
       }
+      this.cacheCard(project.slug, fresh);
       written.push(card);
+      saved.push(fresh);
     }
-    for (const { card, updated } of changing) {
-      this.cacheCard(project.slug, updated);
+    for (const [i, { card }] of changing.entries()) {
+      const updated = saved[i] ?? card;
       await this.backend
         .comment(
           project,
@@ -592,7 +607,7 @@ export class HeartActions {
       describeAction(action),
       changing.map((c) => c.card),
     );
-    return `Set the priority of ${listed(changing.map((c) => c.updated))}.${auditNote([entry.id])}`;
+    return `Set the priority of ${listed(saved)}.${auditNote([entry.id])}`;
   }
 
   /** A card action a head ran without waiting goes in the undo log and the project's digest (ADR 0026). */

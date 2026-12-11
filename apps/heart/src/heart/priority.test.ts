@@ -190,6 +190,45 @@ describe("set_priority (HEART-136)", () => {
     expect(failure).toContain("APP-4 (in_progress)");
   });
 
+  /**
+   * Starts APP-1 (status in_progress, in the backend and the cache) while APP-3's issue is written, after APP-1's own
+   * write; then fails APP-3's write if asked.
+   */
+  function startDuringWrites(t: Awaited<ReturnType<typeof headWith>>, fail = false): void {
+    const update = t.backend.updateCard.bind(t.backend);
+    t.backend.updateCard = async (...args: Parameters<typeof update>) => {
+      const [project, card] = args;
+      if (card.id === "APP-3" && t.card("APP-1")?.status === "ready") {
+        const started = Card.parse({ ...t.heart.cachedCard("app", "APP-1"), status: "in_progress" });
+        await t.backend.setStatus(project, started, "in_progress");
+        t.heart.cacheCard("app", started);
+        if (fail) throw new Error("GitHub is down");
+      }
+      return update(...args);
+    };
+  }
+
+  it("keeps the status of a listed card the scheduler starts while the issues are written", async () => {
+    const t = await headWith([{ id: "APP-1" }, { id: "APP-2" }, { id: "APP-3" }], reorder);
+    startDuringWrites(t);
+    await t.say();
+    expect(t.card("APP-1")?.status).toBe("in_progress");
+    expect(t.heart.cachedCard("app", "APP-1")?.status).toBe("in_progress");
+    expect(t.card("APP-1")?.priority).toBe("high");
+  });
+
+  it("puts back the previous priorities without the old status when a write fails", async () => {
+    const t = await headWith([{ id: "APP-1" }, { id: "APP-2" }, { id: "APP-3" }], reorder);
+    const before = t.priorities();
+    startDuringWrites(t, true);
+    await t.say();
+    expect(t.priorities()).toEqual(before);
+    expect(t.card("APP-1")?.status).toBe("in_progress");
+    expect(t.heart.cachedCard("app", "APP-1")?.status).toBe("in_progress");
+    expect(t.heart.undoLog.list("app")).toEqual([]);
+    expect(t.said().some((m) => m.includes("set_priority changed nothing: writing APP-3 failed"))).toBe(true);
+  });
+
   it("undo restores every card's previous priority and rank in one step", async () => {
     const t = await headWith(
       [
