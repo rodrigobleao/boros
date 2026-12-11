@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
+  AttemptState,
   CellResolution,
   ChatMessage,
   ChatMode,
@@ -36,8 +37,9 @@ import type { ApiKeyGate } from "../secrets/proxy";
 import type { SettingsStore } from "../settings/store";
 import {
   type Escalation,
+  isSupervised,
   type SessionSupervision,
-  SUPERVISED_KINDS,
+  type SessionWait,
   type TurnHost,
 } from "../supervision/sessions";
 import { maskSecrets } from "../transcripts/mask";
@@ -840,8 +842,22 @@ export class SessionManager {
     const turn = this.sendOnce(sessionId, text, from, facts);
     const supervision = this.deps.supervision;
     const live = this.live.get(sessionId);
-    if (!supervision || !live || !SUPERVISED_KINDS.has(live.info.kind)) return turn;
+    if (!supervision || !live || !isSupervised(live.info.kind, this.chats.get(sessionId)?.info.kind))
+      return turn;
     return supervision.turn(this.hostFor(sessionId), turn);
+  }
+
+  /**
+   * What a supervised session waits for between its turns (HEART-123): the user, or a used-up quota. It reaches the
+   * supervision, where a wait never counts toward a stall or the attempt cap.
+   */
+  waiting(sessionId: string, wait: SessionWait): void {
+    this.deps.supervision?.waiting(sessionId, wait);
+  }
+
+  /** The supervision's state of the session's attempt (HEART-123); null when it is not supervised. */
+  attemptState(sessionId: string): AttemptState | null {
+    return this.deps.supervision?.state(sessionId) ?? null;
   }
 
   /** What the session supervision drives a turn of this session with (HEART-122). */

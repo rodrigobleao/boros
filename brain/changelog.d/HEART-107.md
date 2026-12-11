@@ -12,6 +12,9 @@
   killed and resumed in place, and an attempt at `supervision.attemptCapMinutes` is checkpointed and resumes with a
   wrap-up brief. A second cap stops the card blocked as `attempt_cap`, with no automatic retry, for the autopilot's
   ladder (FIX-61).
+- Rescues and interviews (a card's head chat) run under the same supervision ladder and attempt cap (HEART-123). Time
+  waiting for the user, or for an interview's quota pause, never counts toward a stall or the cap; an interview the
+  supervision gives up leaves its lick all slot, says why in its chat and is listed in the digest.
 
 ### Removed
 - `cards.stallMinutes`: it is `supervision.stallMinutes` now; an older settings file's value moves there on load

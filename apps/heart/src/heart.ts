@@ -424,7 +424,8 @@ export class Heart extends mixins<HeartMethods>(
       inspector: (project) => this.inspectorTools(project),
       apiKeys: this.apiKeys,
       supervisor: d.supervisor,
-      // Fangs, chews and judges are supervised (HEART-122), on the real clock: a stall is measured in real time.
+      // Fangs, chews and judges (HEART-122), rescues and interviews (HEART-123) are supervised, on the real clock: a
+      // stall is measured in real time. Only fangs have work to checkpoint: a rescue's stays in its worktree.
       supervision: new SessionSupervision({
         processes: new PsProcessTable(),
         journal: new DbStepJournal(d.db),
@@ -514,6 +515,7 @@ export class Heart extends mixins<HeartMethods>(
       started: (project, cards) => {
         this.runs.start(project, "lick_all", cards);
       },
+      report: (sessionId, wait) => this.sessions.waiting(sessionId, wait),
       failed: (project, card, why) => this.runs.fail(project, "lick_all", card, why),
       finished: (project) => this.runEnded(project, "lick_all"),
       warn: (message) => this.d.log?.warn(message),
