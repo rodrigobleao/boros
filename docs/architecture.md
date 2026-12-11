@@ -166,8 +166,9 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   `packages/shared`, ADR 0035): `dependsOn` names a card by `#12`, `repo#12` or its old `AREA-N` id. The heart stores
   the card's own id when a head action writes it, reads a stored reference as the card it names when it caches the
   cards, and every scheduler dependency check (readiness, preflight, cycles, critical path, backlog promotion) resolves
-  references the same way. An unknown reference, or a bare `#12` that two repositories of the project have, is
-  rejected with the reason.
+  references the same way. The card a head action acts on (`retry_card`, `cancel_card`, `update_card`,
+  `promote_card`, `reply_fang`) is resolved the same way before the action runs (HEART-152). An unknown reference, or
+  a bare `#12` that two repositories of the project have, is rejected with the reason, which the head is told.
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's

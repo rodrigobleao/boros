@@ -1,6 +1,7 @@
 import {
   Acceptance,
   BacklogLane,
+  CARD_REF,
   Card,
   CardPriority,
   CardRank,
@@ -347,6 +348,11 @@ const NewCard = z.unknown().transform((value, ctx): BacklogNewCard | ReadyNewCar
 });
 
 const CardId = Card.shape.id;
+/**
+ * The card a head action acts on, as the head may write it: `#12`, `repo#12` or an old `AREA-N` id. The heart resolves
+ * it to the card's own id before the action runs (HEART-152).
+ */
+const CardRefField = z.string().trim().regex(CARD_REF, "#12, repo#12 or an old AREA-N id");
 
 /**
  * What promote_card gives a backlog card to make it Ready: what the interview decided. Absent lists keep the
@@ -483,13 +489,13 @@ export const HeadAction = z.discriminatedUnion("action", [
   /** Answer a fang that waits for the user (needs_decision, research_request). Needs a tap. */
   z.object({
     action: z.literal("reply_fang"),
-    card: CardId,
+    card: CardRefField,
     text: z.string().min(1).max(8_000),
   }),
   /** Cancel a card that is not done; a running one stops at its next step. Needs a tap. */
   z.object({
     action: z.literal("cancel_card"),
-    card: CardId,
+    card: CardRefField,
     reason: z.string().min(1).max(2_000),
   }),
   /** Close an unfinished card as done: its fix is already on the default branch, in `commit`. */
@@ -505,21 +511,21 @@ export const HeadAction = z.discriminatedUnion("action", [
    */
   z.object({
     action: z.literal("retry_card"),
-    card: CardId,
+    card: CardRefField,
     reason: RetryReason,
     from: z.enum(["branch", "scratch"]).optional(),
   }),
   /** Change a card that is not done; the issue is rewritten and a running card picks it up. Needs a tap. */
   z.object({
     action: z.literal("update_card"),
-    card: CardId,
+    card: CardRefField,
     reason: z.string().min(1).max(2_000),
     changes: CardChanges,
   }),
   /** Move a backlog card to Ready with the fields the interview decided; the issue is rewritten. Needs a tap. */
   z.object({
     action: z.literal("promote_card"),
-    card: CardId,
+    card: CardRefField,
     fields: PromoteFields,
   }),
   /**
