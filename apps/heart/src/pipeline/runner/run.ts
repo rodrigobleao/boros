@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Card, Project } from "@boros/shared";
 import { z } from "zod";
 import { isBudgetRefusal } from "../../connectivity/connectivity";
+import { fangDocs } from "../../docscope/messages";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
 import { LESSONS_FILE } from "../../project/lessons";
@@ -132,6 +133,7 @@ export class RunnerRun {
         // Nor a place in the merge queue (a merged card left it already).
         this.d.queue?.leave(project.slug, card.id, `its run ended: ${outcome ?? "it crashed"}`);
       }
+      this.takeDocDrift(project, card);
       this.restarts.delete(key);
       this.aborts.delete(key);
       this.active.delete(key);
@@ -261,6 +263,9 @@ export class RunnerRun {
       if (checkpoint?.question && !question) await this.d.setCardStatus(project, card, "in_progress");
       this.d.notify("card.started", `${card.id} started`, card.title, `/p/${project.slug}`);
 
+      // The docs the card's text points at join its write scope before the fang starts (BRAIN-6).
+      const planned = await this.widenForDocs(project, card, worktree, work, true);
+      card = planned.card;
       const references = await this.d.references.checkoutAll(card.references);
       const brief = cardBrief(project, { ...card, risk }, { references, preyDir: this.d.preyDir });
       const readDirs = [
@@ -282,6 +287,7 @@ export class RunnerRun {
             brief,
             // Fetched just above, once for the whole start of the run.
             await this.relatedFacts(project, card, worktree, { fetch: false }),
+            fangDocs(planned.plan),
             retry
               ? retryBrief(retry, start, branch, defaultBranch)
               : start.resumed
@@ -386,6 +392,9 @@ export class RunnerRun {
       const resumeFailed = this.freshened.delete(fang.id) && report?.status === "blocked";
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
       await this.followUp(project, card, report.findings, fang.id, worktree, work);
+      const documented = await this.fixDocDrift(project, card, fang.id, worktree, work, report);
+      if (!documented || this.cancelledWhy(project, card)) return await cancelled();
+      report = documented;
       if (report.status === "blocked")
         return await this.stop(
           project,
@@ -412,8 +421,6 @@ export class RunnerRun {
       let changed: string[] = [];
       for (let asked = 0; ; asked++) {
         // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
-        card = this.current(project, card);
-        const inScope = scopeMatcher(card);
         const wt = new Git(worktree);
         await wt.commitAll(commitMessage);
         // Early integration (ADR 0062): the pull request opens on the current default branch, its conflicts resolved
@@ -428,6 +435,9 @@ export class RunnerRun {
         });
         if (integrated.kind === "stopped") return integrated.outcome;
         changed = await wt.changedFiles(work);
+        // The docs that mention what the diff changed are part of the card (BRAIN-6).
+        card = (await this.widenForDocs(project, card, worktree, work)).card;
+        const inScope = scopeMatcher(card);
         // Lessons the heart committed to this branch, before they left card branches, are not the fang's changes.
         const heartLessons =
           start.resumed &&
@@ -487,9 +497,12 @@ export class RunnerRun {
             `The work is still not proven after ${asked} messages to the fang:\n${[...proven.missing, ...proven.failures].join("\n")}`,
             "fang_blocked",
           );
-        const next = await this.converse(project, card, fang.id, worktree, message);
+        let next = await this.converse(project, card, fang.id, worktree, message);
         if (!next || this.cancelledWhy(project, card)) return await cancelled();
         await this.followUp(project, card, next.findings, fang.id, worktree, work);
+        const fixed = await this.fixDocDrift(project, card, fang.id, worktree, work, next);
+        if (!fixed || this.cancelledWhy(project, card)) return await cancelled();
+        next = fixed;
         if (next.status === "blocked")
           return await this.stop(project, card, fang.id, worktree, next.summary, this.blockCause(next));
         if (next.sweep !== undefined) swept = await this.settleSweep(project, card, next, worktree, work);

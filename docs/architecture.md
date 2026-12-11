@@ -231,6 +231,14 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    original scope. After 3 denied widenings on a card, and when the judge leaves it to you, the next one waits for
    your tap. Only that, an exhausted budget, a one-way door's irreversible final step and failures wait for you
    (`needs_decision`).
+   **Docs follow behaviour** (BRAIN-6, `apps/heart/src/docscope/`): before the fang starts, the docs
+   (`sweep.docPatterns`) that mention the identifiers the card's text names join its write scope, and after each of
+   its turns those that mention what its diff changes (setting keys, declared names, flags, environment variables,
+   as they are or as they were on the default branch). The issue records it as "scope widened for docs". Protected
+   paths, `.claude/rules/lessons.md`, changelogs, fixtures and docs past `scheduler.scopeCap` are not added, and an
+   identifier more than 8 docs mention is ignored. An accepted ADR is never added, nor granted to a widening request:
+   a new ADR that supersedes it joins the scope instead. The reviewer's brief lists the docs to check against the
+   diff, and a finding the fang reports about one of them gets no follow-up card: the fang is told to fix it here.
 6. The heart commits, rejects changes outside the write scope, pushes and opens the PR.
 7. A **chew** session reviews. Only blocking findings that cite evidence or a rule, and that a separate verifier
    session confirms against the code, go back to the fang, up to the configured rounds (ADR 0048). Nits are posted as

@@ -17,6 +17,11 @@ instructions are loaded for you: they are the standard you review against.
 4. The project's rules (`AGENTS.md`, `.claude/rules/`) and its recorded decisions (ADRs).
 5. For ported implementations: the behaviour and tests of the reference are preserved, adapted to this project.
 6. Clarity: names, size, single responsibility, no dead code.
+7. Docs: when the brief lists **docs that mention what this change touches**, read each against the diff. One that
+   still describes the old behaviour is a blocking finding, with the stale line as evidence: it is fixed in this pull
+   request, never reported as `pre_existing` or left to another card. An accepted ADR is never edited: a change that
+   contradicts one comes with a new ADR that supersedes it, and without one, or with the old one edited, that is a
+   blocking finding.
 
 Read the diff and the code around it. Do not run the project's checks (tests, type-check, lint) and do not install
 anything: your sandbox is read-only, so they cannot run there. The fang ran them in its own sandbox and reported

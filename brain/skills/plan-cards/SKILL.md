@@ -16,6 +16,10 @@ description: Use to close an interview (feature spec, architecture decision, bug
   heart refuses `create_cards` and `promote_card` for a wider card. Split wider work into cards under the cap, chained
   by `dependsOn`. Name the files a card changes rather than a folder another merge split: `<dir>/**` holds every
   module of that folder and makes the card wait for any card on it.
+- A card that changes a setting or a behaviour updates the docs that describe it, in the same pull request: put the
+  docs that mention the changed identifiers in its write scope (search for them), never `.claude/rules/lessons.md`.
+  Do not plan a separate docs card for it.
+- An accepted ADR is never edited: a change that contradicts one carries a new ADR that supersedes it.
 - Order inside a version: contracts and data → walking skeleton (thinnest end-to-end flow with CI) → features →
   hardening. Records (ADRs, rules, prey adoptions) come first when later cards depend on them.
 - An ADR records a decision. A new ADR's number in a card is provisional: the merge assigns the final one (ADR 0065).

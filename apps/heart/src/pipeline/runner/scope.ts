@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { join, posix } from "node:path";
 import type { Card, Project } from "@boros/shared";
 import { z } from "zod";
 import { deniedMessage } from "../../decisions/format";
+import { isAdr, isFrozenAdr } from "../../docscope/adr";
+import { identifiersOfText } from "../../docscope/identifiers";
+import { chewDocs, type DocPlan, widenedComment } from "../../docscope/messages";
+import { addedSince, changedIdentifiers, docReferences } from "../../docscope/references";
 import { Git } from "../../git";
 import { SCOPE_DENIALS } from "../../judge/denials";
 import type { JudgeQuestion } from "../../judge/judge";
@@ -18,7 +23,17 @@ import {
   wideningReason,
 } from "../scope-widening";
 import { scopeMatcher } from "../write-request";
-import { chosenOption, LeaseScopes, originalScopeKey, type WriteDecision } from "./support";
+import {
+  baseOf,
+  chosenOption,
+  docScopeKey,
+  errorText,
+  LeaseScopes,
+  originalScopeKey,
+  type WriteDecision,
+} from "./support";
+
+const NO_DOCS: DocPlan = { docs: [], frozenAdrs: [], inScope: [], outside: [] };
 
 /** Widening a card's write scope while its fang runs. */
 export class RunnerScope {
@@ -61,6 +76,129 @@ export class RunnerScope {
   }
 
   /**
+   * A card that changes behaviour updates the docs that describe it (BRAIN-6): the docs mentioning the identifiers it
+   * touches join its write scope, the reason on its issue. Before the fang starts (`planning`) the identifiers are
+   * those the card's text names; afterwards, those its diff against `base` changes, and a new ADR may then join an
+   * accepted one it touches. Protected docs and accepted ADRs are never added, nor docs past scheduler.scopeCap.
+   * Never throws: a card whose docs cannot be searched runs with the scope it has.
+   */
+  async widenForDocs(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    worktree: string,
+    base: string,
+    planning = false,
+  ): Promise<{ card: Card; plan: DocPlan }> {
+    const current = this.current(project, card);
+    try {
+      const settings = this.d.settings.get();
+      const identifiers = planning
+        ? identifiersOfText([current.title, current.description ?? "", ...current.acceptance].join("\n"))
+        : await changedIdentifiers(worktree, base);
+      const found = await docReferences(worktree, base, identifiers, settings.sweep.docPatterns);
+      const inScope = scopeMatcher(current);
+      const unprotected = new Set(
+        classifyWidening(
+          found.docs.map((d) => d.path),
+          {
+            repo: current.repo,
+            protectedPatterns: protectedPatterns(settings, project.slug),
+            running: [],
+          },
+        )
+          .filter(isFree)
+          .map((p) => p.path),
+      );
+      const room = this.d.widenScope
+        ? Math.max(0, settings.scheduler.scopeCap - current.writeScope.length)
+        : 0;
+      const add = found.docs
+        .map((d) => d.path)
+        .filter((p) => !inScope(p) && unprotected.has(p))
+        .slice(0, room);
+      if (!planning && this.d.widenScope && found.frozenAdrs.length > 0) {
+        const folders = new Set(found.frozenAdrs.map((d) => posix.dirname(d.path)));
+        const records = (await addedSince(worktree, base)).filter(
+          (p) => isAdr(p) && folders.has(posix.dirname(p)) && !inScope(p) && !add.includes(p),
+        );
+        add.push(...records);
+      }
+      let widened = current;
+      if (add.length > 0) {
+        const key = docScopeKey(project.slug, current.id);
+        this.d.db.kvSet(key, JSON.stringify([...new Set([...this.docsAdded(project, current), ...add])]));
+        const mentioned = found.docs.filter((d) => add.includes(d.path)).flatMap((d) => d.identifiers);
+        widened = await this.grantScope(
+          project,
+          current,
+          add,
+          widenedComment(add, [...new Set(mentioned)].sort()),
+        );
+      }
+      const now = scopeMatcher(widened);
+      return {
+        card: widened,
+        plan: {
+          ...found,
+          inScope: found.docs.filter((d) => now(d.path)),
+          outside: found.docs.filter((d) => !now(d.path)),
+        },
+      };
+    } catch (e) {
+      this.d.notify("heart.problem", `Could not find the docs of ${card.id}`, errorText(e));
+      return { card: current, plan: NO_DOCS };
+    }
+  }
+
+  /** The docs boros added to the card's write scope. */
+  docsAdded(this: CardRunner, project: Project, card: Card): string[] {
+    const raw = this.d.db.kvGet(docScopeKey(project.slug, card.id));
+    if (raw === null) return [];
+    try {
+      const parsed = z.array(z.string()).safeParse(JSON.parse(raw));
+      return parsed.success ? parsed.data : [];
+    } catch {
+      // Not JSON: the heart wrote it, so this never happens; the docs then count as any other widening.
+      return [];
+    }
+  }
+
+  /**
+   * The reviewer's sections on a widened or documented change: the docs to check, and the files outside the card's
+   * original write scope. Empty when there is neither.
+   */
+  async scopeSections(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    worktree: string,
+    base: string,
+  ): Promise<string> {
+    const docs = await this.widenForDocs(project, card, worktree, base);
+    return [chewDocs(docs.plan), await this.widenedFiles(project, docs.card, worktree, base)]
+      .filter((x) => x !== "")
+      .join("\n\n");
+  }
+
+  /** Which of the paths are accepted ADRs on the card's default branch. */
+  async acceptedAdrs(this: CardRunner, project: Project, card: Card, paths: unknown[]): Promise<Set<string>> {
+    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const records = paths
+      .filter((p): p is string => typeof p === "string")
+      .map((p) => p.trim().replace(/^\.\//, ""))
+      .filter(isAdr);
+    const frozen = new Set<string>();
+    if (records.length === 0) return frozen;
+    const base = await baseOf(worktree);
+    for (const path of records) {
+      const before = await new Git(worktree).tryRun("show", `${base}:${path}`);
+      if (before.ok && isFrozenAdr(before.out)) frozen.add(path);
+    }
+    return frozen;
+  }
+
+  /**
    * A fang asked to widen its write scope. Paths inside the repository that match no protected pattern and no
    * running card's scope are granted at once, with the fang's justification on the card's issue; anything else is
    * decided by the judge, or by the user's tap once the judge denied the card's widenings SCOPE_DENIALS times.
@@ -80,6 +218,7 @@ export class RunnerScope {
       repo: card.repo,
       protectedPatterns: protectedPatterns(this.d.settings.get(), project.slug),
       running: this.runningScopes(project, card),
+      frozen: await this.acceptedAdrs(project, card, report.scope ?? []),
     });
     if (paths.length === 0) return undefined;
     const why = (report.question ?? report.summary).trim();
@@ -306,8 +445,9 @@ export class RunnerScope {
       return "";
     }
     const inOriginal = scopeMatcher({ repo: card.repo, writeScope: original });
+    const docs = new Set(this.docsAdded(project, card));
     const files = (await new Git(worktree).changedFiles(base)).filter(
-      (f) => !inOriginal(f) && f !== LESSONS_FILE,
+      (f) => !inOriginal(f) && f !== LESSONS_FILE && !docs.has(f),
     );
     if (files.length === 0) return "";
     return [

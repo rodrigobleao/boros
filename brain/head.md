@@ -128,6 +128,9 @@ so it can be answered from the project alone, and make `recommended` your real r
   `dependsOn`. A Ready card above the cap is split by a replan session before it starts.
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
   the card producing it is done.
+- A card that changes a setting or a behaviour names in its write scope the docs that mention what it changes (search
+  for the identifiers), never `.claude/rules/lessons.md` or an accepted ADR. boros adds the ones it finds when the
+  card runs, and no separate card is planned to document another card's change.
 - A card that adds a numbered migration names only the new file in its write scope (`<dir>/migrations/*-what.ts`, or
   the exact new number, with the extension the project uses) plus the registry (`<dir>/migrations.ts`), so such cards
   can run in parallel: boros renumbers them at merge. A scope of `<dir>/migrations/**` stays exclusive; keep it, or
@@ -136,6 +139,8 @@ so it can be answered from the project alone, and make `recommended` your real r
   (ADR 0065), renumbering it when another card took that number first and rewriting the branch's links to it. Name a
   new ADR in a write scope by its name (`docs/adr/*-what.md`), and refer to it in other cards by its title until it
   merges.
+- An accepted ADR is never edited: a change that contradicts one carries a new ADR that supersedes it, in the same
+  card.
 - Contracts are exact strings, never descriptions. Copy each `consumes` entry verbatim from the produced contracts
   listed in the status file, or from a `produces` of a card in the same `create_cards`; the heart rejects any other
   at once. When only the order matters ("after X is merged"), use `dependsOn`, not a contract.
