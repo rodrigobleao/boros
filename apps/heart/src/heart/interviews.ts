@@ -132,6 +132,8 @@ export class HeartInterviews {
     this.headTurns.set(info.id, (this.headTurns.get(info.id) ?? 0) + 1);
     const paused = this.interviews.unpause(info.id) ?? opts.resuming;
     const message = opts.resuming?.message ?? text;
+    const refreshing = this.syncHeadCheckout(info);
+    if (refreshing) await refreshing;
     const turn = await this.sessions.send(info.id, text, from, this.headFacts(info));
     if (turn.escalated) {
       // The supervision gave the interview's attempt up (HEART-123): its text is boros's, not the head's.

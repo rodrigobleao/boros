@@ -8,6 +8,7 @@ import {
   type SessionInfo,
   type Tier,
 } from "@boros/shared";
+import { hasOrigin } from "../git";
 import type { Heart } from "../heart";
 import { inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
@@ -16,6 +17,7 @@ import { cardChatTitle, titleFromMessage } from "../sessions/chats";
 import { typedCommand } from "../sessions/protocol";
 import { transcriptFile } from "../status/board";
 import { maskSecrets } from "../transcripts/mask";
+import { headCheckouts } from "./head-checkout";
 import { BOROS_HEAD_TITLE } from "./support";
 
 /** Head chats: Boros Heads, card chats, their facts and the messages boros adds to them. */
@@ -401,6 +403,27 @@ export class HeartHeads {
   }
 
   /**
+   * Bring the checkouts a head reads up to origin's default branch before its turn (FIX-212): a project's head reads
+   * its project's repositories, the global head every project's. One that cannot be moved is told in the turn's facts.
+   * Null when none has an origin to follow, so the turn goes at once.
+   */
+  syncHeadCheckout(this: Heart, info: SessionInfo): Promise<void> | null {
+    if (info.kind !== "head" && info.kind !== "global") return null;
+    const repos = this.projects
+      .list()
+      .filter((p) => info.project === null || p.slug === info.project)
+      .flatMap((p) =>
+        p.repos.map((r) => ({
+          name: info.project === null ? `${p.slug}/${r.name}` : r.name,
+          path: r.path,
+        })),
+      )
+      .filter((r) => hasOrigin(r.path));
+    if (repos.length === 0) return null;
+    return headCheckouts(this).sync(info.id, repos, { fetch: !this.connectivity.isOffline() });
+  }
+
+  /**
    * Sent to a head before a user message when there is something to tell: stuck cards and the outcome of its
    * confirmed actions. Where the full status lives is in its instructions.
    */
@@ -417,9 +440,15 @@ export class HeartHeads {
     const stuck = info.project ? this.status.summary(info.project) : "";
     const offline = this.connectivity.statusLine();
     const running = this.unfinishedActions(info.project, info.id, current);
-    if (!stuck && notes.length === 0 && !offline && running.length === 0) return undefined;
+    const stale = headCheckouts(this).take(info.id);
+    if (!stuck && notes.length === 0 && !offline && running.length === 0 && stale.length === 0)
+      return undefined;
     const lines = ["[boros facts, from the heart — not written by the user]"];
     if (offline) lines.push(offline);
+    if (stale.length > 0)
+      lines.push(
+        `Checkouts boros left untouched, so what you read there may not be origin's code (told once):\n${stale.map((s) => `- ${s}`).join("\n")}`,
+      );
     if (stuck && info.project)
       lines.push(`Stuck cards (details in ${join(this.status.dir(info.project), "cards.md")}):\n${stuck}`);
     if (notes.length > 0) lines.push(`Results of your actions:\n${notes.map((n) => `- ${n}`).join("\n")}`);

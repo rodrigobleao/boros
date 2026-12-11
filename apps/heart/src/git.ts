@@ -38,6 +38,26 @@ const SnapshotNote = z.object({
 export type KeptWork = z.infer<typeof SnapshotNote> & { ref: string };
 
 /**
+ * What following origin's default branch left a checkout at: up to date, with no origin to follow, or left as it was.
+ * `behind` counts the commits of `origin/<main>` it lacks, as last fetched.
+ */
+export type Followed =
+  | { kind: "no_origin" }
+  | { kind: "current" }
+  | { kind: "no_branch"; main: string }
+  | {
+      kind: "stuck";
+      reason: "branch" | "changes" | "diverged" | "refused" | "fetch_failed";
+      main: string;
+      branch: string | null;
+      behind: number;
+      /** What git said, for a refused merge or a failed fetch. */
+      detail?: string;
+      /** The fetch failed, so `behind` may count too few. */
+      unfetched?: boolean;
+    };
+
+/**
  * Why a git command may not run, or null. A push may only replace the remote's history over the state last fetched
  * (`--force-with-lease`): a plain `--force`, `-f` or a `+refspec` could overwrite an open pull request's branch with
  * work that never saw it.
@@ -73,6 +93,21 @@ function linkedGitDir(path: string): string | null {
   if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return null;
   const gitdir = /^gitdir: (.+)$/m.exec(readFileSync(file, "utf8"))?.[1]?.trim();
   return gitdir === undefined ? null : resolve(path, gitdir);
+}
+
+/**
+ * Whether the checkout at `path` names an `origin`, read from its config file without running git: a caller with
+ * nothing to fetch does not have to wait a turn of the event loop to learn it.
+ */
+export function hasOrigin(path: string): boolean {
+  const gitDir = linkedGitDir(path) ?? join(path, ".git");
+  // A linked worktree keeps its config in the repository's common folder.
+  const common = join(gitDir, "commondir");
+  const config = join(
+    existsSync(common) ? resolve(gitDir, readFileSync(common, "utf8").trim()) : gitDir,
+    "config",
+  );
+  return existsSync(config) && /^\s*\[remote "origin"\]/m.test(readFileSync(config, "utf8"));
 }
 
 /** In a rested worktree's git folder: the commit it was left at, with all its work kept (HEART-111). */
@@ -475,6 +510,48 @@ export class Git {
     );
     await this.run("update-ref", keptRef(branch), commit);
     return true;
+  }
+
+  /**
+   * Bring a checkout someone else owns up to origin's default branch (FIX-212): a fast-forward only, and only when it
+   * is on that branch and clean. It never switches branches, overwrites a file or runs the repository's hooks.
+   */
+  async followOrigin({ fetch = true }: { fetch?: boolean } = {}): Promise<Followed> {
+    if (!(await this.tryRun("remote", "get-url", "origin")).ok) return { kind: "no_origin" };
+    const main = await this.defaultBranch();
+    const fetched = fetch ? await this.tryRun("fetch", "origin") : null;
+    const target = `refs/remotes/origin/${main}`;
+    if (!(await this.tryRun("rev-parse", "--verify", "--quiet", target)).ok)
+      return { kind: "no_branch", main };
+    const branch = await this.currentBranch();
+    const behind = Number(await this.run("rev-list", "--count", `HEAD..${target}`));
+    type Stuck = Extract<Followed, { kind: "stuck" }>;
+    const stuck = (reason: Stuck["reason"], detail?: string): Stuck => ({
+      kind: "stuck",
+      reason,
+      main,
+      branch,
+      behind,
+      ...(detail ? { detail: detail.split("\n")[0] } : {}),
+      ...(fetched && !fetched.ok ? { unfetched: true } : {}),
+    });
+    if (branch !== main) return stuck("branch");
+    if (!(await this.isClean())) return stuck("changes");
+    if (behind > 0) {
+      const merged = await this.tryRun(
+        "-c",
+        "core.hooksPath=/dev/null",
+        "merge",
+        "--ff-only",
+        // A fast-forward silently replaces an ignored file (a local .env the branch now tracks) without this.
+        "--no-overwrite-ignore",
+        target,
+      );
+      if (!merged.ok)
+        return (await this.isAncestor("HEAD", target)) ? stuck("refused", merged.out) : stuck("diverged");
+    }
+    if (fetched && !fetched.ok) return { ...stuck("fetch_failed", fetched.out), behind: 0 };
+    return { kind: "current" };
   }
 
   async commitAll(message: string): Promise<boolean> {
