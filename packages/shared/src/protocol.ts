@@ -9,6 +9,7 @@ import {
   DigestItem,
   Project,
 } from "./domain";
+import type { LoggedEvent } from "./events";
 import { type EventName, type NotificationLevel, Risk, Role, RuntimeId, Tier } from "./settings";
 
 export const COMMANDS = [
@@ -480,6 +481,12 @@ export const ClientMessage = z.discriminatedUnion("type", [
     tier: Tier,
   }),
   z.object({ type: z.literal("subscribe"), project: z.string().nullable() }),
+  /** Stream a project's logged events past `after`, then each new one; asking again replaces the stream. */
+  z.object({
+    type: z.literal("events.subscribe"),
+    project: z.string().min(1),
+    after: z.number().int().min(0),
+  }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
@@ -501,6 +508,8 @@ export type ServerMessage =
   | { type: "feast.updated"; feast: FeastState }
   /** boros went offline or came back (FIX-77). */
   | { type: "connectivity.updated"; connectivity: ConnectivityState }
+  /** Events of a followed project (`events.subscribe`), oldest first; `next` is where a new stream resumes. */
+  | { type: "events"; project: string; events: LoggedEvent[]; next: number }
   | {
       type: "notification";
       event: EventName;

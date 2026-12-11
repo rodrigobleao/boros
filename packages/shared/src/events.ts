@@ -78,3 +78,19 @@ export type NewEvent = {
 
 /** An event as stored: `seq` only grows and is never reused, `at` is when it was appended (ISO 8601). */
 export type LoggedEvent = NewEvent & { seq: number; at: string };
+
+/** A page of the log read by `seq` (GET …/events?after=seq): `after` is the last `seq` the reader has. */
+export const EventsQuery = z.object({
+  after: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+export type EventsQuery = z.infer<typeof EventsQuery>;
+
+export interface EventPage {
+  /** Oldest first. An event this release cannot read is left out. */
+  events: LoggedEvent[];
+  /** The `after` of the next page: the last `seq` this one covers, or the one asked for when there is none. */
+  next: number;
+  /** Whether events past `next` are already stored. */
+  more: boolean;
+}

@@ -85,7 +85,7 @@ heart that restarts attaches to its sessions again and loses none of their outpu
 sessions are marked lost. Heads, the judge and rescue run there too: their inspector tools stay in the heart, which
 answers the calls the supervisor relays to it (a call waiting during a restart is answered by the next heart).
 
-- **Server** (`server/app.ts`): REST for the UI, one WebSocket for live updates, static PWA. Binds to `127.0.0.1`;
+- **Server** (`server/app.ts`): REST for the UI, one WebSocket for live updates and event streams, static PWA. Binds to `127.0.0.1`;
   `tailscale serve` is the only way in from other devices. When the app reconnects it refetches everything it holds,
   and `GET /api/feast` answers with a snapshot that waits for no tick, so what a restart made untrue (the self-update
   line) goes at once.
@@ -171,6 +171,26 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
 its subject (`heart/scheduling.ts`, `pipeline/runner/scope.ts`…), so cards on different subjects get write scopes
 that do not overlap and run at once. [module-map.md](module-map.md) lists every module and what moved there
 (HEART-106).
+
+### Event log
+
+The heart is event-driven at its core (ADR 0072): what happens is appended to `events` in `state.db`, with a `seq`
+that only grows, and features that react to it read the log instead of being called from the code they observe. The
+current-state tables stay the source of truth: nothing is rebuilt by replaying.
+
+- **Vocabulary** (`packages/shared/src/events.ts`): the closed list of kinds, actors and the data of each. Card events
+  (created, status changed, merged) and system events (heart start and stop, eat state, quota, connectivity, holds,
+  commands, user messages and notifications by reference). No free text, personal data or tokens.
+- **Writer** (`events/log.ts`): `EventLog.append` is the only one. Inside a `Db.tx`, the event commits or rolls back
+  with its change. Card events are kept with the card; system events are pruned after 90 days by the janitor.
+- **Named consumers** (`events/consumers.ts`): each reads in `seq` order from its own cursor in `event_consumers`, at
+  least once, so handlers are idempotent; a failing one is retried and reported without holding the others. A new
+  feature that reacts to events registers one on `heart.eventConsumers`; none is registered yet.
+- **Readers.** `GET /api/projects/:slug/events` and `GET /api/cards/:project/:id/events` page by `seq`
+  (`?after=<seq>&limit=<1..500>`, answering `{events, next, more}`). The live socket's `events.subscribe`
+  (`{project, after}`) sends a project's events past `after`, then each new one (`events/stream.ts`); a client that
+  reconnects asks again with the last `next` it got. Neither moves a consumer's cursor. Events of a kind this release
+  cannot read are left out.
 
 ### Roles and runtimes
 
@@ -369,7 +389,7 @@ into projects.
 
 | Path | What |
 | --- | --- |
-| `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue, decision ledger, undo log, digest, pending lessons |
+| `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue, decision ledger, undo log, digest, pending lessons, event log |
 | `~/.boros/transcripts/` | Masked full transcripts (30 days) |
 | `~/.boros/worktrees/` | One worktree per running card |
 | `~/.boros/references/` | Read-only checkouts of reference implementations, one per `repo@sha` |
