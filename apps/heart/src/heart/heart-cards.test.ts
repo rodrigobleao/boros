@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Card } from "@boros/shared";
+import { BoardCard, Card, CardHistory } from "@boros/shared";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   approve,
@@ -900,5 +900,128 @@ describe("eval cases of the heart's own failures", () => {
     await t.heart.idle();
     expect(existsSync(join(t.evalsDir, "cases/problem-APP-1/case.yaml"))).toBe(true);
     expect(t.db.kvGet("eval.problem.pending.app/APP-1")).toBeNull();
+  });
+});
+
+describe("a card's run history (HEART-146)", () => {
+  const token = `ghp_${"a".repeat(36)}`;
+
+  async function board(fang: () => string) {
+    const t = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : fang()),
+      writes: { "src/a.ts": "a\n" },
+    });
+    const { app } = createApp({
+      heart: t.heart,
+      settings: t.settings,
+      passkeys: {} as never,
+      uiDist: join(t.code, "no-ui"),
+      settingsRepo: t.code,
+      authDisabled: true,
+    });
+    const project = t.heart.projects.get("app");
+    const seed = async (id: string) => {
+      await t.backend.createCard(
+        project,
+        Card.parse({ ...newCard(id), project: "app", status: "ready", createdAt: "2026-12-08T00:00:00Z" }),
+      );
+      await t.heart.cards(project);
+    };
+    const get = async (path: string) => {
+      const r = await app.request(path);
+      return { status: r.status, body: (await r.json()) as unknown };
+    };
+    const history = async (id: string) => CardHistory.parse((await get(`/api/cards/app/${id}/history`)).body);
+    const bite = async (id: string) => {
+      expect(await t.heart.command("app", "bite", id)).toMatch(/^Next:/);
+      await t.heart.idle();
+    };
+    return { ...t, project, seed, get, history, bite };
+  }
+
+  it("returns the attempts newest first, with the reasons masked", async () => {
+    let runs = 0;
+    const t = await board(() => report("blocked", { summary: `stop ${++runs}: bad token ${token}` }));
+    await t.seed("APP-1");
+    await t.bite("APP-1");
+    await t.heart.setCardStatus(t.project, t.heart.cachedCard("app", "APP-1") as Card, "ready");
+    await t.bite("APP-1");
+
+    const { attempts } = await t.history("APP-1");
+    expect(attempts.map((a) => a.outcome)).toEqual(["blocked", "blocked"]);
+    expect(attempts[0]?.reason).toContain("stop 2");
+    expect(attempts[1]?.reason).toContain("stop 1");
+    expect(JSON.stringify(attempts)).not.toContain(token);
+    expect(attempts[0]?.reason).toContain("[REDACTED GITHUB TOKEN]");
+  });
+
+  it("says why a blocked card is blocked in its latest attempt", async () => {
+    const t = await board(() => report("blocked", { summary: "the API it needs does not exist" }));
+    await t.seed("APP-1");
+    await t.bite("APP-1");
+
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("blocked");
+    const history = await t.history("APP-1");
+    expect(history.hasRun).toBe(true);
+    expect(history.attempts[0]).toMatchObject({ outcome: "blocked" });
+    expect(history.attempts[0]?.reason).toContain("the API it needs does not exist");
+  });
+
+  it("says why a card blocked outside any run is blocked", async () => {
+    const t = await board(() => report("done"));
+    await t.seed("APP-1");
+    const card = t.heart.cachedCard("app", "APP-1") as Card;
+    t.heart.recovery.record("app", "APP-1", "stalled", `no progress, token ${token}`, {
+      kind: "digest",
+      why: "no automatic retry",
+    });
+    await t.heart.setCardStatus(t.project, card, "blocked");
+
+    const history = await t.history("APP-1");
+    expect(history.hasRun).toBe(false);
+    expect(history.attempts).toEqual([expect.objectContaining({ outcome: "blocked", sessions: [] })]);
+    expect(history.attempts[0]?.reason).toContain("no progress, token [REDACTED GITHUB TOKEN]");
+  });
+
+  it("does not give a later block the reason of an earlier one", async () => {
+    const t = await board(() => report("blocked", { summary: "the first stop" }));
+    await t.seed("APP-1");
+    await t.bite("APP-1");
+    const card = () => t.heart.cachedCard("app", "APP-1") as Card;
+    await new Promise((r) => setTimeout(r, 5));
+    await t.heart.setCardStatus(t.project, card(), "ready");
+    await new Promise((r) => setTimeout(r, 5));
+    await t.heart.setCardStatus(t.project, card(), "blocked");
+
+    const { attempts } = await t.history("APP-1");
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]?.reason).toContain("boros recorded no reason");
+    expect(attempts[1]?.reason).toContain("the first stop");
+  });
+
+  it("marks on the board only the cards a fang or chew session worked on", async () => {
+    const t = await board(() => report("done", { lessons: [] }));
+    await t.seed("APP-1");
+    await t.seed("APP-2");
+    await t.bite("APP-1");
+
+    const cards = BoardCard.array().parse((await t.get("/api/projects/app/cards")).body);
+    expect(cards.map((c) => [c.id, c.hasRun ?? false])).toEqual([
+      ["APP-1", true],
+      ["APP-2", false],
+    ]);
+  });
+
+  it("answers 404 naming an unknown project or card", async () => {
+    const t = await board(() => report("done"));
+
+    expect(await t.get("/api/cards/nope/APP-1/history")).toEqual({
+      status: 404,
+      body: { error: "there is no project nope, so no card APP-1" },
+    });
+    expect(await t.get("/api/cards/app/APP-9/history")).toEqual({
+      status: 404,
+      body: { error: "app has no card APP-9" },
+    });
   });
 });

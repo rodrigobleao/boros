@@ -2,18 +2,24 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
+  type BoardCard,
   type Card,
   type CardDetails,
+  type CardHistory,
   type CardMigration,
   type CardStatus,
+  type HistoryAttempt,
   isLegacyCardId,
   normalizeCardPriority,
   type Project,
 } from "@boros/shared";
+import { cardHistory } from "../attempts/history";
 import { Git } from "../git";
 import type { Heart } from "../heart";
+import { blockedWhy } from "../pipeline/recovery";
 import type { CardVersions } from "../reconcile/cached-backend";
 import { parseScope } from "../scheduler/scope";
+import { maskSecrets } from "../transcripts/mask";
 import { LESSONS, listedKey } from "./support";
 
 /** The card cache and card status changes: what the tick reads and every write goes through. */
@@ -70,9 +76,10 @@ export class HeartCards {
   /**
    * The board's cards with what the board shows besides storage (FIX-69): each queued Ready card's place in the queue
    * of cards waiting to start, and why it waits (the cards bites deferred first, in their order, then the scheduler's
-   * queue); and when each done or cancelled card was merged or closed, if its status change was recorded.
+   * queue); when each done or cancelled card was merged or closed, if its status change was recorded; and whether
+   * a fang or chew session ever worked on the card (HEART-146).
    */
-  async boardView(this: Heart, project: Project): Promise<Card[]> {
+  async boardView(this: Heart, project: Project): Promise<BoardCard[]> {
     const cards = await this.boardCards(project);
     const ready = new Set(cards.filter((c) => c.status === "ready").map((c) => c.id));
     const places = new Map<string, NonNullable<Card["startQueue"]>>();
@@ -86,11 +93,88 @@ export class HeartCards {
           reason: this.scopeWaits.reason(project.slug, line.card) ?? line.reason,
         });
     const doneAt = this.doneTimes(project.slug);
+    const ran = this.cardsThatRan(project.slug);
     return cards.map((c) => {
       const place = c.status === "ready" ? places.get(c.id) : undefined;
       const done = c.status === "done" || c.status === "cancelled" ? doneAt.get(c.id) : undefined;
-      return { ...c, ...(place ? { startQueue: place } : {}), ...(done ? { doneAt: done } : {}) };
+      return {
+        ...c,
+        ...(place ? { startQueue: place } : {}),
+        ...(done ? { doneAt: done } : {}),
+        ...(ran.has(c.id) ? { hasRun: true } : {}),
+      };
     });
+  }
+
+  /** The cards of the project that have at least one fang or chew session. */
+  cardsThatRan(this: Heart, project: string): Set<string> {
+    const rows = this.d.db.all<{ card_id: string }>(
+      `SELECT DISTINCT card_id FROM sessions
+       WHERE project = ? AND card_id IS NOT NULL AND kind IN ('fang', 'chew')`,
+      project,
+    );
+    return new Set(rows.map((r) => r.card_id));
+  }
+
+  /**
+   * A card's attempts, newest first (HEART-146), or null when the project has no such card. A blocked card's latest
+   * attempt always says why: a stop outside any run (a Ready card boros blocked) is told as an attempt of its own.
+   */
+  async cardHistory(this: Heart, project: Project, id: string): Promise<CardHistory | null> {
+    if (!this.cachedCard(project.slug, id)) await this.boardCards(project);
+    const card = this.cachedCard(project.slug, id);
+    if (!card) return null;
+    const history = cardHistory(this.d.db, project.slug, card.id);
+    const attempts =
+      card.status === "blocked"
+        ? this.withBlockReason(project.slug, card.id, history.attempts)
+        : history.attempts;
+    return {
+      ...history,
+      attempts: attempts.map((a) => ({ ...a, reason: a.reason === null ? null : maskSecrets(a.reason) })),
+    };
+  }
+
+  /** The attempts of a blocked card, the newest one stating why it is blocked now. */
+  withBlockReason(this: Heart, project: string, card: string, attempts: HistoryAttempt[]): HistoryAttempt[] {
+    const lastChange = (field: "from" | "to"): string | null =>
+      this.d.db.get<{ at: string }>(
+        `SELECT at FROM events
+         WHERE project = ? AND card = ? AND kind = 'card.status_changed' AND json_extract(data, ?) = 'blocked'
+         ORDER BY seq DESC LIMIT 1`,
+        project,
+        card,
+        `$.${field}`,
+      )?.at ?? null;
+    const blockedAt = lastChange("to");
+    const [latest, ...earlier] = attempts;
+    const current =
+      latest?.outcome === "blocked" &&
+      (blockedAt === null || latest.endedAt === null || latest.endedAt >= blockedAt)
+        ? latest
+        : null;
+    if (current && current.reason !== null) return attempts;
+
+    // A stop recorded before the card last left Blocked is about an earlier block.
+    const record = this.recovery.get(project, card);
+    const leftAt = lastChange("from");
+    const reason =
+      record && (leftAt === null || record.stoppedAt >= leftAt)
+        ? blockedWhy(record)
+        : "boros recorded no reason; the card's issue may say more.";
+    if (current) return [{ ...current, reason }, ...earlier];
+
+    const known =
+      blockedAt ??
+      this.d.db.get<{ at: string }>(
+        "SELECT updated_at AS at FROM cards WHERE project = ? AND id = ?",
+        project,
+        card,
+      )?.at ??
+      this.now().toISOString();
+    // Never before the attempt it follows: they are listed newest first.
+    const at = latest && latest.startedAt > known ? latest.startedAt : known;
+    return [{ startedAt: at, endedAt: at, outcome: "blocked", reason, sessions: [] }, ...attempts];
   }
 
   /** When each card of the project last became done or cancelled, from the event log (ADR 0072). */
