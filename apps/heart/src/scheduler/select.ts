@@ -1,4 +1,4 @@
-import type { Card } from "@boros/shared";
+import { type Card, type CardPriority, cardPriority } from "@boros/shared";
 import {
   type ConcurrencyRules,
   conflictWith,
@@ -126,22 +126,38 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/**
- * How urgent a card is for the queue: a critical fix (2) before any other critical card (1) before the rest (0).
- * Critical priority applies to every card type (FIX-111); among critical cards a fix goes first, since it repairs a
- * bug while the others add work.
- */
-function urgency(card: Card): number {
-  if (!card.priorityCritical) return 0;
-  return card.type === "fix" ? 2 : 1;
+/** Priority levels, most urgent first: a lower index goes first. */
+const LEVEL: Record<CardPriority, number> = { critical: 0, high: 1, normal: 2, low: 3 };
+
+/** A card's rank for sorting: ranked cards (lower rank first) before unranked ones. */
+function rankKey(card: Card): number {
+  return card.rank ?? Number.POSITIVE_INFINITY;
 }
 
-/** Selection order (decision 22): critical fixes → other critical cards → critical path → lowest version → oldest. */
+/**
+ * Among critical cards only, a fix goes before the other types: it repairs a bug while the others add work (FIX-111).
+ * Below critical, the type does not matter.
+ */
+function fixFirst(card: Card): number {
+  return cardPriority(card) === "critical" && card.type === "fix" ? 0 : 1;
+}
+
+/**
+ * Selection order (ADR 0070, superseding ADR 0052's ordering): priority level (critical → high → normal → low) →
+ * rank (ranked before unranked, lower first) → among critical cards, a fix first → critical path (cards it unblocks)
+ * → lowest version → oldest. planBatch still lets a card that waited for its files more than AGED_ROUNDS go ahead
+ * (FIX-99).
+ */
 export function orderReady(ready: Card[], all: Card[]): Card[] {
   const weight = new Map(ready.map((c) => [c.id, unblockCount(c, all)]));
   return [...ready].sort((a, b) => {
-    const crit = urgency(b) - urgency(a);
-    if (crit !== 0) return crit;
+    const level = LEVEL[cardPriority(a)] - LEVEL[cardPriority(b)];
+    if (level !== 0) return level;
+    const ra = rankKey(a);
+    const rb = rankKey(b);
+    if (ra !== rb) return ra < rb ? -1 : 1;
+    const fix = fixFirst(a) - fixFirst(b);
+    if (fix !== 0) return fix;
     const path = (weight.get(b.id) ?? 0) - (weight.get(a.id) ?? 0);
     if (path !== 0) return path;
     const ver = compareVersions(a.version, b.version);
@@ -155,6 +171,25 @@ export function readyQueue(input: SchedulingInput): Card[] {
   const byId = new Map(input.cards.map((c) => [c.id, c]));
   const ready = input.cards.filter((c) => isReady(c, byId, input.frozenContracts, input.queued));
   return orderReady(ready, input.cards);
+}
+
+/**
+ * The order planBatch considers the Ready cards passing `filter` in: cards whose start is in flight (they hold a
+ * lease), then cards that waited for their files more than AGED_ROUNDS rounds (FIX-99), then the rest; each group in
+ * orderReady's order.
+ */
+export function selectionOrder(input: SchedulingInput, filter: (c: Card) => boolean = () => true): Card[] {
+  const queue = readyQueue(input).filter(filter);
+  const competing = new Set(queue.map((c) => c.id));
+  const leasedHere = new Set(input.leased.filter((h) => competing.has(h.id)).map((h) => h.id));
+  const waited = input.waited ?? new Map<string, number>();
+  const starting = (c: Card) => leasedHere.has(c.id);
+  const aged = (c: Card) => (waited.get(c.id) ?? 0) > AGED_ROUNDS;
+  return [
+    ...queue.filter(starting),
+    ...queue.filter((c) => !starting(c) && aged(c)),
+    ...queue.filter((c) => !starting(c) && !aged(c)),
+  ];
 }
 
 export interface BatchPlan {
@@ -226,19 +261,14 @@ export function planBatch(
   const blockedBy = new Map<string, string[]>();
   const reserved = new Map<string, Reservation>();
   const held: Reservation[] = [];
-  const queue = readyQueue(input).filter(filter);
-  const competing = new Set(queue.map((c) => c.id));
+  const ordered = selectionOrder(input, filter);
+  const competing = new Set(ordered.map((c) => c.id));
   const leasedHere = new Set(input.leased.filter((h) => competing.has(h.id)).map((h) => h.id));
   const holders: Holder[] = input.leased.filter((h) => !competing.has(h.id));
   const aged = (c: Card) => (waited.get(c.id) ?? 0) > AGED_ROUNDS;
   const starting = (c: Card) => leasedHere.has(c.id);
   // Leases of leased cards that wait in this plan: they still hold their files against the cards without a lease.
   const inFlight: Holder[] = [];
-  const ordered = [
-    ...queue.filter(starting),
-    ...queue.filter((c) => !starting(c) && aged(c)),
-    ...queue.filter((c) => !starting(c) && !aged(c)),
-  ];
   const released = input.released ?? new Set<string>();
   const reserving = new Set<string>();
   const broken: BatchPlan["broken"] = [];

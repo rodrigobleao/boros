@@ -1,6 +1,7 @@
 import type { CardStatus, FeastState, Project } from "@boros/shared";
 import type { Heart } from "../heart";
 import { describePreflight, preflight, unproducedContracts, unproducedReason } from "../scheduler/preflight";
+import { queueLines } from "../scheduler/ready-queue";
 import { blockers, frozenContracts } from "../scheduler/select";
 import { HEART_CARD, type HeartCommand } from "./support";
 
@@ -183,6 +184,7 @@ export class HeartCommands {
           const scope = this.scopeWaits.reason(project.slug, c.id);
           return scope ? [`- waits: ${c.id}: ${scope}`] : [];
         }),
+      ...queueLines(await this.cardQueue(project)),
       ...this.migrationLines(project.slug),
     ];
     const machine = this.machineStatus();

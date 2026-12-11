@@ -19,6 +19,7 @@ import { isCriticalFix, pickPreemptable } from "../scheduler/express";
 import { memoryInUse } from "../scheduler/machine";
 import { decideParallelism, diskLimit, type LoadSignals } from "../scheduler/parallel";
 import { unproducedContracts } from "../scheduler/preflight";
+import { type QueueLine, queueEntries } from "../scheduler/ready-queue";
 import { parseScope, type Scope } from "../scheduler/scope";
 import {
   type BatchPlan,
@@ -111,6 +112,15 @@ export class HeartScheduling {
           .map((e) => e.card),
       ),
     };
+  }
+
+  /**
+   * The project's Ready, unblocked cards in selection order, each with its position and reason (HEART-120). Read from
+   * the card cache (boardCards): it never waits on GitHub once the project was listed.
+   */
+  async cardQueue(this: Heart, project: Project): Promise<QueueLine[]> {
+    const cards = this.asPlanned(project.slug, await this.boardCards(project));
+    return queueEntries(this.schedulingInput(cards), (c) => !HEART_CARD.test(c.id));
   }
 
   /**
