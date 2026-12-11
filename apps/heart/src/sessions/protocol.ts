@@ -7,6 +7,7 @@ import {
   CardRank,
   type ChatMessage,
   Confidence,
+  CreateSpecHeadAction,
   DoorType,
   EditCardRequest,
   InterviewQuestions,
@@ -460,6 +461,11 @@ export const HeadAction = z.discriminatedUnion("action", [
     project: z.string().optional(),
     cards: z.array(NewCard).min(1),
   }),
+  /**
+   * Write a request as a Spec Kit spec, one per repository it changes (ADR 0036): each is committed through a docs
+   * pull request, and one card per phase of its tasks.md is created at once, waiting for that pull request.
+   */
+  CreateSpecHeadAction,
   /** Clone a repository at a commit (read-only) so the head can study it for strike or milk. */
   z.object({
     action: z.literal("fetch_reference"),

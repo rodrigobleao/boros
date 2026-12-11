@@ -210,9 +210,10 @@ export class HeartHeadOutput {
     assigned = new Map<string, string>(),
   ): Promise<void> {
     // One batch at a time per project, so the issues of two chats are not interleaved.
-    if (action.action === "create_cards")
-      return this.serialized(`create:${action.project ?? projectSlug ?? ""}`, () =>
-        this.executeNow(projectSlug, action, origin, assigned),
+    if (action.action === "create_cards" || action.action === "create_spec")
+      return this.serialized(
+        `create:${(action.action === "create_cards" ? action.project : undefined) ?? projectSlug ?? ""}`,
+        () => this.executeNow(projectSlug, action, origin, assigned),
       );
     return this.executeNow(projectSlug, action, origin, assigned);
   }
