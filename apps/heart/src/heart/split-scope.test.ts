@@ -131,4 +131,52 @@ describe("a card whose files outside its scope only a running card holds", () =>
     const digest = await t.heart.digestOf("app");
     expect(digest.items.find((i) => i.kind === "failure" && i.ref === "APP-1")).toBeUndefined();
   });
+
+  it("while boros updates itself, retries the card instead of sending it to the digest", async () => {
+    const t = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: (opts: StartOptions): Record<string, string> =>
+        opts.cwd.endsWith("APP-1")
+          ? { "src/a.ts": "export const a = 1;\n", "lib/x.ts": "export const x = 1;\n" }
+          : {},
+    });
+    const project = t.heart.projects.get("app");
+    await t.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1", { writeScope: ["src/a.ts"] }),
+        project: "app",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "ready",
+      }),
+    );
+    // APP-2 runs (its lease holds lib/**) while APP-1 changes lib/x.ts.
+    await t.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-2", { writeScope: ["lib/**"] }),
+        project: "app",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "in_progress",
+      }),
+    );
+    t.db.run(
+      "INSERT INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
+      "app",
+      "APP-2",
+      JSON.stringify([{ repo: "web", glob: "lib/**" }]),
+      new Date().toISOString(),
+    );
+
+    // An update is draining: the card stops instead of parking, and its stop plans a retry, not the digest.
+    t.heart.runner.d.updating = () => true;
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.db.get("SELECT 1 FROM card_recovery WHERE card_id = 'APP-1'") !== undefined);
+    expect(
+      t.db.get<{ due_at: string | null }>("SELECT due_at FROM card_recovery WHERE card_id = 'APP-1'")?.due_at,
+    ).toBeTruthy();
+    const digest = await t.heart.digestOf("app");
+    expect(digest.items.find((i) => i.kind === "failure" && i.ref === "APP-1")).toBeUndefined();
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/a.ts"]);
+  });
 });

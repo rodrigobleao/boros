@@ -449,6 +449,16 @@ export class RunnerFindings {
     });
     const protectedOk = grantsProtected(settings.quality.approvalRisks);
     const kept = paths.filter((p) => !heartGrants(p, protectedOk));
+    // Held only by running cards' scopes (FIX-222): never the digest; retried once they may have ended, widening then.
+    if (
+      plan.kind === "retry" &&
+      paths.length > 0 &&
+      paths.every((p) => heartGrants({ ...p, overlaps: [] }, protectedOk)) &&
+      paths.some((p) => p.overlaps.length > 0)
+    ) {
+      store.record(project.slug, card.id, "out_of_scope", why, plan);
+      return plan;
+    }
     if (paths.length === 0 || kept.length > 0) {
       const final: RecoveryPlan = {
         kind: "digest",
