@@ -276,7 +276,11 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    identifier more than 8 docs mention is ignored. An accepted ADR is never added, nor granted to a widening request:
    a new ADR that supersedes it joins the scope instead. The reviewer's brief lists the docs to check against the
    diff, and a finding the fang reports about one of them gets no follow-up card: the fang is told to fix it here.
-6. The heart commits, rejects changes outside the write scope, pushes and opens the PR.
+6. The heart commits, rejects changes outside the write scope, pushes and opens the PR. A fang that stops to **wait
+   for other cards** (a `blocked` report with `waitFor`, or `blocks` with its findings) does not block its card
+   (FIX-218): they join its `dependsOn` and it goes back to Ready, its work kept on its branch. A follow-up it filed
+   earlier and now waits for stops depending on it, and a dependency that would close a cycle is refused and reported
+   once on the issue.
 7. A **chew** session reviews. Only blocking findings that cite evidence or a rule, and that a separate verifier
    session confirms against the code, go back to the fang, up to the configured rounds (ADR 0048). Nits are posted as
    one comment on the PR, pre-existing problems become follow-up cards; neither starts a round.

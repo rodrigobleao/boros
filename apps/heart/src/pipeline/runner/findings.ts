@@ -1,5 +1,6 @@
 import type { Card, Project } from "@boros/shared";
 import picomatch from "picomatch";
+import { z } from "zod";
 import { fixHereMessage, widenedComment } from "../../docscope/messages";
 import { Git } from "../../git";
 import {
@@ -10,7 +11,13 @@ import {
   parseDuplicates,
 } from "../../sessions/protocol";
 import { checkCriteria, type ProofEntry, quickChecks, sandboxedCheckExec } from "../proof";
-import type { BlockCause, RecoveryPlan } from "../recovery";
+import {
+  type BlockCause,
+  findCardBranch,
+  findingOfKey,
+  type RecoveryPlan,
+  waitDependencies,
+} from "../recovery";
 import type { CardRunner } from "../runner";
 import {
   classifyWidening,
@@ -21,10 +28,13 @@ import {
   wideningReason,
 } from "../scope-widening";
 import { scopeMatcher } from "../write-request";
-import { baseOf, blockedNote } from "./support";
+import { baseOf, blockedNote, type Outcome } from "./support";
 
 /** Doc drift a fang reported on its own change, refused as a follow-up and not yet told to it (BRAIN-6). */
 const refusedDrift = new WeakMap<CardRunner, Map<string, Finding[]>>();
+
+/** The kv key of the cards a card's last stop waits for, until its next run takes their work. */
+const waitedKey = (project: string, card: string): string => `waited:${project}/${card}`;
 
 /** What a fang proves and reports: its criteria map and checks, findings, bugs, and a blocked card's recovery plan. */
 export class RunnerFindings {
@@ -308,6 +318,87 @@ export class RunnerFindings {
       const dup = judgement.findings.find((j) => j.finding === i + 1)?.duplicateOf;
       return dup && ids.has(dup) ? { ...f, duplicateOf: dup } : f;
     });
+  }
+
+  /**
+   * A blocked report that names cards to wait for does not block the card (FIX-218): they join its `dependsOn`, its
+   * work is kept on its branch and it goes back to Ready, where the scheduler holds it until they are done. Named by
+   * `waitFor`, and with `blocks` also by the findings, as `filed`. Null when nothing is left to wait for: the card
+   * stops as any blocked one.
+   */
+  async waitInstead(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    report: FangReport,
+    filed: string[],
+  ): Promise<Outcome | null> {
+    const named = [
+      ...(report.waitFor ?? []).filter((id): id is string => typeof id === "string"),
+      ...(report.blocks && report.blocks !== "none" ? filed : []),
+    ];
+    if (named.length === 0) return null;
+    const cards = await this.d.backend.listCards(project);
+    const mine = cards.find((c) => c.id === card.id);
+    if (!mine) return null;
+    // A follow-up of this card runs after it only because it was found there: now it comes first.
+    for (const other of cards) {
+      const foundHere = this.d.db.kvGet(findingOfKey(project.slug, other.id)) === card.id;
+      if (!foundHere || !named.includes(other.id) || !other.dependsOn.includes(card.id)) continue;
+      if (other.status === "done" || other.status === "cancelled") continue;
+      const freed = { ...other, dependsOn: other.dependsOn.filter((id) => id !== card.id) };
+      await this.d.backend.updateCard(project, freed);
+      other.dependsOn = freed.dependsOn;
+    }
+    const { add, cycles } = waitDependencies(cards, card.id, named);
+    for (const cycle of cycles) {
+      const dep = cycle[1] ?? "";
+      const told = `wait-cycle:${project.slug}/${card.id}/${dep}`;
+      if (this.d.db.kvGet(told)) continue;
+      const why = `boros did not make ${card.id} wait for ${dep}: it would close a cycle ${cycle.join(" → ")}.`;
+      this.d.tell(project.slug, sessionId, why);
+      await this.d.backend.comment(project, mine, `### Dependency not added\n\n${why}`);
+      this.d.db.kvSet(told, "1");
+    }
+    if (add.length === 0) return null;
+    const list = add.join(", ");
+    const kept = await this.keepStopped(project, card, worktree, `wip(${card.id}): waiting for ${list}`);
+    const repo = project.repos.find((r) => r.name === card.repo);
+    const branch = this.branchOf(project.slug, card);
+    this.saveRetry(project.slug, card.id, {
+      reason: `It waited for ${list}.`,
+      blocked: report.summary,
+      found: repo ? (await findCardBranch(new Git(repo.path), branch)).ref !== null : false,
+      branch,
+    });
+    this.d.db.kvSet(waitedKey(project.slug, card.id), JSON.stringify(add));
+    const waiting = { ...mine, dependsOn: [...mine.dependsOn, ...add] };
+    await this.d.backend.updateCard(project, waiting);
+    this.attempts.note(project.slug, card.id, "returned", `It waits for ${list}: ${report.summary}`);
+    await this.d.setCardStatus(project, waiting, "ready");
+    const comment = `### boros made this card wait\n\nIt waits for ${list}: it is back in Ready and starts by itself once ${list} ${add.length === 1 ? "is" : "are"} done.\n\n${report.summary}`;
+    await this.d.backend.comment(project, waiting, [comment, kept].filter((x) => x !== "").join("\n\n"));
+    this.d.tell(project.slug, sessionId, `Back to Ready: the card waits for ${list}.`);
+    this.d.sessions.end(sessionId);
+    this.d.notify(
+      "card.handoff",
+      `${card.id} waits for ${list}`,
+      report.summary.slice(0, 200),
+      `/p/${project.slug}/board`,
+    );
+    return "dropped";
+  }
+
+  /** What to tell a card's first run after it waited, with the awaited work merged in; "" when it did not wait. */
+  async takeWaited(this: CardRunner, project: Project, card: Card, worktree: string): Promise<string> {
+    const key = waitedKey(project.slug, card.id);
+    const stored = this.d.db.kvGet(key);
+    if (!stored) return "";
+    const note = await this.catchUp(worktree, z.array(z.string()).parse(JSON.parse(stored)));
+    this.d.db.kvSet(key, "");
+    return note;
   }
 
   /**

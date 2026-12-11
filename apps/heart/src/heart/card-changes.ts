@@ -11,6 +11,7 @@ import {
   trackedCard,
   trackedItem,
 } from "../pipeline/duplicates";
+import { findingOfKey } from "../pipeline/recovery";
 import { type ReplanResult, replanCard } from "../pipeline/replan";
 import type { RetryFrom } from "../pipeline/runner";
 import { scopeMatcher } from "../pipeline/write-request";
@@ -531,6 +532,8 @@ export class HeartCardChanges {
           .catch(() => {});
       if (same?.kind === "sweep")
         this.sweep.close(project.slug, same.item, "promoted", `${card.id} fixes it`);
+      // A fang that later says its card waits for this one turns the two around (FIX-218).
+      if (!blocker) this.d.db.kvSet(findingOfKey(project.slug, card.id), from.id);
       const link = same ?? related;
       if (link) await this.relateCard(project, card, link);
       tracked.push(trackedCard(card));

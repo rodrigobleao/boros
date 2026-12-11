@@ -412,6 +412,9 @@ export class RunnerRun {
             ? resumedPrompt(restartReason, head)
             : answeredAfterRestart(restartReason, head, answered);
       } else if (seeded) first = await seed();
+      // A card that waited for others starts with their work (FIX-218).
+      const waited = await this.takeWaited(project, card, worktree);
+      if (waited) first = `${first}\n\n${waited}`;
       // A conflict or a cancelled CI says nothing against the change: it is not implemented again.
       let report =
         cause === "conflict" || cause === "ci_cancelled"
@@ -420,10 +423,16 @@ export class RunnerRun {
       // A fresh session that replaced the interrupted one never got through a turn: every way to resume failed.
       const resumeFailed = this.freshened.delete(fang.id) && report?.status === "blocked";
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
-      await this.followUp(project, card, report.findings, fang.id, worktree, work);
+      // On a blocked report, `blocks` says its findings come before the card (FIX-218).
+      const stopBlocks = report.status === "blocked" ? report.blocks : undefined;
+      const filed = await this.followUp(project, card, report.findings, fang.id, worktree, work, stopBlocks);
       const documented = await this.fixDocDrift(project, card, fang.id, worktree, work, report);
       if (!documented || this.cancelledWhy(project, card)) return await cancelled();
       report = documented;
+      if (report.status === "blocked" && this.blockCause(report) === "fang_blocked") {
+        const waiting = await this.waitInstead(project, card, fang.id, worktree, report, filed);
+        if (waiting) return waiting;
+      }
       if (report.status === "blocked")
         return await this.stop(
           project,
@@ -528,12 +537,28 @@ export class RunnerRun {
           );
         let next = await this.converse(project, card, fang.id, worktree, message);
         if (!next || this.cancelledWhy(project, card)) return await cancelled();
-        await this.followUp(project, card, next.findings, fang.id, worktree, work);
+        const found = await this.followUp(
+          project,
+          card,
+          next.findings,
+          fang.id,
+          worktree,
+          work,
+          next.status === "blocked" ? next.blocks : undefined,
+        );
         const fixed = await this.fixDocDrift(project, card, fang.id, worktree, work, next);
         if (!fixed || this.cancelledWhy(project, card)) return await cancelled();
         next = fixed;
-        if (next.status === "blocked")
-          return await this.stop(project, card, fang.id, worktree, next.summary, this.blockCause(next));
+        if (next.status === "blocked") {
+          const waiting =
+            this.blockCause(next) === "fang_blocked"
+              ? await this.waitInstead(project, card, fang.id, worktree, next, found)
+              : null;
+          return (
+            waiting ??
+            (await this.stop(project, card, fang.id, worktree, next.summary, this.blockCause(next)))
+          );
+        }
         if (next.sweep !== undefined) swept = await this.settleSweep(project, card, next, worktree, work);
         // The first report describes the change; the later one adds to it and replaces its map.
         report = {
