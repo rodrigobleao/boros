@@ -9,6 +9,7 @@ import {
   boardValuesFor,
   cardIdOfTitle,
   cardToIssue,
+  closedBoardDrift,
   isBorosLabel,
   issueStateFor,
   issueToCard,
@@ -171,9 +172,15 @@ export class GitHubCards {
       if (snapshot && !this.relist.has(project.slug) && this.migrated.has(project.slug)) {
         const changed = await this.readChanged(project, board, snapshot);
         if (changed)
-          return { cards: this.toCards(project, changed.all), read: `${changed.read} changed issues` };
+          return {
+            cards: await this.listed(project, board, changed.all),
+            read: `${changed.read} changed issues`,
+          };
       }
-      return { cards: this.toCards(project, await this.readEvery(project, board)), read: "every issue" };
+      return {
+        cards: await this.listed(project, board, await this.readEvery(project, board)),
+        read: "every issue",
+      };
     });
   }
 
@@ -429,7 +436,43 @@ export class GitHubCards {
     return cards;
   }
 
-  private toCards(project: Project, all: Array<{ repo: string; issue: RawIssue }>): Card[] {
+  /** The listed issues as cards, with the board status of closed ones reconciled (reconcileClosed). */
+  private async listed(
+    project: Project,
+    board: Board,
+    all: Array<{ repo: string; issue: RawIssue }>,
+  ): Promise<Card[]> {
+    const drifts: Array<{ card: Card; nodeId: string }> = [];
+    const cards = this.toCards(project, all, (card, issue) => drifts.push({ card, nodeId: issue.nodeId }));
+    await this.reconcileClosed(project, board, drifts);
+    return cards;
+  }
+
+  /**
+   * Closed issues whose board status says otherwise get the status of their closing reason on the board (FIX-131,
+   * ADR 0037). The listing never fails for it: a card that could not be corrected is logged and tried again at the
+   * next listing, and its card already reads as closed.
+   */
+  private async reconcileClosed(
+    project: Project,
+    board: Board,
+    drifts: Array<{ card: Card; nodeId: string }>,
+  ): Promise<void> {
+    for (const { card, nodeId } of drifts)
+      await this.writing(project, card.id, () => this.setBoard(board, nodeId, boardValuesFor(card))).catch(
+        (e: unknown) =>
+          console.error(
+            `the board status of closed card ${card.id} (${project.slug}) could not be set to ${card.status}: ${e instanceof Error ? e.message : String(e)}`,
+          ),
+      );
+  }
+
+  /** `drift` hears of each closed card whose board status holds another value. */
+  private toCards(
+    project: Project,
+    all: Array<{ repo: string; issue: RawIssue }>,
+    drift?: (card: Card, issue: RawIssue) => void,
+  ): Card[] {
     const byIssue = new Map<string, string>();
     for (const { repo, issue } of all) {
       const id = cardIdOfTitle(issue.title);
@@ -457,7 +500,9 @@ export class GitHubCards {
         board: values,
         blockedBy,
       });
-      if (card && card.project === project.slug) cards.push(card);
+      if (!card || card.project !== project.slug) continue;
+      cards.push(card);
+      if (closedBoardDrift(card, values)) drift?.(card, issue);
     }
     return cards;
   }

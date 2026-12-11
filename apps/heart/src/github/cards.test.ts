@@ -1,6 +1,13 @@
 import type { Card } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { cardToIssue, isBorosLabel, issueStateFor, issueToCard, issueTypeFor } from "./cards";
+import {
+  cardToIssue,
+  closedBoardDrift,
+  isBorosLabel,
+  issueStateFor,
+  issueToCard,
+  issueTypeFor,
+} from "./cards";
 
 const card: Card = {
   id: "WEB-12",
@@ -207,5 +214,20 @@ describe("issue mapping helpers", () => {
       ),
     ).toBe(true);
     expect(["bug", "priority:low", "status"].some(isBorosLabel)).toBe(false);
+  });
+});
+
+describe("a closed card's board status (FIX-131)", () => {
+  it("follows the closing reason when the board holds an open status", () => {
+    expect(closedBoardDrift({ status: "done" }, { status: "ready" })).toBe("done");
+    expect(closedBoardDrift({ status: "cancelled" }, { status: "in_progress" })).toBe("cancelled");
+    expect(closedBoardDrift({ status: "cancelled" }, { status: "done" })).toBe("cancelled");
+  });
+
+  it("leaves open cards, agreeing boards and issues without a board status alone", () => {
+    expect(closedBoardDrift({ status: "ready" }, { status: "done" })).toBeNull();
+    expect(closedBoardDrift({ status: "done" }, { status: "done" })).toBeNull();
+    expect(closedBoardDrift({ status: "done" }, {})).toBeNull();
+    expect(closedBoardDrift({ status: "done" }, undefined)).toBeNull();
   });
 });
