@@ -73,6 +73,7 @@ import { type Build, readBuild } from "./server/health";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
 import { StatusBoard } from "./status/board";
+import { SweepLedger } from "./sweep/ledger";
 import { heartService } from "./update/heart-service";
 import { blockedReleases } from "./update/release-checkout";
 import { failedBoots } from "./update/rollback";
@@ -154,6 +155,8 @@ export class Heart extends mixins<HeartMethods>(
   readonly decisions: DecisionService;
   /** Answers fangs' questions and autonomous interviews instead of the user (brain/protocols/judge.md). */
   readonly judge: Judge;
+  /** Small findings of fangs (docs drift, cleanups) kept instead of becoming cards (HEART-108). */
+  readonly sweep: SweepLedger;
   /** Card actions heads ran without waiting, with what each card was before (ADR 0026). */
   readonly undoLog: UndoLog;
   /** Each project's digest: what the user audits instead of approving (ADR 0026). */
@@ -509,6 +512,7 @@ export class Heart extends mixins<HeartMethods>(
       projectFacts: (project) => projectContext(project, this.prey, this.d.paths.references),
       warn: (message) => this.d.log?.warn(message),
     });
+    this.sweep = new SweepLedger(d.db, this.now);
     this.recovery = new RecoveryStore(d.db, this.now);
     this.wakeups = new QuotaWakeups(d.db, this.now);
     this.mainHealth = new MainHealthStore(d.db, this.now);

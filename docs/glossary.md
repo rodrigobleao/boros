@@ -39,6 +39,7 @@ words come from the snake.
 | **card** | One unit of work: one repository, a write scope, dependencies, acceptance criteria, risk and budget |
 | **write scope** | The files a card may change (`repo:glob`); two cards with overlapping scopes never run together |
 | **lease** | The lock a running card holds on its write scope |
+| **sweep ledger** | Small findings of fangs (documentation drift, cleanups) recorded per project instead of becoming FIX cards; a bug, or a finding that blocks anything, is always a card |
 | **handoff** | The pack that lets another model or a later session continue a card |
 | **frozen contract** | An interface (API, schema, event) in code whose producing card is done; consumers may then run in parallel |
 | **risk** | low, medium or high; high needs your approval to merge |

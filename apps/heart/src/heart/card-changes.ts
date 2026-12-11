@@ -12,7 +12,15 @@ import { capReason, overCap } from "../scheduler/scope-cap";
 import type { ScopeHistory } from "../scheduler/scope-refresh";
 import type { HistoryRange } from "../scheduler/scope-refresh-git";
 import { ScopeRefresher } from "../scheduler/scope-refresh-service";
-import type { BacklogNewCard, BugBlocks, FollowUp, HeadAction, ReadyNewCard } from "../sessions/protocol";
+import type {
+  BacklogNewCard,
+  BugBlocks,
+  Finding,
+  FollowUp,
+  HeadAction,
+  ReadyNewCard,
+} from "../sessions/protocol";
+import { type Triage, triageFindings } from "../sweep/triage";
 import { EDITABLE, HEART_CARD, RUNS_BY_ITSELF } from "./support";
 
 /** Each heart's scope refresher (FIX-107): kept here so the heart's state is unchanged. */
@@ -335,15 +343,33 @@ export class HeartCardChanges {
     const all = await this.backend.listCards(project);
     const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
     const created: string[] = [];
-    for (const f of findings) {
+    const swept: string[] = [];
+    const duplicateOf = (f: FollowUp, path: string): Card | undefined =>
+      // The fang's own judgement first (it read the code); without one, the titles are compared.
+      (f.duplicateOf ? open.find((c) => c.id === f.duplicateOf) : undefined) ??
+      open.find((c) => sameProblem({ title: f.title, path }, c));
+    const candidates = findings.flatMap((f) => {
       const path = f.path.replace(/^\.\//, "");
       const plain =
         !path.startsWith("/") && !path.split("/").some((s) => s === ".." || s === "" || s === ".git");
-      if (!plain || /[\\*?[\]{}]/.test(path)) continue;
-      if (ownScope(path)) continue; // the fang may fix it within its own card
-      // The fang's own judgement first (it read the code); without one, the titles are compared.
-      const judged = f.duplicateOf ? open.find((c) => c.id === f.duplicateOf) : undefined;
-      const same = judged ?? open.find((c) => sameProblem({ title: f.title, path }, c));
+      if (!plain || /[\\*?[\]{}]/.test(path)) return [];
+      if (ownScope(path)) return []; // the fang may fix it within its own card
+      return [{ ...f, path }];
+    });
+    // Small findings (docs drift, cleanups) go to the sweep ledger instead of a card (HEART-108); one an open card
+    // already tracks is left to that card.
+    const fresh = candidates.filter((f) => duplicateOf(f, f.path) === undefined);
+    const triage = new Map(
+      (await this.triageFollowUps(project, from, fresh, blocks)).map((t, i) => [fresh[i], t] as const),
+    );
+    for (const f of candidates) {
+      const path = f.path;
+      const t = triage.get(f);
+      if (t?.route === "sweep") {
+        swept.push(this.sweepFinding(project, from, f, t));
+        continue;
+      }
+      const same = duplicateOf(f, path);
       // A blocker parks the card that found it until the card tracking it ends: only a card that runs by itself may
       // track it. One in the backlog (maybe without scope or criteria) or blocked would leave the finder parked.
       const stalls = blocker && same !== undefined && !RUNS_BY_ITSELF.has(same.status);
@@ -400,6 +426,17 @@ export class HeartCardChanges {
       created.push(`${card.id} ${card.title} (${path})`);
       track(card);
     }
+    if (swept.length > 0) {
+      const list = swept.map((c) => `- ${c}`).join("\n");
+      await this.backend
+        .comment(project, from, `### Recorded in the sweep ledger (no card)\n\n${list}`)
+        .catch(() => {});
+      this.sessionMessage(
+        project.slug,
+        sessionId,
+        `Recorded in the sweep ledger instead of a card (small findings, fixed later together):\n${list}`,
+      );
+    }
     if (created.length === 0) return tracking;
     const list = created.map((c) => `- ${c}`).join("\n");
     await this.backend.comment(project, from, `### Follow-up cards\n\n${list}`).catch(() => {});
@@ -420,6 +457,48 @@ export class HeartCardChanges {
     );
     // A blocker starts when the card that found it parks and frees its slot (slotFreed), not before.
     return tracking;
+  }
+
+  /**
+   * Where each finding goes (HEART-108): a card, or the sweep ledger, by rule or by the judge. Never throws: a
+   * triage that fails files every finding as a card.
+   */
+  async triageFollowUps(
+    this: Heart,
+    project: Project,
+    from: Card,
+    findings: Finding[],
+    blocks: BugBlocks,
+  ): Promise<Triage[]> {
+    if (findings.length === 0) return [];
+    try {
+      return await triageFindings(findings, {
+        project,
+        card: from,
+        blocks,
+        settings: this.d.settings.get().sweep,
+        openItems: this.sweep.openCount(project.slug),
+        judge: this.judge,
+      });
+    } catch (e) {
+      this.problem(e, `triaging ${from.id}'s findings`);
+      return findings.map(() => ({
+        route: "card",
+        decidedBy: "rule",
+        reason: "triage failed",
+        kind: "unknown",
+      }));
+    }
+  }
+
+  /** Record a swept finding in the ledger; resolves with how it is listed to the fang and on the card. */
+  sweepFinding(this: Heart, project: Project, from: Card, f: Finding, t: Triage): string {
+    const line = `${f.title} (${f.path}): ${t.decidedBy === "judge" ? "the judge" : "rule"}, ${t.reason}`;
+    const known = this.sweep
+      .open(project.slug)
+      .some((i) => i.path === f.path && i.title.trim().toLowerCase() === f.title.trim().toLowerCase());
+    if (!known) this.sweep.add(project.slug, from.id, f, t);
+    return known ? `${line} (already in the ledger)` : line;
   }
 
   /**
