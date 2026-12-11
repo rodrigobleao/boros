@@ -1,6 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { Card, CardStatus, type Project } from "@boros/shared";
 import { z } from "zod";
+import {
+  GitHubUnavailableError,
+  isNetworkError,
+  isTransientRefusal,
+  RefusedWriteError,
+} from "../connectivity/connectivity";
 import type { CardChanges, CardsBackend, CheckRun, CheckState, PullRequestState } from "../core/backend";
 import type { PullRequestReview } from "../github/github";
 
@@ -11,6 +17,17 @@ export const QueuedWrite = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("comment"), project: z.string(), card: Card, body: z.string() }),
 ]);
 export type QueuedWrite = z.infer<typeof QueuedWrite>;
+
+/** What a queued write does, for a report: its kind, the card and the content (FIX-224). */
+export function describeWrite(w: QueuedWrite): string {
+  const what =
+    w.kind === "setStatus"
+      ? `status → ${w.status}`
+      : w.kind === "comment"
+        ? `comment: ${w.body.replace(/\s+/g, " ").slice(0, 120)}`
+        : `edit: ${w.card.title.slice(0, 80)}`;
+  return `${w.kind} of ${w.project}/${w.card.id} (${what})`;
+}
 
 /** The lists of a card both sides may add to and remove from at once. */
 const SET_FIELDS = new Set(["writeScope", "dependsOn", "consumes", "produces", "skills"]);
@@ -230,9 +247,15 @@ export class CachedBackend implements CardsBackend {
 
   /** Apply a write the outbox kept, to GitHub only (the cache took it when it was queued). */
   async apply(project: Project, w: QueuedWrite): Promise<void> {
-    if (w.kind === "setStatus") await this.inner.setStatus(project, w.card, w.status);
-    else if (w.kind === "updateCard") this.seen(project, await this.rewrite(project, w.card, w.base));
-    else await this.inner.comment(project, w.card, w.body);
+    try {
+      if (w.kind === "setStatus") await this.inner.setStatus(project, w.card, w.status);
+      else if (w.kind === "updateCard") this.seen(project, await this.rewrite(project, w.card, w.base));
+      else await this.inner.comment(project, w.card, w.body);
+    } catch (e) {
+      // An outage or a refusal that passes keeps the write queued; any other refusal is final (FIX-224).
+      if (e instanceof GitHubUnavailableError || isTransientRefusal(e) || isNetworkError(e)) throw e;
+      throw new RefusedWriteError(describeWrite(w), e);
+    }
     this.on.changed(project);
   }
 

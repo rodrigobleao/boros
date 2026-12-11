@@ -459,6 +459,12 @@ The heart probes every 30 seconds. When the internet answers, it applies the que
 restart during the outage keeps the held cards In progress (never back to Ready) and resumes them once online. Quota
 windows are not touched by an outage.
 
+A write GitHub refuses is never lost silently (FIX-224). A refusal that passes (a rate limit, 429, a timeout) is the
+same kind of outage as a server error: the write stays in the outbox, in order, and is sent again after the cause
+clears or after a restart. A refusal that would never succeed (404, 422…) is reported once, with the write's kind,
+card and content, and dropped. Repeats of one `heart.problem` cause collapse into one notification per hour; the next
+one says how many times it happened since.
+
 A network error while the probe answers is a blip: it is handled as before (a `machine.problem` at most once per hour).
 
 A remote that never answers cannot stop the heart either (FIX-223): every git command that talks to a remote (`fetch`,

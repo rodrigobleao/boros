@@ -8,6 +8,7 @@ import {
   isBudgetRefusal,
   isNetworkError,
   probeInternet,
+  RefusedWriteError,
 } from "./connectivity";
 
 const offlineError = () =>
@@ -325,5 +326,68 @@ describe("GitHub's read budget (FIX-181)", () => {
     expect(t.c.readReserve(100)).toBeNull();
     await t.c.followBudget(async () => ({ budget: () => ({}) }));
     expect(t.c.followsBudget()).toBe(true);
+  });
+});
+
+describe("a board write GitHub refuses (FIX-224)", () => {
+  const refusal = (status: number, message: string) => Object.assign(new Error(message), { status });
+
+  it("keeps a write refused for a rate limit and applies it, in order, once the limit passes", async () => {
+    const applied: string[] = [];
+    let limited = true;
+    const t = harness({
+      up: true,
+      apply: async (w) => {
+        if (w === "a" && limited) throw refusal(403, "You have exceeded a secondary rate limit");
+        applied.push(w);
+      },
+    });
+    t.c.enqueue("a");
+    t.c.enqueue("b");
+    await t.c.drain();
+    expect(applied).toEqual([]);
+    expect(t.c.queued()).toEqual(["a", "b"]);
+    expect(t.c.githubDown()).toBe(true);
+    limited = false;
+    await t.c.check();
+    expect(applied).toEqual(["a", "b"]);
+    expect(t.c.queued()).toEqual([]);
+    t.c.stop();
+  });
+
+  it("keeps the write across a restart", async () => {
+    const t = harness({
+      up: true,
+      apply: async () => {
+        throw refusal(429, "Too Many Requests");
+      },
+    });
+    t.c.enqueue("a");
+    await t.c.drain();
+    expect(t.make().queued()).toEqual(["a"]);
+    t.c.stop();
+  });
+
+  it("reports a permanent refusal once, with the write's kind, card and content, and goes on", async () => {
+    const applied: string[] = [];
+    const t = harness({
+      up: true,
+      apply: async (w) => {
+        if (w === "bad")
+          throw new RefusedWriteError(
+            "comment of app/APP-1 (comment: hi)",
+            refusal(422, "Validation Failed"),
+          );
+        applied.push(w);
+      },
+    });
+    t.c.enqueue("bad");
+    t.c.enqueue("good");
+    await t.c.drain();
+    expect(applied).toEqual(["good"]);
+    expect(t.c.queued()).toEqual([]);
+    expect(t.sent).toHaveLength(1);
+    expect(t.sent[0]?.body).toContain("comment of app/APP-1 (comment: hi)");
+    expect(t.sent[0]?.body).toContain("Validation Failed");
   });
 });
