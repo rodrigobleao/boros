@@ -63,6 +63,17 @@ const sweepPasses = new WeakMap<Heart, { running: boolean; at: number }>();
 /** Sweep cards are looked for at most this often: the ledger changes slowly. */
 const SWEEP_PASS_MS = 60_000;
 
+/** Each heart's automatic retries being prepared (`project/card`) and how many have ended (FIX-207). */
+const retryRuns = new WeakMap<Heart, { preparing: Set<string>; ended: number }>();
+
+function retriesOf(heart: Heart): { preparing: Set<string>; ended: number } {
+  const known = retryRuns.get(heart);
+  if (known) return known;
+  const runs = { preparing: new Set<string>(), ended: 0 };
+  retryRuns.set(heart, runs);
+  return runs;
+}
+
 /** What each heart's last tick decided that its feast state shows: the agent ceiling and the Always Feasting plan. */
 const lastRounds = new WeakMap<
   Heart,
@@ -760,6 +771,7 @@ export class HeartScheduling {
   /** The control loop: the economy's stop/resume and Always Feasting, then fill free agent slots by fair share. */
   async tick(this: Heart): Promise<FeastState> {
     if (this.recovering) await this.recovering;
+    const retriesEnded = retriesOf(this).ended;
     // Cards a kill switch covers stop within the tick (HEART-36).
     this.safety.enforce();
     const s = this.d.settings.get();
@@ -956,9 +968,18 @@ export class HeartScheduling {
     // So does one with a Ready card whose write scope the judge decides or a replan splits (FIX-170).
     const scopePendingIn = (p: string) =>
       (cardsBy.get(p) ?? []).some((c) => c.status === "ready" && this.scopePending(p, c.id));
+    // And one with a blocked card waiting for its automatic retry (FIX-207): idle, nothing would start it once Ready.
+    // An overlapping tick's retry counts while it is being prepared, and one that ended during this tick, whose Ready
+    // card this tick's lists may miss, leaves the end to the next tick.
+    const retries = retriesOf(this);
+    const retryPendingIn = (p: string) =>
+      retries.ended !== retriesEnded ||
+      [...retries.preparing].some((key) => key.startsWith(`${p}/`)) ||
+      (cardsBy.get(p) ?? []).some((c) => c.status === "blocked" && this.recovery.pending(p, c.id));
     this.economy.finish(
       slugs,
-      (p) => this.runningIn(p).length > 0 || this.safety.holdsEat(p) || scopePendingIn(p),
+      (p) =>
+        this.runningIn(p).length > 0 || this.safety.holdsEat(p) || scopePendingIn(p) || retryPendingIn(p),
       states,
     );
     this.continuePausedInterviews();
@@ -984,6 +1005,8 @@ export class HeartScheduling {
   async startDueRetries(this: Heart, projects: Project[]): Promise<void> {
     for (const due of this.recovery.due()) {
       const project = projects.find((p) => p.slug === due.project);
+      const key = `${due.project}/${due.card}`;
+      let claimed = false;
       try {
         if (!project) {
           this.recovery.clearPending(due.project, due.card, "its project is no longer registered");
@@ -1008,6 +1031,8 @@ export class HeartScheduling {
         const n = due.attempts[due.cause] ?? 1;
         // Cleared first: a failure below must not retry it on every tick.
         this.recovery.clearPending(project.slug, card.id);
+        retriesOf(this).preparing.add(key);
+        claimed = true;
         await this.runner.prepareRetry(
           project,
           card,
@@ -1029,6 +1054,11 @@ export class HeartScheduling {
           `the automatic retry failed: ${String(e).slice(0, 200)}`,
         );
         this.problem(e, `retrying ${due.card} automatically`);
+      } finally {
+        if (claimed) {
+          retriesOf(this).preparing.delete(key);
+          retriesOf(this).ended++;
+        }
       }
     }
   }
