@@ -231,3 +231,37 @@ describe("a closed card's board status (FIX-131)", () => {
     expect(closedBoardDrift({ status: "done" }, undefined)).toBeNull();
   });
 });
+
+describe("cards read by issue reference (HEART-140)", () => {
+  const read = (c: Card, issueIds: boolean) => {
+    const issue = cardToIssue(c);
+    return issueToCard(
+      {
+        number: 7,
+        html_url: "https://github.com/x/web/issues/7",
+        title: issue.title,
+        body: issue.body,
+        state: "open",
+        labels: issue.labels.map((name) => ({ name })),
+      },
+      { issueIds },
+    );
+  };
+
+  it("reads an old card under its issue reference with its old id as alias", () => {
+    expect(read(card, true)).toMatchObject({ id: "web#7", alias: "WEB-12", title: "Password reset" });
+  });
+
+  it("reads it under its old id while issue ids are off", () => {
+    const back = read(card, false);
+    expect(back?.id).toBe("WEB-12");
+    expect(back?.alias).toBeUndefined();
+  });
+
+  it("keeps the old id in the issue's block and title when it writes a card read by its issue", () => {
+    const issue = cardToIssue({ ...card, id: "web#7", alias: "WEB-12" });
+    expect(issue.title).toBe("WEB-12 Password reset");
+    expect(issue.body).toContain("id: WEB-12");
+    expect(issue.body).not.toContain("web#7");
+  });
+});

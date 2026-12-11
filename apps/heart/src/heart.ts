@@ -6,7 +6,7 @@ import { CiHealth } from "./ci/health";
 import { MainHealthStore, type MainState } from "./ci/main-health";
 import { Connectivity } from "./connectivity/connectivity";
 import { Hub } from "./core/hub";
-import { CardIds } from "./db/card-ids";
+import { CardAliases, CardIds } from "./db/card-ids";
 import { DecisionLedger } from "./decisions/ledger";
 import { DecisionService } from "./decisions/service";
 import { DigestService } from "./digest/digest";
@@ -259,6 +259,8 @@ export class Heart extends mixins<HeartMethods>(
   readonly rescue: RescueService;
   readonly adopt: AdoptService;
   readonly cardIds: CardIds;
+  /** Old `AREA-N` ids of cards read under their issue reference, and the state moved to it (ADR 0035). */
+  readonly cardAliases: CardAliases;
   /** Adoptions running in the background (ADR 0016). */
   adoptions = new Set<Promise<unknown>>();
   /** The periodic lessons pull requests (FIX-64). */
@@ -756,6 +758,7 @@ export class Heart extends mixins<HeartMethods>(
       ...(d.lockfileExec ? { lockfileExec: d.lockfileExec } : {}),
     });
     this.cardIds = new CardIds(d.db);
+    this.cardAliases = new CardAliases(d.db);
     this.sweeps = new SweepService({
       db: d.db,
       ledger: this.sweep,
