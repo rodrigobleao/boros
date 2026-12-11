@@ -5,7 +5,14 @@ import clsx from "clsx";
 import { useCallback, useEffect, useState } from "react";
 import { ApprovalBatch, useTrain } from "../components/ApprovalBatch";
 import { BoardBody } from "../components/BoardBody";
-import { BoardNotices, CardActions, CardDetailsModal, Loader } from "../components/CardDetails";
+import {
+  AttemptChip,
+  BoardNotices,
+  CardActions,
+  CardDetailsModal,
+  Loader,
+  useCardAttempts,
+} from "../components/CardDetails";
 import { Chat } from "../components/Chat";
 import { DigestBody, HomeDigest } from "../components/DigestViews";
 import { Inbox } from "../components/Inbox";
@@ -17,6 +24,7 @@ import { RiskChip } from "../components/RiskChip";
 import { RunSummaryModal } from "../components/RunSummary";
 import { SweepSection } from "../components/Sweep";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
+import { type AttemptView, cardAttemptView } from "../lib/attempt-state";
 import { approveMerge, biteCard } from "../lib/board-actions";
 import { createCardTarget, starterText } from "../lib/board-empty";
 import { useBoardView, useOptimisticBoard } from "../lib/board-react";
@@ -237,6 +245,7 @@ export function TrailPage() {
 export function BoardPage() {
   const { project } = useParams({ from: "/shell/p/$project/board" });
   const cards = useCards(project);
+  const attempts = useCardAttempts(project);
   const optimistic = useOptimisticBoard();
   const view = useBoardView(optimistic.board, project, cards.data);
   const bite = (id: string) => void biteCard(optimistic, project, id);
@@ -282,6 +291,7 @@ export function BoardPage() {
             project={project}
             card={c}
             pending={view.pending.has(c.id)}
+            attempt={cardAttemptView(attempts.data, c.id)}
             onOpen={() => setSelected({ project, id: c.id, edit: false })}
             onEdit={() => setSelected({ project, id: c.id, edit: true })}
             onBite={() => bite(c.id)}
@@ -308,6 +318,7 @@ function CardItem({
   project,
   card,
   pending,
+  attempt,
   onOpen,
   onEdit,
   onBite,
@@ -317,6 +328,8 @@ function CardItem({
   card: Card;
   /** The card waits for the heart to report a change. */
   pending: boolean;
+  /** What the card's agent attempt is doing now (HEART-124); null when it has none. */
+  attempt: AttemptView | null;
   onOpen: () => void;
   onEdit: () => void;
   onBite: () => void;
@@ -370,6 +383,11 @@ function CardItem({
         </button>
       </p>
       <p className="mt-1 font-semibold">{card.title}</p>
+      {attempt && (
+        <p className="mt-1">
+          <AttemptChip view={attempt} />
+        </p>
+      )}
       {card.dependsOn.length > 0 && <p className="mt-1 text-muted">After {card.dependsOn.join(", ")}</p>}
       {card.status === "backlog" && card.description && (
         <p className="mt-1 line-clamp-3 text-muted">{card.description}</p>

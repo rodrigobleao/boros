@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BacklogLane, Card, type CardStatus, DigestItem, Project } from "./domain";
+import { AttemptState, BacklogLane, Card, type CardStatus, DigestItem, Project } from "./domain";
 import { type EventName, type NotificationLevel, Risk, Role, RuntimeId, Tier } from "./settings";
 
 export const COMMANDS = [
@@ -235,6 +235,21 @@ export const SessionInfo = z.object({
   chat: HeadChatInfo.optional(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
+
+/**
+ * GET /api/projects/:slug/attempts: what the agent attempt of each card that has one is doing now, as the session
+ * supervision sees it (HEART-124). One entry per card: the session that speaks for the card (see cardAttempts).
+ */
+export const CardAttempt = z.object({
+  cardId: z.string(),
+  state: AttemptState,
+  /** The session the state is read from, and its kind (the fang, a reviewer, the judge, a rescue, the interview). */
+  sessionId: z.string(),
+  kind: SessionKind,
+});
+export type CardAttempt = z.infer<typeof CardAttempt>;
+export const CardAttempts = z.array(CardAttempt);
+export type CardAttempts = z.infer<typeof CardAttempts>;
 
 /**
  * What a project asks of the user, most urgent first: a card waits for the user's answer or approval, a card is

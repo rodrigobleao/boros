@@ -35,6 +35,7 @@ import type { RuntimeStatus } from "../runtimes/types";
 import { safetyRoutes } from "../safety/routes";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
+import { cardAttempts } from "../supervision/cards";
 import { maskSecrets } from "../transcripts/mask";
 import { PHASES } from "../usage/ledger";
 import { bearerMatches } from "./cli-token";
@@ -240,6 +241,11 @@ export function createApp(d: AppDeps) {
   });
   app.get("/api/prey", async (c) => c.json(await h.prey.overview(h.projects.list())));
 
+  // What each card's agent attempt is doing now, as the session supervision sees it (HEART-124).
+  app.get("/api/projects/:slug/attempts", (c) => {
+    const sessions = h.sessions.list(c.req.param("slug"));
+    return c.json(cardAttempts(sessions, (id) => h.sessions.attemptState(id)));
+  });
   app.get("/api/sessions", (c) => {
     const project = c.req.query("project");
     return c.json(h.sessions.list(project === undefined ? null : project === "" ? null : project));
