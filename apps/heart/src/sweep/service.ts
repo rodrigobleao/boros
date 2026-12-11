@@ -219,13 +219,8 @@ export class SweepService {
     this.d.ledger.fail(project, item.id, reason, this.d.settings().judgeAfterFailures);
   }
 
-  /** A sweep item becomes a FIX card of its own; resolves with its id. */
-  private async promote(
-    project: Project,
-    from: Card | null,
-    item: SweepItem,
-    reason: string,
-  ): Promise<string> {
+  /** A sweep item becomes a FIX card of its own; resolves with its id. `from`: the card it comes from, if any. */
+  async promote(project: Project, from: Card | null, item: SweepItem, reason: string): Promise<string> {
     const [id = ""] = this.d.cardIds.assign(project.slug, [], ["FIX-?"]);
     const draft: Card = {
       id,

@@ -286,6 +286,9 @@ export const AUDITED_ACTIONS = [
   "close_card",
   "retry_card",
   "reply_fang",
+  // The user's own actions on the sweep ledger from the digest (HEART-126): undone like a head's.
+  "promote_sweep_item",
+  "drop_sweep_item",
 ] as const;
 export const AuditedAction = z.enum(AUDITED_ACTIONS);
 export type AuditedAction = z.infer<typeof AuditedAction>;
@@ -349,6 +352,56 @@ export const DigestDay = z.object({
 });
 export type DigestDay = z.infer<typeof DigestDay>;
 
+/** An open item of a project's sweep ledger (HEART-108), as the digest lists it. */
+export const SweepLedgerItem = z.object({
+  id: z.number().int().positive(),
+  title: z.string(),
+  path: z.string(),
+  detail: z.string(),
+  kind: z.string(),
+  /** The card whose fang found it. */
+  card: z.string(),
+  /** Why it was swept rather than made a card. */
+  reason: z.string(),
+  /** How many sweeps failed it. */
+  failures: z.number().int().nonnegative(),
+  createdAt: z.string(),
+});
+export type SweepLedgerItem = z.infer<typeof SweepLedgerItem>;
+
+/** How the sweep ledger does (HEART-126): over the last 7 days, and over every sweep. */
+export const SweepMetrics = z.object({
+  /** Items recorded in the last 7 days. */
+  findings: z.number().int().nonnegative(),
+  /** Cards merged in the last 7 days. */
+  merged: z.number().int().nonnegative(),
+  /** findings / merged; null with no merge. */
+  findingsPerMergedCard: z.number().nonnegative().nullable(),
+  /** Sweep cards that took items. */
+  sweeps: z.number().int().nonnegative(),
+  /** Items those sweep cards took, each counted with its last sweep. */
+  sweptItems: z.number().int().nonnegative(),
+  /** sweptItems / sweeps; null before any sweep. */
+  itemsPerSweep: z.number().nonnegative().nullable(),
+  /** Items that ended: done, obsolete or promoted. */
+  ended: z.number().int().nonnegative(),
+  obsolete: z.number().int().nonnegative(),
+  /** obsolete / ended; null while none ended. */
+  obsoleteShare: z.number().min(0).max(1).nullable(),
+});
+export type SweepMetrics = z.infer<typeof SweepMetrics>;
+
+/** The digest's sweep section (HEART-126): the open ledger, each item promotable or droppable, and its metrics. */
+export const DigestSweep = z.object({
+  open: z.array(SweepLedgerItem),
+  metrics: SweepMetrics,
+});
+export type DigestSweep = z.infer<typeof DigestSweep>;
+
+/** POST /api/projects/:slug/sweep/:item/drop: why the item is no longer worth fixing. */
+export const DropSweepItemRequest = z.object({ reason: z.string().trim().min(1).max(500) });
+export type DropSweepItemRequest = z.infer<typeof DropSweepItemRequest>;
+
 export const Digest = z.object({
   project: z.string(),
   /** Open items, in the digest's order. */
@@ -361,6 +414,8 @@ export const Digest = z.object({
   stats: z.array(DigestDay),
   /** The latest digest sent for the project has not been opened yet. */
   unopened: z.boolean(),
+  /** The sweep ledger (HEART-126); absent from a heart that has none. */
+  sweep: DigestSweep.optional(),
 });
 export type Digest = z.infer<typeof Digest>;
 

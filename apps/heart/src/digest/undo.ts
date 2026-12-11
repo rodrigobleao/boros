@@ -20,6 +20,11 @@ export interface UndoDeps {
   /** Move the card to a status no fang is needed for; a closed issue is reopened. */
   setStatus: (project: Project, card: Card, status: Card["status"]) => Promise<void>;
   comment: (project: Project, card: Card, body: string) => Promise<void>;
+  /**
+   * Send the sweep item a promote or drop ended back to the sweep ledger (HEART-126); resolves with what it did, in one
+   * line. Absent: sweep items cannot be undone.
+   */
+  reopenSweepItem?: (entry: UndoEntry) => string;
 }
 
 /** Statuses a card can hold with no fang running it. */
@@ -40,6 +45,12 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
   if (entry.undoneAt) throw new Error(`${id} was already undone: ${entry.undoNote ?? ""}`);
   if (!entry.undoable)
     throw new Error(`${id} (${entry.action}) cannot be undone: a reply to a fang stays sent`);
+  const reopen = (): string => {
+    if (!d.reopenSweepItem) throw new Error(`${id} (${entry.action}) cannot be undone here`);
+    return d.reopenSweepItem(entry);
+  };
+  // A dropped sweep item has no card to change: it only goes back to the ledger.
+  if (entry.action === "drop_sweep_item") return d.log.markUndone(id, reopen());
   const project = d.project(entry.project);
   const card = await d.findCard(project, entry.card);
   const reason = `The user undid ${id}: ${entry.summary}`;
@@ -111,6 +122,10 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
       await d.comment(project, card, `### boros reopened this card\n\n${reason}\n\n${note}`);
       break;
     }
+    // The card a sweep item became is cancelled first: a merged one keeps the item promoted.
+    case "promote_sweep_item":
+      note = `${await cancel()} ${reopen()}`;
+      break;
     case "reply_fang":
       throw new Error(`${id} cannot be undone`);
   }

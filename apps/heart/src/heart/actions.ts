@@ -436,6 +436,7 @@ export class HeartActions {
           this.backend
             .comment(project, card, body)
             .catch((e) => this.problem(e, `commenting on ${card.id}'s undo`)),
+        reopenSweepItem: (undone) => this.reopenSweepItem(undone),
       },
       id,
     );

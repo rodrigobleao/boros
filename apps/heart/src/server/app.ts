@@ -7,6 +7,7 @@ import {
   Command,
   CreateChatRequest,
   DEFAULT_USAGE_RANGE,
+  DropSweepItemRequest,
   EditCardRequest,
   InboxQuery,
   type QueueEntry,
@@ -557,6 +558,25 @@ export function createApp(d: AppDeps) {
     try {
       const body = AcknowledgeDigestRequest.parse(await c.req.json());
       return c.json({ acknowledged: h.acknowledgeDigest(c.req.param("slug"), body.items) });
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  });
+
+  // The sweep ledger in the digest (HEART-126): promote an open item to a card, or drop it; both are undo log entries.
+  app.post("/api/projects/:slug/sweep/:item/promote", async (c) => {
+    try {
+      const item = z.coerce.number().int().positive().parse(c.req.param("item"));
+      return c.json({ reply: await h.promoteSweepItem(c.req.param("slug"), item) });
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  });
+  app.post("/api/projects/:slug/sweep/:item/drop", async (c) => {
+    try {
+      const item = z.coerce.number().int().positive().parse(c.req.param("item"));
+      const body = DropSweepItemRequest.parse(await c.req.json());
+      return c.json({ reply: h.dropSweepItem(c.req.param("slug"), item, body.reason) });
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }
