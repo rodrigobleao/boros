@@ -494,74 +494,86 @@ describe("session supervision (HEART-122)", () => {
 });
 
 describe("interview and rescue supervision (HEART-123)", () => {
-  /** A rescue, and an interview: a head session whose chat is a card's. */
-  const kinds = [
-    { name: "a rescue", make: () => setup("rescue") },
-    { name: "an interview", make: () => setup("head", { chat: "card" }) },
-  ];
-
-  for (const { name, make } of kinds) {
-    it(`takes ${name} through the same ladder: nudge, kill and resume, then escalate`, async () => {
-      const t = make();
-      const turn = t.sessions.send(t.info.id, "go on", "user");
-      t.processes.spawn(100);
-      t.agent().push({ type: "process", pid: 100 });
-      await until(() => t.supervision.attemptOf(t.info.id) !== null);
-      t.agent().onInterrupt = "ignore";
-      await t.later(20);
-      expect(t.steps()).toEqual(["nudge"]);
-      await t.later(20);
-      await until(() => t.runtime.sessions.length === 2);
-      expect(t.steps()).toEqual(["nudge", "kill-and-resume"]);
-      expect(t.processes.killed).toEqual([100]);
-      t.processes.spawn(101);
-      t.agent().onInterrupt = "ignore";
-      t.agent().push({ type: "process", pid: 101 });
-      await until(() => t.agent().sent.length === 1);
-      await t.later(20);
-      const r = await turn;
-      expect(r.escalated).toEqual({
-        cause: "stalled",
-        reason: expect.stringContaining("killed and resumed"),
-      });
-      expect(t.allSteps()).toEqual(["nudge", "kill-and-resume", "escalate"]);
+  /** The session goes through the same ladder: nudge, kill and resume, then escalate */
+  const ladder = async (make: () => ReturnType<typeof setup>) => {
+    const t = make();
+    const turn = t.sessions.send(t.info.id, "go on", "user");
+    t.processes.spawn(100);
+    t.agent().push({ type: "process", pid: 100 });
+    await until(() => t.supervision.attemptOf(t.info.id) !== null);
+    t.agent().onInterrupt = "ignore";
+    await t.later(20);
+    expect(t.steps()).toEqual(["nudge"]);
+    await t.later(20);
+    await until(() => t.runtime.sessions.length === 2);
+    expect(t.steps()).toEqual(["nudge", "kill-and-resume"]);
+    expect(t.processes.killed).toEqual([100]);
+    t.processes.spawn(101);
+    t.agent().onInterrupt = "ignore";
+    t.agent().push({ type: "process", pid: 101 });
+    await until(() => t.agent().sent.length === 1);
+    await t.later(20);
+    const r = await turn;
+    expect(r.escalated).toEqual({
+      cause: "stalled",
+      reason: expect.stringContaining("killed and resumed"),
     });
+    expect(t.allSteps()).toEqual(["nudge", "kill-and-resume", "escalate"]);
+  };
 
-    it(`applies the same attempt cap to ${name}: a wrap-up first, an escalation the second time`, async () => {
-      const t = make();
-      t.setLimits({ stallMinutes: 0, toolStallMinutes: 0, attemptCapMinutes: 60 });
-      const turn = t.sessions.send(t.info.id, "go on", "user");
-      await until(() => t.supervision.attemptOf(t.info.id) !== null);
-      await t.later(60);
-      await until(() => t.agent().sent.length === 2);
-      expect(t.steps()).toEqual(["resume-with-wrap-up"]);
-      expect(t.agent().sent[1]).toContain("Wrap up now");
-      await t.later(60);
-      const r = await turn;
-      expect(r.escalated).toEqual({ cause: "attempt_cap", reason: expect.stringContaining("second time") });
-    });
+  /** The same attempt cap applies to the session: a wrap-up first, an escalation the second time */
+  const cap = async (make: () => ReturnType<typeof setup>) => {
+    const t = make();
+    t.setLimits({ stallMinutes: 0, toolStallMinutes: 0, attemptCapMinutes: 60 });
+    const turn = t.sessions.send(t.info.id, "go on", "user");
+    await until(() => t.supervision.attemptOf(t.info.id) !== null);
+    await t.later(60);
+    await until(() => t.agent().sent.length === 2);
+    expect(t.steps()).toEqual(["resume-with-wrap-up"]);
+    expect(t.agent().sent[1]).toContain("Wrap up now");
+    await t.later(60);
+    const r = await turn;
+    expect(r.escalated).toEqual({ cause: "attempt_cap", reason: expect.stringContaining("second time") });
+  };
 
-    it(`reports ${name} waiting for the user between its turns, which never counts toward a stall or the cap`, async () => {
-      const t = make();
-      const first = t.sessions.send(t.info.id, "go on", "user");
-      await until(() => t.supervision.attemptOf(t.info.id) !== null);
-      expect(t.sessions.attemptState(t.info.id)).toBe("working");
-      t.agent().result("a question for you");
-      await first;
-      expect(t.sessions.attemptState(t.info.id)).toBe("waiting-user");
-      // The user answers the next morning.
-      const attempt = t.supervision.attemptOf(t.info.id) ?? "";
-      for (let i = 0; i < 5; i++) {
-        t.advance(120);
-        t.supervision.supervisor.tick(attempt);
-      }
-      expect(t.steps()).toEqual([]);
-      const second = t.sessions.send(t.info.id, "my answer", "user");
-      expect(t.sessions.attemptState(t.info.id)).toBe("working");
-      t.agent().result("thanks");
-      await second;
-    });
-  }
+  /** The session is reported waiting for the user between its turns, which never counts toward a stall or the cap */
+  const waitsForUser = async (make: () => ReturnType<typeof setup>) => {
+    const t = make();
+    const first = t.sessions.send(t.info.id, "go on", "user");
+    await until(() => t.supervision.attemptOf(t.info.id) !== null);
+    expect(t.sessions.attemptState(t.info.id)).toBe("working");
+    t.agent().result("a question for you");
+    await first;
+    expect(t.sessions.attemptState(t.info.id)).toBe("waiting-user");
+    // The user answers the next morning.
+    const attempt = t.supervision.attemptOf(t.info.id) ?? "";
+    for (let i = 0; i < 5; i++) {
+      t.advance(120);
+      t.supervision.supervisor.tick(attempt);
+    }
+    expect(t.steps()).toEqual([]);
+    const second = t.sessions.send(t.info.id, "my answer", "user");
+    expect(t.sessions.attemptState(t.info.id)).toBe("working");
+    t.agent().result("thanks");
+    await second;
+  };
+
+  /** A rescue session. */
+  const rescue = () => setup("rescue");
+  /** An interview: a head session whose chat is a card's. */
+  const interview = () => setup("head", { chat: "card" });
+
+  it("takes a rescue through the same ladder: nudge, kill and resume, then escalate", () => ladder(rescue));
+  it("takes an interview through the same ladder: nudge, kill and resume, then escalate", () =>
+    ladder(interview));
+  it("applies the same attempt cap to a rescue: a wrap-up first, an escalation the second time", () =>
+    cap(rescue));
+  it("applies the same attempt cap to an interview: a wrap-up first, an escalation the second time", () =>
+    cap(interview));
+  it("reports a rescue waiting for the user between its turns, which never counts toward a stall or the cap", () =>
+    waitsForUser(rescue));
+  it("reports an interview waiting for the user between its turns, which never counts toward a stall or the cap", () =>
+    waitsForUser(interview));
 
   it("reports an interview paused for quota as waiting for the quota, then for the user", async () => {
     const t = setup("head", { chat: "card" });
