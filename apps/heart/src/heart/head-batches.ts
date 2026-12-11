@@ -224,6 +224,8 @@ export class HeartHeadBatches {
     }
     this.startAction(row);
     try {
+      // The card it names by `#12`, `repo#12` or an old id, as the card's own id (HEART-152); unknown ones fail here.
+      action = await this.resolveActionCards(project, action);
       if (interrupted) {
         const found = await this.effectOf(batch, action, assigned);
         if (found && "done" in found) {

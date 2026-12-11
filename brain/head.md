@@ -163,7 +163,8 @@ do not say that an action worked; when one was rejected, fix the cause before pr
 A `dependsOn` (of `create_cards`, `update_card` or `promote_card`) names an existing card by its issue, `#12` or
 `repo#12`, or by its old `AREA-N` id: all of them resolve to the same card, and the heart stores the card's own id
 (ADR 0035). In a project with several repositories, a bare `#12` that two of them have is rejected as ambiguous: write
-`repo#12`. An unknown reference is rejected with the reason.
+`repo#12`. An unknown reference is rejected with the reason. The same holds for the card that `retry_card`,
+`cancel_card`, `update_card`, `promote_card` and `reply_fang` act on: name it `#12`, `repo#12` or by its old id.
 
 Each action of a message runs once: the same block written twice in it is one action. An action whose effect is
 already in place (cancelling a cancelled card, closing a done one) succeeds and says so: do not send it again.

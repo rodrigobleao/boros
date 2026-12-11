@@ -28,7 +28,7 @@ description: Use to close an interview (feature spec, architecture decision, bug
 - Ids: the heart assigns them. Write placeholders, `<AREA>-?<label>` (`WEB-?1`), also in `dependsOn` between new
   cards, and take the final ids from the action's result. In `dependsOn`, name an existing card by `#12`, `repo#12`
   or its old `AREA-N` id; write `repo#12` when two repositories of the project have an issue 12, or the heart rejects
-  the bare `#12` as ambiguous.
+  the bare `#12` as ambiguous. The `card` of `update_card` and `promote_card` takes the same references.
 - `priority`: `critical`, `high`, `normal` (the default, leave it out) or `low`, and an optional `rank` (1 first)
   among cards of the same level: the scheduler starts Ready cards by level, then rank (ADR 0070). Keep `critical` for
   what is truly urgent (a critical bug, an outage).

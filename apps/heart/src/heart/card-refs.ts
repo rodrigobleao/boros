@@ -1,4 +1,4 @@
-import { type Card, isAmbiguousCardRef, parseCardRef, type Resolution } from "@boros/shared";
+import { type Card, isAmbiguousCardRef, type Project, parseCardRef, type Resolution } from "@boros/shared";
 import type { Heart } from "../heart";
 import type { HeadAction } from "../sessions/protocol";
 
@@ -59,20 +59,65 @@ export class HeartCardRefs {
   }
 
   /**
-   * A head action whose dependencies (update_card's and promote_card's `dependsOn`) name existing cards by their ids,
-   * however the head wrote them. create_cards resolves its own in createCards, next to its placeholders.
+   * A head action as the heart runs it: the card it acts on (retry_card, cancel_card, update_card, promote_card,
+   * reply_fang) and its dependencies (update_card's and promote_card's `dependsOn`) name existing cards by their ids,
+   * however the head wrote them (`#12`, `repo#12`, an old `AREA-N` id; HEART-141, HEART-152). An unknown or ambiguous
+   * reference throws with the reason, which the head is told. create_cards resolves its own dependencies in
+   * createCards, next to its placeholders.
    */
-  async resolveActionCards(this: Heart, projectSlug: string | null, action: HeadAction): Promise<HeadAction> {
+  async resolveActionCards(this: Heart, projectSlug: string | null, sent: HeadAction): Promise<HeadAction> {
+    if (!isRefAction(sent)) return sent;
+    const project = this.ownProject(projectSlug);
+    const { card, cards } = await this.actionCard(project, sent);
+    const action = { ...sent, card: card.id };
     if (action.action === "update_card" && action.changes.dependsOn) {
-      const project = this.ownProject(projectSlug);
-      const deps = this.dependencyIds(project.slug, await this.cards(project), action.changes.dependsOn);
+      const deps = this.dependencyIds(project.slug, cards, action.changes.dependsOn);
       return { ...action, changes: { ...action.changes, dependsOn: deps } };
     }
     if (action.action === "promote_card" && action.fields.dependsOn) {
-      const project = this.ownProject(projectSlug);
-      const deps = this.dependencyIds(project.slug, await this.cards(project), action.fields.dependsOn);
+      const deps = this.dependencyIds(project.slug, cards, action.fields.dependsOn);
       return { ...action, fields: { ...action.fields, dependsOn: deps } };
     }
     return action;
   }
+
+  /**
+   * The card a head action names, with the cards it was found among. GitHub's issue list has once left out a card
+   * that existed (findCard): before saying a card is missing, the list is read once more. A bare `#12` two
+   * repositories have is refused at once, since a new read cannot tell them apart.
+   */
+  async actionCard(
+    this: Heart,
+    project: Project,
+    action: { action: string; card: string },
+  ): Promise<{ card: Card; cards: Card[] }> {
+    const first = await this.cards(project);
+    const found = this.cardByRef(project.slug, first, action.card);
+    if (found.ok) return { card: found.card, cards: first };
+    if (isAmbiguousCardRef(first, action.card))
+      throw new Error(`${action.action} ${action.card}: ${found.reason}`);
+    const cards = await this.cards(project);
+    const again = this.cardByRef(project.slug, cards, action.card);
+    if (!again.ok) throw new Error(`${project.slug} has no card ${action.card}`);
+    this.d.log?.warn(`${project.slug}: the card list left out ${action.card}; it was there on a second read`);
+    return { card: again.card, cards };
+  }
+}
+
+/** The head actions whose `card` may be any card reference, resolved before they run (HEART-152). */
+type RefAction = Extract<
+  HeadAction,
+  { action: "retry_card" | "cancel_card" | "update_card" | "promote_card" | "reply_fang" }
+>;
+
+const REF_ACTIONS: ReadonlySet<string> = new Set<RefAction["action"]>([
+  "retry_card",
+  "cancel_card",
+  "update_card",
+  "promote_card",
+  "reply_fang",
+]);
+
+function isRefAction(action: HeadAction): action is RefAction {
+  return REF_ACTIONS.has(action.action);
 }
