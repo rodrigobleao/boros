@@ -63,10 +63,14 @@ class ScriptedSession implements AgentSession {
   /** What the session does when it is interrupted: end the turn (default) or ignore it. */
   onInterrupt: "end" | "ignore" = "end";
 
+  /** What the session does by itself when it is sent a message; by default the test drives it. */
+  onSend: ((text: string) => void) | null = null;
+
   constructor(readonly opts: StartOptions) {}
 
   send(text: string): void {
     this.sent.push(text);
+    this.onSend?.(text);
   }
 
   async interrupt(): Promise<void> {
@@ -601,5 +605,54 @@ describe("interview and rescue supervision (HEART-123)", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(t.supervision.attemptOf(t.info.id)).toBeNull();
     expect(t.sessions.attemptState(t.info.id)).toBeNull();
+  });
+});
+
+describe("a refused resume after a supervision restart (FIX-202)", () => {
+  /** The agent's process exits mid-turn; the runtime refuses the resume and ends its stream, as Claude Code does. */
+  async function refused(kind: StartSession["kind"] = "fang") {
+    const t = setup(kind);
+    const first = t.agent();
+    const start = t.runtime.start.bind(t.runtime);
+    t.runtime.start = (opts) => {
+      const session = start(opts);
+      const s = t.runtime.last();
+      s.onSend = () => {
+        if (opts.resume !== undefined) {
+          s.push({ type: "error", message: "No conversation found with session ID" });
+          s.close();
+        } else s.result("```boros-report```");
+      };
+      return session;
+    };
+    const turn = t.sessions.send(t.info.id, "Implement this card now.", "heart");
+    t.processes.spawn(100);
+    first.push({ type: "process", pid: 100 });
+    await t.later(1);
+    t.processes.exit(100);
+    first.result("the agent's process exited", true);
+    return { t, turn: await turn };
+  }
+
+  it("starts the session fresh, so the next message reaches it", async () => {
+    const { t, turn } = await refused();
+    await new Promise((r) => setTimeout(r, 10));
+
+    const next = await t.sessions.send(t.info.id, "Finish with the boros-report block.", "heart");
+
+    expect(turn).toMatchObject({ isError: false, text: "```boros-report```" });
+    expect(next.isError).toBe(false);
+    expect(t.runtime.sessions.map((s) => s.opts.resume)).toEqual([undefined, "rt-1", undefined]);
+    expect(t.sessions.get(t.info.id)?.state).toBe("waiting_user");
+    expect(t.allSteps()).toEqual(["kill-and-resume"]);
+  });
+
+  it("tells the fresh session what it was working on", async () => {
+    const { t } = await refused();
+
+    const [brief] = t.agent().sent;
+
+    expect(brief).toContain("could not resume");
+    expect(brief).toContain("Implement this card now.");
   });
 });
