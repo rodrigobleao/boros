@@ -30,7 +30,14 @@ async function afterRemoval(removal: (worktree: string) => Promise<void>) {
       if (runs++ === 0) {
         // Set during the run, so the removal they catch is the one that ends it.
         vi.spyOn(Git.prototype, "rest").mockRejectedValueOnce(new Error("git was killed"));
-        vi.spyOn(Git.prototype, "removeWorktree").mockImplementationOnce(() => removal(opts.cwd));
+        // Only git's own removal is replaced: what Git.removeWorktree records and finishes around it stays.
+        const real = Git.prototype.tryRun;
+        const spy = vi.spyOn(Git.prototype, "tryRun").mockImplementation(async function (this: Git, ...args) {
+          if (args[1] !== "remove") return real.apply(this, args);
+          spy.mockRestore();
+          await removal(opts.cwd);
+          return { ok: false, out: "" };
+        });
         return report("blocked", { summary: "a tool is missing" });
       }
       seen.push({
