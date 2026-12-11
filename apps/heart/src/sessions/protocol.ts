@@ -517,6 +517,19 @@ export const HeadAction = z.discriminatedUnion("action", [
     card: CardId,
     fields: PromoteFields,
   }),
+  /**
+   * Set the priority (and rank, when given) of several backlog or Ready cards at once (HEART-136): every issue is
+   * rewritten and one undo entry restores them all. An unknown, done, cancelled or running card refuses the whole action.
+   */
+  z.object({
+    action: z.literal("set_priority"),
+    cards: z
+      .array(z.object({ card: CardId, priority: CardPriority, rank: CardRank.optional() }))
+      .min(1)
+      .max(50)
+      .refine((cards) => new Set(cards.map((c) => c.card)).size === cards.length, "each card at most once"),
+    reason: z.string().min(1).max(2_000),
+  }),
   /** End a backlog card's interview without promoting it: the card stays in the backlog, with why (FIX-51). */
   z.object({
     action: z.literal("keep_card"),
@@ -588,6 +601,12 @@ export function resolveActionRefs(action: HeadAction, ids: ReadonlyMap<string, s
   if (action.action === "cancel_card" || action.action === "keep_card")
     return { ...action, reason: resolveProse(action.reason, ids) };
   if (action.action === "promote_card") return { ...action, fields: resolveCardRefs(action.fields, ids) };
+  if (action.action === "set_priority")
+    return {
+      ...action,
+      reason: resolveProse(action.reason, ids),
+      cards: action.cards.map((c) => ({ ...c, card: ids.get(c.card) ?? c.card })),
+    };
   return action;
 }
 
@@ -616,9 +635,11 @@ export function actionCards(action: HeadAction): ActionCards {
   const changes =
     action.action === "create_cards"
       ? action.cards.map((c) => c.id)
-      : action.action !== "run_command" && "card" in action
-        ? [action.card]
-        : [];
+      : action.action === "set_priority"
+        ? action.cards.map((c) => c.card)
+        : action.action !== "run_command" && "card" in action
+          ? [action.card]
+          : [];
   return { changes, names: namedCards(strings(action).join("\n")) };
 }
 

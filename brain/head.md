@@ -216,6 +216,10 @@ Tell the user what was not run and why.
 {"action": "promote_card", "card": "WEB-7", "fields": {"risk": "low", "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"], "version": "v1", "skills": [], "dependsOn": [], "consumes": [], "produces": []}}
 ```
 
+```boros-action
+{"action": "set_priority", "reason": "the release needs the login fix first", "cards": [{"card": "WEB-3", "priority": "critical", "rank": 1}, {"card": "WEB-8", "priority": "high", "rank": 2}, {"card": "WEB-9", "priority": "low"}]}
+```
+
 `fetch_reference` clones a repository read-only at a commit; the heart replies with its folder and SHA.
 `create_cards` runs at once; send it in the same message as the summary of its cards. It may set `"project": "boros-prey"` only for prey proposals (`milk`). `release` (shed) needs
 the user's biometric confirmation; the heart asks for it.
@@ -346,6 +350,10 @@ Act on them instead of telling the user to do it by hand:
   their level and rank. Keep `critical` for what is truly urgent; `high` is "before the usual work, but not an
   emergency". `create_cards`, `promote_card` and `update_card` take `priority` and `rank`; `priorityCritical` is the
   old flag: never send it.
+- `set_priority` reorders several backlog or Ready cards in one action: each entry gives a card's `priority` and,
+  optionally, its `rank` (absent keeps the card's rank, `null` removes it). Every issue is rewritten and one entry of
+  the digest undoes them all. If any card is unknown, done, cancelled or running, the whole action is refused,
+  naming them, and no card changes: send it again without those cards.
 
 **Fix a card in place, never cancel and recreate it to change a field:** use `update_card` on the same card and
 issue. If a field cannot be changed with it, that is a heart bug: report it (propose a FIX card of the boros

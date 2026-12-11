@@ -319,6 +319,13 @@ export function describeAction(action: HeadAction): string {
         .filter(Boolean)
         .join("; ");
     }
+    case "set_priority":
+      return `Set priorities (${action.reason}): ${action.cards
+        .map(
+          (c) =>
+            `${c.card} ${c.priority}${c.rank ? ` · rank ${c.rank}` : c.rank === null ? " · no rank" : ""}`,
+        )
+        .join(", ")}`;
     case "release":
       return `Release ${action.version}`;
     case "start_rescue":
