@@ -1,0 +1,39 @@
+# Crash and restart
+
+The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, power cut):
+
+| Killed while | After the restart |
+| --- | --- |
+| a fang works | the fang keeps running in the session supervisor and finishes its turn (at most 30 minutes); then the card goes back to Ready and runs again, on its branch with the work it had, and on its pull request when it had one |
+| a reviewer works | the card goes back to Ready and runs again, as above |
+| a chat's head answers | the same head keeps answering in the session supervisor; an inspector call it made is answered by the new heart, and its answer reaches the chat and its actions run |
+| a card waits for the runtime's quota | the same; if the quota is still used up, it pauses again |
+| a card is held because boros is offline | it stays In progress and resumes in its own session once the internet answers |
+| a card awaits your approval | it still waits, with the same pull request; no agent runs |
+| an approved card merges | it merges without asking again |
+| a card is blocked, even if its run has not let go of it yet | it stays blocked; an automatic retry still happens at the stored time |
+| a rescue round works, or its review | the card runs again on its branch; its rescue round is spent, so it never gets another one (ADR 0053) |
+| a `lick all` interview runs | the same chat and queue; an autonomous interview is told to continue |
+
+Agent sessions run in the **session supervisor** (ADR 0058), not in the heart, which is why they outlive it. If the
+supervisor itself dies (its log is `logs/supervisor.log`), the sessions it ran are **lost**: each one's chat says so, a
+`heart.problem` notification tells you, a card whose fang was lost stops its run with that error (its work stays
+on its branch), and the next session starts a new supervisor. A self-update that changes the supervisor's code
+(`apps/supervisor`, the runtime adapters in `apps/heart/src/runtimes`) or the dependencies (`pnpm-lock.yaml`, a
+`package.json`) replaces it by itself after the drain before a
+supervisor update (see [releases](releases-and-rollback.md)): its sessions end cleanly, never lost, and the next heart
+starts the new supervisor. When the heart attaches, both agree on a protocol version: a heart one version ahead speaks
+the older supervisor's, and a heart that cannot speak it refuses it with the reason in its log.
+
+**The crash-only suite** (`pnpm test:crash`, part of `pnpm check` and a CI job on every pull request) proves this:
+each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
+sends it SIGKILL in one of these states and starts another on the same folders.
+
+## The rescue round
+
+When the review still requests changes after `quality.maxReviewRounds` rounds, a stronger AI takes **one** third round
+(ADR 0053): the `rescue` role of Settings > AI (by default Fable, then Opus), briefed with every review's findings. A
+normal review follows. If it still requests changes the card is blocked for `review_exhausted` and the digest lists it
+with the three rounds summed up; there is never a fourth round, also after a restart or a retry. Cards already blocked
+for `review_exhausted` when this arrived are retried once automatically to get their rescue round. Reorder the rescue
+row to change which AI goes first.

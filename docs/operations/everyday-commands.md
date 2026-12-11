@@ -1,0 +1,16 @@
+# Everyday commands
+
+| Command | What it does |
+| --- | --- |
+| `boros install [--data-dir <dir>] [--dev-root <dir>] [--yes]` | First install (and reinstall): asks where data and projects live, writes the config file, state folder and its identity, `boros-settings`, boros project, launchd services, pairing code, doctor |
+| `boros start` / `boros stop` | Start or stop the background service |
+| `boros pair` | New pairing code for another device (valid 10 minutes) |
+| `boros doctor` | Checks the state volume (mounted, writable, identity file, free space), git, GitHub CLI and its scopes, Tailscale, settings, Claude Code, Codex |
+| `boros doctor --isolation` | Also proves each runtime's sandbox (spends a few tokens) |
+| `boros upgrade` | Moves the heart to the newest [release](releases-and-rollback.md) and restarts it; the database migrates on start. With no release yet (or when the move fails): pull, install, build and restart, moving the locations an older install kept in the heart's plist to the config file |
+| `boros move [--data-dir <dir>] [--dev-root <dir>]` | Moves the data and/or projects folder, with verification and rollback ([moving folders](config-file.md#moving-the-data-or-projects-folder)) |
+| `boros kill [project]` / `boros revive [project]` | Engage or release the [kill switch](kill-switch-and-circuit-breakers.md), of a project or global |
+| `boros watchdog status` / `restart` / `install` | The [watchdog](watchdog.md)'s last health reading, last ladder steps and the heart's crash count; ask it to restart the heart; reinstall its copy and agent |
+
+The service is `dev.boros.heart` (launchd). It listens on `127.0.0.1:7414`; `tailscale serve --bg 7414` publishes it
+to your tailnet over HTTPS.

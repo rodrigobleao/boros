@@ -152,7 +152,7 @@ const GENERIC = /^Process completed with exit code \d+\.?$/;
 
 const ACTION: Record<InfraCause, string> = {
   billing:
-    "Fix GitHub billing: Settings → Billing and plans (payment method or the Actions spending limit), or run CI on a self-hosted runner (docs/operations.md). boros re-runs CI by itself when jobs start again.",
+    "Fix GitHub billing: Settings → Billing and plans (payment method or the Actions spending limit), or run CI on a self-hosted runner (docs/operations/flaky-tests-in-quarantine.md). boros re-runs CI by itself when jobs start again.",
   no_runner:
     "Check that a runner for the workflow's `runs-on` label is online (a self-hosted runner may be stopped). boros re-runs CI by itself when jobs start again.",
   runner_lost:

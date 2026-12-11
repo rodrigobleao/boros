@@ -1,0 +1,110 @@
+# Releases and rollback
+
+The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release` (`release/` in the state folder).
+`~/Dev/boros` stays on `main` for development, and merging into `main` does not restart the heart (ADR 0042).
+
+`boros upgrade` moves the heart to the newest release by hand (never one that was refused or rolled back) and leaves
+`~/Dev/boros` as it is; `boros status` prints the release line.
+
+**What the heart runs.** `boros status` asks the running heart (`GET /api/health`) which build it booted on and
+from which checkout: a release tag from the release checkout, or `main at <commit>` from the development checkout,
+with the newest release and any refused one. When the heart does not answer, the line says it is a guess made from
+the checkouts.
+
+**A release** is cut by boros itself, once a day and at once (a patch release) when a rescue merges, or a `FIX` card or
+a `priority:critical` card of any type merges into boros:
+
+1. It starts only from a `main` commit whose checks are all green.
+2. It needs a `feat`, `fix` or `perf` commit (breaking or not) since the last tag; the version is
+   **MAJOR.STABLE.DAILY** (below).
+3. A `chore(release)` pull request updates `CHANGELOG.md` (Keep a Changelog) and merges after green CI. It runs
+   `pnpm changelog release <x.y.z>`, which turns the fragments in `brain/changelog.d/` into the brain's version
+   section of `brain/CHANGELOG.md` and removes them.
+4. boros tags it and publishes a GitHub release, whose notes include the `brain/CHANGELOG.md` section.
+5. The heart moves `~/.boros/release` to the tag and restarts. A release that changes only the heart restarts at once:
+   agent sessions keep running in the session supervisor and the new heart attaches to them (ADR 0058). A release
+   that replaces the supervisor first drains, the **drain before a supervisor update**: no new card starts, and cards
+   still running after `scheduler.updateDrainMinutes` (default 10) are checkpointed and resume in their own runtime
+   session after the restart (ADR 0038).
+
+**The move from main to the release checkout.** With the first release, a heart on main prepares
+`~/.boros/release` while it keeps running, points its launchd agent there and has launchd reload it, so it is down only
+as long as an ordinary self-update restart. Running agent sessions keep running in the session supervisor and the new
+heart attaches to them; they are restarted (after the usual drain) only when it cannot speak the running supervisor's
+protocol, and the notification says why. Every step is logged with its time in `logs/release-move.log` in the state
+folder: preparation, the plist switch, `bootout`, each `bootstrap` try, the first boot and the heart serving again. A
+long gap shows there. The reload retries `bootstrap` until the agent is loaded (a macOS notification after 5
+failures), and the old heart exits by itself only if the reload has not stopped it after a minute.
+
+**Release numbers: MAJOR.STABLE.DAILY (ADR 0061).**
+
+- **DAILY:** every daily or patch release bumps the third number, whatever its commits contain (`v0.3.2` → `v0.3.3`).
+  Daily releases are GitHub pre-releases. The first release ever is `v0.1.0`. `GET /api/health` reports the running
+  release's tag (without `v`), or `<latest tag>-dev+<short sha>` when the heart runs from `main`; every
+  `package.json` says `0.0.0`.
+- **STABLE:** a daily the heart ran for `release.stableAfterHours` (default 96) without a strike is promoted: boros
+  tags the same commit with the next stable version (`v0.3.5` → `v0.4.0`), publishes a GitHub release marked stable
+  (the latest) whose notes collect the entries of every daily since the previous stable, and records it in the
+  boros digest. A strike is any of: the release was rolled back, a rescue merged, a boot of it did not become healthy,
+  or `main` was red. Undo it from the digest (`boros digest boros undo <item>`) while no newer release exists: the tag
+  and its GitHub release are deleted and that daily is not promoted again. The next daily continues from the stable
+  one (`v0.4.1`), and its pull request adds the stable section to `CHANGELOG.md`.
+- **MAJOR:** only on your command: `boros release major` on this Mac, or **Settings → Releases → Release major**
+  (Face ID). boros releases `vN+1.0.0` once `main` is green, even with no new commit, and records it in the digest.
+  Breaking commits (`feat!`, `BREAKING CHANGE:`) never move it.
+
+**Batched self-updates (FIX-75).** While the heart still follows `main`, merges into boros are collected for
+`scheduler.updateBatchMinutes` (default 45) before the update applies, so merges every few minutes cost one restart
+per window and eat keeps starting cards meanwhile. Once the window closes, a heart-only update restarts at once; only
+one that replaces the supervisor drains (ADR 0058). The board and the head show `update batched: applies at HH:MM
+(N merges)`. A `priority:critical` card of any type, a rescue, or a change to `apps/heart/src/update/**` or
+`apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead, also when the heart restarts before the
+update applied (FIX-128). A heart running releases is not batched: a new tag (already a batch, or a patch release for a
+`FIX` card, a critical card or a rescue) applies at the next safe point. During the drain before a supervisor update:
+
+- the restart waits for running cards expected to end before the deadline (from their start and the p80 duration of
+  the project's past runs of the same type and risk, falling back to the same type, the whole project, then 60
+  minutes); the others are checkpointed at once;
+- a card in review or merging is never checkpointed: the restart waits for it, even past the deadline;
+- that wait holds new cards for at most `scheduler.updateDrainMinutes`: past the deadline Ready cards start again
+  while the update stays pending (the same for a heart-only update, and while a rescue or an adoption runs). When what
+  it waited for ends, the update applies as usual and its notification says how long it waited and for what. If other
+  cards reached review meanwhile, new starts are held again for one more window (at least a minute);
+- free slots take small Ready cards whose p80 fits before the deadline, never one whose write scope overlaps a running
+  card's; each says `backfill: fits before the update at HH:MM` on its issue;
+- after the restart, the checkpointed cards start again on the first tick, whether or not the project is eating.
+
+`updateBatchMinutes: 0` applies the update at once.
+
+**A rollback** returns to the previous tag by itself: a release that does not load is never started, and one that
+does not become healthy after the restart is undone by the boot guard (ADR 0014). A release that fails to install,
+load or build is tried again an hour later and blocked only after three failed tries (ADR 0059); one the boot guard
+undid is not tried again. Blocked tags are listed in `~/.boros/release-blocked.json`. To correct a release that runs
+but misbehaves, merge a `FIX` card or ship a rescue: it is released at once.
+
+**Proving a new release** (ADR 0076): after a self-update the boot counts as healthy only once every project listed its
+cards from GitHub, wrote and read back a harmless value (an outbox entry, removed in the same transaction) and the
+heart ran one full tick, and no burst of identical `heart.problem` came in the first 5 minutes (5 of the same). A
+probe that fails three times while the network is up, or a burst, checkpoints the running cards and restarts the heart;
+the boot guard then rolls back exactly as for a release that did not stay up, and the rolled-back heart sends one
+`heart.problem` naming the reason. During an outage the probe waits for the connection. `boros updated itself` comes
+after those 5 minutes.
+
+**GitHub contract suite:** `.github/workflows/github-contract.yml` runs `pnpm test:contract` daily (or by hand): the
+same scenario on the GitHub fake the tests use and on GitHub, against the sandbox repository named by the
+`BOROS_CONTRACT_REPO` variable, with the `BOROS_CONTRACT_TOKEN` secret (scopes `repo` and `project`). Without the
+secret the run is skipped with a notice. When the fake and GitHub disagree it files one FIX card on boros's board (or
+comments on the one still open) and fails.
+
+- **Two consecutive failing dailies** (the failing release and the one before it were both rolled back) send the heart
+  back to the newest stable release instead, and it takes no daily older than the failing one again.
+- **Migrations are additive** (ADR 0061): they add tables, columns and indexes, so an older release runs on the newer
+  database and a rollback just works. A migration that drops or renames a table or column fails CI
+  (`apps/heart/src/db/additive.test.ts`) unless it is marked `breaking: { decision: "D-n" }` with your decision.
+- **The schema floor:** before a breaking migration runs, the heart backs up `state.db` next to it
+  (`state.before-NNNN.<time>.db`, the path in a notification and in the `schema.backup` kv key) and records the
+  migration as the database's schema floor. A rollback never goes to a release that lacks that migration: it takes the
+  newest older release that has it, and with none the heart stays on the failing release and sends a `heart.problem`
+  (time sensitive). **To restore the backup:** stop the heart (`boros stop`), copy the backup over `state.db` in the
+  state folder (remove `state.db-wal` and `state.db-shm` next to it), check out a release older than the breaking
+  migration in `~/.boros/release` if needed, and start the heart again.

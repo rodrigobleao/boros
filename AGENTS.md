@@ -32,7 +32,7 @@ on it like on any other project (it is registered as the `boros` project).
 - The core is event-driven: what happens is appended to the event log, and a feature that reacts to it is a consumer
   of that log, not another call inside the code it observes ([event log](docs/architecture.md#event-log), ADR 0072).
 - The heart runs the newest `vX.Y.Z` tag from `~/.boros/release`; merging into `main` does not restart it, a release
-  does (ADR 0042; [releases and rollback](docs/operations.md#releases-and-rollback)). Never work in that checkout.
+  does (ADR 0042; [releases and rollback](docs/operations/releases-and-rollback.md)). Never work in that checkout.
 - Keep `~/Dev/boros` on `main`: work in a git worktree outside the repository
   (`git worktree add ../boros-wt/<branch> -b <branch>`). Until HEART-50 merges the heart still runs from
   `~/Dev/boros` and updates itself only on a clean `main`, so never switch branches there.

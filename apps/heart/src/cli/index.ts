@@ -487,7 +487,7 @@ function launchdService(): ServiceController {
   };
 }
 
-/** `boros move …`: relocates the data and/or projects folder (docs/operations.md). */
+/** `boros move …`: relocates the data and/or projects folder (docs/operations/config-file.md). */
 async function runMove(argv: string[]): Promise<number> {
   const result = await move(parseMoveArgs(argv), {
     env: process.env,
