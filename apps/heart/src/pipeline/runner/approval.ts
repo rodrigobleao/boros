@@ -80,18 +80,27 @@ export class RunnerApproval {
         new Date().toISOString(),
       );
       const branch = parked.pr.branch;
-      if (!(await this.approvedBefore(project.slug, card.id, git, branch))) {
-        // Stopped between the tap and recording it, or the branch changed since: the approval is asked again. Its
-        // place in the Approvals page was kept in the database.
-        if (card.status !== "awaiting_approval")
-          await this.d.setCardStatus(project, card, "awaiting_approval");
-        if (this.d.queue && !this.d.queue.isWaiting(project.slug, card.id))
-          this.d.queue.awaitApproval(this.restoredEntry(project, card, parked.pr));
-        await this.awaitApproval(project.slug, card.id);
-        const dropped = this.takeDrop(project.slug, card.id);
-        if (dropped !== null) return await this.dropToReady(project, card, parked.fang, dropped);
-        if (!this.cancelledWhy(project, card)) await this.keepApproval(project.slug, card.id, git, branch);
+      // Waiting before anything async: the user may tap as soon as the heart is back (FIX-161).
+      const approved = this.awaitApproval(project.slug, card.id);
+      if (await this.approvedBefore(project.slug, card.id, git, branch)) {
+        // Nothing to ask again.
+        this.approvals.delete(key);
+      } else {
+        // Stopped between the tap and recording it, or the branch changed since: the approval is asked again, unless
+        // it was just given. Its place in the Approvals page was kept in the database.
+        if (this.awaitingApproval(project.slug, card.id)) {
+          if (card.status !== "awaiting_approval")
+            await this.d.setCardStatus(project, card, "awaiting_approval");
+          if (this.d.queue && !this.d.queue.isWaiting(project.slug, card.id))
+            this.d.queue.awaitApproval(this.restoredEntry(project, card, parked.pr));
+        }
+        await approved;
+        if (!this.cancelledWhy(project, card) && !this.drops.has(key))
+          await this.keepApproval(project.slug, card.id, git, branch);
       }
+      // Outside both: a drop may arrive while the branch is read.
+      const dropped = this.takeDrop(project.slug, card.id);
+      if (dropped !== null) return await this.dropToReady(project, card, parked.fang, dropped);
       if (!this.cancelledWhy(project, card)) {
         this.d.queue?.approved(project.slug, card.id);
         await this.startMerging(project, this.current(project, card));
@@ -147,6 +156,8 @@ export class RunnerApproval {
       merged = outcome === "merged";
       return outcome;
     } catch (e) {
+      // Nobody waits for an approval any more: a tap during what follows must not seem to be taken.
+      this.approvals.delete(key);
       // Offline (FIX-77): held, its approval kept; it merges once the connection returns.
       if (await this.holdOffline(project, card, e)) return "held";
       // As in run(): a crash leaves nobody to move the card on, so it is blocked with the error as its reason. An
@@ -157,6 +168,7 @@ export class RunnerApproval {
       // Out of the merge queue (a merged card left it already). A restart never gets here: its place is kept.
       this.d.queue?.leave(project.slug, card.id, "its merge ended");
       this.active.delete(key);
+      this.approvals.delete(key);
       this.merging.delete(key);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       // Merged work is on the default branch; anything else is kept before the worktree goes.

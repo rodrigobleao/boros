@@ -920,15 +920,6 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     logged: t.logged.slice(-20),
   });
 
-  /**
-   * After a restart the heart registers a card's pending approval only once its resumed run gets there: a tap that
-   * comes first finds nothing to approve (FIX-161). Wait for it, as the app does by showing the button.
-   */
-  const restoredApproval = (t: Awaited<ReturnType<typeof awaitingApproval>>, h: Heart) =>
-    waitFor("the restored approval of BOR-1", () => h.runner.pendingApprovals().includes("boros/BOR-1"), {
-      state: heartState(t, h),
-    });
-
   it("keeps a card awaiting approval across a restart, its pull request untouched; approving it merges it", async () => {
     const t = await awaitingApproval();
     expect(t.status("BOR-1")).toBe("awaiting_approval");
@@ -940,7 +931,6 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(t.backend.prs).toEqual([expect.objectContaining({ card: "BOR-1", merged: false })]);
     expect(t.backend.prs[0]?.closed).toBeUndefined();
     expect(t.pushed()).toBe(before);
-    await restoredApproval(t, h);
     expect(h.runner.pendingApprovals()).toEqual(["boros/BOR-1"]);
 
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
@@ -948,6 +938,29 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(t.status("BOR-1")).toBe("done");
     expect(t.backend.prs[0]?.merged).toBe(true);
     expect(h.leases()).toEqual([]);
+  });
+
+  it("takes an approval given as soon as recovery ends, and a second one is a no-op (FIX-161)", async () => {
+    const t = await awaitingApproval();
+    const h = t.restart();
+    await h.recover();
+    // No wait: the tap right after a restart must find the approval it answers.
+    expect(h.runner.approve("boros", "BOR-1")).toBe(true);
+    expect(h.runner.approve("boros", "BOR-1")).toBe(true);
+    await waitFor("BOR-1 merged", () => t.status("BOR-1") === "done", { state: heartState(t, h) });
+    expect(t.backend.prs).toEqual([expect.objectContaining({ card: "BOR-1", merged: true })]);
+    expect(h.runner.pendingApprovals()).toEqual([]);
+  });
+
+  it("takes an approval at once after a restart when the branch changed since the last one (FIX-161)", async () => {
+    const t = await awaitingApproval();
+    // An approval of other files, as a retry leaves behind: the heart reads the branch with git before asking again.
+    t.db.kvSet("approved:boros/BOR-1", "0".repeat(40));
+    const h = t.restart();
+    await h.recover();
+    expect(h.runner.approve("boros", "BOR-1")).toBe(true);
+    await waitFor("BOR-1 merged", () => t.status("BOR-1") === "done", { state: heartState(t, h) });
+    expect(t.backend.prs).toEqual([expect.objectContaining({ card: "BOR-1", merged: true })]);
   });
 
   it("leaves no running card behind when a card awaiting approval names a repository the project lost", async () => {
@@ -981,7 +994,6 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       return checks(...args);
     };
     const state = heartState(t, h);
-    await restoredApproval(t, h);
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
     await waitFor("BOR-1 blocked by its crashed merge", () => t.status("BOR-1") === "blocked", {
       timeoutMs: 60_000,
@@ -1016,7 +1028,6 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       if (!up) throw Object.assign(new Error("getaddrinfo ENOTFOUND api.github.com"), { code: "ENOTFOUND" });
       return checks(...args);
     };
-    await restoredApproval(t, h);
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
     await until(() => h.connectivity.isHeld("boros", "BOR-1"));
     expect(h.connectivity.isOffline()).toBe(true);
@@ -1044,7 +1055,6 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     const h = t.restart();
     await h.recover();
     expect(t.status("BOR-1")).toBe("awaiting_approval");
-    await restoredApproval(t, h);
     expect(h.runner.approve("boros", "BOR-1")).toBe(true);
     await until(() => t.status("BOR-1") === "done");
     expect(t.backend.prs[0]?.merged).toBe(true);
