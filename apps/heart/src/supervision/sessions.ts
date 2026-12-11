@@ -37,6 +37,8 @@ export interface Escalation {
 /** What the supervision needs from the session it drives; the SessionManager implements it per turn. */
 export interface TurnHost {
   readonly sessionId: string;
+  /** What the supervised turn was sent: a session that cannot be resumed is told it again. */
+  readonly prompt: string;
   /** Send the heart's message in the same session, unsupervised: the result of that turn. */
   send(text: string): Promise<TurnResult>;
   interrupt(): Promise<void>;
@@ -45,6 +47,11 @@ export interface TurnHost {
    * it has no runtime session to resume.
    */
   resume(): boolean;
+  /**
+   * Start the session again in place without its runtime session, which the runtime refused to resume (FIX-202): same
+   * heart session id, a new history. False when the session cannot be started again.
+   */
+  startFresh(): boolean;
   /** Give the attempt up: every turn still awaited resolves with the returned error result. */
   abandon(escalation: Escalation): TurnResult;
   /** Whether the session was lost with the session supervisor process: not an agent supervision can resume. */
@@ -84,11 +91,16 @@ export function resumedText(why: string): string {
   return `boros restarted your session: ${why}. Your history is kept. Check where your work stands, avoid what hung, and continue from there; finish with what your instructions ask for (a card's fang: the boros-report block).`;
 }
 
+/** What an agent started again without its history is told: why, and what it was working on. */
+export function startedFreshText(why: string, prompt: string): string {
+  return `boros restarted your session: ${why}. The runtime could not resume it, so you start without your earlier history. Your instructions still describe your task, and earlier work may be in your working folder: check where it stands (git status, git diff) before you continue. Finish with what your instructions ask for (a card's fang: the boros-report block). The message you were working on:\n\n${prompt}`;
+}
+
 /**
  * The supervision of agent sessions (HEART-122): it hears each supervised session's events and drives each of its
  * turns through the ladder of the HEART-107 core. A stalled agent is nudged in its same session; a stalled tool is
  * killed with its process tree; an agent stalled again after a nudge, or whose process exited, is killed and its
- * session resumed in place; an attempt at its cap is checkpointed and resumes with a wrap-up brief; anything past
+ * session resumed in place (started fresh when the runtime refuses the resume); an attempt at its cap is checkpointed and resumes with a wrap-up brief; anything past
  * that ends the turn with an escalation the caller acts on. Time between turns never counts.
  */
 export class SessionSupervision {
@@ -176,12 +188,26 @@ export class SessionSupervision {
     let current = first;
     /** What to send once the interrupted turn ends: a nudge or a wrap-up. */
     let followUp: string | null = null;
+    /** Why the supervision restarted the session, while the turn it sent to the resumed one is awaited. */
+    let resumedWhy: string | null = null;
     for (;;) {
       const every = this.every();
       // Limits off, or the session ended under it (cancelled, failed over): the turn is no longer supervised.
       if (every === null || !this.supervisor.has(attempt)) return this.finish(id, attempt, await current);
       const r = await this.race(current, every);
       if (r !== TIMEOUT) {
+        // Nothing of the turn ran: the session starts again without its history, and is not an agent lost again.
+        if (r.resumeRefused && resumedWhy !== null) {
+          const fresh = this.startFresh(host, resumedWhy);
+          if (!fresh)
+            return this.escalate(host, {
+              cause: "stalled",
+              reason: `${resumedWhy}; its session could not be resumed or started again`,
+            });
+          resumedWhy = null;
+          current = fresh;
+          continue;
+        }
         if (followUp !== null) {
           const text = followUp;
           followUp = null;
@@ -194,8 +220,10 @@ export class SessionSupervision {
         if (r.isError && !host.lostWithSupervisor() && this.lost(attempt)) {
           const tick = this.sample(attempt);
           if (tick?.decision.step === "kill-and-resume") {
-            const resumed = this.resume(host, "its agent's process exited in the middle of the turn");
+            const why = "its agent's process exited in the middle of the turn";
+            const resumed = this.resume(host, why);
             if (resumed) {
+              resumedWhy = why;
               current = resumed;
               continue;
             }
@@ -239,12 +267,14 @@ export class SessionSupervision {
         }
         if (known.agent !== null) this.kill(known.agent);
         followUp = null;
-        const resumed = this.resume(host, `${reason}, so boros killed its agent`);
+        const why = `${reason}, so boros killed its agent`;
+        const resumed = this.resume(host, why);
         if (!resumed)
           return this.escalate(host, {
             cause: "stalled",
             reason: `${reason}; its session could not be resumed`,
           });
+        resumedWhy = why;
         current = resumed;
       } else {
         const cause = tick.observation.overCap ? "attempt_cap" : "stalled";
@@ -287,13 +317,24 @@ export class SessionSupervision {
   }
 
   private resume(host: TurnHost, why: string): Promise<TurnResult> | null {
-    this.pendingTool.delete(host.sessionId);
-    this.quotaWaits.delete(host.sessionId);
-    // The resumed session's agent is a new process, which it reports.
-    this.agents.delete(host.sessionId);
+    this.forgetProcesses(host.sessionId);
     if (!host.resume()) return null;
     host.note(`boros restarted the session in place: ${why}.`);
     return host.send(resumedText(why));
+  }
+
+  private startFresh(host: TurnHost, why: string): Promise<TurnResult> | null {
+    this.forgetProcesses(host.sessionId);
+    if (!host.startFresh()) return null;
+    host.note(`boros started the session fresh: the runtime refused to resume it.`);
+    return host.send(startedFreshText(why, host.prompt));
+  }
+
+  /** The session's next agent is a new process, which it reports. */
+  private forgetProcesses(sessionId: string): void {
+    this.pendingTool.delete(sessionId);
+    this.quotaWaits.delete(sessionId);
+    this.agents.delete(sessionId);
   }
 
   private hear(sessionId: string, attempt: string, e: AgentEvent): void {

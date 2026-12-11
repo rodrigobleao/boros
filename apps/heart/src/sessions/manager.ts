@@ -844,7 +844,7 @@ export class SessionManager {
     const live = this.live.get(sessionId);
     if (!supervision || !live || !isSupervised(live.info.kind, this.chats.get(sessionId)?.info.kind))
       return turn;
-    return supervision.turn(this.hostFor(sessionId), turn);
+    return supervision.turn(this.hostFor(sessionId, facts ? `${facts}\n\n---\n\n${text}` : text), turn);
   }
 
   /**
@@ -861,17 +861,23 @@ export class SessionManager {
   }
 
   /** What the session supervision drives a turn of this session with (HEART-122). */
-  private hostFor(sessionId: string): TurnHost {
+  private hostFor(sessionId: string, prompt: string): TurnHost {
     // Kept for a resume after the runtime's stream ended, which drops the session from the live ones.
     let known = this.live.get(sessionId);
     return {
       sessionId,
+      prompt,
       send: (text) => this.sendOnce(sessionId, text, "heart"),
       interrupt: () => this.interrupt(sessionId),
       resume: () => {
         const resumed = this.resumeInPlace(sessionId, known);
         known = this.live.get(sessionId);
         return resumed;
+      },
+      startFresh: () => {
+        const started = this.restartInPlace(sessionId, known, null);
+        known = this.live.get(sessionId);
+        return started;
       },
       abandon: (escalation) => this.abandon(sessionId, escalation),
       lostWithSupervisor: () => this.isLost(sessionId),
@@ -894,8 +900,22 @@ export class SessionManager {
         sessionId,
       )?.runtime_session_id ??
       null;
-    const spec = last?.spec;
-    if (!runtimeSessionId || !spec) return false;
+    if (!runtimeSessionId) return false;
+    return this.restartInPlace(sessionId, known, runtimeSessionId);
+  }
+
+  /**
+   * Start the session again under the same id, resuming `runtimeSessionId` or, when null, without a runtime session
+   * (FIX-202: the runtime refused to resume it). False when what the session was started with is not known.
+   */
+  private restartInPlace(
+    sessionId: string,
+    known: Live | undefined,
+    runtimeSessionId: string | null,
+  ): boolean {
+    const live = this.live.get(sessionId);
+    const spec = (live ?? known)?.spec;
+    if (!spec) return false;
     if (live) {
       live.detached = true;
       this.live.delete(sessionId);
@@ -906,7 +926,7 @@ export class SessionManager {
       this.deps.apiKeys?.revoke(sessionId);
     }
     const { resume: _resume, id: _id, ...rest } = spec;
-    this.start({ ...rest, id: sessionId, resume: runtimeSessionId });
+    this.start({ ...rest, id: sessionId, ...(runtimeSessionId ? { resume: runtimeSessionId } : {}) });
     return true;
   }
 
