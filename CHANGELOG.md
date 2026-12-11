@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.23] - 2026-12-11
+
+### Fixed
+
+- A closed card's board status is rewritten to ready (FIX-131)
+
 ## [0.4.22] - 2026-12-11
 
 ### Fixed
