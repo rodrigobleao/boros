@@ -80,6 +80,11 @@ export class SessionSupervision {
   private readonly pendingTool = new Map<string, Set<number>>();
   /** Sessions whose runtime waits on a used-up quota window. */
   private readonly quotaWaits = new Set<string>();
+  /**
+   * The agent's process each session reported, kept even before its first supervised turn: a runtime reports it when
+   * it starts the agent, which may be as soon as the session starts.
+   */
+  private readonly agents = new Map<string, number>();
   private warned = false;
 
   constructor(private readonly d: SessionSupervisionDeps) {
@@ -98,6 +103,7 @@ export class SessionSupervision {
 
   /** Hear one of a session's events. Sessions not under supervision are ignored. */
   event(sessionId: string, e: AgentEvent): void {
+    if (e.type === "process") this.agents.set(sessionId, e.pid);
     const attempt = this.attempts.get(sessionId);
     if (!attempt) return;
     try {
@@ -113,6 +119,7 @@ export class SessionSupervision {
     this.attempts.delete(sessionId);
     this.pendingTool.delete(sessionId);
     this.quotaWaits.delete(sessionId);
+    this.agents.delete(sessionId);
     if (attempt) this.supervisor.end(attempt);
   }
 
@@ -210,6 +217,8 @@ export class SessionSupervision {
       attempt = `${sessionId}:${this.now()}`;
       this.attempts.set(sessionId, attempt);
       this.supervisor.start(attempt, { requireProcess: true });
+      const agent = this.agents.get(sessionId);
+      if (agent !== undefined) this.supervisor.agent(attempt, agent);
     }
     this.supervisor.activity(attempt, { kind: this.quotaWaits.has(sessionId) ? "quota" : "working" });
     return attempt;
@@ -237,6 +246,8 @@ export class SessionSupervision {
   private resume(host: TurnHost, why: string): Promise<TurnResult> | null {
     this.pendingTool.delete(host.sessionId);
     this.quotaWaits.delete(host.sessionId);
+    // The resumed session's agent is a new process, which it reports.
+    this.agents.delete(host.sessionId);
     if (!host.resume()) return null;
     host.note(`boros restarted the session in place: ${why}.`);
     return host.send(resumedText(why));

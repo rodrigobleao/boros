@@ -358,6 +358,42 @@ describe("session supervision (HEART-122)", () => {
     expect(t.allSteps()).toEqual(["nudge", "escalate"]);
   });
 
+  it("knows the agent's process a runtime reports when the session starts, before its first turn", async () => {
+    const t = setup();
+    t.processes.spawn(100);
+    t.processes.spawn(150, 100);
+    // The runtime starts its agent with the session: the process is reported before anything is sent.
+    t.agent().push({ type: "process", pid: 100 });
+    await new Promise((r) => setTimeout(r, 10));
+    const turn = t.sessions.send(t.info.id, "run the server", "heart");
+    t.agent().push({ type: "tool", name: "Bash", summary: "pnpm dev" });
+    await new Promise((r) => setTimeout(r, 10));
+    t.processes.spawn(200, 100);
+    await t.later(1);
+    await t.later(15);
+    await until(() => t.processes.killed.length > 0);
+    expect(t.processes.killed).toEqual([200]);
+    expect(t.processes.read(100)).not.toBeNull();
+    t.agent().result("done");
+    expect((await turn).text).toBe("done");
+  });
+
+  it("resumes a session whose agent, reported before its first turn, exits mid-turn", async () => {
+    const t = setup();
+    t.processes.spawn(100);
+    t.agent().push({ type: "process", pid: 100 });
+    await new Promise((r) => setTimeout(r, 10));
+    const turn = t.sessions.send(t.info.id, "implement it", "heart");
+    t.processes.exit(100);
+    t.agent().push({ type: "error", message: "Claude Code process exited with code 137" });
+    t.agent().events.close();
+    await until(() => t.runtime.sessions.length === 2);
+    expect(t.agent().opts.resume).toBe("rt-1");
+    await until(() => t.agent().sent.length === 1);
+    t.agent().result("done after the loss");
+    expect((await turn).text).toBe("done after the loss");
+  });
+
   it("marks an agent process that exits mid-attempt as lost and resumes it in its session", async () => {
     const t = setup();
     const turn = t.sessions.send(t.info.id, "implement it", "heart");
