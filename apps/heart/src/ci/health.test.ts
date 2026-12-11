@@ -4,6 +4,7 @@ import type { Card, Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
+import { GitHub } from "../github/github";
 import { CiRecord } from "../pipeline/ci-record";
 import { type CiInspection, classify, inspectionFrom } from "./classify";
 import { CiHealth, PROBE_EVERY_MS, SYSTEMIC_WINDOW_MS } from "./health";
@@ -67,6 +68,8 @@ function setup() {
   const logs: string[] = [];
   /** Errors the fake GitHub throws, until cleared. */
   const fail = { rerun: null as string | null };
+  /** When set, pull request reruns go to this GitHub client instead of the fake list. */
+  const via = { github: null as GitHub | null };
   const db = new Db(join(tempDir("ci-health"), "state.db"));
   const health = new CiHealth({
     db,
@@ -74,6 +77,7 @@ function setup() {
     notify: (event, title, body) => notes.push({ event, title, body }),
     inspect: async (_repo, ref) => refs.get(ref) ?? null,
     rerun: async (_p, _c, branch) => {
+      if (via.github) return await via.github.rerunUnsuccessful("acme/app", branch);
       if (fail.rerun) throw new Error(fail.rerun);
       reruns.push(branch);
     },
@@ -95,6 +99,7 @@ function setup() {
     resumed,
     logs,
     fail,
+    via,
     advance: (ms: number) => {
       now = new Date(now.getTime() + ms);
     },
@@ -245,6 +250,33 @@ describe("CI health", () => {
     await t.health.probe([project]);
     expect(t.logs.some((l) => l.includes("APP-1") && l.includes("Resource not accessible"))).toBe(true);
     expect(t.health.incident("app")).not.toBeNull();
+  });
+
+  it("logs no failure when the CI it asks to run again is already running", async () => {
+    const t = setup();
+    let posts = 0;
+    t.via.github = GitHub.withToken("test", async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      if (url.includes("/check-runs"))
+        return json({ total_count: 1, check_runs: [{ conclusion: "failure", check_suite: { id: 11 } }] });
+      if (init?.method !== "POST")
+        return json({ total_count: 1, workflow_runs: [{ id: 99, conclusion: "failure" }] });
+      posts++;
+      return json({ message: "This workflow is already running" }, 403);
+    });
+    t.health.report(project, card("APP-1"), classify(recorded("billing")));
+    t.health.wait(project, card("APP-1"), "feat/APP-1-x");
+    t.refs.set("feat/APP-1-x", at("billing", "2026-12-08T10:01:00Z"));
+    await t.health.probe([project]);
+    // Jobs run again: closing the incident asks the waiting pull request to run once more.
+    t.advance(PROBE_EVERY_MS);
+    t.refs.set("feat/APP-1-x", at("pending", "2026-12-08T10:04:00Z"));
+    await t.health.probe([project]);
+    expect(posts).toBe(2);
+    expect(t.health.incident("app")).toBeNull();
+    expect(t.logs.filter((l) => l.includes("failed"))).toEqual([]);
   });
 
   it("ends a failing-test incident when the failure does not come back, without counting the same runs again", async () => {

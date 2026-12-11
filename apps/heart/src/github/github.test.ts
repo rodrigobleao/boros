@@ -179,6 +179,65 @@ describe("running a ref's failed jobs again", () => {
   });
 });
 
+describe("a rerun GitHub refuses", () => {
+  const RUNNING = "The workflow run containing this job is already running";
+
+  /** A GitHub with two failed runs, whose rerun requests are all answered with `status` and `message`. */
+  function refusing(status: number, message: string) {
+    const posts: string[] = [];
+    const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.includes("/check-runs"))
+        return json({
+          total_count: 1,
+          check_runs: [{ ...run(1, "check", "failure"), check_suite: { id: 11 } }],
+        });
+      if (url.includes("/actions/runs?"))
+        return json({
+          total_count: 2,
+          workflow_runs: [
+            { id: 98, conclusion: "failure" },
+            { id: 99, conclusion: "failure" },
+          ],
+        });
+      posts.push(`${init?.method} ${new URL(url).pathname}`);
+      return json({ message }, status);
+    };
+    return { gh: GitHub.withToken("test", fetch), posts };
+  }
+
+  const reruns = {
+    rerunUnsuccessful: (gh: GitHub) => gh.rerunUnsuccessful("o/r", "feat/x"),
+    rerunFailed: (gh: GitHub) => gh.rerunFailed("o/r", "feat/x"),
+    rerunJob: (gh: GitHub) => gh.rerunJob("o/r", 7),
+  };
+
+  it.each(Object.entries(reruns))(
+    "counts a run that is already running as requested by %s",
+    async (_name, rerun) => {
+      await expect(rerun(refusing(403, RUNNING).gh)).resolves.toBeUndefined();
+    },
+  );
+
+  it("asks the other runs of a ref again after one that is already running", async () => {
+    const t = refusing(403, "This workflow is already running");
+    await t.gh.rerunUnsuccessful("o/r", "feat/x");
+    expect(t.posts).toEqual([
+      "POST /repos/o/r/actions/runs/98/rerun-failed-jobs",
+      "POST /repos/o/r/actions/runs/99/rerun-failed-jobs",
+    ]);
+  });
+
+  it.each([
+    ["rerunUnsuccessful", /run 98 of feat\/x in o\/r.*Resource not accessible/],
+    ["rerunFailed", /run 98 of feat\/x in o\/r.*Resource not accessible/],
+    ["rerunJob", /job 7 in o\/r.*Resource not accessible/],
+  ] as const)("surfaces any other refusal of %s with what was asked to run", async (name, expected) => {
+    const t = refusing(403, "Resource not accessible by integration");
+    await expect(reruns[name](t.gh)).rejects.toThrow(expected);
+  });
+});
+
 describe("release lookups", () => {
   /** A GitHub that answers every request with `body` and `status`. */
   const answering = (status: number, body: unknown) =>
