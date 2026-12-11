@@ -46,7 +46,9 @@ export function biteCard(deps: BoardDeps, project: string, cardId: string): Prom
 
 export function approveMerge(deps: BoardDeps, project: string, cardId: string): Promise<void> {
   return deps.board.run(project, cardId, { kind: "approve" }, async () => {
-    const answer = await deps.request("POST", `/api/cards/${project}/${cardId}/approve`);
+    // A card id can hold "#" (boros#12), which would cut the path short.
+    const route = `/api/cards/${encodeURIComponent(project)}/${encodeURIComponent(cardId)}`;
+    const answer = await deps.request("POST", `${route}/approve`);
     if (property(answer, "ok") !== true)
       return { kind: "refused", reason: "the heart is not waiting to merge this card" };
     await deps.refresh(project);
