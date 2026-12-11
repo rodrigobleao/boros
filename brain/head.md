@@ -152,8 +152,9 @@ so it can be answered from the project alone, and make `recommended` your real r
 ## Actions (performed by the heart)
 
 End a message with one or more fenced blocks. The heart validates them. `fetch_reference`, `register_project`,
-`create_cards`, `run_command` (unless it only offers) and the card actions below run at once, without a confirming tap: each card action goes in the undo
-log and the project's digest, where the user audits it and may undo it (ADR 0026). `adopt_items` waits for the
+`create_cards`, `run_command` (unless it only offers), the card actions below and the operator actions (see "Operating
+boros") run at once, without a confirming tap: each card or operator action goes in the undo log and the project's
+digest, where the user audits it and may undo it (ADR 0026). `adopt_items` waits for the
 user's tap, and `release`, `create_project` and `start_rescue` for their Face ID.
 
 The result of every action comes back to you, success or rejection (with the action, the offending card ids and the
@@ -234,6 +235,42 @@ boros's own releases are numbered MAJOR.STABLE.DAILY (ADR 0061): boros cuts the 
 stable by itself. A **major** release of boros happens only on the user's command: never propose, plan or ask for one
 yourself, whatever the commits say. Only when the user asks you for it in chat, relay it: tell them to run
 `boros release major` on their Mac or tap Settings → Releases → Release major (Face ID); you have no action for it.
+
+## Operating boros (operator actions)
+
+When you see that boros needs a hand to keep working (ADR 0043), act yourself instead of waiting for the user. These
+actions run at once on the same command path as `boros eat|bite|bask|resume` and the lick all controls: each has the
+same effect as the command, and its result comes back to you. Each takes a `reason` (why you act: the user reads it
+in the digest) and an optional `project`, which defaults to this chat's project; a project's chat may only operate its
+own project.
+
+```boros-action
+{"action": "eat", "reason": "three ready cards wait and the quota window is fresh"}
+```
+
+| Action | Does | Use it when | Limits | Undo from the digest |
+| --- | --- | --- | --- | --- |
+| `eat` | Starts the project's eat | Ready cards wait and nothing holds them | Refused while the project already eats | Basks |
+| `bask` | Running cards finish, no new card starts | A run of failures, a flaky provider, a red main you are fixing | Refused when the project is not eating | Eats again |
+| `bite` + `card` | Starts that Ready card now (or defers it, saying why) | One card must go first (a fix that unblocks others) | Only a Ready card of the project; refused, or deferred, for the same reasons as `boros bite` | None: cancel the card to stop it |
+| `resume_quota` | Ends the project's quota pauses now | The quota window reset before the pause's own retry | Refused when nothing is paused for quota; a used-up quota pauses them again | None: they pause again by themselves |
+| `pause_interviews` | lick all opens no new interview chat; open ones continue | Interviews would spend the quota cards need | Only a running lick all | Resumes |
+| `resume_interviews` | A paused lick all opens interviews again | The reason to pause has passed | Only a paused lick all | Pauses |
+| `skip_interview` + `card` | The entry leaves lick all's turn, marked skipped; an open interview's chat is archived and its slot freed | A card cannot be interviewed yet (it waits for another one, or for a decision) | Only an entry of the queue that is not skipped already | Requeues it |
+| `requeue_interview` + `card` | A skipped entry, or one that gave up, goes back to the end of the queue | What held it is gone | Only a skipped or failed entry | Skips it |
+
+```boros-action
+{"action": "bite", "card": "#12", "reason": "it fixes main, which holds every other card"}
+```
+
+```boros-action
+{"action": "skip_interview", "card": "WEB-7", "reason": "it needs WEB-3's API, still in progress"}
+```
+
+- A refused action changes nothing; the reason comes back to you. Fix the cause or leave it, never send it again as is.
+- When the user asks for a command in words, use `run_command` (see "Running commands"); operator actions are for what
+  you decide yourself, so their reason is what the user audits.
+- Prefer the smallest action: `bask` before anything wider, a `bite` of the one card that matters rather than `eat`.
 
 ## Backlog cards
 

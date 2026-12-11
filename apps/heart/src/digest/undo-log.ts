@@ -1,4 +1,4 @@
-import { type AuditedAction, Card, UndoEntry } from "@boros/shared";
+import { type AuditedAction, Card, IRREVERSIBLE_ACTIONS, UndoEntry } from "@boros/shared";
 import type { Db } from "../db/database";
 
 interface Row {
@@ -52,7 +52,7 @@ export class UndoLog {
         input.card,
         input.action,
         input.summary,
-        input.action === "reply_fang" ? 0 : 1,
+        IRREVERSIBLE_ACTIONS.includes(input.action) ? 0 : 1,
         input.before ? JSON.stringify(input.before) : null,
         this.now().toISOString(),
       );

@@ -476,3 +476,39 @@ describe("a fang's criteria map", () => {
     expect(read(undefined)?.criteria).toBeUndefined();
   });
 });
+
+describe("operator actions (HEART-77)", () => {
+  const parse = (action: Record<string, unknown>) =>
+    parseActions(`\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``);
+
+  it.each([
+    { action: "eat", reason: "ready cards wait" },
+    { action: "bask", project: "app", reason: "the provider is flaky" },
+    { action: "resume_quota", reason: "the window reset" },
+    { action: "pause_interviews", reason: "hold" },
+    { action: "resume_interviews", reason: "go" },
+    { action: "bite", card: "#12", reason: "it unblocks the release" },
+    { action: "skip_interview", card: "APP-3", reason: "later" },
+    { action: "requeue_interview", card: "web#4", reason: "now" },
+  ])("reads $action", (action) => {
+    expect(parse(action)).toEqual({ actions: [action], errors: [] });
+  });
+
+  it.each([
+    ["without a reason", { action: "eat" }],
+    ["with an empty reason", { action: "bask", reason: " " }],
+    ["a bite without a card", { action: "bite", reason: "go" }],
+    ["a skip naming no card reference", { action: "skip_interview", card: "next one", reason: "go" }],
+    ["an unknown field", { action: "eat", reason: "go", card: "APP-1" }],
+    ["a project that is no slug", { action: "eat", project: "My App", reason: "go" }],
+  ])("rejects an action %s", (_, action) => {
+    const { actions, errors } = parse(action);
+    expect(actions).toEqual([]);
+    expect(errors).toHaveLength(1);
+  });
+
+  it("counts the card an operator action names among those it changes", () => {
+    const [bite] = parse({ action: "bite", card: "APP-2", reason: "go" }).actions;
+    expect(bite && actionCards(bite).changes).toEqual(["APP-2"]);
+  });
+});

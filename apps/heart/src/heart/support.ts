@@ -1,6 +1,12 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
-import { type CardStatus, type Command, commandLine, type RuntimeId } from "@boros/shared";
+import {
+  type CardStatus,
+  type Command,
+  commandLine,
+  type OperatorAction,
+  type RuntimeId,
+} from "@boros/shared";
 import { z } from "zod";
 import type { CardsBackend } from "../core/backend";
 import type { Db } from "../db/database";
@@ -344,6 +350,38 @@ export function describeAction(action: HeadAction): string {
     }
     case "fetch_reference":
       return `Fetch ${action.github}@${action.ref}`;
+    case "eat":
+    case "bask":
+    case "resume_quota":
+    case "pause_interviews":
+    case "resume_interviews":
+    case "bite":
+    case "skip_interview":
+    case "requeue_interview":
+      return describeOperatorAction(action);
+  }
+}
+
+/** An operator action (HEART-77) in one line, with its reason: the undo log keeps it as the entry's summary. */
+export function describeOperatorAction(action: OperatorAction): string {
+  const where = action.project ? ` ${action.project}` : "";
+  switch (action.action) {
+    case "eat":
+      return `Eat${where}: ${action.reason}`;
+    case "bask":
+      return `Bask${where}: ${action.reason}`;
+    case "resume_quota":
+      return `Resume${where}'s quota pauses: ${action.reason}`;
+    case "pause_interviews":
+      return `Pause${where}'s lick all interviews: ${action.reason}`;
+    case "resume_interviews":
+      return `Resume${where}'s lick all interviews: ${action.reason}`;
+    case "bite":
+      return `Bite ${action.card}: ${action.reason}`;
+    case "skip_interview":
+      return `Skip ${action.card}'s interview: ${action.reason}`;
+    case "requeue_interview":
+      return `Requeue ${action.card}'s interview: ${action.reason}`;
   }
 }
 

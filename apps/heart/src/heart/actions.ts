@@ -146,6 +146,20 @@ export class HeartActions {
         note(projectSlug, await this.runForHead(projectSlug, action));
         return;
       }
+      // Operator actions (ADR 0043, HEART-77): the CLI's command path, audited; a refusal reaches the chat.
+      case "eat":
+      case "bite":
+      case "bask":
+      case "resume_quota":
+      case "pause_interviews":
+      case "resume_interviews":
+      case "skip_interview":
+      case "requeue_interview": {
+        const result = await this.operate(projectSlug, action, "head");
+        if (!result.ok) throw new Error(`${action.action} refused: ${result.refused}`);
+        note(projectSlug, `${result.changes}${auditNote(result.undo ? [result.undo] : [])}`);
+        return;
+      }
       case "create_cards": {
         // A project chat may only target its own project, or the prey (milk proposals).
         const target = action.project ?? projectSlug;
@@ -748,6 +762,7 @@ export class HeartActions {
             .comment(project, card, body)
             .catch((e) => this.problem(e, `commenting on ${card.id}'s undo`)),
         reopenSweepItem: (undone) => this.reopenSweepItem(undone),
+        operate: (action) => this.operate(null, action, "user", false),
       },
       id,
     );

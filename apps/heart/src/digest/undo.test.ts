@@ -193,3 +193,76 @@ describe("undoing a sweep item's promote or drop (HEART-126)", () => {
     await expect(t.undo()).rejects.toThrow("cannot be undone here");
   });
 });
+
+describe("undoing operator actions (HEART-77)", () => {
+  /** An operator action's entry, undone with a fake operate that answers `result`. */
+  function operated(
+    action: UndoEntry["action"],
+    subject: string,
+    result: Awaited<ReturnType<NonNullable<UndoDeps["operate"]>>>,
+  ) {
+    const log = new UndoLog(new Db(":memory:"));
+    log.record({ project: "app", card: subject, action, summary: `${action} for a reason`, before: null });
+    const sent: unknown[] = [];
+    const deps: UndoDeps = {
+      log,
+      project: () => ({ slug: "app" }) as Project,
+      findCard: async () => card("ready"),
+      running: () => false,
+      cancel: async () => {},
+      restore: async () => {},
+      retry: async () => {},
+      setStatus: async () => {},
+      comment: async () => {},
+      operate: async (a) => {
+        sent.push(a);
+        return result;
+      },
+    };
+    return { log, sent, undo: () => undoAction(deps, "U-1") };
+  }
+  const ok = { ok: true as const, changes: "done it", undo: null };
+
+  it.each([
+    ["eat", "bask"],
+    ["bask", "eat"],
+    ["pause_interviews", "resume_interviews"],
+    ["resume_interviews", "pause_interviews"],
+  ] as const)("undoes %s with %s on the same project", async (action, inverse) => {
+    const t = operated(action, "app", ok);
+    const entry = await t.undo();
+    expect(t.sent).toEqual([
+      { action: inverse, project: "app", reason: `The user undid U-1: ${action} for a reason` },
+    ]);
+    expect(entry.undoNote).toBe("done it");
+  });
+
+  it.each([
+    ["skip_interview", "requeue_interview"],
+    ["requeue_interview", "skip_interview"],
+  ] as const)("undoes %s with %s on the same card", async (action, inverse) => {
+    const t = operated(action, "APP-2", ok);
+    await t.undo();
+    expect(t.sent).toEqual([
+      {
+        action: inverse,
+        project: "app",
+        card: "APP-2",
+        reason: `The user undid U-1: ${action} for a reason`,
+      },
+    ]);
+  });
+
+  it("refuses with the inverse's reason and leaves the entry open", async () => {
+    const t = operated("eat", "app", { ok: false, refused: "app is not eating: there is nothing to bask" });
+    await expect(t.undo()).rejects.toThrow("U-1 cannot be undone: app is not eating");
+    expect(t.log.get("U-1")?.entry.undoneAt).toBeNull();
+  });
+
+  it.each(["bite", "resume_quota"] as const)("records %s without undo", async (action) => {
+    const t = operated(action, "APP-2", ok);
+    expect(t.log.get("U-1")?.entry.undoable).toBe(false);
+    await expect(t.undo()).rejects.toThrow(`U-1 (${action}) cannot be undone`);
+    expect(t.sent).toEqual([]);
+  });
+});

@@ -10,6 +10,7 @@ import {
   DoorType,
   EditCardRequest,
   InterviewQuestions,
+  OPERATOR_ACTION_SCHEMAS,
   type QuestionGroup,
   Reference,
   ReversalCost,
@@ -568,6 +569,11 @@ export const HeadAction = z.discriminatedUnion("action", [
     name: z.string(),
     repos: z.array(z.object({ name: z.string(), path: z.string(), github: z.string() })).min(1),
   }),
+  /**
+   * Operator actions (ADR 0043, HEART-77): eat, bite, bask, resume_quota and the lick all queue's pause, resume,
+   * skip and requeue. Each runs at once on the same command path as the CLI and the UI, and is audited in the digest.
+   */
+  ...OPERATOR_ACTION_SCHEMAS,
 ]);
 export type HeadAction = z.infer<typeof HeadAction>;
 
