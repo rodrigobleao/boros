@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 import { BOROS_SLUG } from "@boros/shared";
+import { Autopilot } from "./autopilot/autopilot";
+import { approvalOf, approvalQuestion, proposeRemedy } from "./autopilot/remedy";
 import { CiHealth } from "./ci/health";
 import { MainHealthStore, type MainState } from "./ci/main-health";
 import { Connectivity } from "./connectivity/connectivity";
@@ -165,6 +167,8 @@ export class Heart extends mixins<HeartMethods>(
   readonly interviews: InterviewQueue;
   /** Blocked cards' causes and their automatic retries, which the tick starts when due (ADR 0040). */
   readonly recovery: RecoveryStore;
+  /** Blocked cards with no automatic retry left climb the escalation ladder instead of waiting (FIX-61). */
+  readonly autopilot: Autopilot;
   /** Cards paused for quota, with when each continues: kept across restarts, resumed by the tick (HEART-23). */
   readonly wakeups: QuotaWakeups;
   /** The loop's tick interval, set by start(): no quota pause holds a timer longer, and a later tick is late. */
@@ -514,6 +518,60 @@ export class Heart extends mixins<HeartMethods>(
     });
     this.sweep = new SweepLedger(d.db, this.now);
     this.recovery = new RecoveryStore(d.db, this.now);
+    this.autopilot = new Autopilot({
+      db: d.db,
+      now: this.now,
+      problem: (e, where) => this.problem(e, where),
+      ladder: {
+        recovery: (project, card) => this.recovery.get(project, card),
+        rescueUsed: (project, card) => this.recovery.rescueUsed(project, card),
+        running: (project, card) => this.running.has(`${project}/${card}`),
+        current: async (project, card) => (await this.cards(project)).find((c) => c.id === card) ?? null,
+        rewrite: async (project, card, brief, record) => {
+          await this.runner.prepareRetry(
+            project,
+            card,
+            brief,
+            "branch",
+            record ? { cause: record.cause, blocked: record.reason } : undefined,
+          );
+          await this.setCardStatus(project, card, "ready");
+        },
+        split: async (project, card, reason) => {
+          const r = await this.replan(project, card, reason);
+          if (!r.ok) return r;
+          // The first piece keeps the card's id with a narrower scope: it starts over on a new branch.
+          const head = r.pieces[0] ?? card;
+          await this.runner.prepareRetry(
+            project,
+            head,
+            `Split by the autopilot (FIX-61): ${reason}`,
+            "scratch",
+          );
+          await this.setCardStatus(project, head, "ready");
+          return { ok: true };
+        },
+        cancel: async (project, card, reason) => {
+          await this.cancelCard(project, card, reason);
+        },
+        propose: (ask) => proposeRemedy({ sessions: this.sessions, warn: (m) => this.d.log?.warn(m) }, ask),
+        approve: async (ask, proposal) => {
+          const [answer] = await this.judge.judge(approvalQuestion(ask, proposal));
+          return approvalOf(answer);
+        },
+        ask: async (project, card, question, options) => {
+          await this.backend
+            .comment(
+              project,
+              card,
+              `### boros needs one decision\n\n${question}\n\n${options.map((o) => `- ${o}`).join("\n")}`,
+            )
+            .catch((e: unknown) => this.problem(e, `posting ${card.id}'s question`));
+          this.notify("card.needs_decision", `${card.id} needs you`, question, `/p/${project.slug}/board`);
+        },
+        note: (project, text) => this.noteForHead(project, text),
+      },
+    });
     this.wakeups = new QuotaWakeups(d.db, this.now);
     this.mainHealth = new MainHealthStore(d.db, this.now);
     this.ciHealth = new CiHealth({
