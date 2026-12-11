@@ -8,6 +8,7 @@ import {
   scopesMeet,
   within,
 } from "./concurrency";
+import { dependencyIds, dependencyResolver } from "./dependencies";
 import { parseScope, type Scope } from "./scope";
 
 export interface SchedulingInput {
@@ -70,11 +71,18 @@ export function blockers(
   frozen: Set<string>,
   queued: ReadonlySet<string> = new Set(),
 ): string[] {
+  // `#12`, `repo#12` and old ids name the same card (HEART-141); one naming no card holds it, with why.
+  const resolve = dependencyResolver(byId);
   const open = card.dependsOn
-    .map((id) => ({ id, status: byId.get(id)?.status }))
-    .filter((d) => d.status !== "done");
+    .map((ref) => {
+      const found = resolve(ref);
+      return found.ok
+        ? { id: found.card.id, status: found.card.status as string, shown: found.card.id }
+        : { id: ref, status: found.kind === "ambiguous" ? found.reason : "no such card", shown: ref };
+    })
+    .filter((d, i, all) => d.status !== "done" && all.findIndex((o) => o.id === d.id) === i);
   const fromQueue = open.length === 1 && open[0] !== undefined && queued.has(open[0].id);
-  const deps = (fromQueue ? [] : open).map((d) => `${d.id} (${d.status ?? "no such card"})`);
+  const deps = (fromQueue ? [] : open).map((d) => `${d.shown} (${d.status})`);
   const contracts = card.consumes
     .filter((c) => !frozen.has(c))
     .map((c) => `contract ${c} (produced by an unfinished card)`);
@@ -93,10 +101,11 @@ export function isReady(
 
 /** How many open cards depend on this one, directly or transitively (the critical path weight). */
 export function unblockCount(card: Card, cards: Card[]): number {
+  const resolve = dependencyResolver(cards);
   const dependents = new Map<string, string[]>();
   for (const c of cards) {
     if (c.status === "done" || c.status === "cancelled") continue;
-    for (const d of c.dependsOn) dependents.set(d, [...(dependents.get(d) ?? []), c.id]);
+    for (const d of dependencyIds(resolve, c)) dependents.set(d, [...(dependents.get(d) ?? []), c.id]);
   }
   const seen = new Set<string>();
   const stack = [...(dependents.get(card.id) ?? [])];

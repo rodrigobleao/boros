@@ -118,11 +118,13 @@ export class HeartActions {
   async executeNow(
     this: Heart,
     projectSlug: string | null,
-    action: HeadAction,
+    sent: HeadAction,
     origin: string | undefined,
     assigned: Map<string, string>,
   ): Promise<void> {
     const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
+    // A dependsOn naming `#12`, `repo#12` or an old id: every step below sees the card's own id (HEART-141).
+    const action = await this.resolveActionCards(projectSlug, sent);
     if (
       action.action === "cancel_card" ||
       action.action === "close_card" ||
@@ -417,11 +419,18 @@ export class HeartActions {
     this: Heart,
     projectSlug: string | null,
     target: string,
-    wanted: Array<BacklogNewCard | ReadyNewCard>,
+    asked: Array<BacklogNewCard | ReadyNewCard>,
     assigned: Map<string, string>,
     note: (project: string | null, text: string) => void,
   ): Promise<void> {
     const project = this.projects.get(target);
+    const listed = await this.backend.listCards(project);
+    // Dependencies on existing cards by their ids, however the head named them (HEART-141); the batch's own
+    // placeholders, and those of earlier actions of the message, are resolved when the cards are created.
+    const own = new Set([...asked.map((c) => c.id), ...assigned.keys()]);
+    const wanted = asked.map((c) =>
+      "dependsOn" in c ? { ...c, dependsOn: this.dependencyIds(target, listed, c.dependsOn, own) } : c,
+    );
     const sent = wanted.map((c) => c.id);
     const repeated = sent.filter((id, i) => sent.indexOf(id) !== i);
     if (repeated.length > 0)
@@ -430,7 +439,7 @@ export class HeartActions {
       );
     const matcher = new ProblemMatcher(this.judge);
     // The judge is asked before filing, so that other problems do not wait for it.
-    await this.matchNewCards(project, matcher, wanted, await this.backend.listCards(project), assigned);
+    await this.matchNewCards(project, matcher, wanted, listed, assigned);
     await this.filing(project, async () => {
       const existing = await this.backend.listCards(project);
       const matches = await this.matchNewCards(project, matcher, wanted, existing, assigned);

@@ -162,6 +162,12 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   once) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
   milestone's near-term backlog, one wave at a time. Each runs through the head's `promote_card` (scope cap, risk,
   undo log) with a comment naming why.
+- **Dependency references** (`heart/card-refs.ts`, `scheduler/dependencies.ts`, `resolveCardRef` in
+  `packages/shared`, ADR 0035): `dependsOn` names a card by `#12`, `repo#12` or its old `AREA-N` id. The heart stores
+  the card's own id when a head action writes it, reads a stored reference as the card it names when it caches the
+  cards, and every scheduler dependency check (readiness, preflight, cycles, critical path, backlog promotion) resolves
+  references the same way. An unknown reference, or a bare `#12` that two repositories of the project have, is
+  rejected with the reason.
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's

@@ -1,4 +1,5 @@
 import type { Card } from "@boros/shared";
+import { dependencyResolver } from "./dependencies";
 
 /**
  * Which backlog cards boros promotes to Ready by itself (HEART-148, ADR 0073): the backlog dependencies of Ready cards,
@@ -49,12 +50,13 @@ export function compareVersions(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-/** A card by its id or by its old alias (ADR 0035). */
+/** A card by its id, its old alias or its issue (`#12`, `repo#12`; ADR 0035, HEART-141). */
 function lookup(cards: Card[]): (ref: string) => Card | undefined {
-  const byRef = new Map<string, Card>();
-  for (const c of cards) if (c.alias) byRef.set(c.alias, c);
-  for (const c of cards) byRef.set(c.id, c);
-  return (ref) => byRef.get(ref);
+  const resolve = dependencyResolver(cards);
+  return (ref) => {
+    const found = resolve(ref);
+    return found.ok ? found.card : undefined;
+  };
 }
 
 /** The cycle's ids rotated to start from the lowest id, so the same cycle always reads the same. */

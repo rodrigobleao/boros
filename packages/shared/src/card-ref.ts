@@ -81,14 +81,26 @@ export function closesLine(issueRepo: string, pullRequestRepo: string, number: n
 
 export type Resolution<T> = { ok: true; card: T } | { ok: false; reason: string };
 
+/** What resolveCardRef reads of a card: its id and alias, and, for a card still read under an old id, its issue. */
+export interface RefTarget {
+  id: string;
+  alias?: string | undefined;
+  repo?: string;
+  issue?: { number: number } | undefined;
+}
+
+/** Whether a card is issue `number` (of repository `repo`, when given): by its id, or by the issue an old id has. */
+function isIssue(card: RefTarget, repo: string | null, number: number): boolean {
+  if (isIssueCardId(card.id))
+    return repo === null ? issueNumberOf(card.id) === number : card.id === issueCardId(repo, number);
+  return card.issue?.number === number && (repo === null || card.repo === repo);
+}
+
 /**
  * The card a reference names: `#12` (rejected when two repositories have an issue 12), `web#12`, a canonical id, or
- * an old id that is a card's id or alias.
+ * an old id that is a card's id or alias. A card still read under its old id is found by its issue too (HEART-141).
  */
-export function resolveCardRef<T extends { id: string; alias?: string | undefined }>(
-  cards: readonly T[],
-  text: string,
-): Resolution<T> {
+export function resolveCardRef<T extends RefTarget>(cards: readonly T[], text: string): Resolution<T> {
   const ref = parseCardRef(text);
   if (!ref)
     return { ok: false, reason: `"${text}" is not a card reference (use #12, repo#12 or an old AREA-N id)` };
@@ -98,10 +110,10 @@ export function resolveCardRef<T extends { id: string; alias?: string | undefine
   }
   if (ref.repo !== null) {
     const id = issueCardId(ref.repo, ref.number);
-    const card = cards.find((c) => c.id === id);
+    const card = cards.find((c) => isIssue(c, ref.repo, ref.number));
     return card ? { ok: true, card } : { ok: false, reason: `no card ${id}` };
   }
-  const matches = cards.filter((c) => issueNumberOf(c.id) === ref.number);
+  const matches = cards.filter((c) => isIssue(c, null, ref.number));
   const [card, other] = matches;
   if (!card) return { ok: false, reason: `no card #${ref.number}` };
   if (other)
@@ -110,4 +122,11 @@ export function resolveCardRef<T extends { id: string; alias?: string | undefine
       reason: `#${ref.number} is ambiguous: ${matches.map((c) => c.id).join(" and ")}; name the repository (repo#${ref.number})`,
     };
   return { ok: true, card };
+}
+
+/** Whether `text` is a bare `#12` that cards of two repositories have (resolveCardRef refuses it). */
+export function isAmbiguousCardRef(cards: readonly RefTarget[], text: string): boolean {
+  const ref = parseCardRef(text);
+  if (ref?.kind !== "issue" || ref.repo !== null) return false;
+  return cards.filter((c) => isIssue(c, null, ref.number)).length > 1;
 }

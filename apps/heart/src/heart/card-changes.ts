@@ -764,7 +764,8 @@ export class HeartCardChanges {
       ...creating,
       ...justCreated,
     ]);
-    const unknown = [...named].filter((id) => !known.has(id));
+    // An old id a card still answers to is no unknown card (ADR 0035).
+    const unknown = [...named].filter((id) => !known.has(id) && !this.cachedCard(target, id));
     return unknown.length === 0
       ? ""
       : `\n⚠ Not cards of this project: ${unknown.join(", ")}. The head may be wrong.`;

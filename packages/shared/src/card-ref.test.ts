@@ -5,6 +5,7 @@ import {
   closesLine,
   displayCardRef,
   fileSafeCardRef,
+  isAmbiguousCardRef,
   parseCardRef,
   resolveCardRef,
 } from "./card-ref";
@@ -30,6 +31,22 @@ describe("card references", () => {
     const r = resolveCardRef(cards, "#12");
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toMatch(/ambiguous: web#12 and api#12/);
+  });
+
+  it("finds a card still read under its old id by its issue", () => {
+    const old = [
+      { id: "WEB-3", repo: "web", issue: { number: 12 } },
+      { id: "API-4", repo: "api", issue: { number: 12 } },
+      { id: "API-5", repo: "api", issue: { number: 13 } },
+    ];
+    expect(resolveCardRef(old, "#13")).toEqual({ ok: true, card: old[2] });
+    expect(resolveCardRef(old, "web#12")).toEqual({ ok: true, card: old[0] });
+    const r = resolveCardRef(old, "#12");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/ambiguous: WEB-3 and API-4/);
+    expect(isAmbiguousCardRef(old, "#12")).toBe(true);
+    expect(isAmbiguousCardRef(old, "#13")).toBe(false);
+    expect(isAmbiguousCardRef(old, "web#12")).toBe(false);
   });
 
   it("rejects an unknown reference with a reason", () => {
