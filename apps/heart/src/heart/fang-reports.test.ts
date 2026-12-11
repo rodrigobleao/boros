@@ -343,6 +343,34 @@ describe("a fang asking to widen its write scope", () => {
     expect(t.heart.decisions.list("app", "APP-1")[0]).toMatchObject({ kind: "write-scope", origin: "judge" });
   });
 
+  it("grants a protected path by itself when high risk needs no approval, and makes the card high risk (FIX-208)", async () => {
+    const t = scopeSetup(["package.json"], () => judgement(grantIt));
+    t.settings.update({ quality: { approvalRisks: [] } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.judgeHeard).toEqual([]);
+    expect(t.heard[1]).toContain("now also includes: package.json");
+    const card = t.backend.cards.get("app/APP-1");
+    expect(card?.writeScope).toEqual(["src/**", "package.json"]);
+    expect(card?.risk).toBe("high");
+    expect(card?.status).toBe("done");
+    const comment = t.backend.comments.find((c) => c.body.includes("Write scope widened"))?.body;
+    expect(comment).toContain("granted by the heart");
+    expect(comment).toContain("**Protected:** package.json (**/package.json)");
+    expect(comment).toContain("require no approval for high risk");
+  });
+
+  it("still has the judge decide a protected pattern with wildcards when approval is not required", async () => {
+    const t = scopeSetup(["lib/**"], () => judgement({ verdict: "deny", why: "too wide" }));
+    t.settings.update({ quality: { approvalRisks: [] } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(t.judgeHeard[0]).toContain("lib/**: protected (a pattern with wildcards)");
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toEqual(["src/**"]);
+  });
+
   it("applies the protected patterns a project adds in its settings", async () => {
     const t = scopeSetup(["lib/retry.ts"], () => judgement({ verdict: "deny", why: "lib is frozen" }));
     t.settings.update({ scope: { projects: { app: ["lib/**"] } } });

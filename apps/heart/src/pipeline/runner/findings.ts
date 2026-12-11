@@ -12,7 +12,14 @@ import {
 import { checkCriteria, type ProofEntry, quickChecks, sandboxedCheckExec } from "../proof";
 import type { BlockCause, RecoveryPlan } from "../recovery";
 import type { CardRunner } from "../runner";
-import { classifyWidening, isFree, protectedPatterns, wideningReason } from "../scope-widening";
+import {
+  classifyWidening,
+  grantsProtected,
+  heartGrants,
+  protectedGrantNote,
+  protectedPatterns,
+  wideningReason,
+} from "../scope-widening";
 import { scopeMatcher } from "../write-request";
 import { baseOf, blockedNote } from "./support";
 
@@ -135,19 +142,27 @@ export class RunnerFindings {
     const isDoc = picomatch(docPatterns, { dot: true });
     const paths = findings.map((f) => f.path.replace(/^\.\//, ""));
     // A doc of the change that did not fit under the scope cap is added now; a protected one stays a finding.
-    const late = classifyWidening(
+    const settings = this.d.settings.get();
+    const protectedOk = grantsProtected(settings.quality.approvalRisks);
+    const lateDocs = classifyWidening(
       paths.filter((p) => own.has(p) && !inScope(p)),
       {
         repo: card.repo,
-        protectedPatterns: protectedPatterns(this.d.settings.get(), project.slug),
+        protectedPatterns: protectedPatterns(settings, project.slug),
         running: [],
       },
-    )
-      .filter(isFree)
-      .map((p) => p.path);
+    ).filter((p) => heartGrants(p, protectedOk));
+    const late = lateDocs.map((p) => p.path);
+    const note = protectedGrantNote(lateDocs);
     const now =
       late.length > 0 && this.d.widenScope
-        ? await this.grantScope(project, widened.card, late, widenedComment(late, []))
+        ? await this.grantScope(
+            project,
+            // A protected path makes the card high risk (FIX-208).
+            note.length > 0 ? { ...widened.card, risk: "high" } : widened.card,
+            late,
+            [...widenedComment(late, []), ...note],
+          )
         : widened.card;
     const mine = scopeMatcher(now);
     const kept: Finding[] = [];
@@ -315,8 +330,9 @@ export class RunnerFindings {
 
   /**
    * A card stopped for files outside its write scope is retried only when every path could have been granted to a
-   * fang's widening request without asking (HEART-27): inside the repository, no protected path, no running card's
-   * scope. The scope is widened on the issue first; otherwise the card goes to the digest.
+   * fang's widening request without asking (HEART-27): inside the repository, no running card's scope, and no
+   * protected path unless high risk needs no approval under `quality.approvalRisks` (FIX-208; the card then becomes
+   * high risk). The scope is widened on the issue first; otherwise the card goes to the digest.
    */
   async planScopeRecovery(
     this: CardRunner,
@@ -334,12 +350,14 @@ export class RunnerFindings {
       store.record(project.slug, card.id, "out_of_scope", why, final);
       return final;
     }
+    const settings = this.d.settings.get();
     const paths = classifyWidening(outside, {
       repo: card.repo,
-      protectedPatterns: protectedPatterns(this.d.settings.get(), project.slug),
+      protectedPatterns: protectedPatterns(settings, project.slug),
       running: this.runningScopes(project, card),
     });
-    const kept = paths.filter((p) => !isFree(p));
+    const protectedOk = grantsProtected(settings.quality.approvalRisks);
+    const kept = paths.filter((p) => !heartGrants(p, protectedOk));
     if (paths.length === 0 || kept.length > 0) {
       const final: RecoveryPlan = {
         kind: "digest",
@@ -349,16 +367,21 @@ export class RunnerFindings {
       return final;
     }
     const list = paths.map((p) => p.path).join(", ");
+    const note = protectedGrantNote(paths);
     await this.grantScope(
       project,
-      card,
+      // A protected path makes the card high risk (FIX-208).
+      note.length > 0 ? { ...card, risk: "high" } : card,
       paths.map((p) => p.path),
       [
         "### Write scope widened (inside the repository, granted by the heart)",
         "",
         `Added: ${list}`,
+        ...note,
         "",
-        "**Why:** the card's run changed these files outside the write scope; every one is inside the repository, matches no protected path and no running card's scope, so the card is retried with them (ADR 0040).",
+        note.length > 0
+          ? "**Why:** the card's run changed these files outside the write scope; every one is inside the repository and in no running card's scope, and the protected ones need no approval under the settings, so the card is retried with them (ADR 0040)."
+          : "**Why:** the card's run changed these files outside the write scope; every one is inside the repository, matches no protected path and no running card's scope, so the card is retried with them (ADR 0040).",
       ],
     );
     store.record(project.slug, card.id, "out_of_scope", why, plan);

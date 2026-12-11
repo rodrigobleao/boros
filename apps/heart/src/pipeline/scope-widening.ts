@@ -1,6 +1,7 @@
-import type { Settings } from "@boros/shared";
+import type { Risk, Settings } from "@boros/shared";
 import picomatch from "picomatch";
 import { FROZEN_ADR } from "../docscope/adr";
+import { needsApproval } from "../scheduler/risk";
 import { parseScope, type Scope, scopesOverlap } from "../scheduler/scope";
 
 /** A running card whose write scope a widening may overlap. */
@@ -33,6 +34,9 @@ export interface WideningContext {
 }
 
 const GLOB = /[*?[\]{}!]/;
+
+/** Why a path with wildcards counts as protected: what it covers cannot be told from the pattern alone. */
+export const WILDCARD = "a pattern with wildcards";
 
 /** The protected patterns that apply to a project: the defaults plus the ones its settings add. */
 export function protectedPatterns(settings: Pick<Settings, "scope">, project: string): string[] {
@@ -73,9 +77,7 @@ export function classifyWidening(asked: unknown[] | undefined, ctx: WideningCont
       out.push({ path, outside, protectedBy: null, overlaps: [] });
       continue;
     }
-    const protectedBy = GLOB.test(path)
-      ? "a pattern with wildcards"
-      : (matchers.find((m) => m.match(path))?.p ?? null);
+    const protectedBy = GLOB.test(path) ? WILDCARD : (matchers.find((m) => m.match(path))?.p ?? null);
     const scope = parseScope(path, ctx.repo);
     const overlaps = ctx.running
       .filter((r) => r.scopes.some((s) => scopesOverlap(s, scope)))
@@ -88,6 +90,38 @@ export function classifyWidening(asked: unknown[] | undefined, ctx: WideningCont
 /** True when the heart grants the path at once: inside the repository, unprotected, no running card's scope. */
 export function isFree(p: WideningPath): boolean {
   return p.outside === null && p.protectedBy === null && p.overlaps.length === 0;
+}
+
+/**
+ * Whether the heart grants protected paths by itself (FIX-208). A protected path makes the card high risk, so the
+ * heart grants it when high risk needs no approval under `quality.approvalRisks`; otherwise the judge or the user
+ * decides, as before.
+ */
+export function grantsProtected(approvalRisks: Risk[]): boolean {
+  return !needsApproval("high", approvalRisks);
+}
+
+/**
+ * True when the heart grants the path without asking: a free path, or, when `protectedOk` (see grantsProtected), a
+ * protected one. A pattern with wildcards, a path outside the repository (settings files and accepted ADRs
+ * included) or a running card's scope are never granted by the heart.
+ */
+export function heartGrants(p: WideningPath, protectedOk: boolean): boolean {
+  if (p.outside !== null || p.overlaps.length > 0) return false;
+  return p.protectedBy === null || (protectedOk && p.protectedBy !== WILDCARD);
+}
+
+/**
+ * The lines the card's issue gets when the heart grants protected paths: which ones, and why the heart may.
+ * Empty when none of the paths is protected.
+ */
+export function protectedGrantNote(paths: WideningPath[]): string[] {
+  const kept = paths.filter((p) => p.protectedBy !== null);
+  if (kept.length === 0) return [];
+  return [
+    "",
+    `**Protected:** ${kept.map((p) => `${p.path} (${p.protectedBy})`).join(", ")}. The heart granted it because the settings require no approval for high risk (\`quality.approvalRisks\`); the card is now high risk.`,
+  ];
 }
 
 /** What keeps the heart from granting a path by itself, for the judge and the card's issue. */
