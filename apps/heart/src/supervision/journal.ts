@@ -61,4 +61,9 @@ export class MemoryStepJournal implements StepJournal {
   steps(attempt: string): StepRecord[] {
     return [...(this.byAttempt.get(attempt) ?? [])];
   }
+
+  /** Every step of every attempt, oldest first per attempt (tests read a session's attempts with it). */
+  all(): StepRecord[] {
+    return [...this.byAttempt.values()].flat().sort((a, b) => a.at - b.at);
+  }
 }

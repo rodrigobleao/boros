@@ -4,7 +4,7 @@ import { chainFor, missingCapabilities, ROLES, type Settings, SettingsSchema } f
 import YAML from "yaml";
 import { migrateRouting, ROW_RISKS } from "./matrix";
 import { deepMerge, diffOverride, flatten } from "./merge";
-import { migrateOverride } from "./migrate";
+import { migrateOverride, migrateStall } from "./migrate";
 
 export interface SettingsChange {
   at: string;
@@ -35,7 +35,7 @@ export class SettingsStore {
   constructor(private readonly opts: SettingsStoreOptions) {
     // A defaults file of an older shape (the AI list, or a `roles` matrix) is converted like a user's settings.
     this.defaultsCache = SettingsSchema.parse(
-      migrateRouting(YAML.parse(readFileSync(opts.defaultsFile, "utf8")), null),
+      migrateRouting(migrateStall(YAML.parse(readFileSync(opts.defaultsFile, "utf8"))), null),
     );
     this.current = this.load();
   }
@@ -55,10 +55,13 @@ export class SettingsStore {
 
   /**
    * Apply a partial update. Validates the whole result before writing anything. A patch of an older shape (the AI
-   * list's entries with roles, or the `roles` matrix) is converted to the routing matrix (ADR 0056).
+   * list's entries with roles, or the `roles` matrix) is converted to the routing matrix (ADR 0056), and
+   * `cards.stallMinutes` to `supervision.stallMinutes` (HEART-122).
    */
   update(patch: unknown): Settings {
-    const next = SettingsSchema.parse(deepMerge(this.current, migrateRouting(patch, this.current)));
+    const next = SettingsSchema.parse(
+      deepMerge(this.current, migrateRouting(migrateStall(patch), this.current)),
+    );
     this.assertInvariants(next);
     const before = flatten(this.current);
     const after = flatten(next);
@@ -88,7 +91,7 @@ export class SettingsStore {
   private load(): Settings {
     if (!existsSync(this.opts.userFile)) return this.defaultsCache;
     const raw = migrateRouting(
-      migrateOverride(YAML.parse(readFileSync(this.opts.userFile, "utf8")) ?? {}),
+      migrateStall(migrateOverride(YAML.parse(readFileSync(this.opts.userFile, "utf8")) ?? {})),
       this.defaultsCache,
     );
     const merged = SettingsSchema.parse(deepMerge(this.defaultsCache, raw));

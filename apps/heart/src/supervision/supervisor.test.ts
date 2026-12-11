@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LadderStep } from "@boros/shared";
 import { describe, expect, it } from "vitest";
@@ -265,6 +266,50 @@ describe("ladder", () => {
     expect(t.steps()).toEqual(["kill-and-resume", "escalate"]);
   });
 
+  it("kills a stalled tool without a nudge (HEART-122)", () => {
+    const t = setup();
+    t.processes.spawn(42, 1000);
+    t.sup.activity("A-1", { kind: "tool", pid: 42 });
+    t.later(15);
+    const tick = t.sup.tick("A-1");
+    expect(tick.observation).toMatchObject({ state: "stalled", tool: true, lost: false });
+    expect(tick.decision).toEqual({ step: "kill-and-resume", reason: expect.stringContaining("no CPU") });
+  });
+
+  it("escalates instead of killing an attempt that must report a process and reported none (HEART-122)", () => {
+    const t = setup();
+    t.sup.start("A-2", { requireProcess: true });
+    t.later(20);
+    expect(t.sup.tick("A-2").decision.step).toBe("nudge");
+    t.later(20);
+    const tick = t.sup.tick("A-2");
+    expect(tick.observation.killable).toBe(false);
+    expect(tick.decision).toEqual({ step: "escalate", reason: expect.stringContaining("no process") });
+  });
+
+  it("kills and resumes an attempt that reported its agent's process once it is known (HEART-122)", () => {
+    const t = setup();
+    t.sup.start("A-2", { requireProcess: true });
+    t.processes.spawn(7, 500);
+    t.sup.agent("A-2", 7);
+    t.later(20);
+    t.sup.tick("A-2");
+    t.later(20);
+    expect(t.sup.tick("A-2").decision.step).toBe("kill-and-resume");
+  });
+
+  it("loses an attempt whose agent's process exited, without a nudge (HEART-122)", () => {
+    const t = setup();
+    t.processes.spawn(7, 500);
+    t.sup.agent("A-1", 7);
+    t.later(1);
+    t.processes.exit(7);
+    expect(t.sup.agentLost("A-1")).toBe(true);
+    const tick = t.sup.tick("A-1");
+    expect(tick.observation).toMatchObject({ state: "stalled", lost: true });
+    expect(tick.decision.step).toBe("kill-and-resume");
+  });
+
   it("records each step on its own attempt with the state and reason", () => {
     const t = setup();
     t.sup.start("A-2");
@@ -297,5 +342,31 @@ describe("settings", () => {
       changelogFile: join(dir, "changelog.jsonl"),
     });
     expect(s.get().supervision).toEqual({ stallMinutes: 20, toolStallMinutes: 15, attemptCapMinutes: 240 });
+  });
+
+  it("loads an older settings file's cards.stallMinutes as supervision.stallMinutes (HEART-122)", () => {
+    const dir = tempDir("supervision");
+    writeFileSync(join(dir, "settings.yaml"), "cards:\n  stallMinutes: 7\n  budgetAlert: 0.9\n");
+    const s = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(dir, "settings.yaml"),
+      changelogFile: join(dir, "changelog.jsonl"),
+    });
+    expect(s.get().supervision.stallMinutes).toBe(7);
+    expect(s.get().cards.budgetAlert).toBe(0.9);
+    expect(s.get().cards).not.toHaveProperty("stallMinutes");
+  });
+
+  it("moves a patch's cards.stallMinutes to supervision.stallMinutes, unless the patch sets that too (HEART-122)", () => {
+    const dir = tempDir("supervision");
+    const s = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(dir, "settings.yaml"),
+      changelogFile: join(dir, "changelog.jsonl"),
+    });
+    s.update({ cards: { stallMinutes: 3 } });
+    expect(s.get().supervision.stallMinutes).toBe(3);
+    s.update({ cards: { stallMinutes: 4 }, supervision: { stallMinutes: 5 } });
+    expect(s.get().supervision.stallMinutes).toBe(5);
   });
 });

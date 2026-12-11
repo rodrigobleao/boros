@@ -421,11 +421,7 @@ export const SettingsSchema = z.object({
   cards: z.object({
     defaultTokenBudget: z.number().int().positive(),
     budgetAlert: ratio,
-    /**
-     * A fang whose turn shows no progress (no event from its agent) for this long is nudged once; after as long again
-     * its work is checkpointed and its slot freed (0: never). Quota pauses, questions, CI and merges never count.
-     */
-    stallMinutes: z.number().min(0),
+    // `stallMinutes` moved to supervision.stallMinutes (HEART-122); an older file's value is migrated on load.
   }),
   interview: z.object({
     maxQuestionsPerRound: z.number().int().min(1).max(10),
@@ -565,7 +561,7 @@ export const SettingsSchema = z.object({
       maxDetailChars: 800,
     }),
   /**
-   * The supervision layer (HEART-107): how long an agent attempt may show no progress before its ladder steps in
+   * The supervision layer (HEART-107, HEART-122: fangs, chews and judges): how long an agent attempt may show no progress before its ladder steps in
    * (nudge, then kill-and-resume, then escalate), and how long an attempt may work before it is asked to wrap up.
    * 0 turns a limit off. Waiting for quota, the network or the user never counts.
    */

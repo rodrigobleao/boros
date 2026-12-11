@@ -19,6 +19,7 @@ export const BLOCK_CAUSES = [
   "quota_loop",
   "budget_exhausted",
   "stalled",
+  "attempt_cap",
 ] as const;
 export const BlockCause = z.enum(BLOCK_CAUSES);
 export type BlockCause = z.infer<typeof BlockCause>;
@@ -41,6 +42,8 @@ export const RETRIES: Record<BlockCause, number> = {
   quota_loop: 0,
   budget_exhausted: 0,
   stalled: MAX_ATTEMPTS,
+  // A second cap means the card is too big for one attempt: the autopilot's ladder (FIX-61) rewrites or splits it.
+  attempt_cap: 0,
 };
 
 /** What the retried run does about each cause, for the fang's retry brief. */
@@ -63,6 +66,8 @@ export const REMEDY: Record<BlockCause, string> = {
   budget_exhausted: "The run used its token budget and its one extension.",
   stalled:
     "The run made no progress for too long, even after a nudge, so boros stopped it and kept its work on the branch. Check what is there and continue from it; avoid whatever hung (a command that never ends, a watcher, a prompt waiting for input).",
+  attempt_cap:
+    "The run reached the attempt cap twice, even after a wrap-up: the card is likely too big for one attempt. Finish only what is closest to done, or report blocked with the smaller cards it needs.",
 };
 
 /** The note of a retry given back because main was red when the card stopped (FIX-110). */

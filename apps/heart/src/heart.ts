@@ -76,6 +76,9 @@ import { type Build, readBuild } from "./server/health";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
 import { StatusBoard } from "./status/board";
+import { DbStepJournal } from "./supervision/journal";
+import { PsProcessTable } from "./supervision/processes";
+import { SessionSupervision } from "./supervision/sessions";
 import { SweepLedger } from "./sweep/ledger";
 import { heartService } from "./update/heart-service";
 import { blockedReleases } from "./update/release-checkout";
@@ -421,6 +424,14 @@ export class Heart extends mixins<HeartMethods>(
       inspector: (project) => this.inspectorTools(project),
       apiKeys: this.apiKeys,
       supervisor: d.supervisor,
+      // Fangs, chews and judges are supervised (HEART-122), on the real clock: a stall is measured in real time.
+      supervision: new SessionSupervision({
+        processes: new PsProcessTable(),
+        journal: new DbStepJournal(d.db),
+        settings: () => d.settings.get().supervision,
+        checkpoint: (sessionId) => this.runner.checkpointAttempt(sessionId),
+        warn: (m) => this.d.log?.warn(m),
+      }),
       lost: (info, why) =>
         this.notify(
           "heart.problem",

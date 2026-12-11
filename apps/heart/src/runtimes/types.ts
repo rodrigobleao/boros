@@ -72,6 +72,10 @@ export type AgentEvent =
   | { type: "session"; runtimeSessionId: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; summary: string }
+  /** The agent's own process, for a runtime that knows it (HEART-122): its tools run under it. */
+  | { type: "process"; pid: number }
+  /** The running tool's output so far, in bytes, for a runtime that streams it (HEART-122). */
+  | { type: "tool_output"; bytes: number }
   | { type: "llm_call"; call: LlmCall }
   | {
       type: "result";
