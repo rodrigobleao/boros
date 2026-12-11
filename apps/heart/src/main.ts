@@ -242,7 +242,17 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
       log.info(`No device paired yet. Pairing code: ${passkeys.newPairingCode()} (valid 10 minutes)`);
   });
   injectWebSocket(server);
-  const shutdown = async () => {
+  let stopping = false;
+  const shutdown = async (signal: "SIGTERM" | "SIGINT") => {
+    if (stopping) return;
+    stopping = true;
+    // Every running card's work is committed on its branch and its checkpoint stored first: after the restart it
+    // resumes its session in the same worktree (HEART-118).
+    await heart
+      .checkpointForExit(signal)
+      .catch((e: unknown) =>
+        log.error(`checkpoint before ${signal} failed: ${e instanceof Error ? e.message : String(e)}`),
+      );
     heart.stop();
     // The sessions keep running in the supervisor for the next heart.
     heart.sessions.detach();
@@ -253,8 +263,8 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     db.close();
     process.exit(0);
   };
-  process.on("SIGINT", () => void shutdown());
-  process.on("SIGTERM", () => void shutdown());
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
   return heart;
 }
 
