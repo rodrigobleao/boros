@@ -806,6 +806,13 @@ export const ApprovalTrain = z.object({
 });
 export type ApprovalTrain = z.infer<typeof ApprovalTrain>;
 
+/** GET /api/projects/:slug/cards: a card as the board shows it. */
+export const BoardCard = Card.extend({
+  /** Board only, never stored (HEART-146): set once a fang or chew session worked on the card. */
+  hasRun: z.boolean().optional(),
+});
+export type BoardCard = z.infer<typeof BoardCard>;
+
 /** Where a card the user drops from an approval batch goes. */
 export const DropTo = z.enum(["ready", "cancelled"]);
 export type DropTo = z.infer<typeof DropTo>;

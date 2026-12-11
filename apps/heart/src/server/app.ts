@@ -772,6 +772,15 @@ export function createApp(d: AppDeps) {
     return details ? c.json(details) : c.json({ error: `${project} has no card ${id}` }, 404);
   });
 
+  // A card's attempts, newest first (HEART-146): the CardHistory schema.
+  app.get("/api/cards/:project/:id/history", async (c) => {
+    const { project, id } = c.req.param();
+    const found = h.projects.list().find((p) => p.slug === project);
+    if (!found) return c.json({ error: `there is no project ${project}, so no card ${id}` }, 404);
+    const history = await h.cardHistory(found, id);
+    return history ? c.json(history) : c.json({ error: `${project} has no card ${id}` }, 404);
+  });
+
   // The event log (ADR 0072), paged by seq. A card's events outlive it, so the card itself is not looked up.
   const eventsOf = (c: Context, slug: string, card?: string) => {
     const query = EventsQuery.safeParse(c.req.query());
