@@ -201,3 +201,48 @@ describe("release lookups", () => {
     await expect(gh.mergeCommit("o/r", 7)).rejects.toThrow("not merged");
   });
 });
+
+describe("reviewPullRequest", () => {
+  const review = { body: "### Review round 1", comments: [{ path: "src/a.ts", line: 3, body: "broken" }] };
+
+  /** A GitHub that records the reviews sent to it and refuses those with line comments when `refuses`. */
+  function reviewing(refuses: number | null) {
+    const gh = GitHub.withToken("test-token");
+    const sent: Array<Record<string, unknown>> = [];
+    gh.octokit.hook.wrap("request", async (_request, options) => {
+      const sentOptions = options as unknown as Record<string, unknown>;
+      const comments = sentOptions.comments as unknown[] | undefined;
+      sent.push(sentOptions);
+      if (refuses && comments)
+        throw new RequestError("Line could not be resolved", refuses, {
+          request: { method: "POST", url: "https://api.github.test/reviews", headers: {} },
+        });
+      return { status: 200, url: options.url, headers: {}, data: {} };
+    });
+    return { gh, sent };
+  }
+
+  it("posts the body and every line comment as one comment review", async () => {
+    const t = reviewing(null);
+    await t.gh.reviewPullRequest("acme/app", 7, { ...review, commit: "abc" });
+    expect(t.sent).toHaveLength(1);
+    expect(t.sent[0]).toMatchObject({
+      pull_number: 7,
+      event: "COMMENT",
+      commit_id: "abc",
+      comments: [{ path: "src/a.ts", line: 3, side: "RIGHT", body: "broken" }],
+    });
+  });
+
+  it("moves the comments into the body when GitHub refuses their lines", async () => {
+    const t = reviewing(422);
+    await t.gh.reviewPullRequest("acme/app", 7, review);
+    expect(t.sent).toHaveLength(2);
+    expect(t.sent[1]?.body).toBe("### Review round 1\n\n**src/a.ts:3**\n\nbroken");
+  });
+
+  it("fails with GitHub's error on any other refusal", async () => {
+    const t = reviewing(404);
+    await expect(t.gh.reviewPullRequest("acme/app", 7, review)).rejects.toThrow("Line could not be resolved");
+  });
+});

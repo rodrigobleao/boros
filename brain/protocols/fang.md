@@ -73,6 +73,15 @@ early integration), renumbering your new migrations as the merge does. When that
 sends them to you in this same session with the conflict protocol: resolve them in your worktree and report again.
 If you cannot, report `blocked` with why: the card stops for `conflict` with your report as the reason.
 
+## Review findings
+
+A review that asks for changes numbers its findings (`[F3]`). Address every one. When one is wrong, change nothing for
+it and say why in the report's `disputes`; the next review decides. A finding you dispute without a reason stays open.
+
+```boros-report
+{"status": "done", "summary": "…", "disputes": [{"finding": "F3", "why": "the filter is what criterion 2 asks"}]}
+```
+
 ## After a failed CI
 
 A card stopped by a failing CI carries a "Failing CI log" section in its later runs: the failing jobs and steps with
