@@ -1,6 +1,7 @@
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
+import { approve, newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
+import { Heart } from "../heart";
 import type { FakeScript } from "../runtimes/fake";
 import { DbStepJournal } from "../supervision/journal";
 import { IDLE_ANOMALY_MS } from "./anomaly";
@@ -117,22 +118,35 @@ describe("autopilot in the heart's tick (FIX-61)", () => {
 });
 
 describe("autopilot: cards blocked before it existed (FIX-189)", () => {
-  it("puts a card blocked before the feature existed on the ladder at the first tick, without any seen row", async () => {
+  /** The heart restarts on code with the autopilot, on a database where it never ran. */
+  async function updated(t: Awaited<ReturnType<typeof heartWith>>) {
+    // The card is in the card cache, blocked, as on the database of a heart that ran before the autopilot existed.
+    await t.heart.cards(t.project);
+    t.db.run("DELETE FROM autopilot_seen");
+    t.db.run("DELETE FROM kv WHERE key = 'autopilot.first-start'");
+    stopHeart();
+    const heart = new Heart(t.heart.d);
+    replaceHeart(heart);
+    return heart;
+  }
+
+  it("puts a card blocked before the feature existed on the ladder at the first tick after the update", async () => {
     const t = await heartWith({ respond: () => approve }, "blocked");
-    // Blocked before the autopilot: no recovery record, and its migration never saw it.
-    expect(t.db.get("SELECT 1 AS x FROM autopilot_seen WHERE card_id = 'APP-1'")).toBeUndefined();
-    await t.later(0);
+    const heart = await updated(t);
+    await heart.tick();
+    await heart.autopilot.settled();
     expect(t.status()).toBe("ready");
-    expect(t.heart.autopilot.store.last("app", "APP-1", "unrecorded")?.step).toBe("rewrite");
+    expect(heart.autopilot.store.last("app", "APP-1", "unrecorded")?.step).toBe("rewrite");
   });
 
-  it("gives a card blocked after its first pass the grace", async () => {
+  it("gives a card blocked after the update the grace", async () => {
     const t = await heartWith({ respond: () => approve }, "ready");
-    await t.later(0);
+    const heart = await updated(t);
     const card = t.backend.cards.get("app/APP-1");
     if (!card) throw new Error("APP-1 is missing");
-    await t.heart.setCardStatus(t.project, card, "blocked");
-    await t.later(0);
+    await heart.setCardStatus(t.project, card, "blocked");
+    await heart.tick();
+    await heart.autopilot.settled();
     expect(t.status()).toBe("blocked");
   });
 });

@@ -24,6 +24,7 @@ export type LadderStep = (typeof LADDER_STEPS)[number] | "ask";
 export const LADDER_GRACE_MS = 2 * 60 * 60_000;
 /** When a card blocked before the autopilot's first pass counts as seen: long past any grace (FIX-189). */
 const LONG_AGO = "1970-01-01T00:00:00.000Z";
+const FIRST_START = "autopilot.first-start";
 /** The same card never climbs twice for the same situation within this window. */
 export const LADDER_WINDOW_MS = 24 * 60 * 60_000;
 
@@ -178,22 +179,19 @@ export class LadderStore {
   }
 
   /**
-   * The autopilot's first pass over a project (FIX-189): every card blocked before it is seen "long ago", so it climbs
-   * at once instead of waiting a grace from the update. Cards already seen keep their time. Once per project: returns
-   * whether this was the first pass.
+   * The autopilot's first start on this database (FIX-189): every card the card cache holds as blocked is seen "long
+   * ago", so it climbs at the first tick instead of waiting a grace from the update, whatever the cache held when the
+   * autopilot's migration ran. Runs before any tick, so no card blocked by this heart is mistaken for an older one.
+   * Cards already seen keep their time. Once per database: returns whether it ran.
    */
-  firstPass(project: string, blocked: readonly string[]): boolean {
-    const key = `autopilot.first-pass:${project}`;
-    if (this.db.kvGet(key)) return false;
+  firstStart(): boolean {
+    if (this.db.kvGet(FIRST_START)) return false;
     this.db.tx(() => {
-      for (const card of blocked)
-        this.db.run(
-          "INSERT OR IGNORE INTO autopilot_seen (project, card_id, seen_at) VALUES (?, ?, ?)",
-          project,
-          card,
-          LONG_AGO,
-        );
-      this.db.kvSet(key, this.now().toISOString());
+      this.db.run(
+        "INSERT OR IGNORE INTO autopilot_seen (project, card_id, seen_at) SELECT project, id, ? FROM cards WHERE status = 'blocked'",
+        LONG_AGO,
+      );
+      this.db.kvSet(FIRST_START, this.now().toISOString());
     });
     return true;
   }

@@ -30,6 +30,8 @@ export class Autopilot {
 
   constructor(private readonly d: AutopilotDeps) {
     this.store = new LadderStore(d.db, d.now);
+    // Cards blocked before the autopilot first ran climb at the first tick (FIX-189).
+    this.store.firstStart();
     this.stalls = new CardStallWatch({ ...d.stall, db: d.db, now: d.now });
     this.idle = new IdleAnomalyCheck(d.now);
   }
@@ -60,13 +62,7 @@ export class Autopilot {
           this.d.problem(e, `reading ${project.slug}'s cards for the autopilot`);
           return null;
         });
-        if (!cards) continue;
-        // Cards blocked before the autopilot's first pass climb at once, whatever the cache held at its migration.
-        this.store.firstPass(
-          project.slug,
-          cards.filter((c) => c.status === "blocked").map((c) => c.id),
-        );
-        all.push(...(await climb(deps, project, cards)));
+        if (cards) all.push(...(await climb(deps, project, cards)));
       }
       return all;
     })()
