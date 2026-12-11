@@ -6,6 +6,16 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.15] - 2026-12-11
+
+### Added
+
+- A finding or card that duplicates an open one joins it instead of creating another (HEART-109)
+
+### Fixed
+
+- Flaky CI on boros's main: apps/heart/src/heart.test.ts (FIX-200)
+
 ## [0.4.14] - 2026-12-11
 
 ### Added
