@@ -30,17 +30,24 @@ export type ChecksRunner = (args: {
   command: string;
   /** The attempt's sandbox: the agent wrote the code the checks run. */
   policy: SandboxPolicy;
-}) => Promise<{ ok: boolean; output: string }>;
+}) => Promise<{ ok: boolean; output: string; timedOut?: boolean }>;
 
 /** macOS's Seatbelt launcher: eval runs refuse to start without it. */
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
+/** How long one run of the checks may take; generous, as a project's whole suite is slow on a loaded machine. */
+export const CHECKS_TIMEOUT_MS = 60 * 60_000;
+
 /**
  * The checks as a shell command under `sandbox-exec`, with the attempt's policy as its profile: they run code and
  * tests an agent wrote, so they never see the eval suite, the source repository or the user's secrets. Only the
- * policy's variables, PATH, HOME and LANG reach the command (no token from the heart's environment).
+ * policy's variables, PATH, HOME and LANG reach the command (no token from the heart's environment). A command
+ * still running after `timeoutMs` is killed with everything it started, and fails.
  */
-export function sandboxedChecks(sandboxExec: string = SANDBOX_EXEC): ChecksRunner {
+export function sandboxedChecks(
+  sandboxExec: string = SANDBOX_EXEC,
+  timeoutMs: number = CHECKS_TIMEOUT_MS,
+): ChecksRunner {
   return async ({ cwd, command, policy }) => {
     const env: Record<string, string> = { CI: "1" };
     for (const name of ["PATH", "HOME", "LANG"]) {
@@ -53,8 +60,14 @@ export function sandboxedChecks(sandboxExec: string = SANDBOX_EXEC): ChecksRunne
       all: true,
       extendEnv: false,
       env: { ...env, ...policy.env },
+      timeout: timeoutMs,
+      // The command's own processes hold its output open: killing only the shell would still hang.
+      killDescendants: true,
     });
-    return { ok: r.exitCode === 0, output: r.all ?? "" };
+    const output = r.all ?? "";
+    if (!r.timedOut) return { ok: r.exitCode === 0, output };
+    const note = `checks timed out after ${timeoutMs} ms: ${command}`;
+    return { ok: false, output: `${output}\n${note}`, timedOut: true };
   };
 }
 
@@ -295,10 +308,15 @@ async function runAttempt(
       allowWebSearch: false,
       tempDir,
     });
-    result.checksPassed = (await checks({ cwd: worktree, command, policy })).ok;
+    const passes = async (): Promise<boolean> => {
+      const r = await checks({ cwd: worktree, command, policy });
+      if (r.timedOut) throw new Error(`the checks timed out: ${command}`);
+      return r.ok;
+    };
+    result.checksPassed = await passes();
     if (result.checksPassed) {
       for (const t of c.hiddenTests) writeInside(worktree, t.path, t.content);
-      result.hiddenPassed = (await checks({ cwd: worktree, command, policy })).ok;
+      result.hiddenPassed = await passes();
     }
     result.passed = result.checksPassed && result.hiddenPassed && result.unexpectedFiles.length === 0;
   } catch (e) {
