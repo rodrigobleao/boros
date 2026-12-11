@@ -6,6 +6,16 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-11
+
+### Added
+
+- Event log: card status changes and stops write one event in their transaction (HEART-137)
+
+### Fixed
+
+- Optimistic edit compares only priorityCritical (FIX-201)
+
 ## [0.4.17] - 2026-12-11
 
 ### Added
