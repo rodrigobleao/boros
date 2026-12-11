@@ -6,6 +6,19 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.24] - 2026-12-11
+
+### Added
+
+- Digest hygiene: pinned one-way decisions, weekly summary of old provisional decisions, batch accept (HEART-147)
+- Spec action schema and spec writer validated by the HEART-44 reader (HEART-63)
+- The heart promotes backlog cards that ready cards depend on, and the next wave when one is nearly done (HEART-148)
+- Serve a card's run history and mark cards that have run on the board (HEART-146)
+
+### Fixed
+
+- Board actions do not URL-encode the card id (FIX-214)
+
 ## [0.4.23] - 2026-12-11
 
 ### Added
