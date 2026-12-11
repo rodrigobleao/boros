@@ -9,6 +9,7 @@ import type { Footprint } from "../janitor/footprint";
 import type { Notifier } from "../notifications/notifier";
 import type { BorosPaths } from "../paths";
 import type { LoadSignals } from "../scheduler/parallel";
+import type { QueuePicture } from "../scheduler/queue-holders";
 import type { SchedulingInput } from "../scheduler/select";
 import type { Build } from "../server/health";
 import type { SessionManager } from "../sessions/manager";
@@ -80,6 +81,8 @@ export interface SchedulingView {
   allows(project: string, card: Card): boolean;
   /** Why the heart holds the card for a reason the scheduler's functions do not know, or null. */
   hold(project: string, card: Card): string | null;
+  /** The project's slots against scheduler.maxAgents and the files holding its queue, from planBatch (HEART-161). */
+  queue?(project: string, cards: Card[]): QueuePicture;
 }
 
 /** One tool of a group, before the registry adds paging, masking and input validation. */

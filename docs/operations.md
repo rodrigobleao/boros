@@ -559,6 +559,13 @@ starts a card respects reservations: eat, Self-consumption, a resumed card, an u
 `bite <id>`, which answers with the reservation instead of starting the card. Cards that touch no reserved file keep
 filling free slots, and two aged cards on the same files start in their priority order.
 
+To see where the queue is stuck, `boros status <project>` (rattle), the project's status file (`cards.md`, under
+`## Queue`) and the inspector's `inspect_scheduler` show the agent slots the project uses against
+`scheduler.maxAgents` (and how many every project uses), then the files that hold the most Ready cards, up to five,
+each with the cards waiting on it and the card holding it: a running card whose end frees it, or an aged card the file
+is reserved for (`src/heart.ts: held by FIX-23; waiting: HEART-106, HEART-110`). The holders are the scheduler's own
+planBatch decision over every Ready card it could pick, whether the project eats or not (HEART-161).
+
 Write scopes follow the code (FIX-107). Before each tick plans, and again whenever a card starts (eat, `bite <id>`
 on a project that is not eating, a resume after a restart, an express fix), a Ready card's plain paths (never globs, never other repositories' paths) are read against the project's default
 branch, counting only merges since the card was planned or last refreshed:
