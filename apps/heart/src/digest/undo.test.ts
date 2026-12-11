@@ -266,3 +266,49 @@ describe("undoing operator actions (HEART-77)", () => {
     expect(t.sent).toEqual([]);
   });
 });
+
+describe("undoing operator card actions (HEART-156)", () => {
+  /** An entry recorded with `before`, undone against `current`; what the undo restored. */
+  function recorded(action: UndoEntry["action"], before: Card | null, current: Card) {
+    const log = new UndoLog(new Db(":memory:"));
+    log.record({ project: "app", card: "APP-1", action, summary: `${action} for a reason`, before });
+    const restored: Card[] = [];
+    const cancelled: string[] = [];
+    const deps: UndoDeps = {
+      log,
+      project: () => ({ slug: "app" }) as Project,
+      findCard: async () => current,
+      running: () => false,
+      cancel: async (_project, c) => {
+        cancelled.push(c.id);
+      },
+      restore: async (_project, c) => {
+        restored.push(c);
+      },
+      retry: async () => {},
+      setStatus: async () => {},
+      comment: async () => {},
+    };
+    return { log, restored, cancelled, undo: () => undoAction(deps, "U-1") };
+  }
+
+  it("records a reply to a reviewer without undo: it stays sent", async () => {
+    const t = recorded("reply_reviewer", null, card("in_progress"));
+    expect(t.log.get("U-1")?.entry.undoable).toBe(false);
+    await expect(t.undo()).rejects.toThrow(
+      "U-1 (reply_reviewer) cannot be undone: a reply to a reviewer stays sent",
+    );
+  });
+
+  it("gives a card its previous version back when its version change is undone", async () => {
+    const t = recorded("update_card", card("ready"), { ...card("ready"), version: "v2" });
+    await t.undo();
+    expect(t.restored.map((c) => c.version)).toEqual(["v1"]);
+  });
+
+  it("cancels a card retried with an instruction when the retry is undone", async () => {
+    const t = recorded("retry_card", card("blocked"), card("ready"));
+    await t.undo();
+    expect(t.cancelled).toEqual(["APP-1"]);
+  });
+});

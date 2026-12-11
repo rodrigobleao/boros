@@ -340,6 +340,8 @@ export const AUDITED_ACTIONS = [
   "close_card",
   "retry_card",
   "reply_fang",
+  // A reply to a card's waiting reviewer (HEART-156): like reply_fang, it stays sent.
+  "reply_reviewer",
   // One entry for every card it changed (HEART-136): `card` lists their ids, separated by ", ".
   "set_priority",
   // The user's own actions on the sweep ledger from the digest (HEART-126): undone like a head's.
@@ -359,10 +361,15 @@ export const AuditedAction = z.enum(AUDITED_ACTIONS);
 export type AuditedAction = z.infer<typeof AuditedAction>;
 
 /**
- * Audited actions listed without undo: a reply stays sent, a bitten card is stopped by cancelling it, and quota pauses
+ * Audited actions listed without undo: a reply (to a fang or a reviewer) stays sent, a bitten card is stopped by cancelling it, and quota pauses
  * a resume ended come back by themselves when the quota is used up.
  */
-export const IRREVERSIBLE_ACTIONS: readonly AuditedAction[] = ["reply_fang", "bite", "resume_quota"];
+export const IRREVERSIBLE_ACTIONS: readonly AuditedAction[] = [
+  "reply_fang",
+  "reply_reviewer",
+  "bite",
+  "resume_quota",
+];
 
 /** One executed head action in the undo log. */
 export const UndoEntry = z.object({
@@ -372,7 +379,7 @@ export const UndoEntry = z.object({
   action: AuditedAction,
   /** What the head did, as the user reads it. */
   summary: z.string(),
-  /** An IRREVERSIBLE_ACTIONS entry (a reply to a fang, a bite, a quota resume) is listed without undo. */
+  /** An IRREVERSIBLE_ACTIONS entry (a reply to a fang or a reviewer, a bite, a quota resume) is listed without undo. */
   undoable: z.boolean(),
   at: z.string(),
   undoneAt: z.string().nullable(),

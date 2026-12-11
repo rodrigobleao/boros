@@ -203,6 +203,25 @@ export class HeartActions {
         note(projectSlug, `Answered ${action.card}'s fang (${entry.id} in the digest).`);
         return;
       }
+      case "reply_reviewer": {
+        const project = this.ownProject(projectSlug);
+        const { card } = await this.actionCard(project, action);
+        const reviewer = this.runner.reviewerWaiting(project.slug, card.id);
+        if (!reviewer)
+          throw new Error(`no reviewer of ${card.id} waits for an answer: there is no reviewer to answer`);
+        this.sessionMessage(project.slug, reviewer, "Answer from the boros chat:");
+        if (!this.runner.deliverReply(reviewer, action.text))
+          throw new Error(`${card.id}'s reviewer stopped waiting before the answer reached it`);
+        const entry = this.audit(
+          project.slug,
+          card.id,
+          "reply_reviewer",
+          describeAction({ ...action, card: card.id }),
+          null,
+        );
+        note(projectSlug, `Answered ${card.id}'s reviewer (${entry.id} in the digest).`);
+        return;
+      }
       case "cancel_card": {
         const project = this.ownProject(projectSlug);
         const card = await this.unfinishedCard(project, action.card);
@@ -246,12 +265,11 @@ export class HeartActions {
         const project = this.ownProject(projectSlug);
         const before = await this.findCard(project, action.card);
         const from = action.from ?? "branch";
-        const { branch, found, closed } = await this.retryCard(
-          project.slug,
-          action.card,
-          action.reason,
-          from,
-        );
+        // The instruction reaches the fang in its retry brief, next to why the card is retried (HEART-156).
+        const reason = action.instruction
+          ? `${action.reason}\n\n**Instruction:** ${action.instruction}`
+          : action.reason;
+        const { branch, found, closed } = await this.retryCard(project.slug, action.card, reason, from);
         const entry = this.audit(project.slug, action.card, "retry_card", describeAction(action), before);
         const where =
           from === "scratch"

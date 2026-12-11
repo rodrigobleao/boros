@@ -180,7 +180,8 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   the card's own id when a head action writes it, reads a stored reference as the card it names when it caches the
   cards, and every scheduler dependency check (readiness, preflight, cycles, critical path, backlog promotion) resolves
   references the same way. The card a head action acts on (`retry_card`, `cancel_card`, `update_card`,
-  `promote_card`, `reply_fang`) is resolved the same way before the action runs (HEART-152). An unknown reference, or
+  `promote_card`, `reply_fang`, `reply_reviewer`) is resolved the same way before the action runs (HEART-152,
+  HEART-156). An unknown reference, or
   a bare `#12` that two repositories of the project have, is rejected with the reason, which the head is told.
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).
@@ -342,7 +343,10 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    once on the issue.
 7. A **chew** session reviews. Only blocking findings that cite evidence or a rule, and that a separate verifier
    session confirms against the code, go back to the fang, up to the configured rounds (ADR 0048). Nits are posted as
-   one comment on the PR, pre-existing problems become follow-up cards; neither starts a round.
+   one comment on the PR, pre-existing problems become follow-up cards; neither starts a round. A reviewer that
+   cannot judge without an answer ends its turn with a `boros-question` block instead of its verdict and waits, like
+   a fang that asked, until the head's `reply_reviewer` or the user in its tab answers, or the stall time
+   (`supervision.stallMinutes`) passes; then it gives its verdict (HEART-156).
 8. High-risk cards wait for your approval when `quality.approvalRisks` holds `high` (Face ID / Touch ID). A card
    whose write scope can touch one of its project's own protected patterns (`scope.projects[<slug>]` in the
    settings; for boros: Constitution, defaults, sandbox, scheduler, merge rules, scope widening, update, safety,

@@ -168,7 +168,8 @@ A `dependsOn` (of `create_cards`, `update_card` or `promote_card`) names an exis
 `repo#12`, or by its old `AREA-N` id: all of them resolve to the same card, and the heart stores the card's own id
 (ADR 0035). In a project with several repositories, a bare `#12` that two of them have is rejected as ambiguous: write
 `repo#12`. An unknown reference is rejected with the reason. The same holds for the card that `retry_card`,
-`cancel_card`, `update_card`, `promote_card` and `reply_fang` act on: name it `#12`, `repo#12` or by its old id.
+`cancel_card`, `update_card`, `promote_card`, `reply_fang` and `reply_reviewer` act on: name it `#12`, `repo#12` or
+by its old id.
 
 Each action of a message runs once: the same block written twice in it is one action. An action whose effect is
 already in place (cancelling a cancelled card, closing a done one) succeeds and says so: do not send it again.
@@ -199,6 +200,10 @@ Tell the user what was not run and why.
 ```
 
 ```boros-action
+{"action": "reply_reviewer", "card": "WEB-1", "text": "the new flag is in scope: criterion 2 asks for it"}
+```
+
+```boros-action
 {"action": "cancel_card", "card": "WEB-2", "reason": "duplicate of WEB-1"}
 ```
 
@@ -216,6 +221,14 @@ Tell the user what was not run and why.
 
 ```boros-action
 {"action": "retry_card", "card": "WEB-5", "reason": "the user wants a different approach", "from": "scratch"}
+```
+
+```boros-action
+{"action": "retry_card", "card": "WEB-3", "reason": "the build tool is installed now", "instruction": "run the build before the tests"}
+```
+
+```boros-action
+{"action": "update_card", "card": "WEB-6", "reason": "it ships with the next release", "changes": {"version": "v0.5"}}
 ```
 
 ```boros-action
@@ -381,6 +394,14 @@ Act on them instead of telling the user to do it by hand:
 
 - `reply_fang` answers a fang waiting for a decision, with the answer the user agreed or one that only
   repeats what is already decided. Never take a decision for the user.
+- `reply_reviewer` answers a card's reviewer (chew) that waits for an answer: a reviewer that cannot judge the change
+  without knowing something asks a question instead of its verdict (the user is notified, `<card>'s reviewer asks`,
+  and the reviewer's tab shows it), and your answer reaches it as `reply_fang`'s reaches a fang (the user may also
+  answer in the reviewer's tab). Answer only what
+  the card, its decisions or the user already settled; it is not a way to argue a finding away. Refused, with the
+  reason, when no reviewer of the card waits. A reviewer nobody answers within the stall time
+  (`supervision.stallMinutes`) gives its verdict with what it has. A reply stays sent: the digest lists it without
+  undo.
 - `cancel_card` for duplicates and cards the user no longer wants. Its unfinished work stays on its branch.
 - `close_card` closes an unfinished card as done when its fix is already on the default branch (merged by hand, by a
   rescue or with another card). `commit` is the SHA (7 to 40 hex characters) of the commit that holds the fix; the
@@ -393,12 +414,15 @@ Act on them instead of telling the user to do it by hand:
   branch is on the remote always continues on it, whatever put it back in Ready (a restart, a recovery, a retry): its
   pull request is never overwritten. Only `"from": "scratch"` starts it over: its open pull request is closed with a
   comment, its branch is kept, and the next run starts a new branch from the default branch. Use it only when the
-  user asks to throw the earlier work away.
+  user asks to throw the earlier work away. An optional `instruction` tells the fang what to do differently this time
+  (`"run the build before the tests"`): its retry brief carries it next to the `reason`, and both are in the digest,
+  whose undo cancels the card. Only a blocked card is retried; any other status is refused with the reason.
 - `promote_card` moves a backlog card to Ready with the fields its interview decided (see "Backlog cards").
 - `keep_card` ends a backlog card's interview without promoting it: the reason is recorded on the card and listed in
   the digest. It changes none of the card's fields.
 - `update_card` changes `title`, `description`, `descriptionAppend`, `acceptance`, `dependsOn`, `consumes`, `produces`, `writeScope`,
-  `tokenBudget`, `priority`, `rank` (`null` removes it) or, in the backlog, `lane` of an unfinished card (a backlog card takes only some
+  `tokenBudget`, `priority`, `rank` (`null` removes it), `version` (the release the card belongs to, its issue's
+  milestone, one word such as `v0.5`) or, in the backlog, `lane` of an unfinished card (a backlog card takes only some
   of them, see "Backlog cards"); the issue is rewritten and a running card picks the change up. Each list you send
   replaces the card's whole list: start from the one in the status file and add to it. `description` replaces the
   whole text too: to add to a card's description, send `descriptionAppend` with only the new text (never both).
@@ -421,7 +445,7 @@ project) instead of working around it. A Ready card whose `consumes` no card pro
 (the status file says why) while every other card runs: fix its `consumes` with `update_card`.
 
 Each one runs at once and is listed in the project's digest, where the user audits it and may undo it (a reply to a
-fang cannot be undone). Say in one line why you do it. Whether a merge waits for the user's Face ID follows
+fang or a reviewer cannot be undone). Say in one line why you do it. Whether a merge waits for the user's Face ID follows
 `quality.approvalRisks` (a card whose risk is listed there waits; with `[]` nothing does), and the user restarts the
 heart: you can do neither.
 
