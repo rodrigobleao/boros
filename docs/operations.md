@@ -132,6 +132,10 @@ for the scope. Once the scope is there, the first time boros lists a project's c
 milestones and dependencies, deletes its `status:*`, `type:*`, `risk:*`, `version:*`, `backlog:*` and
 `priority:critical` labels, and adds one entry to the project's digest.
 
+A closed issue's closing reason wins over its board status: when boros lists the cards and finds a closed issue whose
+board still says `ready`, `in_progress` or another status, it sets the board to `done` (closed as completed) or
+`cancelled` (closed as not planned) (FIX-131).
+
 The heart and the operator share that token, so they share its GitHub rate limits: 5,000 GraphQL points an hour and
 a secondary limit on bursts of calls. Scripts and agents that loop over `gh` on the same account (reading many
 issues, editing many board fields) can push the heart past the secondary limit; the card reconcile then fails every
@@ -508,6 +512,10 @@ deleted file's content went nowhere clearly, or the refresh would leave the card
 nothing is added to a scope without that decision. On the first boot with FIX-107, every backlog and Ready card of
 each project is refreshed once (kv `scope-refresh.once:<project>`); a backlog card's unclear paths are dropped
 instead of asked about, since it is planned again when promoted.
+
+A refresh changes only the write scope of the card as boros knows it when it saves, never its status: a card that
+was closed (done or cancelled) while the refresh read git or waited for the judge is left untouched, issue and board
+alike, and a card whose scope was edited meanwhile is refreshed again at the next pass (FIX-131).
 
 ### Quota readings
 
