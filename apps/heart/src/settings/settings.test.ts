@@ -101,6 +101,11 @@ describe("SettingsStore", () => {
     expect(s.get().alwaysFeasting.weeklyReserve).toBe(0.2);
   });
 
+  it("ships the wave promotion threshold, at 3 open cards (HEART-148)", () => {
+    const { s } = store();
+    expect(s.get().scheduler.wavePromoteAt).toBe(3);
+  });
+
   it("ships the circuit breaker thresholds, a level for breaker.opened and the safety module as protected (HEART-36)", () => {
     const { s } = store();
     expect(s.get().safety.breakers).toEqual({

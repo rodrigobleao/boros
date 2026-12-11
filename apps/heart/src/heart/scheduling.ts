@@ -20,6 +20,7 @@ import { isCriticalFix, pickPreemptable } from "../scheduler/express";
 import { memoryInUse } from "../scheduler/machine";
 import { decideParallelism, diskLimit, type LoadSignals } from "../scheduler/parallel";
 import { unproducedContracts } from "../scheduler/preflight";
+import { type Promotion, planPromotions } from "../scheduler/promotion";
 import { type QueueLine, queueEntries } from "../scheduler/ready-queue";
 import { parseScope, type Scope } from "../scheduler/scope";
 import {
@@ -32,6 +33,7 @@ import {
   type SchedulingInput,
   type Want,
 } from "../scheduler/select";
+import { HeadAction } from "../sessions/protocol";
 import { ADOPT, HEART_CARD, LESSONS, RESCUE } from "./support";
 
 /** Block causes whose retry only runs CI again: they wait while a CI incident pauses the project (FIX-97). */
@@ -72,6 +74,27 @@ function retriesOf(heart: Heart): { preparing: Set<string>; ended: number } {
   const runs = { preparing: new Set<string>(), ended: 0 };
   retryRuns.set(heart, runs);
   return runs;
+}
+
+/**
+ * Automatic backlog promotions per heart (HEART-148): the projects promoting now (ticks overlap) and what was already
+ * told about cycles and refused promotions, so each is said once.
+ */
+const promotionRuns = new WeakMap<Heart, { busy: Set<string>; told: Set<string> }>();
+
+function promotionsOf(heart: Heart): { busy: Set<string>; told: Set<string> } {
+  const known = promotionRuns.get(heart);
+  if (known) return known;
+  const runs = { busy: new Set<string>(), told: new Set<string>() };
+  promotionRuns.set(heart, runs);
+  return runs;
+}
+
+/** Why boros promoted a card, as its issue comment says. */
+function promotionReason(p: Promotion): string {
+  return p.neededBy
+    ? `${p.neededBy} is Ready and depends on it, directly or through other backlog cards.`
+    : `The ${p.wave} wave starts: the milestone before it is nearly done (\`scheduler.wavePromoteAt\`).`;
 }
 
 /** What each heart's last tick decided that its feast state shows: the agent ceiling and the Always Feasting plan. */
@@ -849,9 +872,14 @@ export class HeartScheduling {
       if (!cards) continue;
       cardsBy.set(p.slug, cards);
       if (reserve) continue;
+      // Backlog cards a Ready card needs, and the next wave once this one is nearly done, become Ready (HEART-148).
+      if (!offline && (await this.promoteBacklog(p, cards))) {
+        const fresh = await this.cards(p).catch(() => null);
+        if (fresh) cardsBy.set(p.slug, fresh);
+      }
       // Write scopes follow the code (FIX-107), in the background: a refresh that reads a long history never holds
       // up the tick (FIX-117). A changed scope wakes the loop; a starting card is refreshed first (launch).
-      this.refreshScopesInBackground(p, cards);
+      this.refreshScopesInBackground(p, cardsBy.get(p.slug) ?? cards);
     }
     const startableIn = (slug: string) =>
       this.pick(cardsBy.get(slug) ?? [], this.economy.eligible(slug)) !== undefined;
@@ -996,6 +1024,70 @@ export class HeartScheduling {
     // The global kill switch: no release reaches GitHub either (HEART-36).
     if (!offline && this.safety.killReason(null) === null) this.releases?.maybeRelease();
     return feast;
+  }
+
+  /**
+   * Promotes the backlog cards boros starts by itself (HEART-148, ADR 0073): the backlog dependencies of Ready cards,
+   * transitively, and the next milestone's near-term backlog once the lowest is nearly done. Each goes through the
+   * head's promote_card (scope cap, risk, audit in the digest) and gets a comment saying why. A dependency cycle and a
+   * card that cannot be promoted are told to the head once. Whether anything was promoted.
+   */
+  async promoteBacklog(this: Heart, project: Project, cards: Card[]): Promise<boolean> {
+    const runs = promotionsOf(this);
+    if (runs.busy.has(project.slug)) return false;
+    const plan = planPromotions(cards, this.d.settings.get().scheduler.wavePromoteAt);
+    const once = (key: string, text: string): void => {
+      if (runs.told.has(key)) return;
+      runs.told.add(key);
+      this.d.log?.warn(`${project.slug}: ${text}`);
+      this.noteForHead(project.slug, text);
+    };
+    for (const cycle of plan.cycles)
+      once(
+        `${project.slug}/cycle/${cycle.join(",")}`,
+        `Backlog cards ${[...cycle, cycle[0]].join(" → ")} depend on one another in a cycle: boros promotes none of them. Break the cycle with update_card.`,
+      );
+    if (plan.promotions.length === 0) return false;
+    runs.busy.add(project.slug);
+    let promoted = false;
+    try {
+      for (const p of plan.promotions) {
+        const c = p.card;
+        const action = HeadAction.safeParse({
+          action: "promote_card",
+          card: c.id,
+          fields: {
+            writeScope: c.writeScope,
+            acceptance: c.acceptance,
+            tokenBudget: c.tokenBudget,
+            risk: c.risk,
+          },
+        });
+        if (!action.success) {
+          once(
+            `${project.slug}/refused/${c.id}`,
+            `${c.id} cannot be promoted by boros (${promotionReason(p)}): ${action.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}. Plan it with promote_card.`,
+          );
+          continue;
+        }
+        try {
+          await this.executeNow(project.slug, action.data, undefined, new Map());
+        } catch (e) {
+          once(
+            `${project.slug}/refused/${c.id}`,
+            `${c.id} cannot be promoted by boros (${promotionReason(p)}): ${e instanceof Error ? e.message : String(e)}`,
+          );
+          continue;
+        }
+        promoted = true;
+        await this.backend
+          .comment(project, c, `### Why boros promoted this card\n\n${promotionReason(p)}`)
+          .catch((e) => this.problem(e, `commenting on ${c.id}'s promotion`));
+      }
+    } finally {
+      runs.busy.delete(project.slug);
+    }
+    return promoted;
   }
 
   /**

@@ -406,6 +406,11 @@ export const SettingsSchema = z.object({
      * above it, and a Ready card above it is split by a replan session before it starts.
      */
     scopeCap: z.number().int().min(1).default(20),
+    /**
+     * When the lowest milestone with open work has fewer open cards than this, the next milestone's near-term
+     * backlog cards are promoted to Ready (HEART-148, delivery waves of ADR 0066). 0 never promotes a wave.
+     */
+    wavePromoteAt: z.number().int().min(0).default(3),
   }),
   quality: z.object({
     maxReviewRounds: z.number().int().min(1),

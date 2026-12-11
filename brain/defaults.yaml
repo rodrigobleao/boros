@@ -185,6 +185,9 @@ scheduler:
   # The most entries a Ready card's write scope may hold: create_cards and promote_card refuse a card above it, and a
   # Ready card above it is split by a replan session into chained cards under it before it starts.
   scopeCap: 20
+  # Delivery waves (ADR 0066): when the lowest milestone with open work has fewer open cards than this, boros promotes
+  # the next milestone's near-term backlog cards to Ready by itself. 0 never promotes a wave.
+  wavePromoteAt: 3
 
 quality:
   maxReviewRounds: 2
