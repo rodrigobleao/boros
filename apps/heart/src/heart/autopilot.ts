@@ -2,6 +2,7 @@ import type { Card, Project } from "@boros/shared";
 import { IDLE_ANOMALY_MS, type IdleOutcome } from "../autopilot/anomaly";
 import type { CardWait } from "../autopilot/stall";
 import type { Heart } from "../heart";
+import { decideParallelism, type LoadSignals } from "../scheduler/parallel";
 import { unproducedContracts } from "../scheduler/preflight";
 import { planBatch, readyQueue } from "../scheduler/select";
 import { HEART_CARD } from "./support";
@@ -102,9 +103,25 @@ export class HeartAutopilot {
    * The 'nothing running' anomaly check (FIX-189), after the tick's starts: an eating project with Ready cards, quota
    * available and nothing running for two minutes starts a card, or files a bug when none can start and nothing
    * explains why. `quiet` (a self-update holding, offline, low disk) is a reason for nothing to start: no anomaly.
+   * Its start respects the same ceiling as any tick start: scheduler.maxAgents across every project and the load
+   * limits (CPU, memory, the merge queue) read from the tick's `signals`; no free slot is a stated reason to wait.
    */
-  checkIdle(this: Heart, projects: Project[], cardsBy: Map<string, Card[]>, quiet: boolean): IdleOutcome[] {
+  checkIdle(
+    this: Heart,
+    projects: Project[],
+    cardsBy: Map<string, Card[]>,
+    quiet: boolean,
+    signals: LoadSignals,
+  ): IdleOutcome[] {
     const outcomes: IdleOutcome[] = [];
+    const limits = this.d.settings.get().scheduler;
+    // Asked for one more agent, whatever the tick counted as startable: a miscount there is what this check catches.
+    const noSlot = (): string | null => {
+      const active = this.activeCount();
+      const decision = decideParallelism(active, 1, signals, limits);
+      if (decision.allowed > active) return null;
+      return `no agent slot is free (${active} running of ${limits.maxAgents}${decision.limitedBy ? `; ${decision.limitedBy}` : ""})`;
+    };
     const resuming = this.resumeList();
     const u = this.economy.snapshot();
     const quotaAvailable = [u.session, u.weekly].every((w) => w.usedPct === null || w.usedPct < 100);
@@ -123,13 +140,14 @@ export class HeartAutopilot {
         },
         {
           start: () => {
+            if (noSlot()) return null;
             const eligible = this.economy.eligible(slug);
             const card = this.pick(cards ?? [], eligible);
             if (!card) return null;
             this.launch(project, card);
             return this.running.has(`${slug}/${card.id}`) ? card : null;
           },
-          why: (card) => this.idleHold(slug, cards ?? [], card),
+          why: (card) => noSlot() ?? this.idleHold(slug, cards ?? [], card),
         },
       );
       if (!outcome) continue;

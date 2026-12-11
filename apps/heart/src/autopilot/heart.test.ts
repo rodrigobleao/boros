@@ -30,10 +30,14 @@ async function heartWith(script: FakeScript, status: Card["status"] = "ready") {
     await env.heart.tick();
     await env.heart.autopilot.settled();
   };
+  /** Move the clock without a tick (for a heart that replaced env.heart). */
+  const forward = (ms: number) => {
+    clock = new Date(clock.getTime() + ms);
+  };
   const status_ = () => env.backend.cards.get("app/APP-1")?.status;
   const comments = () => env.backend.comments.filter((c) => c.card === "APP-1").map((c) => c.body);
   const fangs = () => env.fake.sessions.filter((o) => o.level === "executor");
-  return { ...env, project, bite, later, status: status_, comments, fangs };
+  return { ...env, project, bite, later, forward, status: status_, comments, fangs };
 }
 
 describe("autopilot in the heart's tick (FIX-61)", () => {
@@ -240,6 +244,52 @@ describe("autopilot: the nothing-running anomaly check (FIX-189)", () => {
       t.heart.notifier.list().some((n) => n.event === "heart.problem" && n.title.includes("idle anomaly")),
     );
     expect(t.fangs()).toHaveLength(0);
+  });
+
+  it("starts nothing and files nothing while the machine's load caps new agents", async () => {
+    const t = await heartWith({ respond: () => approve });
+    stopHeart();
+    const heart = new Heart({
+      ...t.heart.d,
+      signals: () => ({ cpu: 0, memory: 1, rateLimitedRecently: false, mergeQueue: 0, freeDiskGb: 100 }),
+    });
+    replaceHeart(heart);
+    heart.economy.setEat("app", "eating", null);
+    await heart.tick();
+    t.forward(IDLE_ANOMALY_MS);
+    const outcomes: string[] = [];
+    const check = heart.checkIdle.bind(heart);
+    heart.checkIdle = (...args) => {
+      const out = check(...args);
+      outcomes.push(...out.map((o) => o.outcome));
+      return out;
+    };
+    await heart.tick();
+    await heart.idle();
+    expect(outcomes).toEqual(["explained"]);
+    expect(t.fangs()).toHaveLength(0);
+    expect(heart.notifier.list().filter((n) => n.event === "heart.problem")).toEqual([]);
+  });
+
+  it("starts nothing while other projects' cards fill scheduler.maxAgents", async () => {
+    const t = await heartWith({ respond: () => approve });
+    t.settings.update({ scheduler: { maxAgents: 1 } });
+    t.heart.economy.next = () => null;
+    let release = () => {};
+    // A card of another project holds the only agent slot.
+    t.heart.running.set(
+      "other/OTHER-1",
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    t.heart.economy.setEat("app", "eating", null);
+    await t.later(0);
+    await t.later(IDLE_ANOMALY_MS);
+    expect(t.heart.running.has("app/APP-1")).toBe(false);
+    expect(t.heart.notifier.list().filter((n) => n.event === "heart.problem")).toEqual([]);
+    t.heart.running.delete("other/OTHER-1");
+    release();
   });
 
   it("does nothing while the project does not eat", async () => {

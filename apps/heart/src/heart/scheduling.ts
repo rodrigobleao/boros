@@ -809,7 +809,7 @@ export class HeartScheduling {
     }
 
     // Ready cards, quota available and nothing running in an eating project: start one, or file the bug (FIX-189).
-    this.checkIdle(projects, cardsBy, holding || diskLow !== null);
+    this.checkIdle(projects, cardsBy, holding || diskLow !== null, signals);
 
     // A project held by a kill switch or an open breaker keeps its eat: its cards start once the hold ends (HEART-36).
     this.economy.finish(slugs, (p) => this.runningIn(p).length > 0 || this.safety.holdsEat(p), states);
