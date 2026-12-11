@@ -1,4 +1,4 @@
-import type { AiEntry, CellResolution, RoutingMatrix, RoutingRow } from "@boros/shared";
+import type { AiEntry, AiPerformance, CellResolution, RoutingMatrix, RoutingRow } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import {
   addChoices,
@@ -6,6 +6,8 @@ import {
   cellName,
   cellRules,
   cellsUsing,
+  figuresText,
+  linkFigures,
   moveLink,
   newAi,
   removalQuestion,
@@ -178,5 +180,47 @@ describe("the routing matrix editor", () => {
       ],
     };
     expect(cellRules(cell)).toEqual(["resting", "family"]);
+  });
+});
+
+describe("the figures of a link", () => {
+  const figures = (patch: Partial<AiPerformance> = {}): AiPerformance => ({
+    ai: "opus",
+    runtime: "claude",
+    model: "opus",
+    role: "fang",
+    successRate: 2 / 3,
+    costPerMergedCardUsd: 1.5,
+    samples: 6,
+    ...patch,
+  });
+
+  it("shows the success rate, the cost per merged card and the sample count", () => {
+    expect(figuresText("fang", figures())).toBe("67% success · $1.50 per merged card · 6 samples");
+  });
+
+  it("says too few without a success rate, and still counts the samples", () => {
+    expect(figuresText("fang", figures({ successRate: null, samples: 1 }))).toBe(
+      "success: too few · $1.50 per merged card · 1 sample",
+    );
+  });
+
+  it("says an unknown cost is unknown, never zero", () => {
+    expect(figuresText("fang", figures({ costPerMergedCardUsd: null }))).toBe(
+      "67% success · cost per merged card: unknown · 6 samples",
+    );
+  });
+
+  it("says a role with no card attribution has no card data", () => {
+    expect(figuresText("mechanical", figures({ role: "mechanical", samples: 0 }))).toBe(
+      "no card data · 0 samples",
+    );
+  });
+
+  it("finds the figures of an AI in a role", () => {
+    const all = [figures(), figures({ role: "chew", samples: 9 })];
+    expect(linkFigures(all, "chew", "opus")?.samples).toBe(9);
+    expect(linkFigures(all, "chew", "codex")).toBeUndefined();
+    expect(linkFigures(undefined, "chew", "opus")).toBeUndefined();
   });
 });

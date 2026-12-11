@@ -103,6 +103,24 @@ export type CatalogueAi = z.infer<typeof CatalogueAi>;
 export const AddableAi = z.object({ runtime: RuntimeId, model: z.string(), authKind: AuthKind });
 export type AddableAi = z.infer<typeof AddableAi>;
 
+/** Roles no session works on a card as: there is nothing to measure for them. */
+export const ROLES_WITHOUT_CARD_DATA: readonly Role[] = ["interview", "handoff", "mechanical"];
+
+/** How an AI of the catalogue did in a role over the last 30 days, by its (runtime, model). */
+export const AiPerformance = z.object({
+  ai: z.string(),
+  runtime: RuntimeId,
+  model: z.string(),
+  role: Role,
+  /** Share of finished attempts that succeeded; null below 3 of them. */
+  successRate: z.number().min(0).max(1).nullable(),
+  /** Its cost in the role per merged card it took part in; null when unknown or none merged. */
+  costPerMergedCardUsd: z.number().min(0).nullable(),
+  /** Finished attempts. */
+  samples: z.number().int().min(0),
+});
+export type AiPerformance = z.infer<typeof AiPerformance>;
+
 /** GET /api/routing */
 export const RoutingState = z.object({
   matrix: RoutingMatrix,
@@ -111,6 +129,11 @@ export const RoutingState = z.object({
   addable: z.array(AddableAi),
   /** Every cell of the matrix as it resolves now. */
   cells: z.array(CellResolution),
+  /**
+   * The measured figures of each AI, for each role whose cells name it. The API always sends them; optional because
+   * the resolver's own state is built without measuring.
+   */
+  performance: z.array(AiPerformance).optional(),
 });
 export type RoutingState = z.infer<typeof RoutingState>;
 
@@ -128,6 +151,8 @@ export type UnusableCell = z.infer<typeof UnusableCell>;
 export const RoutingPreview = z.object({
   cells: z.array(CellResolution),
   unusable: z.array(UnusableCell),
+  /** The figures for the draft's cells, as in GET /api/routing. */
+  performance: z.array(AiPerformance).optional(),
 });
 export type RoutingPreview = z.infer<typeof RoutingPreview>;
 

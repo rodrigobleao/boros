@@ -1,5 +1,6 @@
 import {
   type AiEntry,
+  type AiPerformance,
   type CellResolution,
   EFFORTS,
   type Effort,
@@ -25,6 +26,7 @@ import {
   cellRules,
   columnLabel,
   findCell,
+  linkFigures,
   moveLink,
   newAi,
   RULE_LABELS,
@@ -36,6 +38,7 @@ import {
   unusableWarning,
 } from "../lib/routing";
 import { Modal } from "./Modal";
+import { LinkFigures } from "./routing/LinkFigures";
 
 const field = "min-w-0 rounded-lg border border-border bg-background px-2 py-1";
 const small =
@@ -268,6 +271,8 @@ function Routing({ state, save }: { state: RoutingState; save: Save }) {
     queryFn: () => api<RoutingPreview>("POST", "/api/routing/preview", { matrix: draft }),
   });
   const cells = draft ? preview.data?.cells : state.cells;
+  // A draft may name an AI no saved cell does: its figures come with the preview.
+  const performance = (draft ? preview.data?.performance : undefined) ?? state.performance;
   const names = new Map(state.catalogue.map((c) => [c.ai.id, c.ai]));
   const label = (id: string) => {
     const e = names.get(id);
@@ -312,6 +317,7 @@ function Routing({ state, save }: { state: RoutingState; save: Save }) {
                 role={role}
                 risk={risk}
                 cell={findCell(cells, role, risk)}
+                performance={performance}
                 label={label}
                 onOpen={() => setEditing({ role, risk })}
               />
@@ -342,6 +348,7 @@ function Routing({ state, save }: { state: RoutingState; save: Save }) {
           role={editing.role}
           risk={editing.risk}
           cell={findCell(cells, editing.role, editing.risk)}
+          performance={performance}
           catalogue={state.catalogue.map((c) => c.ai)}
           label={label}
           onChange={setDraft}
@@ -357,6 +364,7 @@ function CellButton({
   role,
   risk,
   cell,
+  performance,
   label,
   onOpen,
 }: {
@@ -364,6 +372,7 @@ function CellButton({
   role: Role;
   risk: Risk | null;
   cell: CellResolution | undefined;
+  performance: AiPerformance[] | undefined;
   label: (id: string) => string;
   onOpen: () => void;
 }) {
@@ -380,11 +389,14 @@ function CellButton({
       }`}
     >
       <span className="text-xs text-muted">{columnLabel(risk)}</span>
-      <span className="min-w-0 break-words">
+      <span className="flex min-w-0 flex-col gap-1">
         {chain.map((id, i) => (
-          <span key={id} className={cell?.pick === id ? "font-semibold" : "text-muted"}>
-            {i > 0 ? " → " : ""}
-            {label(id)}
+          <span key={id} className="min-w-0 break-words">
+            <span className={cell?.pick === id ? "font-semibold" : "text-muted"}>
+              {i > 0 ? "→ " : ""}
+              {label(id)}
+            </span>
+            <LinkFigures role={role} figures={linkFigures(performance, role, id)} />
           </span>
         ))}
       </span>
@@ -409,6 +421,7 @@ function CellEditor({
   role,
   risk,
   cell,
+  performance,
   catalogue,
   label,
   onChange,
@@ -418,6 +431,7 @@ function CellEditor({
   role: Role;
   risk: Risk | null;
   cell: CellResolution | undefined;
+  performance: AiPerformance[] | undefined;
   catalogue: AiEntry[];
   label: (id: string) => string;
   onChange: (m: RoutingMatrix) => void;
@@ -471,6 +485,9 @@ function CellEditor({
                   >
                     Remove
                   </button>
+                </div>
+                <div className="pl-7">
+                  <LinkFigures role={role} figures={linkFigures(performance, role, id)} />
                 </div>
                 {l?.rules.map((r) => (
                   <p key={r.rule} className="pl-7 text-xs text-warning">

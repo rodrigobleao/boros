@@ -10,7 +10,7 @@ import type {
 import type { Db } from "../db/database";
 import { normalizeModel } from "../usage/prices";
 
-const DAY = 86_400_000;
+export const DAY = 86_400_000;
 const RANGE_DAYS: Record<UsageRange, number> = { "24h": 1, "7d": 7, "30d": 30 };
 /** Readings of one window whose reset times differ by less than this are the same window. */
 const RESET_DRIFT_MS = 5 * 60_000;
@@ -31,9 +31,9 @@ interface CallRow {
 }
 
 /** Joins a list of cards, given as one JSON parameter of [project, card] pairs, with its rows by index. */
-const FOR_CARDS = "json_each(?) AS wanted CROSS JOIN";
-const OF_CARD = "json_extract(wanted.value, '$[0]')";
-const CARD_ID = "json_extract(wanted.value, '$[1]')";
+export const FOR_CARDS = "json_each(?) AS wanted CROSS JOIN";
+export const OF_CARD = "json_extract(wanted.value, '$[0]')";
+export const CARD_ID = "json_extract(wanted.value, '$[1]')";
 
 const readyKey = (project: string, card: string) => `usage.ready:${project}/${card}`;
 
@@ -44,7 +44,7 @@ export function recordReady(db: Db, project: string, card: string, status: CardS
 }
 
 /** The cost of a set of calls: unknown (null) when any call of it is, zero for no call. */
-function cost(rows: Array<{ cost_usd: number | null }>): number | null {
+export function cost(rows: Array<{ cost_usd: number | null }>): number | null {
   let total = 0;
   for (const r of rows) {
     if (r.cost_usd === null) return null;
@@ -61,13 +61,32 @@ function median(values: number[]): number | null {
   return sorted.length % 2 === 1 ? hi : ((sorted[mid - 1] ?? hi) + hi) / 2;
 }
 
-function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
+export function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>();
   for (const item of items) {
     const k = key(item);
     groups.set(k, [...(groups.get(k) ?? []), item]);
   }
   return groups;
+}
+
+/** What a total comes to per merged card: unknown with an unknown total or no merged card. */
+export function perCard(total: number | null, cards: number): number | null {
+  return total === null || cards === 0 ? null : total / cards;
+}
+
+/** The merge log's cards merged in a period. */
+export function mergedCards(
+  db: Db,
+  since: Date,
+  until: Date,
+): Array<{ project: string; card: string; at: string }> {
+  return db.all<{ project: string; card: string; at: string }>(
+    `SELECT project, ref AS card, created_at AS at FROM digest_items
+     WHERE kind = 'merged' AND created_at >= ? AND created_at <= ?`,
+    since.toISOString(),
+    until.toISOString(),
+  );
 }
 
 /**
@@ -91,7 +110,7 @@ export class UsageMetricsReader {
       since.toISOString(),
       until.toISOString(),
     ]);
-    const merged = this.merged(since, until);
+    const merged = mergedCards(this.d.db, since, until);
     const quota = this.d.forecasts();
     const inputs = rows.reduce((a, r) => a + r.input_tokens, 0);
     const cached = rows.reduce((a, r) => a + r.cache_read_input_tokens, 0);
@@ -125,15 +144,6 @@ export class UsageMetricsReader {
   }
 
   /** Cards merged in the period, with the instant of their merge. */
-  private merged(since: Date, until: Date): Array<{ project: string; card: string; at: string }> {
-    return this.d.db.all<{ project: string; card: string; at: string }>(
-      `SELECT project, ref AS card, created_at AS at FROM digest_items
-       WHERE kind = 'merged' AND created_at >= ? AND created_at <= ?`,
-      since.toISOString(),
-      until.toISOString(),
-    );
-  }
-
   /** What merged cards cost over their whole life, per merged card, by project, model and phase. */
   private costPerCard(merged: Array<{ project: string; card: string }>): UsageMetrics["costPerCard"] {
     const cardKey = (r: { project: string | null; card_id: string | null }) => `${r.project}/${r.card_id}`;
@@ -147,7 +157,7 @@ export class UsageMetricsReader {
         key,
         cards,
         totalUsd: total,
-        perCardUsd: total === null || cards === 0 ? null : total / cards,
+        perCardUsd: perCard(total, cards),
       };
     };
     const distinct = (items: CallRow[]) => new Set(items.map(cardKey)).size;

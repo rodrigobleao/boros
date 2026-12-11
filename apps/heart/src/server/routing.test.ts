@@ -16,12 +16,20 @@ import type { Heart } from "../heart";
 import { cachedStatus } from "../main";
 import type { RuntimeAdapter, RuntimeStatus } from "../runtimes/types";
 import { SettingsStore } from "../settings/store";
+import type { ModelPerformance } from "../usage-metrics";
 import { createApp } from "./app";
 
 const brain = join(import.meta.dirname, "../../../../brain");
 const window = { usedPct: 40, resetsAt: null, minutes: 300 };
 
-function setup(opts: { elevated?: boolean; installed?: RuntimeId[]; resting?: Record<string, string> } = {}) {
+function setup(
+  opts: {
+    elevated?: boolean;
+    installed?: RuntimeId[];
+    resting?: Record<string, string>;
+    measured?: ModelPerformance[];
+  } = {},
+) {
   const dir = tempDir("routing-api");
   const settings = new SettingsStore({
     defaultsFile: join(brain, "defaults.yaml"),
@@ -36,6 +44,7 @@ function setup(opts: { elevated?: boolean; installed?: RuntimeId[]; resting?: Re
     sessions: {
       cooldowns: { until: (id: string) => (resting[id] ? new Date(resting[id]) : null) },
       restCause: (id: string) => (resting[id] ? "auth" : null),
+      modelPerformance: () => opts.measured ?? [],
     },
     usage: { all: () => usage },
     cardDetails: async (_project: string, id: string) =>
@@ -71,6 +80,40 @@ function setup(opts: { elevated?: boolean; installed?: RuntimeId[]; resting?: Re
 }
 
 describe("GET /api/routing", () => {
+  it("returns the measured figures of each AI for the roles whose cells name it", async () => {
+    const { settings } = setup();
+    const named = settings.get().routing.matrix.fang.default[0];
+    const ai = settings.get().ais.find((e) => e.id === named);
+    if (!ai) throw new Error("the defaults name no AI for fang");
+    const { call } = setup({
+      measured: [
+        {
+          runtime: ai.runtime,
+          model: ai.model,
+          role: "fang",
+          successRate: 0.75,
+          costPerMergedCardUsd: 1.5,
+          samples: 4,
+        },
+      ],
+    });
+    const state = RoutingState.parse((await call("GET", "/api/routing")).body);
+    const performance = state.performance ?? [];
+    expect(performance.find((p) => p.ai === ai.id && p.role === "fang")).toEqual({
+      ai: ai.id,
+      runtime: ai.runtime,
+      model: ai.model,
+      role: "fang",
+      successRate: 0.75,
+      costPerMergedCardUsd: 1.5,
+      samples: 4,
+    });
+    for (const p of performance) {
+      const row = state.matrix[p.role];
+      expect([row.default, row.low, row.medium, row.high].flatMap((c) => c ?? [])).toContain(p.ai);
+    }
+  });
+
   it("returns the matrix, the catalogue with health and quota, the runtimes and what can be added", async () => {
     const { call } = setup({ resting: { "claude-sonnet": "2099-01-01T00:00:00.000Z" } });
     const r = await call("GET", "/api/routing");
