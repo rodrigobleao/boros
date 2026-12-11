@@ -2,7 +2,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card, type CardStatus, type EditCardRequest, type Project } from "@boros/shared";
 import type { Heart } from "../heart";
-import { sameProblem } from "../pipeline/duplicates";
+import {
+  type Candidate,
+  type Match,
+  ProblemMatcher,
+  sameProblem,
+  type Tracked,
+  trackedCard,
+  trackedItem,
+} from "../pipeline/duplicates";
 import { type ReplanResult, replanCard } from "../pipeline/replan";
 import type { RetryFrom } from "../pipeline/runner";
 import { scopeMatcher } from "../pipeline/write-request";
@@ -20,6 +28,7 @@ import type {
   HeadAction,
   ReadyNewCard,
 } from "../sessions/protocol";
+import type { SweepItem } from "../sweep/ledger";
 import { type Triage, triageFindings } from "../sweep/triage";
 import { EDITABLE, HEART_CARD, RUNS_BY_ITSELF } from "./support";
 
@@ -315,14 +324,73 @@ export class HeartCardChanges {
     );
   }
 
+  // ---------- one problem, one place (HEART-109) ----------
+
+  /** What may already track a problem: the unfinished cards of `cards`, then the sweep ledger's items. */
+  trackedProblems(this: Heart, project: Project, cards: Card[]): Tracked[] {
+    return [
+      ...cards.filter((c) => c.status !== "done" && c.status !== "cancelled").map(trackedCard),
+      ...this.sweep.unfinished(project.slug).map(trackedItem),
+    ];
+  }
+
+  /**
+   * File one problem at a time per project: two reports of it never both find nothing and both file it. Match with the
+   * judge before taking it, so that what runs inside asks only about what appeared meanwhile.
+   */
+  filing<T>(this: Heart, project: Project, fn: () => Promise<T>): Promise<T> {
+    return this.serialized(`file:${project.slug}`, fn);
+  }
+
+  /** The problem is already tracked: the card or sweep item hears who else found it, and nothing is created. */
+  async joinProblem(
+    this: Heart,
+    project: Project,
+    tracked: Tracked,
+    source: string,
+    evidence: string,
+  ): Promise<void> {
+    const note = `Also found by ${source}: ${evidence}`;
+    if (tracked.kind === "sweep") {
+      this.sweep.alsoFound(project.slug, tracked.item, note);
+      return;
+    }
+    await this.backend
+      .comment(project, tracked.card, note)
+      .catch((e) =>
+        this.d.log?.warn(
+          `${tracked.ref} could not be told that ${source} found it too: ${e instanceof Error ? e.message : String(e)}`,
+        ),
+      );
+  }
+
+  /** Link a new card to a related but different problem. */
+  async relateCard(this: Heart, project: Project, card: Card, related: Tracked): Promise<void> {
+    const issue = related.kind === "card" && related.card.issue ? ` (#${related.card.issue.number})` : "";
+    await this.backend
+      .comment(project, card, `related: ${related.ref}${issue}`)
+      .catch((e) =>
+        this.d.log?.warn(
+          `${card.id} could not be linked to ${related.ref}: ${e instanceof Error ? e.message : String(e)}`,
+        ),
+      );
+  }
+
+  /** Whether a sweep item still waits, so a bug it records can become a card of its own instead. */
+  waitingItem(this: Heart, project: Project, tracked: Tracked): boolean {
+    if (tracked.kind !== "sweep") return false;
+    const status = this.sweep.get(project.slug, tracked.item)?.status;
+    return status === "open" || status === "judging";
+  }
+
   // ---------- follow-ups ----------
 
   /**
    * Problems a fang found outside its card's scope become FIX-N cards, ready to run: one file each, never a
-   * duplicate of an unfinished card (same problem, in this file or another), never something the card itself may fix.
-   * A plain finding waits for the card that found it. A bug that blocks something (`blocks`) is a critical fix based
-   * on the default branch, so it runs at once; one that blocks every card may also take a running card's slot.
-   * Resolves with the ids of the cards that track the findings.
+   * duplicate of an unfinished card or sweep item (it joins that one instead, HEART-109), never something the card
+   * itself may fix. A plain finding waits for the card that found it. A bug that blocks something (`blocks`) is a
+   * critical fix based on the default branch, so it runs at once; one that blocks every card may also take a running
+   * card's slot. Resolves with the ids of the cards that track the findings.
    */
   async createFollowUps(
     this: Heart,
@@ -332,22 +400,7 @@ export class HeartCardChanges {
     sessionId: string,
     blocks: BugBlocks = "none",
   ): Promise<string[]> {
-    const blocker = blocks !== "none";
-    const tracking: string[] = [];
-    const track = (card: Card) => {
-      if (!tracking.includes(card.id)) tracking.push(card.id);
-      if (blocks === "everything")
-        this.urgent.set(`${project.slug}/${card.id}`, `${project.slug}/${from.id}`);
-    };
     const ownScope = scopeMatcher(from);
-    const all = await this.backend.listCards(project);
-    const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
-    const created: string[] = [];
-    const swept: string[] = [];
-    const duplicateOf = (f: FollowUp, path: string): Card | undefined =>
-      // The fang's own judgement first (it read the code); without one, the titles are compared.
-      (f.duplicateOf ? open.find((c) => c.id === f.duplicateOf) : undefined) ??
-      open.find((c) => sameProblem({ title: f.title, path }, c));
     const candidates = findings.flatMap((f) => {
       const path = f.path.replace(/^\.\//, "");
       const plain =
@@ -356,30 +409,83 @@ export class HeartCardChanges {
       if (ownScope(path)) return []; // the fang may fix it within its own card
       return [{ ...f, path }];
     });
-    // Small findings (docs drift, cleanups) go to the sweep ledger instead of a card (HEART-108); one an open card
-    // already tracks is left to that card.
-    const fresh = candidates.filter((f) => duplicateOf(f, f.path) === undefined);
+    const matcher = new ProblemMatcher(this.judge);
+    const match = async (f: FollowUp, tracked: Tracked[]): Promise<Match> => {
+      // The fang's own judgement first: it read the code.
+      const judged = tracked.find((t) => t.kind === "card" && t.ref === f.duplicateOf);
+      if (judged) return { same: judged };
+      const candidate: Candidate = { title: f.title, paths: [f.path], evidence: f.detail };
+      // The finding is outside the finding card's scope, so only a clear repeat of it counts against that card.
+      const found = await matcher.match(
+        project,
+        candidate,
+        tracked.filter((t) => t.ref !== from.id),
+      );
+      const own = tracked.find((t) => t.ref === from.id);
+      if (!found.same && own && sameProblem(f, { title: from.title, writeScope: from.writeScope }))
+        return { same: own };
+      return found;
+    };
+    // Matched and triaged before filing: the judge may take a while, and other problems must not wait for it.
+    const before = this.trackedProblems(project, await this.backend.listCards(project));
+    const fresh: FollowUp[] = [];
+    for (const f of candidates) if (!(await match(f, before)).same) fresh.push(f);
+    // Small findings (docs drift, cleanups) go to the sweep ledger instead of a card (HEART-108).
     const triage = new Map(
       (await this.triageFollowUps(project, from, fresh, blocks)).map((t, i) => [fresh[i], t] as const),
     );
+    return this.filing(project, () =>
+      this.fileFindings(project, from, candidates, sessionId, blocks, match, triage),
+    );
+  }
+
+  /** The filing half of createFollowUps: join, sweep or create each finding. */
+  async fileFindings(
+    this: Heart,
+    project: Project,
+    from: Card,
+    candidates: FollowUp[],
+    sessionId: string,
+    blocks: BugBlocks,
+    match: (f: FollowUp, tracked: Tracked[]) => Promise<Match>,
+    triage: Map<FollowUp | undefined, Triage>,
+  ): Promise<string[]> {
+    const blocker = blocks !== "none";
+    const tracking: string[] = [];
+    const track = (card: Card) => {
+      if (!tracking.includes(card.id)) tracking.push(card.id);
+      if (blocks === "everything")
+        this.urgent.set(`${project.slug}/${card.id}`, `${project.slug}/${from.id}`);
+    };
+    const all = await this.backend.listCards(project);
+    const tracked = this.trackedProblems(project, all);
+    const created: string[] = [];
+    const swept: string[] = [];
+    const joined: string[] = [];
     for (const f of candidates) {
       const path = f.path;
-      const t = triage.get(f);
-      if (t?.route === "sweep") {
-        swept.push(this.sweepFinding(project, from, f, t));
-        continue;
-      }
-      const same = duplicateOf(f, path);
+      const evidence = `${f.title} (${path}): ${f.detail}`;
+      const { same, related } = await match(f, tracked);
+      // A bug a sweep item records does not wait for a sweep: it becomes a card, and the item ends.
+      const promote = same !== undefined && (blocker || f.kind === "bug") && this.waitingItem(project, same);
       // A blocker parks the card that found it until the card tracking it ends: only a card that runs by itself may
       // track it. One in the backlog (maybe without scope or criteria) or blocked would leave the finder parked.
-      const stalls = blocker && same !== undefined && !RUNS_BY_ITSELF.has(same.status);
-      if (same && !stalls) {
-        // Not a new card: the open one hears of it, with where else it shows.
-        await this.backend
-          .comment(project, same, `### Also found by ${from.id}\n\n${f.title} (${path}): ${f.detail}`)
-          .catch(() => {});
-        if (same.id === from.id) continue;
-        track(blocker ? await this.makeCritical(project, same, from) : same);
+      const stalls = blocker && same?.kind === "card" && !RUNS_BY_ITSELF.has(same.card.status);
+      if (same && !stalls && !promote) {
+        await this.joinProblem(project, same, from.id, evidence);
+        if (same.ref === from.id) continue;
+        joined.push(`${f.title} (${path}): joined ${same.ref}`);
+        if (same.kind === "card")
+          track(blocker ? await this.makeCritical(project, same.card, from) : same.card);
+        continue;
+      }
+      const t = triage.get(f);
+      if (!same && t?.route === "sweep") {
+        const item = this.sweepFinding(project, from, f, t, related);
+        tracked.push(trackedItem(item));
+        swept.push(
+          `${item.title} (${item.path}): ${t.decidedBy === "judge" ? "the judge" : "rule"}, ${t.reason}${related ? ` (related: ${related.ref})` : ""}`,
+        );
         continue;
       }
       const [id = ""] = this.cardIds.assign(
@@ -414,18 +520,28 @@ export class HeartCardChanges {
         risk: effectiveRisk(draft, project.slug),
       });
       await this.backend.comment(project, card, `### Found by ${from.id}\n\n${f.detail}`).catch(() => {});
-      if (same && stalls)
+      if (same?.kind === "card" && stalls)
         await this.backend
           .comment(
             project,
-            same,
-            `### Also found by ${from.id}, as a blocker\n\n${f.title} (${path}): ${f.detail}\n\nThis card is ${same.status}, so the critical fix ${card.id} was filed for it.`,
+            same.card,
+            `### Also found by ${from.id}, as a blocker\n\n${evidence}\n\nThis card is ${same.card.status}, so the critical fix ${card.id} was filed for it.`,
           )
           .catch(() => {});
-      open.push(card);
-      created.push(`${card.id} ${card.title} (${path})`);
+      if (same?.kind === "sweep")
+        this.sweep.close(project.slug, same.item, "promoted", `${card.id} fixes it`);
+      const link = same ?? related;
+      if (link) await this.relateCard(project, card, link);
+      tracked.push(trackedCard(card));
+      created.push(`${card.id} ${card.title} (${path})${link ? ` (related: ${link.ref})` : ""}`);
       track(card);
     }
+    if (joined.length > 0)
+      this.sessionMessage(
+        project.slug,
+        sessionId,
+        `Already tracked, so nothing new was created:\n${joined.map((c) => `- ${c}`).join("\n")}`,
+      );
     if (swept.length > 0) {
       const list = swept.map((c) => `- ${c}`).join("\n");
       await this.backend
@@ -491,14 +607,17 @@ export class HeartCardChanges {
     }
   }
 
-  /** Record a swept finding in the ledger; resolves with how it is listed to the fang and on the card. */
-  sweepFinding(this: Heart, project: Project, from: Card, f: Finding, t: Triage): string {
-    const line = `${f.title} (${f.path}): ${t.decidedBy === "judge" ? "the judge" : "rule"}, ${t.reason}`;
-    const known = this.sweep
-      .open(project.slug)
-      .some((i) => i.path === f.path && i.title.trim().toLowerCase() === f.title.trim().toLowerCase());
-    if (!known) this.sweep.add(project.slug, from.id, f, t);
-    return known ? `${line} (already in the ledger)` : line;
+  /** Record a swept finding in the ledger, with its link to a related problem. */
+  sweepFinding(
+    this: Heart,
+    project: Project,
+    from: Card,
+    f: Finding,
+    t: Triage,
+    related?: Tracked,
+  ): SweepItem {
+    const detail = related ? `${f.detail}\n\nrelated: ${related.ref}` : f.detail;
+    return this.sweep.add(project.slug, from.id, { ...f, detail }, t);
   }
 
   /**
