@@ -534,6 +534,77 @@ describe("audit instead of approval (ADR 0026)", () => {
     expect(reply).toContain("Quota: ");
   });
 
+  it("accepts several decisions from the digest at once, or none when an id is not an open decision (HEART-147)", async () => {
+    let now = new Date(2026, 11, 3, 12);
+    const env = setup({ respond: () => "ok" }, undefined, { now: () => now });
+    await env.heart.chat(env.heart.head("app").id, "hello");
+    const decide = (question: string, door: "one-way" | "two-way") =>
+      env.heart.decisions.ledger.record({
+        project: "app",
+        card: "APP-1",
+        kind: "database",
+        question,
+        options: ["sqlite", "postgres"],
+        choice: "sqlite",
+        rationale: "small",
+        sources: [],
+        confidence: "medium",
+        reversalCost: "low",
+        door,
+        status: "provisional",
+        origin: "judge",
+      });
+    decide("Which database?", "two-way");
+    decide("Which store?", "one-way");
+    decide("Which cache?", "two-way");
+    env.heart.digest.recordMerged("app", { id: "APP-9", title: "Card APP-9" });
+    now = new Date(2026, 11, 5, 12);
+    const { app } = createApp({
+      heart: env.heart,
+      settings: env.settings,
+      passkeys: { valid: () => true, elevated: () => false } as never,
+      uiDist: join(env.root, "no-ui"),
+      settingsRepo: env.paths.settingsRepo,
+      cliToken: "a".repeat(64),
+    });
+    const accept = (items: number[]) =>
+      app.request("/api/projects/app/digest/accept", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+    const before = await env.heart.digestOf("app");
+    const id = (ref: string) => before.items.find((i) => i.ref === ref)?.id ?? 0;
+    expect(before.items[0]).toMatchObject({ ref: "D-2", pinned: true });
+
+    const refused = await accept([id("D-1"), id("APP-9"), 999]);
+    expect(refused.status).toBe(400);
+    const error = ((await refused.json()) as { error: string }).error;
+    expect(error).toContain(`#${id("APP-9")}`);
+    expect(error).toContain("#999");
+    expect(error).not.toContain(`#${id("D-1")}`);
+    expect(env.heart.decisions.ledger.get("D-1")?.status).toBe("provisional");
+    expect((await env.heart.digestOf("app")).items).toHaveLength(4);
+    expect(env.heart.digest.stats("app")).toEqual([]);
+
+    const done = await accept([id("D-1"), id("D-2")]);
+    expect(done.status).toBe(200);
+    expect(await done.json()).toEqual({ accepted: ["D-1", "D-2"] });
+    expect(env.heart.decisions.ledger.get("D-1")?.status).toBe("accepted");
+    expect(env.heart.decisions.ledger.get("D-2")?.status).toBe("accepted");
+    expect(env.heart.decisions.ledger.get("D-3")?.status).toBe("provisional");
+    expect(
+      env.heart.d.db.all("SELECT decision, verdict FROM digest_audits WHERE project = 'app' ORDER BY rowid"),
+    ).toEqual([
+      { decision: "D-1", verdict: "accepted" },
+      { decision: "D-2", verdict: "accepted" },
+    ]);
+    expect((await env.heart.digestOf("app")).items.map((i) => i.ref)).toEqual(["D-3", "APP-9"]);
+
+    // An item already accepted is no longer an open decision item.
+    expect((await accept([id("D-1")])).status).toBe(400);
+  });
+
   it("keeps Face ID for a release, a new project and a rescue", async () => {
     const t = planningHead();
     await t.say({ action: "release", version: "v1.0.0", notes: "first" });

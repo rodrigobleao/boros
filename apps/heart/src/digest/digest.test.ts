@@ -319,6 +319,121 @@ describe("the digest", () => {
   });
 });
 
+describe("pinned one-way decisions (HEART-147)", () => {
+  const hard = (id: string, door: Decision["door"], reversalCost: Decision["reversalCost"]): Decision => ({
+    ...decision(id),
+    door,
+    reversalCost,
+  });
+
+  it("pins one-way and high-reversal-cost decisions before every other item, in the view and the text", async () => {
+    const t = setup();
+    t.sources.stuck.push({ card: blocked, why: "CI failed" });
+    t.sources.actions.push(action("U-1"));
+    t.sources.decisions.push(decision("D-1"), hard("D-2", "one-way", "low"), hard("D-3", "two-way", "high"));
+    const view = await t.digest.view("app");
+    expect(view.items.map((i) => [i.ref, i.pinned])).toEqual([
+      ["D-2", true],
+      ["D-3", true],
+      ["D-1", false],
+      ["U-1", false],
+      ["APP-3", false],
+    ]);
+    const text = digestText(view);
+    expect(text.startsWith("Pinned decisions:\n")).toBe(true);
+    const pinned = text.slice(0, text.indexOf("Decisions to audit:"));
+    expect(pinned).toContain("D-2 · APP-1");
+    expect(pinned).toContain("D-3 · APP-1");
+    expect(pinned).not.toContain("D-1 · APP-1");
+    expect(text.slice(text.indexOf("Decisions to audit:"))).not.toContain("D-2 · APP-1");
+  });
+
+  it("keeps a pinned decision on top as days pass, until it is accepted or swapped", async () => {
+    const t = setup();
+    t.sources.actions.push(action("U-1"));
+    t.sources.decisions.push(hard("D-2", "one-way", "medium"));
+    t.at(20, 9);
+    expect((await t.digest.view("app")).items.map((i) => [i.ref, i.pinned])).toEqual([
+      ["D-2", true],
+      ["U-1", false],
+    ]);
+    // Accepted or swapped elsewhere, it leaves the provisional decisions and the inbox.
+    t.sources.decisions.length = 0;
+    const view = await t.digest.view("app");
+    expect(view.items.map((i) => i.ref)).toEqual(["U-1"]);
+    expect(digestText(view)).not.toContain("Pinned decisions");
+  });
+
+  it("says whether an item left the inbox by expiring", async () => {
+    const t = setup();
+    t.digest.recordMerged("app", { id: "APP-4", title: "Card APP-4" });
+    const [open] = (await t.digest.view("app")).items;
+    expect(open?.expired).toBe(false);
+    t.db.run("UPDATE digest_items SET acknowledged_at = 'x', expired_at = 'x'");
+    expect(t.digest.item(open?.id ?? 0)).toMatchObject({ open: false, expired: true });
+  });
+});
+
+describe("the weekly summary of old provisional decisions (HEART-147)", () => {
+  const made = (id: string, at: Date): Decision => ({ ...decision(id), createdAt: at.toISOString() });
+
+  it("comes with the first digest a week after the previous one, counting decisions older than a week", async () => {
+    const t = setup(new Db(":memory:"), "08:00");
+    t.sources.decisions.push(made("D-1", new Date(2026, 10, 20, 12)), made("D-2", new Date(2026, 11, 3, 7)));
+    t.at(3, 8, 30);
+    expect(await t.digest.maybeSend()).toEqual(["app"]);
+    const first = await t.digest.view("app");
+    const d1 = first.items.find((i) => i.ref === "D-1")?.id ?? 0;
+    expect(first.oldProvisional).toEqual({ count: 1, items: [d1] });
+    expect(t.sent[0]?.body).toContain("1 provisional decisions older than a week");
+
+    // The next days' digests carry no summary.
+    t.sources.actions.push(action("U-1"));
+    t.at(4, 8, 30);
+    expect(await t.digest.maybeSend()).toEqual(["app"]);
+    expect(t.sent[1]?.body).not.toContain("older than a week");
+    expect((await t.digest.view("app")).oldProvisional).toBeNull();
+
+    t.sources.actions.push(action("U-2"));
+    t.at(9, 8, 30);
+    expect(await t.digest.maybeSend()).toEqual(["app"]);
+    expect(t.sent[2]?.body).not.toContain("older than a week");
+
+    // A week after the previous summary, D-2 is old too.
+    t.sources.actions.push(action("U-3"));
+    t.at(10, 8, 30);
+    expect(await t.digest.maybeSend()).toEqual(["app"]);
+    const d2 = (await t.digest.view("app")).items.find((i) => i.ref === "D-2")?.id ?? 0;
+    expect((await t.digest.view("app")).oldProvisional).toEqual({ count: 2, items: [d1, d2] });
+    expect(t.sent[3]?.body).toContain("2 provisional decisions older than a week");
+  });
+
+  it("is null when no provisional decision is older than a week, and comes once one is", async () => {
+    const t = setup(new Db(":memory:"), "08:00");
+    t.sources.decisions.push(made("D-1", new Date(2026, 11, 2, 12)));
+    t.at(3, 8, 30);
+    expect(await t.digest.maybeSend()).toEqual(["app"]);
+    expect((await t.digest.view("app")).oldProvisional).toBeNull();
+    expect(t.sent[0]?.body).not.toContain("older than a week");
+
+    // No summary was sent yet: the first digest that has an old decision carries it.
+    t.sources.actions.push(action("U-1"));
+    t.at(10, 8, 30);
+    expect(await t.digest.maybeSend()).toEqual(["app"]);
+    expect(t.sent[1]?.body).toContain("1 provisional decisions older than a week");
+  });
+
+  it("leaves out decisions accepted or swapped since", async () => {
+    const t = setup(new Db(":memory:"), "08:00");
+    t.sources.decisions.push(made("D-1", new Date(2026, 10, 20, 12)));
+    t.at(3, 8, 30);
+    await t.digest.maybeSend();
+    expect((await t.digest.view("app")).oldProvisional?.count).toBe(1);
+    t.sources.decisions.length = 0;
+    expect((await t.digest.view("app")).oldProvisional).toBeNull();
+  });
+});
+
 describe("releases in the digest (HEART-110)", () => {
   it("records a promotion as an action to undo and a major as a note, and a sync keeps them", async () => {
     const t = setup();

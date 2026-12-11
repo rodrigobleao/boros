@@ -372,6 +372,13 @@ export const DigestItem = z.object({
   verbs: z.array(DigestVerb),
   /** For a decision: the options it may be swapped to. */
   swapOptions: z.array(z.string()),
+  /**
+   * A provisional decision behind a one-way door or with a high reversal cost (HEART-147): listed before every other
+   * item until it is accepted or swapped. Always set by the heart; optional only for older payloads.
+   */
+  pinned: z.boolean().optional(),
+  /** The item left the inbox by expiring (notifications.routineExpiryDays, HEART-80), not by the user. */
+  expired: z.boolean().optional(),
 });
 export type DigestItem = z.infer<typeof DigestItem>;
 
@@ -451,6 +458,14 @@ export const Digest = z.object({
   unopened: z.boolean(),
   /** The sweep ledger (HEART-126); absent from a heart that has none. */
   sweep: DigestSweep.optional(),
+  /**
+   * The weekly summary of old provisional decisions (HEART-147): on the first digest sent at least 7 days after the
+   * previous summary, the open decision items whose decision is older than a week; null on other digests.
+   */
+  oldProvisional: z
+    .object({ count: z.number().int().positive(), items: z.array(z.number().int().positive()) })
+    .nullable()
+    .optional(),
 });
 export type Digest = z.infer<typeof Digest>;
 
@@ -459,6 +474,10 @@ export const AcknowledgeDigestRequest = z.object({
   items: z.union([z.literal("all"), z.array(z.number().int().positive()).min(1)]),
 });
 export type AcknowledgeDigestRequest = z.infer<typeof AcknowledgeDigestRequest>;
+
+/** POST /api/projects/:slug/digest/accept (HEART-147): accept the decisions of these open items at once. */
+export const AcceptDigestRequest = z.object({ items: z.array(z.number().int().positive()).min(1) });
+export type AcceptDigestRequest = z.infer<typeof AcceptDigestRequest>;
 
 /** What the Inbox filters notifications by. */
 export const NOTIFICATION_KINDS = ["needs_you", "failures", "digest", "progress", "system"] as const;
