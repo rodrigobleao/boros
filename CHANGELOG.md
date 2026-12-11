@@ -6,6 +6,14 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.10] - 2026-12-11
+
+### Fixed
+
+- DRAIN_REASON is no longer used (FIX-187)
+- main-health test flaky under a loaded parallel run (FIX-188)
+- Waiting cards count each other as writers of a shared file and wait for each other (FIX-190)
+
 ## [0.4.9] - 2026-12-10
 
 ### Added
