@@ -267,10 +267,59 @@ export function pendingPhase(spec: CardSpec, phase: string): string {
  * when the issue is not a card, or is an open card that could not run (no write scope).
  */
 export function issueToCard(issue: IssueInput, options: ReadOptions = {}): Card | null {
+  return readIssue(issue, options)?.card ?? null;
+}
+
+/**
+ * Why an open issue that holds a card (a `boros-card` block or a spec line) does not become one: one line per failing
+ * field, with its allowed values. Null when the issue is no card, is closed, or reads as a card.
+ */
+export function issueProblems(issue: IssueInput, options: ReadOptions = {}): string[] | null {
+  if (issue.state === "closed") return null;
+  const read = readIssue(issue, options);
+  return read && !read.card && read.problems.length > 0 ? read.problems : null;
+}
+
+/** What reading an issue gave: the card, or why there is none (empty when the issue is not a card for another reason). */
+interface Read {
+  card: Card | null;
+  problems: string[];
+}
+
+function readIssue(issue: IssueInput, options: ReadOptions): Read | null {
   const match = new RegExp(`\`\`\`${FENCE}\\n([\\s\\S]*?)\\n\`\`\``).exec(issue.body ?? "");
   if (match?.[1]) return legacyCard(issue, match[1], options);
   const spec = specOfBody(issue.body ?? "");
   return spec ? specCard(issue, spec, options) : null;
+}
+
+const ALLOWED: Record<string, readonly string[]> = {
+  type: CARD_TYPES,
+  risk: RISK_LEVELS,
+  status: CARD_STATUSES,
+  priority: CARD_PRIORITIES,
+};
+
+/** One line per failing field of a card that did not parse. */
+function describeFailure(error: { issues: Array<{ path: PropertyKey[]; message: string }> }): string[] {
+  return error.issues.map((i) => {
+    const field = i.path.map(String).join(".") || "(block)";
+    const allowed = ALLOWED[field];
+    if (allowed) return `${field}: must be one of ${allowed.join(", ")}`;
+    if (field === "version") return "version: missing; set the issue's milestone (or a `version:` label)";
+    return `${field}: ${i.message}`;
+  });
+}
+
+/** The card, or why an open runnable card has none. */
+function finish(parsed: ReturnType<typeof Card.safeParse>, inBacklog: boolean, closed: boolean): Read {
+  if (!parsed.success) return { card: null, problems: describeFailure(parsed.error) };
+  const card = runnableOrNull(parsed.data, inBacklog, closed);
+  if (card) return { card, problems: [] };
+  return {
+    card: null,
+    problems: ["writeScope: a card that can run needs at least one path in its write scope"],
+  };
 }
 
 /** What legacy and spec-backed issues read alike: status, lane, priority and the human-readable sections. */
@@ -322,9 +371,18 @@ function runnableOrNull(card: Card, inBacklog: boolean, closed: boolean): Card |
   return !inBacklog && !closed && card.writeScope.length === 0 ? null : card;
 }
 
-function legacyCard(issue: IssueInput, block: string, options: ReadOptions): Card | null {
-  const parsedMeta: unknown = YAML.parse(block);
-  if (typeof parsedMeta !== "object" || parsedMeta === null) return null;
+function legacyCard(issue: IssueInput, block: string, options: ReadOptions): Read {
+  let parsedMeta: unknown;
+  try {
+    parsedMeta = YAML.parse(block);
+  } catch (e) {
+    return {
+      card: null,
+      problems: [`(block): the boros-card block is not valid YAML (${(e as Error).message.split("\n")[0]})`],
+    };
+  }
+  if (typeof parsedMeta !== "object" || parsedMeta === null)
+    return { card: null, problems: ["(block): the boros-card block must be a YAML map"] };
   const meta = parsedMeta as Record<string, unknown>;
   const c = commonFields(issue, meta);
   const id = String(meta.id ?? "");
@@ -346,7 +404,7 @@ function legacyCard(issue: IssueInput, block: string, options: ReadOptions): Car
     backlog: c.backlog,
     issue: { number: issue.number, url: issue.html_url },
   });
-  return parsed.success ? runnableOrNull(parsed.data, c.inBacklog, c.closed) : null;
+  return finish(parsed, c.inBacklog, c.closed);
 }
 
 /**
@@ -355,8 +413,8 @@ function legacyCard(issue: IssueInput, block: string, options: ReadOptions): Car
  * from its phase of the spec merged on the default branch. A field cleared on GitHub reads as `feat` and `high` risk,
  * the cautious default.
  */
-function specCard(issue: IssueInput, spec: CardSpec, options: ReadOptions): Card | null {
-  if (!issue.where) return null;
+function specCard(issue: IssueInput, spec: CardSpec, options: ReadOptions): Read {
+  if (!issue.where) return { card: null, problems: [] };
   const { project, repo } = issue.where;
   const c = commonFields(issue, {});
   const type = CardType.safeParse(issue.board?.type ?? c.label("type:"));
@@ -394,7 +452,7 @@ function specCard(issue: IssueInput, spec: CardSpec, options: ReadOptions): Card
     spec,
     issue: { number: issue.number, url: issue.html_url },
   });
-  return parsed.success ? runnableOrNull(parsed.data, c.inBacklog, c.closed) : null;
+  return finish(parsed, c.inBacklog, c.closed);
 }
 
 /**

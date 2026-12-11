@@ -13,6 +13,7 @@ import { Db } from "./db/database";
 import { GitHub, sharedGitHub } from "./github/github";
 import { DbOutbox } from "./github/outbox";
 import { Heart } from "./heart";
+import { InvalidIssues } from "./heart/invalid-issues";
 import { borosPaths } from "./paths";
 import { Replicator, replicaDir, restoreState } from "./replica/replica";
 import { AcpAdapter } from "./runtimes/acp";
@@ -143,6 +144,14 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
     : new SupervisedSessions(() =>
         ensureSupervisor({ home: paths.home, logs: paths.logs, log: (m) => log.info(m) }),
       );
+  const invalidIssues = new InvalidIssues({
+    kvGet: (k) => db.kvGet(k),
+    kvSet: (k, v) => db.kvSet(k, v),
+    comment: async (repo, number, body) => (await github()).comment(repo, number, body),
+    problem: (title, body) => {
+      if (!heartRef?.connectivity.isOffline()) heartRef?.notify("heart.problem", title, body);
+    },
+  });
   const heart = new Heart({
     log,
     supervisor,
@@ -156,6 +165,7 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
           problem: (title, body) => {
             if (!heartRef?.connectivity.isOffline()) heartRef?.notify("heart.problem", title, body);
           },
+          invalid: (issue) => invalidIssues.report(issue),
           migrated: (project, summary) =>
             heartRef?.digest.recordNote(project, {
               ref: "github-native-fields",
