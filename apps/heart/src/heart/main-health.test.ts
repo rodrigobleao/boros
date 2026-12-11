@@ -1,11 +1,11 @@
-import { writeFileSync } from "node:fs";
+import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card, type EventName } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, git, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
 import type { CardsBackend, CheckState } from "../core/backend";
 import { FREE_RETRY } from "../pipeline/recovery";
-import { MAIN_CHECK_MS } from "./main-health";
+import { MAIN_CHECK_MS, mainRemote } from "./main-health";
 
 afterEach(stopHeart);
 
@@ -323,5 +323,25 @@ describe("a red main stops the line (FIX-110)", () => {
     expect(revert?.merged).toBeFalsy();
     expect(t.heart.runner.pendingApprovals()).not.toContain("app/FIX-1");
     expect(t.status("FIX-1")).toBe("cancelled");
+  });
+});
+
+describe("an origin that never answers (FIX-223)", () => {
+  it("lets the tick complete once reading main times out", async () => {
+    const t = await redMainBoard();
+    const hang = join(t.root, "hang.sh");
+    writeFileSync(hang, "#!/bin/sh\nexec sleep 60\n");
+    chmodSync(hang, 0o755);
+    git(t.code, "config", "remote.origin.uploadpack", hang);
+    const timeout = mainRemote.timeoutMs;
+    mainRemote.timeoutMs = 500;
+    try {
+      const started = Date.now();
+      await t.heart.tick();
+      expect(Date.now() - started).toBeLessThan(20_000);
+      expect(t.heart.mainHealth.get("app", "web")).toEqual({ phase: "green", sha: null });
+    } finally {
+      mainRemote.timeoutMs = timeout;
+    }
   });
 });

@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { HeartRuns } from "@boros/shared";
-import { execa } from "execa";
 import { Git } from "../git";
 import { parseTag } from "../release/version";
 import { resolveHome } from "../volume/home";
@@ -20,16 +19,22 @@ export interface ReleaseStatusDeps {
   heart: () => Promise<HeartRuns>;
 }
 
-/** origin's `vX.Y.Z` tags, read without changing the checkout; null when origin does not answer in time. */
-export async function lsRemoteTags(dir: string): Promise<string[] | null> {
-  const r = await execa("git", ["ls-remote", "--tags", "--refs", "origin"], {
-    cwd: dir,
-    reject: false,
-    timeout: 15_000,
-    env: { GIT_TERMINAL_PROMPT: "0" },
-  });
-  if (r.exitCode !== 0) return null;
-  return String(r.stdout)
+/** How long origin has to list its tags before `boros status` goes on with the checkout's own. */
+export const LS_REMOTE_TIMEOUT_MS = 15_000;
+
+/**
+ * origin's `vX.Y.Z` tags, read without changing the checkout; null when origin does not answer in time. Past
+ * `timeoutMs` git is killed with ssh and everything else it started (FIX-223).
+ */
+export async function lsRemoteTags(dir: string, timeoutMs = LS_REMOTE_TIMEOUT_MS): Promise<string[] | null> {
+  const r = await new Git(dir, { remoteTimeoutMs: timeoutMs }).tryRun(
+    "ls-remote",
+    "--tags",
+    "--refs",
+    "origin",
+  );
+  if (!r.ok) return null;
+  return r.out
     .split("\n")
     .map((line) => line.split("refs/tags/")[1]?.trim() ?? "")
     .filter((t) => parseTag(t) !== null);

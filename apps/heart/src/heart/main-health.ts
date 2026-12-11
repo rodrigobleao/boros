@@ -29,6 +29,12 @@ type Repo = Project["repos"][number];
 /** How often main's CI is read, per repository; a merge or a card's failed CI reads it at once. */
 export const MAIN_CHECK_MS = 2 * 60_000;
 
+/**
+ * How long origin has to say where main is, read inside the tick (FIX-223): past it git is killed with its ssh, the
+ * reading counts as failed and the tick goes on. Tests shorten it.
+ */
+export const mainRemote = { timeoutMs: 30_000 };
+
 /** The stops a red main causes rather than the card: retried for free once main is green (FIX-110). */
 export const MAIN_CAUSES: readonly BlockCause[] = ["ci_failed", "conflict"];
 
@@ -68,7 +74,7 @@ export class HeartMainHealth {
     const backend = this.d.backend;
     if (!backend.refChecks) return null;
     try {
-      const git = new Git(repo.path);
+      const git = new Git(repo.path, { remoteTimeoutMs: mainRemote.timeoutMs });
       const branch = await git.defaultBranch();
       const remote = await git.tryRun("ls-remote", "origin", `refs/heads/${branch}`);
       const sha = remote.ok ? /^([0-9a-f]{40})\s/.exec(remote.out)?.[1] : undefined;
