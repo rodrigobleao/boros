@@ -1,6 +1,6 @@
 # 0005. Cards restart after a heart restart
 
-- Status: accepted
+- Status: superseded by [0071](0071-durable-resume-after-restart.md)
 - Date: 2026-12-03
 
 ## Context

@@ -272,6 +272,30 @@ interview starts; once the running cards end it restarts, and past `scheduler.up
 checkpointed on their branches and they resume in their own runtime session after the restart (ADR 0038). The heart
 and the supervisor agree on a protocol version when the heart attaches; a newer heart speaks an older supervisor's.
 
+### Checkpoint and resume cascade
+
+A card cut short by a restart is never put back in Ready nor redone from the default branch (ADR 0071, superseding
+ADR 0005). On SIGTERM, SIGINT or a self-update past the drain deadline (which first aborts the fang turns still under
+way), the heart commits each running card's worktree (`wip(<card>): checkpoint before <reason>`) and stores a **checkpoint**
+(`pipeline/resume.ts`, kv `checkpoint:<project>/<card>`): head sha, the heart's and the runtime's session ids, the
+worktree, the reason and the question a `needs_decision` card waited on (such a card no longer holds an update). A
+crash leaves no checkpoint; the fang session the run remembered (`pipeline/runner/resume.ts`) stands in for it.
+
+On boot, `recover()` keeps such cards in progress (or waiting for their answer) and the next tick runs the **resume
+cascade**, the first step that works:
+
+1. Resume the same runtime session in the same worktree; its first message gives the reason, the branch's HEAD and
+   asks the agent to check `git status` first (a waiting card gets the answer instead).
+2. When the runtime refuses the resume or never gave a session id: a fresh session in the same worktree, seeded with
+   `git log` and `git diff --stat` against the base and the earlier session's last boros-report.
+3. When that fails too: the card is blocked, its branch kept, with "every resume path failed after a restart" in the
+   digest.
+
+A quota refusal mid-turn needs no special path: Claude's transcript keeps the turn's work and the same session goes
+on once the message is sent again (measured and pinned in `pipeline/resume.test.ts`). Claude sessions keep their
+transcripts for ten years (`cleanupPeriodDays`, inline SDK settings) so there is always one to resume. A checkpoint
+is cleared when the card's run ends.
+
 ## Feast
 
 - Shares are set per project with linked sliders that always sum to 100.
