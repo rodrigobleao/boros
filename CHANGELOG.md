@@ -6,6 +6,13 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-11
+
+### Fixed
+
+- A slow automatic retry sets a cancelled card back to Ready (FIX-191)
+- A card whose goal already holds is blocked as no_changes instead of closing as done (FIX-176)
+
 ## [0.4.12] - 2026-12-11
 
 ### Added
