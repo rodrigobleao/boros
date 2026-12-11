@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Card, type CardStatus, type EditCardRequest, type Project } from "@boros/shared";
+import { Card, type CardStatus, type EditCardRequest, type Project, withPriorityChange } from "@boros/shared";
 import type { Heart } from "../heart";
 import {
   type Candidate,
@@ -690,8 +690,15 @@ export class HeartCardChanges {
         throw new Error(
           `${refused.join(", ")} cannot be edited on a ${card.status} card (editable: ${allowed.join(", ")})`,
         );
-      const { lane, ...rest } = changes;
-      const updated = Card.parse({ ...card, ...rest, ...(lane ? { backlog: lane } : {}) });
+      const { lane, priority, rank, priorityCritical, ...rest } = changes;
+      const updated = withPriorityChange(
+        Card.parse({ ...card, ...rest, ...(lane ? { backlog: lane } : {}) }),
+        {
+          priority,
+          rank,
+          priorityCritical,
+        },
+      );
       await this.backend.updateCard(project, updated);
       this.cacheCard(project.slug, updated);
       const changed = fields.join(", ");
@@ -770,7 +777,7 @@ export class HeartCardChanges {
         createdAt,
         risk: "low",
         version: "v1",
-        priorityCritical: false,
+        ...withPriorityChange({ priorityCritical: false }, { priority: c.priority, rank: c.rank }),
         skills: [],
         dependsOn: [],
         consumes: [],
@@ -780,7 +787,7 @@ export class HeartCardChanges {
         references: [],
         tokenBudget: this.d.settings.get().cards.defaultTokenBudget,
       };
-    return { ...c, project, status: "ready", createdAt };
+    return { ...withPriorityChange(c, c), project, status: "ready", createdAt };
   }
 
   /** Card actions come from a project's own chat and touch only that project. */

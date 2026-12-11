@@ -2,6 +2,8 @@ import {
   Acceptance,
   BacklogLane,
   Card,
+  CardPriority,
+  CardRank,
   type ChatMessage,
   Confidence,
   DoorType,
@@ -304,7 +306,11 @@ const ReadyNewCard = Card.omit({
   backlog: true,
 }).extend({
   id: NewCardId,
-  priorityCritical: z.boolean().default(false),
+  // No defaults: the heart derives the card's priority from whichever was given (withPriorityChange).
+  priority: CardPriority.optional(),
+  rank: CardRank.optional(),
+  /** @deprecated give `priority`. */
+  priorityCritical: z.boolean().optional(),
   writeScope: WriteScope,
   acceptance: Acceptance,
 });
@@ -319,6 +325,8 @@ const BacklogNewCard = z.object({
   type: Card.shape.type,
   description: Description,
   backlog: BacklogLane,
+  priority: CardPriority.optional(),
+  rank: CardRank.optional(),
 });
 export type BacklogNewCard = z.infer<typeof BacklogNewCard>;
 export type ReadyNewCard = z.infer<typeof ReadyNewCard>;
@@ -347,6 +355,9 @@ export const PromoteFields = z.strictObject({
   title: Card.shape.title.optional(),
   description: Description.optional(),
   version: Card.shape.version.optional(),
+  priority: CardPriority.optional(),
+  rank: CardRank.optional(),
+  /** @deprecated give `priority`. */
   priorityCritical: z.boolean().optional(),
   skills: Card.shape.skills.optional(),
   dependsOn: Card.shape.dependsOn.optional(),
@@ -377,6 +388,9 @@ export const CardChanges = z
     produces: Card.shape.produces.optional(),
     writeScope: WriteScope.optional(),
     tokenBudget: Card.shape.tokenBudget.optional(),
+    priority: EditCardRequest.shape.priority,
+    rank: EditCardRequest.shape.rank,
+    /** @deprecated give `priority`. */
     priorityCritical: EditCardRequest.shape.priorityCritical,
     lane: EditCardRequest.shape.lane,
   })
@@ -384,6 +398,10 @@ export const CardChanges = z
   .refine(
     (c) => c.description === undefined || c.descriptionAppend === undefined,
     "give description or descriptionAppend, not both",
+  )
+  .refine(
+    (c) => c.priority === undefined || c.priorityCritical === undefined,
+    "give priority or priorityCritical, not both",
   );
 export type CardChanges = z.infer<typeof CardChanges>;
 

@@ -138,6 +138,38 @@ export function withCardPriority<C extends Partial<PriorityFields>>(
 }
 
 /**
+ * A change of a card's priority, as an edit or a head action gives it: `priority` and `rank` (null: no rank), or
+ * `priorityCritical` from a writer that only knows the old flag. Absent fields keep the card's own.
+ */
+export interface PriorityChange {
+  priority?: CardPriority | undefined;
+  rank?: CardRank | undefined;
+  priorityCritical?: boolean | undefined;
+}
+
+/**
+ * The card with a priority change applied and its fields normalised: `priority` wins over `priorityCritical`, and
+ * `priorityCritical: false` on a critical card brings it back to normal.
+ */
+export function withPriorityChange<C extends Partial<PriorityFields>>(
+  card: C,
+  change: PriorityChange,
+): C & { priority: CardPriority; rank: CardRank; priorityCritical: boolean } {
+  const current = cardPriority(card);
+  const fromFlag =
+    change.priorityCritical === undefined
+      ? current
+      : change.priorityCritical
+        ? "critical"
+        : current === "critical"
+          ? "normal"
+          : current;
+  const priority = change.priority ?? fromFlag;
+  const rank = change.rank !== undefined ? change.rank : (card.rank ?? null);
+  return { ...card, priority, rank, priorityCritical: priority === "critical" };
+}
+
+/**
  * A card and its live state, secrets masked (GET /api/cards/:project/:id). Without a fang session every live field
  * is null.
  */

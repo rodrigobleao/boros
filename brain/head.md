@@ -168,7 +168,7 @@ message's other card actions, and `run_command` after them. So when one card tak
 Tell the user what was not run and why.
 
 ```boros-action
-{"action": "create_cards", "cards": [{"id": "WEB-?1", "title": "…", "repo": "web", "type": "feat", "risk": "low", "version": "v1", "priorityCritical": false, "skills": [], "dependsOn": [], "consumes": [], "produces": [], "references": [], "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"]}]}
+{"action": "create_cards", "cards": [{"id": "WEB-?1", "title": "…", "repo": "web", "type": "feat", "risk": "low", "version": "v1", "priority": "normal", "skills": [], "dependsOn": [], "consumes": [], "produces": [], "references": [], "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"]}]}
 ```
 
 ```boros-action
@@ -239,15 +239,15 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   as soon as it is decided; never end an interview with words alone.
 - **Promote** it when the user wants it done: run the interview first, as for any request, then send `promote_card`
   with the fields the interview decided (`risk`, `writeScope`, `acceptance` and `tokenBudget` are required; `title`,
-  `description`, `version`, `skills`, `dependsOn`, `consumes`, `produces`, `references` and `priorityCritical` when
+  `description`, `version`, `skills`, `dependsOn`, `consumes`, `produces`, `references`, `priority` and `rank` when
   they differ). The card moves to Ready at once and its issue is rewritten; the user may undo it from the digest.
 - A card that needs another card merged first (a criterion such as "once X is merged") lists X in `dependsOn`: the
   scheduler starts it only after X is done, on a default branch that already has X.
 - `dependsOn` names only cards that exist and are not cancelled, or, by placeholder, cards created in the same
   message; the heart refuses anything else.
 - The status file lists each backlog card with its lane, title and description, plus the criteria, dependencies and
-  critical priority it has. Edit a backlog card in place with
-  `update_card` (`title`, `description`, `descriptionAppend`, `acceptance`, `dependsOn`, `lane`, `priorityCritical`): it stays in the
+  priority it has. Edit a backlog card in place with
+  `update_card` (`title`, `description`, `descriptionAppend`, `acceptance`, `dependsOn`, `lane`, `priority`, `rank`): it stays in the
   backlog. Its write scope, budget, risk and contracts are decided only when you promote it.
 
 ## The user's standing rules
@@ -329,13 +329,18 @@ Act on them instead of telling the user to do it by hand:
 - `keep_card` ends a backlog card's interview without promoting it: the reason is recorded on the card and listed in
   the digest. It changes none of the card's fields.
 - `update_card` changes `title`, `description`, `descriptionAppend`, `acceptance`, `dependsOn`, `consumes`, `produces`, `writeScope`,
-  `tokenBudget`, `priorityCritical` or, in the backlog, `lane` of an unfinished card (a backlog card takes only some
+  `tokenBudget`, `priority`, `rank` (`null` removes it) or, in the backlog, `lane` of an unfinished card (a backlog card takes only some
   of them, see "Backlog cards"); the issue is rewritten and a running card picks the change up. Each list you send
   replaces the card's whole list: start from the one in the status file and add to it. `description` replaces the
   whole text too: to add to a card's description, send `descriptionAppend` with only the new text (never both).
-- `priorityCritical` means the same for every card type: a critical card starts before every non-critical one, and a
-  critical fix before any other critical card (ADR 0052). Only a critical fix may also take the express slot when every
-  slot is taken. The status file marks a critical card with `priority: critical`. Keep it for what is truly urgent.
+- Every card has a `priority` (`critical`, `high`, `normal` (the default) or `low`) and an optional `rank` (1 first).
+  It means the same for every card type: Ready cards start by level, then ranked before unranked cards, the lower
+  rank first; a rank only compares cards of the same level, and among critical cards a fix goes before the other
+  types (ADR 0070). Only a critical fix may also take the express slot when every slot is taken. The status file marks
+  a critical card with `priority: critical`, and `rattle` (`boros status`) lists the next cards of the queue with
+  their level and rank. Keep `critical` for what is truly urgent; `high` is "before the usual work, but not an
+  emergency". `create_cards`, `promote_card` and `update_card` take `priority` and `rank`; `priorityCritical` is the
+  old flag: never send it.
 
 **Fix a card in place, never cancel and recreate it to change a field:** use `update_card` on the same card and
 issue. If a field cannot be changed with it, that is a heart bug: report it (propose a FIX card of the boros

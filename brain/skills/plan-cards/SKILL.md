@@ -23,6 +23,9 @@ description: Use to close an interview (feature spec, architecture decision, bug
 - Versions: `v0` walking skeleton, `v1` MVP, then increments.
 - Ids: the heart assigns them. Write placeholders, `<AREA>-?<label>` (`WEB-?1`), also in `dependsOn` between new
   cards, and take the final ids from the action's result.
+- `priority`: `critical`, `high`, `normal` (the default, leave it out) or `low`, and an optional `rank` (1 first)
+  among cards of the same level: the scheduler starts Ready cards by level, then rank (ADR 0070). Keep `critical` for
+  what is truly urgent (a critical bug, an outage).
 - `skills`: names of the project's own skills (`.claude/skills/`) the card should use, if any.
 - `references`: only for ported implementations (strike), each `{github, sha, paths}`.
 

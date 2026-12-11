@@ -1,4 +1,4 @@
-import { Card, EditCardRequest, type Project, type UndoEntry } from "@boros/shared";
+import { Card, EditCardRequest, type Project, type UndoEntry, withPriorityChange } from "@boros/shared";
 import { undoAction } from "../digest/undo";
 import { Git } from "../git";
 import type { Heart } from "../heart";
@@ -228,7 +228,7 @@ export class HeartActions {
       case "update_card": {
         const project = this.ownProject(projectSlug);
         const card = await this.unfinishedCard(project, action.card);
-        const { lane, descriptionAppend, ...rest } = action.changes;
+        const { lane, descriptionAppend, priority, rank, priorityCritical, ...rest } = action.changes;
         if (card.status === "backlog") {
           const refused = Object.keys(action.changes).filter((f) => !BACKLOG_CHANGES.has(f));
           if (refused.length > 0)
@@ -236,12 +236,15 @@ export class HeartActions {
               `${card.id} is in the backlog, where ${refused.join(", ")} cannot be set: promote it with promote_card`,
             );
         } else if (lane) throw new Error(`${card.id} is ${card.status}: only a backlog card has a lane`);
-        const updated = Card.parse({
-          ...card,
-          ...rest,
-          ...(descriptionAppend ? { description: appendedDescription(card, descriptionAppend) } : {}),
-          ...(lane ? { backlog: lane } : {}),
-        });
+        const updated = withPriorityChange(
+          Card.parse({
+            ...card,
+            ...rest,
+            ...(descriptionAppend ? { description: appendedDescription(card, descriptionAppend) } : {}),
+            ...(lane ? { backlog: lane } : {}),
+          }),
+          { priority, rank, priorityCritical },
+        );
         const all = await this.cards(project);
         if (action.changes.dependsOn) this.refuseDeadDependencies(all, new Map(), [updated]);
         if (action.changes.consumes) this.refuseUnknownContracts(all, [updated]);
@@ -267,7 +270,11 @@ export class HeartActions {
         const card = await this.findCard(project, action.card);
         if (card.status !== "backlog")
           throw new Error(`${card.id} is ${card.status}, not in the backlog: change it with update_card`);
-        const promoted = Card.parse({ ...card, ...action.fields, status: "ready", backlog: undefined });
+        const { priority, rank, priorityCritical, ...fields } = action.fields;
+        const promoted = withPriorityChange(
+          Card.parse({ ...card, ...fields, status: "ready", backlog: undefined }),
+          { priority, rank, priorityCritical },
+        );
         const all = await this.cards(project);
         this.refuseDeadDependencies(all, new Map(), [promoted]);
         this.refuseUnknownContracts(all, [promoted]);
