@@ -15,6 +15,7 @@ import { PendingActionItem } from "../components/PendingAction";
 import { QueueList } from "../components/QueueList";
 import { RiskChip } from "../components/RiskChip";
 import { RunSummaryModal } from "../components/RunSummary";
+import { SweepSection } from "../components/Sweep";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { approveMerge, biteCard } from "../lib/board-actions";
 import { createCardTarget, starterText } from "../lib/board-empty";
@@ -146,7 +147,12 @@ export function ProjectChatPage() {
 
 export function DigestPage() {
   const { project } = useParams({ from: "/shell/p/$project/digest" });
-  return <DigestBody key={project} project={project} />;
+  return (
+    <>
+      <DigestBody key={project} project={project} />
+      <SweepSection key={`sweep-${project}`} project={project} />
+    </>
+  );
 }
 
 export function FangPage() {

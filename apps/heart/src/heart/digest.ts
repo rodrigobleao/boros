@@ -1,4 +1,4 @@
-import type { Card, Digest } from "@boros/shared";
+import type { Card, Digest, UndoEntry } from "@boros/shared";
 import { type DigestSources, RELEASE_REF } from "../digest/digest";
 import { windowText } from "../feast/usage";
 import type { Heart } from "../heart";
@@ -6,6 +6,9 @@ import { blockedWhy, digestWhy } from "../pipeline/recovery";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "../runs/summary";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import { blockers, frozenContracts } from "../scheduler/select";
+import type { SweepItem } from "../sweep/ledger";
+import { digestSweep } from "../sweep/metrics";
+import { itemRef } from "../sweep/outcome";
 import { DIGEST_STUCK, HEART_CARD } from "./support";
 
 /** The digest the user audits and the summaries of eat and lick all runs. */
@@ -77,6 +80,67 @@ export class HeartDigest {
     return done;
   }
 
+  /**
+   * The user promotes an open item of the sweep ledger to a card of its own (HEART-126): a FIX card is created, the
+   * item ends as promoted, and the undo log records it. Resolves with what changed, in one line.
+   */
+  async promoteSweepItem(this: Heart, projectSlug: string, itemId: number): Promise<string> {
+    const project = this.projects.get(projectSlug);
+    const item = this.openSweepItem(project.slug, itemId);
+    const finder = await this.findCard(project, item.card).catch(() => null);
+    const card = await this.sweeps.promote(project, finder, item, "promoted from the digest by the user");
+    const entry = this.audit(
+      project.slug,
+      card,
+      "promote_sweep_item",
+      `Promote ${itemRef(item.id)} to ${card}: ${item.title} (${item.path})`,
+      null,
+    );
+    this.sweep.linkUndo(entry.id, project.slug, item.id);
+    return `${itemRef(item.id)} is now ${card} (${entry.id} undoes it).`;
+  }
+
+  /**
+   * The user drops an open item of the sweep ledger (HEART-126): it ends as obsolete with their reason, and the undo
+   * log records it. Resolves with what changed, in one line.
+   */
+  dropSweepItem(this: Heart, projectSlug: string, itemId: number, reason: string): string {
+    const project = this.projects.get(projectSlug);
+    const item = this.openSweepItem(project.slug, itemId);
+    const why = reason.replace(/\s+/g, " ").trim();
+    if (!why) throw new Error(`dropping ${itemRef(item.id)} needs a reason`);
+    this.sweep.close(project.slug, item.id, "obsolete", `dropped by the user: ${why}`);
+    const entry = this.audit(
+      project.slug,
+      item.card,
+      "drop_sweep_item",
+      `Drop ${itemRef(item.id)}: ${item.title} (${item.path}): ${why}`,
+      null,
+    );
+    this.sweep.linkUndo(entry.id, project.slug, item.id);
+    return `${itemRef(item.id)} dropped as obsolete (${entry.id} undoes it).`;
+  }
+
+  /** The undo of a sweep item's promote or drop: the item goes back to the ledger. Resolves with what it did. */
+  reopenSweepItem(this: Heart, entry: UndoEntry): string {
+    const item = this.sweep.ofUndo(entry.id);
+    if (!item) throw new Error(`${entry.id} names no sweep item`);
+    const ended = entry.action === "drop_sweep_item" ? "obsolete" : "promoted";
+    if (item.status !== ended)
+      throw new Error(`${itemRef(item.id)} is ${item.status}, not ${ended}: ${entry.id} cannot be undone`);
+    this.sweep.reopen(item.project, item.id, `the user undid ${entry.id}`);
+    return `${itemRef(item.id)} is back in the sweep ledger.`;
+  }
+
+  /** An open item of a project's sweep ledger, or an error saying why it cannot be acted on. */
+  openSweepItem(this: Heart, project: string, itemId: number): SweepItem {
+    const item = this.sweep.get(project, itemId);
+    if (!item) throw new Error(`${itemRef(itemId)} is not an item of ${project}'s sweep ledger`);
+    if (item.status !== "open")
+      throw new Error(`${itemRef(itemId)} is ${item.status}: only an open item can be promoted or dropped`);
+    return item;
+  }
+
   /** What a project's digest is built from: the ledger, the undo log, the cards' cache, the scheduler and quota. */
   async digestSources(this: Heart, projectSlug: string): Promise<DigestSources> {
     const decisions = this.decisions
@@ -133,7 +197,8 @@ export class HeartDigest {
     // The digest has no disk section: its last line (quota) carries the footprint too.
     // Flaky tests in quarantine (FIX-139): each one a note until it leaves quarantine.
     const quarantine = this.runner.ci.quarantined(projectSlug, this.now());
-    return { decisions, actions, stuck, idle, quota: [...quota, this.diskStatus()], quarantine };
+    const sweep = digestSweep(this.d.db, this.sweep, projectSlug, this.now());
+    return { decisions, actions, stuck, idle, quota: [...quota, this.diskStatus()], quarantine, sweep };
   }
 
   /**

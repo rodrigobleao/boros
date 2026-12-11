@@ -137,3 +137,59 @@ describe("undoing an update_card", () => {
     expect(t.restored).toEqual([]);
   });
 });
+
+/** The undo of a sweep item's promote or drop (HEART-126), with the promoted card now `current`. */
+function sweptAction(action: "promote_sweep_item" | "drop_sweep_item", current: CardStatus = "ready") {
+  const log = new UndoLog(new Db(":memory:"));
+  log.record({ project: "app", card: "APP-1", action, summary: "sweep #3", before: null });
+  const done: string[] = [];
+  const deps: UndoDeps = {
+    log,
+    project: () => ({ slug: "app" }) as Project,
+    findCard: async () => {
+      done.push("find");
+      return card(current);
+    },
+    running: () => false,
+    cancel: async () => {
+      done.push("cancel");
+    },
+    restore: async () => {},
+    retry: async () => {},
+    setStatus: async () => {},
+    comment: async () => {},
+    reopenSweepItem: (entry) => {
+      done.push(`reopen ${entry.id}`);
+      return "sweep #3 is back in the sweep ledger.";
+    },
+  };
+  return { done, deps, undo: () => undoAction(deps, "U-1") };
+}
+
+describe("undoing a sweep item's promote or drop (HEART-126)", () => {
+  it("sends a dropped item back to the ledger without touching any card", async () => {
+    const t = sweptAction("drop_sweep_item");
+    const entry = await t.undo();
+    expect(t.done).toEqual(["reopen U-1"]);
+    expect(entry.undoNote).toBe("sweep #3 is back in the sweep ledger.");
+  });
+
+  it("cancels the promoted card, then sends the item back to the ledger", async () => {
+    const t = sweptAction("promote_sweep_item");
+    const entry = await t.undo();
+    expect(t.done).toEqual(["find", "cancel", "reopen U-1"]);
+    expect(entry.undoNote).toBe("APP-1 was cancelled. sweep #3 is back in the sweep ledger.");
+  });
+
+  it("keeps the item promoted when its card already merged", async () => {
+    const t = sweptAction("promote_sweep_item", "done");
+    await expect(t.undo()).rejects.toThrow("APP-1 is already merged");
+    expect(t.done).toEqual(["find"]);
+  });
+
+  it("refuses without a sweep ledger to send the item back to", async () => {
+    const t = sweptAction("drop_sweep_item");
+    delete t.deps.reopenSweepItem;
+    await expect(t.undo()).rejects.toThrow("cannot be undone here");
+  });
+});

@@ -6,6 +6,7 @@ import {
   type DigestDay,
   type DigestItem,
   type DigestKind,
+  type DigestSweep,
   type DigestVerb,
   type FlowMetrics,
   type Settings,
@@ -35,6 +36,8 @@ export interface DigestSources {
     expiresAt: string;
     failures: number;
   }>;
+  /** The sweep ledger's open items and metrics (HEART-126); absent: no sweep section. */
+  sweep?: DigestSweep;
 }
 
 export interface DigestDeps {
@@ -333,6 +336,7 @@ export class DigestService {
       stats: this.stats(project),
       unopened: this.latest(project)?.opened_at === null,
       flow: this.flow(project),
+      ...(sources.sweep ? { sweep: sources.sweep } : {}),
     };
   }
 
@@ -521,6 +525,24 @@ const HEADINGS: Record<DigestKind, string> = {
   merged: "Merged",
 };
 
+const ratio = (n: number | null): string => (n === null ? "–" : String(Math.round(n * 10) / 10));
+
+/**
+ * The sweep section as text (HEART-126): the open items, each promotable or droppable, then the metrics. Nothing
+ * when the ledger is empty and no item was ever swept.
+ */
+export function sweepText(sweep: DigestSweep): string[] {
+  const m = sweep.metrics;
+  if (sweep.open.length === 0 && m.findings === 0 && m.sweeps === 0 && m.ended === 0) return [];
+  const lines = [`Sweep ledger (${sweep.open.length} open):`];
+  for (const i of sweep.open) lines.push(`  sweep #${i.id} ${i.title} (${i.path}) [promote, drop]`);
+  const share = m.obsoleteShare === null ? "–" : `${Math.round(m.obsoleteShare * 100)}%`;
+  lines.push(
+    `  ${ratio(m.findingsPerMergedCard)} findings per merged card this week (${m.findings}/${m.merged}), ${ratio(m.itemsPerSweep)} items per sweep, ${share} obsolete`,
+  );
+  return lines;
+}
+
 /**
  * A digest as text, in its order: decisions to audit, actions to undo, failures and parked cards, notes, why Ready cards did
  * not run, merged cards in one line, quota, then the week's flow metrics (last, so a notification cut short keeps
@@ -540,6 +562,7 @@ export function digestText(digest: Digest & { flow?: FlowMetrics }): string {
   if (digest.idle.length > 0) lines.push("Did not run:", ...digest.idle.map((l) => `  ${l}`));
   const merged = digest.items.filter((i) => i.kind === "merged");
   if (merged.length > 0) lines.push(`Merged (${merged.length}): ${merged.map((i) => i.ref).join(", ")}`);
+  if (digest.sweep) lines.push(...sweepText(digest.sweep));
   if (digest.quota.length > 0) lines.push(`Quota: ${digest.quota.join("; ")}`);
   if (lines.length === 0) lines.push("Nothing waits for you.");
   const flow = digest.flow ? flowText(digest.flow) : [];

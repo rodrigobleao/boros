@@ -37,6 +37,9 @@ export type SweepStatus = "open" | "sweeping" | "fixed" | "done" | "obsolete" | 
 /** Statuses of an item a sweep card holds. */
 export const IN_FLIGHT: readonly SweepStatus[] = ["sweeping", "fixed"];
 
+/** The kv key linking an undo log entry to the sweep item it promoted or dropped. */
+const undoKey = (entry: string): string => `sweep-undo:${entry}`;
+
 interface Row {
   id: number;
   project: string;
@@ -190,6 +193,28 @@ export class SweepLedger {
       id,
     );
     return status;
+  }
+
+  /** An undo log entry (HEART-126) promoted or dropped this item: its undo sends the item back to the ledger. */
+  linkUndo(entry: string, project: string, id: number): void {
+    this.db.kvSet(undoKey(entry), JSON.stringify({ project, id }));
+  }
+
+  /** The item an undo log entry promoted or dropped, or null when the entry is about no sweep item. */
+  ofUndo(entry: string): SweepItem | null {
+    const raw = this.db.kvGet(undoKey(entry));
+    if (raw === null) return null;
+    const link: unknown = JSON.parse(raw);
+    if (
+      typeof link !== "object" ||
+      link === null ||
+      !("project" in link) ||
+      !("id" in link) ||
+      typeof link.project !== "string" ||
+      typeof link.id !== "number"
+    )
+      throw new Error(`the sweep item of ${entry} is recorded unreadably: ${raw}`);
+    return this.get(link.project, link.id);
   }
 
   /** The judge sent the item back to the ledger for another sweep. */

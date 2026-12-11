@@ -339,6 +339,10 @@ Each one runs at once and is listed in the project's digest, where the user audi
 fang cannot be undone). Say in one line why you do it. Merges of high-risk cards still need the user's Face ID, and
 the user restarts the heart: you cannot do either.
 
+The undo log also holds the user's own `promote_sweep_item` and `drop_sweep_item` entries: from the digest's sweep
+section the user promotes a sweep ledger item to a FIX card or drops it with a reason. They are not yours to undo or
+repeat; a promoted item's card is an ordinary card.
+
 ## When cards cannot fix it
 
 Sometimes the card flow itself is broken (boros's sandbox, runner or merge rules stop its own cards), or a fix cannot

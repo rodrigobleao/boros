@@ -260,6 +260,10 @@ promoted item becomes a FIX card. A failed item goes back to the ledger. Fixed i
 and a cancelled card returns its items. An item that failed `sweep.judgeAfterFailures` (2) sweeps goes to the judge,
 which sweeps it again, promotes it or drops it. A sweep card whose items all ended without a fix is cancelled with
 its checklist.
+The digest shows the open ledger (HEART-126) with two actions per item: promote it to a FIX card, or drop it as
+obsolete with a reason. Both are undo log entries (`promote_sweep_item`, `drop_sweep_item`); undoing one sends the
+item back to the ledger, cancelling the promoted card first. The digest also shows findings per card merged in the
+last 7 days, items per sweep card and the share of ended items that were obsolete (`sweep/metrics.ts`).
 
 When cards cannot fix something (boros itself is broken, or a fix cannot wait), a **rescue** is an agent you talk to
 directly from the project's chat, shipped through review and CI. After any merge into boros, the heart updates its

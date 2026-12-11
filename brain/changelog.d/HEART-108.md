@@ -10,3 +10,7 @@
   report's `sweep` list; the pull request maps items to commits in a checklist. Obsolete and promoted items keep
   their reasons, failed ones return to the ledger, and an item that failed two sweeps goes to the judge (kind
   `sweep-item`).
+- Sweep in the digest (HEART-126): the digest shows the open sweep ledger, each item with promote-to-card and
+  drop (with a reason) actions, both recorded in the undo log as `promote_sweep_item` and `drop_sweep_item` and
+  undoable; and the sweep metrics: findings per card merged in the last 7 days, items per sweep and the share of
+  ended items that were obsolete.
