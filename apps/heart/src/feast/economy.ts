@@ -8,6 +8,11 @@ import { type QuotaWindow, type UsageTracker, windowLabel } from "./usage";
 
 export type EatState = "eating" | "paused" | "idle";
 
+/** Why an eat-locked project's eat stays off (FIX-232): what to lift, and where. */
+export function eatLockedReason(project: string): string {
+  return `${project} is eat-locked in settings: no one turns its eat on until the lock is lifted (remove ${project} from feast.eatLocked)`;
+}
+
 /**
  * The token economy: when to eat and when to stop, Always Feasting, and which project gets the next agent slot.
  * Pure policy over the usage the runtimes report; it never starts or stops an agent itself — the heart does.
@@ -59,7 +64,18 @@ export class Economy {
     return row ?? { state: "idle", reason: null };
   }
 
+  /** Is the project eat-locked in settings (`feast.eatLocked`)? Then no actor turns its eat on (FIX-232). */
+  locked(project: string): boolean {
+    return this.d.settings.get().feast.eatLocked.includes(project);
+  }
+
+  /**
+   * Set a project's eat. An eat-locked project's eat is never turned on (FIX-232): asked to, it stays as it is, so a
+   * caller resuming several projects (a kill switch's release) goes on with the others. Callers that answer someone
+   * check {@link locked} first and refuse with {@link eatLockedReason}.
+   */
   setEat(project: string, state: EatState, reason: string | null): void {
+    if (state === "eating" && this.locked(project)) return;
     this.d.db.run(
       "INSERT INTO eats (project, state, reason, started_at) VALUES (?, ?, ?, ?) ON CONFLICT(project) DO UPDATE SET state = excluded.state, reason = excluded.reason",
       project,
@@ -130,6 +146,7 @@ export class Economy {
         e.state === "paused" &&
         e.reason === "usage" &&
         s.feast.autoResume &&
+        !this.locked(p) &&
         (reset || (used !== null && used < s.feast.stopAtUsage * 100))
       ) {
         this.setEat(p, "eating", null);
@@ -199,7 +216,7 @@ export class Economy {
     const every = s.quotaRetryMinutes * 60_000;
     for (const p of projects) {
       const e = this.eatState(p);
-      if (e.state !== "paused" || e.reason !== "usage" || !s.autoResume) {
+      if (e.state !== "paused" || e.reason !== "usage" || !s.autoResume || this.locked(p)) {
         this.probeDue.delete(p);
         continue;
       }
@@ -230,7 +247,7 @@ export class Economy {
    */
   resume(project: string, why: string): boolean {
     const e = this.eatState(project);
-    if (e.state !== "paused" || e.reason !== "usage") return false;
+    if (e.state !== "paused" || e.reason !== "usage" || this.locked(project)) return false;
     this.setEat(project, "eating", null);
     this.probeDue.delete(project);
     this.d.notify("eat.resumed", `Eat resumed for ${project}`, why, "/feast");
@@ -247,18 +264,35 @@ export class Economy {
     return projects.filter((p) => this.resume(p, why));
   }
 
-  /** May this project take agent slots now (eating, Always Feasting is on, or a paused eat tries one card)? */
+  /**
+   * May this project take agent slots now (eating, Always Feasting is on, or a paused eat tries one card)? Never an
+   * eat-locked project's (FIX-232): an eat left on when the lock was set ends at the tick's finish.
+   */
   hungry(project: string): boolean {
+    if (this.locked(project)) return false;
     return this.eatState(project).state === "eating" || this.feastingActive || this.probes.has(project);
+  }
+
+  /**
+   * Has the window Feast plans around room for an eat paused for quota, as `assess` reads it: its reset passed (or its
+   * reading expired), or its use is below the stop threshold.
+   */
+  quotaRoom(): boolean {
+    const u = this.snapshot().session;
+    const reset =
+      (u.resetsAt !== null && new Date(u.resetsAt).getTime() <= this.d.now().getTime()) ||
+      (u.unknownSince ?? null) !== null;
+    return reset || (u.usedPct !== null && u.usedPct < this.d.settings.get().feast.stopAtUsage * 100);
   }
 
   /** Which cards a project may start: everything while eating; only eligible risks under Always Feasting. */
   eligible(project: string): (c: Card) => boolean {
     const risks = this.d.settings.get().alwaysFeasting.eligibleRisks;
     return (c) =>
-      this.eatState(project).state === "eating" ||
-      this.probes.has(project) ||
-      risks.includes(effectiveRisk(c, project, this.d.settings.get()));
+      !this.locked(project) &&
+      (this.eatState(project).state === "eating" ||
+        this.probes.has(project) ||
+        risks.includes(effectiveRisk(c, project, this.d.settings.get())));
   }
 
   states(projects: string[], hasStartable: (project: string) => boolean): ProjectFeastState[] {

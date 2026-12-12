@@ -7,6 +7,7 @@ import type {
   Project,
 } from "@boros/shared";
 import type { Refuse } from "../events/system";
+import { eatLockedReason } from "../feast/economy";
 import type { Heart } from "../heart";
 import { describePreflight, preflight, unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import { queueLines } from "../scheduler/ready-queue";
@@ -30,17 +31,31 @@ function notReadyNext(id: string, status: CardStatus): string {
   }
 }
 
+/** The commands that set a project's eat state: the user's, never changed by an automatic action (FIX-232). */
+const EAT_COMMANDS = new Set<string>(["eat", "bask", "resume"]);
+
 /** Commands the user and the heads send: eat, bite, bask, rattle and the rest. */
 export class HeartCommands {
   // ---------- commands ----------
 
+  /**
+   * `asked`: for a head's command, whether the user asked for it in that chat (the head's current turn answers the
+   * user's message, or the user tapped the command). Without it a head never eats, basks or resumes (FIX-232).
+   */
   async command(
     this: Heart,
     projectSlug: string | null,
     command: HeartCommand,
     arg?: string,
     actor: "user" | "head" = "user",
+    asked = false,
   ): Promise<string> {
+    const held = this.eatStateHold(projectSlug, command, actor, asked);
+    if (held)
+      return this.systemEvents.command(
+        { project: this.eventProject(projectSlug), actor, command },
+        async (refuse) => refuse(held),
+      );
     // resumeQuota records itself: the CLI also calls it directly.
     if (command === "resume") {
       if (!projectSlug) throw new Error("resume needs a project");
@@ -65,6 +80,8 @@ export class HeartCommands {
     action: OperatorAction,
     actor: "user" | "head" = "head",
     audit = true,
+    /** Whether the user asked for it in the head's chat (FIX-232); a user's own action needs no ask. */
+    asked = false,
   ): Promise<OperatorResult> {
     const refused = (why: string): OperatorResult => ({ ok: false, refused: why });
     const slug = action.project ?? chatProject;
@@ -73,7 +90,7 @@ export class HeartCommands {
       return refused(`a chat of ${chatProject} cannot operate ${action.project}`);
     const project = this.projects.list().find((p) => p.slug === slug);
     if (!project) return refused(`${slug} is not a project of boros`);
-    const done = await this.operation(project, action, actor);
+    const done = await this.operation(project, action, actor, asked);
     if ("refused" in done) return refused(done.refused);
     if (!audit) return { ok: true, changes: done.changes, undo: null };
     const entry = this.audit(
@@ -92,9 +109,16 @@ export class HeartCommands {
     project: Project,
     action: OperatorAction,
     actor: "user" | "head",
+    asked = false,
   ): Promise<{ changes: string; subject: string } | { refused: string }> {
     const slug = project.slug;
     const of = (changes: string, subject = slug) => ({ changes, subject });
+    const command = { eat: "eat", bask: "bask", resume_quota: "resume" } as const;
+    const held =
+      action.action in command
+        ? this.eatStateHold(slug, command[action.action as keyof typeof command], actor, asked)
+        : null;
+    if (held) return { refused: held };
     switch (action.action) {
       case "eat": {
         if (this.economy.eatState(slug).state === "eating") return { refused: `${slug} is already eating` };
@@ -165,6 +189,43 @@ export class HeartCommands {
     return said.refused !== null ? { refused: said.refused } : of(text);
   }
 
+  /**
+   * Why `command` may not change the project's eat state now, or null (FIX-232). The eat state is the user's: a head
+   * eats, basks or resumes only when the user asked for it in that chat, never on an automatic turn (a detector's
+   * wake-up, a command's report, an interview). An eat-locked project's eat is turned on by no one.
+   */
+  eatStateHold(
+    this: Heart,
+    projectSlug: string | null,
+    command: string,
+    actor: "user" | "head",
+    asked: boolean,
+  ): string | null {
+    if (!projectSlug || !EAT_COMMANDS.has(command)) return null;
+    if (actor === "head" && !asked)
+      return `a head may ${command} ${projectSlug} only when the user asks for it in that chat: the eat state is the user's, and an automatic turn never changes it. Tell the user what you would do and why instead`;
+    if (!this.economy.locked(projectSlug)) return null;
+    // A locked project's eat is never turned on; bask (turning it off) and resuming cards paused for quota still run.
+    const eat = this.economy.eatState(projectSlug);
+    if (command === "eat" || (command === "resume" && eat.state === "paused" && eat.reason === "usage"))
+      return eatLockedReason(projectSlug);
+    return null;
+  }
+
+  /**
+   * Did the user ask for what the head does now in this chat (FIX-232)? True when the head's turn being acted on
+   * answers a message of the user's: the last message before the head's latest reply is the user's. A turn the
+   * heart started (a detector's wake-up, a command's report, an interview) answers a message of the heart's.
+   */
+  userAskedIn(this: Heart, sessionId: string | undefined): boolean {
+    if (!sessionId) return false;
+    const messages = this.sessions.messages(sessionId);
+    let i = messages.length - 1;
+    while (i >= 0 && messages[i]?.role !== "assistant") i--;
+    while (i >= 0 && messages[i]?.role === "assistant") i--;
+    return i >= 0 && messages[i]?.role === "user";
+  }
+
   /** The project an event names: only a registered slug, never whatever the caller typed. */
   eventProject(this: Heart, slug: string | null): string {
     return this.projects.list().find((p) => p.slug === slug)?.slug ?? "";
@@ -188,6 +249,7 @@ export class HeartCommands {
       }
       case "eat": {
         if (!project) throw new Error("eat needs a project");
+        if (this.economy.locked(project.slug)) return refuse(eatLockedReason(project.slug));
         // Check the queue first (pure, no tokens). A problem skips only the cards it names: every other card runs
         // (principle 1), so eat never refuses the whole project.
         const check = describePreflight(preflight(await this.cards(project)));

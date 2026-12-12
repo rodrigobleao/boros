@@ -14,6 +14,7 @@ Each topic has its own page in [operations/](operations/):
 - [Crash and restart](operations/crash-and-restart.md): [The rescue round](operations/crash-and-restart.md#the-rescue-round)
 - [Agent supervision](operations/agent-supervision.md)
 - Nothing waits for a person without a deadline (HEART-155): the `waiting-on-human` signal of the [detector registry](architecture.md#detector-registry) wakes the project's head after `detectors.waitingOnHuman.minutes` (15), once per case, files a FIX card when the heart is the cause and lists what the head did in the digest
+- An eat state the user set is never changed by an automatic action ([principle 16](principles.md)): the waiting-on-human detector watches only an eat the user turned on, and a head eats, basks or resumes only when the user asks in its chat (FIX-232). See [Eat-locking a project](#eat-locking-a-project)
 - [Watchdog](operations/watchdog.md)
 - [Losing the internet](operations/losing-the-internet.md)
 - [State replica and snapshots](operations/state-replica-and-snapshots.md)
@@ -29,3 +30,17 @@ Each topic has its own page in [operations/](operations/):
 - [First run verification](operations/first-run-verification.md)
 
 Runtimes and keys: [ACP runtime (OpenCode)](operations/acp-runtime.md), [API keys](operations/api-keys.md).
+
+## Eat-locking a project
+
+To keep a project's eat off until you say otherwise, add its slug to `feast.eatLocked` in
+`boros-settings/settings.yaml`:
+
+```yaml
+feast:
+  eatLocked: [boros-prey]
+```
+
+While it is locked nothing turns its eat on: not `boros eat`, a head's `eat` or `run_command`, Feast, Always Feasting
+or the quota auto-resume. Each refusal says that the lock must be lifted first. An eat left on when you lock it starts
+no new card and ends once its running cards finish; `bask` still works. To lift the lock, remove the slug from the list.

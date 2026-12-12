@@ -18,16 +18,17 @@ export class RecordingEconomy extends Economy {
   override setEat(project: string, state: EatState, reason: string | null): void {
     const before = this.eatState(project);
     super.setEat(project, state, reason);
+    // What was set, not what was asked: an eat-locked project's eat is not turned on (FIX-232).
+    const after = this.eatState(project);
     // A reason may be what the user typed after `eat`: only the known pause reasons are recorded.
-    const known = reason === "usage" || reason === "bask" ? reason : null;
-    const was = before.reason === "usage" || before.reason === "bask" ? before.reason : null;
-    if (before.state === state && was === known) return;
+    const known = (r: string | null) => (r === "usage" || r === "bask" ? r : null);
+    if (before.state === after.state && known(before.reason) === known(after.reason)) return;
     this.events.record({
       kind: "eat.changed",
       project,
       card: null,
       actor: "heart",
-      data: { state, reason: known },
+      data: { state: after.state, reason: known(after.reason) },
     });
   }
 }

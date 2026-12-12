@@ -3,7 +3,7 @@ import type { TickDetectorDeps, TickInput, WaitFacts, WaitingCase } from "./inpu
 
 const MINUTE = 60_000;
 
-/** A state the detector times: a card blocked or in needs_decision, or a project idle with Ready cards. */
+/** A state the detector times: a card blocked or in needs_decision, or an eating project idle with Ready cards. */
 interface Watched {
   state: WaitingCase["state"];
   /** When it entered that state (ms): a blocked card's recorded stop, or when the detector first saw it. */
@@ -12,11 +12,15 @@ interface Watched {
 
 /**
  * 'Waiting on a human' (HEART-155): no state of boros may wait for a person without a deadline and an automatic next
- * step. A card blocked or in needs_decision, or an eating (or finished) project with Ready cards and nothing running,
- * for longer than `detectors.waitingOnHuman.minutes`, with no automatic retry, quota pause or update pending, raises
+ * step. A card blocked or in needs_decision, or an eating project with Ready cards and nothing running (or an eat
+ * boros paused for quota whose Ready cards could start), for longer than `detectors.waitingOnHuman.minutes`, with no automatic retry, quota pause or update pending, raises
  * the signal, and the heart wakes the project's head with the stop reason, the recovery plan and what it waits for;
  * when the heart itself is the cause it also files a FIX card. Each case is acted on once (claimed through the
  * heart, so a restart does not act again), however many ticks see it. Quiet once the state ends.
+ *
+ * The eat state is the user's (FIX-232): a project whose eat is idle, finished or basked waits for no one, whatever
+ * cards are Ready. An eat that ended by itself had, by construction, no card it could start (economy.finish); cards
+ * that become Ready later are the user's to eat.
  */
 export function waitingOnHumanDetector(
   d: Pick<TickDetectorDeps, "knownCards" | "waitFacts" | "claimWaiting" | "actOnWaiting">,
@@ -97,7 +101,7 @@ export function waitingOnHumanDetector(
 const STATE_TEXT: Record<WaitingCase["state"], string> = {
   blocked: "blocked",
   needs_decision: "in needs_decision",
-  idle: "eating with Ready cards and nothing running",
+  idle: "idle with Ready cards and nothing running",
 };
 
 function cardCase(project: string, card: Card, since: number, now: number, facts: WaitFacts): WaitingCase {
@@ -146,12 +150,15 @@ function cardCase(project: string, card: Card, since: number, now: number, facts
 
 /** The project's 'Ready cards and nothing running' case, if it holds now, given when it began. */
 function idleCase(project: string, facts: WaitFacts): ((since: number, now: number) => WaitingCase) | null {
-  if (facts.eat !== "eating" && facts.eat !== "finished") return null;
+  // Only an eat the user turned on (eating, or paused by boros for quota): idle, finished and basked eats are theirs.
+  if (facts.eat !== "eating" && facts.eat !== "quota") return null;
   if (facts.running > 0 || facts.ready.length === 0) return null;
   // A retry or a quota wake-up pending in the project will start something by itself.
   if (facts.retrying.size > 0 || facts.quotaHeld.size > 0) return null;
+  const holds = facts.ready.map((c) => ({ card: c.id, why: facts.hold(c) }));
+  // A quota pause holds its Ready cards until the window has room: only one whose cards could start waits on a person.
+  if (facts.eat === "quota" && holds.every((h) => h.why !== null)) return null;
   return (since, now) => {
-    const holds = facts.ready.map((c) => ({ card: c.id, why: facts.hold(c) }));
     const unexplained = holds.every((h) => h.why === null);
     const at = new Date(since).toISOString();
     const cards = facts.ready.map((c) => c.id).join(", ");
@@ -163,8 +170,8 @@ function idleCase(project: string, facts: WaitFacts): ((since: number, now: numb
       since: at,
       minutes: Math.floor((now - since) / MINUTE),
       stopReason:
-        facts.eat === "finished"
-          ? `its eat finished with Ready cards left (${cards})`
+        facts.eat === "quota"
+          ? `its eat is paused for quota while Ready cards (${cards}) could start`
           : `it eats with Ready cards (${cards}) and nothing running`,
       plan: unexplained
         ? "none: no card can start and nothing boros knows of explains why"
@@ -172,7 +179,7 @@ function idleCase(project: string, facts: WaitFacts): ((since: number, now: numb
             .filter((h) => h.why !== null)
             .map((h) => `${h.card} waits because ${h.why}`)
             .join("; ")}`,
-      waitsFor: facts.eat === "finished" ? "a person to eat again or bite a card" : "a card that can start",
+      waitsFor: facts.eat === "quota" ? "the quota pause to end" : "a card that can start",
       heartCause: unexplained,
     };
   };

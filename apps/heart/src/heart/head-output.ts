@@ -81,15 +81,23 @@ export class HeartHeadOutput {
     if (batch && results.length > 0) this.settleBatch(batch);
   }
 
-  /** Run the command a head's action names; resolves to what happened, also when it failed. */
-  async runForHead(this: Heart, projectSlug: string | null, action: RunCommandAction): Promise<string> {
+  /**
+   * Run the command a head's action names; resolves to what happened, also when it failed. `asked`: the user asked
+   * for it in that chat (their message or their tap): without it eat, bask and resume are refused (FIX-232).
+   */
+  async runForHead(
+    this: Heart,
+    projectSlug: string | null,
+    action: RunCommandAction,
+    asked: boolean,
+  ): Promise<string> {
     const line = commandLine(action);
     const [command, arg] =
       action.command === "lick_all"
         ? (["lick", action.lane ? `all ${action.lane}` : "all"] as const)
         : ([action.command, action.card] as const);
     try {
-      return `${line}: ${await this.command(projectSlug, command, arg, "head")}`;
+      return `${line}: ${await this.command(projectSlug, command, arg, "head", asked)}`;
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       this.d.log?.warn(`${line} in ${projectSlug ?? "the global chat"} failed: ${why}`);

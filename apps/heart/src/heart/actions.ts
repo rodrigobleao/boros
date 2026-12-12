@@ -143,7 +143,8 @@ export class HeartActions {
     switch (action.action) {
       // Reached by the user's tap on an offered command; one the head runs goes through handleHeadOutput.
       case "run_command": {
-        note(projectSlug, await this.runForHead(projectSlug, action));
+        // The user's tap on the offered command is their ask (FIX-232).
+        note(projectSlug, await this.runForHead(projectSlug, action, true));
         return;
       }
       // Operator actions (ADR 0043, HEART-77): the CLI's command path, audited; a refusal reaches the chat.
@@ -155,7 +156,8 @@ export class HeartActions {
       case "resume_interviews":
       case "skip_interview":
       case "requeue_interview": {
-        const result = await this.operate(projectSlug, action, "head");
+        // eat, bask and resume_quota run only when the user asked in this chat, never on an automatic turn (FIX-232).
+        const result = await this.operate(projectSlug, action, "head", true, this.userAskedIn(origin));
         if (!result.ok) throw new Error(`${action.action} refused: ${result.refused}`);
         note(projectSlug, `${result.changes}${auditNote(result.undo ? [result.undo] : [])}`);
         return;

@@ -24,7 +24,7 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
    the quota, a restart or an update continues where it stopped once it can. Work paused for quota tries again
    every few minutes (a refused try costs nothing) and resumes at once when a provider reading shows the window
    reset early; `boros resume` ends every quota pause of a project by hand. (2026-12-06; HEART-15, HEART-22,
-   HEART-23, HEART-43)
+   HEART-23, HEART-43) Starting work by itself stays inside the eat the user set: see principle 16.
 
 ## Recovery
 
@@ -63,3 +63,12 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
     arise (a fang's request in that fang's chat). (2026-12-06; HEART-38, UI-27, UI-26)
 15. **The user's standing rules become project text.** A principle or lasting preference the user states in any chat
     is written here (and in an ADR when it is a decision), so it outlives the conversation. (2026-12-06; ADR 0028)
+
+## The user's controls
+
+16. **An eat state the user set is never changed by an automatic action.** Whether a project eats is the user's:
+    an eat they left idle, finished or basked stays so, and nothing waits on a person for it. No detector, wake-up or
+    head turn boros starts eats, basks or resumes a project; a head does it only when the user asks in that chat.
+    boros keeps running the eats the user turned on (the quota auto-resume, Feast, Always Feasting), and a project
+    eat-locked in settings (`feast.eatLocked`) is turned on by no one until the user lifts the lock. (2026-12-11;
+    FIX-232)
