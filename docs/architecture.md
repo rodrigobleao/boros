@@ -94,6 +94,12 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   lets the rest of the heart await each turn. With the supervisor, it attaches again after a restart (`reattach`) and
   marks sessions lost when the supervisor goes away. A project has several head chats (Boros Head, card chats, free chats;
   `sessions/chats.ts`, ADR 0027); head action results and pending actions are routed to the session that sent them.
+  Every new session is admitted by one start limiter (`sessions/start-limiter.ts`, HEART-167): at most
+  `sessions.startsPerMinute` starts in any minute and at most `sessions.maxConcurrent` sessions that are not fangs
+  working at once (a chat counts only during its turns; fangs keep `scheduler.maxAgents`). A session past the limits
+  exists at once, its messages wait, and its runtime starts when its turn comes: fangs, reviews and rescues first, then
+  chats and interviews, then scope questions and research. A fail-over or a resume in place keeps its admission. So a
+  quota reset or a restart releases queued work gradually; `inspect_scheduler` and the status file show the queue.
 - **Supervision** (`supervision/`, HEART-107, HEART-122, HEART-123): a heartbeat per agent attempt of fangs, chews,
   judges, rescues and interviews. `attempt.ts` hears the session's events and samples its agent's and tool's processes
   (`processes.ts`, a pid told apart from a reused one by its start time) and classifies the attempt into an **attempt

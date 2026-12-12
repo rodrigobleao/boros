@@ -5,6 +5,7 @@ import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import { queuePictureLines } from "../scheduler/queue-holders";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { blockers, planBatch, readyQueue } from "../scheduler/select";
+import { limiterOf, startLimiterLines } from "../sessions/start-limiter";
 import { projectsOf } from "./scope";
 import { defineTool, type InspectorContext } from "./types";
 
@@ -133,7 +134,7 @@ export function parallelismNow(ctx: InspectorContext): {
 const inspectScheduler = defineTool({
   name: "inspect_scheduler",
   description:
-    "Show what the scheduler sees now: each project's Ready cards in the order it picks them, which start at the next tick, the agent slots each project uses against scheduler.maxAgents, the files holding the queue with the cards waiting and the holder of each, and for each card that does not start, why (unmet dependency, unproduced contract, scope overlap with a named card, parallelism limit, quota, eat paused or off, or another hold of the heart).",
+    "Show what the scheduler sees now: each project's Ready cards in the order it picks them, which start at the next tick, the agent slots each project uses against scheduler.maxAgents, the files holding the queue with the cards waiting and the holder of each, the session start limiter (starts in the last minute, sessions working, and the sessions waiting to start in order), and for each card that does not start, why (unmet dependency, unproduced contract, scope overlap with a named card, parallelism limit, quota, eat paused or off, or another hold of the heart).",
   input: { project },
   run(ctx, input) {
     const slugs = reachable(ctx, input.project);
@@ -167,6 +168,14 @@ const inspectScheduler = defineTool({
           `${i + 1}. ${p.slug}/${v.card.id} ${v.card.title} — ${why === null ? "starts at the next tick" : `waits: ${why}`}`,
         );
       });
+    }
+    // Every agent session, not only cards' fangs, waits its turn in the start limiter (HEART-167).
+    const limiter = limiterOf(ctx.sessions);
+    if (limiter) {
+      // Counts are the machine's; the waiting sessions shown are those in the session's reach.
+      const reach = projectsOf(ctx, input.project);
+      const own = typeof reach === "string" ? null : reach.project;
+      lines.push(...startLimiterLines(limiter.view(), ctx.now(), (q) => own === null || q.project === own));
     }
     return lines.join("\n");
   },

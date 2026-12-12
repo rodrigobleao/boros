@@ -516,4 +516,41 @@ describe("inspector queue tools", () => {
     expect(out).toContain("app: paused — weekly quota");
     expect(out).toMatch(/other: off — /);
   });
+
+  it("shows the session start limiter's queue in the scheduler's view (HEART-167)", async () => {
+    const { heart, settings } = setup();
+    settings.update({
+      runtimes: { fake: { enabled: true } },
+      roles: { judge: [{ runtime: "fake", tier: "reasoning" }] },
+      sessions: { startsPerMinute: 1, maxConcurrent: 4 },
+    });
+    const judge = (project: string, title: string) =>
+      heart.sessions.start({
+        project,
+        kind: "judge",
+        role: "judge",
+        risk: "low",
+        title,
+        cardId: null,
+        cwd: heart.d.paths.home,
+        level: "investigator",
+        instructions: "",
+        readDirs: [],
+        skillDirs: [],
+        allowWebSearch: false,
+      });
+    judge("app", "first question");
+    judge("app", "scope of APP-7");
+    judge("other", "scope of OTH-3");
+    const all = await tool(heart.inspectorTools(null), "inspect_scheduler").handler({});
+    expect(all).toContain(
+      "Session starts: 1/1 in the last minute; 1/4 sessions that are not fangs working; 2 waiting to start",
+    );
+    expect(all).toMatch(/1\. judge app "scope of APP-7" waiting 0m/);
+    expect(all).toMatch(/2\. judge other "scope of OTH-3" waiting 0m/);
+    // A project's own session sees the counts, and only its project's waiting sessions.
+    const own = await tool(heart.inspectorTools("app"), "inspect_scheduler").handler({});
+    expect(own).toContain("scope of APP-7");
+    expect(own).not.toContain("OTH-3");
+  });
 });

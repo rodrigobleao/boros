@@ -12,6 +12,14 @@ heart starts: restart the heart (or let the next self-update do it) for it to ap
 8 GB machine every card above the cap costs about a gigabyte of memory and fills swap quickly: bite a few cards past
 the cap only to push a priority through, and watch `sysctl vm.swapusage`.
 
+Every agent session, not only cards' fangs, starts through one limiter: at most `sessions.startsPerMinute` (default 6)
+start in any minute, and at most `sessions.maxConcurrent` (default 4) sessions that are not fangs (reviews, judges,
+research, rescues, chats during their turns) work at once. Fangs pass only the rate; their number stays
+`scheduler.maxAgents`'s. A start past the limits waits its turn, never dropped: fangs, reviews and rescues first, then
+chats and interviews, then scope questions and research. After a quota reset or a restart this releases the queued
+work a few sessions a minute instead of all at once. `inspect_scheduler` and the project's status file show the
+sessions waiting to start.
+
 An eating project promotes backlog cards by itself (ADR 0073): a backlog card a Ready card depends on, and the next
 milestone's near-term backlog once the lowest milestone with open work has fewer open cards than
 `scheduler.wavePromoteAt` (default 3; 0 never promotes a wave). Each promotion comments on the issue why and is in the

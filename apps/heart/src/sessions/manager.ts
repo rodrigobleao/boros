@@ -48,6 +48,7 @@ import { type ModelPerformance, modelPerformance } from "../usage-metrics";
 import { availabilityCause, Cooldowns, type Unavailable } from "./availability";
 import { ChatStore } from "./chats";
 import { withQuestions } from "./protocol";
+import { DeferredAgent, StartLimiter } from "./start-limiter";
 
 export interface StartSession {
   project: string | null;
@@ -158,6 +159,12 @@ interface Live {
   supervised: boolean;
   /** Left to the next heart: this one handles none of its output any more. */
   detached: boolean;
+  /** Admitted by the start limiter (HEART-167): its runtime started, or starts with its first message. */
+  admitted: boolean;
+  /** Resolves once the start limiter admits the session; null when it was admitted at once. */
+  admission: Promise<void> | null;
+  /** A chat between turns: it waits for the user and does not count toward `sessions.maxConcurrent`. */
+  idle: boolean;
 }
 
 /** Why an AI rests (kv key prefix), next to its cooldown. */
@@ -212,6 +219,8 @@ export class SessionManager {
   readonly ledger: UsageLedger;
   /** AIs of the list resting after an availability failure. */
   readonly cooldowns: Cooldowns;
+  /** Admits every new session (HEART-167): `sessions.startsPerMinute` and `sessions.maxConcurrent`. */
+  readonly limiter: StartLimiter;
 
   constructor(
     private readonly deps: {
@@ -261,6 +270,22 @@ export class SessionManager {
       warn: deps.warn,
       now: deps.now,
     });
+    this.limiter = new StartLimiter({
+      limits: () => deps.settings.get().sessions,
+      busy: () => this.busy(),
+      now: () => this.clock(),
+    });
+  }
+
+  /**
+   * Sessions that are not fangs working now, for the start limiter: every admitted one until it ends, except chats
+   * (heads, the global chat) between turns, which only wait for the user.
+   */
+  private busy(): number {
+    let n = 0;
+    for (const live of this.live.values())
+      if (live.admitted && live.info.kind !== "fang" && !(isChat(live.info.kind) && live.idle)) n++;
+    return n;
   }
 
   /** The folder under which every session has its temporary folder, named after the session's id. */
@@ -373,7 +398,16 @@ export class SessionManager {
     return parts.join(" ");
   }
 
+  /**
+   * Start a session. It goes through the start limiter (HEART-167): when the limits allow it the runtime starts now;
+   * otherwise the session exists at once, its messages wait, and its runtime starts once the limiter admits it.
+   */
   start(spec: StartSession): SessionInfo {
+    return this.open(spec, false);
+  }
+
+  /** `readmit`: the same session again (a fail-over, a resume in place), which keeps its admission. */
+  private open(spec: StartSession, readmit: boolean): SessionInfo {
     const settings = this.deps.settings.get();
     const cell = spec.override ? null : this.cellFor(spec);
     if (cell) this.restUninstalled(cell);
@@ -440,7 +474,17 @@ export class SessionManager {
     };
     // Inspector tools still run in the heart's process: the supervisor relays the agent's calls to the attached heart.
     const supervisor = this.deps.supervisor;
-    const agent = supervisor ? supervisor.start(info.id, runtime, options) : adapter.start(options);
+    const launch = () => (supervisor ? supervisor.start(info.id, runtime, options) : adapter.start(options));
+    const now = readmit || this.limiter.tryNow(spec.kind);
+    let admitted: () => void = () => {};
+    const admission = now
+      ? null
+      : new Promise<void>((resolve) => {
+          admitted = resolve;
+        });
+    let cancel: () => void = () => {};
+    const deferred = now ? null : new DeferredAgent(() => cancel());
+    const agent = deferred ?? launch();
     const live: Live = {
       info,
       agent,
@@ -464,6 +508,9 @@ export class SessionManager {
       keyCheck,
       supervised: supervisor !== undefined,
       detached: false,
+      admitted: now,
+      admission,
+      idle: false,
     };
     if (route) this.keepRoute(info.id, route);
     this.refused.delete(info.id);
@@ -501,14 +548,36 @@ export class SessionManager {
         info.startedAt,
       );
     }
-    if (live.supervised) {
+    // A supervised session the supervisor runs: kept once its runtime starts, so a restart attaches to it again.
+    const supervise = () => {
+      if (!live.supervised) return;
       const record: SupervisedRecord = { spec, model, effort, priorCostUsd: live.priorCostUsd, route };
       this.deps.db.kvSet(supervisedKey(info.id), JSON.stringify(record));
-    }
+    };
+    if (now) supervise();
     this.deps.db.run("DELETE FROM kv WHERE key = ?", lostKey(info.id));
     this.publishSession(info);
     // Recorded after the session row exists: the card's log says why the work did not go to the first link.
     if (note) this.record(info.id, "system", note);
+    if (deferred) {
+      const { startsPerMinute, maxConcurrent } = settings.sessions;
+      this.record(
+        info.id,
+        "system",
+        `Waiting to start: at most ${startsPerMinute} sessions start per minute and ${maxConcurrent} sessions that are not fangs work at once. It starts by itself, in its turn.`,
+      );
+      cancel = this.limiter.admit(
+        { id: info.id, kind: spec.kind, project: spec.project, title: spec.title },
+        () => {
+          admitted();
+          if (deferred.cancelled || this.live.get(info.id) !== live) return;
+          live.admitted = true;
+          live.admission = null;
+          deferred.bind(launch);
+          supervise();
+        },
+      );
+    }
     void this.pump(live);
     return info;
   }
@@ -635,6 +704,10 @@ export class SessionManager {
       keyCheck: null,
       supervised: true,
       detached: false,
+      // It was running before the restart: never queued again.
+      admitted: true,
+      admission: null,
+      idle: info.state !== "running",
     };
     this.live.set(info.id, live);
     // Its turn went on while no heart listened: whoever handles the session now awaits its result.
@@ -675,8 +748,9 @@ export class SessionManager {
       `${from.model} is unavailable (${unavailable.cause}): continuing on ${to.model}, the next in the chain.`,
     );
     const before = this.route(sessionId);
+    const readmit = live.admitted;
     this.end(sessionId);
-    this.start({ ...spec, id: sessionId });
+    this.open({ ...spec, id: sessionId }, readmit);
     const after = this.route(sessionId);
     if (!before || !after) return null;
     return { from: before, to: after, cause: unavailable.cause, until };
@@ -716,6 +790,7 @@ export class SessionManager {
     this.publishSession(ended);
     this.removeTemp(sessionId);
     this.deps.lost?.(ended, why);
+    if (live) this.limiter.pump();
   }
 
   get(id: string): SessionInfo | undefined {
@@ -845,7 +920,11 @@ export class SessionManager {
     const live = this.live.get(sessionId);
     if (!supervision || !live || !isSupervised(live.info.kind, this.chats.get(sessionId)?.info.kind))
       return turn;
-    return supervision.turn(this.hostFor(sessionId, facts ? `${facts}\n\n---\n\n${text}` : text), turn);
+    const host = this.hostFor(sessionId, facts ? `${facts}\n\n---\n\n${text}` : text);
+    // Time in the start limiter's queue is not the agent's: its supervision begins once its runtime starts.
+    const admission = live.admission;
+    if (admission) return admission.then(() => supervision.turn(host, turn));
+    return supervision.turn(host, turn);
   }
 
   /**
@@ -915,7 +994,8 @@ export class SessionManager {
     runtimeSessionId: string | null,
   ): boolean {
     const live = this.live.get(sessionId);
-    const spec = (live ?? known)?.spec;
+    const last = live ?? known;
+    const spec = last?.spec;
     if (!spec) return false;
     if (live) {
       live.detached = true;
@@ -927,7 +1007,10 @@ export class SessionManager {
       this.deps.apiKeys?.revoke(sessionId);
     }
     const { resume: _resume, id: _id, ...rest } = spec;
-    this.start({ ...rest, id: sessionId, ...(runtimeSessionId ? { resume: runtimeSessionId } : {}) });
+    this.open(
+      { ...rest, id: sessionId, ...(runtimeSessionId ? { resume: runtimeSessionId } : {}) },
+      last?.admitted ?? false,
+    );
     return true;
   }
 
@@ -968,6 +1051,7 @@ export class SessionManager {
     live.quota = null;
     live.unavailable = null;
     this.deps.apiKeys?.takeRejected(sessionId);
+    live.idle = false;
     this.setState(live, "running");
     const done = new Promise<TurnResult>((resolve) => live.waiters.push(resolve));
     const message = facts ? `${facts}\n\n---\n\n${text}` : text;
@@ -1036,6 +1120,7 @@ export class SessionManager {
     this.deps.apiKeys?.revoke(sessionId);
     this.forget(sessionId);
     this.removeTemp(sessionId);
+    this.limiter.pump();
   }
 
   private forget(sessionId: string): void {
@@ -1254,6 +1339,7 @@ export class SessionManager {
       this.forget(live.info.id);
       this.removeTemp(live.info.id);
       this.forgetAttemptLater(live.info.id);
+      this.limiter.pump();
     }
   }
 
@@ -1337,7 +1423,12 @@ export class SessionManager {
         quota: r.isError ? live.quota : null,
         unavailable: r.isError ? this.unavailable(live) : null,
       });
-    if (live.waiters.length === 0 && live.info.state === "running") this.setState(live, "waiting_user");
+    if (live.waiters.length === 0) {
+      live.idle = true;
+      if (live.info.state === "running") this.setState(live, "waiting_user");
+      // A chat between turns no longer counts toward the concurrency: a waiting start may go.
+      if (isChat(live.info.kind)) this.limiter.pump();
+    }
   }
 
   private unavailable(live: Live): Unavailable | null {
@@ -1406,6 +1497,11 @@ function toInfo(r: SessionRow): SessionInfo {
     startedAt: r.started_at,
     endedAt: r.ended_at,
   };
+}
+
+/** Chats wait for the user between turns: only their turns count toward the start limiter's concurrency. */
+function isChat(kind: SessionKind): boolean {
+  return kind === "head" || kind === "global";
 }
 
 /** Sessions' temporary folders, one per session, inside the state folder. */
