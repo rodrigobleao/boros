@@ -34,6 +34,18 @@ function holdsTest(content: string, name: string): boolean {
 }
 
 /**
+ * A criterion the merge gate proves: CI runs the project's checks on every pull request and no merge happens
+ * without them, so no test can cover "CI is green" or "the project's checks pass" (FIX-239).
+ */
+const MERGE_GATE =
+  /^\s*(?:ci\s+is\s+green|(?:the\s+)?(?:project'?s\s+)?(?:checks|ci)\s+(?:pass|is\s+green|are\s+green))\s*[.!]?\s*$/i;
+
+/** Whether the criterion only asks for what the merge gate already proves. */
+export function provenByMergeGate(criterion: string): boolean {
+  return MERGE_GATE.test(criterion);
+}
+
+/**
  * Check a report's criteria map against the card's criteria (numbered from 1) and the committed tree. Resolves with
  * the entries that hold and what is missing.
  */
@@ -71,7 +83,8 @@ export async function checkCriteria(
     entries.push(entry);
   }
   acceptance.forEach((text, i) => {
-    if (!named.has(i + 1)) problems.push(`Criterion ${i + 1} is not in the map: "${text}"`);
+    if (!named.has(i + 1) && !provenByMergeGate(text))
+      problems.push(`Criterion ${i + 1} is not in the map: "${text}"`);
   });
   return { entries, problems };
 }

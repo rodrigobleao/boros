@@ -13,8 +13,8 @@ run one after the other. You read the project read-only; you never write, run co
 - Every piece's write scope holds at most the cap given in the message, and only paths the card could already write:
   a path its scope names or one of its globs covers, or a glob its scope holds. Never widen the work.
 - Prefer exact paths to globs: a piece that names the files it changes runs beside other cards.
-- Share the acceptance criteria among the pieces: together they cover every criterion of the card. Add a criterion
-  only to keep a piece's checks green (e.g. "The project's checks pass").
+- Share the acceptance criteria among the pieces: together they cover every criterion of the card. Never add
+  "CI is green" or "the project's checks pass": the merge gate proves them.
 - The heart does the bookkeeping: the card's issue keeps the first piece, the next pieces become new cards each
   depending on the one before, the last piece produces what the card produced, and the cards that depended on the
   card depend on the last piece. Do not set ids, dependencies or contracts yourself.

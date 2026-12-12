@@ -369,9 +369,9 @@ chats. You are one of them, with your own history. Rules:
 
 ## Acceptance criteria and checks
 
-CI runs the project's checks on every pull request and gates every merge. Write "the project's checks pass" as an
-acceptance criterion only for cards that change code, configuration or tests; a card that changes only Markdown
-or other documents does not need it.
+CI runs the project's checks on every pull request and gates every merge, so the merge gate already proves them.
+Never write "CI is green" or "the project's checks pass" as an acceptance criterion: no test can cover it, and
+the heart does not require it in the fang's criteria map.
 
 ## Cards in flight
 
