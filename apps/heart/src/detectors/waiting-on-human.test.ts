@@ -118,23 +118,24 @@ describe("waiting on a human (HEART-155)", () => {
     ]);
   });
 
-  it.each(["eating", "finished"] as const)(
-    "wakes the head for a project %s with Ready cards and nothing running",
-    (eat) => {
-      const ready = card("APP-2", "ready");
-      const t = setup([ready], { eat, ready: [ready], hold: () => "a contract no open card produces" });
-      t.tick(0);
-      t.tick(15);
-      expect(t.acted[0]).toMatchObject([
-        {
-          card: null,
-          state: "idle",
-          plan: "none by itself: APP-2 waits because a contract no open card produces",
-          heartCause: false,
-        },
-      ]);
-    },
-  );
+  it("wakes the head for an eating project with Ready cards and nothing running", () => {
+    const ready = card("APP-2", "ready");
+    const t = setup([ready], {
+      eat: "eating",
+      ready: [ready],
+      hold: () => "a contract no open card produces",
+    });
+    t.tick(0);
+    t.tick(15);
+    expect(t.acted[0]).toMatchObject([
+      {
+        card: null,
+        state: "idle",
+        plan: "none by itself: APP-2 waits because a contract no open card produces",
+        heartCause: false,
+      },
+    ]);
+  });
 
   it("leaves alone a project that does not eat, or that has something running", () => {
     const ready = card("APP-2", "ready");
@@ -221,6 +222,47 @@ describe("waiting on a human (HEART-155)", () => {
       ["APP-1", "blocked", true],
       ["APP-2", "needs_decision", true],
       [null, "idle", true],
+    ]);
+  });
+});
+
+describe("waiting on a human leaves the user's eat state alone (FIX-232)", () => {
+  it.each(["idle", "finished", "paused"] as const)(
+    "raises nothing for a project whose eat is %s with Ready cards and nothing running",
+    (eat) => {
+      const ready = card("APP-2", "ready");
+      const t = setup([ready], { eat, ready: [ready] });
+      t.tick(0);
+      expect(t.tick(24 * 60).raised).toEqual([]);
+      expect(t.acted).toEqual([]);
+    },
+  );
+
+  it("raises nothing for an eat paused for quota while the pause holds its Ready cards", () => {
+    const ready = card("APP-2", "ready");
+    const t = setup([ready], {
+      eat: "quota",
+      ready: [ready],
+      hold: () => "the eat is paused for quota: it resumes by itself once the window has room",
+    });
+    t.tick(0);
+    expect(t.tick(60).raised).toEqual([]);
+    expect(t.acted).toEqual([]);
+  });
+
+  it("wakes the head for an eat paused for quota whose Ready cards could start", () => {
+    const ready = card("APP-2", "ready");
+    const t = setup([ready], { eat: "quota", ready: [ready] });
+    t.tick(0);
+    t.tick(15);
+    expect(t.acted[0]).toMatchObject([
+      {
+        card: null,
+        state: "idle",
+        stopReason: "its eat is paused for quota while Ready cards (APP-2) could start",
+        waitsFor: "the quota pause to end",
+        heartCause: true,
+      },
     ]);
   });
 });

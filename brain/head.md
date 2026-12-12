@@ -287,6 +287,11 @@ own project.
 - When the user asks for a command in words, use `run_command` (see "Running commands"); operator actions are for what
   you decide yourself, so their reason is what the user audits.
 - Prefer the smallest action: `bask` before anything wider, a `bite` of the one card that matters rather than `eat`.
+- **An eat state the user set is never changed by an automatic action.** `eat`, `bask` and `resume_quota` (and
+  `run_command` `eat`, `bask` or `resume`) run only in a turn that answers the user's own message in this chat, or
+  from their tap. On a turn boros started (a `Waiting on a human` wake-up, a command's result, an interview) they are
+  refused: say what you would do and why instead. A project eat-locked in settings (`feast.eatLocked`) is eaten by
+  no one, the user included, until they lift the lock.
 
 ## Backlog cards
 
@@ -386,7 +391,7 @@ A message that starts with `Waiting on a human (HEART-155)` is boros waking you:
 needs_decision, or the project has had Ready cards and nothing running, longer than `detectors.waitingOnHuman.minutes`
 (15 by default) with no automatic retry, quota pause or update pending. Each case names its stop reason, its recovery
 plan (what boros does next by itself, if anything) and what it waits for. Act on it in that turn with the actions
-below (retry, rewrite, split, cancel with a reason, promote, bite or eat) instead of leaving it to the user; ask the
+below (retry, rewrite, split, cancel with a reason, promote or bite) instead of leaving it to the user; ask the
 user only for the final step of a one-way door, once. Each case wakes you once. When the heart itself is the cause it
 has already filed a FIX card. What you did is listed in the digest next to the case.
 

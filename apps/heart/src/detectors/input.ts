@@ -50,8 +50,11 @@ export interface CardStop {
 
 /** What the heart knows of a project for the 'waiting on a human' detector, read once per tick. */
 export interface WaitFacts {
-  /** The project's eat: `finished` is an eat that ended by itself; `paused` (bask or quota) and `idle` never ate. */
-  eat: "eating" | "finished" | "paused" | "idle";
+  /**
+   * The project's eat: `eating` the user turned on; `quota` paused by boros for quota; `finished` an eat that ended by
+   * itself; `paused` the user's bask; `idle` never eaten, or eat-locked in settings (FIX-232).
+   */
+  eat: "eating" | "quota" | "finished" | "paused" | "idle";
   /** Cards running or about to resume. */
   running: number;
   /** Cards with an automatic retry pending. */

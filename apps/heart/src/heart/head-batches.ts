@@ -205,7 +205,8 @@ export class HeartHeadBatches {
       }
       if (!action.offer) {
         this.startAction(row);
-        const result = await this.runForHead(project, action);
+        // Only a turn that answers the user's message may change the eat state (FIX-232).
+        const result = await this.runForHead(project, action, this.userAskedIn(sessionId));
         outcome.results.push(result);
         const bad = result.startsWith(`${commandLine(action)} failed:`);
         this.endAction(row, bad ? "failed" : "done", result);

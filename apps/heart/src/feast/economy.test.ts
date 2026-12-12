@@ -1,11 +1,13 @@
 import { join } from "node:path";
+import { Card } from "@boros/shared";
 import { describe, expect, it } from "vitest";
+import { newCard } from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
 import { Hub } from "../core/hub";
 import { Db } from "../db/database";
 import { SettingsStore } from "../settings/store";
 import { UsageLedger } from "../usage/ledger";
-import { Economy } from "./economy";
+import { EatLockedError, Economy } from "./economy";
 import { SESSION_PHRASES, WEEKLY_PHRASES } from "./reset-phrases";
 import { UsageTracker } from "./usage";
 
@@ -433,5 +435,71 @@ describe("usage.reset at a stored reset time (HEART-35)", () => {
     expect(t.resets()).toHaveLength(1);
     expect(t.resets()[0]?.body).toBe("Claude's 5-hour window reset.");
     expect(t.heard).toEqual(["claude/session"]);
+  });
+});
+
+describe("an eat-locked project (FIX-232)", () => {
+  function locked() {
+    const t = clocked();
+    t.settings.update({ feast: { eatLocked: ["app"] } });
+    return t;
+  }
+
+  it("refuses to turn its eat on, saying the lock must be lifted", () => {
+    const t = locked();
+    expect(() => t.economy.setEat("app", "eating", null)).toThrow(EatLockedError);
+    expect(() => t.economy.setEat("app", "eating", null)).toThrow(/until the lock is lifted/);
+    expect(t.economy.eatState("app").state).toBe("idle");
+    // Turning it off still works.
+    t.economy.setEat("app", "paused", "bask");
+    expect(t.economy.eatState("app")).toEqual({ state: "paused", reason: "bask" });
+  });
+
+  it("is not resumed by the quota auto-resume once its window resets", () => {
+    const t = clocked();
+    t.read("2026-12-05T14:00:00Z", 1, true);
+    t.economy.setEat("app", "paused", "usage");
+    t.settings.update({ feast: { eatLocked: ["app"] } });
+    t.advance(60);
+    t.economy.assess(["app"], 0);
+    expect(t.economy.resume("app", "the quota is back")).toBe(false);
+    expect(t.economy.resumeAll(["app"], t.runtime, "session", "the window reset")).toEqual([]);
+    expect(t.economy.eatState("app")).toEqual({ state: "paused", reason: "usage" });
+    expect(t.sent).not.toContain("eat.resumed");
+  });
+
+  it("takes no agent slot from Feast, a quota try or Always Feasting", () => {
+    const t = locked();
+    t.read("2026-12-05T17:00:00Z", 1, true);
+    t.economy.setEat("app", "paused", "usage");
+    t.economy.assess(["app"], 0);
+    t.advance(15);
+    t.economy.assess(["app"], 0);
+    expect(t.economy.hungry("app")).toBe(false);
+    // Always Feasting running for every project (its plan is tested on its own).
+    Object.assign(t.economy, { feastingActive: true });
+    expect(t.economy.hungry("app")).toBe(false);
+    expect(t.economy.hungry("web")).toBe(true);
+    expect(
+      t.economy.eligible("app")(
+        Card.parse({
+          ...newCard("APP-1"),
+          project: "app",
+          risk: "low",
+          status: "ready",
+          createdAt: "2026-12-05T00:00:00Z",
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("ends an eat left on when the lock was set once nothing of it runs", () => {
+    const t = clocked();
+    t.economy.setEat("app", "eating", null);
+    t.settings.update({ feast: { eatLocked: ["app"] } });
+    const states = t.economy.states(["app"], () => true);
+    expect(states[0]?.hasStartable).toBe(false);
+    t.economy.finish(["app"], () => false, states);
+    expect(t.economy.eatState("app").state).toBe("idle");
   });
 });

@@ -35,7 +35,7 @@ export function waitingBrief(project: string, cases: readonly WaitingCase[]): st
     "",
     ...lines,
     "",
-    "Act now with what you may do yourself (retry_card, update_card, split or cancel with a reason, promote_card, run_command bite or eat) instead of leaving them to the user. When only the user can answer (a one-way door's final step), say so once, plainly.",
+    "Act now with what you may do yourself (retry_card, update_card, split or cancel with a reason, promote_card, run_command bite) instead of leaving them to the user. Never eat, bask or resume: the eat state is the user's, and this automatic turn cannot change it. When only the user can answer (a one-way door's final step), say so once, plainly.",
   ].join("\n");
 }
 
@@ -43,7 +43,10 @@ export function waitingBrief(project: string, cases: readonly WaitingCase[]): st
 export class HeartWaitingOnHuman {
   /** What the detector reads of a project, in a few statements whatever its number of cards (FIX-120). */
   waitFacts(this: Heart, project: string, cards: Card[]): WaitFacts {
-    const eat = this.d.db.get<{ state: string }>("SELECT state FROM eats WHERE project = ?", project);
+    const eat = this.d.db.get<{ state: string; reason: string | null }>(
+      "SELECT state, reason FROM eats WHERE project = ?",
+      project,
+    );
     const stops = new Map<string, CardStop>();
     const retrying = new Set<string>();
     const blocked = new Set(cards.filter((c) => c.status === "blocked").map((c) => c.id));
@@ -74,13 +77,32 @@ export class HeartWaitingOnHuman {
         .map((w) => w.card),
     );
     const resuming = this.resumeList().filter((k) => k.startsWith(`${project}/`)).length;
-    const consuming = eat?.state === "eating" || eat?.state === "idle";
-    const ready = consuming
+    // The eat state is the user's (FIX-232): only an eat they turned on, or one boros paused for quota, is watched.
+    const state: WaitFacts["eat"] = this.economy.locked(project)
+      ? "idle"
+      : eat?.state === "eating"
+        ? "eating"
+        : eat?.state === "paused" && eat.reason === "usage"
+          ? "quota"
+          : eat?.state === "idle"
+            ? "finished"
+            : eat
+              ? "paused"
+              : "idle";
+    const watched = state === "eating" || state === "quota";
+    const ready = watched
       ? readyQueue(this.schedulingInput(cards)).filter((c) => !HEART_CARD.test(c.id))
       : [];
+    const quotaHold =
+      state !== "quota"
+        ? null
+        : !this.economy.quotaRoom()
+          ? "the eat is paused for quota: it resumes by itself once the window has room"
+          : !this.d.settings.get().feast.autoResume
+            ? "the eat is paused for quota and feast.autoResume is off: the user resumes it"
+            : null;
     return {
-      // A row left idle is an eat that ended by itself (economy.finish); bask and quota pause it instead.
-      eat: eat?.state === "eating" ? "eating" : eat?.state === "idle" ? "finished" : eat ? "paused" : "idle",
+      eat: state,
       running: this.runningIn(project).length + resuming,
       retrying,
       quotaHeld,
@@ -90,7 +112,7 @@ export class HeartWaitingOnHuman {
         const fang = this.runner.fangOf(project, card);
         return fang ? this.runner.question(fang) : null;
       },
-      hold: (card) => this.idleHold(project, cards, card),
+      hold: (card) => quotaHold ?? this.idleHold(project, cards, card),
     };
   }
 
