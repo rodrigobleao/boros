@@ -9,7 +9,7 @@ import {
   type SessionKind,
   type Tier,
 } from "@boros/shared";
-import { hasOrigin } from "../git";
+import { Git, hasOrigin } from "../git";
 import type { Heart } from "../heart";
 import { acts, inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
@@ -90,6 +90,20 @@ export class HeartHeads {
         const found = this.projects.list().find((p) => p.slug === slug);
         if (!found) throw new Error(`project ${slug} is not registered`);
         return this.d.backend.checks(found, card, branch);
+      },
+      ciJobs: async (slug, target) => {
+        const found = this.projects.list().find((p) => p.slug === slug);
+        if (!found) throw new Error(`project ${slug} is not registered`);
+        if (target.kind === "branch") {
+          const read = this.d.backend.failedJobs?.bind(this.d.backend);
+          if (!read) throw new Error("this backend cannot read CI logs");
+          return read(found, target.card, target.branch);
+        }
+        const repo = found.repos.find((r) => r.name === (target.repo ?? found.repos[0]?.name));
+        if (!repo) throw new Error(`project ${slug} has no repository ${target.repo ?? ""}`);
+        const read = this.d.backend.refFailedJobs?.bind(this.d.backend);
+        if (!read) throw new Error("this backend cannot read CI logs");
+        return read(found, repo.name, await new Git(repo.path).defaultBranch());
       },
       paths: this.d.paths,
       now: this.now,

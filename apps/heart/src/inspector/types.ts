@@ -4,6 +4,7 @@ import type { CheckState } from "../core/backend";
 import type { Db } from "../db/database";
 import type { DigestService } from "../digest/digest";
 import type { UsageTracker } from "../feast/usage";
+import type { FailedJob } from "../github/ci-log";
 import type { InterviewQueue } from "../interviews/queue";
 import type { Footprint } from "../janitor/footprint";
 import type { Notifier } from "../notifications/notifier";
@@ -63,6 +64,8 @@ export interface InspectorContext {
   scheduling: SchedulingView;
   /** CI on a branch, as the merge reads it; absent, the merge queue says the state is not readable here. */
   checks?: (project: string, card: Card, branch: string) => Promise<CheckState>;
+  /** The failed CI jobs of a card's branch or of a repository's default branch, with raw logs; absent: none readable. */
+  ciJobs?: (project: string, target: CiTarget) => Promise<FailedJob[]>;
   paths: BorosPaths;
   now: () => Date;
   /** What the heart runs: the version and commit it booted from, read once at boot. */
@@ -72,6 +75,11 @@ export interface InspectorContext {
   /** The machine outside the heart's state (disk, git, log files); absent, the real one. */
   machine?: MachineProbe;
 }
+
+/** Whose CI to read: a card's branch (its pull request's), or a repository's default branch. */
+export type CiTarget =
+  | { kind: "branch"; card: Card; branch: string }
+  | { kind: "default"; repo: string | null };
 
 /** The scheduler as the heart's own tick sees it, so the tools never keep a copy of what the heart decides. */
 export interface SchedulingView {

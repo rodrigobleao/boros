@@ -2,6 +2,7 @@ import type { SessionKind } from "@boros/shared";
 import { z } from "zod";
 import { maskSecrets } from "../transcripts/mask";
 import { cardTools } from "./cards";
+import { ciTools } from "./ci";
 import { economyTools } from "./economy";
 import { heartTools } from "./heart-state";
 import { logTools } from "./logs";
@@ -24,6 +25,7 @@ const GROUPS: ReadonlyArray<ReadonlyArray<InspectorToolDef<z.ZodRawShape>>> = [
   economyTools as ReadonlyArray<InspectorToolDef<z.ZodRawShape>>,
   machineTools as ReadonlyArray<InspectorToolDef<z.ZodRawShape>>,
   heartTools as ReadonlyArray<InspectorToolDef<z.ZodRawShape>>,
+  ciTools as ReadonlyArray<InspectorToolDef<z.ZodRawShape>>,
   logTools as ReadonlyArray<InspectorToolDef<z.ZodRawShape>>,
 ];
 
