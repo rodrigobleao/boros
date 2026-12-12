@@ -313,6 +313,7 @@ export class RunnerRun {
         kind: "fang",
         role: "fang",
         risk,
+        ...(card.modelOverride ? { modelOverride: card.modelOverride } : {}),
         title: `${card.id} ${card.title}`,
         cardId: card.id,
         cwd: worktree,
