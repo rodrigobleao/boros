@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ISSUE_CARD_ID, issueNumberOf, LEGACY_CARD_ID } from "./card-ref";
-import { type EventName, NotificationLevel, Risk } from "./settings";
+import { Effort, type EventName, NotificationLevel, Risk, RuntimeId } from "./settings";
 import type { SignalEvidence, SignalSeverity } from "./signals";
 
 export const RepoRef = z.object({
@@ -32,6 +32,15 @@ export const Reference = z.object({
   paths: z.array(z.string()).min(1),
 });
 export type Reference = z.infer<typeof Reference>;
+
+/** A model the user chose for one card, over what the routing matrix would pick (UI-41). */
+export const ModelOverride = z.object({
+  runtime: RuntimeId,
+  model: z.string().min(1),
+  /** Only for a runtime that supports effort levels. */
+  effort: Effort.optional(),
+});
+export type ModelOverride = z.infer<typeof ModelOverride>;
 
 export const CARD_STATUSES = [
   "backlog",
@@ -125,6 +134,8 @@ export const Card = z.object({
   createdAt: z.string(),
   /** Reference implementations the card ports (strike): read-only checkouts pinned to a commit. */
   references: z.array(Reference).default([]),
+  /** The model the user pinned for this card; absent = the routing matrix decides. */
+  modelOverride: ModelOverride.optional(),
   /**
    * Set on spec-backed cards (ADR 0036): their write scope, dependencies and acceptance come from the spec merged on
    * the default branch, and their issue holds no `boros-card` block.

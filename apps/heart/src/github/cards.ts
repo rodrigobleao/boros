@@ -88,6 +88,7 @@ export function cardToIssue(
     produces: card.produces,
     writeScope: card.writeScope,
     ...(card.references.length > 0 ? { references: card.references } : {}),
+    ...(card.modelOverride ? { modelOverride: card.modelOverride } : {}),
     tokenBudget: card.tokenBudget,
     ...(card.backlog && !native ? { backlog: card.backlog } : {}),
     createdAt: card.createdAt,

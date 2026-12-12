@@ -37,6 +37,10 @@ export function codexArgs(opts: StartOptions, session: string | null, prompt: st
 export class CodexAdapter implements RuntimeAdapter {
   readonly id = "codex" as const;
 
+  catalogue() {
+    return { supportsEffort: false, models: [{ id: "default", label: "Codex default" }] };
+  }
+
   async status() {
     try {
       const { stdout } = await execa("codex", ["--version"], { timeout: 15_000 });

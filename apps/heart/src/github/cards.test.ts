@@ -47,6 +47,23 @@ describe("card <-> issue", () => {
     expect(back).toMatchObject({ ...card, issue: { number: 7 } });
   });
 
+  it("round-trips a model override and reads an issue without one as having none", () => {
+    const modelOverride = { runtime: "claude" as const, model: "claude-opus-5-5", effort: "high" as const };
+    const read = (c: Card) => {
+      const issue = cardToIssue(c);
+      return issueToCard({
+        number: 7,
+        html_url: "u",
+        title: issue.title,
+        body: issue.body,
+        state: "open",
+        labels: issue.labels.map((name) => ({ name })),
+      });
+    };
+    expect(read({ ...card, modelOverride })?.modelOverride).toEqual(modelOverride);
+    expect(read(card)?.modelOverride).toBeUndefined();
+  });
+
   it("marks closed issues as done", () => {
     const issue = cardToIssue(card);
     const back = issueToCard({

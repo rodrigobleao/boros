@@ -92,6 +92,10 @@ interface FakeRuntimeSession {
  */
 export class FakeAdapter implements RuntimeAdapter {
   readonly id = "fake" as const;
+
+  catalogue() {
+    return { supportsEffort: true, models: [{ id: "fake", label: "Fake model" }] };
+  }
   /** The session window's use, a fraction 0..1. */
   utilization = 0.1;
   sessions: StartOptions[] = [];
