@@ -1043,20 +1043,14 @@ describe("a failed action stops the ones that depend on it (FIX-49)", () => {
     expect(seen).toEqual(["cancelled"]);
   });
 
-  it("treats a refused block as a failed action", async () => {
+  it("runs a cancel whose reason only mentions the card a refused block was to change", async () => {
     const t = await twoIdeas();
     await t.say(
       block({ action: "update_card", card: "APP-77", reason: "x", changes: { type: "fix" } }),
       retire,
     );
-    expect(t.card("APP-31")?.status).toBe("backlog");
-    expect(
-      t
-        .chat()
-        .some((m) =>
-          m.startsWith("Action cancel_card (APP-31) not run: it depends on Action update_card (APP-77)"),
-        ),
-    ).toBe(true);
+    expect(t.card("APP-31")?.status).toBe("cancelled");
+    expect(t.chat().some((m) => m.startsWith("Action cancel_card (APP-31) not run"))).toBe(false);
   });
 
   it("keeps a card that a failed action takes content from", async () => {
@@ -1085,13 +1079,13 @@ describe("a failed action stops the ones that depend on it (FIX-49)", () => {
     expect(t.card("APP-31")?.title).toBe("Idea APP-31");
   });
 
-  it("skips what names a card that could not be created", async () => {
+  it("runs a cancel whose reason names a card that could not be created", async () => {
     const t = await twoIdeas();
     await t.say(
       block({ action: "create_cards", cards: [newCard("APP-?1", { dependsOn: ["APP-999"] })] }),
       block({ action: "cancel_card", card: "APP-31", reason: "replaced by APP-?1" }),
     );
-    expect(t.card("APP-31")?.status).toBe("backlog");
+    expect(t.card("APP-31")?.status).toBe("cancelled");
   });
 
   it("still runs the actions that do not depend on the failed one", async () => {
