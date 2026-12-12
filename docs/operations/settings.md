@@ -27,7 +27,7 @@ heart.problem naming the top roles with their cards and session counts, pauses n
 (running ones finish; fangs and the chats still start) and wakes the head with the facts. The window's level alone
 never fires it, and the spend that fired it never fires it again. The pause lifts by itself after
 `spend.alarm.coolMinutes` (default 30); `spend.alarm.keep: true` keeps it until it is turned off again.
-`inspect_scheduler` and the project's status file show the current spend rate and the pause.
+`inspect_scheduler` and the project's status file show the current spend rate and the pause. The header also says why nothing runs while a card is Ready (quota window used up, offline, update draining, eat stopped), from `GET /api/state`'s `idleReasons`.
 
 An eating project promotes backlog cards by itself (ADR 0073): a backlog card a Ready card depends on, and the next
 milestone's near-term backlog once the lowest milestone with open work has fewer open cards than

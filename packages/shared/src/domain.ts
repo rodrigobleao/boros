@@ -657,3 +657,14 @@ export interface Incident {
   quietSince: string | null;
   resolvedAt: string | null;
 }
+
+/** Why nothing runs although a card is Ready, as the heart's scheduler decides it (UI-49). */
+export const IDLE_REASON_KINDS = ["quota", "update", "offline", "eat_stopped"] as const;
+export type IdleReasonKind = (typeof IDLE_REASON_KINDS)[number];
+
+/** `label` is the short text of the header; `detail` is its tooltip. */
+export interface IdleReason {
+  kind: IdleReasonKind;
+  label: string;
+  detail: string;
+}

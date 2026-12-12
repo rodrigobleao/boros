@@ -32,6 +32,7 @@ import { ChatList } from "./ChatList";
 import { DigestNavLink } from "./DigestViews";
 import { MigrationBanner } from "./MigrationBanner";
 import { ProjectSwitcher } from "./ProjectTabs";
+import { RunStatus } from "./RunStatus";
 
 /** A self-update of boros waiting to apply (FIX-75): batched merges or a drain; nothing when none is due. */
 function UpdateBanner() {
@@ -262,6 +263,7 @@ export function Shell() {
         <span className="hidden md:block">
           <Ring active={running} />
         </span>
+        <RunStatus project={project} />
         <ProjectSwitcher current={project} />
         <div className="ml-auto flex items-center gap-2">
           {approvals > 0 && (
