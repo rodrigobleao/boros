@@ -15,9 +15,9 @@ import {
   touchedBaseTests,
 } from "./ci-fix";
 import { failedConclusion, failedTests, testFile } from "./ci-record";
-import type { BlockCause, RecoveryPlan } from "./recovery";
+import { type BlockCause, RETRIES, type RecoveryPlan } from "./recovery";
 import type { CardRunner } from "./runner";
-import { bringUpToDate } from "./runner/merging";
+import { bringUpToDate, resolutionChanges } from "./runner/merging";
 import { ciLogKey, errorText, type Outcome, withFacts } from "./runner/support";
 import { scopeMatcher } from "./write-request";
 
@@ -34,7 +34,8 @@ export interface CiRead {
 type MergeStep =
   | { kind: "merged" }
   | { kind: "cancelled" }
-  | { kind: "conflict" }
+  /** `conflicts`: the files the squashed branch conflicts on, for its fang; empty when it cannot be resolved there. */
+  | { kind: "conflict"; conflicts: string[] }
   | { kind: "ci_cancelled" }
   | { kind: "ci_failed"; ci: CiRead | null }
   | { kind: "unverified"; missing: string[]; sha: string }
@@ -50,6 +51,8 @@ export interface HealInput {
   worktree: string;
   branch: string;
   base: string;
+  /** The default branch's name, for the fang's conflict turn. */
+  defaultBranch: string;
   hasRemote: boolean;
   pr: { number: number; url: string };
   fang: string;
@@ -76,7 +79,9 @@ export class RunnerCi {
    * Merge one at a time, only with green (or absent) checks. A red pull request is healed first: known flaky jobs
    * alone run once more; otherwise the fang gets the failure log and fixes it, up to MAX_CI_FIXES failed attempts,
    * and the card merges only once the jobs that failed pass on the fix. The fix runs outside the merge lock, so
-   * other cards merge meanwhile.
+   * other cards merge meanwhile. A branch that conflicts with the default branch even squashed is resolved the same
+   * way (FIX-238): the lock is released, the fang resolves the conflicts, the resolution is pushed, and the merge is
+   * tried again once CI passed on it, up to the conflict's retries.
    */
   async mergeHealing(this: CardRunner, m: HealInput): Promise<HealOutcome> {
     const { project, card, worktree, branch, base, hasRemote, pr } = m;
@@ -94,6 +99,8 @@ export class RunnerCi {
     let rejected: string | undefined;
     const evidence: string[] = [];
     let red: CiRead | null = null;
+    /** Conflicts found in the merge lock that the fang resolved in this run. */
+    let resolutions = 0;
     /** A failed job whose failed tests are all quarantined (FIX-139): it never blocks the card on its own. */
     const quarantinedOnly = (r: CiRead["runs"][number]) =>
       r.failedTests.length > 0 &&
@@ -109,9 +116,12 @@ export class RunnerCi {
             // Another card may have merged meanwhile: bring the branch up to date.
             await m.git.tryRun("fetch", "origin");
             // Started from a queued dependency that was dropped since: its work leaves this branch (FIX-57).
-            if (!(await this.offDroppedBase(project, card, wt, base))) return { kind: "conflict" };
-            // New migrations take their numbers now, after those already merged (FIX-108, ADR 0057).
-            if (!(await bringUpToDate(wt, worktree, base, title)).ok) return { kind: "conflict" };
+            if (!(await this.offDroppedBase(project, card, wt, base)))
+              return { kind: "conflict", conflicts: [] };
+            // New migrations take their numbers now, after those already merged (FIX-108, ADR 0057). A failed
+            // renumbering stops the card; a conflict left once squashed goes to its fang, outside the lock (FIX-238).
+            const up = await bringUpToDate(wt, worktree, base, title);
+            if (!up.ok) return { kind: "conflict", conflicts: up.conflicts ?? [] };
             await wt.run("push", "--force-with-lease", "origin", branch);
           }
           // CI passed on it together with the cards ahead (FIX-57): it merges without waiting for its own run, unless
@@ -171,6 +181,18 @@ export class RunnerCi {
               "ci_failed",
             ),
           );
+        if (
+          step.kind === "conflict" &&
+          step.conflicts.length > 0 &&
+          m.fix &&
+          resolutions < RETRIES.conflict
+        ) {
+          resolutions++;
+          firstPass = false;
+          const resolved = await this.resolveLockConflict({ ...m, fix: m.fix }, step.conflicts, resolutions);
+          if (resolved) return { kind: "ended", outcome: resolved };
+          continue;
+        }
         const failed =
           step.kind === "ci_failed"
             ? (step.ci?.runs.filter((r) => failedConclusion(r.conclusion)) ?? [])
@@ -619,6 +641,101 @@ export class RunnerCi {
       if (approval.kind === "cancelled") return stopped(await this.cancelled(project, card, fang, worktree));
     } else await this.d.setCardStatus(project, this.current(project, card), "review");
     return { kind: "pushed" };
+  }
+
+  /**
+   * A conflict the merge lock found, resolved outside the lock by the card's live fang in its own session (FIX-238):
+   * the branch is rebased onto the default branch again and the conflicts go to the fang with the conflict protocol.
+   * A resolution that changes only the conflicted files is pushed as it is; one that changes other files is reviewed
+   * first (and, for a card whose risk needs it, approved again). Resolves with the outcome when the card stopped, null
+   * when the resolution was pushed and the merge can be tried again.
+   */
+  async resolveLockConflict(
+    this: CardRunner,
+    m: HealInput & { fix: { references: CheckedOutReferences } },
+    conflicts: string[],
+    attempt: number,
+  ): Promise<Outcome | null> {
+    const { project, card, worktree, base, fang } = m;
+    const wt = new Git(worktree);
+    if (m.hasRemote) await wt.tryRun("fetch", "--prune", "origin");
+    const before = await wt.head();
+    this.d.notify(
+      "card.review_changes",
+      `${card.id}: conflicts at merge, resolving`,
+      `Attempt ${attempt} of ${RETRIES.conflict}: ${conflicts.join(", ")}`.slice(0, 200),
+      `/p/${project.slug}`,
+    );
+    await this.d.setCardStatus(project, this.current(project, card), "in_progress");
+    this.d.sessions.setPhase(fang, "fix");
+    // A retry for a conflict or a failed CI has the protocol in its fang's instructions already.
+    const cause = this.retryOf(project.slug, card.id)?.cause;
+    const step = await this.rebaseRetry(
+      project,
+      card,
+      fang,
+      worktree,
+      base,
+      m.defaultBranch,
+      cause !== "conflict" && cause !== "ci_failed",
+    );
+    if (step.kind === "cancelled") return await this.cancelled(project, card, fang, worktree);
+    if (step.kind === "stopped") return await this.stop(project, card, fang, worktree, step.why, "conflict");
+    if (step.report) {
+      await this.followUp(project, card, step.report.findings, fang, worktree, base);
+      await this.recordDecisions(project, card, step.report, fang);
+      this.keepLessons(project, card, step.report);
+    }
+    const current = this.current(project, card);
+    const outside = (await wt.changedFiles(base)).filter((f) => !scopeMatcher(current)(f));
+    if (outside.length > 0)
+      return await this.stop(
+        project,
+        card,
+        fang,
+        worktree,
+        `Changed files outside the write scope: ${outside.join(", ")}`,
+        "out_of_scope",
+        outside,
+      );
+    // Only the conflicted files changed: the reviewed change is the same, on the new default branch.
+    const beyond = await resolutionChanges(wt, before, base);
+    const reviewed = beyond === null || beyond.length > 0;
+    if (reviewed) {
+      this.d.tell(
+        project.slug,
+        fang,
+        `The resolution changed files beyond the conflicts${beyond ? ` (${beyond.join(", ")})` : ""}: it is reviewed before the merge.`,
+      );
+      const review = await this.reviewRounds({
+        project,
+        card,
+        risk: m.risk,
+        worktree,
+        base,
+        branch: m.branch,
+        hasRemote: m.hasRemote,
+        fang,
+        references: m.fix.references,
+        pr: m.pr.number,
+        push: false,
+      });
+      if (review.kind === "stopped") return review.outcome;
+    }
+    if (m.hasRemote) await wt.push(m.branch, { rewritten: true });
+    // A high-risk card merges only the files the user approved: a resolution beyond the conflicts asks again.
+    if (reviewed && needsApproval(m.risk, this.d.settings.get().quality.approvalRisks)) {
+      const approval = await this.waitForApproval(project, card, {
+        git: m.git,
+        worktree: wt,
+        base,
+        branch: m.branch,
+        pr: m.pr,
+      });
+      if (approval.kind === "dropped") return await this.dropToReady(project, card, fang, approval.reason);
+      if (approval.kind === "cancelled") return await this.cancelled(project, card, fang, worktree);
+    } else await this.d.setCardStatus(project, this.current(project, card), "review");
+    return null;
   }
 
   /** Stop a card whose red pull request was not fixed in MAX_CI_FIXES attempts: straight to the digest. */

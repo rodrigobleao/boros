@@ -258,7 +258,11 @@ export class HeartScheduling {
     // Main moved: the next tick reads its CI again (FIX-110).
     for (const key of [...this.mainCheckedAt.keys()])
       if (key.startsWith(`${project}/`)) this.mainCheckedAt.delete(key);
-    const conflict = (this.recovery.get(project, card)?.attempts.conflict ?? 0) > 0;
+    // Conflict rework: a stop for a conflict, or conflicts resolved within a run (early integration, the merge lock,
+    // FIX-238), which never stop the card.
+    const history = mergeHistory(this.d.db, project, card);
+    const conflict =
+      (this.recovery.get(project, card)?.attempts.conflict ?? 0) > 0 || history.conflictFiles.length > 0;
     const s = this.d.settings.get().scheduler;
     const change = this.conflictFeedback.recordMerge(
       project,
@@ -266,7 +270,7 @@ export class HeartScheduling {
       conflict,
       s.sharedFileConcurrency,
       s.maxConflictShare,
-      mergeHistory(this.d.db, project, card),
+      history,
     );
     if (!change) return;
     this.digest.recordNote(project, {
