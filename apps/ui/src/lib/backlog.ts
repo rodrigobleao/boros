@@ -1,12 +1,11 @@
 import { type BacklogLane, CARD_STATUSES, type Card, type CardStatus } from "@boros/shared";
 
-/**
- * One column of the board: a backlog lane, a card status, or `queued`: the Ready cards waiting in the heart's start
- * queue (FIX-205).
- */
+/** One column of the board: a backlog lane or a card status. */
 export interface BoardColumn {
-  key: BacklogLane | CardStatus | "queued";
+  key: BacklogLane | CardStatus;
   label: string;
+  /** Set on a backlog lane's column: the lane `Lick all` starts over (UI-47). */
+  lane?: BacklogLane;
   /** The status whose colours the column uses. */
   status: CardStatus;
   cards: Card[];
@@ -28,15 +27,15 @@ export const COLUMN_LABEL: Record<CardStatus, string> = {
 };
 
 /**
- * The board's columns: Near-term first, then one column per status, with Queued right after Ready and Long-term
- * right before Done. Backlog cards never show in Ready: the scheduler does not pick them until the head promotes
- * them. Ready cards the heart queued to start (a deferred bite, its own queue) show in Queued, in the heart's
- * execution order, not in Ready. Done lists the newest finished card first. Cancelled cards are left out.
+ * The board's columns: Near-term first, then one column per status, with Long-term right before Done. Backlog cards
+ * never show in Ready: the scheduler does not pick them until the head promotes them. Ready lists its cards in the
+ * heart's start order (UI-47). Done lists the newest finished card first. Cancelled cards are left out.
  */
 export function boardColumns(cards: Card[]): BoardColumn[] {
   const lane = (key: BacklogLane): BoardColumn => ({
     key,
     label: LANE_LABEL[key],
+    lane: key,
     status: "backlog",
     cards: cards.filter((c) => c.status === "backlog" && (c.backlog ?? "near-term") === key),
   });
@@ -44,24 +43,28 @@ export function boardColumns(cards: Card[]): BoardColumn[] {
     key: status,
     label: COLUMN_LABEL[status],
     status,
-    cards: cards.filter((c) => c.status === status && (status !== "ready" || c.startQueue === undefined)),
+    cards: cards.filter((c) => c.status === status),
   });
-  const queued: BoardColumn = {
-    key: "queued",
-    label: "Queued",
-    status: "ready",
-    cards: cards
-      .filter((c) => c.status === "ready" && c.startQueue !== undefined)
-      .sort((a, b) => (a.startQueue?.position ?? 0) - (b.startQueue?.position ?? 0)),
-  };
   const done = column("done");
   const open = CARD_STATUSES.filter((s) => s !== "backlog" && s !== "done" && s !== "cancelled");
   return [
     lane("near-term"),
-    ...open.flatMap((s) => (s === "ready" ? [column(s), queued] : [column(s)])),
+    ...open.map((s) => {
+      const col = column(s);
+      return s === "ready" ? { ...col, cards: inRunOrder(col.cards) } : col;
+    }),
     lane("long-term"),
     { ...done, cards: newestFirst(done.cards) },
   ];
+}
+
+/** Ready cards in the heart's start order; a card with no place in its queue goes last, in the order it came. */
+function inRunOrder(cards: Card[]): Card[] {
+  const place = (c: Card): number => c.startQueue?.position ?? Number.POSITIVE_INFINITY;
+  return cards
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => (place(a.c) === place(b.c) ? a.i - b.i : place(a.c) < place(b.c) ? -1 : 1))
+    .map((x) => x.c);
 }
 
 /**

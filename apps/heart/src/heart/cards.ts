@@ -82,6 +82,8 @@ export class HeartCards {
   async boardView(this: Heart, project: Project): Promise<BoardCard[]> {
     const cards = await this.boardCards(project);
     const ready = new Set(cards.filter((c) => c.status === "ready").map((c) => c.id));
+    // The cards bites deferred come first, in their order, then the scheduler's queue: with no deferred bite the
+    // positions are the ones `boros status` lists (UI-47).
     const places = new Map<string, NonNullable<Card["startQueue"]>>();
     for (const e of this.biteQueue.list(project.slug))
       if (ready.has(e.card) && !places.has(e.card))
@@ -92,18 +94,87 @@ export class HeartCards {
           position: places.size + 1,
           reason: this.scopeWaits.reason(project.slug, line.card) ?? line.reason,
         });
+    const first = [...places].sort((a, b) => a[1].position - b[1].position)[0]?.[0];
+    const hold = first ? this.readyHold(project.slug, cards, first) : null;
     const doneAt = this.doneTimes(project.slug);
     const ran = this.cardsThatRan(project.slug);
+    const attempts = this.latestAttempts(project.slug);
     return cards.map((c) => {
       const place = c.status === "ready" ? places.get(c.id) : undefined;
       const done = c.status === "done" || c.status === "cancelled" ? doneAt.get(c.id) : undefined;
+      const attempt = attempts.get(c.id);
+      const note =
+        attempt && c.status !== "done" && c.status !== "cancelled"
+          ? this.attemptNote(project.slug, c, attempt)
+          : null;
+      const running = c.status === "in_progress" || c.status === "review";
       return {
         ...c,
         ...(place ? { startQueue: place } : {}),
+        ...(hold && c.status === "ready" ? { startHold: hold } : {}),
         ...(done ? { doneAt: done } : {}),
         ...(ran.has(c.id) ? { hasRun: true } : {}),
+        ...(attempt ? { attemptCount: attempt.n } : {}),
+        ...(note ? { attemptNote: note } : {}),
+        ...(running && attempt?.open ? { attemptStartedAt: attempt.startedAt } : {}),
       };
     });
+  }
+
+  /**
+   * Why the Ready cards are not starting now, in words, or null when they are: a hold the tick also makes (quota,
+   * main red, offline, an update), or every agent slot taken (UI-47).
+   */
+  readyHold(this: Heart, slug: string, cards: Card[], firstId: string): string | null {
+    const card = cards.find((c) => c.id === firstId);
+    const held = card ? this.cardHold(slug, card) : null;
+    if (held) return held;
+    const eat = this.economy.eatState(slug);
+    if (eat.state === "paused")
+      return eat.reason === "usage"
+        ? "the eat is paused for usage: it resumes when the usage window has room again"
+        : "the eat is paused (bask): bite a card or eat again to start them";
+    const maxAgents = this.d.settings.get().scheduler.maxAgents;
+    const active = this.activeCount();
+    if (active >= maxAgents) return `every agent slot is taken (${active} of ${maxAgents})`;
+    return null;
+  }
+
+  /** Each card's newest attempt and how many it had, in one read (UI-47). */
+  latestAttempts(
+    this: Heart,
+    project: string,
+  ): Map<string, { n: number; startedAt: string; open: boolean; reason: string | null }> {
+    const rows = this.d.db.all<{
+      card_id: string;
+      n: number;
+      started_at: string;
+      ended_at: string | null;
+      reason: string | null;
+    }>(
+      `SELECT a.card_id, c.n, a.started_at, a.ended_at, a.reason FROM card_attempts a
+       JOIN (SELECT card_id, MAX(id) AS last, COUNT(*) AS n FROM card_attempts WHERE project = ? GROUP BY card_id) c
+         ON c.last = a.id
+       WHERE a.project = ?`,
+      project,
+      project,
+    );
+    return new Map(
+      rows.map((r) => [
+        r.card_id,
+        { n: r.n, startedAt: r.started_at, open: r.ended_at === null, reason: r.reason },
+      ]),
+    );
+  }
+
+  /** The last attempt's error, or why a blocked card is blocked; null when there is nothing to say. */
+  attemptNote(this: Heart, project: string, card: Card, attempt: { reason: string | null }): string | null {
+    if (card.status === "blocked") {
+      const record = this.recovery.get(project, card.id);
+      const why = record ? blockedWhy(record) : attempt.reason;
+      return why ? maskSecrets(why) : null;
+    }
+    return attempt.reason ? maskSecrets(attempt.reason) : null;
   }
 
   /** The cards of the project that have at least one fang or chew session. */

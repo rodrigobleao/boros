@@ -40,7 +40,6 @@ describe("board columns", () => {
     expect(boardColumns(cards).map((c) => c.label)).toEqual([
       "Near-term",
       "Ready",
-      "Queued",
       "In progress",
       "In review",
       "Needs you",
@@ -82,34 +81,44 @@ describe("board columns", () => {
   });
 });
 
-describe("the Queued column", () => {
+describe("the Ready column", () => {
   const queued = (id: string, position: number, reason = "after the update restart") =>
     card(id, { startQueue: { position, reason } });
+  const ready = (cards: Card[]) => boardColumns(cards).find((c) => c.key === "ready")?.cards ?? [];
 
-  it("sits right after Ready and left of In progress, in Ready's colours", () => {
-    const keys = boardColumns([]).map((c) => c.key);
-    expect(keys.indexOf("queued")).toBe(keys.indexOf("ready") + 1);
-    expect(keys.indexOf("in_progress")).toBe(keys.indexOf("queued") + 1);
-    expect(boardColumns([]).find((c) => c.key === "queued")).toMatchObject({
-      label: "Queued",
-      status: "ready",
-    });
+  it("has no Queued column: cards the heart queued are in Ready", () => {
+    expect(boardColumns([]).map((c) => c.key)).not.toContain("queued");
+    expect(ids(ready([card("APP-1"), queued("APP-2", 1)]))).toEqual(["APP-2", "APP-1"]);
   });
 
-  it("holds the Ready cards the heart queued, not Ready", () => {
-    const columns = boardColumns([card("APP-1"), queued("APP-2", 1)]);
-    expect(ids(columns.find((c) => c.key === "ready")?.cards ?? [])).toEqual(["APP-1"]);
-    expect(ids(columns.find((c) => c.key === "queued")?.cards ?? [])).toEqual(["APP-2"]);
+  it("lists the cards in the heart's start order, whatever the order they came in", () => {
+    expect(ids(ready([queued("APP-3", 3), queued("APP-1", 1), queued("APP-2", 2)]))).toEqual([
+      "APP-1",
+      "APP-2",
+      "APP-3",
+    ]);
   });
 
-  it("lists the queued cards in the heart's execution order", () => {
-    const columns = boardColumns([queued("APP-3", 3), queued("APP-1", 1), queued("APP-2", 2)]);
-    expect(ids(columns.find((c) => c.key === "queued")?.cards ?? [])).toEqual(["APP-1", "APP-2", "APP-3"]);
+  it("puts a card with no place in the queue after the placed ones, in the order it came", () => {
+    expect(ids(ready([card("APP-5"), queued("APP-2", 2), card("APP-4"), queued("APP-1", 1)]))).toEqual([
+      "APP-1",
+      "APP-2",
+      "APP-5",
+      "APP-4",
+    ]);
   });
 
-  it("drops a queued card that started from Queued", () => {
+  it("drops a queued card that started", () => {
     const started = card("APP-1", { status: "in_progress", startQueue: { position: 1, reason: "x" } });
     expect(visibleColumns([started]).map((c) => c.key)).toEqual(["in_progress"]);
+  });
+
+  it("marks the backlog lanes, and only them, for Lick all", () => {
+    const lanes = boardColumns([]).filter((c) => c.lane);
+    expect(lanes.map((c) => [c.key, c.lane])).toEqual([
+      ["near-term", "near-term"],
+      ["long-term", "long-term"],
+    ]);
   });
 });
 

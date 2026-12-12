@@ -138,6 +138,17 @@ export const Card = z.object({
   startQueue: z.object({ position: z.number().int().positive(), reason: z.string() }).optional(),
   /** Board only, never stored (FIX-69): when a done or cancelled card was merged or closed, if boros recorded it. */
   doneAt: z.string().optional(),
+  /** Board only, never stored (UI-47): how many attempts boros recorded for the card. */
+  attemptCount: z.number().int().nonnegative().optional(),
+  /**
+   * Board only, never stored (UI-47): the last attempt's error, or why a blocked card is blocked. Set only for a card
+   * that ran and is not done or cancelled.
+   */
+  attemptNote: z.string().optional(),
+  /** Board only, never stored (UI-47): when the attempt now running started (cards in progress or review). */
+  attemptStartedAt: z.string().optional(),
+  /** Board only, never stored (UI-47): why the Ready cards are not starting now, from the heart's scheduler decision. */
+  startHold: z.string().optional(),
 });
 export type Card = z.infer<typeof Card>;
 
