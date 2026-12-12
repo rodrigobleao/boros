@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { SUBSCRIPTIONS_FILE } from "../notifications/notifier";
@@ -20,8 +29,15 @@ const STATUS_FILE = "status.json";
 const RESTART_REQUEST_FILE = "restart-request";
 /** apps/watchdog/src/rollback.ts. */
 const ROLLBACK_REQUEST_FILE = "rollback-request";
+/** apps/watchdog/src/status.ts: holds the name of the backup to restore. */
+const RESTORE_REQUEST_FILE = "restore-request";
+/** The state database's backups under the data folder (apps/watchdog/src/backup.ts). */
+const BACKUPS_DIR = "backups";
+/** apps/watchdog/src/backup.ts: `state.<kind>.<ISO time with - for : and .>.db`. */
+const BACKUP_NAME = /^state\.(daily|pre-update)\.(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.db$/;
 
-export const WATCHDOG_USAGE = "boros watchdog <status | restart | rollback | install>";
+export const WATCHDOG_USAGE =
+  "boros watchdog <status | restart | rollback | backups | restore <name> | install>";
 
 /** The watchdog's folder under the boros data folder: its copy, config, status and restart requests. */
 export function watchdogDir(home: string): string {
@@ -247,6 +263,52 @@ export function formatWatchdogStatus(s: WatchdogStatusView | null, now: Date): s
   return lines.join("\n");
 }
 
+/** A backup of the state database, as `boros watchdog backups` lists it. */
+export interface StateBackup {
+  /** The file name, which `boros watchdog restore` takes. */
+  name: string;
+  kind: "daily" | "pre-update";
+  at: Date;
+  bytes: number;
+}
+
+/** The state database's backups under `<home>/backups`, newest first; other files are left out. */
+export function listStateBackups(home: string): StateBackup[] {
+  const dir = join(home, BACKUPS_DIR);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .flatMap((name): StateBackup[] => {
+      const m = BACKUP_NAME.exec(name);
+      if (!m) return [];
+      const [, kind, date, hh, mm, ss, ms] = m;
+      const at = new Date(`${date}T${hh}:${mm}:${ss}.${ms}Z`);
+      if (Number.isNaN(at.getTime()) || (kind !== "daily" && kind !== "pre-update")) return [];
+      try {
+        return [{ name, kind, at, bytes: statSync(join(dir, name)).size }];
+      } catch {
+        // Pruned between the listing and the stat: it is no longer a backup.
+        return [];
+      }
+    })
+    .sort((a, b) => b.at.getTime() - a.at.getTime() || b.name.localeCompare(a.name));
+}
+
+const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+/** `boros watchdog backups`: one line per backup, newest first, with the name `boros watchdog restore` takes. */
+export function formatStateBackups(home: string, backups: StateBackup[]): string {
+  const dir = join(home, BACKUPS_DIR);
+  if (backups.length === 0)
+    return `No backups of the state database in ${dir} yet: the watchdog takes one a day, and boros one before each update.`;
+  const lines = [`Backups of the state database in ${dir}, newest first:`];
+  for (const b of backups)
+    lines.push(`  ${b.name}  ${b.kind.padEnd(10)}  ${b.at.toISOString()}  ${megabytes(b.bytes)}`);
+  lines.push(
+    "Restore one with `boros watchdog restore <name>`: the watchdog stops the heart, swaps it in and starts it again.",
+  );
+  return lines.join("\n");
+}
+
 export interface RequestDeps {
   home: string;
   now: () => Date;
@@ -279,17 +341,48 @@ export async function requestWatchdogRollback(d: RequestDeps): Promise<{ ok: boo
   });
 }
 
+/** How long `boros watchdog restore` waits: the watchdog may wait up to a minute for the heart to stop. */
+const RESTORE_WAIT_MS = 120_000;
+
+/**
+ * `boros watchdog restore <name>`: asks the watchdog to put the named backup in place of the state database (it stops
+ * the heart, swaps the backup in and starts the heart again), then waits for it to say it did or why it would not.
+ * A name that is not one of the listed backups is refused here, before anything is asked.
+ */
+export async function requestWatchdogRestore(
+  d: RequestDeps & { name: string },
+): Promise<{ ok: boolean; text: string }> {
+  const backups = listStateBackups(d.home);
+  if (!backups.some((b) => b.name === d.name))
+    return {
+      ok: false,
+      text: `no backup named ${JSON.stringify(d.name)} in ${join(d.home, BACKUPS_DIR)}: \`boros watchdog backups\` lists them`,
+    };
+  return request(
+    { ...d, waitMs: d.waitMs ?? RESTORE_WAIT_MS },
+    RESTORE_REQUEST_FILE,
+    (step) => {
+      if (step.kind === "database-restored" && step.detail.includes(d.name))
+        return { ok: true, text: step.detail };
+      if (step.kind === "restore-refused") return { ok: false, text: step.detail };
+      return null;
+    },
+    d.name,
+  );
+}
+
 /** Leaves a request file the watchdog takes on its next poll (every 5 seconds) and waits for the step it records. */
 async function request(
   d: RequestDeps,
   file: string,
   answer: (step: WatchdogStatusView["steps"][number]) => { ok: boolean; text: string } | null,
+  content?: string,
 ): Promise<{ ok: boolean; text: string }> {
   const dir = watchdogDir(d.home);
   if (!existsSync(dir))
     return { ok: false, text: "the watchdog is not installed: run `boros watchdog install` on macOS" };
   const asked = d.now();
-  writeFileSync(join(dir, file), `${asked.toISOString()}\n`);
+  writeFileSync(join(dir, file), `${content ?? asked.toISOString()}\n`);
   const deadline = asked.getTime() + (d.waitMs ?? 15_000);
   while (d.now().getTime() < deadline) {
     for (const step of readWatchdogStatus(d.home)?.steps ?? []) {

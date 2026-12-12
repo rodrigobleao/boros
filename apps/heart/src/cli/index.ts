@@ -59,10 +59,13 @@ import { type IsolatedRuntime, runIsolationTest } from "./isolation";
 import { KEY_USAGE, readHidden, runKeyCommand } from "./keys";
 import { MOVE_USAGE, move, parseMoveArgs, type ServiceController } from "./move";
 import {
+  formatStateBackups,
   formatWatchdogStatus,
   installWatchdog,
+  listStateBackups,
   readWatchdogStatus,
   requestWatchdogRestart,
+  requestWatchdogRestore,
   requestWatchdogRollback,
   WATCHDOG_BUNDLER,
   WATCHDOG_USAGE,
@@ -413,7 +416,7 @@ async function setUpWatchdog(paths: BorosPaths): Promise<boolean> {
   return result.ok;
 }
 
-/** `boros watchdog status|restart|rollback|install`: works without the heart. */
+/** `boros watchdog status|restart|rollback|backups|restore <name>|install`: works without the heart. */
 async function watchdog(paths: BorosPaths, args: string[]): Promise<number> {
   switch (args[0]) {
     case "status":
@@ -431,6 +434,24 @@ async function watchdog(paths: BorosPaths, args: string[]): Promise<number> {
     case "rollback": {
       const r = await requestWatchdogRollback({
         home: paths.home,
+        now: () => new Date(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      });
+      r.ok ? ok(r.text) : fail(r.text);
+      return r.ok ? 0 : 1;
+    }
+    case "backups":
+      say(formatStateBackups(paths.home, listStateBackups(paths.home)));
+      return 0;
+    case "restore": {
+      const name = args[1];
+      if (!name) {
+        say(`usage: ${WATCHDOG_USAGE}`);
+        return 1;
+      }
+      const r = await requestWatchdogRestore({
+        home: paths.home,
+        name,
         now: () => new Date(),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       });

@@ -13,7 +13,13 @@ import {
   startService,
   stopService,
 } from "./launchctl";
-import { recordIncident, restoreDatabase, stoppedIntegrityCheck } from "./restore";
+import {
+  namedBackup,
+  recordIncident,
+  restoreBackup,
+  restoreDatabase,
+  stoppedIntegrityCheck,
+} from "./restore";
 import {
   CRASH_LOOP_CRASHES,
   CRASH_LOOP_WINDOW_MS,
@@ -32,6 +38,7 @@ import {
   type StepKind,
   saveStatus,
   takeRestartRequest,
+  takeRestoreRequest,
   type WatchdogStatus,
 } from "./status";
 import { type DataVolume, dataVolume } from "./volume";
@@ -138,13 +145,16 @@ export class Watchdog {
   }
 
   /**
-   * One poll: a rollback asked by `boros watchdog rollback`, a restart asked by `boros watchdog restart`, then the
-   * health check when it is due, and the daily backup of the state database when it is due.
+   * One poll: a rollback asked by `boros watchdog rollback`, a restore asked by `boros watchdog restore`, a restart
+   * asked by `boros watchdog restart`, then the health check when it is due, and the daily backup of the state
+   * database when it is due.
    */
   async poll(): Promise<void> {
     // Everything else reads or writes the data folder: with its volume missing it would create folders on the path.
     if (await this.watchVolume()) return;
     if (takeRollbackRequest(this.d.stateDir)) await this.requestedRollback();
+    const restore = takeRestoreRequest(this.d.stateDir);
+    if (restore !== null) await this.requestedRestore(restore);
     if (takeRestartRequest(this.d.stateDir)) await this.requestedRestart();
     if (this.d.now().getTime() >= this.nextCheck) await this.check();
     this.dailyBackup();
@@ -250,7 +260,61 @@ export class Watchdog {
     );
   }
 
-  /** Loads the heart again after repairDatabase stopped it; a note for the step when it failed, else "". */
+  /**
+   * `boros watchdog restore <name>`: checks the named backup, stops the heart, puts the backup in place of the state
+   * database (the replaced one is kept as `state.replaced-<time>.db`), starts the heart again and notifies. A backup
+   * that is missing or fails the integrity check is refused before the heart is stopped.
+   */
+  private async requestedRestore(name: string): Promise<void> {
+    const now = this.d.now();
+    const where = this.backupPaths();
+    const asked = `boros watchdog restore ${name || "(no backup named)"}`;
+    if (!where) {
+      await this.step("restore-refused", `${asked}: this watchdog has no state database to restore`, false);
+      return;
+    }
+    const found = namedBackup(where.dir, name);
+    if (!found.ok) {
+      await this.step("restore-refused", `${asked}: ${found.detail}`, false);
+      return;
+    }
+    this.d.log(`${asked}: stopping the heart to restore ${found.backup.file}`);
+    const sleep = this.d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    const stopped = await stopService(this.d.launchctl, this.d.heartService, sleep);
+    this.restartOrdered = true;
+    // Give the heart its time to come back before the next reading.
+    this.nextCheck = now.getTime() + HEALTH_INTERVAL_MS;
+    if (!stopped.ok) {
+      const started = await this.startHeart();
+      await this.step(
+        "restore-refused",
+        `${asked}: the watchdog could not stop the heart (${stopped.detail}), so it restored nothing${started}`,
+        false,
+      );
+      return;
+    }
+    let replaced: string[];
+    try {
+      replaced = restoreBackup({ dbFile: where.dbFile, backup: found.backup, now });
+    } catch (e) {
+      const started = await this.startHeart();
+      await this.step(
+        "restore-refused",
+        `${asked}: ${e instanceof Error ? e.message : String(e)}; the database is left as it was${started}`,
+        false,
+      );
+      return;
+    }
+    const started = await this.startHeart();
+    const kept = replaced[0] ? `; the database it replaced is kept as ${basename(replaced[0])}` : "";
+    await this.step(
+      "database-restored",
+      `restored the state database from the backup ${name}, asked by boros watchdog restore${kept}${started}`,
+      true,
+    );
+  }
+
+  /** Loads the heart again after the watchdog stopped it (repair or restore); a note for the step when it failed, else "". */
   private async startHeart(): Promise<string> {
     const plist =
       this.d.heartPlist ??
@@ -637,6 +701,7 @@ const TITLES: Record<StepKind, string> = {
   "database-restored": "boros watchdog: state database restored",
   "database-restore-failed": "boros watchdog: the state database cannot be restored",
   "database-intact": "boros watchdog: the state database was not writable",
+  "restore-refused": "boros watchdog: no restore",
 };
 
 function reading(now: Date, a: Assessment, facts: HealthFacts | null): Reading {

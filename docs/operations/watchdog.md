@@ -72,6 +72,11 @@ notifies. It tries this again at most every 30 minutes.
 down. `boros watchdog restart` leaves a request the watchdog takes within 5 seconds: a graceful restart, followed by
 the forced one if the heart is still unhealthy 2 minutes later. `boros watchdog rollback` rolls the running release
 back the same way at once, whatever its age and crash count, and prints where it goes back to or why it would not.
+`boros watchdog backups` lists the backups in `<data folder>/backups` (daily and pre-update), newest first, with
+their time and size. `boros watchdog restore <name>` restores one of them by hand: the watchdog checks the backup
+with `PRAGMA integrity_check` (a missing or failing one is refused before anything stops), stops the heart, moves
+`state.db` with its `-wal` and `-shm` aside as `state.replaced-<time>.db`, copies the backup in, starts the heart
+again and notifies. The command waits up to 2 minutes and prints what the watchdog did or why it refused.
 To stop the watchdog:
 `launchctl bootout gui/$(id -u)/dev.boros.watchdog`. Without the watchdog, restart the heart yourself with
 `launchctl kickstart -k gui/$(id -u)/dev.boros.heart` (`$(id -u)` is your `<uid>`).

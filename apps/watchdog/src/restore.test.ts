@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { backupDatabase } from "./backup";
@@ -7,11 +7,13 @@ import type { HealthResult } from "./health";
 import {
   INCIDENTS_DIR,
   integrityCheck,
+  namedBackup,
   recordIncident,
+  restoreBackup,
   restoreDatabase,
   stoppedIntegrityCheck,
 } from "./restore";
-import { emptyStatus } from "./status";
+import { emptyStatus, RESTORE_REQUEST_FILE } from "./status";
 import { tempDir } from "./test-support";
 import { Watchdog } from "./watchdog";
 
@@ -127,6 +129,49 @@ describe("restoreDatabase", () => {
   });
 });
 
+describe("restoreBackup", () => {
+  it("puts the named backup in place and keeps the replaced database with its -wal and -shm", () => {
+    const home = tempDir("named");
+    const dbFile = join(home, "state.db");
+    const backups = join(home, "backups");
+    const chosen = backupOf(backups, "chosen", "2026-12-08T03:00:00Z");
+    backupOf(backups, "newer", "2026-12-09T03:00:00Z");
+    database(dbFile, "current");
+    writeFileSync(`${dbFile}-wal`, "wal");
+
+    const found = namedBackup(backups, basename(chosen));
+    if (!found.ok) throw new Error(found.detail);
+    const replaced = restoreBackup({ dbFile, backup: found.backup, now: new Date("2026-12-10T12:00:00Z") });
+
+    expect(labelOf(dbFile)).toBe("chosen");
+    const aside = join(home, "state.replaced-2026-12-10T12-00-00-000Z.db");
+    expect(replaced).toEqual([aside, `${aside}-wal`]);
+    expect(labelOf(aside)).toBe("current");
+    expect(existsSync(`${dbFile}-wal`)).toBe(false);
+  });
+
+  it("refuses a name that is not one of the listed backups", () => {
+    const home = tempDir("named");
+    const backups = join(home, "backups");
+    backupOf(backups, "only", "2026-12-08T03:00:00Z");
+    database(join(home, "state.db"), "current");
+    expect(namedBackup(backups, "../state.db")).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining("no backup named"),
+    });
+  });
+
+  it("refuses a backup that fails the integrity check", () => {
+    const backups = join(tempDir("named"), "backups");
+    const bad = backupOf(backups, "bad", "2026-12-08T03:00:00Z");
+    corrupt(bad);
+    expect(namedBackup(backups, basename(bad))).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining("fails the integrity check"),
+    });
+  });
+});
+
 describe("recordIncident", () => {
   it("writes the incident as its own file in the incidents folder", () => {
     const dir = tempDir("incident");
@@ -141,8 +186,11 @@ describe("recordIncident", () => {
   });
 });
 
-/** A watchdog whose heart reports an unwritable database, with a fake launchd that tracks the heart's job. */
-function setup() {
+/**
+ * A watchdog whose heart reports an unwritable database (or a writable one), with a fake launchd that tracks the
+ * heart's job.
+ */
+function setup(writable = false) {
   const home = tempDir("repair");
   const stateDir = join(home, "watchdog");
   const dbFile = join(home, "state.db");
@@ -161,7 +209,9 @@ function setup() {
       lastTickAt: new Date("2026-12-10T11:59:50Z").toISOString(),
       runningCards: 0,
       update: { state: "idle", drainDeadline: null },
-      database: { writable: false, error: "SQLITE_CORRUPT: database disk image is malformed" },
+      database: writable
+        ? { writable: true, error: null }
+        : { writable: false, error: "SQLITE_CORRUPT: database disk image is malformed" },
     },
   };
   const watchdog = new Watchdog({
@@ -198,7 +248,7 @@ function setup() {
   });
   const incidents = () =>
     existsSync(join(stateDir, INCIDENTS_DIR)) ? readdirSync(join(stateDir, INCIDENTS_DIR)) : [];
-  return { home, dbFile, backups, watchdog, commands, seen, notified, incidents };
+  return { home, dbFile, backups, stateDir, watchdog, commands, seen, notified, incidents };
 }
 
 describe("the watchdog's database repair", () => {
@@ -292,5 +342,47 @@ describe("the watchdog's database repair", () => {
     await t.watchdog.check();
     await t.watchdog.check();
     expect(t.commands.filter((c) => c[0] === "bootout")).toHaveLength(1);
+  });
+});
+
+describe("boros watchdog restore", () => {
+  it("stops the heart, restores the named backup, starts the heart and notifies", async () => {
+    const t = setup(true);
+    const chosen = backupOf(t.backups, "chosen", "2026-12-08T03:00:00Z");
+    backupOf(t.backups, "newer", "2026-12-09T03:00:00Z");
+    database(t.dbFile, "current");
+    mkdirSync(t.stateDir, { recursive: true });
+    writeFileSync(join(t.stateDir, RESTORE_REQUEST_FILE), `${basename(chosen)}\n`);
+
+    await t.watchdog.poll();
+
+    expect(t.seen).toEqual([
+      { command: "bootout", database: "current" },
+      { command: "bootstrap", database: "chosen" },
+    ]);
+    expect(existsSync(join(t.stateDir, RESTORE_REQUEST_FILE))).toBe(false);
+    expect(labelOf(join(t.home, "state.replaced-2026-12-10T12-00-00-000Z.db"))).toBe("current");
+    expect(t.watchdog.status().steps.at(-1)).toMatchObject({
+      kind: "database-restored",
+      detail: expect.stringContaining(`from the backup ${basename(chosen)}, asked by boros watchdog restore`),
+    });
+    expect(t.notified.map((n) => n.title)).toEqual(["boros watchdog: state database restored"]);
+  });
+
+  it("refuses a missing backup without stopping the heart", async () => {
+    const t = setup(true);
+    database(t.dbFile, "current");
+    mkdirSync(t.stateDir, { recursive: true });
+    writeFileSync(join(t.stateDir, RESTORE_REQUEST_FILE), "state.daily.2026-01-01T00-00-00-000Z.db\n");
+
+    await t.watchdog.poll();
+
+    expect(t.seen).toEqual([]);
+    expect(labelOf(t.dbFile)).toBe("current");
+    expect(t.watchdog.status().steps.at(-1)).toMatchObject({
+      kind: "restore-refused",
+      detail: expect.stringContaining("no backup named"),
+    });
+    expect(t.notified).toEqual([]);
   });
 });

@@ -1,15 +1,19 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import type { CommandResult } from "./install";
 import {
+  formatStateBackups,
   formatWatchdogStatus,
   installWatchdog,
+  listStateBackups,
   parseWatchdogStatus,
   readWatchdogStatus,
   requestWatchdogRestart,
+  requestWatchdogRestore,
   requestWatchdogRollback,
   WATCHDOG_BUNDLER,
   WATCHDOG_LABEL,
@@ -277,5 +281,99 @@ describe("boros watchdog rollback", () => {
       sleep: async () => {},
     });
     expect(result).toMatchObject({ ok: false, text: expect.stringMatching(/not installed/) });
+  });
+});
+
+/** A real SQLite backup in `<home>/backups`, named as the watchdog names them. */
+function sqliteBackup(home: string, kind: "daily" | "pre-update", at: string): string {
+  const dir = join(home, "backups");
+  mkdirSync(dir, { recursive: true });
+  const source = join(home, "state.db");
+  const db = new DatabaseSync(source);
+  db.exec("CREATE TABLE IF NOT EXISTS t (at TEXT)");
+  db.prepare("INSERT INTO t VALUES (?)").run(at);
+  const name = `state.${kind}.${new Date(at).toISOString().replace(/[:.]/g, "-")}.db`;
+  db.prepare("VACUUM INTO ?").run(join(dir, name));
+  db.close();
+  return name;
+}
+
+describe("boros watchdog backups", () => {
+  it("lists the state database's backups newest first, with their kind, time and size", () => {
+    const t = setup();
+    const daily = sqliteBackup(t.home, "daily", "2026-12-10T03:00:00Z");
+    const update = sqliteBackup(t.home, "pre-update", "2026-12-11T09:30:00Z");
+    writeFileSync(join(t.home, "backups", `${daily}.partial`), "half-written");
+
+    const backups = listStateBackups(t.home);
+
+    expect(backups.map((b) => [b.name, b.kind, b.at.toISOString()])).toEqual([
+      [update, "pre-update", "2026-12-11T09:30:00.000Z"],
+      [daily, "daily", "2026-12-10T03:00:00.000Z"],
+    ]);
+    expect(backups.every((b) => b.bytes > 0)).toBe(true);
+    const text = formatStateBackups(t.home, backups);
+    expect(text).toContain(`  ${update}  pre-update  2026-12-11T09:30:00.000Z`);
+    expect(text).toContain("boros watchdog restore <name>");
+  });
+
+  it("says when there is no backup yet", () => {
+    const t = setup();
+    expect(formatStateBackups(t.home, listStateBackups(t.home))).toMatch(/^No backups of the state database/);
+  });
+});
+
+describe("boros watchdog restore", () => {
+  /** A fake watchdog that takes the restore request on its poll and records `step`. */
+  async function restore(name: string, step: { kind: string; detail: string }) {
+    const t = setup();
+    const dir = watchdogDir(t.home);
+    mkdirSync(dir, { recursive: true });
+    const chosen = sqliteBackup(t.home, "daily", "2026-12-10T03:00:00Z");
+    let now = new Date("2026-12-12T10:00:00Z").getTime();
+    let asked: string | null = null;
+    const result = await requestWatchdogRestore({
+      home: t.home,
+      name: name || chosen,
+      now: () => new Date(now),
+      sleep: async (ms) => {
+        const file = join(dir, "restore-request");
+        if (existsSync(file)) asked = readFileSync(file, "utf8").trim();
+        writeFileSync(
+          join(dir, "status.json"),
+          JSON.stringify({
+            ...STATUS,
+            steps: [...STATUS.steps, { at: new Date(now).toISOString(), ...step }],
+          }),
+        );
+        now += ms;
+      },
+    });
+    return { result, asked, chosen };
+  }
+
+  it("asks the watchdog to restore the named backup and reports what it did", async () => {
+    const detail =
+      "restored the state database from the backup state.daily.2026-12-10T03-00-00-000Z.db, asked by boros watchdog restore";
+    const { result, asked, chosen } = await restore("", { kind: "database-restored", detail });
+    expect(asked).toBe(chosen);
+    expect(result).toEqual({ ok: true, text: detail });
+  });
+
+  it("reports why the watchdog refused the restore", async () => {
+    const { result } = await restore("", {
+      kind: "restore-refused",
+      detail: "boros watchdog restore x: the watchdog could not stop the heart",
+    });
+    expect(result).toEqual({
+      ok: false,
+      text: "boros watchdog restore x: the watchdog could not stop the heart",
+    });
+  });
+
+  it("refuses a name that is not a listed backup without asking the watchdog", async () => {
+    const { result, asked } = await restore("../state.db", { kind: "database-restored", detail: "" });
+    expect(asked).toBeNull();
+    expect(result).toMatchObject({ ok: false, text: expect.stringContaining("no backup named") });
   });
 });
