@@ -91,6 +91,8 @@ export class RunnerRun {
     card: Card,
     go: () => Promise<Outcome>,
   ): Promise<Outcome> {
+    // Phases a run left open (a restart, a quota park) end before the new attempt's start.
+    this.phases.closeOpen(project.slug, card.id);
     this.attempts.begin(project.slug, card.id);
     let result: Outcome | null = null;
     try {
@@ -423,7 +425,9 @@ export class RunnerRun {
       let report =
         cause === "conflict" || cause === "ci_cancelled"
           ? (resolution ?? unchangedReport(cause, defaultBranch))
-          : await this.converse(project, card, fang.id, worktree, first);
+          : await this.phases.track(project.slug, card.id, "fang", this.whoIs(fang.id), () =>
+              this.converse(project, card, fang.id, worktree, first),
+            );
       // A fresh session that replaced the interrupted one never got through a turn: every way to resume failed.
       const resumeFailed = this.freshened.delete(fang.id) && report?.status === "blocked";
       if (!report || this.cancelledWhy(project, card)) return await cancelled();
@@ -555,7 +559,9 @@ export class RunnerRun {
             `The work is still not proven after ${asked} messages to the fang:\n${[...proven.missing, ...proven.failures].join("\n")}`,
             "fang_blocked",
           );
-        let next = await this.converse(project, card, fang.id, worktree, message);
+        let next = await this.phases.track(project.slug, card.id, "fang", this.whoIs(fang.id), () =>
+          this.converse(project, card, fang.id, worktree, message),
+        );
         if (!next || this.cancelledWhy(project, card)) return await cancelled();
         const found = await this.followUp(
           project,

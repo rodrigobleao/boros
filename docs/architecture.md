@@ -230,6 +230,15 @@ sessions within the phase's interval (`timeline/tokens.ts`); any call of unknown
 card whose events do not cover its sessions (it ran before status changes were logged) gets best-effort phases from
 those sessions and their calls, marked `backfilled` (`timeline/backfill.ts`).
 
+The runner records its own phases as `card.phase_changed` events (HEART-165, `timeline/record.ts`): a `started` and an
+`ended` event per stretch, for `fang` (an implementation turn), `review` (a chew session), `fix` (the fang addressing
+review findings), `ci` (a wait for checks), `merge` and `quota` (a pause until the runtime's quota resets). Each event
+carries the attempt (from `attempts/`), the session, its runtime and model. A wait inside a phase (CI, quota) ends it
+and starts it again after, so no stretch of time is two phases and waiting never inflates working time. A card parked
+for quota stays in its `quota` phase past its run; the next run's start ends it, and also any phase a restart left
+open. A status change the card cache sees that boros did not make itself (a move on GitHub, a reconcile) appends its
+own `card.status_changed` event, ending one status interval and starting the next at the same time.
+
 ### Detector registry
 
 What boros watches about itself runs through one registry (HEART-129, `apps/heart/src/detectors/`), called once per
