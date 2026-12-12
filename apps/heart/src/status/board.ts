@@ -7,6 +7,7 @@ import type { CardRunner } from "../pipeline/runner";
 import { producedContracts, unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import type { SessionManager } from "../sessions/manager";
 import { parseFangReport } from "../sessions/protocol";
+import { limiterOf, startLimiterLines } from "../sessions/start-limiter";
 import { maskSecrets } from "../transcripts/mask";
 
 export interface StatusChat {
@@ -139,6 +140,7 @@ export class StatusBoard {
       `Updated ${this.d.now().toISOString()}. Unfinished cards only; done and cancelled cards are on the board.`,
       this.d.machine?.() ?? "",
       queueSection(this.d.queue?.(project.slug) ?? []),
+      this.startsSection(project.slug),
       finished.length > 0 ? `Ids of done and cancelled cards (never reuse them): ${finished.join(", ")}` : "",
       // Verbatim, one per line: a consumes must copy one of them exactly (FIX-13).
       produced.length > 0
@@ -360,6 +362,20 @@ export class StatusBoard {
     const entries = this.d.sessions.recentMessages(fang, TRANSCRIPT_ENTRIES).map((m) => entry(m));
     return maskSecrets(
       [`# ${card.id} transcript (last ${TRANSCRIPT_ENTRIES} entries, masked)`, ...entries].join("\n\n"),
+    );
+  }
+
+  /**
+   * The session start limiter (HEART-167): the machine's counts, and the sessions of this project waiting to start;
+   * empty when nothing waits anywhere.
+   */
+  private startsSection(project: string): string {
+    const limiter = limiterOf(this.d.sessions);
+    if (!limiter) return "";
+    const view = limiter.view();
+    if (view.queue.length === 0) return "";
+    return ["## Session starts", ...startLimiterLines(view, this.d.now(), (q) => q.project === project)].join(
+      "\n",
     );
   }
 

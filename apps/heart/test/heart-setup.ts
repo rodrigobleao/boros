@@ -134,6 +134,9 @@ export function setup(
     },
     // These tests change the in-memory backend behind the heart's back: every read reconciles.
     github: { reconcileSeconds: 0 },
+    // Tests start sessions far faster than real work: the start limiter (HEART-167) never holds them unless a test
+    // sets its own limits.
+    sessions: { startsPerMinute: 1000, maxConcurrent: 1000 },
   });
   const fake = new FakeAdapter(script);
   const backend = new MemoryBackend();

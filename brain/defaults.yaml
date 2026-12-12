@@ -435,6 +435,14 @@ detectors:
 incidents:
   quietMinutes: 30
 
+# The session start limiter (HEART-167): every new agent session is admitted through it, so a quota reset or a
+# restart releases queued work gradually. At most startsPerMinute sessions start in any minute, and at most
+# maxConcurrent sessions that are not fangs work at once (a chat counts only during its turns); fangs keep
+# scheduler.maxAgents. Extra starts wait in a queue, fangs, reviews and rescues first, never dropped.
+sessions:
+  startsPerMinute: 6
+  maxConcurrent: 4
+
 # Widening a card's write scope. A fang's request for paths inside the repository that match no protected pattern
 # and no running card's write scope is granted at once; anything else goes to the judge.
 scope:

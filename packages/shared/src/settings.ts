@@ -653,6 +653,18 @@ export const SettingsSchema = z.object({
     })
     .default({ quietMinutes: 30 }),
   /**
+   * The session start limiter (HEART-167): every new agent session is admitted through it. At most `startsPerMinute`
+   * sessions start in any minute, and at most `maxConcurrent` sessions that are not fangs work at once (fangs keep
+   * `scheduler.maxAgents`); the rest wait in a queue by priority, never dropped. Defaulted, so an older settings file
+   * still loads.
+   */
+  sessions: z
+    .object({
+      startsPerMinute: z.number().int().min(1).default(6),
+      maxConcurrent: z.number().int().min(1).default(4),
+    })
+    .default({ startsPerMinute: 6, maxConcurrent: 4 }),
+  /**
    * Widening a card's write scope. A path inside the repository that matches no protected pattern and no running
    * card's write scope is granted at once; anything else is decided by the judge.
    */
