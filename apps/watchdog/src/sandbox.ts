@@ -114,10 +114,8 @@ export function credentialPaths(userHome: string = homedir()): string[] {
 const DENIED_PROGRAMS = ["/bin/launchctl", "/usr/bin/security"];
 
 export interface RepairSandbox {
-  /** The agent's own working copy of the boros repository: writable. */
-  worktree: string;
-  /** The agent's temporary folder: writable. */
-  tmp: string;
+  /** The only folders it may write: the agent's working copy and temporary folder. */
+  writable: string[];
   /** Files and folders it may neither read nor write (credentials, the CLI token, the VAPID keys). */
   deniedReads: string[];
 }
@@ -134,7 +132,7 @@ export function repairProfile(s: RepairSandbox): string {
     "(version 1)",
     "(allow default)",
     "(deny file-write*)",
-    `(allow file-write* ${list(DEVICES, "literal")} (subpath "/dev/fd") ${list([s.worktree, s.tmp], "subpath")})`,
+    `(allow file-write* ${list(DEVICES, "literal")} (subpath "/dev/fd") ${list(s.writable, "subpath")})`,
     `(deny file-read* file-write* ${list(s.deniedReads, "subpath")})`,
     `(deny process-exec ${list(DENIED_PROGRAMS, "literal")})`,
     '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))',

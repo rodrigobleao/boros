@@ -57,11 +57,15 @@ one repair agent for it: never a second one for the same incident, and never two
 - **Operations.** The agent acts on the heart only through `$BOROS_WATCHDOG status|restart|rollback|restore
   <backup>|cleanup`: the command leaves a request in its temporary folder, the watchdog runs it on its next poll (the
   same restart, rollback and restore as the `boros watchdog` commands; cleanup deletes the temporary folders of ended
-  sessions) and prints the answer. Anything else is refused.
+  sessions) and prints the answer. Anything else is refused. The watchdog reads only regular files from the agent's
+  folders (never through a link it left) and writes its answers as new files inside them.
 - **When it ends.** Its report (`$BOROS_REPAIR_REPORT`, or its output when it wrote none), masked, is added to the
   incident file as `repair`, so it reaches the FIX card the heart files for the incident. When it left commits on its
-  branch, the watchdog pushes the branch with the user's own git credentials and opens a pull request with `gh pr
-  create`; it never merges it: boros reviews and merges it through the normal gate once the heart is healthy. A push
+  branch, the watchdog copies the branch into a bare repository of its own (`push.git`, outside the agent's writable
+  paths; the copy reads the agent's clone under `sandbox-exec`, without credentials, and the watchdog then replaces
+  that repository's hooks and config with its own). From there, with hooks off, it pushes the branch with the user's
+  own git credentials to the origin it read before the agent ran, and opens a pull request with `gh pr create`, never
+  in the agent's clone: no hook, config or remote the agent wrote ever runs with credentials. It never merges it: boros reviews and merges it through the normal gate once the heart is healthy. A push
   that fails keeps the commits as a patch in the incident. The outcome is notified, and the working copy and the
   temporary folder are deleted. A watchdog restarted while its agent ran stops what is left of it and finishes it the
   same way.

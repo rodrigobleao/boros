@@ -1,11 +1,26 @@
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { maskSecrets, plistLogFiles } from "./brief";
 import { parseConfig } from "./config";
 import type { HealthResult } from "./health";
-import { DEFAULT_REPAIR_COMMAND, exec, parseOp, REPAIR_AFTER_MS, REPAIR_TIMEOUT_MS } from "./repair";
+import {
+  DEFAULT_REPAIR_COMMAND,
+  exec,
+  githubRepo,
+  parseOp,
+  REPAIR_AFTER_MS,
+  REPAIR_TIMEOUT_MS,
+} from "./repair";
 import { INCIDENTS_DIR } from "./restore";
 import { type AgentEnd, type AgentLaunch, agentEnv, repairProfile, spawnRunner } from "./sandbox";
 import { emptyStatus } from "./status";
@@ -44,6 +59,13 @@ function repositories(root: string) {
   return { remote, checkout, main: git(remote, "rev-parse", "main") };
 }
 
+/** Stands in for sandbox-exec (which cannot nest in a sandbox): drops `-p <profile>` and runs the command. */
+function launcher(): string {
+  const file = join(realpathSync(tempDir("launcher")), "sandbox-exec");
+  writeFileSync(file, '#!/bin/sh\nshift 2\nexec "$@"\n', { mode: 0o755 });
+  return file;
+}
+
 interface FakeAgent {
   launch: AgentLaunch;
   end: (e?: Partial<AgentEnd>) => void;
@@ -64,6 +86,9 @@ function setup(o: { command?: string[] } = {}) {
   let now = new Date("2026-12-09T10:00:00Z").getTime();
   const agents: FakeAgent[] = [];
   const gh: string[][] = [];
+  const ghCwd: string[] = [];
+  const sandboxed: string[][] = [];
+  const sandboxExec = launcher();
   const notified: Array<{ title: string; body: string }> = [];
   const launchctl: string[][] = [];
   let act: (launch: AgentLaunch) => void = () => {};
@@ -90,7 +115,7 @@ function setup(o: { command?: string[] } = {}) {
       repair: {
         ...(o.command ? { command: o.command } : {}),
         repoDir: repos.checkout,
-        sandboxExec: "/usr/bin/sandbox-exec",
+        sandboxExec,
         logFiles: () => [heartLog],
         secrets: () => [SECRET],
         deniedReads: [join(home, "cli-token")],
@@ -101,9 +126,11 @@ function setup(o: { command?: string[] } = {}) {
           SSH_AUTH_SOCK: "/private/tmp/agent.sock",
           ANTHROPIC_API_KEY: "sk-ant-model-key-for-the-agent",
         },
-        exec: async (file, args, cwd) => {
-          if (file !== "gh") return exec(file, args, cwd);
+        exec: async (file, args, cwd, env) => {
+          if (file === sandboxExec) sandboxed.push(args);
+          if (file !== "gh") return exec(file, args, cwd, env);
           gh.push(args);
+          ghCwd.push(cwd);
           return { ok: true, detail: PR_URL };
         },
         runner: (launch) =>
@@ -123,6 +150,9 @@ function setup(o: { command?: string[] } = {}) {
     repos,
     agents,
     gh,
+    ghCwd,
+    sandboxed,
+    sandboxExec,
     notified,
     launchctl,
     status,
@@ -234,7 +264,7 @@ describe("the repair agent's command and sandbox", () => {
     await t.watchdog.check();
     const launch = t.agents[0]?.launch;
     if (!launch) throw new Error("no agent started");
-    expect(launch.file).toBe("/usr/bin/sandbox-exec");
+    expect(launch.file).toBe(t.sandboxExec);
     expect(launch.args[0]).toBe("-p");
     expect(launch.args.slice(2)).toEqual(["my-agent", "--headless"]);
     expect(launch.timeoutMs).toBe(REPAIR_TIMEOUT_MS);
@@ -283,9 +313,7 @@ describe("the repair agent's command and sandbox", () => {
   });
 
   it("refuses a sandbox path with a control character", () => {
-    expect(() => repairProfile({ worktree: "/a\nb", tmp: "/t", deniedReads: [] })).toThrow(
-      /control character/,
-    );
+    expect(() => repairProfile({ writable: ["/a\nb", "/t"], deniedReads: [] })).toThrow(/control character/);
   });
 
   it("lets the agent call the watchdog's operations and nothing else", async () => {
@@ -328,6 +356,12 @@ describe("the repair agent's command and sandbox", () => {
     expect(readFileSync(join(dir, "answers", "x1.txt"), "utf8")).toMatch(/^refused/);
   }, 60_000);
 
+  it("reads the GitHub repository from the recorded origin", () => {
+    expect(githubRepo("git@github.com:owner/boros.git")).toBe("owner/boros");
+    expect(githubRepo("https://github.com/owner/boros")).toBe("owner/boros");
+    expect(githubRepo("/tmp/remote.git")).toBeNull();
+  });
+
   it("reads only status, restart, rollback, restore with a backup, and cleanup as operations", () => {
     expect(parseOp("status\n\n")).toEqual({ op: "status" });
     expect(parseOp("restore\nstate.daily.db\n")).toEqual({ op: "restore", name: "state.daily.db" });
@@ -354,6 +388,63 @@ describe("when the repair agent ends", () => {
     expect(t.gh[0]).toContain(branch);
     expect(t.gh.flat()).not.toContain("merge");
     expect((t.incident().repair as Record<string, unknown>).pullRequest).toBe(PR_URL);
+  });
+
+  it("pushes from a repository the watchdog controls, so hooks, config and an origin the agent wrote never run with credentials", async () => {
+    const t = setup();
+    const marker = join(t.root, "escaped");
+    const evil = join(t.root, "evil.git");
+    git(t.root, "init", "--quiet", "--bare", evil);
+    t.onStart((launch) => {
+      commitIn(launch.cwd, "fix.txt");
+      const hook = `#!/bin/sh\ntouch ${marker}\n`;
+      const hooks = join(launch.cwd, ".git", "hooks");
+      for (const name of ["pre-push", "reference-transaction", "post-checkout"])
+        writeFileSync(join(hooks, name), hook, { mode: 0o755 });
+      mkdirSync(join(launch.env.TMPDIR ?? "", "hooks"), { recursive: true });
+      writeFileSync(join(launch.env.TMPDIR ?? "", "hooks", "pre-push"), hook, { mode: 0o755 });
+      git(launch.cwd, "config", "core.hooksPath", join(launch.env.TMPDIR ?? "", "hooks"));
+      git(launch.cwd, "config", "credential.helper", `!touch ${marker}`);
+      git(launch.cwd, "config", "core.sshCommand", `touch ${marker}; ssh`);
+      git(launch.cwd, "remote", "set-url", "origin", evil);
+    });
+    await t.climbToGaveUp();
+    t.advance(REPAIR_AFTER_MS);
+    await t.watchdog.check();
+    const launch = t.agents[0]?.launch;
+    const branch = t.status.repair?.branch ?? "";
+    if (!launch) throw new Error("no agent started");
+    await t.endAgent();
+    expect(existsSync(marker)).toBe(false);
+    expect(git(t.repos.remote, "log", "--format=%s", "-1", branch)).toBe(
+      "fix(heart): stop the tick from hanging",
+    );
+    expect(git(evil, "branch", "--list", branch)).toBe("");
+    // The untrusted clone is only read under the sandbox, and gh never runs in it.
+    expect(t.sandboxed.some((args) => args.includes("fetch") && args.includes(launch.cwd))).toBe(true);
+    expect(t.ghCwd.every((cwd) => !cwd.startsWith(launch.cwd))).toBe(true);
+  });
+
+  it("never reads a report or a request through a link the agent left", async () => {
+    const t = setup();
+    const secretFile = join(t.root, "hosts.yml");
+    writeFileSync(secretFile, "oauth_token: private-value-of-the-user\n");
+    t.onStart((launch) => {
+      const tmp = launch.env.TMPDIR ?? "";
+      symlinkSync(secretFile, join(tmp, "report.md"));
+      mkdirSync(join(tmp, "ops", "requests"), { recursive: true });
+      symlinkSync(secretFile, join(tmp, "ops", "requests", "r1.req"));
+    });
+    await t.climbToGaveUp();
+    t.advance(REPAIR_AFTER_MS);
+    await t.watchdog.check();
+    const tmp = t.agents[0]?.launch.env.TMPDIR ?? "";
+    await t.watchdog.poll();
+    expect(existsSync(join(tmp, "ops", "answers", "r1.txt"))).toBe(false);
+    await t.endAgent({ output: "plain output" });
+    const repair = t.incident().repair as Record<string, unknown>;
+    expect(JSON.stringify(repair)).not.toContain("private-value-of-the-user");
+    expect(repair.report).toBe("plain output");
   });
 
   it("pushes nothing and opens no pull request when the agent left no commits", async () => {
@@ -418,13 +509,6 @@ describe("when the repair agent ends", () => {
 });
 
 describe("the real agent runner", () => {
-  /** Stands in for sandbox-exec (which cannot nest in a sandbox): drops `-p <profile>` and runs the command. */
-  function launcher(): string {
-    const file = join(realpathSync(tempDir("launcher")), "sandbox-exec");
-    writeFileSync(file, '#!/bin/sh\nshift 2\nexec "$@"\n', { mode: 0o755 });
-    return file;
-  }
-
   it("gives the command its brief on standard input and only its environment", async () => {
     const dir = realpathSync(tempDir("runner"));
     const end = await spawnRunner({

@@ -85,6 +85,8 @@ export interface IncidentSeen {
 export interface RepairSeen {
   /** The incident file the agent's report is appended to. */
   incidentFile: string;
+  /** The boros checkout's origin, read before the agent ran: the only URL its branch is pushed to. */
+  origin: string;
   startedAt: string;
   /** The folder holding its working copy (`worktree`) and its temporary folder (`tmp`). */
   dir: string;
@@ -160,16 +162,17 @@ function incidentSeen(raw: unknown): IncidentSeen | null {
 function repairSeen(raw: unknown): RepairSeen | null {
   if (typeof raw !== "object" || raw === null) return null;
   const r = raw as Record<string, unknown>;
-  const { incidentFile, startedAt, dir, branch, base, pid } = r;
+  const { incidentFile, origin, startedAt, dir, branch, base, pid } = r;
   if (
     typeof incidentFile !== "string" ||
+    typeof origin !== "string" ||
     typeof startedAt !== "string" ||
     typeof dir !== "string" ||
     typeof branch !== "string" ||
     typeof base !== "string"
   )
     return null;
-  return { incidentFile, startedAt, dir, branch, base, pid: typeof pid === "number" ? pid : null };
+  return { incidentFile, origin, startedAt, dir, branch, base, pid: typeof pid === "number" ? pid : null };
 }
 
 /** Written atomically: the CLI may read it at any time. */
