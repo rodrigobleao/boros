@@ -183,4 +183,25 @@ describe("the replan and the implied write scope (FIX-229)", () => {
     expect(t.card("APP-1")?.writeScope).toEqual(["src/a.ts"]);
     expect(t.card("APP-2")?.writeScope).toEqual(["src/b.ts", "src/b.test.ts"]);
   });
+
+  it("refuses a piece that lists an implied file the split card's scope does not cover", async () => {
+    const t = head([
+      { title: "First", acceptance: ["a"], writeScope: ["src/a.ts"] },
+      { title: "Second", acceptance: ["b"], writeScope: ["src/b.ts", "src/b.test.ts"] },
+    ]);
+    const project = t.heart.projects.get("app");
+    const card = await t.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1", { writeScope: ["src/a.ts", "src/b.ts"] }),
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-12T00:00:00Z",
+      }),
+    );
+    const split = await t.heart.replan(project, card, "too wide");
+    expect(split).toMatchObject({ ok: false, reason: expect.stringContaining("src/b.test.ts") });
+    expect(t.card("APP-1")?.writeScope).toEqual(["src/a.ts", "src/b.ts"]);
+    expect(t.card("APP-2")).toBeUndefined();
+  });
 });

@@ -174,17 +174,16 @@ export function checkPieces(
     .map((s) => ({ repo: s.repo, match: picomatch(s.glob, { dot: true }) }));
   const problems: string[] = [];
   for (const [i, p] of pieces.entries()) {
-    // A piece's implied entries (its changelog fragment, by its placeholder) are the heart's to add (FIX-229).
+    // A piece's implied entries never count toward the cap (FIX-229), but every entry it lists stays within the
+    // card's scope, besides the files named by its own placeholder (its changelog fragment).
+    const placeholder = piecePlaceholder(card.id, i);
     const own = implied
-      ? explicitEntries(
-          p.writeScope,
-          implied.rules,
-          implied.context({ id: piecePlaceholder(card.id, i), repo: card.repo }),
-        )
+      ? explicitEntries(p.writeScope, implied.rules, implied.context({ id: placeholder, repo: card.repo }))
       : p.writeScope;
     if (overCap(own, cap))
       problems.push(`piece ${i + 1} has ${new Set(own).size} write scope entries, above ${cap}`);
-    for (const entry of own) {
+    for (const entry of p.writeScope) {
+      if (!own.includes(entry) && entry.includes(placeholder)) continue;
       const { repo, glob } = parseScope(entry, card.repo);
       const ok = isGlob(glob)
         ? card.writeScope.includes(entry)
