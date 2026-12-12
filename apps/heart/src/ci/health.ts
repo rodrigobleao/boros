@@ -19,6 +19,12 @@ export const SYSTEMIC_WINDOW_MS = 30 * 60_000;
 /** How often the heart's tick looks at a project's default branch and at an open incident. */
 export const PROBE_EVERY_MS = 5 * 60_000;
 const SETTLED_KEPT_MS = 24 * 60 * 60_000;
+/**
+ * Cancelled CI that is not a timeout (never ran a step, or superseded) runs once per card and commit (FIX-254), and no
+ * card gets more than this many such re-runs over all its commits: a card whose every push is cancelled has a reason
+ * of its own, and re-running each new commit would never end.
+ */
+export const MAX_CANCELLED_RERUNS = 2;
 
 export const IncidentKind = z.enum(["infrastructure", "failing_test"]);
 export type IncidentKind = z.infer<typeof IncidentKind>;
@@ -73,7 +79,7 @@ export interface CiHealthDeps {
 }
 
 /** What a card does about its red CI: wait for the incident to close, or fail as before. */
-export type CiReaction = "wait" | "fail";
+export type CiReaction = "wait" | "fail" | "rerun";
 
 interface Waiter {
   project: Project;
@@ -119,6 +125,24 @@ export class CiHealth {
   recoveredAt(project: string): number | null {
     const at = Date.parse(this.d.db.kvGet(recoveredKey(project)) ?? "");
     return Number.isFinite(at) ? at : null;
+  }
+
+  /**
+   * Whether cancelled CI of a card's commit may run once more (FIX-254; report() answers it): the first cancellation of a commit may, a
+   * second one of the same commit never, and a card is allowed MAX_CANCELLED_RERUNS in all. Claimed once, then spent.
+   */
+  private claimCancelledRerun(project: string, card: string, sha: string): boolean {
+    const key = rerunsKey(project, card);
+    let shas: string[] = [];
+    try {
+      const parsed = z.array(z.string()).safeParse(JSON.parse(this.d.db.kvGet(key) ?? "[]"));
+      shas = parsed.success ? parsed.data : [];
+    } catch {
+      // Corrupted: counting from zero only allows one more re-run.
+    }
+    if (shas.includes(sha) || shas.length >= MAX_CANCELLED_RERUNS) return false;
+    this.d.db.kvSet(key, JSON.stringify([...shas, sha]));
+    return true;
   }
 
   /**
@@ -171,7 +195,9 @@ export class CiHealth {
   report(project: Project, card: Card, verdict: CiVerdict): CiReaction {
     if (verdict.kind !== "infrastructure" && verdict.kind !== "code") return "fail";
     // Cancelled jobs are no incident (FIX-250): the gate runs them again, and only when they stay red does it end.
-    if (verdict.kind === "infrastructure" && verdict.cancelled) return "fail";
+    // The first cancellation of a commit runs again ("rerun"); a second one is the fang's ("fail", FIX-254).
+    if (verdict.kind === "infrastructure" && verdict.cancelled)
+      return verdict.sha && this.claimCancelledRerun(project.slug, card.id, verdict.sha) ? "rerun" : "fail";
     const slug = project.slug;
     const now = this.d.now();
     const open = this.incident(slug);
@@ -407,4 +433,5 @@ export class CiHealth {
 
 const incidentKey = (project: string) => `ci.incident.${project}`;
 const failuresKey = (project: string) => `ci.failures.${project}`;
+const rerunsKey = (project: string, card: string) => `ci.reruns.${project}.${card}`;
 const recoveredKey = (project: string) => `ci.recovered.${project}`;

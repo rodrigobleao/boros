@@ -20,6 +20,23 @@ The card merges only after the jobs that failed pass on your fix.
    every run is a real failure, never flaky.
 4. Do not run `git commit`, `git push`, `git rebase` or `git merge`: boros commits, reviews and pushes your fix.
 
+## When a job hit its timeout
+
+When boros says a job hit its timeout (it ran until its `timeout-minutes` stopped it and GitHub cancelled it), that is
+a failure of the code, not of CI: the end of the log is the last thing the job did, so read it for what never
+finished. A test that hangs prints nothing after it starts.
+
+1. Find what was running at the end: the last test or step named in the log, and the command of the step that was
+   cancelled.
+2. Reproduce with that command and a short limit (`timeout 60 <command>`, or the runner's own timeout option), on the
+   one file or test the log names. Run the file alone first, then with the others.
+3. Look for what waits forever: a promise or callback never settled, a timer or fake clock never advanced, a server,
+   socket or child process never closed, a lock or queue never released, a loop with no exit, a network call with no
+   timeout. A test that only passes alone is sharing state with the others.
+4. If nothing hangs, the job is slow: find the slowest tests (the runner's duration report, `--reporter=verbose`) and
+   make them faster or split the job, inside the write scope. Never raise `timeout-minutes` or a test's timeout to make
+   CI pass.
+
 ## When the failure is not yours
 
 If the failure is unrelated to your change (a job that fails on the default branch too, a network hiccup, a runner

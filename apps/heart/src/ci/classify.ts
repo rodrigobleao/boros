@@ -18,6 +18,7 @@ const Job = z.object({
   status: z.string(),
   conclusion: z.string().nullable(),
   started_at: z.string().nullable().optional(),
+  completed_at: z.string().nullable().optional(),
   steps: z.array(Step).optional(),
 });
 
@@ -66,6 +67,33 @@ export interface CiJob {
   messages: string[];
   /** Annotations of failure level: failing tests, when the test reporter writes them. */
   failures: string[];
+  /**
+   * The job ran steps until the workflow's `timeout-minutes` stopped it (FIX-254): GitHub reports that as `cancelled`.
+   * `step` is the step it was in.
+   */
+  timeout?: { minutes: number; step: string | null };
+}
+
+/** A job that ran this long before it was cancelled hit its timeout; a shorter one was stopped from outside. */
+export const TIMEOUT_MIN_SECONDS = 10 * 60;
+const LIMIT_TEXT = /maximum execution time of (\d+) minutes?/i;
+
+/** The limit a cancelled job ran into: GitHub's own annotation, else the minutes it ran (a limit is whole minutes). */
+function timeoutOf(
+  conclusion: string | null,
+  steps: Array<{ name: string; conclusion?: string | null | undefined }>,
+  seconds: number | null,
+  notes: string[],
+): CiJob["timeout"] {
+  if (conclusion !== "cancelled" && conclusion !== "timed_out") return undefined;
+  if (steps.length === 0) return undefined;
+  const step = steps.find((s) => s.conclusion === "cancelled" || s.conclusion === "failure")?.name ?? null;
+  const said = notes.map((n) => LIMIT_TEXT.exec(n)?.[1]).find((m) => m !== undefined);
+  if (said !== undefined) return { minutes: Number(said), step };
+  if (conclusion === "timed_out" && seconds !== null)
+    return { minutes: Math.max(1, Math.round(seconds / 60)), step };
+  if (seconds !== null && seconds >= TIMEOUT_MIN_SECONDS) return { minutes: Math.floor(seconds / 60), step };
+  return undefined;
 }
 
 export interface CiInspection {
@@ -84,6 +112,12 @@ export function inspectionFrom(raw: unknown): CiInspection {
     page.jobs.map((j) => {
       const notes = p.annotations[String(j.id)] ?? [];
       const steps = j.steps ?? [];
+      const seconds =
+        j.started_at && j.completed_at
+          ? Math.round((Date.parse(j.completed_at) - Date.parse(j.started_at)) / 1000)
+          : null;
+      const texts = notes.map((a) => [a.title, a.message].filter(Boolean).join(": "));
+      const timeout = timeoutOf(j.conclusion, steps, Number.isFinite(seconds) ? seconds : null, texts);
       return {
         id: j.id,
         name: j.name,
@@ -92,8 +126,11 @@ export function inspectionFrom(raw: unknown): CiInspection {
         status: j.status,
         conclusion: j.conclusion,
         steps: steps.length,
-        failedSteps: steps.filter((s) => s.conclusion === "failure").map((s) => s.name),
-        messages: notes.map((a) => [a.title, a.message].filter(Boolean).join(": ")).filter((m) => m !== ""),
+        failedSteps: steps
+          .filter((s) => s.conclusion === "failure" || (timeout && s.conclusion === "cancelled"))
+          .map((s) => s.name),
+        ...(timeout ? { timeout } : {}),
+        messages: texts.filter((m) => m !== ""),
         failures: notes
           .filter(
             (a) =>
@@ -132,6 +169,8 @@ export type CiVerdict =
       startedAt: string | null;
       /** Every red job was cancelled (or red only because of that): re-running them is the first answer (FIX-250). */
       cancelled?: true;
+      /** The commit the CI belongs to. */
+      sha?: string;
     }
   /** A job failed on an attempt and passed on another of the same commit. `green`: the latest attempt passed. */
   | { kind: "flaky"; green: boolean; jobs: string[]; signature: string; startedAt: string | null }
@@ -145,6 +184,8 @@ export type CiVerdict =
       signature: string;
       startedAt: string | null;
       named?: "tests" | "jobs";
+      /** Jobs that ran until their `timeout-minutes` stopped them (FIX-254): a hang or a slow test, the code's failure. */
+      timeouts?: Array<{ job: string; minutes: number; step: string | null }>;
     };
 
 const GOOD = new Set(["success", "skipped", "neutral"]);
@@ -177,6 +218,8 @@ function infraCause(job: CiJob): InfraCause | null {
   if (BILLING.test(text)) return "billing";
   if (NO_RUNNER.test(text)) return "no_runner";
   if (RUNNER_LOST.test(text)) return "runner_lost";
+  // A job that ran until its timeout was stopped by its own limit, not from outside (FIX-254): the code's failure.
+  if (job.timeout) return null;
   // A cancelled job was stopped from outside (no runner, a concurrency cancel, a lost runner): never the code's fault.
   if (job.conclusion === "cancelled") return "no_runner";
   if (job.steps === 0) return "not_started";
@@ -233,7 +276,12 @@ export function classify(inspection: CiInspection | null): CiVerdict {
   const cancelledRuns = new Set(bad.filter((j) => j.conclusion === "cancelled").map((j) => j.run));
   const downstream = (j: CiJob) =>
     j.conclusion === "failure" && j.failures.length === 0 && cancelledRuns.has(j.run);
-  const infra = bad.map((j) => ({ job: j, cause: infraCause(j) ?? (downstream(j) ? "no_runner" : null) }));
+  // The aggregate of a run with a timed-out job is red only because of it: the timed-out job is the failure.
+  const timedRuns = new Set(bad.filter((j) => j.timeout).map((j) => j.run));
+  const echo = (j: CiJob) => downstream(j) && timedRuns.has(j.run);
+  const infra = bad
+    .filter((j) => !echo(j))
+    .map((j) => ({ job: j, cause: infraCause(j) ?? (downstream(j) ? "no_runner" : null) }));
   const code = infra.filter((x) => x.cause === null).map((x) => x.job);
   if (code.length === 0) {
     const causes = infra.map((x) => x.cause as InfraCause);
@@ -258,6 +306,7 @@ export function classify(inspection: CiInspection | null): CiVerdict {
       action: ACTION[cause],
       signature: `infra:${cause}`,
       startedAt: inspection.startedAt,
+      ...(inspection.sha ? { sha: inspection.sha } : {}),
       ...(superseded ? { cancelled: true as const } : {}),
     };
   }
@@ -271,6 +320,7 @@ export function classify(inspection: CiInspection | null): CiVerdict {
       startedAt: inspection.startedAt,
     };
   }
+  const timeouts = code.flatMap((j) => (j.timeout ? [{ job: j.name, ...j.timeout }] : []));
   const tests = [...new Set(code.flatMap((j) => j.failures))].sort();
   const failing =
     tests.length > 0
@@ -288,6 +338,7 @@ export function classify(inspection: CiInspection | null): CiVerdict {
     signature: `code:${failing.join("|")}`,
     startedAt: inspection.startedAt,
     named: tests.length > 0 ? "tests" : "jobs",
+    ...(timeouts.length > 0 ? { timeouts } : {}),
   };
 }
 
