@@ -25,6 +25,11 @@ describe("Claude quota refusals", () => {
     });
   });
 
+  it("ignores text that merely contains the refusal", () => {
+    expect(quotaRefusal("The agent said: You've hit your 5-hour limit · resets 4:50pm", now)).toBeNull();
+    expect(quotaRefusal(`You've hit your 5-hour limit\n${"x".repeat(300)}`, now)).toBeNull();
+  });
+
   it("ignores anything else", () => {
     expect(quotaRefusal("Implemented the card. Tests pass.", now)).toBeNull();
     expect(quotaRefusal("error: error_during_execution", now)).toBeNull();
@@ -78,7 +83,7 @@ describe("Claude rate limit events", () => {
       type: "result",
       subtype: "success",
       result: "You've hit your 5-hour limit · resets 4:50pm (America/Fortaleza)",
-      is_error: false,
+      is_error: true,
       total_cost_usd: 0,
       duration_ms: 1,
       modelUsage: {},
@@ -89,5 +94,20 @@ describe("Claude rate limit events", () => {
       rejected: true,
       source: "refusal",
     });
+  });
+
+  it("records no rate limit for a successful turn whose text quotes the refusal", () => {
+    const stream = new ClaudeStream();
+    const events = stream.translate({
+      type: "result",
+      subtype: "success",
+      result: "You've hit your 5-hour limit · resets 4:50pm (America/Fortaleza)",
+      is_error: false,
+      total_cost_usd: 0,
+      duration_ms: 1,
+      modelUsage: {},
+    } as unknown as Parameters<ClaudeStream["translate"]>[0]);
+    expect(events.map((e) => e.type)).toEqual(["result"]);
+    expect(events[0]).toMatchObject({ isError: false });
   });
 });

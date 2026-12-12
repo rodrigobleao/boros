@@ -159,13 +159,18 @@ function zoneOffsetMinutes(utcMs: number, zone: string): number {
 /**
  * Claude's own refusal for quota ("You've hit your 5-hour limit · resets 4:50pm (America/Fortaleza)"), read here so
  * nothing outside this adapter knows its wording: the window, and the next time the reset clock time comes round in
- * the zone it names. Null when the text is not such a refusal.
+ * the zone it names. Null when the text is not such a refusal: the refusal must be the whole text (anchored and
+ * short), so a message that merely quotes the sentence is never read as one.
  */
+const MAX_REFUSAL_LENGTH = 200;
+
 export function quotaRefusal(
   text: string,
   now: Date = new Date(),
 ): { window: "session" | "weekly"; resetsAt: string | null } | null {
-  const hit = /you(?:'|’)ve hit your ([^·\n]*?)limit/i.exec(text);
+  const trimmed = text.trim();
+  if (trimmed.length > MAX_REFUSAL_LENGTH) return null;
+  const hit = /^you(?:'|’)ve hit your ([^·\n]*?)limit\b[^\n]*$/i.exec(trimmed);
   if (!hit) return null;
   const window = /week|7-day/i.test(hit[1] ?? "") ? "weekly" : "session";
   const reset = /resets\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?/i.exec(text);
@@ -219,8 +224,9 @@ function toEvents(m: SDKMessage): AgentEvent[] {
         { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       );
       const text = m.subtype === "success" ? m.result : `error: ${m.subtype}`;
-      // In case the SDK sent no rejected rate_limit_event: the refusal reaches the heart in the common shape.
-      const refusal = quotaRefusal(text);
+      // In case the SDK sent no rejected rate_limit_event: the refusal reaches the heart in the common shape. Only an
+      // error result can be a refusal: the text of a successful turn is the model's, which may quote the sentence.
+      const refusal = m.is_error ? quotaRefusal(text) : null;
       const refused: AgentEvent[] = refusal
         ? [
             {

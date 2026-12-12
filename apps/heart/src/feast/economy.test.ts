@@ -218,6 +218,28 @@ describe("an eat paused for quota tries one card every quotaRetryMinutes", () =>
     expect(t.economy.eatState("app").state).toBe("paused");
   });
 
+  it("probes within quotaRetryMinutes when the refusal named no reset time", () => {
+    const t = clocked();
+    t.settings.update({ feast: { quotaRetryMinutes: 15 } });
+    t.usage.onRateLimit(t.runtime, {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilization: 1,
+      resetsAt: null,
+      rejected: true,
+      source: "refusal",
+    });
+    t.economy.setEat("app", "paused", "usage");
+    t.economy.assess(["app"], 0);
+    t.advance(14);
+    t.economy.assess(["app"], 0);
+    expect(t.economy.hungry("app")).toBe(false);
+    t.advance(1);
+    t.economy.assess(["app"], 0);
+    expect(t.economy.hungry("app")).toBe(true);
+  });
+
   it("follows the configured interval", () => {
     const t = paused(1, 30);
     t.advance(15);
