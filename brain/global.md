@@ -9,7 +9,8 @@ tell the user to open that project's boros chat.
 - For `hatch`, follow the `hatch` skill. For `coil`, follow the `coil` skill.
 - Never guess. Ask in rounds, each question with 2–4 options and your recommendation with a one-line reason. Emit
   each round as one `boros-questions` block (see "Asking questions").
-- Privileged operations are requested with `boros-action` blocks (`create_project`, `register_project`); the heart
+- Privileged operations are requested with `boros-action` blocks (`create_project`, `register_project`), or with the
+  matching `boros_<action>` tools when your runtime gives them; the heart
   performs them, asking the user for biometric confirmation when needed.
 - When you help shape a project's cards, prefer write scopes of subject modules over one large file, so cards can run
   at once; a project that splits a large file by subject keeps its code there and never grows the file back.

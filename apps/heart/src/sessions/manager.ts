@@ -123,6 +123,9 @@ export interface FailOver {
   until: Date;
 }
 
+/** Who started a turn: the user's own message, or the heart (a detector, a command's report, an interview). */
+export type TurnSource = "user" | "heart";
+
 interface Live {
   info: SessionInfo;
   agent: AgentSession;
@@ -218,6 +221,10 @@ export class SessionManager {
   private live = new Map<string, Live>();
   /** Sessions whose runtime refused to resume before anything was sent to them: their next send says so. */
   private refused = new Set<string>();
+  /** Who started each turn in progress, by the waiter of its result (HEART-133). */
+  private turnStarters = new WeakMap<(r: TurnResult) => void, TurnSource>();
+  /** Who started the turn of each session that last gave its result. */
+  private turnsEnded = new Map<string, TurnSource>();
   /** The project's head chats (ADR 0027). */
   readonly chats: ChatStore;
   /** Every model call of every session, with its cost. */
@@ -246,10 +253,10 @@ export class SessionManager {
       /** Problems of the heart itself (a price table the provider disagrees with). */
       problem?: (error: Error) => void;
       /**
-       * The read-only inspector tools for a session of this project (ADR 0049); only heads, the judge and rescue get
-       * them.
+       * The inspector tools for a session of this project (ADR 0049); only heads, the judge and rescue get them. Heads
+       * also get action tools (HEART-133), bound to the session.
        */
-      inspector?: (project: string | null) => InspectorTool[];
+      inspector?: (project: string | null, session: { id: string; kind: SessionKind }) => InspectorTool[];
       /** The heart's API-key proxy (HEART-57): sessions on `apiKey` AIs get its URL and a token of their own. */
       apiKeys?: ApiKeyGate;
       /**
@@ -476,7 +483,7 @@ export class SessionManager {
       ...(spec.resume ? { resume: spec.resume } : {}),
       allowWebSearch: spec.allowWebSearch,
       ...(inspects(spec.kind) && spec.inspector !== false && this.deps.inspector
-        ? { inspector: this.deps.inspector(spec.project) }
+        ? { inspector: this.deps.inspector(spec.project, { id: info.id, kind: spec.kind }) }
         : {}),
     };
     // Inspector tools still run in the heart's process: the supervisor relays the agent's calls to the attached heart.
@@ -683,7 +690,7 @@ export class SessionManager {
       agent: supervisor.attach(
         info.id,
         inspects(saved.spec.kind) && saved.spec.inspector !== false && this.deps.inspector
-          ? this.deps.inspector(saved.spec.project)
+          ? this.deps.inspector(saved.spec.project, { id: info.id, kind: saved.spec.kind })
           : undefined,
       ),
       spec: saved.spec,
@@ -922,12 +929,12 @@ export class SessionManager {
     from: "user" | "heart" = "user",
     facts?: string,
   ): Promise<TurnResult> {
-    const turn = this.sendOnce(sessionId, text, from, facts);
+    const turn = this.sendOnce(sessionId, text, from, facts, from);
     const supervision = this.deps.supervision;
     const live = this.live.get(sessionId);
     if (!supervision || !live || !isSupervised(live.info.kind, this.chats.get(sessionId)?.info.kind))
       return turn;
-    const host = this.hostFor(sessionId, facts ? `${facts}\n\n---\n\n${text}` : text);
+    const host = this.hostFor(sessionId, facts ? `${facts}\n\n---\n\n${text}` : text, from);
     // Time in the start limiter's queue is not the agent's: its supervision begins once its runtime starts.
     const admission = live.admission;
     if (admission) return admission.then(() => supervision.turn(host, turn));
@@ -948,13 +955,14 @@ export class SessionManager {
   }
 
   /** What the session supervision drives a turn of this session with (HEART-122). */
-  private hostFor(sessionId: string, prompt: string): TurnHost {
+  private hostFor(sessionId: string, prompt: string, source: TurnSource): TurnHost {
     // Kept for a resume after the runtime's stream ended, which drops the session from the live ones.
     let known = this.live.get(sessionId);
     return {
       sessionId,
       prompt,
-      send: (text) => this.sendOnce(sessionId, text, "heart"),
+      // The supervision's own message goes on with the turn: it is still the turn of whoever started it.
+      send: (text) => this.sendOnce(sessionId, text, "heart", undefined, source),
       interrupt: () => this.interrupt(sessionId),
       resume: () => {
         const resumed = this.resumeInPlace(sessionId, known);
@@ -1042,12 +1050,24 @@ export class SessionManager {
     return result;
   }
 
-  /** One turn of the session, unsupervised. */
+  /**
+   * Who started a turn of the session (HEART-133): the turn in progress (`running`, what a tool called in it belongs
+   * to) or the one that last gave its result (`ended`, what its reply belongs to). Recorded when the turn is sent, so
+   * no message kept in the chat meanwhile changes it; null when this process saw no such turn start.
+   */
+  turnSource(sessionId: string, which: "running" | "ended"): TurnSource | null {
+    if (which === "ended") return this.turnsEnded.get(sessionId) ?? null;
+    const waiter = this.live.get(sessionId)?.waiters[0];
+    return (waiter && this.turnStarters.get(waiter)) ?? null;
+  }
+
+  /** One turn of the session, unsupervised. `source`: who started the turn this message belongs to. */
   private sendOnce(
     sessionId: string,
     text: string,
     from: "user" | "heart" = "user",
     facts?: string,
+    source: TurnSource = from,
   ): Promise<TurnResult> {
     // Nothing reaches a runtime that refused to resume the session: the caller starts a fresh one.
     if (this.refused.delete(sessionId))
@@ -1060,7 +1080,10 @@ export class SessionManager {
     this.deps.apiKeys?.takeRejected(sessionId);
     live.idle = false;
     this.setState(live, "running");
-    const done = new Promise<TurnResult>((resolve) => live.waiters.push(resolve));
+    const done = new Promise<TurnResult>((resolve) => {
+      this.turnStarters.set(resolve, source);
+      live.waiters.push(resolve);
+    });
     const message = facts ? `${facts}\n\n---\n\n${text}` : text;
     const check = live.keyCheck;
     if (!check) live.agent.send(message);
@@ -1131,6 +1154,7 @@ export class SessionManager {
   }
 
   private forget(sessionId: string): void {
+    this.turnsEnded.delete(sessionId);
     this.deps.db.run("DELETE FROM kv WHERE key = ?", supervisedKey(sessionId));
   }
 
@@ -1424,6 +1448,9 @@ export class SessionManager {
   private resolve(live: Live, r: TurnResult): void {
     if (r.isError) this.markUnavailable(live);
     const w = live.waiters.shift();
+    const source = w && this.turnStarters.get(w);
+    if (source) this.turnsEnded.set(live.info.id, source);
+    else this.turnsEnded.delete(live.info.id);
     if (w)
       w({
         ...r,

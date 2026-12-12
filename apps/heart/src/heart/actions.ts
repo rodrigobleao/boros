@@ -121,6 +121,8 @@ export class HeartActions {
     sent: HeadAction,
     origin: string | undefined,
     assigned: Map<string, string>,
+    /** Whether the user asked for it (FIX-232), as its batch recorded; without, read from the chat's last turn. */
+    asked?: boolean,
   ): Promise<void> {
     const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
     // A dependsOn naming `#12`, `repo#12` or an old id: every step below sees the card's own id (HEART-141).
@@ -157,7 +159,13 @@ export class HeartActions {
       case "skip_interview":
       case "requeue_interview": {
         // eat, bask and resume_quota run only when the user asked in this chat, never on an automatic turn (FIX-232).
-        const result = await this.operate(projectSlug, action, "head", true, this.userAskedIn(origin));
+        const result = await this.operate(
+          projectSlug,
+          action,
+          "head",
+          true,
+          asked ?? this.userAskedIn(origin),
+        );
         if (!result.ok) throw new Error(`${action.action} refused: ${result.refused}`);
         note(projectSlug, `${result.changes}${auditNote(result.undo ? [result.undo] : [])}`);
         return;

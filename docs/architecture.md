@@ -83,7 +83,9 @@ run outside it, in the session supervisor (`apps/supervisor`, ADR 0058): a proce
 to over `supervisor.sock` in the state folder. It journals each session's output until the heart has stored it, so a
 heart that restarts attaches to its sessions again and loses none of their output; if the supervisor itself dies, its
 sessions are marked lost. Heads, the judge and rescue run there too: their inspector tools stay in the heart, which
-answers the calls the supervisor relays to it (a call waiting during a restart is answered by the next heart).
+answers the calls the supervisor relays to it (a call waiting during a restart is answered by the next heart). A
+head's action tools (`boros_<action>`, ADR 0077) are relayed the same way: each call runs in the heart as a persisted
+one-action batch, like a fenced `boros-action` block, and answers in the head's turn.
 
 - **Server** (`server/app.ts`): REST for the UI, one WebSocket for live updates and event streams, static PWA. Binds to `127.0.0.1`;
   `tailscale serve` is the only way in from other devices. When the app reconnects it refetches everything it holds,

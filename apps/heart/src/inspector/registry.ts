@@ -37,6 +37,11 @@ export function inspects(kind: SessionKind): boolean {
   return INSPECTING.has(kind);
 }
 
+/** The sessions that also get action tools (HEART-133): heads, which otherwise write fenced blocks. */
+export function acts(kind: SessionKind): boolean {
+  return kind === "head" || kind === "global";
+}
+
 const cursor = z
   .string()
   .max(20)

@@ -487,7 +487,7 @@ export class Heart extends mixins<HeartMethods>(
       tempRoot: tempIn(d.paths.home),
       warn: (m) => this.d.log?.warn(m),
       problem: (e) => this.problem(e, "usage ledger"),
-      inspector: (project) => this.inspectorTools(project),
+      inspector: (project, session) => this.sessionTools(project, session),
       apiKeys: this.apiKeys,
       supervisor: d.supervisor,
       // Fangs, chews and judges (HEART-122), rescues and interviews (HEART-123) are supervised, on the real clock: a
