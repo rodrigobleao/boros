@@ -4,7 +4,7 @@ import type { TokenUsage } from "../runtimes/types";
  * API list prices, used to give every call an API-equivalent cost whatever plan pays for it. Change the version with
  * any price: rows record the version they were priced with, and a mismatch with a provider is reported once per version.
  */
-export const PRICE_TABLE_VERSION = "2026-11-03";
+export const PRICE_TABLE_VERSION = "2026-12-12";
 
 /** USD per million tokens of each type. */
 export interface TokenPrices {
@@ -25,7 +25,7 @@ export interface ModelPrice extends TokenPrices {
 }
 
 const ANTHROPIC = "https://platform.claude.com/docs/en/about-claude/pricing";
-const DATE = "2026-11-03";
+const DATE = "2026-12-12";
 
 /** Anthropic charges 1.25x the input price to write a 5-minute cache entry and 2x for a 1-hour one. */
 const tokens = (input: number, output: number, cacheRead: number): TokenPrices => ({
@@ -58,10 +58,8 @@ export const PRICES: Readonly<Record<string, ModelPrice>> = {
   "claude-sonnet-5-5": anthropic(2, 10, 0.1),
   "claude-sonnet-5": anthropic(2, 10, 0.2),
   "claude-sonnet-4-6": anthropic(3, 15, 0.3),
-  "claude-haiku-5-5": {
-    ...anthropic(0.1, 0.5, 0.01),
-    longPrompt: { ...tokens(0.5, 2.5, 0.05), aboveInputTokens: 100_000 },
-  },
+  // FIX-257: the provider reports $0.50 / $2.50 per million for every prompt length; the table had $0.10 / $0.50.
+  "claude-haiku-5-5": anthropic(0.5, 2.5, 0.05),
   "claude-haiku-4-5": anthropic(1, 5, 0.1),
 };
 
