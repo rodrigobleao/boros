@@ -513,3 +513,26 @@ describe("the sweep section (HEART-126)", () => {
     expect(digestText(await t.digest.view("app"))).not.toContain("Sweep ledger");
   });
 });
+
+describe("incidents in the digest (HEART-158)", () => {
+  it("keeps one item per incident, brought back up to date at each state change", async () => {
+    const t = setup();
+    t.digest.recordIncident("app", {
+      id: 4,
+      title: "Incident 4 open: CI down",
+      detail: "warning, 1 occurrence",
+    });
+    await t.digest.view("app");
+    t.digest.acknowledge("app", "all");
+    t.digest.recordIncident("app", {
+      id: 4,
+      title: "Incident 4 resolved: CI down",
+      detail: "critical, 68 occurrences; postmortem due: it was critical",
+    });
+    const view = await t.digest.view("app");
+    expect(view.items.map((i) => [i.kind, i.ref, i.title])).toEqual([
+      ["note", "incident:4", "Incident 4 resolved: CI down"],
+    ]);
+    expect(digestText(view)).toContain("postmortem due: it was critical");
+  });
+});

@@ -109,7 +109,7 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   (`detectors/spend-rate.ts`, read by `heart/spend-alarm.ts` from `llm_calls` joined to `sessions` and the stored
   quota readings) fires when sessions that are not fangs raise the session window more than `spend.alarm.windowPct`
   points within `spend.alarm.minutes`, or a role of theirs spends more than `spend.alarm.roleUsdPerHour` in an hour.
-  It sends one `time_sensitive` heart.problem, pauses new sessions that are not fangs or chats for
+  It sends one heart.problem (an incident, pushed only when critical: ADR 0081), pauses new sessions that are not fangs or chats for
   `spend.alarm.coolMinutes` (unless `spend.alarm.keep`) and wakes the head with the facts.
 - **Supervision** (`supervision/`, HEART-107, HEART-122, HEART-123): a heartbeat per agent attempt of fangs, chews,
   judges, rescues and interviews. `attempt.ts` hears the session's events and samples its agent's and tool's processes
@@ -307,6 +307,20 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   and that was not quiet before the restart, is never taken as quiet: it waits for its detector to raise and clear it.
 - States are `open`, `mitigating`, `mitigated` and `resolved` (`INCIDENT_STATES`); `Incidents.mark` moves one to
   `mitigating` or `mitigated`. Every state change is an `incident.changed` event, appended in the same transaction.
+- Heart problems are incidents too (HEART-158): `Heart.notify("heart.problem", …)` and `reportProblem` call
+  `Incidents.report` (detector `heart.problem`, key: the title and text with paths and numbers left out), the one dedup
+  of heart problems. A reported problem's quiet time starts at each occurrence, so it resolves after
+  `incidents.quietMinutes` without one.
+- What follows an incident is `IncidentFollowUp` (`incidents/follow-up.ts`, ADR 0081): exactly one notification per
+  state change and none for repeats (which still feed the update burst watch), pushed only when the incident is
+  critical (`time_sensitive`, otherwise `passive`); one GitHub issue per incident (`IncidentIssues`, titled with its
+  severity, in the project's repository or boros's own), with at most one comment per hour about later occurrences
+  and closed when it resolves; a postmortem posted on the issue (which then stays open) when it was critical, lost
+  data, lasted over an hour or was found by the user first (`postmortemReasons`); and one digest note per incident.
+  A heart problem is filed as a FIX card once per incident key (`problem.filed.<key>`). When it needs a fix,
+  `fileProblem` writes the FIX card's block onto the incident's issue
+  (`becomeCard`, then the backend's `updateCard`): the issue is the card, never a second issue. Issue state lives in
+  `kv` (`incident.issue.<id>`, `incident.commented.<id>`, `incident.card.<id>`).
 
 ### Roles and runtimes
 

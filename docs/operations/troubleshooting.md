@@ -13,6 +13,7 @@ the installed plist (`heart logs: …`).
 | Cards stay in Ready | **Feast**: the project may be paused, at 90% of the window, or limited by CPU or memory |
 | No push on iPhone | boros must be opened from the Home Screen icon; then Inbox → Enable push on this device |
 | A "CI did not run" notification | Do what it says (billing, runner); boros re-runs CI and continues by itself when jobs start again ([CI incidents](ci-that-did-not-run.md)) |
+| A heart problem in the Inbox but no push | Only critical incidents push (ADR 0081); a repeat of an open problem only raises its count. Its GitHub issue (titled with its severity) holds the count and, once resolved, any postmortem due |
 | GitHub errors | `gh auth status`; the token needs the `project` scope (`gh auth refresh -s project`) |
 | Cloning a private repository fails (new project, strike) | `gh auth setup-git` (done by `boros install`) |
 | The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays`; the archive (`~/.boros/archive`) is never deleted by boros: remove old months by hand |

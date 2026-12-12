@@ -132,10 +132,20 @@ export class Notifier {
     this.snapshotSubscriptions();
   }
 
-  async emit(event: EventName, title: string, body: string, url?: string): Promise<void> {
+  /**
+   * Store a notification, and push it when its level and the period say so. `options.level` replaces the event's
+   * configured level for this one notification (an incident's level follows its severity, HEART-158).
+   */
+  async emit(
+    event: EventName,
+    title: string,
+    body: string,
+    url?: string,
+    options: { level?: NotificationLevel } = {},
+  ): Promise<void> {
     const n = this.settings.get().notifications;
     const at = this.now();
-    const { period, level, push } = route(event, at, n);
+    const { period, level, push } = route(event, at, n, options.level);
     const id = randomUUID();
     this.db.run(
       "INSERT INTO notifications (id, event, level, period, title, body, url, pushed, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

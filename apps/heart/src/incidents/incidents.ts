@@ -4,6 +4,7 @@ import {
   IncidentState,
   type OpenSignal,
   SIGNAL_SEVERITIES,
+  type Signal,
   type SignalEvidence,
 } from "@boros/shared";
 import { z } from "zod";
@@ -47,6 +48,15 @@ const Evidence = z.object({
   events: z.array(z.number()),
   facts: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
 });
+
+/** A problem reported once, not seen by a detector: a heart problem (HEART-158). */
+export type ReportedProblem = Omit<Signal, "quiet">;
+
+/** What reporting a problem did: the incident it is, and the state change when it opened or reopened one. */
+export interface Reported {
+  incident: Incident;
+  change: IncidentChange | null;
+}
 
 /** Which states an operator may move an incident to, from which (resolving is the quiet check's alone). */
 const MOVES: Record<"mitigating" | "mitigated", readonly IncidentState[]> = {
@@ -138,6 +148,37 @@ export class Incidents {
     });
   }
 
+  /**
+   * A problem that happens once rather than holding (a heart problem, HEART-158): it opens an incident, or raises the
+   * count of the open one with the same detector and key (and reopens it when mitigated). Its quiet time starts at
+   * once, again at every occurrence: `follow` resolves it once it did not occur for `quietMinutes`.
+   */
+  report(problem: ReportedProblem): Reported {
+    const now = this.d.now().toISOString();
+    return this.d.db.tx(() => {
+      const found = this.openOf(problem.detector, problem.key);
+      if (!found) {
+        const change = this.create({ ...problem, openedAt: now, seenAt: now }, now);
+        this.d.db.run("UPDATE incidents SET quiet_since = ? WHERE id = ?", now, change.incident.id);
+        return { incident: this.must(change.incident.id), change };
+      }
+      const state = found.state === "mitigated" ? "open" : found.state;
+      this.d.db.run(
+        `UPDATE incidents SET count = count + 1, severity = ?, summary = ?, evidence = ?, last_seen_at = ?,
+           quiet_since = ?, state = ? WHERE id = ?`,
+        problem.severity,
+        problem.summary,
+        JSON.stringify(problem.evidence),
+        now,
+        now,
+        state,
+        found.id,
+      );
+      const change = state !== found.state ? this.changed(found.id, found.state, state) : null;
+      return { incident: this.must(found.id), change };
+    });
+  }
+
   /** Move an incident to `mitigating` or `mitigated`; throws when it is not in a state that allows it. */
   mark(incidentId: number, to: "mitigating" | "mitigated"): IncidentChange {
     return this.d.db.tx(() => {
@@ -160,6 +201,12 @@ export class Incidents {
   get(incidentId: number): Incident | null {
     const row = this.d.db.get<unknown>("SELECT * FROM incidents WHERE id = ?", incidentId);
     return row ? toIncident(Row.parse(row)) : null;
+  }
+
+  private must(incidentId: number): Incident {
+    const incident = this.get(incidentId);
+    if (!incident) throw new Error(`incident ${incidentId} does not exist`);
+    return incident;
   }
 
   private openOf(detector: string, key: string): Incident | null {
