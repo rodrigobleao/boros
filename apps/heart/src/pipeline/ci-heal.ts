@@ -34,6 +34,17 @@ export type CheckedOutReferences = Awaited<ReturnType<References["checkoutAll"]>
 export interface CiRead {
   sha: string;
   runs: Array<FailedJob & { sha: string; conclusion: string }>;
+  /** Jobs that ran until their `timeout-minutes` stopped them (FIX-254), with the limit. */
+  timeouts?: Array<{ job: string; minutes: number; step: string | null }>;
+}
+
+/** What a fang is told about jobs that hit their timeout: the job, the limit, and where to look. */
+export function timeoutNote(timeouts: NonNullable<CiRead["timeouts"]>): string {
+  const lines = timeouts.map(
+    (t) =>
+      `- \`${t.job}\` ran until its limit of ${t.minutes} minutes stopped it${t.step ? `, in step \`${t.step}\`` : ""}.`,
+  );
+  return `These jobs hit their timeout and were cancelled, so the end of the log is the last thing they did: a test or step that hangs or runs far too long.\n${lines.join("\n")}`;
 }
 
 /** What one turn of the merge lock found: merged, or why the card cannot merge now. */
@@ -346,7 +357,25 @@ export class RunnerCi {
         await new Promise((r) => setTimeout(r, this.d.checksPollMs ?? 20_000));
         continue;
       }
-      return { state, ci: runs ? await this.recordCi(project, card, branch, runs) : null };
+      if (!runs) return { state, ci: null };
+      // A job cancelled at its timeout, or cancelled again after its one re-run, is the card's failure (FIX-254): it is
+      // read like a failed job, with its log, so the fang's turn names it.
+      if (state === "failure" && runs.some((r) => r.conclusion === "cancelled")) {
+        const verdict = await this.ciVerdict(project, card, branch);
+        const timeouts = verdict?.kind === "code" ? (verdict.timeouts ?? []) : [];
+        const ci = await this.recordCi(
+          project,
+          card,
+          branch,
+          runs.map((r) =>
+            r.conclusion === "cancelled"
+              ? { ...r, conclusion: timeouts.some((t) => t.job === r.name) ? "timed_out" : "failure" }
+              : r,
+          ),
+        );
+        return { state, ci: timeouts.length > 0 ? { ...ci, timeouts } : ci };
+      }
+      return { state, ci: await this.recordCi(project, card, branch, runs) };
     }
   }
 
@@ -566,7 +595,12 @@ export class RunnerCi {
             sha: m.red.sha,
             attempt: m.attempt,
             jobs: m.failed,
-            protocol: this.d.ciFixProtocol?.() ?? "",
+            protocol: [
+              m.red.timeouts && m.red.timeouts.length > 0 ? timeoutNote(m.red.timeouts) : "",
+              this.d.ciFixProtocol?.() ?? "",
+            ]
+              .filter((x) => x !== "")
+              .join("\n\n"),
             rejected: m.rejected,
           }),
           await this.missingLogs(project, card, m.branch, m.failed),

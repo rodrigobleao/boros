@@ -161,3 +161,95 @@ describe("known-flaky code failures (FIX-248)", () => {
     expect(onlyKnownFlaky(code(["flaky › Run pnpm test"], "jobs"), () => true)).toBe(false);
   });
 });
+
+/** SWEEP-1, run 48993722163 as GitHub recorded it (jobs 150693920431 and 150693920578): both ran 15 min 17 s. */
+const step = (name: string, conclusion: string) => ({ name, conclusion });
+const ran = (conclusion: string, test: string) => [
+  step("Set up job", "success"),
+  step("Run pnpm install --frozen-lockfile", "success"),
+  step(test, conclusion),
+  step("Complete job", "success"),
+];
+const sweep1 = (over: { startedAt?: string; completedAt?: string; annotation?: string } = {}) => {
+  const timed = (id: number, name: string, test: string) => ({
+    id,
+    run_id: 48993722163,
+    run_attempt: 1,
+    name,
+    status: "completed",
+    conclusion: "cancelled",
+    started_at: over.startedAt ?? "2026-12-12T15:49:18Z",
+    completed_at: over.completedAt ?? "2026-12-12T16:04:35Z",
+    steps: ran("cancelled", test),
+  });
+  return inspectionFrom({
+    runs: {
+      workflow_runs: [
+        {
+          id: 48993722163,
+          head_sha: "a".repeat(40),
+          status: "completed",
+          conclusion: "failure",
+          created_at: "2026-12-12T15:49:15Z",
+        },
+      ],
+    },
+    jobs: [
+      {
+        jobs: [
+          timed(150693920431, "heart.test.ts (1/2)", "Run pnpm test:heart --shard=1/2"),
+          timed(150693920578, "unit (heart)", "Run pnpm test:heart-unit"),
+          {
+            id: 150698975378,
+            run_id: 48993722163,
+            run_attempt: 1,
+            name: "CI passed",
+            status: "completed",
+            conclusion: "failure",
+            started_at: "2026-12-12T16:05:01Z",
+            completed_at: "2026-12-12T16:05:04Z",
+            steps: [step("Set up job", "success"), step("Every check succeeded", "failure")],
+          },
+        ],
+      },
+    ],
+    annotations: over.annotation
+      ? {
+          "150693920431": [{ annotation_level: "failure", title: "Timeout", message: over.annotation }],
+        }
+      : {},
+  });
+};
+
+describe("a job cancelled at its timeout is a code failure (FIX-254)", () => {
+  it("reads SWEEP-1's two jobs cancelled after 15 minutes as a code failure naming each job, its limit and its step", () => {
+    const v = classify(sweep1());
+    expect(v).toMatchObject({
+      kind: "code",
+      failing: [
+        "heart.test.ts (1/2) › Run pnpm test:heart --shard=1/2",
+        "unit (heart) › Run pnpm test:heart-unit",
+      ],
+      timeouts: [
+        { job: "heart.test.ts (1/2)", minutes: 15, step: "Run pnpm test:heart --shard=1/2" },
+        { job: "unit (heart)", minutes: 15, step: "Run pnpm test:heart-unit" },
+      ],
+    });
+  });
+
+  it("takes the limit from GitHub's own annotation when it names one", () => {
+    const v = classify(
+      sweep1({
+        annotation:
+          "The job running on runner GitHub Actions 1000006534 has exceeded the maximum execution time of 12 minutes.",
+      }),
+    );
+    expect(v).toMatchObject({ kind: "code", timeouts: [{ minutes: 12 }, { minutes: 15 }] });
+  });
+
+  it("keeps a job cancelled after a short run a cancellation, never a timeout", () => {
+    const v = classify(sweep1({ completedAt: "2026-12-12T15:52:00Z" }));
+    expect(v).toMatchObject({ kind: "infrastructure", cancelled: true, sha: "a".repeat(40) });
+    expect(v).not.toHaveProperty("timeouts");
+  });
+});
