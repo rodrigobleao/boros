@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { configFile } from "../config/config";
 import { dataDir, expandHome, type HomeSource } from "../paths";
 import { freeDiskGbAt } from "../scheduler/environment";
 import { checkHome, type HomeCheckOptions, resolveHome } from "../volume/home";
-import { plistEnv } from "./install";
+import { heartLogsIn, plistEnv } from "./install";
 
 export type DoctorCheck = { status: "ok" | "warn" | "fail"; text: string };
 
@@ -57,10 +58,30 @@ export function homeProblem(env: NodeJS.ProcessEnv, heartPlistPath: string): str
   return `BOROS_HOME=${set} ${what}: the installed heart uses ${heart.home}. Unset BOROS_HOME (or set it to that folder), then run the command again`;
 }
 
-/** Doctor's check of BOROS_HOME against the installed heart; nothing to report when they agree. */
+/**
+ * Where launchd writes the heart's output: the StandardOutPath and StandardErrorPath of its installed plist (an
+ * older install may use ~/Library/Logs/boros-heart.log), else what `boros install` writes (~/Library/Logs/boros).
+ */
+export function heartLogFiles(heartPlistPath: string): { out: string; err: string } {
+  const defaults = join(heartLogsIn(dirname(dirname(dirname(heartPlistPath)))), "heart");
+  const xml = existsSync(heartPlistPath) ? readFileSync(heartPlistPath, "utf8") : "";
+  return {
+    out: plistEnv(xml, "StandardOutPath") ?? `${defaults}.log`,
+    err: plistEnv(xml, "StandardErrorPath") ?? `${defaults}.err.log`,
+  };
+}
+
+/** The heart's log files in one line, for doctor and for errors that send the user to them. */
+export function heartLogsText(heartPlistPath: string): string {
+  const logs = heartLogFiles(heartPlistPath);
+  return `${logs.out} and ${logs.err}`;
+}
+
+/** Doctor's check of BOROS_HOME against the installed heart (a failure when they disagree), and where its logs are. */
 export function homeChecks(env: NodeJS.ProcessEnv, heartPlistPath: string): DoctorCheck[] {
   const problem = homeProblem(env, heartPlistPath);
-  return problem ? [{ status: "fail", text: problem }] : [];
+  const logs: DoctorCheck = { status: "ok", text: `heart logs: ${heartLogsText(heartPlistPath)}` };
+  return problem ? [{ status: "fail", text: problem }, logs] : [logs];
 }
 
 /** Doctor's checks of the state folder: its volume mounted and writable, its identity file, and its free space. */

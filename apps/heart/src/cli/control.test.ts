@@ -253,6 +253,98 @@ describe("runControl", () => {
   });
 });
 
+describe("say, reply and retry while the heart restarts", () => {
+  const refusedError = () =>
+    new TypeError("fetch failed", { cause: Object.assign(new Error("connect"), { code: "ECONNREFUSED" }) });
+
+  /** A clock that only moves when the command sleeps, and a send that fails `downFor` times before it answers. */
+  function restarting(downFor: number, error: () => unknown = refusedError) {
+    let at = 0;
+    const sent = { count: 0 };
+    return {
+      sent,
+      deps: {
+        waiting: () => null,
+        now: () => new Date(at),
+        sleep: async (ms: number) => {
+          at += ms;
+        },
+        logs: () => "/Users/me/Library/Logs/boros-heart.log and /Users/me/Library/Logs/boros-heart.err.log",
+        send: async () => {
+          sent.count++;
+          if (sent.count <= downFor) throw error();
+          return "the head's answer";
+        },
+      },
+    };
+  }
+
+  it.each(["say", "reply", "retry"])(
+    "%s waits for a heart that refuses connections, then prints its answer",
+    async (command) => {
+      const r = restarting(5);
+      const progress = vi.fn();
+      expect(await runControl(command, { ...r.deps, progress })).toEqual({
+        ok: true,
+        text: "the head's answer",
+      });
+      expect(r.sent.count).toBe(6);
+      expect(progress).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("waits for a heart that answers 503 while it updates", async () => {
+    const fetch = vi
+      .fn<(url: string, init: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ reply: "done" }));
+    const r = restarting(0);
+    const out = await runControl("say", {
+      ...r.deps,
+      send: () => sendControl({ token: "t", port: 1, fetch }, { path: "/api/cli/say", body: {} }),
+    });
+    expect(out).toEqual({ ok: true, text: "done" });
+  });
+
+  it.each(["say", "reply", "retry"])(
+    "%s fails with a clear message and the heart's logs when it never comes back",
+    async (command) => {
+      const r = restarting(Number.POSITIVE_INFINITY);
+      const out = await runControl(command, { ...r.deps, restartWaitMs: 60_000 });
+      expect(out.ok).toBe(false);
+      expect(out.text).toContain("the heart did not answer for 60 s");
+      expect(out.text).toContain("fetch failed");
+      expect(out.text).toContain("/Users/me/Library/Logs/boros-heart.err.log");
+      expect(r.sent.count).toBe(31);
+    },
+  );
+
+  it("never sends again a request cut off after it was sent", async () => {
+    const reset = () =>
+      new TypeError("fetch failed", { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) });
+    const r = restarting(1, reset);
+    expect(await runControl("retry", r.deps)).toEqual({ ok: false, text: "fetch failed" });
+    expect(r.sent.count).toBe(1);
+  });
+
+  it("does not wait on other commands", async () => {
+    const r = restarting(1);
+    expect(await runControl("eat", r.deps)).toEqual({ ok: false, text: "fetch failed" });
+    expect(r.sent.count).toBe(1);
+  });
+
+  it("fails say instead of printing an empty answer", async () => {
+    const fetch = vi.fn(async () => Response.json({ reply: "" }));
+    const out = await runControl("say", {
+      waiting: () => null,
+      send: () => sendControl({ token: "t", port: 1, fetch }, { path: "/api/cli/say", body: {} }),
+    });
+    expect(out.ok).toBe(false);
+    expect(out.text).toContain("the head gave no answer");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a BOROS_HOME the installed heart does not use", () => {
   function installed() {
     const root = tempDir("control");

@@ -1,5 +1,10 @@
 # Troubleshooting
 
+The heart's logs are where its launchd agent sends them: `~/Library/Logs/boros-heart.log` and
+`~/Library/Logs/boros-heart.err.log` on the running boros heart. A plist that `boros install` writes afresh uses
+`~/Library/Logs/boros/heart.log` and `heart.err.log` instead, so `boros doctor` prints the two paths it reads from
+the installed plist (`heart logs: …`).
+
 | Symptom | Check |
 | --- | --- |
 | The app does not open on the phone | Tailscale is on in both devices; `tailscale serve status` on the Mac; the Mac is awake |
@@ -13,7 +18,9 @@
 | The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays` |
 | A notification says boros is waiting for its volume; `boros status` says so too | Mount the volume it names (the `dev.boros.volume` agent retries by itself): the heart starts within 10 seconds |
 | The heart does not start, a notification says boros heart is stopped | The state volume is missing or not the right one: `boros doctor`, then mount it or run `boros install` |
-| "boros's update is stuck", or `lastTickAt` in `GET /api/health` is old | The alert and the health report's `tick` (`step`, `since`, `seconds`) name the tick step under way and for how long; the alert also names the step the last tick failed on. Look for that step's error in `heart.err.log` |
+| "boros's update is stuck", or `lastTickAt` in `GET /api/health` is old | The alert and the health report's `tick` (`step`, `since`, `seconds`) name the tick step under way and for how long; the alert also names the step the last tick failed on. Look for that step's error in the heart's error log (`boros-heart.err.log`) |
 | A "Spend alarm" notification; judges, research and reviews wait to start | Sessions that are not fangs spent too fast (HEART-168): the notification and the head name the roles and cards. The pause lifts by itself after `spend.alarm.coolMinutes`; set `spend.alarm.keep: true` to hold it while you look ([settings](settings.md)) |
-| Anything else | `~/Library/Logs/boros/heart.err.log` and `heart.log` |
+| `boros say`, `reply` or `retry` prints "the heart is not answering (restarting?)" | The heart is restarting (an update) or stopped: the command waits up to 3 minutes for it and resends only a request that never reached it. After that it fails with a non-zero exit naming the heart's logs; run it again once `boros status` answers |
+| `boros say` fails with "the head gave no answer" | The heart restarted during the head's turn: the message was delivered, read the answer in the boros chat |
+| Anything else | The heart's logs: `~/Library/Logs/boros-heart.err.log` and `boros-heart.log` (`boros doctor` prints them) |
 | The heart or `boros` stops with `invalid boros config …` | Fix the file it names (`~/.config/boros/config.yaml`) or delete it and run `boros install` |
