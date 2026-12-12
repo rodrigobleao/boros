@@ -4,12 +4,14 @@ import {
   conflictWith,
   type Holder,
   region,
+  restructured,
+  restructureWhy,
   STRICT_RULES,
   scopesMeet,
   within,
 } from "./concurrency";
 import { dependencyIds, dependencyResolver } from "./dependencies";
-import { parseScope, type Scope } from "./scope";
+import { parseScope, type Scope, scopesOverlap } from "./scope";
 
 export interface SchedulingInput {
   cards: Card[];
@@ -33,6 +35,11 @@ export interface SchedulingInput {
   waitsOn?: ReadonlyMap<string, readonly string[]>;
   /** Cards approved and waiting in the merge queue: a card depending on one of them may start from its branch. */
   queued?: ReadonlySet<string>;
+  /**
+   * Files each card's branch was seen to move or delete (card id → paths, HEART-169): they are that card's alone, as
+   * the files its text says it moves, splits or deletes.
+   */
+  restructures?: ReadonlyMap<string, readonly string[]>;
 }
 
 /** A reservation held longer than this is released, with a log line (FIX-110). */
@@ -42,8 +49,51 @@ export const RESERVATION_MAX_MS = 60 * 60_000;
 export const AGED_ROUNDS = 2;
 
 /** A running card as the scheduler sees it, from its lease row; `card` when the card is known. */
-export function holder(id: string, scopes: Scope[], card?: Card): Holder {
-  return card ? { id, scopes, card } : { id, scopes };
+export function holder(id: string, scopes: Scope[], card?: Card, restructures?: Scope[]): Holder {
+  const h: Holder = card ? { id, scopes, card } : { id, scopes };
+  return restructures && restructures.length > 0 ? { ...h, restructures } : h;
+}
+
+/** The files a card's branch was seen to move or delete, as scopes of its repository. */
+function observed(input: SchedulingInput, id: string, repo: string): Scope[] {
+  return (input.restructures?.get(id) ?? []).map((p) => parseScope(p, repo));
+}
+
+/** A file a Ready card moves, splits or deletes: no other Ready card takes it before that card merges (HEART-169). */
+interface Claim {
+  by: string;
+  region: Scope;
+}
+
+/**
+ * The files the competing cards move, split or delete, each claimed by the first of them in the order: the others
+ * wait for it (a second card restructuring the same file waits too), whatever their place in the order.
+ */
+function claimsOf(ordered: Holder[], rules: ConcurrencyRules): Claim[] {
+  const claims: Claim[] = [];
+  for (const h of ordered)
+    for (const m of restructured(h)) {
+      if (within(m, rules.mergeable)) continue;
+      if (claims.some((c) => c.by !== h.id && scopesOverlap(c.region, m))) continue;
+      claims.push({ by: h.id, region: m });
+    }
+  return claims;
+}
+
+/**
+ * The first claim of another card a card's scope would write, or null. A card that claims files itself waits only for
+ * the claims of cards ahead of it in the order (`rank`): two cards that each restructure a file the other writes never
+ * wait for each other; the first goes, and the second waits for it.
+ */
+function claimOn(me: Holder, claims: Claim[], rank: ReadonlyMap<string, number>): Claim | null {
+  const claimant = claims.some((c) => c.by === me.id);
+  const mine = rank.get(me.id) ?? Number.POSITIVE_INFINITY;
+  for (const c of claims) {
+    if (c.by === me.id) continue;
+    if (claimant && (rank.get(c.by) ?? Number.POSITIVE_INFINITY) > mine) continue;
+    if (me.scopes.some((s) => scopesOverlap(s, c.region))) return c;
+  }
+  return null;
 }
 
 export function scopesOf(card: Card): Scope[] {
@@ -275,7 +325,18 @@ export function planBatch(
   const ordered = selectionOrder(input, filter);
   const competing = new Set(ordered.map((c) => c.id));
   const leasedHere = new Set(input.leased.filter((h) => competing.has(h.id)).map((h) => h.id));
-  const holders: Holder[] = input.leased.filter((h) => !competing.has(h.id));
+  const byId = new Map(ordered.map((c) => [c.id, c]));
+  const seen = (h: Holder) => {
+    const repo = h.card?.repo ?? byId.get(h.id)?.repo ?? h.scopes[0]?.repo ?? "";
+    const more = observed(input, h.id, repo);
+    return more.length > 0 ? { ...h, restructures: [...(h.restructures ?? []), ...more] } : h;
+  };
+  const holders: Holder[] = input.leased.filter((h) => !competing.has(h.id)).map(seen);
+  const mine = new Map(
+    ordered.map((c) => [c.id, holder(c.id, scopesOf(c), c, observed(input, c.id, c.repo))]),
+  );
+  const claims = claimsOf([...mine.values()], rules);
+  const rank = new Map(ordered.map((c, i) => [c.id, i]));
   const aged = (c: Card) => (waited.get(c.id) ?? 0) > AGED_ROUNDS;
   const starting = (c: Card) => leasedHere.has(c.id);
   // Leases of leased cards that wait in this plan: they still hold their files against the cards without a lease.
@@ -291,7 +352,7 @@ export function planBatch(
       if (!within(scope, rules.mergeable)) held.push({ by: card.id, region: scope, until, rounds });
   };
   for (const card of ordered) {
-    const me = holder(card.id, scopesOf(card), card);
+    const me = mine.get(card.id) ?? holder(card.id, scopesOf(card), card);
     const conflict = conflictWith(me, starting(card) ? holders : [...holders, ...inFlight], rules);
     let behind = reservationOn(me, held, rules);
     // A reservation waiting on a card that waits on this one never clears: the cycle is broken, this card goes.
@@ -301,15 +362,23 @@ export function planBatch(
       behind = null;
     }
     if (behind) reserved.set(card.id, behind.reservation);
-    const why = conflict?.reason ?? (behind ? reservationReason(behind.reservation, behind.glob) : null);
-    // What frees the card: the running card it conflicts with, or the aged card ahead of it starting and ending.
-    const freedBy = conflict?.until ?? behind?.reservation.by;
+    // A start in flight already holds its files: only cards without a lease wait for a claim (HEART-169).
+    const claim = starting(card) || behind ? null : claimOn(me, claims, rank);
+    const why =
+      conflict?.reason ??
+      (behind ? reservationReason(behind.reservation, behind.glob) : null) ??
+      (claim
+        ? `it must not share ${claim.region.glob} with ${claim.by}: ${restructureWhy(claim.by, claim.region.glob)}`
+        : null);
+    // What frees the card: the running card it conflicts with, the aged card ahead of it starting and ending, or the
+    // card that restructures its file.
+    const freedBy = conflict?.until ?? behind?.reservation.by ?? claim?.by;
     if (why !== null && freedBy !== undefined) {
       waiting.set(card.id, why);
       blockedBy.set(card.id, freedBy.split(" or "));
       // It holds its files only while it could start once what it waits for is free: next for every one of its files,
       // waiting only for running cards. Behind another card's reservation, it holds none, and smaller cards take them.
-      if (aged(card) && !behind) reserve(card, freedBy);
+      if (aged(card) && !behind && !claim) reserve(card, freedBy);
       if (starting(card)) inFlight.push(me);
       continue;
     }

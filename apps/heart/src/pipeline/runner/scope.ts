@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join, posix } from "node:path";
 import type { Card, Project } from "@boros/shared";
 import { z } from "zod";
+import type { Db } from "../../db/database";
 import { deniedMessage } from "../../decisions/format";
 import { isAdr, isFrozenAdr } from "../../docscope/adr";
 import { identifiersOfText } from "../../docscope/identifiers";
@@ -74,7 +75,74 @@ export function waitingOn(waiters: Map<string, string[]>, card: string): Set<str
 }
 
 /** Widening a card's write scope while its fang runs. */
+/** The kv key of the files a card's branch was seen to move or delete (HEART-169). */
+export function restructuresKey(project: string, card: string): string {
+  return `restructures:${project}/${card}`;
+}
+
+/** The files each card of a project was seen to move or delete on its branch (card id → paths). */
+export function readRestructures(db: Db, project: string): Map<string, string[]> {
+  const prefix = restructuresKey(project, "");
+  const out = new Map<string, string[]>();
+  for (const row of db.all<{ key: string; value: string }>(
+    "SELECT key, value FROM kv WHERE key >= ? AND key < ?",
+    prefix,
+    `${prefix}\uffff`,
+  )) {
+    if (!row.key.startsWith(prefix)) continue;
+    try {
+      const parsed = z.array(z.string()).safeParse(JSON.parse(row.value));
+      if (parsed.success && parsed.data.length > 0) out.set(row.key.slice(prefix.length), parsed.data);
+    } catch {
+      // An unreadable record names no file: the card's text still says what it moves, splits or deletes.
+    }
+  }
+  return out;
+}
+
+/** The old paths of the files `git diff --name-status` shows renamed (R) or deleted (D). */
+export function movedOrDeleted(nameStatus: string): string[] {
+  const out = new Set<string>();
+  for (const line of nameStatus.split("\n")) {
+    const [status, from] = line.split("\t");
+    if (from && status && /^[RD]/.test(status)) out.add(from);
+  }
+  return [...out];
+}
+
 export class RunnerScope {
+  /**
+   * Record the files the card's branch moves or deletes against `base` (HEART-169): the scheduler holds them for this
+   * card alone until it merges, as it does the files its text says it moves, splits or deletes. Never throws.
+   */
+  async observeRestructures(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    worktree: string,
+    base: string,
+  ): Promise<string[]> {
+    try {
+      const git = new Git(worktree);
+      const fork = await git.tryRun("merge-base", "HEAD", base);
+      const diff = await git.run(
+        "diff",
+        "--name-status",
+        "-M",
+        "--diff-filter=RD",
+        fork.ok ? fork.out : base,
+      );
+      const paths = movedOrDeleted(diff);
+      const key = restructuresKey(project.slug, card.id);
+      if (paths.length > 0) this.d.db.kvSet(key, JSON.stringify(paths));
+      else this.d.db.run("DELETE FROM kv WHERE key = ?", key);
+      return paths;
+    } catch (e) {
+      this.d.notify("heart.problem", `Could not read what ${card.id} moves or deletes`, errorText(e));
+      return [];
+    }
+  }
+
   /**
    * Files outside the write scope that sibling pieces of the card's own split own (FIX-222): an earlier run did the
    * whole card before it was split. They are restored on the branch to the merge base's version (deleted when the
@@ -272,6 +340,7 @@ export class RunnerScope {
     planning = false,
   ): Promise<{ card: Card; plan: DocPlan }> {
     const current = this.current(project, card);
+    if (!planning) await this.observeRestructures(project, current, worktree, base);
     try {
       const settings = this.d.settings.get();
       const identifiers = planning
