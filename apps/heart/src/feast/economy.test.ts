@@ -7,7 +7,7 @@ import { Hub } from "../core/hub";
 import { Db } from "../db/database";
 import { SettingsStore } from "../settings/store";
 import { UsageLedger } from "../usage/ledger";
-import { EatLockedError, Economy } from "./economy";
+import { Economy } from "./economy";
 import { SESSION_PHRASES, WEEKLY_PHRASES } from "./reset-phrases";
 import { UsageTracker } from "./usage";
 
@@ -445,11 +445,12 @@ describe("an eat-locked project (FIX-232)", () => {
     return t;
   }
 
-  it("refuses to turn its eat on, saying the lock must be lifted", () => {
+  it("never turns its eat on, and leaves the other projects' eats alone", () => {
     const t = locked();
-    expect(() => t.economy.setEat("app", "eating", null)).toThrow(EatLockedError);
-    expect(() => t.economy.setEat("app", "eating", null)).toThrow(/until the lock is lifted/);
+    t.economy.setEat("app", "eating", null);
+    t.economy.setEat("web", "eating", null);
     expect(t.economy.eatState("app").state).toBe("idle");
+    expect(t.economy.eatState("web").state).toBe("eating");
     // Turning it off still works.
     t.economy.setEat("app", "paused", "bask");
     expect(t.economy.eatState("app")).toEqual({ state: "paused", reason: "bask" });

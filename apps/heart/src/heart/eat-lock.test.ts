@@ -69,4 +69,32 @@ describe("an eat-locked project (FIX-232)", () => {
     t.settings.update({ feast: { eatLocked: [] } });
     expect(await t.heart.command("app", "eat")).not.toContain(LIFT);
   });
+
+  it("is skipped by a kill switch's release, which gives every other project its eat back", async () => {
+    const t = await locked();
+    t.settings.update({ feast: { eatLocked: [] } });
+    t.heart.projects.upsert({
+      slug: "web",
+      name: "web",
+      repos: [{ name: "web", path: t.paths.repo, github: "me/web" }],
+    });
+    t.heart.economy.setEat("app", "eating", null);
+    t.heart.economy.setEat("web", "eating", null);
+    t.heart.safety.engage(null, "a test of the release");
+    // The user locks app while the switch is engaged.
+    t.settings.update({ feast: { eatLocked: ["app"] } });
+    const changes = () =>
+      t.heart.events.after(0, 1_000).flatMap((s) => (s.event?.kind === "eat.changed" ? [s.event] : []));
+    const before = changes().length;
+    expect(t.heart.safety.release(null)).toContain("Kill switch released globally");
+    expect(t.heart.economy.eatState("web").state).toBe("eating");
+    // The switch leaves eat rows as they were; a locked project takes no slot and its eat ends at the next finish.
+    expect(t.heart.economy.hungry("app")).toBe(false);
+    // The log holds only what happened: no eat of app turned on.
+    expect(
+      changes()
+        .slice(before)
+        .filter((e) => e.project === "app" && e.data.state === "eating"),
+    ).toEqual([]);
+  });
 });

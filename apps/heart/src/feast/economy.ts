@@ -13,14 +13,6 @@ export function eatLockedReason(project: string): string {
   return `${project} is eat-locked in settings: no one turns its eat on until the lock is lifted (remove ${project} from feast.eatLocked)`;
 }
 
-/** Turning on the eat of an eat-locked project (FIX-232). */
-export class EatLockedError extends Error {
-  constructor(readonly project: string) {
-    super(eatLockedReason(project));
-    this.name = "EatLockedError";
-  }
-}
-
 /**
  * The token economy: when to eat and when to stop, Always Feasting, and which project gets the next agent slot.
  * Pure policy over the usage the runtimes report; it never starts or stops an agent itself — the heart does.
@@ -77,9 +69,13 @@ export class Economy {
     return this.d.settings.get().feast.eatLocked.includes(project);
   }
 
-  /** Set a project's eat. Turning an eat-locked project's eat on throws {@link EatLockedError}: lift the lock first. */
+  /**
+   * Set a project's eat. An eat-locked project's eat is never turned on (FIX-232): asked to, it stays as it is, so a
+   * caller resuming several projects (a kill switch's release) goes on with the others. Callers that answer someone
+   * check {@link locked} first and refuse with {@link eatLockedReason}.
+   */
   setEat(project: string, state: EatState, reason: string | null): void {
-    if (state === "eating" && this.locked(project)) throw new EatLockedError(project);
+    if (state === "eating" && this.locked(project)) return;
     this.d.db.run(
       "INSERT INTO eats (project, state, reason, started_at) VALUES (?, ?, ?, ?) ON CONFLICT(project) DO UPDATE SET state = excluded.state, reason = excluded.reason",
       project,
