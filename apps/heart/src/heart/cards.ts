@@ -463,12 +463,27 @@ export class HeartCards {
    * kept ref in the middle of a rebase or merge: see Git.keepWork), and the worktree goes.
    */
   async dropWorktree(this: Heart, project: Project, card: Card): Promise<void> {
-    const worktree = join(this.d.paths.worktrees, project.slug, card.id);
+    // A card whose id changed (AREA-N to repo#N, ADR 0035) may hold kept work under its old id: look up every id.
+    const ids = new Set<string>([card.id]);
+    if (card.alias) ids.add(card.alias);
+    const moved = this.cardAliases.idOf(project.slug, card.id);
+    if (moved) ids.add(moved);
+    for (const row of this.d.db.all<{ alias: string }>(
+      "SELECT alias FROM card_aliases WHERE project = ? AND id = ?",
+      project.slug,
+      card.id,
+    ))
+      ids.add(row.alias);
+    const found = [...ids].find((id) => existsSync(join(this.d.paths.worktrees, project.slug, id)));
     const repo = project.repos.find((r) => r.name === card.repo);
-    if (!repo || !existsSync(worktree)) return;
+    if (!repo || found === undefined) return;
+    const worktree = join(this.d.paths.worktrees, project.slug, found);
     try {
       // The branch the card's run recorded; without one (a rescue), the worktree's own branch names the work.
-      const branch = this.d.db.kvGet(`branch:${project.slug}/${card.id}`) || undefined;
+      const branch =
+        this.d.db.kvGet(`branch:${project.slug}/${card.id}`) ||
+        this.d.db.kvGet(`branch:${project.slug}/${found}`) ||
+        undefined;
       await new Git(worktree).keepWork(`wip(${card.id}): kept when cancelled`, branch);
       await new Git(repo.path).removeWorktree(worktree);
     } catch (e) {
