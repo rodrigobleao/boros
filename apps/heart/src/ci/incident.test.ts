@@ -96,5 +96,8 @@ describe("a red main's incident", () => {
   it("reads the card a squash merge names", () => {
     expect(cardOfSubject("feat(APP-12): login")).toBe("APP-12");
     expect(cardOfSubject("chore: bump")).toBeNull();
+    expect(cardOfSubject("feat(web#12): login")).toBe("web#12");
+    expect(cardOfSubject("feat(ui): x")).toBeNull();
+    expect(cardOfSubject("x (#123)")).toBeNull();
   });
 });
