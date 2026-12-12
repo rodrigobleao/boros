@@ -380,15 +380,17 @@ evals:
   # The project's checks, run by `sh -c` in an attempt's worktree before and after the hidden tests are copied in.
   checks: pnpm install --frozen-lockfile && pnpm check
 
-# The kill switch and the circuit breakers (HEART-36): a project's breaker opens after this many consecutive red CI
-# runs, cards blocked by exhausted review rounds, or cards blocked for ci_failed, review_exhausted or crash. While open,
-# no new card of the project starts; after the cool-down exactly one card starts (half-open): its merge closes the
-# breaker, its failure reopens it with double the cool-down, up to maxCoolDownMinutes.
+# The kill switch and the circuit breakers (HEART-36): only a systemic signal opens a project's breaker (FIX-248):
+# code failures (as the CI classifier calls them, not only known-flaky tests) on codeFailureCards distinct cards within
+# windowMinutes, the same failing test on sameFailureCards cards, or a red main. A card's repeated failures count
+# once; cancelled, superseded and infrastructure runs never count. While open, no new card of the project starts;
+# after the cool-down exactly one card starts (half-open): its merge closes the breaker, its failure reopens it with
+# double the cool-down, up to maxCoolDownMinutes. A red main opens it half-open at once: its critical fix is the try.
 safety:
   breakers:
-    redCiRuns: 3
-    reviewExhaustedCards: 2
-    blockedCards: 3
+    codeFailureCards: 3
+    sameFailureCards: 2
+    windowMinutes: 60
     coolDownMinutes: 30
     maxCoolDownMinutes: 240
 

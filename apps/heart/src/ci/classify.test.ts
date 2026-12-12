@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type CiJob, classify, inspectionFrom, ranSince } from "./classify";
+import { type CiJob, type CiVerdict, classify, inspectionFrom, onlyKnownFlaky, ranSince } from "./classify";
 
 const fixtures = join(import.meta.dirname, "../../test/fixtures/ci");
 /** A recorded GitHub API answer about one commit's CI. */
@@ -55,13 +55,14 @@ describe("classifying CI from recorded GitHub payloads", () => {
       failing: ["apps/heart/src/scheduler/select.test.ts > select > picks the oldest ready card"],
       signature: "code:apps/heart/src/scheduler/select.test.ts > select > picks the oldest ready card",
       startedAt: "2026-12-07T16:09:00Z",
+      named: "tests",
     });
   });
 
   it("names the failing job and step when no test annotation exists", () => {
     const i = recorded("code");
     const v = classify({ ...i, jobs: i.jobs.map((j) => ({ ...j, failures: [] })) });
-    expect(v).toMatchObject({ kind: "code", failing: ["check › Run pnpm test"] });
+    expect(v).toMatchObject({ kind: "code", failing: ["check › Run pnpm test"], named: "jobs" });
   });
 
   it("waits while a job runs, and says none without runs", () => {
@@ -135,5 +136,28 @@ describe("telling a code failure from flaky and cancelled CI (FIX-250)", () => {
     const v = classify(recorded("no-runner"));
     expect(v).toMatchObject({ kind: "infrastructure", cause: "no_runner" });
     expect(v).not.toHaveProperty("cancelled");
+  });
+});
+
+describe("known-flaky code failures (FIX-248)", () => {
+  const code = (failing: string[], named?: "tests" | "jobs"): Extract<CiVerdict, { kind: "code" }> => ({
+    kind: "code",
+    failing,
+    signature: `code:${failing.join("|")}`,
+    startedAt: null,
+    ...(named ? { named } : {}),
+  });
+  const known = (t: string) => t.startsWith("flaky");
+
+  it("calls a code failure of only known-flaky tests known flaky", () => {
+    expect(onlyKnownFlaky(code(["flaky > a", "flaky > b"], "tests"), known)).toBe(true);
+  });
+
+  it("never calls a failure with one test outside the known-flaky ones known flaky", () => {
+    expect(onlyKnownFlaky(code(["flaky > a", "real > b"], "tests"), known)).toBe(false);
+  });
+
+  it("never calls a failure that names only jobs and steps known flaky", () => {
+    expect(onlyKnownFlaky(code(["flaky › Run pnpm test"], "jobs"), () => true)).toBe(false);
   });
 });
