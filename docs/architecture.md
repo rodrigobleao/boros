@@ -218,6 +218,17 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
   reconnects asks again with the last `next` it got. Neither moves a consumer's cursor. Events of a kind this release
   cannot read are left out.
 
+### Card timeline
+
+A card's timeline is derived when read, never stored (HEART-71): `timeline/read-model.ts` turns the card's
+`card.status_changed` events into phases (In Progress and Review are `working`; Ready, Blocked, Needs decision and
+Awaiting approval are `waiting`), groups them by attempt (the ones `attempts/history.ts` finds) and returns the
+`CardTimeline` of `packages/shared/src/card-timeline.ts`, with per-card totals. A working phase takes its tokens (input,
+output, cache read, cache write) and API-equivalent cost from `llm_calls`, summed per read for the card's fang and chew
+sessions within the phase's interval (`timeline/tokens.ts`); any call of unknown cost makes the phase's cost null. A
+card whose events do not cover its sessions (it ran before status changes were logged) gets best-effort phases from
+those sessions and their calls, marked `backfilled` (`timeline/backfill.ts`).
+
 ### Detector registry
 
 What boros watches about itself runs through one registry (HEART-129, `apps/heart/src/detectors/`), called once per
