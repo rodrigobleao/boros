@@ -67,8 +67,12 @@ export class HeartUpdateDrain {
     const drain = this.updater.drain();
     if (drain) return { state: "draining", applyAt: new Date(drain.deadline).toISOString(), merges: 0 };
     const batch = this.updater.batch();
-    if (!batch || this.updater.holding()) return null;
-    return { state: "batched", applyAt: new Date(batch.applyAt).toISOString(), merges: batch.merges };
+    if (this.updater.holding()) return null;
+    if (batch)
+      return { state: "batched", applyAt: new Date(batch.applyAt).toISOString(), merges: batch.merges };
+    // A heart running releases updates with the next release: a batched patch release is when it applies (FIX-230).
+    const patch = this.releases?.patchBatch();
+    return patch ? { state: "batched", applyAt: patch.applyAt.toISOString(), merges: patch.merges } : null;
   }
 
   /** A pending self-update: its batch window, or its drain; "" when none is due. */
@@ -79,7 +83,12 @@ export class HeartUpdateDrain {
     const waits = this.updater.waitingPastDeadline();
     if (waits)
       return `Update pending: it waits for ${waits.join(", ")}, past the drain deadline; new cards and interviews start meanwhile.`;
-    if (!this.updater.holding()) return "";
+    if (!this.updater.holding()) {
+      const patch = this.releases?.patchBatch();
+      return patch
+        ? `patch release batched: goes out at ${clock(patch.applyAt)} (${patch.merges} merge${patch.merges === 1 ? "" : "s"}); cards keep starting meanwhile.`
+        : "";
+    }
     const running = this.busyCards().length;
     const drain = this.updater.drain();
     if (running === 0 || !drain)

@@ -1273,12 +1273,21 @@ describe("boros's own releases (HEART-64)", () => {
     return { ...env, origin, commit, prs, releases, clock, add, status, settled };
   }
 
-  it("cuts a patch release at once when a FIX card merges into boros", async () => {
+  it("cuts a patch release for a FIX card merged into boros once its batch window closes (FIX-230)", async () => {
     // Long before the daily release time.
     const t = releasing(new Date(2026, 11, 9, 8, 0));
     await t.add("FIX-1", "fix");
     await t.heart.command("boros", "bite", "FIX-1");
     await until(() => t.status("FIX-1") === "done");
+    await t.heart.idle();
+    await t.heart.tick();
+    await t.settled();
+    expect(t.prs).toEqual([]);
+    expect(t.heart.releases?.patchBatch()?.merges).toBe(1);
+
+    // release.patchBatchMinutes (60 by default) later, the batch goes out.
+    t.clock.now = new Date(2026, 11, 9, 9, 0);
+    await t.heart.tick();
     await until(() => t.releases.size > 0 || t.prs.length > 0);
     await t.settled();
     expect(t.prs.map((p) => p.title)).toEqual(["chore(release): v0.1.0"]);
