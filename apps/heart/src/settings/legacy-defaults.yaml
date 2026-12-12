@@ -35,3 +35,7 @@ roles:
   rescue:
     - { runtime: claude, tier: reasoning, model: fable }
     - { runtime: claude, tier: reasoning }
+  # Added with the scope role (FIX-234): a cheap model narrows folder write scopes.
+  scope:
+    - { runtime: claude, tier: fast }
+    - { runtime: claude, tier: standard }

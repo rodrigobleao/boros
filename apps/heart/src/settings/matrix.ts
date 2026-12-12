@@ -86,7 +86,7 @@ function rowOf(list: Array<LegacyAiEntry | AiEntry>, role: Role, base: RoutingRo
  * Roles added after settings files could already name their own AI list (HEART-112): a file that predates one has no
  * row for it, and its list may lack the role's AIs. Such a file takes the defaults' row and those AIs.
  */
-export const NEW_ROLES: readonly Role[] = ["rescue"];
+export const NEW_ROLES: readonly Role[] = ["rescue", "scope"];
 
 /** Whether no entry of an older list plays the role: the list predates it. */
 const unplayed = (list: Array<LegacyAiEntry | AiEntry>, role: Role) =>

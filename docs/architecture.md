@@ -162,16 +162,20 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   Write scopes follow the code (FIX-107, `scheduler/scope-refresh*.ts`) and stay narrow (HEART-114): a merge that
   splits a file into several in one folder adds `<dir>/**` to the scopes that held it, never the list of its
   successors, and the refresh narrows it at once to the successors the card's text names (its title, description or
-  criteria, by path or file name). A card that names none keeps `<dir>/**` provisionally; when it starts, the judge
-  narrows it (its reason is posted, recorded as the card's decision and audited). A scope an earlier refresh expanded
-  with every successor of a split file is narrowed the same way, once per card. The same path narrows contested folders
-  (HEART-160, scope hygiene): a Ready card's folder glob (`dir/**`) over a folder that other Ready or running cards
-  write is narrowed, in the refresh pass, to the tracked files its text names, or else by the judge in the background;
-  meanwhile the card is not startable, so it holds no reservation. Folders of migrations and of files a merge resolves
-  (changelogs, lockfiles) stay whole, and each folder glob is narrowed once (kv `scope-contested:<project>/<card>`): a
-  folder the judge keeps is never asked about again. Each change goes in the undo log and
-  the card's lease follows its scope. A Ready card holds at most `scheduler.scopeCap` scope entries
-  (`scheduler/scope-cap.ts`), a folder glob counting as the files it matches on the default branch when the heart
+  criteria, by path or file name). A card that names none keeps `<dir>/**` provisionally; when it starts, it is
+  narrowed by rule when its text points at exactly one of the files (its file name, its own changelog fragment, an ADR
+  it cites; `scheduler/scope-narrow-rule.ts`), or else by a model of the cheap `scope` routing role, which reads only
+  the card and each file's first lines, with no tools, inspector or project checkout (FIX-234), or by the judge when
+  that model gives no answer; its reason is posted, recorded as the card's decision and audited. A scope an earlier
+  refresh expanded with every successor of a split file is narrowed the same way, once per card. The same path narrows contested folders (HEART-160, scope hygiene): a Ready
+  card's folder glob (`dir/**`) over a folder that other Ready or running cards write is narrowed, in the refresh pass,
+  to the tracked files its text names; the tick's pass over every card asks no model (FIX-234). The rule, then the
+  `scope` model, narrow it only when the scheduler picks the card to start, at most `scheduler.scopeNarrowings`
+  (default 2) models at a time, with as many waiting their turn; meanwhile the card is not startable, so it holds no
+  reservation. Folders of migrations and of files a merge resolves (changelogs, lockfiles) stay whole, and each folder
+  glob is narrowed once (kv `scope-contested:<project>/<card>`): a folder the model keeps is never asked about again.
+  Each change goes in the undo log and the card's lease follows its scope. A Ready card holds at most
+  `scheduler.scopeCap` scope entries (`scheduler/scope-cap.ts`), a folder glob counting as the files it matches on the default branch when the heart
   checks a card before it starts (a piece of a split counts its entries, as the replan checked them):
   `create_cards` and `promote_card` refuse a card above it, naming the cap and the count,
   and a Ready card above it that the scheduler would start is split first by a replan session
