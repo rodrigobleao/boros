@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -265,6 +265,25 @@ describe("the watchdog's database repair", () => {
     expect(t.seen.map((s) => s.command)).toEqual(["bootout", "bootstrap"]);
     expect(t.watchdog.status().steps.at(-1)?.kind).toBe("database-intact");
     expect(t.incidents()).toEqual([]);
+  });
+
+  it("starts the heart again and records an incident when the stopped database cannot be checked", async () => {
+    const t = setup();
+    // A folder in place of the database: copying it for the check throws, as a full disk would.
+    mkdirSync(t.dbFile);
+    backupOf(t.backups, "older", "2026-12-09T03:00:00Z");
+
+    await t.watchdog.check();
+
+    expect(t.seen.map((s) => s.command)).toEqual(["bootout", "bootstrap"]);
+    expect(statSync(t.dbFile).isDirectory()).toBe(true);
+    expect(t.incidents()).toHaveLength(1);
+    expect(t.notified).toEqual([
+      {
+        title: "boros watchdog: the state database cannot be restored",
+        body: expect.stringContaining("could not check the stopped state database"),
+      },
+    ]);
   });
 
   it("tries the repair once until its retry time", async () => {

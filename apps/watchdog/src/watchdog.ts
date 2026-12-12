@@ -200,7 +200,18 @@ export class Watchdog {
       );
       return;
     }
-    const check = stoppedIntegrityCheck(where.dbFile);
+    let check: ReturnType<typeof stoppedIntegrityCheck>;
+    try {
+      check = stoppedIntegrityCheck(where.dbFile);
+    } catch (e) {
+      // Copying the database for the check can fail (a full disk): the heart must never stay stopped.
+      const started = await this.startHeart();
+      await this.repairFailed(
+        `the watchdog could not check the stopped state database (${e instanceof Error ? e.message : String(e)}), so it restored nothing and started the heart again${started}: ${why}`,
+        now,
+      );
+      return;
+    }
     if (check.ok) {
       const started = await this.startHeart();
       await this.step(
