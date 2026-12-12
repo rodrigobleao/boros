@@ -1,0 +1,152 @@
+import {
+  type CardStatus,
+  CardTimeline,
+  EVENT_DATA,
+  type TimelineAttempt,
+  type TimelinePhase,
+} from "@boros/shared";
+import { cardHistory } from "../attempts/history";
+import type { Db } from "../db/database";
+import { backfillPhases, cardSessions, kindOf, type PhaseDraft, type SessionSpan } from "./backfill";
+import { addTokens, NO_TOKENS, phaseUsage } from "./tokens";
+
+/** Statuses that are not a stretch of the card's run: it has not started, or it is over. */
+const OUTSIDE: readonly CardStatus[] = ["backlog", "done", "cancelled"];
+
+interface Change {
+  at: string;
+  from: CardStatus | null;
+  to: CardStatus;
+}
+
+/** The card's status changes, oldest first, including those logged under an old id (ADR 0035). */
+function statusChanges(db: Db, project: string, card: string): Change[] {
+  return db
+    .all<{ at: string; data: string }>(
+      `SELECT at, data FROM events
+       WHERE project = ? AND (card = ? OR card IN (SELECT alias FROM card_aliases WHERE project = ? AND id = ?))
+         AND kind = 'card.status_changed'
+       ORDER BY seq`,
+      project,
+      card,
+      project,
+      card,
+    )
+    .flatMap((row) => {
+      const data = EVENT_DATA["card.status_changed"].safeParse(JSON.parse(row.data));
+      return data.success ? [{ at: row.at, ...data.data }] : [];
+    });
+}
+
+/** One phase per status the card stayed in; a change that does not follow the one before marks a gap in the log. */
+function recordedPhases(changes: readonly Change[]): PhaseDraft[] {
+  const phases: PhaseDraft[] = [];
+  changes.forEach((change, i) => {
+    if (OUTSIDE.includes(change.to)) return;
+    const prev = changes[i - 1];
+    const gap = prev !== undefined && change.from !== null && prev.to !== change.from;
+    phases.push({
+      status: change.to,
+      kind: kindOf(change.to),
+      start: change.at,
+      end: changes[i + 1]?.at ?? null,
+      backfilled: gap,
+    });
+  });
+  return phases;
+}
+
+const overlaps = (s: SessionSpan, p: PhaseDraft): boolean =>
+  s.startedAt <= (p.end ?? "9999") && (s.endedAt === null || s.endedAt >= p.start);
+
+function fill(
+  db: Db,
+  project: string,
+  card: string,
+  draft: PhaseDraft,
+  all: SessionSpan[],
+  now: Date,
+): TimelinePhase {
+  const sessions = draft.kind === "working" ? all.filter((s) => overlaps(s, draft)) : [];
+  const usage = phaseUsage(
+    db,
+    project,
+    card,
+    sessions.map((s) => s.id),
+    draft.start,
+    draft.end,
+  );
+  const durationMs = Math.max(0, Date.parse(draft.end ?? now.toISOString()) - Date.parse(draft.start));
+  return {
+    status: draft.status,
+    kind: draft.kind,
+    start: draft.start,
+    end: draft.end,
+    durationMs,
+    runtime: sessions[0]?.runtime ?? null,
+    model: usage.model,
+    sessions: sessions.map((s) => s.id),
+    tokens: usage.tokens,
+    costUsd: usage.costUsd,
+    backfilled: draft.backfilled,
+  };
+}
+
+/**
+ * A card's timeline (HEART-71): its phases, derived when read from the event log (status changes), the sessions and the
+ * usage ledger, grouped by attempt. Nothing is stored. Sessions the events do not cover (a card that ran before status
+ * changes were logged) are backfilled best effort and marked so. `now` closes the duration of open phases.
+ */
+export function cardTimeline(db: Db, project: string, card: string, now: Date = new Date()): CardTimeline {
+  const sessions = cardSessions(db, project, card);
+  const recorded = recordedPhases(statusChanges(db, project, card));
+  const drafts = [...recorded, ...backfillPhases(sessions, recorded)].sort((a, b) =>
+    a.start.localeCompare(b.start),
+  );
+  const phases = drafts.map((d) => fill(db, project, card, d, sessions, now));
+
+  // Attempts oldest first; a phase belongs to the last attempt that started before it (or the first).
+  const starts = cardHistory(db, project, card)
+    .attempts.map((a) => a.startedAt)
+    .reverse();
+  const groups = new Map<number, TimelinePhase[]>();
+  for (const phase of phases) {
+    const later = starts.findLastIndex((s) => s <= phase.start);
+    const n = Math.max(later, 0) + 1;
+    groups.set(n, [...(groups.get(n) ?? []), phase]);
+  }
+  const attempts: TimelineAttempt[] = [...groups]
+    .sort(([a], [b]) => a - b)
+    .map(([attempt, list]) => {
+      const first = list[0];
+      const open = list.some((p) => p.end === null);
+      const end = open
+        ? null
+        : (list.reduce((m, p) => (p.end !== null && p.end > m ? p.end : m), "") as string);
+      const start = first?.start ?? now.toISOString();
+      return {
+        attempt,
+        start,
+        end,
+        durationMs: Math.max(0, Date.parse(end ?? now.toISOString()) - Date.parse(start)),
+        phases: list,
+      };
+    });
+
+  const sum = (kind?: "working" | "waiting") =>
+    phases.filter((p) => kind === undefined || p.kind === kind).reduce((n, p) => n + p.durationMs, 0);
+  return CardTimeline.parse({
+    project,
+    card,
+    attempts,
+    totals: {
+      durationMs: sum(),
+      workingMs: sum("working"),
+      waitingMs: sum("waiting"),
+      tokens: phases.reduce((t, p) => addTokens(t, p.tokens), NO_TOKENS),
+      costUsd: phases.some((p) => p.costUsd === null)
+        ? null
+        : phases.reduce((n, p) => n + (p.costUsd ?? 0), 0),
+    },
+  });
+}
