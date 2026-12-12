@@ -121,6 +121,6 @@ comments on the one still open) and fails.
   (`state.before-NNNN.<time>.db`, the path in a notification and in the `schema.backup` kv key) and records the
   migration as the database's schema floor. A rollback never goes to a release that lacks that migration: it takes the
   newest older release that has it, and with none the heart stays on the failing release and sends a `heart.problem`
-  (time sensitive). **To restore the backup:** stop the heart (`boros stop`), copy the backup over `state.db` in the
+  (an incident: in the Inbox and the digest, ADR 0081). **To restore the backup:** stop the heart (`boros stop`), copy the backup over `state.db` in the
   state folder (remove `state.db-wal` and `state.db-shm` next to it), check out a release older than the breaking
   migration in `~/.boros/release` if needed, and start the heart again.

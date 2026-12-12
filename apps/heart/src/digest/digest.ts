@@ -92,6 +92,8 @@ export const RELEASE_REF = "release:";
 export const QUARANTINE_REF = "quarantine:";
 /** Refs of cards an interview kept in the backlog (FIX-51): notes, recorded when it happens. */
 const KEPT_REF = "kept:";
+/** Refs of incidents (HEART-158): notes, one per incident, updated at each of its state changes. */
+export const INCIDENT_REF = "incident:";
 const recorded = (ref: string) => ref.startsWith(EXTENSION_REF) || ref.startsWith(RELEASE_REF);
 /** Kinds of routine items: they expire after notifications.routineExpiryDays (HEART-80); the others never do. */
 export const ROUTINE_KINDS = ["merged", "action", "note"] as const satisfies readonly DigestKind[];
@@ -230,6 +232,22 @@ export class DigestService {
       note.ref,
       note.title,
       note.detail,
+      this.d.now().toISOString(),
+    );
+  }
+
+  /**
+   * An incident (HEART-158): one item per incident, brought up to date (and back to the inbox) at each state change,
+   * so the digest tells what broke, whether it is over and whether it needs a postmortem.
+   */
+  recordIncident(project: string, incident: { id: number; title: string; detail: string }): void {
+    this.d.db.run(
+      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'note', ?, NULL, ?, ?, ?)
+       ON CONFLICT(project, kind, ref) DO UPDATE SET title = excluded.title, detail = excluded.detail, created_at = excluded.created_at, acknowledged_at = NULL, expired_at = NULL, resolved = 0`,
+      project,
+      `${INCIDENT_REF}${incident.id}`,
+      incident.title,
+      incident.detail,
       this.d.now().toISOString(),
     );
   }

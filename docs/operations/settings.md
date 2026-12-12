@@ -34,8 +34,8 @@ wait for the merge lock) may take: past it the release is abandoned, notified an
 
 A spend-rate alarm watches what sessions that are not fangs spend (HEART-168): when they raise the session (5-hour)
 window more than `spend.alarm.windowPct` points (default 10) within `spend.alarm.minutes` (default 15), or one of their
-roles spends more than `spend.alarm.roleUsdPerHour` USD (default 15) in an hour, boros sends one time-sensitive
-heart.problem naming the top roles with their cards and session counts, pauses new sessions that are not fangs or chats
+roles spends more than `spend.alarm.roleUsdPerHour` USD (default 15) in an hour, boros sends one
+heart.problem (an incident, ADR 0081: in the Inbox and the digest, pushed only when critical) naming the top roles with their cards and session counts, pauses new sessions that are not fangs or chats
 (running ones finish; fangs and the chats still start) and wakes the head with the facts. The window's level alone
 never fires it, and the spend that fired it never fires it again. The pause lifts by itself after
 `spend.alarm.coolMinutes` (default 30); `spend.alarm.keep: true` keeps it until it is turned off again.

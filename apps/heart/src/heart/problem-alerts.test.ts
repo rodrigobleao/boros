@@ -4,7 +4,7 @@ import { heldProblemWatch } from "./problems";
 
 afterEach(stopHeart);
 
-describe("heart.problem alerts (FIX-224)", () => {
+describe("heart.problem alerts (FIX-224, HEART-158)", () => {
   function alerts() {
     let clock = new Date("2026-12-11T10:00:00.000Z");
     const t = setup({ respond: () => report("done", { lessons: [] }) }, undefined, { now: () => clock });
@@ -24,15 +24,28 @@ describe("heart.problem alerts (FIX-224)", () => {
     expect(a.count()).toHaveLength(1);
   });
 
-  it("tells again, with the count, once the window passes", async () => {
+  it("tells nobody about repeats of an open problem, only raising its incident's count (HEART-158)", async () => {
     const a = alerts();
     for (const n of [1, 2, 3])
       await a.t.heart.reportProblem(new Error(`write of card APP-${n} failed`), "outbox");
-    a.advance(61 * 60 * 1000);
+    a.advance(20 * 60 * 1000);
     await a.t.heart.reportProblem(new Error("write of card APP-4 failed"), "outbox");
-    const all = a.count();
-    expect(all).toHaveLength(2);
-    expect(all.some((n) => n.body.includes("(3 times since"))).toBe(true);
+    expect(a.count()).toHaveLength(1);
+    expect(a.t.heart.incidents.open()).toEqual([expect.objectContaining({ count: 4, state: "open" })]);
+  });
+
+  it("tells again once the problem resolved and then came back (HEART-158)", async () => {
+    const a = alerts();
+    await a.t.heart.reportProblem(new Error("write of card APP-1 failed"), "outbox");
+    a.advance(31 * 60 * 1000);
+    await a.t.heart.tick();
+    await a.t.heart.reportProblem(new Error("write of card APP-2 failed"), "outbox");
+    expect(
+      a
+        .count()
+        .map((n) => n.title)
+        .sort(),
+    ).toEqual(["Problem in outbox", "Problem in outbox", "Problem in outbox: resolved"]);
   });
 
   it("keeps different causes apart", async () => {

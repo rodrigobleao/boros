@@ -54,8 +54,13 @@ export function pushes(level: NotificationLevel, period: Period): boolean {
   return level === "active" && period !== "sleep";
 }
 
-export function route(event: EventName, at: Date, n: Settings["notifications"]): Routing {
+/** How `event` is notified at `at`; `level` replaces the event's configured level when given. */
+export function route(
+  event: EventName,
+  at: Date,
+  n: Settings["notifications"],
+  level: NotificationLevel = n.events[event],
+): Routing {
   const period = periodAt(at, n.schedule, n.defaultPeriod);
-  const level = n.events[event];
   return { period, level, push: pushes(level, period) };
 }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join, relative, resolve, sep } from "node:path";
-import type { Card, EventName, Project } from "@boros/shared";
+import { BOROS_SLUG, type Card, type EventName, type Incident, type Project } from "@boros/shared";
 import {
   ConversionError,
   caseFromProblem,
@@ -11,6 +11,12 @@ import {
 import type { ChecksRunner } from "../evals/run";
 import { evalTempIn } from "../evals/temp";
 import type { Heart } from "../heart";
+import {
+  githubIncidentIssues,
+  type IncidentChange,
+  IncidentFollowUp,
+  type IncidentIssues,
+} from "../incidents";
 import { type Candidate, ProblemMatcher } from "../pipeline/duplicates";
 import { environmentCode } from "../scheduler/environment";
 import { effectiveRisk } from "../scheduler/risk";
@@ -22,13 +28,11 @@ const PENDING_CASE = "eval.problem.pending.";
 /** Each heart's conversions run one at a time: a replay runs the project's checks twice. */
 const conversions = new WeakMap<Heart, Promise<void>>();
 
-/** A `heart.problem` cause the heart told about (FIX-224): how many times since, and when it last notified. */
-interface Alert {
-  at: number;
-  since: Date;
-  held: number;
-}
-const alerts = new WeakMap<Heart, Map<string, Alert>>();
+/** The detector name of the heart's own problems, reported as incidents (HEART-158). */
+export const HEART_PROBLEM = "heart.problem";
+
+/** Each heart's incident follow-up: notifications, issues, comments, postmortems and digest items (HEART-158). */
+const followUps = new WeakMap<Heart, IncidentFollowUp>();
 
 /**
  * The burst watch of a heart that just updated (HEART-154, ADR 0076). A repeat held back from the alerts still
@@ -41,25 +45,106 @@ export class HeartProblems {
   // ---------- notifications ----------
 
   notify(this: Heart, event: EventName, title: string, body: string, url?: string): void {
-    // The same cause repeating is one alert with a count, not one per occurrence (FIX-224).
+    // A heart problem is an incident: a repeat of an open one raises its count and notifies nobody (HEART-158).
     if (event === "heart.problem") {
-      const now = this.now();
-      const seen = alerts.get(this) ?? new Map<string, Alert>();
-      alerts.set(this, seen);
-      for (const [k, a] of seen)
-        if (now.getTime() - a.at >= MACHINE_PROBLEM_EVERY_MS && a.held === 0) seen.delete(k);
-      const key = `${title}|${body.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
-      const last = seen.get(key);
-      if (last && now.getTime() - last.at < MACHINE_PROBLEM_EVERY_MS) {
-        last.held += 1;
-        heldProblemWatch.get(this)?.seen(`${title}: ${body}`, now);
-        return;
-      }
-      if (last?.held)
-        body = `${body.slice(0, 250)} (${last.held + 1} times since ${last.since.toISOString().slice(11, 16)} UTC)`;
-      seen.set(key, { at: now.getTime(), since: now, held: 0 });
+      this.heartProblem(title, body, url);
+      return;
     }
     void this.notifier.emit(event, title, body, url).catch(() => {});
+  }
+
+  /**
+   * File a problem of the heart through the incidents service, the one dedup of heart problems: the same cause (its
+   * title and its text with paths and numbers left out) is one incident while it keeps occurring. It notifies when it
+   * opens; a repeat only raises its count (and still feeds the burst watch of an update, ADR 0076). Never throws: if
+   * the incidents cannot take it, the notification goes out as it is. Returns the incident, or null then.
+   */
+  heartProblem(this: Heart, title: string, body: string, url?: string): Incident | null {
+    const now = this.now();
+    try {
+      const shape = `${title}|${body.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
+      const reported = this.incidents.report({
+        detector: HEART_PROBLEM,
+        key: createHash("sha1").update(shape).digest("hex").slice(0, 16),
+        project: "",
+        card: null,
+        severity: "warning",
+        summary: `${title}: ${body}`.replace(/\s+/g, " ").slice(0, 300),
+        evidence: { events: [], facts: { title, body: body.slice(0, 300), url: url ?? null } },
+      });
+      if (reported.change) this.followIncident(reported.change);
+      else {
+        heldProblemWatch.get(this)?.seen(`${title}: ${body}`, now);
+        this.followRepeat(reported.incident);
+      }
+      return reported.incident;
+    } catch (e) {
+      this.d.log?.warn(
+        `could not record a heart problem as an incident: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      void this.notifier.emit("heart.problem", title, body, url).catch(() => {});
+      return null;
+    }
+  }
+
+  /** What follows incidents: built once per heart. */
+  incidentFollowUp(this: Heart): IncidentFollowUp {
+    const known = followUps.get(this);
+    if (known) return known;
+    const followUp = new IncidentFollowUp({
+      db: this.d.db,
+      now: () => this.now(),
+      notify: (title, body, url, level) =>
+        void this.notifier.emit("heart.problem", title, body, url, { level }).catch(() => {}),
+      issues: () => this.incidentIssues(),
+      repoOf: (slug) => {
+        if (slug === "") return this.borosRepo()?.repo.github ?? null;
+        return this.projects.list().find((p) => p.slug === slug)?.repos[0]?.github ?? null;
+      },
+      digest: (incident, item) =>
+        this.digest.recordIncident(incident.project || (this.borosRepo()?.project.slug ?? BOROS_SLUG), {
+          id: incident.id,
+          ...item,
+        }),
+      warn: (line) => this.d.log?.warn(line),
+    });
+    followUps.set(this, followUp);
+    return followUp;
+  }
+
+  /** Where incident issues live: GitHub when the heart has it; tests replace it. Null: incidents have no issue. */
+  incidentIssues(this: Heart): IncidentIssues | null {
+    const github = this.d.github;
+    return github ? githubIncidentIssues(github) : null;
+  }
+
+  /** An incident changed state: its notification now, its issue and digest item in the background. */
+  followIncident(this: Heart, change: IncidentChange): void {
+    this.followInBackground(this.incidentFollowUp().changed(change));
+  }
+
+  /** An open incident occurred again: at most one comment an hour on its issue, no notification. */
+  followRepeat(this: Heart, incident: Incident): void {
+    this.followInBackground(this.incidentFollowUp().repeated(incident));
+  }
+
+  followInBackground(this: Heart, work: Promise<void>): void {
+    const run: Promise<void> = work
+      .catch((e: unknown) =>
+        this.d.log?.warn(`incident follow-up failed: ${e instanceof Error ? e.message : String(e)}`),
+      )
+      .finally(() => this.continuing.delete(run));
+    this.continuing.add(run);
+  }
+
+  /** boros's own project and repository: the one this heart runs from. */
+  borosRepo(this: Heart): { project: Project; repo: Project["repos"][number] } | null {
+    const root = resolve(this.d.paths.repo);
+    for (const project of this.projects.list()) {
+      const repo = project.repos.find((r) => resolve(r.path) === root);
+      if (repo) return { project, repo };
+    }
+    return null;
   }
 
   problem(this: Heart, e: unknown, where = "heart"): void {
@@ -82,8 +167,8 @@ export class HeartProblems {
       this.machineProblem(code, where, message);
       return;
     }
-    this.notify("heart.problem", `Problem in ${where}`, message.slice(0, 300));
-    await this.fileProblem(e, where, message).catch((err: unknown) =>
+    const incident = this.heartProblem(`Problem in ${where}`, message.slice(0, 300));
+    await this.fileProblem(e, where, message, incident).catch((err: unknown) =>
       this.d.log?.warn(
         `could not file a card for a heart problem: ${err instanceof Error ? err.message : String(err)}`,
       ),
@@ -110,11 +195,21 @@ export class HeartProblems {
     this.notify(event, `Machine problem in ${where}: ${code}`, message.slice(0, 300));
   }
 
-  async fileProblem(this: Heart, e: unknown, where: string, message: string): Promise<void> {
+  /**
+   * File a heart problem as a FIX card, once per cause. When its incident has an issue, that issue becomes the card
+   * (HEART-158): the card's block is written onto it, and no second issue is created for the problem.
+   */
+  async fileProblem(
+    this: Heart,
+    e: unknown,
+    where: string,
+    message: string,
+    incident: Incident | null = null,
+  ): Promise<void> {
     const root = resolve(this.d.paths.repo);
-    const project = this.projects.list().find((p) => p.repos.some((r) => resolve(r.path) === root));
-    const repo = project?.repos.find((r) => resolve(r.path) === root);
-    if (!project || !repo) return;
+    const own = this.borosRepo();
+    if (!own) return;
+    const { project, repo } = own;
     const stack = e instanceof Error ? (e.stack ?? "") : "";
     const path = stack
       .split("\n")
@@ -122,10 +217,12 @@ export class HeartProblems {
       .find((f): f is string => !!f && f.startsWith(root + sep) && !f.includes("node_modules"));
     if (!path) return;
     const file = relative(root, path).split(sep).join("/");
-    // Paths and numbers vary between occurrences of one problem: the key ignores them.
+    // Paths and numbers vary between occurrences of one problem: the key ignores them. The incident's dedup key is
+    // the one identity of a heart problem (HEART-158); the older shape key still holds what was filed before it.
     const shape = `${where}|${message.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
-    const key = `problem.filed.${createHash("sha1").update(shape).digest("hex").slice(0, 16)}`;
-    if (this.d.db.kvGet(key)) return;
+    const before = `problem.filed.${createHash("sha1").update(shape).digest("hex").slice(0, 16)}`;
+    const key = incident ? `problem.filed.${incident.key}` : before;
+    if (this.d.db.kvGet(key) || this.d.db.kvGet(before)) return;
     const title = `${PROBLEM_TITLE}${where}: ${message.replace(/\s+/g, " ").slice(0, 80)}`;
     const candidate: Candidate = { title, paths: [file], evidence: message.slice(0, 300) };
     const matcher = new ProblemMatcher(this.judge);
@@ -136,7 +233,7 @@ export class HeartProblems {
       this.trackedProblems(project, await this.backend.listCards(project)),
     );
     await this.filing(project, async () => {
-      if (this.d.db.kvGet(key)) return;
+      if (this.d.db.kvGet(key) || this.d.db.kvGet(before)) return;
       const all = await this.backend.listCards(project);
       const { same, related } = await matcher.match(project, candidate, this.trackedProblems(project, all));
       // A bug does not wait for a sweep: it becomes a card, and the sweep item that recorded it ends.
@@ -176,10 +273,8 @@ export class HeartProblems {
         references: [],
         createdAt: this.now().toISOString(),
       };
-      const card = await this.backend.createCard(project, {
-        ...draft,
-        risk: effectiveRisk(draft, project.slug, this.d.settings.get()),
-      });
+      const fix = { ...draft, risk: effectiveRisk(draft, project.slug, this.d.settings.get()) };
+      const card = await this.fixCard(project, fix, incident);
       this.d.db.kvSet(key, card.id);
       await this.backend
         .comment(
@@ -194,6 +289,22 @@ export class HeartProblems {
       if (link) await this.relateCard(project, card, link);
       this.noteForHead(project.slug, `A problem of the heart became ${card.id}: ${title}.`);
     });
+  }
+
+  /**
+   * The FIX card of a problem: the incident's own issue when it has one, which the card's block is written onto;
+   * otherwise a new card. The incident's issue is never left beside a second issue for the same problem.
+   */
+  async fixCard(this: Heart, project: Project, fix: Card, incident: Incident | null): Promise<Card> {
+    const issues = incident ? this.incidentIssues() : null;
+    const issue = incident && issues ? await this.incidentFollowUp().issueOf(incident) : null;
+    if (!incident || !issues || !issue) return this.backend.createCard(project, fix);
+    const card: Card = { ...fix, issue: { number: issue.number, url: issue.url } };
+    await issues.becomeCard(issue, card);
+    // Its board fields, and the heart's cache: the backend now finds the card on the incident's issue.
+    await this.backend.updateCard(project, card);
+    this.incidentFollowUp().becameCard(incident.id, card.id);
+    return card;
   }
 
   // ---------- eval cases of the heart's own failures (ADR 0034) ----------

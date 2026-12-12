@@ -87,6 +87,17 @@ describe("push notifications", () => {
     expect(pushed.body.endsWith("…")).toBe(true);
   });
 
+  it("pushes or keeps quiet by the level one notification is given, over the event's own", async () => {
+    const { n } = setup();
+    sent.payloads = [];
+    // heart.problem is time_sensitive by default: a passive one is only stored.
+    await n.emit("heart.problem", "Incident: quiet", "a warning", undefined, { level: "passive" });
+    expect(sent.payloads).toHaveLength(0);
+    expect(n.list()[0]).toMatchObject({ level: "passive", pushed: 0 });
+    await n.emit("heart.problem", "Incident: loud", "critical", undefined, { level: "time_sensitive" });
+    expect(sent.payloads).toHaveLength(1);
+  });
+
   it("sends a push that opens the notification itself", async () => {
     const { n } = setup();
     sent.payloads = [];
