@@ -69,7 +69,7 @@ export function inspectorToolName(name: string): string {
   return `mcp__${INSPECTOR_SERVER}__${name}`;
 }
 
-/** The inspector tools as the SDK's in-process MCP tools: read-only, answering with their text. */
+/** The inspector tools as the SDK's in-process MCP tools, answering with their text; only action tools write. */
 export function inspectorDefinitions(tools: InspectorTool[]): Array<SdkMcpToolDefinition<ZodRawShape>> {
   return tools.map((t) =>
     tool(
@@ -77,7 +77,7 @@ export function inspectorDefinitions(tools: InspectorTool[]): Array<SdkMcpToolDe
       t.description,
       t.input.shape,
       async (args) => ({ content: [{ type: "text", text: await t.handler(args) }] }),
-      { annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+      { annotations: { readOnlyHint: t.readOnly !== false, destructiveHint: false, openWorldHint: false } },
     ),
   );
 }

@@ -6,11 +6,12 @@ import {
   DEFAULT_CHAT_TITLE,
   type RuntimeId,
   type SessionInfo,
+  type SessionKind,
   type Tier,
 } from "@boros/shared";
 import { hasOrigin } from "../git";
 import type { Heart } from "../heart";
-import { inspectorTools } from "../inspector/registry";
+import { acts, inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
 import { projectContext } from "../project/context";
 import { unproducedContracts } from "../scheduler/preflight";
@@ -20,6 +21,7 @@ import { cardChatTitle, titleFromMessage } from "../sessions/chats";
 import { typedCommand } from "../sessions/protocol";
 import { transcriptFile } from "../status/board";
 import { maskSecrets } from "../transcripts/mask";
+import { actionTools } from "./action-tools";
 import { headCheckouts } from "./head-checkout";
 import { BOROS_HEAD_TITLE, HEART_CARD } from "./support";
 
@@ -31,6 +33,17 @@ export class HeartHeads {
    */
   inspectorTools(this: Heart, project: string | null): InspectorTool[] {
     return inspectorTools(this.inspectorContext(project));
+  }
+
+  /** Every tool a session gets: the inspector's reads and, for a head, the actions it may run (HEART-133). */
+  sessionTools(
+    this: Heart,
+    project: string | null,
+    session: { id: string; kind: SessionKind },
+  ): InspectorTool[] {
+    const reads = this.inspectorTools(project);
+    if (!acts(session.kind)) return reads;
+    return [...reads, ...actionTools((action) => this.toolAction(project, session.id, action))];
   }
 
   /** What the inspector tools of a session of this project read: the heart's own reads and services. */

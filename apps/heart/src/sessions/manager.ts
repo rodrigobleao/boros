@@ -246,10 +246,10 @@ export class SessionManager {
       /** Problems of the heart itself (a price table the provider disagrees with). */
       problem?: (error: Error) => void;
       /**
-       * The read-only inspector tools for a session of this project (ADR 0049); only heads, the judge and rescue get
-       * them.
+       * The inspector tools for a session of this project (ADR 0049); only heads, the judge and rescue get them. Heads
+       * also get action tools (HEART-133), bound to the session.
        */
-      inspector?: (project: string | null) => InspectorTool[];
+      inspector?: (project: string | null, session: { id: string; kind: SessionKind }) => InspectorTool[];
       /** The heart's API-key proxy (HEART-57): sessions on `apiKey` AIs get its URL and a token of their own. */
       apiKeys?: ApiKeyGate;
       /**
@@ -476,7 +476,7 @@ export class SessionManager {
       ...(spec.resume ? { resume: spec.resume } : {}),
       allowWebSearch: spec.allowWebSearch,
       ...(inspects(spec.kind) && spec.inspector !== false && this.deps.inspector
-        ? { inspector: this.deps.inspector(spec.project) }
+        ? { inspector: this.deps.inspector(spec.project, { id: info.id, kind: spec.kind }) }
         : {}),
     };
     // Inspector tools still run in the heart's process: the supervisor relays the agent's calls to the attached heart.
@@ -683,7 +683,7 @@ export class SessionManager {
       agent: supervisor.attach(
         info.id,
         inspects(saved.spec.kind) && saved.spec.inspector !== false && this.deps.inspector
-          ? this.deps.inspector(saved.spec.project)
+          ? this.deps.inspector(saved.spec.project, { id: info.id, kind: saved.spec.kind })
           : undefined,
       ),
       spec: saved.spec,

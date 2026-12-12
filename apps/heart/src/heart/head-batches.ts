@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Heart } from "../heart";
 import { PREY_SLUG } from "../projects";
 import { actionCards, dependsOnFailed, HeadAction, needsTap, resolveActionRefs } from "../sessions/protocol";
-import { holdsChanges } from "./actions";
+import { holdsChanges, replacing } from "./actions";
 import { actionName, describeAction, type FailedAction, type HeadBlock } from "./support";
 
 /**
@@ -142,6 +142,45 @@ export class HeartHeadBatches {
       }
     }
     return outcome;
+  }
+
+  /**
+   * An action the head called as a tool (HEART-133): the same persisted one-action batch the fenced-block path runs,
+   * so the undo log, the digest and a restart's recovery are the same. Resolves, in the head's turn, to what happened:
+   * its result, why it was refused or failed, or that it waits for the user (it settles when they confirm).
+   */
+  async toolAction(
+    this: Heart,
+    project: string | null,
+    sessionId: string,
+    action: HeadAction,
+  ): Promise<string> {
+    const id = this.openBatch(project, sessionId, [{ action }], false);
+    const done = replacing(this, action.action === "cancel_card" ? [`${project}/${action.card}`] : []);
+    try {
+      const outcome = await this.runBatch(id).finally(done);
+      const db = this.d.db;
+      const row = db.get<Pick<ActionRow, "name" | "state" | "result">>(
+        "SELECT name, state, result FROM head_actions WHERE batch = ? AND position = 0",
+        id,
+      );
+      const batch = db.get<Pick<BatchRow, "assigned">>("SELECT assigned FROM head_batches WHERE id = ?", id);
+      const made = StoredAssigned.parse(JSON.parse(batch?.assigned ?? "[]"));
+      if (!row) return `${action.action} left no record`;
+      if (row.state === "waiting")
+        return `${row.name} is waiting for the user's confirmation (${describeAction(action)}). It runs when they confirm; you are told if it fails.`;
+      if (row.state === "done") {
+        if (this.sessions.chatMode(sessionId) === "autonomous") this.interviews.actionsSucceeded(sessionId);
+        const ids =
+          made.length > 0
+            ? ` Cards made: ${made.map(([sent, card]) => `${sent} → ${card}`).join(", ")}.`
+            : "";
+        return `${row.result ?? `${row.name} done.`}${ids}`;
+      }
+      return row.result ?? outcome.failures.join("; ") ?? `${row.name} did not run`;
+    } finally {
+      this.settleBatch(id);
+    }
   }
 
   /** One pending action of a batch, or one a restart interrupted while it ran. */

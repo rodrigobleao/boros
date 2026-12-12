@@ -10,6 +10,7 @@ import {
   type SupervisorClient,
   SupervisorHost,
 } from "@boros/supervisor";
+import { actionTools } from "../heart/action-tools";
 import { inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
 import { borosPaths } from "../paths";
@@ -39,13 +40,16 @@ const NO_CONTEXT = new Proxy(
   },
 ) as InspectorContext;
 
+const NO_RUN = (): Promise<string> =>
+  Promise.reject(new Error("action tools run in the heart, not in the supervisor"));
+
 /**
  * The inspector tools the heart named, as this supervisor's code describes them, each answered by the attached heart
  * (ADR 0058). A name this code does not know (a newer heart) is left out: the agent is never offered a tool it cannot
  * describe.
  */
 export function relayedInspector(names: string[], heart: HeartTools): InspectorTool[] {
-  return inspectorTools(NO_CONTEXT)
+  return [...inspectorTools(NO_CONTEXT), ...actionTools(NO_RUN)]
     .filter((t) => names.includes(t.name))
     .map((t) => ({ ...t, handler: (input: unknown) => heart.call(t.name, input) }));
 }

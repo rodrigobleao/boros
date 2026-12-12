@@ -25,6 +25,8 @@ export interface InspectorTool {
   description: string;
   /** The tool's input; every tool also takes an optional `cursor` for the next page of a long answer. */
   input: z.ZodObject<z.ZodRawShape>;
+  /** False for an action tool (HEART-133): it changes what boros does; absent, the tool only reads. */
+  readOnly?: false;
   handler(input: unknown): Promise<string>;
 }
 
