@@ -8,10 +8,11 @@ import {
   CardRank,
   type CardStatus,
   DigestItem,
+  ModelOverride,
   Project,
 } from "./domain";
 import type { LoggedEvent } from "./events";
-import { type EventName, type NotificationLevel, Risk, Role, RuntimeId, Tier } from "./settings";
+import { Effort, type EventName, type NotificationLevel, Risk, Role, RuntimeId, Tier } from "./settings";
 
 export const COMMANDS = [
   "bite",
@@ -565,6 +566,29 @@ export const EditCardRequest = z
     "give priority or priorityCritical, not both",
   );
 export type EditCardRequest = z.infer<typeof EditCardRequest>;
+
+/** One AI (a runtime) in the model catalogue the heart serves (UI-51): its models, and the efforts it takes. */
+export const ModelCatalogueAi = z.object({
+  runtime: RuntimeId,
+  models: z.array(z.object({ id: z.string(), label: z.string() })),
+  /** The effort levels a card may pin on this AI; empty when it takes none. */
+  efforts: z.array(Effort),
+});
+export type ModelCatalogueAi = z.infer<typeof ModelCatalogueAi>;
+
+/** `GET /api/models`: every enabled AI with its models, grouped by AI. */
+export const ModelCatalogueResponse = z.object({ ais: z.array(ModelCatalogueAi) });
+export type ModelCatalogueResponse = z.infer<typeof ModelCatalogueResponse>;
+
+/** `GET /api/cards/:project/:id/model`: the entry in use for a card, or `default` when it has no override. */
+export const CardModelResponse = z.object({
+  inUse: z.union([z.literal("default"), ModelOverride]),
+});
+export type CardModelResponse = z.infer<typeof CardModelResponse>;
+
+/** `PUT /api/cards/:project/:id/model`: pin a model for the card (`DELETE` removes the pin). */
+export const SetModelOverrideRequest = ModelOverride;
+export type SetModelOverrideRequest = z.infer<typeof SetModelOverrideRequest>;
 
 /** Client -> heart */
 export const ClientMessage = z.discriminatedUnion("type", [
