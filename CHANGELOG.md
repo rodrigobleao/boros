@@ -6,6 +6,16 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.35] - 2026-12-12
+
+### Added
+
+- Review costs half of the fangs: route low-risk review and the verifier to a cheaper AI (HEART-171)
+
+### Fixed
+
+- boros say, reply and retry wait for a restarting heart instead of answering empty (FIX-228)
+
 ## [0.4.34] - 2026-12-12
 
 ### Fixed
