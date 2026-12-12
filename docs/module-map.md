@@ -7,8 +7,21 @@ as write scope, not the whole of `heart.ts` or `runner.ts`.
 `heart.ts` and `pipeline/runner.ts` keep only their class's fields, constructor (the wiring) and the few methods
 other modules reach through a `Pick<…>`. Every other method lives in a *mixin*: a class of methods on one subject that
 declare `this: Heart` (or `this: CardRunner`); `mixins()` in `heart/mixins.ts` copies them onto the class's base, so
-a method still calls the others as `this.x()`. Add a method to its subject's mixin (or a new mixin listed in the
-class's `extends mixins<…>(…)` and its `…Methods` interface), never to `heart.ts` or `runner.ts`.
+a method still calls the others as `this.x()`. Add a method to its subject's mixin, never to `heart.ts` or
+`runner.ts`. A new runner mixin is listed in `CardRunner`'s `extends mixins<…>(…)` and its `…Methods` interface.
+
+A new heart module registers itself (HEART-176), so neither `heart.ts` nor `heart/support.ts` changes:
+
+- in its own file, `registerHeartModule(HeartFoo)` and `declare module "./registry" { interface HeartMethods extends
+  HeartFoo {} }` (`heart/registry.ts`). Its own wiring (hub subscriptions, listeners) goes in
+  `registerHeartModule(HeartFoo, { init: (heart) => … })`, run at the end of the heart's constructor; its own state in
+  `perHeart(() => …)`, not in a field of `heart.ts`;
+- one import line, `import "./foo";`, in `heart/registry-modules.ts`, the list `heart.ts` loads before it builds the
+  class. The scheduler never makes two cards wait for that file (`BOROS_REGISTRY_PATHS` in
+  `scheduler/concurrency.ts`): cards that add different modules run at once, and the later one resolves the one-line
+  conflict at merge.
+
+A card adding a module names `heart/<module>.ts`, its test and `heart/registry-modules.ts` as write scope.
 
 Paths are relative to `apps/heart/src/` unless they start with `apps/`, `brain/` or `scripts/`.
 
@@ -33,8 +46,9 @@ Paths are relative to `apps/heart/src/` unless they start with `apps/`, `brain/`
 | `heart/problems.ts` (132) | Notifications and the problems the heart reports or files. | `notify`, `problem`, `reportProblem`, `machineProblem`, `fileProblem` |
 | `heart/main-health.ts` (644) | Main's health (FIX-110): watching each default branch, holding new cards while it is red, and its fix or revert. | `watchMain`, `observeMain`, `readMain`, `ciDidNotRun`, `suspectMain`, `mainFailure`, `openIncident`, `notifyIncident`, `fileMainFix`, `fileMainFixOnce`, `lastGreenBefore`, `fileFlaky`, `closeIncident`, `followIncidents`, `revertCulprit`, `mergeRevert`, `revertApproved`, `culpritOf`, `mainHold`, `mainFixes`, `startMainFixes`, `mainRedFor`, `mainKnownRedFor`, `mainGreenFor`, `runningWaits` |
 | `heart/releases.ts` (75) | boros's own releases as the heart sees them (HEART-110): what it runs, the major command and the digest. | `runningRelease`, `recordRelease`, `requestMajorRelease`, `undoRelease`, `releaseNotices` |
+| `heart/registry.ts`, `heart/registry-modules.ts` | The heart's module registry (HEART-176): `registerHeartModule`, the `HeartMethods` interface modules extend, `perHeart` state; and the list of modules `heart.ts` loads. | `registerHeartModule`, `heartModules`, `initHeartModules`, `perHeart` |
 | `heart/support.ts` (376) | The file's types, constants and helper functions (re-exported from `heart.ts` where they were exported). | — |
-| `heart.ts` | State, constructor and wiring and `now`, `scopeLabel`. | — |
+| `heart.ts` | State, constructor and wiring and `now`, `scopeLabel`; its class is built from the registered modules. | — |
 
 ## `pipeline/runner.ts` (3452 lines → 170)
 
