@@ -34,10 +34,14 @@ wait for the merge lock) may take: past it the release is abandoned, notified an
 
 A spend-rate alarm watches what sessions that are not fangs spend (HEART-168): when they raise the session (5-hour)
 window more than `spend.alarm.windowPct` points (default 10) within `spend.alarm.minutes` (default 15), or one of their
-roles spends more than `spend.alarm.roleUsdPerHour` USD (default 15) in an hour, boros sends one time-sensitive
-heart.problem naming the top roles with their cards and session counts, pauses new sessions that are not fangs or chats
-(running ones finish; fangs and the chats still start) and wakes the head with the facts. The window's level alone
-never fires it, and the spend that fired it never fires it again. The pause lifts by itself after
+roles spends more than `spend.alarm.roleUsdPerHour` USD (default 15) in an hour for each card under way (at least
+one; FIX-255, so five cards' reviews are normal traffic), boros sends one time-sensitive heart.problem saying what it
+paused, the background spend per hour that holds, and the top roles with their cards and session counts. It pauses
+only background work: scope questions, research, and sessions for no card or a card not under way. What a card under
+way needs to finish still starts (its reviews, verifications, rescues and judge answers; CI fixes and conflicts are
+its fang's own turns), and so do fangs and the chats. If spend keeps rising during the pause (what was spent since the
+alarm is over the limits again), new card starts wait too (a card's first fang; cards under way go on), with a second
+notification. The window's level alone never fires it, and the spend that fired it never fires it again. The pause lifts by itself after
 `spend.alarm.coolMinutes` (default 30); `spend.alarm.keep: true` keeps it until it is turned off again.
 `inspect_scheduler` and the project's status file show the current spend rate and the pause. The header also says why nothing runs while a card is Ready (quota window used up, offline, update draining, eat stopped), from `GET /api/state`'s `idleReasons`.
 

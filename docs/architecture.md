@@ -108,9 +108,13 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   The limiter also holds the spend-rate alarm's pause (HEART-168): the `spend-rate` detector
   (`detectors/spend-rate.ts`, read by `heart/spend-alarm.ts` from `llm_calls` joined to `sessions` and the stored
   quota readings) fires when sessions that are not fangs raise the session window more than `spend.alarm.windowPct`
-  points within `spend.alarm.minutes`, or a role of theirs spends more than `spend.alarm.roleUsdPerHour` in an hour.
-  It sends one `time_sensitive` heart.problem, pauses new sessions that are not fangs or chats for
-  `spend.alarm.coolMinutes` (unless `spend.alarm.keep`) and wakes the head with the facts.
+  points within `spend.alarm.minutes`, or a role of theirs spends more than `spend.alarm.roleUsdPerHour` in an hour
+  for each card under way (a lease row; FIX-255). It sends one `time_sensitive` heart.problem saying what it paused
+  and the background spend per hour that holds, pauses background sessions for `spend.alarm.coolMinutes` (unless
+  `spend.alarm.keep`) and wakes the head with the facts. The pause (`StartPause.holds`) never holds what a card under
+  way needs to finish (its reviews, verifications, rescues, judge answers), fangs or chats; it holds scope questions,
+  research and sessions for no card or a card not under way. Spend still rising during the pause escalates it once:
+  new card starts (a card's first fang) wait too.
 - **Supervision** (`supervision/`, HEART-107, HEART-122, HEART-123): a heartbeat per agent attempt of fangs, chews,
   judges, rescues and interviews. `attempt.ts` hears the session's events and samples its agent's and tool's processes
   (`processes.ts`, a pid told apart from a reused one by its start time) and classifies the attempt into an **attempt

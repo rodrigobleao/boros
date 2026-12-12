@@ -34,9 +34,17 @@ export interface QueuedStart {
   queuedAt: string;
 }
 
+/** A start the pause looks at: the session exists (its row is stored) once it is queued. */
+export interface PausedStart {
+  id: string;
+  kind: SessionKind;
+  project: string | null;
+}
+
 /**
- * A pause of new sessions that are not fangs or chats (HEART-168): set by the spend-rate alarm, it lifts by itself at
- * `until` unless `kept` holds it. Fangs and chats (the heads, the global chat) still start.
+ * A pause of new sessions (HEART-168): set by the spend-rate alarm, it lifts by itself at `until` unless `kept` holds
+ * it. Without `holds` it holds every kind but fangs and chats (the heads, the global chat); with it (FIX-255) it
+ * holds only the starts `holds` names, so the alarm can let a card under way finish.
  */
 export interface StartPause {
   since: string;
@@ -44,6 +52,15 @@ export interface StartPause {
   reason: string;
   /** Whether the head or the user keeps the pause past `until`. */
   kept: () => boolean;
+  /**
+   * Whether it may hold a start of this kind, asked before the session exists; a start it may hold is queued, and
+   * `holds` decides once the session exists. Default: `pausable`.
+   */
+  mayHold?: (kind: SessionKind) => boolean;
+  /** Whether it holds this start. Default: `pausable(kind)`. */
+  holds?: (start: PausedStart) => boolean;
+  /** What it holds, in words, for the status and the inspector. */
+  holding?: () => string;
 }
 
 /** The pause as the status and the inspector show it. */
@@ -52,6 +69,8 @@ export interface StartPauseView {
   until: string;
   reason: string;
   kept: boolean;
+  /** What it holds, in words. */
+  holding: string;
 }
 
 /** The latest spend rate of sessions that are not fangs (HEART-168), as the spend-rate alarm read it. */
@@ -128,7 +147,8 @@ export class StartLimiter {
   }
 
   /**
-   * Pause new sessions that are not fangs or chats until `until` (HEART-168); a pause already holding is replaced.
+   * Pause the new sessions the pause holds (by default those that are not fangs or chats) until `until` (HEART-168);
+   * a pause already holding is replaced.
    * Sessions already admitted, and those already working, go on.
    */
   pause(pause: StartPause): void {
@@ -170,7 +190,22 @@ export class StartLimiter {
 
   private pauseView(): StartPauseView | null {
     const p = this.held;
-    return p ? { since: p.since, until: p.until, reason: p.reason, kept: p.kept() } : null;
+    return p
+      ? {
+          since: p.since,
+          until: p.until,
+          reason: p.reason,
+          kept: p.kept(),
+          holding: p.holding?.() ?? "new sessions that are not fangs or chats",
+        }
+      : null;
+  }
+
+  /** Whether the pause holding now holds this start. */
+  private pauseHoldsStart(start: PausedStart): boolean {
+    const p = this.held;
+    if (!p) return false;
+    return p.holds ? p.holds(start) : pausable(start.kind);
   }
 
   /**
@@ -185,7 +220,7 @@ export class StartLimiter {
     const { startsPerMinute, maxConcurrent } = this.deps.limits();
     this.starts = this.starts.filter((t) => t > now - MINUTE);
     if (this.starts.length >= startsPerMinute) return false;
-    if (pausable(kind) && this.pauseHolds()) return false;
+    if (this.pauseHolds() && (this.held?.mayHold ?? pausable)(kind)) return false;
     if (kind !== "fang" && this.deps.busy() >= maxConcurrent) return false;
     this.starts.push(now);
     return true;
@@ -249,7 +284,7 @@ export class StartLimiter {
       const entry = this.queue[i];
       if (!entry) return;
       // A paused kind waits for the pause to lift; what is behind it may still go.
-      if (paused && pausable(entry.kind)) {
+      if (paused && this.pauseHoldsStart(entry)) {
         i++;
         continue;
       }
@@ -279,7 +314,9 @@ export class StartLimiter {
         : null;
     const pause = this.held;
     const byPause =
-      pause && this.queue.some((e) => pausable(e.kind)) && !pause.kept() ? Date.parse(pause.until) : null;
+      pause && this.queue.some((e) => this.pauseHoldsStart(e)) && !pause.kept()
+        ? Date.parse(pause.until)
+        : null;
     const due = byRate === null ? byPause : byPause === null ? byRate : Math.min(byRate, byPause);
     if (due === this.timerAt) return;
     this.cancelTimer?.();
@@ -417,7 +454,7 @@ export function startLimiterLines(
   if (view.spend) lines.push(spendRateLine(view.spend));
   if (view.pause)
     lines.push(
-      `Paused by the spend alarm since ${view.pause.since}: new sessions that are not fangs or chats wait ${view.pause.kept ? "until the pause is no longer kept (spend.alarm.keep)" : `until ${view.pause.until}`}. ${view.pause.reason}`,
+      `Paused by the spend alarm since ${view.pause.since}: ${view.pause.holding} wait ${view.pause.kept ? "until the pause is no longer kept (spend.alarm.keep)" : `until ${view.pause.until}`}. ${view.pause.reason}`,
     );
   for (const [i, q] of view.queue.entries()) {
     if (!shown(q)) continue;

@@ -2,9 +2,10 @@ import { z } from "zod";
 
 /**
  * `spend`: the spend-rate alarm (HEART-168). When sessions that are not fangs raise the session (5-hour) window more
- * than `windowPct` points within `minutes`, or one of their roles spends more than `roleUsdPerHour` USD in an hour,
- * boros raises one time-sensitive heart.problem, pauses new sessions that are not fangs or chats (running ones finish)
- * and wakes the head. The pause lifts by itself after `coolMinutes`, unless `keep` is on. Defaulted, so an older
+ * than `windowPct` points within `minutes`, or one of their roles spends more than `roleUsdPerHour` USD in an hour for
+ * each card under way (at least one; FIX-255), boros raises one time-sensitive heart.problem, pauses background
+ * sessions (never what a card under way needs to finish; running ones finish) and wakes the head; spend still rising
+ * during the pause holds new card starts too. The pause lifts by itself after `coolMinutes`, unless `keep` is on. Defaulted, so an older
  * settings file still loads.
  */
 export const spendSection = z
