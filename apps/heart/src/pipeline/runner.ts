@@ -1,4 +1,5 @@
 import type { Card, Project } from "@boros/shared";
+import { cardHistory } from "../attempts/history";
 import { CardAttempts } from "../attempts/record";
 import { EventLog } from "../events/log";
 import { mixins } from "../heart/mixins";
@@ -162,7 +163,8 @@ export class CardRunner extends mixins<RunnerMethods>(
     this.phases = new CardPhases(
       d.db,
       d.events ?? new EventLog(d.db),
-      (project, card) => this.attempts.list(project, card).length,
+      // HEART-69's attempts, the ones the timeline groups its phases by.
+      (project, card) => cardHistory(d.db, project, card).attempts.length,
       (e) =>
         d.notify(
           "heart.problem",
