@@ -961,12 +961,17 @@ export class HeartScheduling {
       drain === null || (!this.overlapsRunning(c) && this.fitsBefore(c, drain.deadline, memo));
     // A red main's fix starts before anything else, whatever the slots and the write-scope rules (FIX-110).
     if (!holding && !diskLow) this.startMainFixes(projects, cardsBy);
-    // Cards a restart interrupted take the free slots before anything new starts.
+    // Cards a restart interrupted take the free slots before anything new starts. A full merge queue does not hold
+    // them: its entries are often those very cards, which only resuming lets merge (FIX-247).
     at("resume interrupted cards");
-    const resumed = holding ? 0 : await this.resumeRecovered(projects, cardsBy, decision.allowed - active);
+    const resumeSlots = holding
+      ? 0
+      : decideParallelism(active, this.resumeList().length, signals, s.scheduler, { resuming: true })
+          .allowed - active;
+    const resumed = holding ? 0 : resumeSlots - (await this.resumeRecovered(projects, cardsBy, resumeSlots));
     // Then the cards bites deferred, in their order, ahead of the eat's next pick (FIX-69).
     at("start queued bites");
-    const free = holding ? 0 : await this.startQueued(projects, cardsBy, resumed);
+    const free = holding ? 0 : await this.startQueued(projects, cardsBy, decision.allowed - active - resumed);
     at("start cards");
     let slots = drain
       ? Math.max(0, decision.allowed - active)
@@ -1045,7 +1050,7 @@ export class HeartScheduling {
       await this.resumeRecovered(
         projects,
         cardsBy,
-        decideParallelism(busy, resumes, signals, s.scheduler).allowed - busy,
+        decideParallelism(busy, resumes, signals, s.scheduler, { resuming: true }).allowed - busy,
       );
     }
 
