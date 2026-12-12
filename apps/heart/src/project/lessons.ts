@@ -8,6 +8,7 @@ import { Git } from "../git";
 import type { CardRunner } from "../pipeline/runner";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { parseScope } from "../scheduler/scope";
+import { coveringLine } from "./lesson-dedupe";
 
 /** Project lessons live in a standard Claude Code rules file, so they work with or without boros. */
 export const LESSONS_FILE = ".claude/rules/lessons.md";
@@ -22,6 +23,8 @@ longer true.
 export const LESSONS_THRESHOLD = 10;
 /** How long a lesson waits for others, and how long a failed lessons pull request waits to be tried again. */
 export const LESSONS_INTERVAL_MS = 24 * 60 * 60_000;
+/** Lines added to the rules file since the last consolidation that make a consolidation card. */
+export const LESSONS_CONSOLIDATE_AFTER = 10;
 /** Refusals (by the review or the user) after which a lesson is no longer proposed. */
 export const LESSONS_MAX_REJECTIONS = 3;
 
@@ -88,20 +91,44 @@ const lessonKey = (text: string): string =>
     .replace(/[.\s]+$/, "")
     .toLowerCase();
 
-/** The lessons that the file's content (null: no file yet) does not hold, each once. */
-export function freshLessons(content: string | null, lessons: PendingLesson[]): PendingLesson[] {
-  const known = new Set(
-    (content ?? "")
-      .split("\n")
-      .filter((l) => l.startsWith("- "))
-      .map((l) => lessonKey(l.slice(2))),
-  );
-  return lessons.filter((lesson) => {
+/** A lesson that was not added because a line of the file (or an earlier lesson of the batch) already covers it. */
+export interface CoveredLesson extends PendingLesson {
+  line: string;
+}
+
+/**
+ * The lessons that the file's content (null: no file yet) does not hold, each once, and those left out because a line
+ * covers them: the same words, or word overlap of at least 0.6 (lesson-dedupe.ts).
+ */
+export function splitLessons(
+  content: string | null,
+  lessons: PendingLesson[],
+): { fresh: PendingLesson[]; covered: CoveredLesson[] } {
+  const lines = (content ?? "")
+    .split("\n")
+    .filter((l) => l.startsWith("- "))
+    .map((l) => l.slice(2));
+  const known = new Set(lines.map(lessonKey));
+  const fresh: PendingLesson[] = [];
+  const covered: CoveredLesson[] = [];
+  for (const lesson of lessons) {
     const key = lessonKey(lesson.text);
-    if (!key || known.has(key)) return false;
+    if (!key || known.has(key)) continue;
     known.add(key);
-    return true;
-  });
+    const line = coveringLine(lesson.text, lines);
+    if (line !== undefined) {
+      covered.push({ ...lesson, line });
+      continue;
+    }
+    fresh.push(lesson);
+    lines.push(lesson.text);
+  }
+  return { fresh, covered };
+}
+
+/** The lessons that the file's content (null: no file yet) does not hold or nearly hold, each once. */
+export function freshLessons(content: string | null, lessons: PendingLesson[]): PendingLesson[] {
+  return splitLessons(content, lessons).fresh;
 }
 
 /** Append a card's lessons to the rules file in a worktree. Returns false when there was nothing new. */
@@ -210,11 +237,27 @@ export class LessonStore {
     return dropped;
   }
 
+  /** Lines a merged lessons pull request added to the file. */
+  added(project: string, repo: string, lines: number): void {
+    if (lines > 0) this.db.kvSet(addedKey(project, repo), String(this.addedSince(project, repo) + lines));
+  }
+
+  /** Lines added since the last consolidation card. */
+  addedSince(project: string, repo: string): number {
+    return Number(this.db.kvGet(addedKey(project, repo)) ?? 0) || 0;
+  }
+
+  /** A consolidation card was created: count from zero. */
+  consolidated(project: string, repo: string): void {
+    this.db.run("DELETE FROM kv WHERE key = ?", addedKey(project, repo));
+  }
+
   private remove(project: string, repo: string, key: string): void {
     this.db.run("DELETE FROM lessons WHERE project = ? AND repo = ? AND key = ?", project, repo, key);
   }
 }
 
+const addedKey = (project: string, repo: string): string => `lessons.added:${project}/${repo}`;
 const failedKey = (project: string, repo: string): string => `lessons.failed:${project}/${repo}`;
 
 export interface LessonsDeps {
@@ -300,7 +343,7 @@ export class LessonsService {
     const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
     const file = await git.tryRun("show", `${base}:${LESSONS_FILE}`);
     const content = file.ok ? file.out : null;
-    const fresh = freshLessons(content, lessons);
+    const { fresh, covered } = splitLessons(content, lessons);
     if (fresh.length === 0) {
       this.d.store.published(project.slug, repo.name, lessons);
       return;
@@ -317,6 +360,7 @@ export class LessonsService {
       JSON.stringify([parseScope(LESSONS_FILE, repo.name)]),
       this.d.now().toISOString(),
     );
+    let published = false;
     try {
       await git.addWorktree(worktree, branch, base);
       // Another branch may add to the file meanwhile: both additions are kept.
@@ -339,6 +383,14 @@ export class LessonsService {
           `Lessons added to \`${LESSONS_FILE}\`:`,
           "",
           ...list,
+          ...(covered.length > 0
+            ? [
+                "",
+                "Not added, a line of the file already covers them:",
+                "",
+                ...covered.map((c) => `- ${c.text} (${c.card}) — covered by: ${c.line}`),
+              ]
+            : []),
         ].join("\n"),
       );
       await this.d.setCardStatus(project, card, "review");
@@ -389,9 +441,11 @@ export class LessonsService {
         );
       }
       this.d.store.published(project.slug, repo.name, lessons);
+      this.d.store.added(project.slug, repo.name, fresh.length);
       await this.d.setCardStatus(project, card, "done");
       this.d.notify("card.finished", `${card.id} merged`, card.title, `/p/${project.slug}`);
       this.d.merged(project);
+      published = true;
     } catch (e) {
       await this.close(project, card, `It failed: ${e instanceof Error ? e.message : String(e)}`).catch(
         (closing: unknown) => this.d.problem(closing, `closing ${card.id}`),
@@ -402,18 +456,38 @@ export class LessonsService {
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       await git.removeWorktree(worktree);
     }
+    // After the merge is recorded: a failure here must not turn a merged lessons card into a failed one.
+    if (published)
+      await this.consolidateIfDue(project, repo).catch((e: unknown) =>
+        this.d.problem(e, `consolidation card of ${project.slug}/${repo.name}`),
+      );
+  }
+
+  /**
+   * After LESSONS_CONSOLIDATE_AFTER lines were added since the last consolidation, one card asks for the file to be
+   * consolidated. It waits while another lessons pull request of the repository is open (the count is kept).
+   */
+  private async consolidateIfDue(project: Project, repo: Repo): Promise<void> {
+    if (this.d.store.addedSince(project.slug, repo.name) < LESSONS_CONSOLIDATE_AFTER) return;
+    const own = `${project.slug}/${repo.name}`;
+    // This pull request is still registered while it finishes: any other entry of the repository is open.
+    if ([...this.publishing.keys()].some((k) => k !== own)) return;
+    await this.createCard(project, repo, true);
+    this.d.store.consolidated(project.slug, repo.name);
   }
 
   /** The card a lessons pull request is recorded as, with the risk boros enforces for it. */
-  private draft(project: Project, repo: Repo, id: string): Card {
+  private draft(project: Project, repo: Repo, id: string, consolidation = false): Card {
     const card: Card = {
       id,
-      title: "Add the lessons learned to the project's rules",
+      title: consolidation
+        ? "Consolidate the lessons learned in the project's rules"
+        : "Add the lessons learned to the project's rules",
       project: project.slug,
       repo: repo.name,
       type: "docs",
       risk: "low",
-      status: "in_progress",
+      status: consolidation ? "ready" : "in_progress",
       version: "lessons",
       priorityCritical: false,
       skills: [],
@@ -422,18 +496,24 @@ export class LessonsService {
       produces: [],
       writeScope: [LESSONS_FILE],
       tokenBudget: 1,
-      acceptance: ["The pending lessons are in the rules file.", "CI is green."],
+      acceptance: consolidation
+        ? [
+            `Lines of \`${LESSONS_FILE}\` that say the same are merged into one, and lines that are no longer true are removed.`,
+            "CI is green.",
+          ]
+        : ["The pending lessons are in the rules file.", "CI is green."],
       references: [],
       createdAt: this.d.now().toISOString(),
     };
     return { ...card, risk: effectiveRisk(card, project.slug, { scope: this.d.scope() }) };
   }
 
-  private async createCard(project: Project, repo: Repo): Promise<Card> {
+  private async createCard(project: Project, repo: Repo, consolidation = false): Promise<Card> {
     const existing = (await this.d.cards(project)).map((c) => c.id);
-    const [id = ""] = this.d.cardIds.assign(project.slug, existing, ["LESSONS-?"]);
+    // A consolidation is an ordinary card a fang carries out: a LESSONS id is never started by the scheduler.
+    const [id = ""] = this.d.cardIds.assign(project.slug, existing, [consolidation ? "DOCS-?" : "LESSONS-?"]);
     try {
-      return await this.d.backend.createCard(project, this.draft(project, repo, id));
+      return await this.d.backend.createCard(project, this.draft(project, repo, id, consolidation));
     } catch (e) {
       this.d.cardIds.release(project.slug, [id]);
       throw e;
