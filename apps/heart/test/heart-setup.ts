@@ -57,27 +57,9 @@ export type HeartUpdate = NonNullable<ConstructorParameters<typeof Heart>[0]["up
 
 let heart: Heart | null = null;
 
-/** How long stopHeart() waits for the heart's work to end: a hung fang never does, and must not hold the test. */
-const STOP_WAIT_MS = 100;
-
-/**
- * Stops the heart the last setup() started: every test file calls it after each test. The heart stops at once; the
- * returned promise ends when its running cards and background work have (FIX-219), so nothing of it writes into a
- * folder the file's teardown removed. A caller that restarts the heart need not wait for it.
- */
-export async function stopHeart(): Promise<void> {
-  const h = heart;
-  if (!h) return;
-  h.stop();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, STOP_WAIT_MS);
-  });
-  try {
-    await Promise.race([h.idle().catch(() => {}), limit]);
-  } finally {
-    clearTimeout(timer);
-  }
+/** Stops the heart the last setup() started: every test file calls it after each test. */
+export function stopHeart(): void {
+  heart?.stop();
 }
 
 /** Makes `h` the heart stopHeart() stops: for a test that starts another heart (a restart). */
