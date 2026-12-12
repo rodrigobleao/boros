@@ -96,6 +96,9 @@ ais:
 routing:
   # An AI that failed for availability rests until its runtime's reset time; this long when the runtime gives none.
   cooldownMinutes: 30
+  # For 10 minutes after a quota window resets, at most this many sessions start in any minute, across roles: the
+  # work that waited for the window starts in turn instead of spending it at once. 0 never paces.
+  startsPerMinuteAfterReset: 4
   # Who plays each role, at each card risk (ADR 0056). Each row has a default chain (also used for work without a
   # card) and a chain per risk; null inherits the row default. A role goes to the first AI of its chain that is on an
   # enabled runtime, has what the role needs (fang and handoff: toolUse and sandbox), passed the isolation test (fang
@@ -137,6 +140,10 @@ routing:
     # (HEART-112): it gets every review's findings, then a normal review decides. Never a fourth round.
     rescue:
       { default: [claude-fable, claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    # Narrowing a card's folder write scope to the files it needs, from their first lines and the card's text
+    # (FIX-234): a cheap model, with no tools.
+    narrow:
+      { default: [claude-haiku, claude-sonnet], low: null, medium: null, high: null, alternateFamily: false }
 
 feast:
   stopAtUsage: 0.9
@@ -187,6 +194,9 @@ scheduler:
   # The most entries a Ready card's write scope may hold: create_cards and promote_card refuse a card above it, and a
   # Ready card above it is split by a replan session into chained cards under it before it starts.
   scopeCap: 20
+  # How many scope narrowings (a Ready card's folder write scope narrowed to the files it needs, by the narrow role)
+  # run at once. Only cards about to start are narrowed; the others wait their turn.
+  scopeNarrowings: 2
   # Delivery waves (ADR 0066): when the lowest milestone with open work has fewer open cards than this, boros promotes
   # the next milestone's near-term backlog cards to Ready by itself. 0 never promotes a wave.
   wavePromoteAt: 3

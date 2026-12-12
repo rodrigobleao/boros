@@ -19,6 +19,7 @@ export const ACTION_LABELS: Record<Role, string> = {
   mechanical: "Mechanical tasks",
   judge: "Judge",
   rescue: "Rescue review round",
+  narrow: "Scope narrowing",
 };
 
 /** The capabilities an entry switches on or off, as the Settings page names them (the context window is a number). */

@@ -150,6 +150,10 @@ export class HeartCardChanges {
         },
         setStatus: (project, card, status) => this.setCardStatus(project, card, status),
         judge: (ask) => this.judge.judge(ask),
+        // Folder narrowings go to the cheap narrow role, a few at a time (FIX-234).
+        narrow: (ask) => this.judge.narrow(ask),
+        narrowLimit: () => this.d.settings.get().scheduler.scopeNarrowings,
+        settled: () => this.wake(),
         recordJudged: (project, card, question, answer) =>
           this.decisions.recordJudged(project, card, question, answer),
         note: (project, text) => this.noteForHead(project, text),
@@ -174,8 +178,9 @@ export class HeartCardChanges {
     statuses: ReadonlySet<CardStatus> = READY_ONLY,
   ): Promise<Card[]> {
     const open = cards.filter((c) => !HEART_CARD.test(c.id) && !this.running.has(`${project.slug}/${c.id}`));
+    // A pass over every card asks no model to narrow a folder (FIX-234): only a card about to start is (freshScope).
     const refreshed = await this.scopeRefresher()
-      .refreshAll(project, open, statuses, writersOf(cards))
+      .refreshAll(project, open, statuses, writersOf(cards), { ask: false })
       .catch((e: unknown) => {
         this.problem(e, `refreshing the write scopes of ${project.slug}`);
         return open;

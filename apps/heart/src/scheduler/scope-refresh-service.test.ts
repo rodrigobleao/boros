@@ -499,3 +499,103 @@ describe("expanded write scopes are narrowed (HEART-114)", () => {
     expect(t.asked).toEqual([]);
   });
 });
+
+describe("scope narrowings are few, cheap and only for cards about to start (FIX-234)", () => {
+  const MOD = ["billing", "carts", "orders", "payments", "refunds", "taxes"].map((m) => `src/mod/${m}.ts`);
+  /** Contested `src/mod/**` cards over a fake default branch, a narrow route that holds until released. */
+  function contested(n: number, extra: Partial<ScopeRefreshDeps> = {}) {
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let running = 0;
+    let most = 0;
+    const narrowed: JudgeAsk[] = [];
+    const t = setup(
+      "/repo/web",
+      async () => {
+        throw new Error("the judge is never asked to narrow");
+      },
+      {
+        history: async () => fakeHistory({}),
+        head: async () => ({ ref: "origin/main", sha: "c0ffee" }),
+        files: () => MOD,
+        firstLines: (_repo, m) => `// ${m}: the first line`,
+        narrow: async (ask) => {
+          narrowed.push(ask);
+          running++;
+          most = Math.max(most, running);
+          await gate;
+          running--;
+          return ask.questions.map((q) => decide(q.id, `Narrow to: ${MOD[0]}`));
+        },
+        ...extra,
+      },
+    );
+    const cards = Array.from({ length: n }, (_, i) =>
+      card({ id: `A-${i + 1}`, title: `Card ${i + 1}`, writeScope: ["src/mod/**"] }),
+    );
+    return { ...t, cards, narrowed, release, most: () => most };
+  }
+
+  it("asks nothing in a pass over the whole Ready list: the folders wait for the card to start", async () => {
+    const t = contested(25);
+    const out = await t.refresher.refreshAll(t.project, t.cards, new Set(["ready"]), t.cards, { ask: false });
+    expect(t.narrowed).toEqual([]);
+    expect(out.every((c) => !t.refresher.pending("app", c.id))).toBe(true);
+    expect(t.refresher.families("app", "A-1").map((f) => f.glob)).toEqual(["src/mod/**"]);
+  });
+
+  it("runs at most scopeNarrowings at once, as many waiting their turn, and holds the next picks back", async () => {
+    let settled = 0;
+    const t = contested(25, {
+      narrowLimit: () => 2,
+      settled: () => {
+        settled++;
+      },
+    });
+    await t.refresher.refreshAll(t.project, t.cards, new Set(["ready"]), t.cards, { ask: false });
+    // The scheduler picks six cards: two are narrowed, two wait their turn, two are held back unasked.
+    const picked = t.cards.slice(0, 6);
+    for (const c of picked) await t.refresher.narrowAtStart(t.project, c);
+    await until(() => t.narrowed.length >= 2);
+    expect(t.refresher.narrowings()).toEqual({ running: 2, waiting: 2, held: 2 });
+    expect(picked.every((c) => t.refresher.pending("app", c.id))).toBe(true);
+    expect(t.cards.slice(6).some((c) => t.refresher.pending("app", c.id))).toBe(false);
+
+    t.release();
+    await until(() => settled >= 4);
+    expect(t.narrowed.map((a) => a.card?.id)).toEqual(["A-1", "A-2", "A-3", "A-4"]);
+    expect(t.most()).toBe(2);
+    // The held cards go back to the scheduler once a slot is free, and are narrowed when it picks them again.
+    expect(picked.every((c) => !t.refresher.pending("app", c.id))).toBe(true);
+    for (const c of picked.slice(4)) await t.refresher.narrowAtStart(t.project, c);
+    await until(() => settled >= 6);
+    expect(t.saved.map((c) => c.writeScope)).toEqual(Array.from({ length: 6 }, () => [MOD[0]]));
+  });
+
+  it("puts the question to the narrow route with the first lines of each file, never to the judge", async () => {
+    const t = contested(2);
+    t.release();
+    const [a] = t.cards;
+    if (!a) throw new Error("no card");
+    await t.refresher.refreshAll(t.project, [a], new Set(["ready"]), t.cards);
+    await until(() => !t.refresher.pending("app", "A-1"));
+    expect(t.asked).toEqual([]);
+    const q = t.narrowed[0]?.questions[0];
+    expect(q?.context).toContain("#### src/mod/orders.ts");
+    expect(q?.context).toContain("// src/mod/orders.ts: the first line");
+  });
+
+  it("narrows by rule, without a session, when the card's text points at exactly one file", async () => {
+    const t = contested(2);
+    const [a] = t.cards;
+    if (!a) throw new Error("no card");
+    const named = { ...a, description: "Fix what the refunds module returns." };
+    const [after] = await t.refresher.refreshAll(t.project, [named], new Set(["ready"]), t.cards);
+    expect(after?.writeScope).toEqual(["src/mod/refunds.ts"]);
+    expect(t.narrowed).toEqual([]);
+    expect(t.refresher.pending("app", "A-1")).toBe(false);
+    expect(t.comments[0]?.body).toContain("narrowed by rule to src/mod/refunds.ts");
+  });
+});

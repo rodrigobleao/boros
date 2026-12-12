@@ -5,6 +5,7 @@ import { Git } from "../git";
 import type { JudgeAsk, JudgeQuestion } from "../judge/judge";
 import type { JudgeAnswer } from "../sessions/protocol";
 import { parseScope } from "./scope";
+import { firstLines, ruleNarrowing } from "./scope-narrow-rule";
 import {
   cardText,
   contestedFolders,
@@ -37,6 +38,17 @@ export interface ScopeRefreshDeps {
   setStatus: (project: Project, card: Card, status: CardStatus) => Promise<void>;
   /** The judge, when there is one: absent, an ambiguous refresh leaves the card as it was and tells the head. */
   judge?: (ask: JudgeAsk) => Promise<JudgeAnswer[]>;
+  /**
+   * The cheap route that narrows a folder write scope (FIX-234): the `narrow` role, answering from the files' first
+   * lines. Absent, the judge narrows.
+   */
+  narrow?: (ask: JudgeAsk) => Promise<JudgeAnswer[]>;
+  /** How many narrowings a model runs at once (scheduler.scopeNarrowings); default 2. */
+  narrowLimit?: () => number;
+  /** The first lines of a family member, quoted to the narrowing; default: read from the checkout. */
+  firstLines?: (repoPath: string, member: string) => string | null;
+  /** A narrowing ended (decided or not): the card may start, and the next one may be asked. */
+  settled?: (project: string) => void;
   recordJudged?: (
     project: Project,
     card: Card,
@@ -132,15 +144,29 @@ async function defaultHead(repoPath: string): Promise<{ ref: string; sha: string
  * change). Each change is posted on the card and goes in the undo log. A deleted path whose successor is not clear,
  * or a card left with no path, is the judge's to decide; until it has, the card does not start.
  */
+/** How a refresh may narrow a folder: `ask` false never opens a model session, it only narrows by text or rule. */
+export interface RefreshOptions {
+  ask?: boolean;
+}
+
 export class ScopeRefresher {
   private readonly asking = new Set<string>();
   private readonly running = new Map<string, Promise<Card>>();
+  /** Narrowing sessions running now, and the narrowings waiting for one to end (FIX-234). */
+  private narrowing = 0;
+  private readonly queued: Array<() => void> = [];
+  /**
+   * Cards the scheduler picked while every narrowing slot and the queue behind them were taken (FIX-234): held out of
+   * planning, like a pending card, until a narrowing ends; then the scheduler picks again among them.
+   */
+  private readonly deferred = new Set<string>();
 
   constructor(private readonly d: ScopeRefreshDeps) {}
 
   /** Whether the judge is deciding the card's write scope: it does not start meanwhile. */
   pending(project: string, card: string): boolean {
-    return this.asking.has(`${project}/${card}`);
+    const key = `${project}/${card}`;
+    return this.asking.has(key) || this.deferred.has(key);
   }
 
   /**
@@ -152,6 +178,7 @@ export class ScopeRefresher {
     cards: Card[],
     statuses: ReadonlySet<CardStatus>,
     writers?: readonly Card[],
+    options: RefreshOptions = {},
   ): Promise<Card[]> {
     const pass = newPass();
     const heads = new Map<string, Promise<{ ref: string; sha: string } | null>>();
@@ -177,7 +204,7 @@ export class ScopeRefresher {
         heads.set(repo.path, head);
       }
       const at = await head;
-      out.push(at ? await this.refresh(project, card, repo.path, at, pass, writers) : card);
+      out.push(at ? await this.refresh(project, card, repo.path, at, pass, writers, options) : card);
     }
     return out;
   }
@@ -190,11 +217,12 @@ export class ScopeRefresher {
     at: { ref: string; sha: string },
     pass: RefreshPass = newPass(),
     writers?: readonly Card[],
+    options: RefreshOptions = {},
   ): Promise<Card> {
     const key = `${project.slug}/${card.id}`;
     const busy = this.running.get(key);
     if (busy) return busy;
-    const run = this.refreshOnce(project, card, repoPath, at, pass, writers).finally(() =>
+    const run = this.refreshOnce(project, card, repoPath, at, pass, writers, options).finally(() =>
       this.running.delete(key),
     );
     this.running.set(key, run);
@@ -242,12 +270,13 @@ export class ScopeRefresher {
     repoPath: string,
     at: { ref: string; sha: string },
     pass: RefreshPass,
-    writers?: readonly Card[],
+    writers: readonly Card[] | undefined,
+    options: RefreshOptions,
   ): Promise<Card> {
     if (closed(card.status)) return card;
     const narrowed = await this.narrowOnce(project, card, repoPath, at, pass);
     const refreshed = await this.refreshSince(project, narrowed, repoPath, at, pass);
-    return this.narrowContested(project, refreshed, repoPath, writers);
+    return this.narrowContested(project, refreshed, repoPath, writers, options);
   }
 
   /**
@@ -255,13 +284,15 @@ export class ScopeRefresher {
    * (`writers`) write is narrowed to the files the card needs, through the same path as a split's folder
    * (narrowAtStart): to the files its text names, or else by the judge, in the background. The card does not start,
    * and so reserves nothing, until the judge has decided (pending). Each folder glob is narrowed once: a folder the
-   * judge keeps is never asked about again.
+   * judge keeps is never asked about again. With `ask` false (the tick's pass over the whole Ready list, FIX-234) the
+   * folders are only recorded and narrowed by text or rule: a model is asked when the card is about to start.
    */
   private async narrowContested(
     project: Project,
     card: Card,
     repoPath: string,
     writers: readonly Card[] | undefined,
+    options: RefreshOptions,
   ): Promise<Card> {
     if (!writers || card.status !== "ready" || this.pending(project.slug, card.id)) return card;
     const files = this.d.files?.(repoPath);
@@ -274,7 +305,7 @@ export class ScopeRefresher {
       JSON.stringify([...asked, ...families.map((f) => f.glob)]),
     );
     this.recordFamilies(project.slug, card, families);
-    return this.narrowAtStart(project, card);
+    return this.narrowAtStart(project, card, options);
   }
 
   /** The folder globs of a card already narrowed or asked about because other cards write in them. */
@@ -406,32 +437,42 @@ export class ScopeRefresher {
 
   /**
    * A card about to start that keeps a split's folder provisionally (HEART-114): narrowed to the successors its text
-   * names now, or else by the judge, in the background; the card does not start until it has decided (pending). The
-   * judge's reason is posted on the card, recorded as its decision and in the undo log. Resolves with the card.
+   * names now, or to the one member its text points at by rule (FIX-234), or else by a model, in the background; the
+   * card does not start until it has decided (pending). At most `narrowLimit` models narrow at once: the others wait
+   * their turn, still pending. The reason is posted on the card, recorded as its decision and in the undo log.
+   * With `ask` false no model is asked: the folder stays recorded for when the card starts. Resolves with the card.
    */
-  async narrowAtStart(project: Project, card: Card): Promise<Card> {
+  async narrowAtStart(project: Project, card: Card, options: RefreshOptions = {}): Promise<Card> {
     const families = this.families(project.slug, card.id).filter((f) => card.writeScope.includes(f.glob));
     if (families.length === 0) return card;
     const text = narrowScope(card.writeScope, cardText(card), families);
     const named = text.narrowings.filter((n) => n.kind === "narrowed");
-    if (named.length > 0) {
-      const updated = await this.apply(
-        project,
-        card,
-        text.scope,
-        describeNarrowings(named),
-        "boros narrowed",
-      );
+    let scope = text.scope;
+    const lines = describeNarrowings(named);
+    for (const f of families) {
+      if (named.some((n) => n.glob === f.glob)) continue;
+      const rule = ruleNarrowing(card, f);
+      if (!rule) continue;
+      scope = replaceEntry(scope, f.glob, [rule.member]);
+      lines.push(`${f.glob}: narrowed by rule to ${rule.member}: ${rule.why}`);
+    }
+    if (lines.length > 0) {
+      const updated = await this.apply(project, card, scope, lines, "boros narrowed");
       if (!updated) return this.d.current?.(project.slug, card.id) ?? card;
       this.rememberNarrowed(project.slug, card, updated);
       this.recordFamilies(project.slug, updated, []);
-      if (named.length === families.length) return updated;
-      return this.narrowAtStart(project, updated);
+      if (lines.length === families.length) return updated;
+      return this.narrowAtStart(project, updated, options);
     }
+    if (options.ask === false) return card;
     const key = `${project.slug}/${card.id}`;
-    if (this.asking.has(key)) return card;
+    if (this.asking.has(key) || this.deferred.has(key)) return card;
+    if (this.full()) {
+      this.deferred.add(key);
+      return card;
+    }
     this.asking.add(key);
-    void this.judgeFamilies(project, card, families)
+    void this.inTurn(() => this.judgeFamilies(project, card, families))
       .catch((e: unknown) =>
         this.d.warn(
           `The judge's narrowing of ${card.id}'s write scope failed: ${e instanceof Error ? e.message : String(e)}`,
@@ -441,12 +482,53 @@ export class ScopeRefresher {
       .finally(() => {
         this.d.db.run("DELETE FROM kv WHERE key = ?", familiesKey(project.slug, card.id));
         this.asking.delete(key);
+        // A slot is free: the cards held meanwhile go back to the scheduler, which picks the next ones.
+        this.deferred.clear();
+        this.d.settled?.(project.slug);
       });
     return card;
   }
 
+  /** How many narrowings run now, wait for a slot, and were held back for want of one (FIX-234). */
+  narrowings(): { running: number; waiting: number; held: number } {
+    return { running: this.narrowing, waiting: this.queued.length, held: this.deferred.size };
+  }
+
+  /**
+   * Whether a narrowing asked now would wait behind a full queue: `narrowLimit` run and as many wait. Without a model
+   * to ask, never.
+   */
+  private full(): boolean {
+    if (!this.d.narrow && !this.d.judge) return false;
+    return this.narrowing + this.queued.length >= 2 * this.limit();
+  }
+
+  private limit(): number {
+    return Math.max(1, this.d.narrowLimit?.() ?? 2);
+  }
+
+  /**
+   * Run a narrowing when one of the `narrowLimit` slots is free (FIX-234), in the order asked. Without a model to ask,
+   * nothing is opened: it runs at once.
+   */
+  private async inTurn(work: () => Promise<void>): Promise<void> {
+    if (!this.d.narrow && !this.d.judge) return work();
+    if (this.narrowing >= this.limit()) await new Promise<void>((resolve) => this.queued.push(resolve));
+    this.narrowing++;
+    try {
+      await work();
+    } finally {
+      this.narrowing--;
+      this.queued.shift()?.();
+    }
+  }
+
   /** The judge's question for each provisional family of a card. */
-  static familyQuestions(card: Card, families: Family[]): JudgeQuestion[] {
+  static familyQuestions(
+    card: Card,
+    families: Family[],
+    lines: (member: string) => string | null = () => null,
+  ): JudgeQuestion[] {
     return families.map((f, i) => ({
       id: `f${i + 1}`,
       text: [
@@ -457,15 +539,22 @@ export class ScopeRefresher {
         "",
         ...f.members.map((m) => `- ${m}`),
       ].join("\n"),
+      context: excerpts(f.members, lines),
       options: [...f.members.map((m) => `${NARROW}: ${m}`), keepGlob(f.glob)],
       kind: "write-scope",
     }));
   }
 
   private async judgeFamilies(project: Project, card: Card, families: Family[]): Promise<void> {
-    const questions = ScopeRefresher.familyQuestions(card, families);
-    const answers = this.d.judge
-      ? await this.d.judge({ project, card, risk: card.risk, questions })
+    const repoPath = project.repos.find((r) => r.name === card.repo)?.path;
+    const read = this.d.firstLines ?? firstLines;
+    const questions = ScopeRefresher.familyQuestions(card, families, (m) =>
+      repoPath ? read(repoPath, m) : null,
+    );
+    // The cheap narrowing route (FIX-234), or the judge where boros has none.
+    const ask = this.d.narrow ?? this.d.judge;
+    const answers = ask
+      ? await ask({ project, card, risk: card.risk, questions })
       : questions.map((q): JudgeAnswer => ({ id: q.id, verdict: "user", why: "boros has no judge" }));
     let scope = [...card.writeScope];
     const lines: string[] = [];
@@ -491,13 +580,7 @@ export class ScopeRefresher {
         lines.push(`${family.glob}: kept, decided by the judge: ${a.rationale}`);
         continue;
       }
-      const at = scope.indexOf(family.glob);
-      const rest = scope.filter((p) => p !== family.glob);
-      scope = [
-        ...rest.slice(0, Math.max(0, at)),
-        ...to.filter((p) => !rest.includes(p)),
-        ...rest.slice(Math.max(0, at)),
-      ];
+      scope = replaceEntry(scope, family.glob, to);
       lines.push(`${family.glob}: narrowed to ${to.join(", ")}, decided by the judge: ${a.rationale}`);
     }
     if (left.length > 0) {
@@ -725,6 +808,26 @@ export class ScopeRefresher {
 }
 
 const NARROW = "Narrow to";
+
+/** A scope with `entry` replaced, in its place, by `to` (paths it already holds are not repeated). */
+function replaceEntry(scope: string[], entry: string, to: string[]): string[] {
+  const at = scope.indexOf(entry);
+  const rest = scope.filter((p) => p !== entry);
+  return [
+    ...rest.slice(0, Math.max(0, at)),
+    ...to.filter((p) => !rest.includes(p)),
+    ...rest.slice(Math.max(0, at)),
+  ];
+}
+
+/** The first lines of each member, quoted with a narrowing question: all a narrowing reads of the files. */
+function excerpts(members: string[], lines: (member: string) => string | null): string | undefined {
+  const parts = members.flatMap((m) => {
+    const head = lines(m);
+    return head ? [`#### ${m}`, "~~~", head, "~~~"] : [];
+  });
+  return parts.length > 0 ? ["First lines of each file:", ...parts].join("\n") : undefined;
+}
 const keepGlob = (glob: string): string => `Keep ${glob}`;
 
 /**

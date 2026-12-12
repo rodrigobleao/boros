@@ -1,4 +1,7 @@
-import type { Card, Project, Risk } from "@boros/shared";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Card, Project, Risk, Role } from "@boros/shared";
 import { preferencesBrief } from "../decisions/format";
 import type { DecisionLedger } from "../decisions/ledger";
 import type { Instructions } from "../sessions/instructions";
@@ -52,6 +55,33 @@ export interface JudgeDeps {
   now?: () => Date;
 }
 
+/**
+ * The scope narrowing's own instructions (FIX-234): short, with nothing of the project, since it answers only from
+ * the card and the files' first lines its questions quote.
+ */
+export const NARROW_INSTRUCTIONS = [
+  "You narrow a card's write scope for boros: the card's folder glob holds many files, and the card should list only",
+  "the files it will change. Decide from the card and the first lines of each file quoted with the question; do not",
+  "read files or run commands. When the card plainly needs most of the folder, keep the folder.",
+  "",
+  "Answer with one ```boros-judgement block holding",
+  '{"answers": [{"id": "<question id>", "verdict": "decide", "choice": "<one of the options, or Narrow to: <path>, <path>>",',
+  '"rationale": "<one sentence>", "confidence": "low|medium|high", "reversalCost": "low", "door": "two-way"}]}',
+  "one answer per question id.",
+].join("\n");
+
+/** How a question is put to a model: the judge's route, or the cheap narrowing's. */
+interface Route {
+  role: Role;
+  title: string;
+  instructions: (project: Project) => string;
+  /** The folder the session runs in; null: the project's checkout (its own rules load from it). */
+  cwd: string | null;
+  inspector: boolean;
+  /** The prompt's first line for a card's question. */
+  lead: (card: Card) => string;
+}
+
 /** A card as the judge reads it: what it must do and may touch. */
 export function cardFacts(card: Card): string {
   return [
@@ -93,7 +123,16 @@ export class Judge {
         guarded.set(q.id, { id: q.id, verdict: "user", why: `It asks for ${kind}: only the user decides.` });
     }
     const open = ask.questions.filter((q) => !guarded.has(q.id));
-    const answered = open.length > 0 ? await this.ask(ask, open) : [];
+    const route: Route = {
+      role: "judge",
+      title: ask.card ? `Judge ${ask.card.id}` : "Judge interview",
+      instructions: (project) => this.d.instructions.judge(this.d.projectFacts(project)),
+      cwd: null,
+      inspector: true,
+      lead: (card) =>
+        `The fang of ${card.id} asks the question below. Its transcript is not given: judge from the card.`,
+    };
+    const answered = open.length > 0 ? await this.ask(ask, open, route) : [];
     return ask.questions.map((q) => {
       const g = guarded.get(q.id);
       if (g) return g;
@@ -106,7 +145,30 @@ export class Judge {
     });
   }
 
-  private async ask(ask: JudgeAsk, questions: JudgeQuestion[]): Promise<JudgeAnswer[]> {
+  /**
+   * A card's write scope narrowed to the files it needs (FIX-234): put to the cheap `narrow` role instead of the
+   * judge, in an empty folder, without inspector tools or the project's rules: the questions quote each file's first
+   * lines, which is all it reads. A choice is checked by the caller against the listed files, like the judge's.
+   */
+  async narrow(ask: JudgeAsk): Promise<JudgeAnswer[]> {
+    if (ask.questions.length === 0) return [];
+    const empty = mkdtempSync(join(tmpdir(), "boros-narrow-"));
+    try {
+      return await this.ask(ask, ask.questions, {
+        role: "narrow",
+        title: ask.card ? `Narrow ${ask.card.id}'s write scope` : "Narrow a write scope",
+        instructions: () => NARROW_INSTRUCTIONS,
+        cwd: empty,
+        inspector: false,
+        lead: (card) =>
+          `Narrow ${card.id}'s write scope: answer from the card and the files' first lines below.`,
+      });
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  }
+
+  private async ask(ask: JudgeAsk, questions: JudgeQuestion[], route: Route): Promise<JudgeAnswer[]> {
     const { project, card } = ask;
     const repo = project.repos.find((r) => r.name === card?.repo) ?? project.repos[0];
     if (!repo) return [];
@@ -115,23 +177,24 @@ export class Judge {
       session = this.d.sessions.start({
         project: project.slug,
         kind: "judge",
-        role: "judge",
+        role: route.role,
         risk: ask.risk,
-        title: card ? `Judge ${card.id}` : "Judge interview",
+        title: route.title,
         cardId: card?.id ?? null,
         // The project's main checkout, read-only: the runtime loads the project's own rules from it.
-        cwd: repo.path,
+        cwd: route.cwd ?? repo.path,
         level: "investigator",
-        instructions: this.d.instructions.judge(this.d.projectFacts(project)),
+        instructions: route.instructions(project),
         readDirs: [],
         skillDirs: [],
         allowWebSearch: false,
+        ...(route.inspector ? {} : { inspector: false as const }),
       });
       const kinds = [...new Set(questions.flatMap((q) => (q.kind ? [q.kind] : [])))];
       const prefs = kinds.length === 1 ? this.d.ledger.preferences(kinds[0]) : this.d.ledger.preferences();
       const prompt = [
         card
-          ? `The fang of ${card.id} asks the question below. Its transcript is not given: judge from the card.`
+          ? route.lead(card)
           : "The project's head asks the user these interview questions. Answer them for the user.",
         "",
         card ? cardFacts(card) : "",

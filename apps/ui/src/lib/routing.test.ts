@@ -36,6 +36,7 @@ const matrix: RoutingMatrix = {
   mechanical: row({ default: ["haiku"] }),
   judge: row(),
   rescue: row({ default: ["fable", "opus"] }),
+  narrow: row({ default: ["haiku", "sonnet"] }),
 };
 const ai = (id: string, runtime: AiEntry["runtime"] = "claude"): AiEntry => ({
   id,
@@ -79,6 +80,11 @@ describe("the routing matrix editor", () => {
     expect(cellName("rescue", null)).toBe("Rescue review round · row default");
     const { chain } = cellChain(matrix, "rescue", "high");
     expect(setCell(matrix, "rescue", null, moveLink(chain, 1, -1)).rescue.default).toEqual(["opus", "fable"]);
+  });
+
+  it("shows the scope narrowing row on its cheap chain (FIX-234)", () => {
+    expect(cellName("narrow", null)).toBe("Scope narrowing · row default");
+    expect(cellChain(matrix, "narrow", "high").chain).toEqual(["haiku", "sonnet"]);
   });
 
   it("names the cells that use an AI before removing it", () => {

@@ -151,6 +151,7 @@ describe("figures for the routing matrix", () => {
     mechanical: row(["a"]),
     judge: row(["a"]),
     rescue: row(["a"]),
+    narrow: row(["a"]),
   };
   const ais = [
     { id: "a", runtime: "claude" as const, model: "opus" },
@@ -162,7 +163,8 @@ describe("figures for the routing matrix", () => {
   it("lists each AI for each role whose cells name it", () => {
     expect(found.filter((p) => p.ai === "b").map((p) => p.role)).toEqual(["fang"]);
     expect(found.some((p) => p.ai === "unused")).toBe(false);
-    expect(found.filter((p) => p.ai === "a")).toHaveLength(9);
+    // One per role: every row names `a` (the narrow role joined them in FIX-234).
+    expect(found.filter((p) => p.ai === "a")).toHaveLength(10);
   });
 
   it("answers an AI with no data with no samples and unknown figures", () => {
