@@ -1,10 +1,19 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { deployGuard, MAX_BOOT_ATTEMPTS } from "./deploy-guard";
-import { DEPLOY_FILE, keepEnding, pnpmInstall, stepResult, Updater } from "./updater";
+import {
+  BACKUPS_DIR,
+  backupBeforeUpdate,
+  DEPLOY_FILE,
+  keepEnding,
+  pnpmInstall,
+  stepResult,
+  Updater,
+} from "./updater";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
@@ -607,6 +616,81 @@ describe("batched self-updates (FIX-75)", () => {
     s.busy = false;
     expect(await u.maybeUpdate()).toBe("restarting");
     expect(s.checkpoints).toBe(0);
+  });
+});
+
+describe("the state database backup before an update (HEART-180)", () => {
+  /** A WAL state database in `home`, kept open like the heart keeps it, with `rows` rows. */
+  function stateDb(home: string, rows: number): DatabaseSync {
+    const db = new DatabaseSync(join(home, "state.db"));
+    db.exec("PRAGMA journal_mode = WAL; CREATE TABLE cards (id TEXT PRIMARY KEY)");
+    const insert = db.prepare("INSERT INTO cards (id) VALUES (?)");
+    for (let i = 0; i < rows; i++) insert.run(`APP-${i}`);
+    return db;
+  }
+  const backups = (home: string) => readdirSync(join(home, BACKUPS_DIR)).sort();
+  const count = (file: string) => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      return (db.prepare("SELECT count(*) AS n FROM cards").get() as { n: number }).n;
+    } finally {
+      db.close();
+    }
+  };
+
+  it("writes a consistent backup of the state database to the backups folder before restarting onto the update", async () => {
+    const c = checkout();
+    const db = stateDb(c.home, 5);
+    try {
+      const t = updater(c);
+      t.u.merged(boros(c.repo));
+      expect(await t.u.maybeUpdate()).toBe("restarting");
+      const files = backups(c.home);
+      expect(files).toHaveLength(1);
+      expect(files[0]).toMatch(/^state\.pre-update\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.db$/);
+      // Rows still in the WAL of the open connection are in the copy.
+      expect(count(join(c.home, BACKUPS_DIR, files[0] as string))).toBe(5);
+      expect(t.notes.filter((n) => n.includes("backup"))).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps the last 3 pre-update backups and leaves the daily ones alone", () => {
+    const home = tempDir("backup");
+    const db = stateDb(home, 1);
+    try {
+      mkdirSync(join(home, BACKUPS_DIR));
+      const daily = "state.daily.2026-01-01T00-00-00-000Z.db";
+      writeFileSync(join(home, BACKUPS_DIR, daily), "");
+      const made = [1, 2, 3, 4, 5].map((h) =>
+        backupBeforeUpdate({ home, now: new Date(Date.UTC(2026, 11, 12, h)) }),
+      );
+      expect(backups(home)).toEqual(
+        [daily, ...made.slice(2).map((f) => (f as string).split("/").pop() as string)].sort(),
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  it("does not back up when there is no state database yet", () => {
+    const home = tempDir("backup");
+    expect(backupBeforeUpdate({ home, now: new Date() })).toBeNull();
+    expect(existsSync(join(home, BACKUPS_DIR))).toBe(false);
+  });
+
+  it("still updates when the backup fails, and says so", async () => {
+    const c = checkout();
+    writeFileSync(join(c.home, "state.db"), "not a database");
+    const t = updater(c);
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(t.restarts()).toBe(1);
+    expect(t.notes.some((n) => n.startsWith("boros updates without a fresh backup: cannot back up"))).toBe(
+      true,
+    );
+    expect(readdirSync(join(c.home, BACKUPS_DIR))).toEqual([]);
   });
 });
 

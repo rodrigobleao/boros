@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { BOROS_SLUG, type EventName, type Project } from "@boros/shared";
 import { execa } from "execa";
 import { Git } from "../git";
@@ -662,6 +663,7 @@ export class Updater {
     const why = this.plan?.why ?? "boros cannot attach them to the new heart";
     logMove(this.d.home, `${dir} is ready at ${tag}`);
     await this.settle(replaces);
+    this.backUpState();
     const from = this.bootCommit ?? (await git.head());
     const switched = switchService(service, { from: this.d.repoDir, to: dir, home: this.d.home });
     if (!switched.ok) return this.retryMigration(`it cannot point its agent at ${dir}: ${switched.why}`);
@@ -844,6 +846,26 @@ export class Updater {
     return tries;
   }
 
+  /**
+   * Backs up the state database right before the restart onto new code, whose migrations may change it (ADR 0041).
+   * A failed backup is reported but does not stop the update: boros must keep updating itself, and the watchdog's
+   * daily backups remain.
+   */
+  private backUpState(): void {
+    try {
+      backupBeforeUpdate({ home: this.d.home, now: new Date(this.now()) });
+    } catch (e) {
+      this.d.notify(
+        "heart.problem",
+        "boros updates without a fresh backup",
+        keepEnding(
+          `${e instanceof Error ? e.message : String(e)}. The update goes on; the daily backups remain.`,
+          300,
+        ),
+      );
+    }
+  }
+
   private fail(why: string): "failed" {
     this.d.notify("heart.problem", "boros did not update itself", keepEnding(why, 300));
     return "failed";
@@ -933,6 +955,7 @@ export class Updater {
     if (!b.ok) return refuse(`the UI does not build: ${b.output.slice(-200)}`);
 
     await this.settle(replaces);
+    this.backUpState();
     const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0, ...(release ?? {}) };
     writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
     this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${toName}.${this.waitNote()}`);
@@ -940,6 +963,52 @@ export class Updater {
     this.d.restart();
     return "restarting";
   }
+}
+
+/** The folder of the data folder that holds the state database's backups (ADR 0041, shared with the watchdog). */
+export const BACKUPS_DIR = "backups";
+/** How many pre-update backups are kept. */
+export const PRE_UPDATE_BACKUPS_KEPT = 3;
+/** The watchdog's naming (apps/watchdog/src/backup.ts): `state.pre-update.<ISO time with - for : and .>.db`. */
+const PRE_UPDATE_NAME = /^state\.pre-update\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.db$/;
+
+/**
+ * Writes a consistent copy of `<home>/state.db` to `<home>/backups/state.pre-update.<time>.db` with `VACUUM INTO`
+ * (one read transaction, while the heart keeps writing), under a temporary name renamed when complete, then keeps
+ * only the newest PRE_UPDATE_BACKUPS_KEPT pre-update backups; the watchdog's daily ones are left alone. Returns the
+ * backup's path, or null when there is no database yet. Throws with the files and SQLite's error when it fails.
+ */
+export function backupBeforeUpdate(o: { home: string; now: Date }): string | null {
+  const dbFile = join(o.home, "state.db");
+  if (!existsSync(dbFile)) return null;
+  const dir = join(o.home, BACKUPS_DIR);
+  mkdirSync(dir, { recursive: true });
+  const name = `state.pre-update.${o.now.toISOString().replace(/[:.]/g, "-")}.db`;
+  const file = join(dir, name);
+  const partial = `${file}.partial`;
+  rmSync(partial, { force: true });
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(dbFile, { readOnly: true, timeout: 30_000 });
+    db.prepare("VACUUM INTO ?").run(partial);
+    db.close();
+    db = null;
+    renameSync(partial, file);
+  } catch (e) {
+    try {
+      db?.close();
+    } finally {
+      rmSync(partial, { force: true });
+    }
+    throw new Error(`cannot back up ${dbFile} to ${file}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const old = readdirSync(dir)
+    .filter((n) => PRE_UPDATE_NAME.test(n))
+    .sort()
+    .reverse()
+    .slice(PRE_UPDATE_BACKUPS_KEPT);
+  for (const n of old) rmSync(join(dir, n), { force: true });
+  return file;
 }
 
 /** How a step of an update (install, smoke test, UI build) ended; on a failure, `output` ends with how it ended. */
