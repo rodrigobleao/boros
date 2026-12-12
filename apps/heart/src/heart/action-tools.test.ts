@@ -98,14 +98,120 @@ describe("head actions as tools", () => {
   });
 });
 
+/** A head whose model calls `calls` as tools in every turn before it answers, and answers with `reply`. */
+function actingHead(calls: Array<{ tool: string; input: unknown }>, reply = "ok") {
+  const env = setup({
+    inspect: (opts) => (opts.level === "planner" ? calls : undefined),
+    respond: (opts) =>
+      opts.level === "planner"
+        ? reply
+        : opts.level === "investigator"
+          ? approve
+          : report("done", { lessons: [] }),
+  });
+  const head = env.heart.head("app");
+  /** What each tool call of the head answered, in order. */
+  const answers = (): string[] => env.fake.inspections.map((i) => i.output);
+  const heartTurn = async (): Promise<void> => {
+    const info = env.heart.sessions.get(head.id);
+    if (!info) throw new Error("the head is gone");
+    await env.heart.headTurn(info, "A detector woke you.", "heart", { round: 0 });
+  };
+  const eat = () => env.heart.economy.eatState("app");
+  return { ...env, head, answers, heartTurn, eat };
+}
+
+const NOT_ASKED = /a head may bask app only when the user asks/;
+const bask = { tool: "boros_run_command", input: { command: "bask" } };
+const failing = { tool: "boros_cancel_card", input: { card: "APP-99", reason: "gone" } };
+const block = (action: object): string => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+
 describe("whether the user asked, for a tool action", () => {
-  it("runs bask in a turn of the user's message and refuses it in a turn the heart started", async () => {
-    const t = await headTools();
-    // The head's tool call happens while its turn streams: the tool message precedes the reply.
+  it("runs a command called as a tool while the turn of the user's message streams", async () => {
+    const t = actingHead([bask]);
+    await t.heart.chat(t.head.id, "bask please");
+    expect(t.answers()).toHaveLength(1);
+    expect(t.answers()[0]).not.toMatch(NOT_ASKED);
+    expect(t.eat()).toMatchObject({ state: "paused", reason: "bask" });
+  });
+
+  it("refuses a command called as a tool in a turn the heart started, also right after the user's turn", async () => {
+    const t = actingHead([bask]);
+    await t.heart.chat(t.head.id, "bask please");
+    t.heart.economy.setEat("app", "idle", null);
+    await t.heartTurn();
+    expect(t.answers()).toHaveLength(2);
+    expect(t.answers()[1]).toMatch(NOT_ASKED);
+    expect(t.eat().state).toBe("idle");
+  });
+
+  it("runs the user's command called after a tool action that failed in the same turn", async () => {
+    const t = actingHead([failing, bask]);
+    await t.heart.chat(t.head.id, "cancel APP-99 and bask");
+    const [failed, basked] = t.answers();
+    expect(failed).toMatch(/APP-99/);
+    // The failure's note is in the chat before the command runs.
+    expect(
+      t.heart.sessions.messages(t.head.id).some((m) => m.role === "system" && /APP-99/.test(m.text)),
+    ).toBe(true);
+    expect(basked).not.toMatch(NOT_ASKED);
+    expect(t.eat()).toMatchObject({ state: "paused", reason: "bask" });
+  });
+
+  it("refuses the head's command called after a failed tool action in a turn the heart started", async () => {
+    const t = actingHead([failing, bask]);
     const info = t.heart.sessions.get(t.head.id);
     expect(info).toBeDefined();
-    expect(await t.call("boros_run_command", { command: "bask" })).not.toMatch(/only when the user asks/);
-    if (info) await t.heart.headTurn(info, "A detector woke you.", "heart", { round: 0 });
-    expect(await t.call("boros_run_command", { command: "bask" })).toMatch(/only when the user asks/);
+    await t.heartTurn();
+    expect(t.answers()[1]).toMatch(NOT_ASKED);
+    expect(t.eat().state).not.toBe("paused");
+  });
+});
+
+describe("whether the user asked, for a block action", () => {
+  const blocks = [
+    block({ action: "cancel_card", card: "APP-99", reason: "gone" }),
+    block({ action: "run_command", command: "bask" }),
+  ].join("\n");
+  const said = (t: ReturnType<typeof actingHead>, what: RegExp): boolean =>
+    t.heart.sessions.messages(t.head.id).some((m) => m.role === "system" && what.test(m.text));
+
+  it("runs the user's command written after a block that failed in the same message", async () => {
+    const t = actingHead([], blocks);
+    await t.heart.chat(t.head.id, "cancel APP-99 and bask");
+    await t.heart.idle();
+    expect(said(t, /cancel_card failed: .*APP-99/)).toBe(true);
+    expect(said(t, NOT_ASKED)).toBe(false);
+    expect(t.eat()).toMatchObject({ state: "paused", reason: "bask" });
+  });
+
+  it("refuses the head's command written after a failed block in a turn the heart started", async () => {
+    const t = actingHead([], blocks);
+    await t.heartTurn();
+    await t.heart.idle();
+    expect(said(t, /cancel_card failed: .*APP-99/)).toBe(true);
+    expect(said(t, NOT_ASKED)).toBe(true);
+    expect(t.eat().state).not.toBe("paused");
+  });
+
+  it("keeps the answer with the batch, so a restart's recovery runs the user's command after a failed action", async () => {
+    const t = actingHead([], "ok");
+    await t.heart.chat(t.head.id, "cancel APP-99 and bask");
+    // The batch as the user's turn left it when the heart went down, and a heart turn's message after it in the chat.
+    const id = t.heart.openBatch(
+      "app",
+      t.head.id,
+      [
+        { action: { action: "cancel_card", card: "APP-99", reason: "gone" } },
+        { action: { action: "run_command", command: "bask", offer: false } },
+      ],
+      false,
+      t.heart.userAskedIn(t.head.id),
+    );
+    t.heart.liveBatches.delete(id);
+    t.heart.sessionMessage("app", t.head.id, "boros restarted.");
+    await t.heart.resumeBatch(id);
+    expect(said(t, NOT_ASKED)).toBe(false);
+    expect(t.eat()).toMatchObject({ state: "paused", reason: "bask" });
   });
 });

@@ -214,14 +214,27 @@ export class HeartCommands {
 
   /**
    * Did the user ask for what the head does now in this chat (FIX-232)? True when the head's turn being acted on
-   * answers a message of the user's: the message that started the turn is the user's. A turn the heart started (a
-   * detector's wake-up, a command's report, an interview) answers a message of the heart's. The turn's own replies
-   * and tool calls are skipped, so it reads the same mid-turn (an action tool, HEART-133) as after the reply.
+   * answers a message of the user's. A turn the heart started (a detector's wake-up, a command's report, an
+   * interview) answers a message of the heart's.
+   *
+   * Who started a turn is what the session manager recorded when it was sent (HEART-133), never a guess from the
+   * chat: an action tool runs before the head's reply is kept, and the heart's own notes (a failed, refused or
+   * skipped action) land in the chat between the actions of one turn. `turn` says which turn is acted on: the one
+   * that `ended` (its reply's blocks) or the one `running` (a tool called in it). A batch asks once, when it opens,
+   * and keeps the answer for all its actions, also across a restart.
    */
-  userAskedIn(this: Heart, sessionId: string | undefined): boolean {
+  userAskedIn(this: Heart, sessionId: string | undefined, turn: "ended" | "running" = "ended"): boolean {
     if (!sessionId) return false;
+    const ended = this.sessions.turnSource(sessionId, "ended");
+    if (turn === "running") {
+      // No turn of this process to go by (boros restarted under it): the eat state stays as the user left it.
+      return (this.sessions.turnSource(sessionId, "running") ?? ended) === "user";
+    }
+    if (ended) return ended === "user";
+    // A reply of before a restart: the message before the head's latest reply, its tool calls aside.
     const messages = this.sessions.messages(sessionId);
     let i = messages.length - 1;
+    while (i >= 0 && messages[i]?.role !== "assistant") i--;
     while (i >= 0 && (messages[i]?.role === "assistant" || messages[i]?.role === "tool")) i--;
     return i >= 0 && messages[i]?.role === "user";
   }

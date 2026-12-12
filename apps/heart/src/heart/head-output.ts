@@ -42,7 +42,9 @@ export class HeartHeadOutput {
       sessionId !== undefined && this.sessions.chatMode(sessionId) === "autonomous" ? sessionId : null;
     // Persisted before the first one runs: each gets a result, also across a restart (FIX-104).
     const batch =
-      blocks.length > 0 ? this.openBatch(projectSlug, sessionId, inRunOrder(blocks), reporting) : null;
+      blocks.length > 0
+        ? this.openBatch(projectSlug, sessionId, inRunOrder(blocks), reporting, this.userAskedIn(sessionId))
+        : null;
     // A card this message cancels is being replaced: a new card of it never joins it (HEART-109).
     const done = replacing(
       this,
@@ -216,13 +218,15 @@ export class HeartHeadOutput {
     action: HeadAction,
     origin?: string,
     assigned = new Map<string, string>(),
+    /** Whether the user asked for it (FIX-232), as its batch recorded; without, read from the chat's last turn. */
+    asked?: boolean,
   ): Promise<void> {
     // One batch at a time per project, so the issues of two chats are not interleaved.
     if (action.action === "create_cards")
       return this.serialized(`create:${action.project ?? projectSlug ?? ""}`, () =>
-        this.executeNow(projectSlug, action, origin, assigned),
+        this.executeNow(projectSlug, action, origin, assigned, asked),
       );
-    return this.executeNow(projectSlug, action, origin, assigned);
+    return this.executeNow(projectSlug, action, origin, assigned, asked);
   }
 
   async serialized<T>(this: Heart, key: string, fn: () => Promise<T>): Promise<T> {

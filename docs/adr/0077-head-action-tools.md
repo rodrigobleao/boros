@@ -19,7 +19,11 @@ made, a refusal's reason). ADR 0049 gave heads in-process tools, but decided the
 - A tool call runs as a persisted one-action batch, exactly like a block: the same checks, undo log and digest, and
   the same recovery after a restart. It returns the result, the reason of a refusal or failure, or that the action
   waits for the user's confirmation and runs when they confirm. `boros_create_cards` returns the new cards' ids.
-- Whether the user asked for an action (FIX-232) is read from the message that started the turn, for blocks and tools.
+- Whether the user asked for an action (FIX-232) is who started the turn it comes from, which the session manager
+  records when it sends the turn (`SessionManager.turnSource`): the turn in progress for a tool, the turn that ended
+  for its reply's blocks. A batch reads it once, when it opens, and keeps it with each action, so the heart's own
+  notes in the chat (a failed, refused or skipped action) and a restart never change it. It is never guessed from
+  the chat's messages, except for a batch stored before this decision.
 - A runtime that cannot expose tools keeps the fenced blocks, which stay valid for every head.
 
 ## Consequences

@@ -17,6 +17,8 @@ type ActionState = "pending" | "running" | "waiting" | "done" | "failed" | "not_
 const StoredCards = z.object({ changes: z.array(z.string()), names: z.array(z.string()) });
 const StoredBlocker = z.object({ name: z.string(), why: z.string(), cards: StoredCards });
 const StoredAssigned = z.array(z.tuple([z.string(), z.string()]));
+/** An action as its row keeps it until it ends, with whether the user asked for it (absent before HEART-133). */
+const StoredBlock = z.object({ action: HeadAction, asked: z.boolean().optional() });
 
 interface BatchRow {
   id: string;
@@ -71,6 +73,11 @@ export class HeartHeadBatches {
     sessionId: string | undefined,
     blocks: HeadBlock[],
     reporting: boolean,
+    /**
+     * Whether the user asked for these actions (FIX-232): read once, from the turn they come from, and kept with each
+     * action, so neither a note the heart writes in the chat while the batch runs nor a restart changes it.
+     */
+    asked: boolean,
   ): string {
     const id = randomUUID();
     const db = this.d.db;
@@ -96,7 +103,7 @@ export class HeartHeadBatches {
           id,
           position,
           blockName(block),
-          refused ? "" : JSON.stringify(block),
+          refused ? "" : JSON.stringify({ ...block, asked }),
           refused ? "not_run" : "pending",
           refused ? block.refused : null,
           refused ? JSON.stringify({ name: block.name, why: block.refused, cards: block.cards }) : null,
@@ -155,7 +162,14 @@ export class HeartHeadBatches {
     sessionId: string,
     action: HeadAction,
   ): Promise<string> {
-    const id = this.openBatch(project, sessionId, [{ action }], false);
+    // Called in the head's turn: whether the user asked is that turn's, read before anything else lands in the chat.
+    const id = this.openBatch(
+      project,
+      sessionId,
+      [{ action }],
+      false,
+      this.userAskedIn(sessionId, "running"),
+    );
     const done = replacing(this, action.action === "cancel_card" ? [`${project}/${action.card}`] : []);
     try {
       const outcome = await this.runBatch(id).finally(done);
@@ -195,7 +209,10 @@ export class HeartHeadBatches {
     const project = batch.project;
     const sessionId = batch.session_id ?? undefined;
     const interrupted = row.state === "running";
-    const requested = HeadAction.parse(JSON.parse(row.block).action);
+    const stored = StoredBlock.parse(JSON.parse(row.block));
+    const requested = stored.action;
+    // A batch of before HEART-133 kept no answer: it is read from the chat, as it was then.
+    const asked = stored.asked ?? this.userAskedIn(sessionId);
     // Later actions name this message's new cards by placeholder; create_cards resolves its own.
     let action = resolveActionRefs(requested, assigned);
     const sent = actionCards(requested);
@@ -245,7 +262,7 @@ export class HeartHeadBatches {
       if (!action.offer) {
         this.startAction(row);
         // Only a turn that answers the user's message may change the eat state (FIX-232).
-        const result = await this.runForHead(project, action, this.userAskedIn(sessionId));
+        const result = await this.runForHead(project, action, asked);
         outcome.results.push(result);
         const bad = result.startsWith(`${commandLine(action)} failed:`);
         this.endAction(row, bad ? "failed" : "done", result);
@@ -280,7 +297,7 @@ export class HeartHeadBatches {
       // Run at once (ADR 0026); a head that names cards the project does not have is told so.
       const unknown = this.unknownCards(project, action, [...assigned.values()]);
       if (unknown) this.noteForHead(project, unknown.trim(), sessionId);
-      await this.execute(project, action, sessionId, assigned);
+      await this.execute(project, action, sessionId, assigned, asked);
       this.endAction(row, "done");
     } catch (e) {
       const ids = action.action === "create_cards" ? action.cards.map((c) => c.id) : [];
