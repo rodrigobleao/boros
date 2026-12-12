@@ -1,4 +1,5 @@
 import { dirname, join } from "node:path";
+import { type Cleanup, DISK_FLOOR_BYTES, type DiskWatch, diskWatch, formatBytes } from "./disk";
 import type { HealthClient, HealthFacts } from "./health";
 import { type CommandOutcome, forcedRestart, gracefulRestart, type Launchctl } from "./launchctl";
 import {
@@ -21,6 +22,7 @@ import {
   takeRestartRequest,
   type WatchdogStatus,
 } from "./status";
+import { type DataVolume, dataVolume } from "./volume";
 
 /** A heart with no completed tick for this long is stuck. */
 export const TICK_STALE_MS = 5 * 60_000;
@@ -40,6 +42,10 @@ export const HEALTH_INTERVAL_MS = 30_000;
  * before it exits: the ladder leaves the heart alone this long, so no restart kills the guard halfway.
  */
 export const ROLLBACK_HOLD_MS = 10 * 60_000;
+/** How often the watchdog tries again to mount a missing data volume. */
+export const MOUNT_RETRY_MS = 5 * 60_000;
+/** Under the disk floor, how long after a cleanup the watchdog cleans again. */
+export const DISK_CLEAN_RETRY_MS = 10 * 60_000;
 /** A heart start time that moved by more than this is a new process. */
 const RESTART_SLACK_MS = 60_000;
 
@@ -62,6 +68,10 @@ export interface WatchdogDeps {
   releaseDir?: string;
   /** Runs git in the release checkout (tests). */
   git?: GitRunner;
+  /** The data folder's volume; by default the real one of `home`. */
+  volume?: DataVolume;
+  /** Free space and what the watchdog may free; by default the real disk of `home`. */
+  disk?: DiskWatch;
 }
 
 type Assessment =
@@ -81,8 +91,18 @@ export class Watchdog {
   private previousState: Reading["state"] | null = null;
   /** Until when the ladder leaves the heart alone after a rollback (epoch ms). */
   private holdUntil = 0;
+  /** The data volume while it is missing, and when to try to mount it again (epoch ms). */
+  private missingVolume: { volume: string; nextMount: number } | null = null;
+  /** Under the disk floor: when the watchdog cleans again (epoch ms). Null above the floor. */
+  private diskLow: { nextClean: number } | null = null;
+  private readonly volume: DataVolume;
+  private readonly disk: DiskWatch;
 
-  constructor(private readonly d: WatchdogDeps) {}
+  constructor(private readonly d: WatchdogDeps) {
+    const home = d.home ?? dirname(d.stateDir);
+    this.volume = d.volume ?? dataVolume(home);
+    this.disk = d.disk ?? diskWatch(home);
+  }
 
   status(): WatchdogStatus {
     return this.d.status;
@@ -93,6 +113,8 @@ export class Watchdog {
    * health check when it is due.
    */
   async poll(): Promise<void> {
+    // Everything else reads or writes the data folder: with its volume missing it would create folders on the path.
+    if (await this.watchVolume()) return;
     if (takeRollbackRequest(this.d.stateDir)) await this.requestedRollback();
     if (takeRestartRequest(this.d.stateDir)) await this.requestedRestart();
     if (this.d.now().getTime() >= this.nextCheck) await this.check();
@@ -114,7 +136,86 @@ export class Watchdog {
       this.d.log(`heart ${assessment.state}: ${assessment.detail}`);
     this.previousState = assessment.state;
     await this.climb(assessment, now);
+    await this.watchDisk(now);
     this.save();
+  }
+
+  /**
+   * True while the data folder's volume is missing: the watchdog notifies once, tries to mount the known disk image
+   * every MOUNT_RETRY_MS, and does nothing else (no status, no rollback, no request taken), so nothing is ever created
+   * on the missing path.
+   */
+  private async watchVolume(): Promise<boolean> {
+    const now = this.d.now().getTime();
+    const volume = this.volume.missing();
+    if (volume === null) return this.volumeBack();
+    if (this.missingVolume?.volume !== volume) {
+      this.missingVolume = { volume, nextMount: now };
+      const image = this.volume.image(volume);
+      const how = image ? `the disk image ${image}` : `${volume} by name (no disk image known)`;
+      const detail = `the data volume ${volume} is not mounted: the watchdog tries to mount ${how} every ${minutes(MOUNT_RETRY_MS)} minutes and leaves the heart alone until it is back`;
+      this.d.log(detail);
+      await this.tell("boros watchdog: the data volume is missing", detail);
+    }
+    if (now >= this.missingVolume.nextMount) {
+      this.missingVolume.nextMount = now + MOUNT_RETRY_MS;
+      const image = this.volume.image(volume);
+      const outcome = await this.volume.mount(volume, image);
+      this.d.log(
+        outcome.ok
+          ? `mounted ${image ?? volume}${outcome.detail ? `: ${outcome.detail}` : ""}`
+          : `cannot mount ${image ?? volume}: ${outcome.detail}`,
+      );
+    }
+    return this.volume.missing() === null ? this.volumeBack() : true;
+  }
+
+  /** The data volume is mounted: says so when it was missing. Always false (nothing is missing). */
+  private volumeBack(): false {
+    if (this.missingVolume) this.d.log(`the data volume ${this.missingVolume.volume} is mounted again`);
+    this.missingVolume = null;
+    return false;
+  }
+
+  /**
+   * Under DISK_FLOOR_BYTES free, deletes the temporary folders of ended sessions (nothing else) and notifies what it
+   * freed; then waits DISK_CLEAN_RETRY_MS before it cleans again. With nothing to free it says so once per stretch
+   * under the floor.
+   */
+  private async watchDisk(now: Date): Promise<void> {
+    const free = this.disk.free();
+    if (free === null) return;
+    if (free >= DISK_FLOOR_BYTES) {
+      if (this.diskLow) this.d.log(`free disk back above the floor: ${formatBytes(free)}`);
+      this.diskLow = null;
+      return;
+    }
+    const first = this.diskLow === null;
+    if (this.diskLow && now.getTime() < this.diskLow.nextClean) return;
+    this.diskLow = { nextClean: now.getTime() + DISK_CLEAN_RETRY_MS };
+    const result: Cleanup = await this.disk.clean();
+    for (const problem of result.problems) this.d.log(`disk cleanup: ${problem}`);
+    const floor = formatBytes(DISK_FLOOR_BYTES);
+    if (result.freed.length === 0) {
+      const detail = `only ${formatBytes(free)} free on the data folder's disk (floor ${floor}), and no temporary folder of an ended session to delete`;
+      this.d.log(detail);
+      if (first) await this.tell("boros watchdog: the disk is full", detail);
+      return;
+    }
+    const bytes = result.freed.reduce((sum, f) => sum + f.bytes, 0);
+    const after = this.disk.free();
+    const detail = `freed ${formatBytes(bytes)} under the disk floor (${floor}): deleted ${result.freed.length} temporary folder${result.freed.length === 1 ? "" : "s"} of ended sessions${after === null ? "" : `; ${formatBytes(after)} free now`}`;
+    this.d.log(`${detail} (${result.freed.map((f) => f.path).join(", ")})`);
+    await this.tell("boros watchdog: disk space freed", detail);
+  }
+
+  /** Notifies the user; a failed notification is logged and changes nothing. */
+  private async tell(title: string, body: string): Promise<void> {
+    try {
+      await this.d.notify(title, body);
+    } catch (e) {
+      this.d.log(`notifying failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   private assess(facts: HealthFacts, now: Date): Assessment {
@@ -351,13 +452,8 @@ export class Watchdog {
   private async step(kind: StepKind, detail: string, notified: boolean): Promise<void> {
     this.record(kind, detail);
     this.save();
-    if (!notified) return;
-    try {
-      await this.d.notify(TITLES[kind], detail);
-    } catch (e) {
-      // A failed notification never stops the ladder.
-      this.d.log(`notifying failed: ${e instanceof Error ? e.message : String(e)}`);
-    }
+    // A failed notification never stops the ladder.
+    if (notified) await this.tell(TITLES[kind], detail);
   }
 
   private save(): void {
