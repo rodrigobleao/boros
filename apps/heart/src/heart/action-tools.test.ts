@@ -97,3 +97,15 @@ describe("head actions as tools", () => {
       expect(names(kind).some((n) => n.startsWith("boros_"))).toBe(false);
   });
 });
+
+describe("whether the user asked, for a tool action", () => {
+  it("runs bask in a turn of the user's message and refuses it in a turn the heart started", async () => {
+    const t = await headTools();
+    // The head's tool call happens while its turn streams: the tool message precedes the reply.
+    const info = t.heart.sessions.get(t.head.id);
+    expect(info).toBeDefined();
+    expect(await t.call("boros_run_command", { command: "bask" })).not.toMatch(/only when the user asks/);
+    if (info) await t.heart.headTurn(info, "A detector woke you.", "heart", { round: 0 });
+    expect(await t.call("boros_run_command", { command: "bask" })).toMatch(/only when the user asks/);
+  });
+});

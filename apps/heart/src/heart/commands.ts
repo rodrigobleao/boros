@@ -214,15 +214,15 @@ export class HeartCommands {
 
   /**
    * Did the user ask for what the head does now in this chat (FIX-232)? True when the head's turn being acted on
-   * answers a message of the user's: the last message before the head's latest reply is the user's. A turn the
-   * heart started (a detector's wake-up, a command's report, an interview) answers a message of the heart's.
+   * answers a message of the user's: the message that started the turn is the user's. A turn the heart started (a
+   * detector's wake-up, a command's report, an interview) answers a message of the heart's. The turn's own replies
+   * and tool calls are skipped, so it reads the same mid-turn (an action tool, HEART-133) as after the reply.
    */
   userAskedIn(this: Heart, sessionId: string | undefined): boolean {
     if (!sessionId) return false;
     const messages = this.sessions.messages(sessionId);
     let i = messages.length - 1;
-    while (i >= 0 && messages[i]?.role !== "assistant") i--;
-    while (i >= 0 && messages[i]?.role === "assistant") i--;
+    while (i >= 0 && (messages[i]?.role === "assistant" || messages[i]?.role === "tool")) i--;
     return i >= 0 && messages[i]?.role === "user";
   }
 
