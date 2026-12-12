@@ -731,6 +731,7 @@ export class Heart extends mixins<HeartMethods>(
       ciPaused: (slug, card) => this.ciHealth.paused(slug, card),
     });
     this.runner = new CardRunner({
+      events: this.events,
       queue: this.queue,
       approvalNotices: this.approvalNotices,
       connectivity: this.connectivity,

@@ -125,4 +125,71 @@ describe("the phases of a run (HEART-165)", () => {
     expect(fang?.runtime).toBe("fake");
     expect(phases.find((p) => p.phase === "review")?.actor).toBe("chew");
   });
+
+  it("numbers the attempt as the card's history does, counting a run from before attempts were recorded", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done", { lessons: [] })),
+      writes: { "src/phase.ts": "export const phase = 1;\n" },
+    });
+    const card = { ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-08T00:00:00Z" };
+    await env.backend.createCard(env.heart.projects.get("app"), Card.parse(card));
+    // An old fang session outside every recorded run: an attempt by itself in HEART-69's history, with no attempt row.
+    env.heart.d.db.run(
+      `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, started_at, ended_at)
+       VALUES ('old-fang', 'app', 'fang', 'ended', 'APP-1', 'APP-1', 'fake', 'standard', 'fang',
+               '2026-12-01T00:00:00.000Z', '2026-12-01T01:00:00.000Z')`,
+    );
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+
+    const rows = env.heart.d.db.all<{ data: string }>(
+      "SELECT data FROM events WHERE card = 'APP-1' AND kind = 'card.phase_changed'",
+    );
+    const attempts = rows.map((r) => EVENT_DATA["card.phase_changed"].parse(JSON.parse(r.data)).attempt);
+    expect(attempts.length).toBeGreaterThan(0);
+    expect(new Set(attempts)).toEqual(new Set([2]));
+    expect(env.heart.runner.attempts.list("app", "APP-1")).toHaveLength(1);
+  });
+
+  it("appends them to the heart's own event log, so the event consumers are woken", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done", { lessons: [] })),
+      writes: { "src/phase.ts": "export const phase = 1;\n" },
+    });
+    const card = { ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-08T00:00:00Z" };
+    await env.backend.createCard(env.heart.projects.get("app"), Card.parse(card));
+    // What a consumer of the heart's log sees each time an append wakes it.
+    const woken = new Set<string>();
+    env.heart.events.onAppend(() => {
+      const last = env.heart.d.db.get<{ kind: string }>("SELECT kind FROM events ORDER BY seq DESC LIMIT 1");
+      if (last) woken.add(last.kind);
+    });
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+
+    expect(woken).toContain("card.phase_changed");
+  });
+
+  it("stamps them with the heart's clock", async () => {
+    // Frozen at the test's start: a log with its own clock would stamp later, differing times.
+    const at = new Date();
+    const env = setup(
+      {
+        respond: (opts) => (opts.level === "investigator" ? approve : report("done", { lessons: [] })),
+        writes: { "src/phase.ts": "export const phase = 1;\n" },
+      },
+      undefined,
+      { now: () => at },
+    );
+    const card = { ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-08T00:00:00Z" };
+    await env.backend.createCard(env.heart.projects.get("app"), Card.parse(card));
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+
+    const rows = env.heart.d.db.all<{ at: string }>(
+      "SELECT at FROM events WHERE card = 'APP-1' AND kind = 'card.phase_changed'",
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    expect(new Set(rows.map((r) => r.at))).toEqual(new Set([at.toISOString()]));
+  });
 });

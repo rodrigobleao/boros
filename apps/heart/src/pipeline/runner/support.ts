@@ -177,8 +177,11 @@ export const NO_CHECKS_POLLS = 6;
 
 export interface RunnerDeps {
   db: Db;
-  /** The event log the runner records its phases in (HEART-165); a log on `db` when absent. */
-  events?: EventLog;
+  /**
+   * The heart's event log, where the runner records its phases (HEART-165): the one log, so the event stream and the
+   * consumers are woken by them and they carry the heart's clock (ADR 0072).
+   */
+  events: EventLog;
   backend: CardsBackend;
   sessions: SessionManager;
   settings: SettingsStore;
