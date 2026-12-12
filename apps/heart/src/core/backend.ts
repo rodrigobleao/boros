@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Card, CardStatus, Project, RepoRef } from "@boros/shared";
 import { type CiInspection, inspectionFrom } from "../ci/classify";
 import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
@@ -7,6 +11,8 @@ import type { GitHub, PullRequestReview } from "../github/github";
 import type { MigrationStore } from "../github/migration-store";
 import { type CardChanges, type CardStoreHooks, GitHubCards } from "../github/native";
 import { assertRemoteWrite } from "../safety/gate";
+import { readSpec } from "../specs/reader";
+import type { SpecSource } from "../specs/source";
 
 export type { CardChanges } from "../github/native";
 
@@ -126,9 +132,36 @@ async function onGitHub<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * Reads a spec folder as merged on `origin/main` of each repository's clone (ADR 0036): the folder is exported with
+ * `git archive` into a temporary directory, read, and removed. Null when the clone, the ref or the folder is missing.
+ */
+function originMainSpecs(pathOf: (repo: string) => string | null): SpecSource {
+  return (repo, dir) => {
+    const clone = pathOf(repo);
+    if (clone === null) return null;
+    let tmp: string | null = null;
+    try {
+      tmp = mkdtempSync(join(tmpdir(), "boros-specs-"));
+      const tar = execFileSync("git", ["-C", clone, "archive", "origin/main", "--", dir], {
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      execFileSync("tar", ["-x", "-C", tmp], { input: tar, stdio: ["pipe", "ignore", "ignore"] });
+      return readSpec(tmp, dir);
+    } catch {
+      return null;
+    } finally {
+      if (tmp !== null) rmSync(tmp, { recursive: true, force: true });
+    }
+  };
+}
+
 export class GitHubBackend implements CardsBackend {
   private store: { gh: GitHub; cards: GitHubCards } | null = null;
   private migrations: { store: MigrationStore; now: () => Date } | null = null;
+  /** Clone path of each repository name, from the projects the backend was asked about. */
+  private readonly clones = new Map<string, string>();
 
   /**
    * `hooks` tell the heart about a missing token scope and a finished label migration (ADR 0037). `read.issueIds`
@@ -149,7 +182,7 @@ export class GitHubBackend implements CardsBackend {
         this.hooks,
         kept ? () => kept.now().getTime() : undefined,
         kept?.store,
-        this.read,
+        { specs: originMainSpecs((repo) => this.clones.get(repo) ?? null), ...this.read },
       );
       this.store = { gh, cards };
     }
@@ -165,25 +198,34 @@ export class GitHubBackend implements CardsBackend {
     await (await this.cards()).resumeMigration(project);
   }
 
+  private remember(project: Project): void {
+    for (const r of project.repos) this.clones.set(r.name, r.path);
+  }
+
   async listCards(project: Project): Promise<Card[]> {
+    this.remember(project);
     return onGitHub(async () => (await this.cards()).listCards(project));
   }
 
   async changes(project: Project, etags: Record<string, string>): Promise<CardChanges> {
+    this.remember(project);
     return (await this.cards()).changes(project, etags);
   }
 
   async createCard(project: Project, card: Card): Promise<Card> {
     assertRemoteWrite("createCard", project.slug);
+    this.remember(project);
     return (await this.cards()).createCard(project, card);
   }
 
   async setStatus(project: Project, card: Card, status: CardStatus): Promise<void> {
+    this.remember(project);
     await (await this.cards()).setStatus(project, card, status);
   }
 
   async updateCard(project: Project, card: Card): Promise<void> {
     assertRemoteWrite("updateCard", project.slug);
+    this.remember(project);
     await (await this.cards()).updateCard(project, card);
   }
 
