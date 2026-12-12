@@ -306,9 +306,8 @@ describe("say, reply and retry while the heart restarts", () => {
     expect(out).toEqual({ ok: true, text: "done" });
   });
 
-  it.each(["say", "reply", "retry"])(
-    "%s fails with a clear message and the heart's logs when it never comes back",
-    async (command) => {
+  it("say, reply and retry fail with a clear message and the heart's logs when it never comes back", async () => {
+    for (const command of ["say", "reply", "retry"]) {
       const r = restarting(Number.POSITIVE_INFINITY);
       const out = await runControl(command, { ...r.deps, restartWaitMs: 60_000 });
       expect(out.ok).toBe(false);
@@ -316,8 +315,8 @@ describe("say, reply and retry while the heart restarts", () => {
       expect(out.text).toContain("fetch failed");
       expect(out.text).toContain("/Users/me/Library/Logs/boros-heart.err.log");
       expect(r.sent.count).toBe(31);
-    },
-  );
+    }
+  });
 
   it("never sends again a request cut off after it was sent", async () => {
     const reset = () =>
