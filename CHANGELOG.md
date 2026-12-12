@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.34] - 2026-12-12
+
+### Fixed
+
+- Scope narrowing opens one Opus judge per Ready card at once: 25 sessions, 6M tokens in 2 minutes after a quota reset (FIX-234)
+
 ## [0.4.33] - 2026-12-12
 
 ### Fixed
