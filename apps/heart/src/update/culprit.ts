@@ -190,7 +190,7 @@ export class CulpritService {
               : `${cards.length} cards were merged since ${job.release.from.slice(0, 7)}: ${cards.map((c) => c.id).join(", ")}`;
         this.end(job, {
           card: null,
-          title: `boros rolled back ${job.release.name}: nothing reverted`,
+          title: `${headline(job.release)}: nothing reverted`,
           body: `${what}. ${why}, so boros reverted nothing: one of them needs a fix.`,
         });
         return;
@@ -205,7 +205,7 @@ export class CulpritService {
           : `the revert of ${culprit.id} failed: ${revert}`;
         this.end(job, {
           card: culprit.id,
-          title: `boros rolled back ${job.release.name}: ${culprit.id} not reverted`,
+          title: `${headline(job.release)}: ${culprit.id} not reverted`,
           body: `${what}. ${why}. Its change stays on main: it needs a fix.`,
         });
         return;
@@ -313,7 +313,7 @@ export class CulpritService {
         .catch((e: unknown) => this.d.warn(`the revert comment of ${card.id}: ${String(e)}`));
       this.end(job, {
         card: card.id,
-        title: `boros rolled back ${release.name}: the revert of ${card.id} did not merge`,
+        title: `${headline(release)}: the revert of ${card.id} did not merge`,
         body: `${what}. The revert of ${card.id} (${pr.url}) did not merge: ${why}. Its change stays on main: it needs a fix.`,
       });
       return;
@@ -323,7 +323,7 @@ export class CulpritService {
     if (rerun) await this.d.rerun(project, card, retryBrief(job));
     this.end(job, {
       card: card.id,
-      title: `boros rolled back ${release.name} and reverted ${card.id}`,
+      title: `${headline(release)} and reverted ${card.id}`,
       body: rerun
         ? `${card.id} will run again from main, with the failure as its brief. ${what}; revert ${pr.url}.`
         : `${card.id} broke ${breaks} releases: it is not run again automatically. ${what}; revert ${pr.url}.`,
@@ -360,6 +360,11 @@ function parseJob(raw: string): Job | null {
 /** `Revert "<subject>"`: git's own form, which no later scan takes for a card's merge. */
 function revertTitle(culprit: MergedCard): string {
   return `Revert "${culprit.subject.replace(/"/g, "'")}"`;
+}
+
+/** What boros did with the broken release: rolled it back, or refused it. */
+function headline(release: BrokenRelease): string {
+  return `boros ${release.kind === "rolled_back" ? "rolled back" : "refused"} ${release.name}`;
 }
 
 /** What broke, in one sentence. */

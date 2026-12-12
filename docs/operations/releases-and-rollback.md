@@ -106,7 +106,8 @@ request that merges once CI is green, with no review round), reopens the card as
 the revert merged, runs it again from scratch from the new `main` with the failure as its brief. With several cards,
 or none, nothing is reverted and the incident lists them. A card that broke two releases is not run again
 automatically: the digest lists it. Each broken release is one incident (`self-update.culprit`) with one passive
-notification and a digest item, replacing the rolled-back heart's own notice; nothing waits for you. A revert that
+notification and a digest item, replacing the rolled-back heart's notice or the updater's refusal (the updater hands
+the refused release over with its output); nothing waits for you. A revert that
 conflicts or whose CI is red is not merged, and its incident says the change stays on `main`.
 
 **Proving a new release** (ADR 0076): after a self-update the boot counts as healthy only once every project listed its

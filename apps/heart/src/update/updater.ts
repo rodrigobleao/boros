@@ -42,6 +42,20 @@ export interface DeployRecord {
 
 export const DEPLOY_FILE = "deploy.json";
 
+/** A release refused for good because it did not install, load or build (handed to `handRefusals`, HEART-96). */
+export interface Refusal {
+  /** The commit the heart keeps running. */
+  from: string;
+  /** The refused commit. */
+  to: string;
+  /** Its tag, or its short commit. */
+  name: string;
+  /** The step that failed, in one line. */
+  step: string;
+  /** What that step printed. */
+  log: string;
+}
+
 /**
  * How many times a release may fail to install, load or build before it is blocked for good. A single failure can be
  * the machine's (a cold first load under load, a killed process), not the release's: it is tried again an hour later.
@@ -228,6 +242,8 @@ export class Updater {
   private offline: () => boolean = () => false;
   /** One sentence on the tick step under way, for the stuck-update alert; empty until the heart says. */
   private tickNote: () => string = () => "";
+  /** Takes a release refused for good; when it does, it tells the user instead of the updater (HEART-96). */
+  private refusals: ((refusal: Refusal) => boolean) | null = null;
   /** One sentence on a release step running too long, for the stuck-update alert; empty when none (FIX-246). */
   private releaseNote: () => string = () => "";
   private readonly stored: UrgencyStore;
@@ -284,6 +300,14 @@ export class Updater {
    */
   checkMoves(check: MoveCheck): void {
     this.moveCheck = check;
+  }
+
+  /**
+   * Who takes a release refused for good (the self-update culprit, HEART-96). When `take` returns true it tells the
+   * user, and the updater sends no notification of its own; otherwise the updater's `heart.problem` goes out as before.
+   */
+  handRefusals(take: (refusal: Refusal) => boolean): void {
+    this.refusals = take;
   }
 
   /**
@@ -924,7 +948,7 @@ export class Updater {
     const depsChanged = changed.split("\n").some(isDependencyChange);
     const install = this.d.install ?? pnpmInstall;
     const smoke = this.d.smoke ?? smokeTest;
-    const refuse = async (why: string) => {
+    const refuse = async (why: string, output: string) => {
       if (before !== to) {
         await git.run("reset", "--hard", before);
         if (depsChanged) await install(this.d.repoDir);
@@ -940,19 +964,21 @@ export class Updater {
         blockRelease(this.d.home, release.toTag);
       }
       this.d.kvSet("update.blocked", to);
+      const taken = this.refusals?.({ from, to, name: toName, step: why, log: output }) ?? false;
+      if (taken) return "failed";
       return this.fail(
         `${why}. boros keeps running ${fromName}; ${toName} is not retried. Start a rescue to fix it.`,
       );
     };
     if (depsChanged) {
       const r = await install(this.d.repoDir);
-      if (!r.ok) return refuse(`pnpm install failed for ${toName}: ${r.output.slice(-200)}`);
+      if (!r.ok) return refuse(`pnpm install failed for ${toName}: ${r.output.slice(-200)}`, r.output);
     }
     const s = await smoke(this.d.repoDir);
-    if (!s.ok) return refuse(`the new heart does not load: ${s.output.slice(-200)}`);
+    if (!s.ok) return refuse(`the new heart does not load: ${s.output.slice(-200)}`, s.output);
     // The heart serves the UI from its build: without this the browser keeps the old screens.
     const b = await (this.d.build ?? uiBuilder(this.d.home))(this.d.repoDir);
-    if (!b.ok) return refuse(`the UI does not build: ${b.output.slice(-200)}`);
+    if (!b.ok) return refuse(`the UI does not build: ${b.output.slice(-200)}`, b.output);
 
     await this.settle(replaces);
     this.backUpState();

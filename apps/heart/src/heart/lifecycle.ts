@@ -14,7 +14,7 @@ import { BURST_WINDOW_MS, ProblemBurst } from "../update/boot-probe-burst";
 import { moveRestartsSessions } from "../update/supervisor-change";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
 import { heldProblemWatch } from "./problems";
-import { afterRollback, unwatchCulprits, watchCulprits } from "./self-update-culprit";
+import { afterRollback, watchCulprits } from "./self-update-culprit";
 import {
   DRAIN_TURN_MS,
   isAdoptCard,
@@ -91,7 +91,8 @@ export class HeartLifecycle {
     this.updater.watchConnection(() => this.connectivity.isOffline());
     // The stuck-update alert names the tick step in progress (FIX-240).
     this.updater.watchTicks(() => tickSteps(this).describe());
-    // Broken releases are traced to their card: jobs a restart cut short go on, refused releases are looked for (HEART-96).
+    // Broken releases are traced to their card: jobs a restart cut short go on, and the updater hands over the
+    // releases it refuses (HEART-96).
     watchCulprits(this);
     // The move to the release checkout keeps the sessions of a supervisor the new heart can speak to (FIX-135).
     const supervisor = this.d.supervisor;
@@ -472,7 +473,6 @@ export class HeartLifecycle {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (this.janitorTimer) clearInterval(this.janitorTimer);
-    unwatchCulprits(this);
     this.status.stop();
     this.eventConsumers.stop();
     // Approval requests still waiting to be told: the next process asks again as their cards wait again.

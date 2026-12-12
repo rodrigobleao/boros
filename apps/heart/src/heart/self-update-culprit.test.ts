@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { newCard, report, setup, stopHeart } from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
 import { CULPRIT_DETECTOR } from "../update/culprit";
-import { checkRefused, culprits, SEEN_BLOCKED, watchCulprits } from "./self-update-culprit";
+import { culprits, takeRefusal } from "./self-update-culprit";
 
 afterEach(stopHeart);
 
@@ -102,29 +102,31 @@ describe("self-update culprit in the heart (HEART-96)", () => {
     expect(h.t.heart.recovery.get("boros", "HEART-7")?.cause).toBe("broke_self_update");
   });
 
-  it("takes a release the updater refused for good because it did not load, but never one refused before it looked", async () => {
+  it("takes a release the updater refused for good because it did not load: one passive notification, none asking for a rescue", async () => {
     const h = await borosHeart();
-    h.t.db.kvSet("update.blocked", "0".repeat(40));
-    watchCulprits(h.t.heart);
-    expect(h.t.db.kvGet(SEEN_BLOCKED)).toBe("0".repeat(40));
-    await checkRefused(h.t.heart);
-    expect(culprits(h.t.heart).known("0".repeat(40))).toBe(false);
-
-    // The updater refuses the next release: the heart runs the commit before it.
     git(h.repo, "reset", "-q", "--hard", h.good);
-    h.t.heart.notify(
-      "heart.problem",
-      "boros did not update itself",
-      `the new heart does not load: SyntaxError: Unexpected token. boros keeps running ${h.good.slice(0, 7)}; ${h.bad.slice(0, 7)} is not retried. Start a rescue to fix it.`,
-    );
-    h.t.db.kvSet("update.blocked", h.bad);
-    await checkRefused(h.t.heart);
+    // What the updater hands over when the new heart does not load (Updater.handRefusals).
+    expect(
+      takeRefusal(h.t.heart, {
+        from: h.good,
+        to: h.bad,
+        name: h.bad.slice(0, 7),
+        step: "the new heart does not load: SyntaxError: Unexpected token",
+        log: "SyntaxError: Unexpected token ;\n    at broken.ts:1:18",
+      }),
+    ).toBe(true);
     await culprits(h.t.heart).idle();
     await h.t.heart.idle();
+    const told = h.t.heart.notifier.list().filter((n) => n.event === "heart.problem");
+    expect(told.map((n) => [n.title, n.level])).toEqual([
+      [`boros refused ${h.bad.slice(0, 7)} and reverted HEART-7`, "passive"],
+    ]);
+    expect(told[0]?.body).not.toContain("rescue");
     const stop = h.t.backend.comments.find((c) => c.body.startsWith("### boros stopped this card"));
     expect(stop?.body).toContain(
       "**Failing step:** the new heart does not load: SyntaxError: Unexpected token",
     );
+    expect(stop?.body).toContain("at broken.ts:1:18");
     expect(h.t.heart.cachedCard("boros", "HEART-7")?.status).toBe("ready");
   });
 });
