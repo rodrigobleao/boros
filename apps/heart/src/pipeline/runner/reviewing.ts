@@ -234,6 +234,13 @@ export class RunnerReviewing {
       integrate?: { base: string; defaultBranch: string };
       /** The fang's criteria map (HEART-115), added to the reviewer's brief. */
       proof?: string;
+      /**
+       * The heart's lint and typecheck of the touched packages (HEART-170): run beside each review round until a round
+       * finds them passing, with the failures sent to the fang as findings.
+       */
+      quickChecks?: (changed: string[]) => Promise<string[]>;
+      /** The files the card changed, for `quickChecks`. */
+      changed?: string[];
     },
   ): Promise<
     { kind: "approved"; rounds: number; report: FangReport | null } | { kind: "stopped"; outcome: Outcome }
@@ -246,6 +253,7 @@ export class RunnerReviewing {
     // A card retried because its review was exhausted before the rescue round existed goes to it at once (HEART-112).
     const retry = this.retryOf(project.slug, card.id);
     const pickedUp = retry?.cause === "review_exhausted";
+    let checked = r.quickChecks === undefined;
     for (let round = 1; ; round++) {
       if (this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
@@ -261,7 +269,15 @@ export class RunnerReviewing {
         r.proof ?? "",
       );
       const widened = await this.scopeSections(project, card, worktree, base);
-      const findings = await this.reviewRound(
+      // Started with the review, never before it: they run at the same time (HEART-170).
+      const checking =
+        !checked && r.quickChecks
+          ? r.quickChecks(r.changed ?? []).catch((e: unknown) => {
+              this.d.tell(project.slug, fang, `Could not run the quick checks: ${errorText(e)}`);
+              return [] as string[];
+            })
+          : null;
+      const reviewed = await this.reviewRound(
         project,
         card,
         risk,
@@ -271,7 +287,16 @@ export class RunnerReviewing {
         r.pr,
         fang,
         round,
-      );
+      ).finally(() => checking);
+      const failures = checking ? await checking : [];
+      if (checking && failures.length === 0) checked = true;
+      const findings = [
+        ...reviewed,
+        ...failures.map(
+          (f) =>
+            `The heart ran the checks again and they fail (a failure you cannot fix within your write scope: report_bug): ${f}`,
+        ),
+      ];
       if (findings.length === 0) return { kind: "approved", rounds: round, report };
       asked.push({ round, findings });
       this.attempts.reviewed(project.slug, card.id, reviewReason(round, findings));
