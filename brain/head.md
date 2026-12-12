@@ -136,6 +136,11 @@ so it can be answered from the project alone, and make `recommended` your real r
   (by the card's text, or by the judge) before it can start or hold any file for itself. A backlog card above the cap
   that a Ready card depends on is split the same way before boros promotes it by itself; if the split fails you are
   told once: split it yourself.
+- boros adds to a card's write scope the files every card of its kind needs (`scheduler.impliedScope`): its
+  changelog fragment when it touches `brain/`, the migrations registry for a migration, any free number for an ADR
+  path, a source file's sibling test, the wiring files of a new heart or runner module. You need not list them, they
+  never count toward the cap, and an id placeholder in a write scope (`brain/changelog.d/FIX-?1.md`) becomes the
+  card's id. Cards whose `dependsOn` would form a cycle are refused.
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
   the card producing it is done.
 - A card that changes a setting or a behaviour names in its write scope the docs that mention what it changes (search

@@ -1,14 +1,21 @@
-import { Acceptance, Card, type Project, WriteScope } from "@boros/shared";
+import { Acceptance, Card, type ImpliedScopeRule, type Project, WriteScope } from "@boros/shared";
 import picomatch from "picomatch";
 import { z } from "zod";
 import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { cardFacts } from "../judge/judge";
+import {
+  explicitEntries,
+  type ImpliedContext,
+  impliedEntries,
+  resolveScopeIds,
+} from "../scheduler/implied-scope";
 import { parseScope } from "../scheduler/scope";
 import { overCap } from "../scheduler/scope-cap";
 import { isGlob } from "../scheduler/scope-refresh";
 import type { SessionManager } from "../sessions/manager";
+import { resolveCardRefs } from "../sessions/protocol";
 import { scopeMatcher } from "./write-request";
 
 /**
@@ -51,6 +58,22 @@ export interface ReplanDeps {
   db: Pick<Db, "kvGet" | "kvSet">;
   now: () => Date;
   warn: (message: string) => void;
+  /**
+   * The implied-scope rules (FIX-229) and what they read for a card: each piece's scope gains the files every card
+   * of its kind needs, which neither count toward the cap nor need the split card's scope. None without it.
+   */
+  implied?: Implied;
+}
+
+/** The implied-scope rules a replan applies, and their context for one card. */
+export interface Implied {
+  rules: readonly ImpliedScopeRule[];
+  context: (card: Pick<Card, "id" | "repo">) => ImpliedContext;
+}
+
+/** The placeholder a piece goes by before it has its id: `AREA-?1` for the first piece (the card itself), and on. */
+export function piecePlaceholder(card: string, index: number): string {
+  return `${card.slice(0, card.indexOf("-"))}-?${index + 1}`;
 }
 
 /**
@@ -140,15 +163,27 @@ function lastReplanBlock(text: string): unknown {
  * Why a split may not be saved, or null: every piece within the cap, and no piece writes a path the card could not
  * (a glob only when the card had it, a path only when the card's scope covers it).
  */
-export function checkPieces(card: Card, pieces: ReplanPiece[], cap: number): string | null {
+export function checkPieces(
+  card: Card,
+  pieces: ReplanPiece[],
+  cap: number,
+  implied?: Implied,
+): string | null {
   const covers = card.writeScope
     .map((w) => parseScope(w, card.repo))
     .map((s) => ({ repo: s.repo, match: picomatch(s.glob, { dot: true }) }));
   const problems: string[] = [];
   for (const [i, p] of pieces.entries()) {
-    if (overCap(p.writeScope, cap))
-      problems.push(`piece ${i + 1} has ${new Set(p.writeScope).size} write scope entries, above ${cap}`);
+    // A piece's implied entries never count toward the cap (FIX-229), but every entry it lists stays within the
+    // card's scope, besides the files named by its own placeholder (its changelog fragment).
+    const placeholder = piecePlaceholder(card.id, i);
+    const own = implied
+      ? explicitEntries(p.writeScope, implied.rules, implied.context({ id: placeholder, repo: card.repo }))
+      : p.writeScope;
+    if (overCap(own, cap))
+      problems.push(`piece ${i + 1} has ${new Set(own).size} write scope entries, above ${cap}`);
     for (const entry of p.writeScope) {
+      if (!own.includes(entry) && entry.includes(placeholder)) continue;
       const { repo, glob } = parseScope(entry, card.repo);
       const ok = isGlob(glob)
         ? card.writeScope.includes(entry)
@@ -165,7 +200,7 @@ function prompt(card: Card, cap: number, reason: string): string {
     "",
     cardFacts(card),
     "",
-    `Finish with the boros-replan block: {"pieces": [{"title", "description", "acceptance", "writeScope"}, …]}, in the order they must run.`,
+    `Finish with the boros-replan block: {"pieces": [{"title", "description", "acceptance", "writeScope"}, …]}, in the order they must run. Name a piece, in any field, by its placeholder: ${piecePlaceholder(card.id, 0)} for the first, ${piecePlaceholder(card.id, 1)} for the second, and on. boros adds the files every card of a kind needs (its changelog fragment, sibling tests, the migrations registry, wiring) to each piece's write scope itself.`,
   ].join("\n");
 }
 
@@ -202,7 +237,7 @@ async function askPieces(
         return { reason: `the replan session failed: ${turn.text.slice(0, 200)}` };
       const parsed = ReplanAnswer.safeParse(lastReplanBlock(turn.text));
       if (parsed.success) {
-        const problem = checkPieces(card, parsed.data.pieces, cap);
+        const problem = checkPieces(card, parsed.data.pieces, cap, d.implied);
         if (!problem) return { pieces: parsed.data.pieces };
         why = problem;
       } else if (lastReplanBlock(turn.text) !== null)
@@ -240,12 +275,37 @@ export async function replanCard(
     all.map((c) => c.id),
     rest.map(() => `${area}-?`),
   );
+  // Each piece's placeholders become the ids, everywhere in it; then its scope gains its implied files (FIX-229).
+  const refs = new Map([
+    [piecePlaceholder(card.id, 0), card.id],
+    ...rest.map((_, i) => [piecePlaceholder(card.id, i + 1), ids[i] ?? `${area}-?`] as [string, string]),
+  ]);
+  // A piece writes only what the split card could, besides the files named by its own id (its changelog fragment).
+  const cardCovers = card.writeScope
+    .map((w) => parseScope(w, card.repo))
+    .map((s) => ({ repo: s.repo, match: picomatch(s.glob, { dot: true }) }));
+  const final = (p: ReplanPiece, id: string): ReplanPiece => {
+    const resolved = resolveCardRefs(p, refs);
+    const writeScope = resolveScopeIds(resolved.writeScope, refs);
+    if (!d.implied) return { ...resolved, writeScope };
+    const added = impliedEntries(
+      writeScope,
+      d.implied.rules,
+      d.implied.context({ id, repo: card.repo }),
+    ).filter((entry) => {
+      if (entry.includes(id)) return true;
+      const { repo, glob } = parseScope(entry, card.repo);
+      return card.writeScope.includes(entry) || cardCovers.some((c) => c.repo === repo && c.match(glob));
+    });
+    return { ...resolved, writeScope: [...writeScope, ...added] };
+  };
   const pieces: Card[] = [];
   const created: Card[] = [];
   try {
     let previous = card.id;
-    for (const [i, p] of rest.entries()) {
+    for (const [i, asked] of rest.entries()) {
       const id = ids[i] ?? `${area}-?`;
+      const p = final(asked, id);
       const last = i === rest.length - 1;
       const draft = Card.parse({
         ...card,
@@ -279,12 +339,13 @@ export async function replanCard(
     });
   }
   const lastId = created.at(-1)?.id ?? card.id;
+  const kept = final(first, card.id);
   const head = Card.parse({
     ...card,
-    title: first.title,
-    description: first.description ?? card.description,
-    acceptance: first.acceptance,
-    writeScope: first.writeScope,
+    title: kept.title,
+    description: kept.description ?? card.description,
+    acceptance: kept.acceptance,
+    writeScope: kept.writeScope,
     produces: [],
   });
   await d.backend.updateCard(project, head);

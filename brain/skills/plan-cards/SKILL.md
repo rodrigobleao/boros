@@ -18,6 +18,10 @@ description: Use to close an interview (feature spec, architecture decision, bug
   Name the files a card changes rather than a folder: `<dir>/**` holds every file of that folder and makes the card
   wait for any card on it, so boros narrows a Ready card's folder glob that other Ready or running cards also write
   to concrete files (by the card's text, or by the judge) before it may start.
+- The heart adds what every card of a kind needs (`scheduler.impliedScope`): a card touching `brain/` gets its
+  changelog fragment, a migration the registry, an ADR path any free number for its name, a source file its sibling
+  test, a new heart or runner module the wiring files. These never count toward the cap. An id placeholder in a write
+  scope (`brain/changelog.d/AREA-?1.md`) becomes the card's id. Dependencies that form a cycle are refused.
 - A card that changes a setting or a behaviour updates the docs that describe it, in the same pull request: put the
   docs that mention the changed identifiers in its write scope (search for them), never `.claude/rules/lessons.md`.
   Do not plan a separate docs card for it.

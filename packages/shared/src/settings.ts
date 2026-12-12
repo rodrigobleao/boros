@@ -343,6 +343,20 @@ export type CacheDir = z.infer<typeof CacheDir>;
 /** The tool name becomes a folder name: no separators and no leading dot. */
 const toolName = z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, "tool name");
 
+/**
+ * A rule of implied write scope (FIX-229): a scope entry `when` matches, and no `except` glob does, also writes the
+ * files of `add`. Their templates take `{card}` (the card's id), `{dir}` (the entry's folder), `{base}` (its name
+ * without extension), `{ext}` (its extension) and `{unnumbered}` (its name without a leading `NNNN-` or `*-`). With
+ * `onlyNew`, only an entry naming a file the repository does not have yet (or a pattern, which may add one) implies.
+ */
+export const ImpliedScopeRule = z.object({
+  when: z.string().min(1),
+  except: z.array(z.string().min(1)).default([]),
+  onlyNew: z.boolean().default(false),
+  add: z.array(z.string().min(1)).min(1),
+});
+export type ImpliedScopeRule = z.infer<typeof ImpliedScopeRule>;
+
 export const SettingsSchema = z.object({
   runtimes: z.object({
     claude: RuntimeConfig,
@@ -439,6 +453,12 @@ export const SettingsSchema = z.object({
      * backlog cards are promoted to Ready (HEART-148, delivery waves of ADR 0066). 0 never promotes a wave.
      */
     wavePromoteAt: z.number().int().min(0).default(3),
+    /**
+     * Implied write scope (FIX-229): files every card of a kind needs, added to its scope by create_cards,
+     * promote_card and the replan, keyed by a name of the rule (a record, so the Settings page shows each field).
+     * Implied entries never count toward scopeCap.
+     */
+    impliedScope: z.record(z.string().min(1), ImpliedScopeRule).default({}),
   }),
   quality: z.object({
     maxReviewRounds: z.number().int().min(1),
