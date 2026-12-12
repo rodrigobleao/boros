@@ -36,7 +36,7 @@ import {
   type Want,
 } from "../scheduler/select";
 import { HeadAction } from "../sessions/protocol";
-import { ADOPT, HEART_CARD, LESSONS, RESCUE } from "./support";
+import { isHeartCard } from "./support";
 import { tickSteps } from "./tick-step";
 
 /** Block causes whose retry only runs CI again: they wait while a CI incident pauses the project (FIX-97). */
@@ -200,7 +200,7 @@ export class HeartScheduling {
 
   /** The queue of a project's cards already read (rattle reads them itself). */
   queueOf(this: Heart, slug: string, cards: Card[]): QueueLine[] {
-    return queueEntries(this.schedulingInput(this.asPlanned(slug, cards)), (c) => !HEART_CARD.test(c.id));
+    return queueEntries(this.schedulingInput(this.asPlanned(slug, cards)), (c) => !isHeartCard(c));
   }
 
   /**
@@ -298,7 +298,7 @@ export class HeartScheduling {
     const now = this.now();
     const resuming = new Set(this.resumeList());
     return (c) =>
-      !HEART_CARD.test(c.id) &&
+      !isHeartCard(c) &&
       // A kill switch holds every card; an open circuit breaker every new one (HEART-36).
       this.safetyHold(c.project, resuming.has(`${c.project}/${c.id}`)) === null &&
       !unproduced.has(c.id) &&
@@ -923,7 +923,7 @@ export class HeartScheduling {
       const eligible = this.economy.eligible(slug);
       const unproduced = unproducedContracts(cards);
       return (c: Card) =>
-        !HEART_CARD.test(c.id) && !unproduced.has(c.id) && !this.scopePending(c.project, c.id) && eligible(c);
+        !isHeartCard(c) && !unproduced.has(c.id) && !this.scopePending(c.project, c.id) && eligible(c);
     };
     const startable = states
       .filter((x) => x.eating)
@@ -1256,6 +1256,14 @@ export class HeartScheduling {
     return this.lastTickAt !== null && this.now().getTime() - this.lastTickAt.getTime() > 2 * this.tickMs;
   }
 
+  /** Whether a lease's card is one the heart runs itself, by its id or any alias it has had (ADR 0035). */
+  leaseOfHeartCard(this: Heart, project: string, id: string): boolean {
+    if (isHeartCard({ id })) return true;
+    return this.d.db
+      .all<{ alias: string }>("SELECT alias FROM card_aliases WHERE project = ? AND id = ?", project, id)
+      .some((row) => isHeartCard({ id, alias: row.alias }));
+  }
+
   /**
    * Release the leases no work of this process holds: not a running card's (or one awaiting approval), nor an
    * adoption's, a lessons card's or a rescue's, which hold their own. Returns the keys released.
@@ -1266,8 +1274,7 @@ export class HeartScheduling {
       "SELECT project, card_id FROM leases",
     )) {
       const key = `${l.project}/${l.card_id}`;
-      if (this.running.has(key) || ADOPT.test(l.card_id) || LESSONS.test(l.card_id) || RESCUE.test(l.card_id))
-        continue;
+      if (this.running.has(key) || this.leaseOfHeartCard(l.project, l.card_id)) continue;
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", l.project, l.card_id);
       released.push(key);
     }
