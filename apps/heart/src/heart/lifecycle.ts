@@ -14,6 +14,7 @@ import { BURST_WINDOW_MS, ProblemBurst } from "../update/boot-probe-burst";
 import { moveRestartsSessions } from "../update/supervisor-change";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
 import { heldProblemWatch } from "./problems";
+import { afterRollback, unwatchCulprits, watchCulprits } from "./self-update-culprit";
 import {
   DRAIN_TURN_MS,
   isAdoptCard,
@@ -90,6 +91,8 @@ export class HeartLifecycle {
     this.updater.watchConnection(() => this.connectivity.isOffline());
     // The stuck-update alert names the tick step in progress (FIX-240).
     this.updater.watchTicks(() => tickSteps(this).describe());
+    // Broken releases are traced to their card: jobs a restart cut short go on, refused releases are looked for (HEART-96).
+    watchCulprits(this);
     // The move to the release checkout keeps the sessions of a supervisor the new heart can speak to (FIX-135).
     const supervisor = this.d.supervisor;
     if (supervisor)
@@ -469,6 +472,7 @@ export class HeartLifecycle {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (this.janitorTimer) clearInterval(this.janitorTimer);
+    unwatchCulprits(this);
     this.status.stop();
     this.eventConsumers.stop();
     // Approval requests still waiting to be told: the next process asks again as their cards wait again.
@@ -543,7 +547,8 @@ export class HeartLifecycle {
    * After a self-update: the boot is healthy only once every project passed its round trip and the heart ran a full
    * tick (the boot probe), and no burst of identical heart.problem came within the burst window (HEART-154). Then the
    * update is reported and the doctor runs. A failed probe or a burst rolls back through the deploy guard, with one
-   * notification from the rolled-back heart. A rollback by the deploy guard is reported at once.
+   * notification from the rolled-back heart. A rollback by the deploy guard is reported at once, or, when this heart has
+   * boros's own project, traced to its culprit card, reverted and told by the culprit's incident (HEART-96).
    */
   afterBoot(
     this: Heart,
@@ -558,6 +563,18 @@ export class HeartLifecycle {
       clearDeploy(this.d.paths.home);
       const name = record.toTag ?? record.to.slice(0, 7);
       const why = typeof rolled.reason === "string" ? rolled.reason : "did not stay up";
+      // Traced to the card that broke it, which is reverted and runs again: its incident tells the user (HEART-96).
+      if (
+        afterRollback(this, {
+          kind: "rolled_back",
+          from: record.from,
+          to: record.to,
+          name,
+          step: why.split("\n")[0]?.slice(0, 300) ?? why,
+          log: why,
+        })
+      )
+        return;
       this.notify(
         "heart.problem",
         "boros rolled back an update",
