@@ -856,7 +856,7 @@ describe("blocked-card recovery (ADR 0040)", () => {
     expect(t.heart.recovery.get("app", "APP-1")?.dueAt).toBeNull();
   });
 
-  it("rebases a conflicted card, has the fang resolve what remains, and merges once CI is green on the resolution", async () => {
+  it("has the live fang resolve a conflict found at merge, and merges once CI is green on the resolution (FIX-238)", async () => {
     let reviews = 0;
     let code = "";
     const prompts: string[] = [];
@@ -885,15 +885,13 @@ describe("blocked-card recovery (ADR 0040)", () => {
     );
     code = t.code;
     await t.bite();
-    expect(t.status()).toBe("blocked");
-    expect(t.stops().at(-1)).toContain("**Cause:** `conflict`");
-
-    await t.later(10_000);
-    await t.bite();
     expect(t.status()).toBe("done");
-    expect(t.fangs().at(-1)?.instructions).toContain("# Conflict protocol");
+    expect(t.stops()).toHaveLength(0);
+    expect(t.fangs()).toHaveLength(1);
+    // The fang's first-run instructions do not hold the protocol: it comes with the conflicts.
+    expect(prompts.at(-1)).toContain("# Conflict protocol");
     expect(prompts.at(-1)).toContain("- src/a.ts");
-    // Only the first run implemented the card: the conflict retry only resolved the rebase.
+    // The card was implemented once: the conflict turn only resolved the rebase.
     expect(prompts.filter((p) => p.startsWith("Implement this card now"))).toHaveLength(1);
     const branch = t.backend.prs[0]?.branch ?? "";
     expect(git(t.remote, "show", `${branch}:src/a.ts`)).toBe("main\ncard\n");
@@ -914,7 +912,10 @@ describe("blocked-card recovery (ADR 0040)", () => {
       return { exec, runs };
     };
 
-    /** APP-1 adds a lockfile entry (and src/a.ts); during its review another card changes main the same way. */
+    /**
+     * APP-1 adds a lockfile entry (and src/a.ts); during its review another card changes main the same way, so the
+     * merge lock finds the conflict and the run resolves it (FIX-238).
+     */
     async function conflicted(
       exec: LockfileExec,
       mainFiles: Record<string, string>,
@@ -949,10 +950,7 @@ describe("blocked-card recovery (ADR 0040)", () => {
       );
       code = t.code;
       await t.bite();
-      expect(t.status()).toBe("blocked");
-      expect(t.stops().at(-1)).toContain("**Cause:** `conflict`");
-      await t.later(10_000);
-      await t.bite();
+      expect(t.stops()).toHaveLength(0);
       return { t, prompts };
     }
 
@@ -1033,8 +1031,6 @@ describe("blocked-card recovery (ADR 0040)", () => {
     for (const [i, conflict] of [false, true, false, false].entries())
       t.heart.conflictFeedback.recordMerge("app", `APP-${20 + i}`, conflict, 2, 0.3);
     await t.bite();
-    await t.later(10_000);
-    await t.bite();
     expect(t.status()).toBe("done");
     expect(t.heart.conflictFeedback.share("app")).toEqual({ conflicted: 2, merges: 5 });
     expect(t.heart.conflictFeedback.limit("app", 2)).toBe(1);
@@ -1045,6 +1041,7 @@ describe("blocked-card recovery (ADR 0040)", () => {
 
   it("counts a resolution that fails CI as an attempt of the conflict", async () => {
     let reviews = 0;
+    let conflictTurns = 0;
     let code = "";
     const t = await recovering(
       {
@@ -1058,8 +1055,11 @@ describe("blocked-card recovery (ADR 0040)", () => {
             }
             return approve;
           }
-          if (text.includes("The rebase stopped with conflicts in"))
+          if (text.includes("The rebase stopped with conflicts in")) {
+            // The first run cannot resolve the conflict found at merge: the card stops for it (attempt 1).
+            if (++conflictTurns === 1) return report("blocked", { summary: "needs the other card's intent" });
             writeFileSync(join(opts.cwd, "src/a.ts"), "main\ncard\n");
+          }
           return report("done");
         },
         writes: { "src/a.ts": "card\n" },
@@ -1069,6 +1069,8 @@ describe("blocked-card recovery (ADR 0040)", () => {
     );
     code = t.code;
     await t.bite();
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain("**Cause:** `conflict`");
     t.backend.checks = async () => "failure";
     await t.later(10_000);
     await t.bite();
