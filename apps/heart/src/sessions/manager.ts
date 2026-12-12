@@ -73,6 +73,11 @@ export interface StartSession {
   resume?: string;
   /** Start again an existing session (a head chat after a restart or a model switch): same id, same history. */
   id?: string;
+  /**
+   * False: none of boros's inspector tools, even for a kind that has them (a scope narrowing answers from what its
+   * question quotes, FIX-234).
+   */
+  inspector?: false;
 }
 
 export interface TurnResult {
@@ -470,7 +475,9 @@ export class SessionManager {
       sandbox,
       ...(spec.resume ? { resume: spec.resume } : {}),
       allowWebSearch: spec.allowWebSearch,
-      ...(inspects(spec.kind) && this.deps.inspector ? { inspector: this.deps.inspector(spec.project) } : {}),
+      ...(inspects(spec.kind) && spec.inspector !== false && this.deps.inspector
+        ? { inspector: this.deps.inspector(spec.project) }
+        : {}),
     };
     // Inspector tools still run in the heart's process: the supervisor relays the agent's calls to the attached heart.
     const supervisor = this.deps.supervisor;
@@ -675,7 +682,7 @@ export class SessionManager {
       info,
       agent: supervisor.attach(
         info.id,
-        inspects(saved.spec.kind) && this.deps.inspector
+        inspects(saved.spec.kind) && saved.spec.inspector !== false && this.deps.inspector
           ? this.deps.inspector(saved.spec.project)
           : undefined,
       ),

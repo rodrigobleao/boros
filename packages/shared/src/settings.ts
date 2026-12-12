@@ -36,7 +36,7 @@ export function supportsEffort(runtime: RuntimeId): boolean {
 /**
  * `judge` answers fangs' and autonomous interviews' questions instead of the user (brain/protocols/judge.md).
  * `rescue` takes one third round, by a stronger AI, when the review kept requesting changes (HEART-112).
- * `narrow` narrows a card's folder write scope to the files it needs, from their first lines (FIX-234): a cheap model.
+ * `scope` narrows a card's folder write scope to the files it needs, from their first lines (FIX-234): a cheap model.
  */
 export const ROLES = [
   "head",
@@ -48,7 +48,7 @@ export const ROLES = [
   "mechanical",
   "judge",
   "rescue",
-  "narrow",
+  "scope",
 ] as const;
 export const Role = z.enum(ROLES);
 export type Role = z.infer<typeof Role>;
@@ -196,7 +196,7 @@ export const ROLE_CAPABILITIES: Record<Role, readonly Exclude<Capability, "conte
   mechanical: [],
   judge: [],
   rescue: ["toolUse", "sandbox"],
-  narrow: [],
+  scope: [],
 };
 
 /** Roles whose sessions execute a card's work: their runtime must also pass the isolation test (ADR 0003). */
@@ -277,7 +277,22 @@ export const RoutingRow = z.object({
 });
 export type RoutingRow = z.infer<typeof RoutingRow>;
 
-export const RoutingMatrix = z.record(Role, RoutingRow);
+/** The `scope` row when a matrix predates it (FIX-234): mechanical scope questions go to cheap models. */
+export const SCOPE_ROW_DEFAULT: RoutingRow = {
+  default: ["claude-haiku", "claude-sonnet"],
+  low: null,
+  medium: null,
+  high: null,
+  alternateFamily: false,
+};
+
+export const RoutingMatrix = z.preprocess(
+  (value) =>
+    value && typeof value === "object" && !Array.isArray(value) && !("scope" in value)
+      ? { ...value, scope: SCOPE_ROW_DEFAULT }
+      : value,
+  z.record(Role, RoutingRow),
+);
 export type RoutingMatrix = z.infer<typeof RoutingMatrix>;
 
 /** The chain a role uses at a risk, and whether it is set in its cell or inherited from the row default. */
@@ -350,11 +365,6 @@ export const SettingsSchema = z.object({
   routing: z.object({
     /** How long an AI that failed for availability rests when its runtime gives no reset time. */
     cooldownMinutes: z.number().positive(),
-    /**
-     * For 10 minutes after a quota window resets, at most this many sessions start in any minute, across roles
-     * (FIX-234): the work that waited for the window never spends it all at once. 0 never paces.
-     */
-    startsPerMinuteAfterReset: z.number().int().min(0).default(4),
     /** Who plays each role at each risk, in order (ADR 0056). */
     matrix: RoutingMatrix,
   }),
@@ -420,7 +430,7 @@ export const SettingsSchema = z.object({
      */
     scopeCap: z.number().int().min(1).default(20),
     /**
-     * How many scope narrowings (a folder write scope narrowed to the files a card needs, by the `narrow` role) run at
+     * How many scope narrowings (a folder write scope narrowed to the files a card needs, by the `scope` role) run at
      * once (FIX-234). Only cards about to start are narrowed; the others wait their turn.
      */
     scopeNarrowings: z.number().int().min(1).default(2),

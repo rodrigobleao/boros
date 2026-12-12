@@ -502,7 +502,7 @@ describe("expanded write scopes are narrowed (HEART-114)", () => {
 
 describe("scope narrowings are few, cheap and only for cards about to start (FIX-234)", () => {
   const MOD = ["billing", "carts", "orders", "payments", "refunds", "taxes"].map((m) => `src/mod/${m}.ts`);
-  /** Contested `src/mod/**` cards over a fake default branch, a narrow route that holds until released. */
+  /** Contested `src/mod/**` cards over a fake default branch, a scope route that holds until released. */
   function contested(n: number, extra: Partial<ScopeRefreshDeps> = {}) {
     let release = () => {};
     const gate = new Promise<void>((r) => {
@@ -574,7 +574,7 @@ describe("scope narrowings are few, cheap and only for cards about to start (FIX
     expect(t.saved.map((c) => c.writeScope)).toEqual(Array.from({ length: 6 }, () => [MOD[0]]));
   });
 
-  it("puts the question to the narrow route with the first lines of each file, never to the judge", async () => {
+  it("puts the question to the scope route with the first lines of each file, never to the judge", async () => {
     const t = contested(2);
     t.release();
     const [a] = t.cards;

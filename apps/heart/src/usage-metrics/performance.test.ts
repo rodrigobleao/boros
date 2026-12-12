@@ -151,7 +151,7 @@ describe("figures for the routing matrix", () => {
     mechanical: row(["a"]),
     judge: row(["a"]),
     rescue: row(["a"]),
-    narrow: row(["a"]),
+    scope: row(["a"]),
   };
   const ais = [
     { id: "a", runtime: "claude" as const, model: "opus" },
@@ -163,7 +163,7 @@ describe("figures for the routing matrix", () => {
   it("lists each AI for each role whose cells name it", () => {
     expect(found.filter((p) => p.ai === "b").map((p) => p.role)).toEqual(["fang"]);
     expect(found.some((p) => p.ai === "unused")).toBe(false);
-    // One per role: every row names `a` (the narrow role joined them in FIX-234).
+    // One per role: every row names `a` (the scope role joined them in FIX-234).
     expect(found.filter((p) => p.ai === "a")).toHaveLength(10);
   });
 

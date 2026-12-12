@@ -150,7 +150,7 @@ export class HeartCardChanges {
         },
         setStatus: (project, card, status) => this.setCardStatus(project, card, status),
         judge: (ask) => this.judge.judge(ask),
-        // Folder narrowings go to the cheap narrow role, a few at a time (FIX-234).
+        // Folder narrowings go to the cheap scope role, a few at a time (FIX-234).
         narrow: (ask) => this.judge.narrow(ask),
         narrowLimit: () => this.d.settings.get().scheduler.scopeNarrowings,
         settled: () => this.wake(),

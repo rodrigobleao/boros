@@ -39,7 +39,7 @@ export interface ScopeRefreshDeps {
   /** The judge, when there is one: absent, an ambiguous refresh leaves the card as it was and tells the head. */
   judge?: (ask: JudgeAsk) => Promise<JudgeAnswer[]>;
   /**
-   * The cheap route that narrows a folder write scope (FIX-234): the `narrow` role, answering from the files' first
+   * The cheap route that narrows a folder write scope (FIX-234): the `scope` role, answering from the files' first
    * lines. Absent, the judge narrows.
    */
   narrow?: (ask: JudgeAsk) => Promise<JudgeAnswer[]>;

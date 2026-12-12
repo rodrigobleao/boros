@@ -1,4 +1,5 @@
-import type { AiEntry, AiPerformance, CellResolution, RoutingMatrix, RoutingRow } from "@boros/shared";
+import type { AiEntry, AiPerformance, CellResolution, RoutingRow } from "@boros/shared";
+import { RoutingMatrix, SCOPE_ROW_DEFAULT } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import {
   addChoices,
@@ -36,7 +37,7 @@ const matrix: RoutingMatrix = {
   mechanical: row({ default: ["haiku"] }),
   judge: row(),
   rescue: row({ default: ["fable", "opus"] }),
-  narrow: row({ default: ["haiku", "sonnet"] }),
+  scope: row({ default: ["haiku", "sonnet"] }),
 };
 const ai = (id: string, runtime: AiEntry["runtime"] = "claude"): AiEntry => ({
   id,
@@ -83,8 +84,14 @@ describe("the routing matrix editor", () => {
   });
 
   it("shows the scope narrowing row on its cheap chain (FIX-234)", () => {
-    expect(cellName("narrow", null)).toBe("Scope narrowing · row default");
-    expect(cellChain(matrix, "narrow", "high").chain).toEqual(["haiku", "sonnet"]);
+    expect(cellName("scope", null)).toBe("Scope narrowing · row default");
+    expect(cellChain(matrix, "scope", "high").chain).toEqual(["haiku", "sonnet"]);
+  });
+
+  it("gives a matrix without a scope row the cheap default chain (FIX-234)", () => {
+    const { scope: _scope, ...older } = matrix;
+    expect(RoutingMatrix.parse(older).scope).toEqual(SCOPE_ROW_DEFAULT);
+    expect(SCOPE_ROW_DEFAULT.default).toEqual(["claude-haiku", "claude-sonnet"]);
   });
 
   it("names the cells that use an AI before removing it", () => {

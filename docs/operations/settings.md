@@ -107,7 +107,7 @@ instead of asked about, since it is planned again when promoted.
 A Ready card's folder glob (`dir/**`) over a folder that other Ready or running cards write is narrowed by the same
 refresh (HEART-160): to the folder's tracked files the card's text names; else, by rule, to the one file its text
 points at (its file name, with spaces for its dashes, the card's own changelog fragment or file, or an ADR the card
-cites by number; FIX-234); else by a model of the `narrow` routing role (claude-haiku, then claude-sonnet, by
+cites by number; FIX-234); else by a model of the `scope` routing role (claude-haiku, then claude-sonnet, by
 default), which reads only the card and each file's first lines, with no tools, inspector or project rules. The card
 does not start (so it reserves nothing) until the folder is narrowed. The tick's pass over every card asks no model:
 a model is asked only for a card the scheduler picks to start, at most `scheduler.scopeNarrowings` (default 2) at a
@@ -119,13 +119,6 @@ default branch, so a card whose folders hold more files than the cap is split by
 A refresh changes only the write scope of the card as boros knows it when it saves, never its status: a card that
 was closed (done or cancelled) while the refresh read git or waited for the judge is left untouched, issue and board
 alike, and a card whose scope was edited meanwhile is refreshed again at the next pass (FIX-131).
-
-## Starts after a quota reset
-
-After a quota window resets, the work that waited for it would all start in the same minute. For 10 minutes after
-a refusal's reset time, at most `routing.startsPerMinuteAfterReset` (default 4; 0 never paces) new sessions, and
-turns sent again after a quota refusal, reach their runtime in any minute, across roles; the others wait their slot,
-in order (FIX-234). The paced period is kept in the kv table (`start-pacing:until`), so a restart keeps it.
 
 ## Quota readings
 

@@ -146,7 +146,7 @@ export class Judge {
   }
 
   /**
-   * A card's write scope narrowed to the files it needs (FIX-234): put to the cheap `narrow` role instead of the
+   * A card's write scope narrowed to the files it needs (FIX-234): put to the cheap `scope` role instead of the
    * judge, in an empty folder, without inspector tools or the project's rules: the questions quote each file's first
    * lines, which is all it reads. A choice is checked by the caller against the listed files, like the judge's.
    */
@@ -155,7 +155,7 @@ export class Judge {
     const empty = mkdtempSync(join(tmpdir(), "boros-narrow-"));
     try {
       return await this.ask(ask, ask.questions, {
-        role: "narrow",
+        role: "scope",
         title: ask.card ? `Narrow ${ask.card.id}'s write scope` : "Narrow a write scope",
         instructions: () => NARROW_INSTRUCTIONS,
         cwd: empty,

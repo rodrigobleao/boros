@@ -56,7 +56,7 @@ function burst() {
   // No merge since the cards were planned: the default branch's history is read without git.
   useScopeHistory(t.heart, async () => fakeHistory({}));
   t.settings.update({
-    roles: { narrow: [{ runtime: "fake", tier: "standard" }] },
+    roles: { scope: [{ runtime: "fake", tier: "standard" }] },
     // Every card may share the folder: the tick starts maxAgents of them at once, as on that day.
     scheduler: { sharedFileConcurrency: 32 },
   });
@@ -107,7 +107,7 @@ function burst() {
 }
 
 describe("scope narrowings after a quota reset (FIX-234)", () => {
-  it("narrows 25 contested Ready cards at most scopeNarrowings at a time, on the cheap narrow route", async () => {
+  it("narrows 25 contested Ready cards at most scopeNarrowings at a time, on the cheap scope route", async () => {
     const t = burst();
     await t.put(25);
     const limit = t.settings.get().scheduler.scopeNarrowings;
@@ -139,10 +139,10 @@ describe("scope narrowings after a quota reset (FIX-234)", () => {
     const asked = t.askedFor();
     expect(new Set(asked).size).toBe(asked.length);
 
-    // Every narrowing ran on the narrow role, never as a judge, without inspector tools or the project's checkout.
+    // Every narrowing ran on the scope role, never as a judge, without inspector tools or the project's checkout.
     const rows = t.db.all<{ role: string }>("SELECT role FROM sessions WHERE title LIKE 'Narrow %'");
     expect(rows).toHaveLength(asked.length);
-    expect(rows.every((r) => r.role === "narrow")).toBe(true);
+    expect(rows.every((r) => r.role === "scope")).toBe(true);
     expect(t.judges).toEqual([]);
     const sessions = t.fake.sessions.filter((s) => s.instructions.includes(NARROW_INSTRUCTIONS));
     expect(sessions).toHaveLength(asked.length);
