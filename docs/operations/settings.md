@@ -20,6 +20,15 @@ chats and interviews, then scope questions and research. After a quota reset or 
 work a few sessions a minute instead of all at once. `inspect_scheduler` and the project's status file show the
 sessions waiting to start.
 
+A spend-rate alarm watches what sessions that are not fangs spend (HEART-168): when they raise the session (5-hour)
+window more than `spend.alarm.windowPct` points (default 10) within `spend.alarm.minutes` (default 15), or one of their
+roles spends more than `spend.alarm.roleUsdPerHour` USD (default 15) in an hour, boros sends one time-sensitive
+heart.problem naming the top roles with their cards and session counts, pauses new sessions that are not fangs or chats
+(running ones finish; fangs and the chats still start) and wakes the head with the facts. The window's level alone
+never fires it, and the spend that fired it never fires it again. The pause lifts by itself after
+`spend.alarm.coolMinutes` (default 30); `spend.alarm.keep: true` keeps it until it is turned off again.
+`inspect_scheduler` and the project's status file show the current spend rate and the pause.
+
 An eating project promotes backlog cards by itself (ADR 0073): a backlog card a Ready card depends on, and the next
 milestone's near-term backlog once the lowest milestone with open work has fewer open cards than
 `scheduler.wavePromoteAt` (default 3; 0 never promotes a wave). Each promotion comments on the issue why and is in the

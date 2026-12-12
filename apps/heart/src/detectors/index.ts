@@ -6,12 +6,14 @@ import { idleDetector } from "./idle";
 import type { TickDetectorDeps, TickInput } from "./input";
 import { DetectorRegistry } from "./registry";
 import { sharedCauseDetector } from "./shared-causes";
+import { spendRateDetector } from "./spend-rate";
 import { stallDetector } from "./stall";
 import { throughputDetector } from "./throughput";
 import { waitingOnHumanDetector } from "./waiting-on-human";
 
 export type { CardStop, TickDetectorDeps, TickInput, WaitFacts, WaitingCase } from "./input";
 export { type DetectorPass, DetectorRegistry } from "./registry";
+export type { RoleSpend, SpendAlarmFacts, SpendRateDeps, SpendReading } from "./spend-rate";
 export { EventWindow } from "./window";
 
 /** How far back the detectors read the event log: the longest window any of them looks at. */
@@ -27,14 +29,14 @@ export function lookbackMinutes(s: Settings["detectors"]): number {
 /**
  * The heart's detectors (HEART-129), in the order they run: the existing checks first (the stall watch, the
  * 'nothing running' anomaly, the circuit breakers), then the system-level signals read from the event log, then the
- * states that wait for a person (HEART-155).
+ * states that wait for a person (HEART-155), and the spend-rate alarm when its deps are given (HEART-168).
  */
 export function heartDetectors(
   deps: TickDetectorDeps,
   settings: () => Settings["detectors"],
   problem: (e: unknown, where: string) => void,
 ): DetectorRegistry<TickInput> {
-  return new DetectorRegistry<TickInput>(problem)
+  const registry = new DetectorRegistry<TickInput>(problem)
     .register(stallDetector(deps))
     .register(idleDetector(deps))
     .register(breakerDetector(deps))
@@ -43,4 +45,6 @@ export function heartDetectors(
     .register(sharedCauseDetector(() => settings().sharedCauses))
     .register(flappingDetector(() => settings().flapping))
     .register(waitingOnHumanDetector(deps, () => settings().waitingOnHuman));
+  if (deps.spend) registry.register(spendRateDetector(deps.spend));
+  return registry;
 }

@@ -443,6 +443,18 @@ sessions:
   startsPerMinute: 6
   maxConcurrent: 4
 
+# The spend-rate alarm (HEART-168): when sessions that are not fangs raise the session (5-hour) window more than
+# windowPct points within `minutes`, or one of their roles spends more than roleUsdPerHour USD in an hour, boros raises
+# one time-sensitive heart.problem, pauses new sessions that are not fangs or chats (running ones finish) and wakes the
+# head. The window's level alone never fires it. The pause lifts by itself after coolMinutes, unless keep is true.
+spend:
+  alarm:
+    windowPct: 10
+    minutes: 15
+    roleUsdPerHour: 15
+    coolMinutes: 30
+    keep: false
+
 # Widening a card's write scope. A fang's request for paths inside the repository that match no protected pattern
 # and no running card's write scope is granted at once; anything else goes to the judge.
 scope:

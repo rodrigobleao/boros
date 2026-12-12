@@ -14,5 +14,6 @@
 | A notification says boros is waiting for its volume; `boros status` says so too | Mount the volume it names (the `dev.boros.volume` agent retries by itself): the heart starts within 10 seconds |
 | The heart does not start, a notification says boros heart is stopped | The state volume is missing or not the right one: `boros doctor`, then mount it or run `boros install` |
 | "boros's update is stuck", or `lastTickAt` in `GET /api/health` is old | The alert and the health report's `tick` (`step`, `since`, `seconds`) name the tick step under way and for how long; the alert also names the step the last tick failed on. Look for that step's error in `heart.err.log` |
+| A "Spend alarm" notification; judges, research and reviews wait to start | Sessions that are not fangs spent too fast (HEART-168): the notification and the head name the roles and cards. The pause lifts by itself after `spend.alarm.coolMinutes`; set `spend.alarm.keep: true` to hold it while you look ([settings](settings.md)) |
 | Anything else | `~/Library/Logs/boros/heart.err.log` and `heart.log` |
 | The heart or `boros` stops with `invalid boros config …` | Fix the file it names (`~/.config/boros/config.yaml`) or delete it and run `boros install` |

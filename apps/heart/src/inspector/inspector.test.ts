@@ -553,4 +553,27 @@ describe("inspector queue tools", () => {
     expect(own).toContain("scope of APP-7");
     expect(own).not.toContain("OTH-3");
   });
+
+  it("shows the spend rate and the spend alarm's pause in the scheduler's view (HEART-168)", async () => {
+    const { heart } = setup();
+    const limiter = heart.sessions.limiter;
+    limiter.noteSpend({
+      at: "2026-12-10T22:32:00.000Z",
+      windowPoints: 16.9,
+      minutes: 15,
+      topRole: { role: "judge", usd: 30 },
+    });
+    limiter.pause({
+      since: "2026-12-10T22:32:00.000Z",
+      until: "2999-01-01T00:00:00.000Z",
+      reason: "Spend alarm: role judge spent $30 in the last hour (limit $15).",
+      kept: () => false,
+    });
+    const out = await tool(heart.inspectorTools("app"), "inspect_scheduler").handler({});
+    expect(out).toContain(
+      "Spend rate of sessions that are not fangs: session window +16.9 points in 15 minutes; top role judge $30 in the last hour.",
+    );
+    expect(out).toContain("Paused by the spend alarm since 2026-12-10T22:32:00.000Z");
+    expect(out).toContain("role judge spent $30 in the last hour (limit $15)");
+  });
 });

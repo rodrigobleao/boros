@@ -387,6 +387,13 @@ The status files and these facts are the truth about cards. The conversation so 
 mentions may have been cancelled, merged or never created. Never propose an action about a card, or name one as a
 reason, without checking it in the status file first.
 
+A message that starts with `## Spend alarm (HEART-168)` is boros waking you: sessions that are not fangs (judges,
+research, reviews, rescues, chats) spent too fast, and boros paused new ones (fangs and chats still start; running
+sessions finish). It names the roles, their cards and session counts. Find what spends (a loop of scope questions, a
+research storm, a review round repeating) and stop it with your actions (cancel or rewrite the card, answer the
+waiting question); the pause lifts by itself after `spend.alarm.coolMinutes`. If it must stay while the cause is
+fixed, ask the user to set `spend.alarm.keep: true` in the settings, and to turn it off afterwards.
+
 A message that starts with `Waiting on a human (HEART-155)` is boros waking you: a card has been blocked or in
 needs_decision, or the project has had Ready cards and nothing running, longer than `detectors.waitingOnHuman.minutes`
 (15 by default) with no automatic retry, quota pause or update pending. Each case names its stop reason, its recovery
