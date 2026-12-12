@@ -234,7 +234,10 @@ function useCardDetails(project: string, id: string) {
   const live = useLive();
   const details = useQuery({
     queryKey: ["card-details", project, id],
-    queryFn: async () => CardDetails.parse(await api("GET", `/api/cards/${project}/${id}`)),
+    queryFn: async () =>
+      CardDetails.parse(
+        await api("GET", `/api/cards/${encodeURIComponent(project)}/${encodeURIComponent(id)}`),
+      ),
     refetchInterval: 60_000,
   });
   const fang = details.data?.fang ?? null;
