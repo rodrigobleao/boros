@@ -6,6 +6,22 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.43] - 2026-12-12
+
+### Added
+
+- Heart API: model catalogue, in-use entry and override routes (UI-51)
+- Watchdog: sandboxed repair agent as the last rung of the ladder (HEART-92)
+- An open circuit breaker diagnoses and acts: grouped failures, main compared, scoped hold and a half-open trial that proves the fix (FIX-249)
+- Registry files stop holding the queue, part 2: heart modules register themselves instead of being wired in heart.ts (HEART-176)
+
+### Fixed
+
+- A CI job that hits its timeout is read as cancelled and re-run forever instead of going to the fang as the card's failure (FIX-254)
+- Spec-backed cards get no spec source in production (FIX-221)
+- The spend-rate alarm pauses the reviews of cards under way, so nothing can merge (FIX-255)
+- The price table is 5x off for claude-haiku-5-5 (FIX-257)
+
 ## [0.4.42] - 2026-12-12
 
 ### Added
