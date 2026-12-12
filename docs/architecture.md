@@ -253,6 +253,20 @@ reads take only what was appended since) and, for the heart's own checks, the ti
   New thresholds go in `SettingsSchema.detectors` with a default and in `brain/defaults.yaml`. Its imports stay
   within what `detectors/tick.test.ts` allows.
 
+### Incidents
+
+One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After each detector pass the tick calls
+`HeartIncidents.trackIncidents`, which hands the pass and the registry's open signals to `Incidents.follow`:
+
+- A raised signal opens an incident (table `incidents`) with the signal's detector, dedup key, severity, summary and
+  evidence. A partial unique index keeps at most one unresolved incident per detector and key: the same problem raised
+  again while it is not resolved raises the incident's `count` (and turns a `mitigated` incident back to `open`).
+- An incident whose signal the registry no longer holds (its quiet check held) starts its quiet time; it is resolved
+  only once its detector stayed quiet for `incidents.quietMinutes` (default 30). Seen again before that, the quiet
+  time starts over. A resolved incident is final: the problem coming back later opens a new one.
+- States are `open`, `mitigating`, `mitigated` and `resolved` (`INCIDENT_STATES`); `Incidents.mark` moves one to
+  `mitigating` or `mitigated`. Every state change is an `incident.changed` event, appended in the same transaction.
+
 ### Roles and runtimes
 
 Sessions have a role; the routing matrix in **Settings > AI > Routing** decides which AI of the catalogue
