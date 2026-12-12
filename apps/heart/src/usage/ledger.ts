@@ -21,8 +21,8 @@ export interface CallContext {
   project: string | null;
   cardId: string | null;
   phase: Phase;
-  /** The routing role of the session; stored NULL when absent. */
-  role?: Role;
+  /** The routing role of the session: every call is recorded with one (FIX-231). */
+  role: Role;
 }
 
 export interface PhaseCost {
@@ -172,6 +172,7 @@ export class UsageLedger {
   }
 
   private insert(context: CallContext, call: LlmCall, source: "call" | "turn_remainder"): number {
+    if (!context.role) throw new Error(`usage ledger: session ${context.sessionId} has no role`);
     const cost = tableCost(call.responseModel ?? context.requestModel, call);
     const row = this.d.db.get<{ seq: number }>(
       `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, request_effort, response_model,
@@ -206,7 +207,7 @@ export class UsageLedger {
       cost === null ? null : "table",
       cost,
       PRICE_TABLE_VERSION,
-      context.role ?? null,
+      context.role,
     );
     if (!row) throw new Error(`usage ledger: no row stored for session ${context.sessionId}`);
     return row.seq;

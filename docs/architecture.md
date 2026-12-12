@@ -313,7 +313,7 @@ installed and not resting; every link it skips carries the rule that skipped it,
 takes this?" (`POST /api/routing/explain`) and in the session's log. An AI may set an `effort` (low, medium, high,
 xhigh, max); it reaches runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort`
 option) and the others ignore it. Every row of `llm_calls` records the model and effort the session asked for
-(`request_model`, `request_effort`) and the routing role of the session (`role`; NULL on older rows). The last call of
+(`request_model`, `request_effort`) and the routing role of the session (`role`, never empty: the ledger refuses a call without one, and migration 38 filled the rows written before it from `sessions.role`, or from the session's kind). The last call of
 a turn that failed for availability also records why (`unavailable`).
 
 `usage-metrics/performance.ts` measures each (model, role) over 30 days, shown per link in the matrix and returned by
