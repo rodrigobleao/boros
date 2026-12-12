@@ -150,6 +150,9 @@ feast:
   autoResume: true
   # While work is paused for quota, try again this often: a provider may reset a window early.
   quotaRetryMinutes: 15
+  # A quota refusal whose reset clock time passed less than this many minutes ago is read as resetting now:
+  # the work tries again shortly, never a day later (FIX-253).
+  quotaResetGraceMinutes: 15
   shares: {}
   # Eat-locked project slugs: nothing turns their eat on until the slug is removed from this list (FIX-232).
   eatLocked: []

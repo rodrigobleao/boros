@@ -124,7 +124,8 @@ export async function runSupervisor(): Promise<void> {
   }
   const settings = new SettingsStore(settingsPaths(paths.settingsRepo, paths.brain));
   const runtimes: Record<RuntimeId, RuntimeAdapter> = {
-    claude: new ClaudeAdapter(paths.mounts),
+    // A refusal's reset clock time is read with the grace the settings give, when the refusal comes (FIX-253).
+    claude: new ClaudeAdapter(paths.mounts, () => settings.get().feast.quotaResetGraceMinutes),
     codex: new CodexAdapter(),
     fake: new FakeAdapter(),
     // The ACP agent's command comes from the settings, read when a session starts.
