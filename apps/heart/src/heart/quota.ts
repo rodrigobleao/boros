@@ -253,6 +253,9 @@ export class HeartQuota {
    * A head chat's message the runtime refused for quota (FIX-242): kept in the state database until the window
    * resets or the next try (`feast.quotaRetryMinutes`), then sent again by the heart. Only the chat's heads: an
    * interview of lick all has its own pause. False when the chat is no head's.
+   *
+   * A message already waiting stays: only its own answer ends the pause (`answeredHead`). A refused turn of the
+   * heart's (a brief, command results) never takes its place, and a further message of the user waits with it.
    */
   pauseHead(
     this: Heart,
@@ -260,6 +263,8 @@ export class HeartQuota {
     refusal: { runtime: string; window: QuotaWindow; resetsAt: string | null },
     message: string,
     previous?: QuotaPause | null,
+    /** The refused turn: who sent it, and whether it was the heart sending the waiting message again. */
+    turn: { from: "user" | "heart"; resuming: boolean } = { from: "user", resuming: false },
   ): boolean {
     if (info.kind !== "head") return false;
     const now = this.now().getTime();
@@ -268,15 +273,21 @@ export class HeartQuota {
     const untilReset = Number.isFinite(resets)
       ? Math.max(0, resets - now) + (this.d.quotaMarginMs ?? 60_000)
       : minutes * 60_000;
+    const waiting = this.headPause(info.id);
+    const kept = !waiting
+      ? message
+      : turn.from === "user" && !turn.resuming
+        ? `${waiting.message}\n\n${message}`
+        : waiting.message;
     const pause: QuotaPause = {
       runtime: refusal.runtime,
       window: refusal.window,
       retryAt: new Date(now + Math.min(untilReset, minutes * 60_000)).toISOString(),
-      since: previous?.since ?? new Date(now).toISOString(),
-      message,
+      since: waiting?.since ?? previous?.since ?? new Date(now).toISOString(),
+      message: kept,
     };
     this.d.db.kvSet(`${HEAD_PAUSE}${info.id}`, JSON.stringify(pause));
-    if (!previous) {
+    if (!waiting && !previous) {
       const at = new Date(now + untilReset).toLocaleTimeString(undefined, {
         hour: "2-digit",
         minute: "2-digit",
@@ -290,13 +301,41 @@ export class HeartQuota {
     return true;
   }
 
-  /** End a head chat's pause, if it has one, and return it. */
-  unpauseHead(this: Heart, sessionId: string): QuotaPause | null {
+  /** The message of a head chat that waits for quota, if any. */
+  headPause(this: Heart, sessionId: string): QuotaPause | null {
     const stored = this.headPauses().find((p) => p.sessionId === sessionId);
     if (!stored) return null;
-    this.d.db.run("DELETE FROM kv WHERE key = ?", `${HEAD_PAUSE}${sessionId}`);
     const { sessionId: _id, ...pause } = stored;
     return pause;
+  }
+
+  /**
+   * The head answered the waiting message the heart sent it again: the pause ends. A message of the user that
+   * joined it while that turn ran was not in it, so it goes on waiting and is due at once.
+   */
+  answeredHead(this: Heart, sessionId: string, sent: QuotaPause): void {
+    const waiting = this.headPause(sessionId);
+    if (!waiting) return;
+    const key = `${HEAD_PAUSE}${sessionId}`;
+    if (waiting.message === sent.message) {
+      this.d.db.run("DELETE FROM kv WHERE key = ?", key);
+      return;
+    }
+    const later = waiting.message.startsWith(sent.message)
+      ? waiting.message.slice(sent.message.length).trim()
+      : waiting.message;
+    this.d.db.kvSet(key, JSON.stringify({ ...waiting, message: later, retryAt: this.now().toISOString() }));
+  }
+
+  /** Make a head chat's waiting message due now and send it, when it has one. */
+  wakeHead(this: Heart, sessionId: string): void {
+    const waiting = this.headPause(sessionId);
+    if (!waiting) return;
+    this.d.db.kvSet(
+      `${HEAD_PAUSE}${sessionId}`,
+      JSON.stringify({ ...waiting, retryAt: this.now().toISOString() }),
+    );
+    this.continuePausedHeads();
   }
 
   /** The head chats whose message waits for quota. */
@@ -349,10 +388,14 @@ export class HeartQuota {
             { resuming: pause },
           );
         } catch (e) {
+          // Tried again later, not on every tick; what waits now may hold a later message of the user too.
           const retry = this.d.settings.get().feast.quotaRetryMinutes * 60_000;
           this.d.db.kvSet(
             `${HEAD_PAUSE}${sessionId}`,
-            JSON.stringify({ ...pause, retryAt: new Date(now + retry).toISOString() }),
+            JSON.stringify({
+              ...(this.headPause(sessionId) ?? pause),
+              retryAt: new Date(now + retry).toISOString(),
+            }),
           );
           throw e;
         } finally {

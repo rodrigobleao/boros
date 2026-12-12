@@ -130,30 +130,50 @@ export class HeartInterviews {
     opts: { round?: number; resuming?: QuotaPause; reporting?: boolean } = {},
   ): Promise<void> {
     this.headTurns.set(info.id, (this.headTurns.get(info.id) ?? 0) + 1);
-    const paused = this.interviews.unpause(info.id) ?? this.unpauseHead(info.id) ?? opts.resuming;
-    const message = opts.resuming?.message ?? text;
-    const refreshing = this.syncHeadCheckout(info);
-    if (refreshing) await refreshing;
-    const turn = await this.sessions.send(info.id, text, from, this.headFacts(info));
-    if (turn.escalated) {
-      // The supervision gave the interview's attempt up (HEART-123): its text is boros's, not the head's.
-      this.interviewEscalated(info.project, info.id, turn.escalated.reason);
-      return;
-    }
-    if (turn.quota) {
-      const refusal = { runtime: info.runtime, ...turn.quota };
-      if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
-      if (this.pauseHead(info, refusal, message, paused)) return;
-    }
-    if (paused) {
-      // A try that failed for another reason answered nothing either: it stays paused until the next one.
-      if (turn.isError) {
-        const refusal = { runtime: info.runtime, window: paused.window, resetsAt: null };
+    const interview = this.interviews.unpause(info.id);
+    // A head chat's waiting message ends its pause only when it is answered (FIX-242): any other turn, the heart's
+    // or the user's, leaves it waiting, and the heart sends it once this turn is over.
+    const waiting = interview || opts.resuming ? null : this.headPause(info.id);
+    const holding = waiting !== null && !this.unpausing.has(info.id);
+    if (holding) this.unpausing.add(info.id);
+    let accepted = false;
+    try {
+      const paused = interview ?? opts.resuming ?? waiting;
+      const message = opts.resuming?.message ?? text;
+      const sent = { from, resuming: opts.resuming !== undefined };
+      const refreshing = this.syncHeadCheckout(info);
+      if (refreshing) await refreshing;
+      const turn = await this.sessions.send(info.id, text, from, this.headFacts(info));
+      if (turn.escalated) {
+        // The supervision gave the interview's attempt up (HEART-123): its text is boros's, not the head's.
+        this.interviewEscalated(info.project, info.id, turn.escalated.reason);
+        return;
+      }
+      if (turn.quota) {
+        const refusal = { runtime: info.runtime, ...turn.quota };
         if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
-        if (this.pauseHead(info, refusal, message, paused)) return;
-      } else this.quotaRestored(info.runtime, paused.window, new Date(paused.since));
+        if (this.pauseHead(info, refusal, message, paused, sent)) return;
+      }
+      if (paused) {
+        // A try that failed for another reason answered nothing either: it stays paused until the next one.
+        if (turn.isError) {
+          const refusal = { runtime: info.runtime, window: paused.window, resetsAt: null };
+          if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
+          if (opts.resuming && this.pauseHead(info, refusal, message, paused, sent)) return;
+        } else {
+          if (opts.resuming) this.answeredHead(info.id, opts.resuming);
+          this.quotaRestored(info.runtime, paused.window, new Date(paused.since));
+        }
+      }
+      accepted = !turn.isError;
+      await this.handleHeadOutput(info.project, turn.text, info.id, opts.round, opts.reporting);
+    } finally {
+      if (holding) {
+        this.unpausing.delete(info.id);
+        // The runtime took this turn, so it has room again: the waiting message goes now, not at the next try.
+        if (accepted) this.wakeHead(info.id);
+      }
     }
-    await this.handleHeadOutput(info.project, turn.text, info.id, opts.round, opts.reporting);
   }
 
   /**

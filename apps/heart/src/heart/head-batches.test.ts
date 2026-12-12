@@ -236,3 +236,52 @@ describe("a batch that ends with a failed action (FIX-242)", () => {
     expect(t.heard.filter((h) => h.includes("failed or did not run"))).toHaveLength(0);
   });
 });
+
+describe("a lick all interview whose action keeps failing (FIX-242)", () => {
+  /** A backlog card whose interview promotes it on every turn, while GitHub refuses every promotion. */
+  async function failingInterview() {
+    const heard: string[] = [];
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level !== "planner") return "ok";
+        if (text.includes("failed")) heard.push(text);
+        return block({
+          action: "promote_card",
+          card: "APP-1",
+          fields: { risk: "low", writeScope: ["src/**"], acceptance: ["it works"], tokenBudget: 300000 },
+        });
+      },
+    });
+    env.backend.updateCard = async (_project, card) => {
+      throw new Error(`GitHub refused ${card.id}`);
+    };
+    await env.backend.createCard(env.heart.projects.get("app"), {
+      ...newCard("APP-1"),
+      project: "app",
+      status: "backlog",
+      backlog: "near-term",
+      createdAt: "2026-12-08T00:00:00Z",
+    } as Card);
+    const state = () => env.heart.interviews.view("app")?.entries.map((e) => e.state) ?? [];
+    return { ...env, heard, state };
+  }
+
+  it("gets no failure turn of the heart's once interview.actionRetries is used up", async () => {
+    const t = await failingInterview();
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.state().join() === "waiting");
+    await t.heart.idle();
+    // The two retries of the default, each asked by the interview's own retry turn: nothing after it gave up.
+    expect(t.heard).toHaveLength(2);
+    expect(t.heard.filter((h) => h.includes("failed or did not run"))).toHaveLength(0);
+  });
+
+  it("gets no failure turn at all with interview.actionRetries 0", async () => {
+    const t = await failingInterview();
+    t.settings.update({ interview: { actionRetries: 0 } });
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.state().join() === "waiting");
+    await t.heart.idle();
+    expect(t.heard).toEqual([]);
+  });
+});
