@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Db } from "../db/database";
 import { numberMigrations, type Renumbering, touchedRegistries } from "../db/migration-numbering";
 import { CONFLICT_MARKER, type Git } from "../git";
+import { CardStops } from "./card-stops";
 
 /** Why the runner stopped a card (ADR 0040). A closed union: every stop names exactly one. */
 export const BLOCK_CAUSES = [
@@ -166,10 +167,15 @@ interface Row {
  * heart's tick asks which retries are due.
  */
 export class RecoveryStore {
+  /** Every stop, kept as history (HEART-163): card_recovery holds only the last one. */
+  readonly stops: CardStops;
+
   constructor(
     private readonly db: Db,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+  ) {
+    this.stops = new CardStops(db, now);
+  }
 
   /** What a stop for `cause` leads to, given the card's earlier attempts. Stores nothing. */
   plan(project: string, card: string, cause: BlockCause): RecoveryPlan {
@@ -207,6 +213,23 @@ export class RecoveryStore {
       plan.kind === "retry" ? plan.dueAt : null,
       plan.kind === "digest" ? plan.why : null,
     );
+    this.stops.record(
+      project,
+      card,
+      cause,
+      reason,
+      plan.kind === "retry" ? { kind: "retry", dueAt: plan.dueAt } : { kind: "digest", why: plan.why },
+    );
+  }
+
+  /** The card's automatic retry started: its last stop is resumed (HEART-163). */
+  resumed(project: string, card: string): void {
+    this.stops.resumed(project, card);
+  }
+
+  /** A rebase moved the card's branch, stopping on `conflicts` (HEART-163): counted when the card merges. */
+  rebased(project: string, card: string, conflicts: readonly string[]): void {
+    this.stops.rebased(project, card, conflicts);
   }
 
   get(project: string, card: string): RecoveryRecord | null {
@@ -328,6 +351,8 @@ export class RecoveryStore {
   /** Forget the card's recovery: it is done or cancelled, or the user retried it. */
   drop(project: string, card: string): void {
     this.db.run("DELETE FROM card_recovery WHERE project = ? AND card_id = ?", project, card);
+    // The history keeps the stop: it ends done or cancelled, or resumes when retried by hand.
+    this.stops.dropped(project, card);
   }
 }
 

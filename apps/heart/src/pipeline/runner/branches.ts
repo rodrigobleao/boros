@@ -557,6 +557,8 @@ export class RunnerBranches {
     } catch (e) {
       return { kind: "stopped", why: `Rebasing onto ${defaultBranch} failed: ${errorText(e)}` };
     }
+    // The merge history counts the rebases a card needed and the files they conflicted on (HEART-163).
+    if (step.moved) this.d.recovery?.rebased(project.slug, card.id, step.conflicts);
     if (step.conflicts.length === 0) return rebased(null, step.moved);
     // What an earlier run already resolved is not resolved again (FIX-137).
     const restored = await restoreKept(wt, branch);
