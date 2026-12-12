@@ -1,0 +1,26 @@
+# The detector registry (HEART-129): system-level signals read from the event log on every tick. A signal is raised
+# once per condition (deduplicated by its key) and stays open until its quiet check holds.
+# - throughput: at least minStarts cards started in the first half of the window, and none merged (moved to done)
+#   in the whole window;
+# - bursts: at least blockedCards cards of one project blocked within the window;
+# - sharedCauses: at least `cards` cards blocked within the window after one system event (a release, going offline,
+#   a quota refusal, a GitHub budget hold);
+# - flapping: a card entering the same status `repeats` times, or connectivityChanges connectivity changes, within the
+#   window.
+throughput:
+  windowMinutes: 180
+  minStarts: 3
+bursts:
+  windowMinutes: 30
+  blockedCards: 3
+sharedCauses:
+  windowMinutes: 30
+  cards: 3
+flapping:
+  windowMinutes: 60
+  repeats: 3
+  connectivityChanges: 6
+# A card blocked or in needs_decision, or an eating (or finished) project with Ready cards and nothing running, for
+# this long with no automatic retry, quota pause or update pending: boros wakes the project's head (HEART-155).
+waitingOnHuman:
+  minutes: 15

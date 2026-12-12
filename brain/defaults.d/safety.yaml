@@ -1,0 +1,10 @@
+# The kill switch and the circuit breakers (HEART-36): a project's breaker opens after this many consecutive red CI
+# runs, cards blocked by exhausted review rounds, or cards blocked for ci_failed, review_exhausted or crash. While open,
+# no new card of the project starts; after the cool-down exactly one card starts (half-open): its merge closes the
+# breaker, its failure reopens it with double the cool-down, up to maxCoolDownMinutes.
+breakers:
+  redCiRuns: 3
+  reviewExhaustedCards: 2
+  blockedCards: 3
+  coolDownMinutes: 30
+  maxCoolDownMinutes: 240

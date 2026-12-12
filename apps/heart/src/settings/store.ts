@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join } from "node:path";
 import { chainFor, missingCapabilities, ROLES, type Settings, SettingsSchema } from "@boros/shared";
 import YAML from "yaml";
+import { readDefaults } from "./defaults-loader";
 import { migrateRouting, ROW_RISKS } from "./matrix";
 import { deepMerge, diffOverride, flatten } from "./merge";
 import { migrateOverride, migrateStall } from "./migrate";
@@ -14,6 +15,7 @@ export interface SettingsChange {
 }
 
 export interface SettingsStoreOptions {
+  /** brain/defaults.yaml; a `defaults.d` folder beside it, one file per section, is read instead (ADR 0080). */
   defaultsFile: string;
   /** boros-settings/settings.yaml */
   userFile: string;
@@ -35,7 +37,7 @@ export class SettingsStore {
   constructor(private readonly opts: SettingsStoreOptions) {
     // A defaults file of an older shape (the AI list, or a `roles` matrix) is converted like a user's settings.
     this.defaultsCache = SettingsSchema.parse(
-      migrateRouting(migrateStall(YAML.parse(readFileSync(opts.defaultsFile, "utf8"))), null),
+      migrateRouting(migrateStall(readDefaults(opts.defaultsFile)), null),
     );
     this.current = this.load();
   }
@@ -104,7 +106,7 @@ export class SettingsStore {
     mkdirSync(dirname(this.opts.userFile), { recursive: true });
     writeFileSync(
       this.opts.userFile,
-      `# Your boros settings: only values that differ from brain/defaults.yaml.\n${YAML.stringify(override)}`,
+      `# Your boros settings: only values that differ from the brain defaults (brain/defaults.d).\n${YAML.stringify(override)}`,
     );
   }
 

@@ -1,0 +1,38 @@
+maxAgents: 6
+cpuLimit: 0.85
+memoryLimit: 0.85
+maxMergeQueue: 3
+# Under this many free GB on the volumes of the worktrees and temp folders, no new card starts.
+minFreeDiskGb: 5
+# Drain before a supervisor update: when a self-update replaces the session supervisor, no new card or interview
+# starts and running cards start no new agent turn (HEART-118). The drain waits only for the agent turns already
+# under way, for at most this long; turns still running at the deadline are aborted. Every running card's work is
+# then checkpointed and resumes in its own runtime session after the restart. A heart-only update never drains
+# (ADR 0058).
+updateDrainMinutes: 10
+# Merges into boros are collected this long before the self-update applies: frequent merges restart the heart once
+# per window while cards keep starting. A critical fix, a rescue or a change to the update or recovery code applies
+# at the next safe point. 0 applies at once.
+updateBatchMinutes: 45
+# Optimistic concurrency: up to this many cards may write the same file at once; conflicts are resolved when the
+# later card merges (1: any overlap waits). Lockfiles and changelogs never block; migrations always do.
+sharedFileConcurrency: 2
+# More conflict rework than this share of the last 20 merges lowers the limit above by one; under half of it, it
+# goes back.
+maxConflictShare: 0.3
+# Globs whose overlaps never block, besides lockfiles and changelogs; `<repo>:<glob>` applies to that repository
+# only. boros's settings registries only list sections, one file each (ADR 0080): cards adding sections share them.
+mergeablePaths:
+  - boros:packages/shared/src/settings.ts
+  - boros:brain/defaults.yaml
+# Globs two cards never write at once, besides migrations.
+exclusivePaths: []
+# The most entries a Ready card's write scope may hold: create_cards and promote_card refuse a card above it, and a
+# Ready card above it is split by a replan session into chained cards under it before it starts.
+scopeCap: 20
+# How many scope narrowings (a Ready card's folder write scope narrowed to the files it needs, by the scope role)
+# run at once. Only cards about to start are narrowed; the others wait their turn.
+scopeNarrowings: 2
+# Delivery waves (ADR 0066): when the lowest milestone with open work has fewer open cards than this, boros promotes
+# the next milestone's near-term backlog cards to Ready by itself. 0 never promotes a wave.
+wavePromoteAt: 3

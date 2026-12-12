@@ -1,0 +1,19 @@
+# The sweep ledger (HEART-108): a fang's small findings (documentation drift, cleanups) are recorded in the ledger
+# instead of becoming FIX cards. A bug, or a finding that blocks anything, always becomes a card. A finding in a
+# documentation file that is not a bug is swept by rule; one no rule settles goes to the judge (when `judge` is on),
+# which records its reason. At maxOpenItems open items, or with a detail longer than maxDetailChars, a finding is a card.
+enabled: true
+docPatterns:
+  - "**/*.md"
+  - "**/*.mdx"
+  - "docs/**"
+judge: true
+maxOpenItems: 50
+maxDetailChars: 800
+# Sweep cards (HEART-125): an area (a repository's folder, two levels deep) gets one sweep card of at most
+# cardMaxItems items once it has cardMinItems open items or its oldest open item is cardMaxAgeDays old, never while
+# another sweep card of that area is open. An item that failed judgeAfterFailures sweeps goes to the judge.
+cardMinItems: 8
+cardMaxAgeDays: 3
+cardMaxItems: 10
+judgeAfterFailures: 2

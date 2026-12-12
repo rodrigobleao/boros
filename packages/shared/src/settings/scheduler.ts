@@ -1,0 +1,56 @@
+import { z } from "zod";
+import { ratio } from "./fields";
+
+/** `scheduler`: how many cards run at once and which of them may share files. */
+export const schedulerSection = z.object({
+  maxAgents: z.number().int().min(1).max(32),
+  cpuLimit: ratio,
+  memoryLimit: ratio,
+  maxMergeQueue: z.number().int().min(1),
+  /** Under this many free GB on the volumes of the worktrees and temp folders, no new card starts. */
+  minFreeDiskGb: z.number().min(0),
+  /**
+   * The drain before a supervisor update (ADR 0058): when a self-update replaces the session supervisor, no new card
+   * or interview starts and running cards get this long to end before they are checkpointed and resumed in their own
+   * runtime session after the restart. A heart-only update never drains: its sessions keep running.
+   */
+  updateDrainMinutes: z.number().min(0),
+  /**
+   * Merges into boros are collected this long before the self-update applies, so frequent merges restart the heart
+   * once per window; cards keep starting meanwhile. A critical fix, a rescue or a change to the update or recovery
+   * code applies without waiting. 0 applies at once.
+   */
+  updateBatchMinutes: z.number().min(0),
+  /**
+   * Optimistic concurrency (FIX-87): how many cards may write the same file at once. Overlaps are resolved when the
+   * later card merges; 1 makes any overlap wait, as before.
+   */
+  sharedFileConcurrency: z.number().int().min(1).max(32),
+  /**
+   * When more than this share of the last 20 merges needed conflict rework, the shared-file limit drops by one; it
+   * goes back once the share falls under half of it.
+   */
+  maxConflictShare: ratio,
+  /**
+   * Globs whose overlaps never block, besides lockfiles and changelogs (always mergeable). `<repo>:<glob>` applies to
+   * that repository only (HEART-175).
+   */
+  mergeablePaths: z.array(z.string().min(1)),
+  /** Globs two cards never write at once, besides migrations (always exclusive). */
+  exclusivePaths: z.array(z.string().min(1)),
+  /**
+   * The most entries a Ready card's write scope may hold (HEART-114): create_cards and promote_card refuse a card
+   * above it, and a Ready card above it is split by a replan session before it starts.
+   */
+  scopeCap: z.number().int().min(1).default(20),
+  /**
+   * How many scope narrowings (a folder write scope narrowed to the files a card needs, by the `scope` role) run at
+   * once (FIX-234). Only cards about to start are narrowed; the others wait their turn.
+   */
+  scopeNarrowings: z.number().int().min(1).default(2),
+  /**
+   * When the lowest milestone with open work has fewer open cards than this, the next milestone's near-term
+   * backlog cards are promoted to Ready (HEART-148, delivery waves of ADR 0066). 0 never promotes a wave.
+   */
+  wavePromoteAt: z.number().int().min(0).default(3),
+});

@@ -1,0 +1,3 @@
+# Incidents (HEART-98): one open problem is one incident, opened from a detector's signal and deduplicated by its
+# key; a later occurrence raises its count. It is resolved only once its detector has stayed quiet for quietMinutes.
+quietMinutes: 30

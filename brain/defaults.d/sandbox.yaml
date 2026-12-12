@@ -1,0 +1,39 @@
+allowedDomains:
+  - registry.npmjs.org
+  - registry.yarnpkg.com
+  - github.com
+  - api.github.com
+  - codeload.github.com
+  - objects.githubusercontent.com
+  - pypi.org
+  - files.pythonhosted.org
+allowedCommands:
+  [
+    git,
+    node,
+    npm,
+    npx,
+    pnpm,
+    yarn,
+    bun,
+    tsc,
+    vitest,
+    jest,
+    playwright,
+    python3,
+    pip,
+    make,
+    xcodebuild,
+    xcrun,
+    pod,
+    swift,
+  ]
+# Package caches executors may write, one folder per project: ~/.boros/stores/<project>/<tool>.
+# Each variable listed in env points the tool at that folder.
+cacheDirs:
+  # pnpm >= 11 locks its stores under fixed /tmp folders, whatever TMPDIR says.
+  pnpm:
+    env: [npm_config_store_dir, pnpm_config_store_dir] # pnpm <= 10 and >= 11
+    locks: ["/tmp/pnpm-store-operation-locks-{uid}", "/tmp/pnpm-dir-locks-{uid}"]
+  npm: { env: [npm_config_cache] }
+  yarn: { env: [YARN_CACHE_FOLDER, YARN_GLOBAL_FOLDER] } # classic and berry

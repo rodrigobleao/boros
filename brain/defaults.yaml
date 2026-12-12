@@ -1,4 +1,6 @@
-# boros defaults — the single source of every tunable value.
+# boros defaults — every tunable value. The source is brain/defaults.d, one file per settings section (ADR 0080):
+# edit a value there and mirror it here. This file is the sections assembled, kept for the code and tests that still
+# read it whole; defaults-loader.test.ts fails while the two differ.
 # Your changes go to boros-settings/settings.yaml (edited from the Settings page) and override these.
 # Safety rules are intentionally NOT here: merges one at a time, the Constitution, write scopes.
 
@@ -185,8 +187,11 @@ scheduler:
   # More conflict rework than this share of the last 20 merges lowers the limit above by one; under half of it, it
   # goes back.
   maxConflictShare: 0.3
-  # Globs whose overlaps never block, besides lockfiles and changelogs.
-  mergeablePaths: []
+  # Globs whose overlaps never block, besides lockfiles and changelogs; `<repo>:<glob>` applies to that repository
+  # only. boros's settings registries only list sections, one file each (ADR 0080): cards adding sections share them.
+  mergeablePaths:
+    - boros:packages/shared/src/settings.ts
+    - boros:brain/defaults.yaml
   # Globs two cards never write at once, besides migrations.
   exclusivePaths: []
   # The most entries a Ready card's write scope may hold: create_cards and promote_card refuse a card above it, and a
@@ -519,6 +524,8 @@ scope:
       - apps/heart/src/merge/**
       - apps/heart/src/pipeline/scope*.ts
       - packages/shared/src/settings.ts
+      - packages/shared/src/settings/**
+      - brain/defaults.d/**
       - apps/heart/src/update/**
       # The kill switch and the circuit breakers (HEART-36)
       - apps/heart/src/safety/**

@@ -1,0 +1,5 @@
+# What boros may keep on disk (principle 9). Every hour the janitor removes leftovers (temp folders of ended
+# sessions, worktrees of done or cancelled cards, old transcripts) and rotates heart logs; over the budget it deletes
+# the oldest removable items first.
+budgetGb: 10
+logMaxMb: 50

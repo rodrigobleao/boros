@@ -1,0 +1,60 @@
+# The AI catalogue (ADR 0056): every AI routing may use, with what it can do. Who plays which role at which risk is
+# routing.matrix (routing.yaml). An entry may set `effort` (low, medium, high, xhigh, max); runtimes without effort ignore it.
+- id: claude-opus
+  runtime: claude
+  model: opus
+  family: anthropic
+  authKind: subscription
+  capabilities: &claude
+    toolUse: true
+    contextWindow: 200000
+    reasoning: true
+    sandbox: true
+    web: true
+    resume: true
+- id: codex
+  runtime: codex
+  model: default
+  family: openai
+  authKind: subscription
+  capabilities:
+    toolUse: true
+    contextWindow: 200000
+    reasoning: true
+    sandbox: true
+    web: true
+    resume: true
+# The strongest Claude model: the rescue round's first choice.
+- id: claude-fable
+  runtime: claude
+  model: fable
+  family: anthropic
+  authKind: subscription
+  capabilities: *claude
+- id: claude-sonnet
+  runtime: claude
+  model: sonnet
+  family: anthropic
+  authKind: subscription
+  capabilities: *claude
+- id: claude-haiku
+  runtime: claude
+  model: haiku
+  family: anthropic
+  authKind: subscription
+  capabilities: *claude
+# OpenCode over ACP, off while the acp runtime is disabled. `default` keeps OpenCode's own model; when you name one
+# (provider/model, e.g. anthropic/claude-sonnet-4-5), set family to its maker so reviews still cross families.
+# Fang and handoff also need `boros doctor --isolation` to pass for acp.
+- id: opencode
+  runtime: acp
+  model: default
+  family: opencode
+  authKind: subscription
+  capabilities:
+    toolUse: true
+    contextWindow: 200000
+    reasoning: true
+    sandbox: true
+    web: true
+    resume: true
