@@ -31,7 +31,9 @@ export type StepKind =
   | "database-restored"
   | "database-restore-failed"
   | "database-intact"
-  | "restore-refused";
+  | "restore-refused"
+  | "repair-started"
+  | "repair-refused";
 
 export interface Step {
   at: string;
@@ -67,6 +69,32 @@ export interface WatchdogStatus {
    * so its deploy time is unknown) and the version it saw before (rollback.ts).
    */
   release: ReleaseSeen | null;
+  /** The unhealthy stretch the ladder is climbing for, from its first restart until the heart is healthy again. */
+  incident: IncidentSeen | null;
+  /** The repair agent running now (repair.ts), so a restarted watchdog can stop and finish it. */
+  repair: RepairSeen | null;
+}
+
+export interface IncidentSeen {
+  /** When the ladder left idle for it. */
+  since: string;
+  /** When a repair agent was started for it: never a second one for the same incident. */
+  repairedAt: string | null;
+}
+
+export interface RepairSeen {
+  /** The incident file the agent's report is appended to. */
+  incidentFile: string;
+  /** The boros checkout's origin, read before the agent ran: the only URL its branch is pushed to. */
+  origin: string;
+  startedAt: string;
+  /** The folder holding its working copy (`worktree`) and its temporary folder (`tmp`). */
+  dir: string;
+  branch: string;
+  /** The commit of main the branch starts from. */
+  base: string;
+  /** The agent's process (group) id, once started. */
+  pid: number | null;
 }
 
 export interface ReleaseSeen {
@@ -85,6 +113,8 @@ export function emptyStatus(now: Date): WatchdogStatus {
     ladder: { rung: "idle", since: now.toISOString(), reason: "unhealthy" },
     heartStartedAt: null,
     release: null,
+    incident: null,
+    repair: null,
   };
 }
 
@@ -102,6 +132,8 @@ export function loadStatus(dir: string, now: Date): WatchdogStatus {
       lastReading: r.lastReading ?? null,
       heartStartedAt: typeof r.heartStartedAt === "string" ? r.heartStartedAt : null,
       release: releaseSeen(r.release),
+      incident: incidentSeen(r.incident),
+      repair: repairSeen(r.repair),
     };
   } catch {
     // No status yet, or a damaged one: start a fresh count.
@@ -118,6 +150,29 @@ function releaseSeen(raw: unknown): ReleaseSeen | null {
     since: typeof r.since === "string" ? r.since : null,
     previous: typeof r.previous === "string" ? r.previous : null,
   };
+}
+
+function incidentSeen(raw: unknown): IncidentSeen | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.since !== "string") return null;
+  return { since: r.since, repairedAt: typeof r.repairedAt === "string" ? r.repairedAt : null };
+}
+
+function repairSeen(raw: unknown): RepairSeen | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const { incidentFile, origin, startedAt, dir, branch, base, pid } = r;
+  if (
+    typeof incidentFile !== "string" ||
+    typeof origin !== "string" ||
+    typeof startedAt !== "string" ||
+    typeof dir !== "string" ||
+    typeof branch !== "string" ||
+    typeof base !== "string"
+  )
+    return null;
+  return { incidentFile, origin, startedAt, dir, branch, base, pid: typeof pid === "number" ? pid : null };
 }
 
 /** Written atomically: the CLI may read it at any time. */

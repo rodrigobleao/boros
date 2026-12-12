@@ -15,7 +15,7 @@ Each topic has its own page in [operations/](operations/):
 - [Agent supervision](operations/agent-supervision.md)
 - Nothing waits for a person without a deadline (HEART-155): the `waiting-on-human` signal of the [detector registry](architecture.md#detector-registry) wakes the project's head after `detectors.waitingOnHuman.minutes` (15), once per case, files a FIX card when the heart is the cause and lists what the head did in the digest
 - An eat state the user set is never changed by an automatic action ([principle 16](principles.md)): the waiting-on-human detector watches only an eat the user turned on, and a head eats, basks or resumes only when the user asks in its chat (FIX-232). See [Eat-locking a project](#eat-locking-a-project)
-- [Watchdog](operations/watchdog.md)
+- [Watchdog](operations/watchdog.md): its last rung, when restarts did not help for 15 minutes after the ladder gave up, is a [repair agent](operations/watchdog.md#repair-agent-the-last-rung) in a sandbox without GitHub credentials, once per incident; the watchdog pushes its fix branch and opens a pull request that the heart reviews and merges once healthy
 - [Losing the internet](operations/losing-the-internet.md)
 - [State replica and snapshots](operations/state-replica-and-snapshots.md)
 - [Settings](operations/settings.md): [Cards that share files](operations/settings.md#cards-that-share-files), [Quota readings](operations/settings.md#quota-readings)

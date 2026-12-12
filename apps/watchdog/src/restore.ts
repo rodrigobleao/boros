@@ -1,4 +1,13 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type Backup, listBackups } from "./backup";
@@ -158,8 +167,10 @@ function swapIn(dbFile: string, source: string, aside: string): string[] {
 
 export interface Incident {
   at: string;
-  kind: "database-restore-failed";
+  kind: "database-restore-failed" | "heart-unhealthy";
   detail: string;
+  /** What the repair agent did for it (repair.ts), added when the agent ends. */
+  repair?: Record<string, unknown>;
 }
 
 /**
@@ -175,4 +186,14 @@ export function recordIncident(stateDir: string, incident: Incident): string {
   writeFileSync(tmp, `${JSON.stringify(incident, null, 2)}\n`);
   renameSync(tmp, file);
   return file;
+}
+
+/** Adds the repair agent's report to an incident file, written atomically so the heart never reads half of it. */
+export function appendToIncident(file: string, repair: Record<string, unknown>): void {
+  const incident: unknown = JSON.parse(readFileSync(file, "utf8"));
+  if (typeof incident !== "object" || incident === null || Array.isArray(incident))
+    throw new Error(`${file} is not an incident`);
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify({ ...incident, repair }, null, 2)}\n`);
+  renameSync(tmp, file);
 }

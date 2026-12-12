@@ -21,6 +21,11 @@ export interface WatchdogConfig {
   stateDir: string;
   /** The watchdog's log. */
   logFile: string;
+  /**
+   * The repair agent's command (repair.ts), run in its sandbox with its brief on standard input; Claude Code headless
+   * when absent.
+   */
+  repairCommand?: string[];
 }
 
 const KEYS = [
@@ -44,6 +49,18 @@ export function parseConfig(raw: unknown): WatchdogConfig {
     if (typeof value !== "string" || value.length === 0)
       throw new Error(`the watchdog config has no valid "${key}" (a non-empty string)`);
     out[key] = value;
+  }
+  const command = record.repairCommand;
+  if (command !== undefined) {
+    if (
+      !Array.isArray(command) ||
+      command.length === 0 ||
+      !command.every((part) => typeof part === "string" && part.length > 0)
+    )
+      throw new Error(
+        'the watchdog config has an invalid "repairCommand" (a non-empty list of non-empty strings)',
+      );
+    out.repairCommand = command;
   }
   return out as WatchdogConfig;
 }

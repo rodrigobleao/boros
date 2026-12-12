@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { BACKUPS_DIR, backupDatabase, dailyBackupDue } from "./backup";
+import { plistLogFiles } from "./brief";
 import { type Cleanup, DISK_FLOOR_BYTES, type DiskWatch, diskWatch, formatBytes } from "./disk";
 import type { HealthClient, HealthFacts } from "./health";
 import {
@@ -14,6 +15,16 @@ import {
   stopService,
 } from "./launchctl";
 import {
+  type AgentOp,
+  DEFAULT_REPAIR_COMMAND,
+  type Exec,
+  exec,
+  REPAIR_AFTER_MS,
+  REPAIR_TIMEOUT_MS,
+  RepairAgent,
+} from "./repair";
+import {
+  appendToIncident,
   namedBackup,
   recordIncident,
   restoreBackup,
@@ -21,15 +32,18 @@ import {
   stoppedIntegrityCheck,
 } from "./restore";
 import {
+  blockedTags,
   CRASH_LOOP_CRASHES,
   CRASH_LOOP_WINDOW_MS,
   crashesSince,
   FRESH_DEPLOY_MS,
   type GitRunner,
+  git,
   releaseTag,
   startRollback,
   takeRollbackRequest,
 } from "./rollback";
+import { type AgentRunner, credentialPaths, SANDBOX_EXEC, spawnRunner } from "./sandbox";
 import {
   type Reading,
   type Rung,
@@ -104,6 +118,29 @@ export interface WatchdogDeps {
   heartPlist?: string;
   /** Waits (tests pass a fake one). */
   sleep?: (ms: number) => Promise<void>;
+  /** The last rung, the repair agent (repair.ts); null turns it off. Every field has a real default. */
+  repair?: RepairOptions | null;
+}
+
+export interface RepairOptions {
+  /** The agent's command; Claude Code headless by default (DEFAULT_REPAIR_COMMAND). */
+  command?: string[];
+  runner?: AgentRunner;
+  /** Runs git and gh outside the sandbox. */
+  exec?: Exec;
+  sandboxExec?: string;
+  /** The boros checkout the agent's working copy is cloned from; the release checkout by default. */
+  repoDir?: string;
+  /** Logs whose masked tails the brief carries; the heart's launchd logs by default, plus `watchdogLog`. */
+  logFiles?: () => string[];
+  /** The watchdog's own log, added to the brief. */
+  watchdogLog?: string;
+  /** Secret values to mask (CLI token, VAPID private key). */
+  secrets?: () => string[];
+  /** Paths the agent may never read, besides the user's credentials. */
+  deniedReads?: string[];
+  /** The environment the agent's is picked from; the watchdog's own by default. */
+  env?: NodeJS.ProcessEnv;
 }
 
 type Assessment =
@@ -133,11 +170,49 @@ export class Watchdog {
   private nextBackupTry = 0;
   /** When the next database repair may be tried (epoch ms). */
   private nextDatabaseRepair = 0;
+  /** The last rung; null when it is turned off. */
+  private readonly repair: RepairAgent | null;
+  /** Whether a repair a previous watchdog process left running was finished. */
+  private repairRecovered = false;
 
   constructor(private readonly d: WatchdogDeps) {
     const home = d.home ?? dirname(d.stateDir);
     this.volume = d.volume ?? dataVolume(home);
     this.disk = d.disk ?? diskWatch(home);
+    this.repair = d.repair === null ? null : this.repairAgent(d.repair ?? {}, home);
+  }
+
+  private repairAgent(o: RepairOptions, home: string): RepairAgent {
+    const repoDir = o.repoDir ?? this.d.releaseDir ?? join(home, "release");
+    const run = this.d.git;
+    return new RepairAgent({
+      now: this.d.now,
+      log: this.d.log,
+      tell: (title, body) => this.tell(title, body),
+      stateDir: this.d.stateDir,
+      repoDir,
+      command: o.command ?? DEFAULT_REPAIR_COMMAND,
+      runner: o.runner ?? spawnRunner,
+      exec: o.exec ?? exec,
+      sandboxExec: o.sandboxExec ?? SANDBOX_EXEC,
+      logFiles:
+        o.logFiles ??
+        (() => [...plistLogFiles(this.heartPlist()), ...(o.watchdogLog ? [o.watchdogLog] : [])]),
+      secrets: o.secrets ?? (() => []),
+      deniedReads: [...credentialPaths(), ...(o.deniedReads ?? [])],
+      env: o.env ?? process.env,
+      versions: () => versionHistory(this.d.status, home, repoDir, run),
+      operation: (op) => this.agentOperation(op),
+      status: this.d.status,
+      save: () => this.save(),
+    });
+  }
+
+  private heartPlist(): string {
+    return (
+      this.d.heartPlist ??
+      join(homedir(), "Library", "LaunchAgents", `${serviceParts(this.d.heartService).label}.plist`)
+    );
   }
 
   status(): WatchdogStatus {
@@ -152,6 +227,7 @@ export class Watchdog {
   async poll(): Promise<void> {
     // Everything else reads or writes the data folder: with its volume missing it would create folders on the path.
     if (await this.watchVolume()) return;
+    await this.pollRepair();
     if (takeRollbackRequest(this.d.stateDir)) await this.requestedRollback();
     const restore = takeRestoreRequest(this.d.stateDir);
     if (restore !== null) await this.requestedRestore(restore);
@@ -265,10 +341,13 @@ export class Watchdog {
    * database (the replaced one is kept as `state.replaced-<time>.db`), starts the heart again and notifies. A backup
    * that is missing or fails the integrity check is refused before the heart is stopped.
    */
-  private async requestedRestore(name: string): Promise<void> {
+  private async requestedRestore(name: string, asker = "boros watchdog restore"): Promise<void> {
     const now = this.d.now();
     const where = this.backupPaths();
-    const asked = `boros watchdog restore ${name || "(no backup named)"}`;
+    const asked =
+      asker === "boros watchdog restore"
+        ? `boros watchdog restore ${name || "(no backup named)"}`
+        : `${asker} (restore ${name})`;
     if (!where) {
       await this.step("restore-refused", `${asked}: this watchdog has no state database to restore`, false);
       return;
@@ -309,17 +388,14 @@ export class Watchdog {
     const kept = replaced[0] ? `; the database it replaced is kept as ${basename(replaced[0])}` : "";
     await this.step(
       "database-restored",
-      `restored the state database from the backup ${name}, asked by boros watchdog restore${kept}${started}`,
+      `restored the state database from the backup ${name}, asked by ${asker}${kept}${started}`,
       true,
     );
   }
 
   /** Loads the heart again after the watchdog stopped it (repair or restore); a note for the step when it failed, else "". */
   private async startHeart(): Promise<string> {
-    const plist =
-      this.d.heartPlist ??
-      join(homedir(), "Library", "LaunchAgents", `${serviceParts(this.d.heartService).label}.plist`);
-    const outcome = await startService(this.d.launchctl, this.d.heartService, plist);
+    const outcome = await startService(this.d.launchctl, this.d.heartService, this.heartPlist());
     return outcome.ok ? "" : ` (starting the heart again failed: ${outcome.detail})`;
   }
 
@@ -531,20 +607,24 @@ export class Watchdog {
     );
   }
 
-  private async requestedRollback(): Promise<void> {
+  private async requestedRollback(asker = "boros watchdog rollback"): Promise<void> {
     const now = this.d.now();
     const version = this.d.status.release?.version ?? this.d.status.lastReading?.version ?? null;
     const tag = releaseTag(version);
     if (!tag) {
       await this.step(
         "rollback-refused",
-        `boros watchdog rollback: the heart does not run a release (${version ?? "version unknown"})`,
+        `${asker}: the heart does not run a release (${version ?? "version unknown"})`,
         false,
       );
       this.save();
       return;
     }
-    await this.rollBack(tag, "was rolled back by hand (boros watchdog rollback)", now, "requested");
+    const why =
+      asker === "boros watchdog rollback"
+        ? "was rolled back by hand (boros watchdog rollback)"
+        : `was rolled back, asked by ${asker}`;
+    await this.rollBack(tag, why, now, "requested", asker);
     this.save();
   }
 
@@ -557,6 +637,7 @@ export class Watchdog {
     why: string,
     now: Date,
     mode: "automatic" | "requested",
+    asker = "boros watchdog rollback",
   ): Promise<void> {
     const home = this.d.home ?? dirname(this.d.stateDir);
     const result = startRollback({
@@ -570,7 +651,7 @@ export class Watchdog {
     });
     if (!result.ok) {
       if (mode === "requested")
-        await this.step("rollback-refused", `boros watchdog rollback of ${tag}: ${result.why}`, false);
+        await this.step("rollback-refused", `${asker} of ${tag}: ${result.why}`, false);
       else this.d.log(`no rollback of ${tag} (${why}): ${result.why}`);
       return;
     }
@@ -593,6 +674,7 @@ export class Watchdog {
     // The rollback restarted the heart: readings until the hold ends may still be the release it rolls back.
     if (now.getTime() < this.holdUntil) return;
     if (a.state === "healthy") {
+      this.d.status.incident = null;
       if (ladder.rung !== "idle") {
         const quiet = ladder.reason === "requested" && ladder.rung === "graceful";
         await this.step("healthy-again", `the heart is healthy again (${a.detail})`, !quiet);
@@ -626,14 +708,15 @@ export class Watchdog {
       case "gave-up":
         if (waited >= GAVE_UP_RETRY_MS)
           await this.restart("graceful", `still unhealthy: ${a.detail}`, now, "unhealthy");
+        else if (waited >= REPAIR_AFTER_MS) await this.lastRung(a.detail, waited, now);
         return;
     }
   }
 
-  private async requestedRestart(): Promise<void> {
+  private async requestedRestart(asker = "boros watchdog restart"): Promise<void> {
     const now = this.d.now();
-    await this.step("restart-requested", "boros watchdog restart asked for a restart", false);
-    await this.restart("graceful", "asked by boros watchdog restart", now, "requested");
+    await this.step("restart-requested", `${asker} asked for a restart`, false);
+    await this.restart("graceful", `asked by ${asker}`, now, "requested");
     // Give the heart its time to come back before the next reading.
     this.nextCheck = now.getTime() + HEALTH_INTERVAL_MS;
     this.save();
@@ -663,6 +746,96 @@ export class Watchdog {
 
   private setRung(rung: Rung, now: Date, reason: "unhealthy" | "requested"): void {
     this.d.status.ladder = { rung, since: now.toISOString(), reason };
+    // The ladder leaving idle opens an incident (a watchdog restarted mid-incident keeps the one it had).
+    if (rung !== "idle") this.d.status.incident ??= { since: now.toISOString(), repairedAt: null };
+  }
+
+  /**
+   * Answers the repair agent's operations and finishes it once it ended; first finishes a repair a previous watchdog
+   * process left running.
+   */
+  private async pollRepair(): Promise<void> {
+    if (!this.repair) return;
+    if (!this.repairRecovered) {
+      this.repairRecovered = true;
+      await this.repair.recover();
+    }
+    await this.repair.poll();
+  }
+
+  /** Resolves once the running repair agent's process ended (tests); the next poll handles its end. */
+  async repairSettled(): Promise<void> {
+    await this.repair?.settled();
+  }
+
+  /**
+   * The last rung: the heart is still unhealthy REPAIR_AFTER_MS after the ladder gave up. Records the incident and
+   * starts one repair agent for it; never a second one for the same incident, never two at once.
+   */
+  private async lastRung(detail: string, waited: number, now: Date): Promise<void> {
+    const incident = this.d.status.incident;
+    if (!this.repair || !incident || incident.repairedAt !== null || this.repair.running()) return;
+    incident.repairedAt = now.toISOString();
+    const steps = this.d.status.steps
+      .filter((s) => Date.parse(s.at) >= Date.parse(incident.since))
+      .map((s) => `${s.at} ${s.kind}: ${s.detail}`);
+    let file: string;
+    try {
+      file = recordIncident(this.d.stateDir, {
+        at: now.toISOString(),
+        kind: "heart-unhealthy",
+        detail: `the heart is still unhealthy ${minutes(waited)} minutes after the restart ladder gave up (${detail}); unhealthy since ${incident.since}. Ladder steps: ${steps.join(" | ")}`,
+      });
+    } catch (e) {
+      await this.step(
+        "repair-refused",
+        `no repair agent: the incident cannot be recorded (${e instanceof Error ? e.message : String(e)})`,
+        true,
+      );
+      return;
+    }
+    const started = await this.repair.start(file);
+    if (started.ok) {
+      await this.step(
+        "repair-started",
+        `the heart is still unhealthy ${minutes(waited)} minutes after the ladder gave up (${detail}): a sandboxed repair agent works on the fix branch ${started.branch} for at most ${minutes(REPAIR_TIMEOUT_MS)} minutes`,
+        true,
+      );
+      return;
+    }
+    try {
+      appendToIncident(file, { problem: `the repair agent could not start: ${started.why}` });
+    } catch (e) {
+      this.d.log(`cannot append to ${file}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    await this.step("repair-refused", `the repair agent could not start: ${started.why}`, true);
+  }
+
+  /** One of the watchdog's operations, asked by the repair agent; the text it answers. */
+  private async agentOperation(op: AgentOp): Promise<string> {
+    const asker = "the repair agent";
+    const last = () => this.d.status.steps.at(-1)?.detail ?? "done";
+    switch (op.op) {
+      case "status":
+        return JSON.stringify(this.d.status, null, 2);
+      case "restart":
+        await this.requestedRestart(asker);
+        return last();
+      case "rollback":
+        await this.requestedRollback(asker);
+        return last();
+      case "restore":
+        await this.requestedRestore(op.name, asker);
+        this.save();
+        return last();
+      case "cleanup": {
+        const result = await this.disk.clean();
+        const bytes = result.freed.reduce((sum, f) => sum + f.bytes, 0);
+        const text = `deleted ${result.freed.length} temporary folder${result.freed.length === 1 ? "" : "s"} of ended sessions (${formatBytes(bytes)})${result.problems.length ? `; problems: ${result.problems.join("; ")}` : ""}`;
+        this.d.log(`cleanup asked by the repair agent: ${text}`);
+        return text;
+      }
+    }
   }
 
   private record(kind: StepKind, detail: string): Step {
@@ -702,7 +875,33 @@ const TITLES: Record<StepKind, string> = {
   "database-restore-failed": "boros watchdog: the state database cannot be restored",
   "database-intact": "boros watchdog: the state database was not writable",
   "restore-refused": "boros watchdog: no restore",
+  "repair-started": "boros watchdog: a repair agent is working on the heart",
+  "repair-refused": "boros watchdog: no repair agent",
 };
+
+/** The versions for the repair agent's brief: what the watchdog saw, blocked tags, release tags, main's commits. */
+export function versionHistory(
+  status: WatchdogStatus,
+  home: string,
+  repoDir: string,
+  run: GitRunner = git,
+): string {
+  const seen = status.release;
+  const lines = [
+    `running: ${seen?.version ?? status.lastReading?.version ?? "unknown"}${seen?.since ? ` (since ${seen.since})` : ""}`,
+    `before it: ${seen?.previous ?? "unknown"}`,
+    `blocked releases: ${blockedTags(home).join(", ") || "none"}`,
+    "",
+    "release tags (newest first):",
+    ...(run(repoDir, ["tag", "--list", "v*", "--sort=-v:refname"]) ?? "(cannot read the tags)")
+      .split("\n")
+      .slice(0, 10),
+    "",
+    "main (newest first):",
+    run(repoDir, ["log", "--oneline", "-15", "refs/remotes/origin/main"]) ?? "(cannot read main)",
+  ];
+  return lines.join("\n");
+}
 
 function reading(now: Date, a: Assessment, facts: HealthFacts | null): Reading {
   return {
