@@ -149,7 +149,8 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   critical → high → normal → low → rank, ranked before unranked and lower first → among critical cards a fix first →
   critical path → lowest version → oldest; ADR 0070, superseding ADR 0052's ordering; the express slot stays for
   critical fixes), the queue in that order (`GET /api/projects/:slug/queue`, the next five in rattle), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
-  `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs and `scheduler.mergeablePaths` never block; any other
+  `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs, boros's heart module registry
+  (`heart/registry-modules.ts`, built in, HEART-176) and `scheduler.mergeablePaths` never block; any other
   shared file takes up to `scheduler.sharedFileConcurrency` cards, and the conflict is resolved when the later card
   merges. Migrations, `scheduler.exclusivePaths`, a code symbol two cards' plans both name and refactors still lock. A
   card that waited more than 2 rounds goes ahead of later cards on the same file; the conflict-share feedback
@@ -219,8 +220,10 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
 
 `heart.ts` and `pipeline/runner.ts` only hold their class's state and wiring: each method lives in a mixin module of
 its subject (`heart/scheduling.ts`, `pipeline/runner/scope.ts`…), so cards on different subjects get write scopes
-that do not overlap and run at once. [module-map.md](module-map.md) lists every module and what moved there
-(HEART-106).
+that do not overlap and run at once. A heart module registers itself (`heart/registry.ts`, HEART-176): a new one
+adds only its file and one import line in `heart/registry-modules.ts`, which the scheduler lets cards share, so cards
+adding different modules never wait for each other. [module-map.md](module-map.md) lists every module and what moved
+there (HEART-106).
 
 ### Event log
 
