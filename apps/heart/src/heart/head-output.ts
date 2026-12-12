@@ -130,12 +130,16 @@ export class HeartHeadOutput {
       failures.length > 0
         ? `${told ? "\n\n" : ""}Your last action(s) failed or did not run:\n${failures.map((f) => `- ${f}`).join("\n")}\n\nFix the cause and send what is still needed again, or tell the user why you cannot.`
         : "";
+    // The turn's facts carried the failures already; they stay for the user's next message too, so the head
+    // still hears them there if this turn's answer did not take them in (FIX-242).
     await this.headTurn(
       info,
       `${told}${failed}${results.length > 0 ? "\n\nTell the user what happened; when nothing started, say so." : ""}`,
       "heart",
       results.length > 0 ? { round, reporting: true } : { round: round + 1 },
     );
+    if (failures.length > 0)
+      this.headNotes.set(info.id, [...(this.headNotes.get(info.id) ?? []), ...failures]);
   }
 
   /** Send an interview's head its failed actions' errors in a new turn, so it can fix them and send them again. */
