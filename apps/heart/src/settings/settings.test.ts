@@ -341,7 +341,12 @@ function oldShapeStore(roles: Record<string, RoleAssignment[]>) {
  * Every role and risk resolves as the matrix did, with Codex on or off and isolated or not. Work without a card
  * (no risk) is compared for roles without risk filters: those only ever run for a card.
  */
-function expectSameAsMatrix(s: SettingsStore, matrix: Record<string, RoleAssignment[]>) {
+function expectSameAsMatrix(
+  s: SettingsStore,
+  matrix: Record<string, RoleAssignment[]>,
+  /** Cells the comparison leaves out: their own test pins them. */
+  skip: (role: Role, risk: Risk | null) => boolean = () => false,
+) {
   const filtered = (role: Role) => (matrix[role] ?? []).some((a) => (a.risks ?? []).length > 0);
   for (const codex of [false, true]) {
     s.update({ runtimes: { codex: { enabled: codex } } });
@@ -349,6 +354,7 @@ function expectSameAsMatrix(s: SettingsStore, matrix: Record<string, RoleAssignm
       const isolated = (r: RuntimeId) => r !== "codex" || isolatedCodex;
       for (const role of ROLES)
         for (const risk of filtered(role) ? RISK_LEVELS : [null, ...RISK_LEVELS]) {
+          if (skip(role, risk)) continue;
           const got = resolveOrNull(s.get(), role, risk, isolated);
           const want = matrixResolve(s.get(), matrix, role, risk, isolated);
           expect({ role, risk, codex, isolatedCodex, got }).toEqual({
@@ -373,7 +379,9 @@ describe("the AI list", () => {
 
   it("writes defaults that resolve every role and risk as the old defaults' matrix did", () => {
     const { s } = store();
-    expectSameAsMatrix(s, legacy.roles);
+    // HEART-171 sends low-risk reviews to the cheaper sonnet on purpose: that cell no longer matches the old matrix.
+    expectSameAsMatrix(s, legacy.roles, (role, risk) => role === "chew" && risk === "low");
+    expect(resolveRole(s.get(), "chew", "low")).toMatchObject({ runtime: "claude", model: "sonnet" });
   });
 
   it("converts matrices with risk filters, chosen models and efforts the same way", () => {
