@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { readConfig, type WatchdogConfig } from "./config";
 import { httpHealthClient } from "./health";
@@ -22,6 +22,25 @@ function logger(file: string): (line: string) => void {
       process.stderr.write(`cannot write ${file}: ${e instanceof Error ? e.message : String(e)}\n${text}`);
     }
   };
+}
+
+/** The secret values the watchdog can read (the CLI token, the VAPID private key), masked in the repair agent's brief. */
+function knownSecrets(config: WatchdogConfig): string[] {
+  const out: string[] = [];
+  try {
+    out.push(readFileSync(config.tokenFile, "utf8").trim());
+  } catch {
+    // No token file: nothing to mask.
+  }
+  try {
+    const vapid: unknown = JSON.parse(readFileSync(config.vapidFile, "utf8"));
+    const key =
+      typeof vapid === "object" && vapid !== null ? (vapid as Record<string, unknown>).privateKey : null;
+    if (typeof key === "string") out.push(key);
+  } catch {
+    // No VAPID keys: nothing to mask.
+  }
+  return out.filter(Boolean);
 }
 
 function start(config: WatchdogConfig): void {
@@ -48,6 +67,12 @@ function start(config: WatchdogConfig): void {
     waitingFor: () => waitingVolume(config.waitStatusFile),
     stateDir: config.stateDir,
     status: loadStatus(config.stateDir, now()),
+    repair: {
+      ...(config.repairCommand ? { command: config.repairCommand } : {}),
+      watchdogLog: config.logFile,
+      secrets: () => knownSecrets(config),
+      deniedReads: [config.tokenFile, config.vapidFile, config.subscriptionsFile],
+    },
   });
   log(`watchdog started for ${config.heartService} (${config.healthUrl})`);
   let busy = false;

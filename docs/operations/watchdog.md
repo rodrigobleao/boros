@@ -22,11 +22,49 @@ up to a minute while it refuses connections (it may be restarting by itself).
    `launchctl kickstart gui/<uid>/dev.boros.heart` (starts it when it is not running).
 2. Still unhealthy 2 minutes later: forced restart, `launchctl kickstart -k`.
 3. Still unhealthy 2 minutes after that: it says it gives up, and starts again from step 1 after 30 minutes.
+4. Still unhealthy 15 minutes after it gave up: the [repair agent](#repair-agent-the-last-rung), once per incident.
 
 Each step, and the heart becoming healthy again, is written to `~/Library/Logs/boros/watchdog.log` and notified:
 Web Push to the heart's devices, signed with the heart's VAPID keys, and a macOS notification. The heart writes its
 push subscriptions to `push-subscriptions.json` next to `vapid.json` whenever they change. A failed push is logged
 and never stops the ladder.
+
+### Repair agent (the last rung)
+
+An incident is one unhealthy stretch: it opens when the ladder leaves idle and closes when the heart is healthy
+again (a restarted watchdog keeps it in `status.json`). When the heart is still unhealthy 15 minutes after the ladder
+gave up, the watchdog writes the incident to `<data folder>/watchdog/incidents/<time>-heart-unhealthy.json` and starts
+one repair agent for it: never a second one for the same incident, and never two at once.
+
+- **Working copy.** A clone of the release checkout sharing its objects (`git clone --shared`, so its commits never
+  land in the checkout's own `.git`), under `<data folder>/watchdog/repair/<time>/worktree`, its origin pointed at
+  GitHub, on a fresh branch `fix/watchdog-repair-<time>` from `main` (fetched, or the checkout's `origin/main`).
+- **Brief.** On the agent's standard input and in `$BOROS_REPAIR_BRIEF`: what it may do, the watchdog's status (its
+  readings, ladder and steps), the incident, the version history (the versions the watchdog saw, blocked releases,
+  release tags, main's last commits) and the last 200 lines of the heart's launchd logs and of the watchdog's log,
+  with secrets masked (GitHub and model tokens, bearer headers, URL passwords, the CLI token, the VAPID key).
+- **Command.** `repairCommand` in the watchdog's `config.json` (a list: program and arguments); without it, Claude
+  Code headless (`claude -p --permission-mode bypassPermissions`). It runs in the working copy for at most 60
+  minutes, then it is killed with everything it started.
+- **Sandbox.** `sandbox-exec` with a profile that writes only to the working copy and the repair's temporary folder
+  (`$TMPDIR`, `<data folder>/watchdog/repair/<time>/tmp`); denies reading `~/.ssh`, `~/.config/gh`, `~/.netrc`,
+  git's stored credentials, the CLI token, the VAPID keys and the push subscriptions; denies running `launchctl` and
+  the keychain tool, the keychain itself and the SSH agent. Its environment is a short allow-list (no `GH_TOKEN`,
+  `GITHUB_TOKEN` or `SSH_AUTH_SOCK`): it has no GitHub credentials (ADR 0004). Claude Code keeps its own files in the
+  temporary folder (`CLAUDE_CONFIG_DIR`), so it cannot read its keychain login: give it `ANTHROPIC_API_KEY` or
+  `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) as a `KEY=value` line in
+  `<data folder>/watchdog/repair-agent.env`; no other key of that file is read.
+- **Operations.** The agent acts on the heart only through `$BOROS_WATCHDOG status|restart|rollback|restore
+  <backup>|cleanup`: the command leaves a request in its temporary folder, the watchdog runs it on its next poll (the
+  same restart, rollback and restore as the `boros watchdog` commands; cleanup deletes the temporary folders of ended
+  sessions) and prints the answer. Anything else is refused.
+- **When it ends.** Its report (`$BOROS_REPAIR_REPORT`, or its output when it wrote none), masked, is added to the
+  incident file as `repair`, so it reaches the FIX card the heart files for the incident. When it left commits on its
+  branch, the watchdog pushes the branch with the user's own git credentials and opens a pull request with `gh pr
+  create`; it never merges it: boros reviews and merges it through the normal gate once the heart is healthy. A push
+  that fails keeps the commits as a patch in the incident. The outcome is notified, and the working copy and the
+  temporary folder are deleted. A watchdog restarted while its agent ran stops what is left of it and finishes it the
+  same way.
 
 **Crash count.** A heart process the watchdog did not restart whose previous exit was an error (launchd's last exit
 code or terminating signal) counts as a crash.
