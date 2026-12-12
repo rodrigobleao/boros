@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BOROS_SLUG, type EventName, type Project } from "@boros/shared";
 import { execa } from "execa";
+import { z } from "zod";
 import { Git } from "../git";
 import { PNPM_INSTALL_ARGS } from "./deploy-guard";
 import { logMove, moveLogPath } from "./move-log";
@@ -15,6 +16,7 @@ import {
   localTags,
   newestRelease,
   prepareRelease,
+  RELEASE_STAGING_DIR,
   withReleaseLock,
 } from "./release-checkout";
 import { type LaunchdService, relaunchDetached, switchService } from "./service";
@@ -55,6 +57,60 @@ export interface Refusal {
   /** What that step printed. */
   log: string;
 }
+
+/** What the heart knows about the version it refused, beside `update.blocked` (its commit). */
+const BLOCKED_FACTS_KEY = "update.blockedFacts";
+const BlockedFacts = z.object({
+  name: z.string(),
+  running: z.string().nullable(),
+  why: z.string(),
+  since: z.string(),
+});
+type BlockedFacts = z.infer<typeof BlockedFacts>;
+
+/** A version boros refused to run, or rolled back from: it keeps running an older one until a newer version (HEART-159). */
+export interface BlockedUpdate {
+  /** The refused commit. */
+  commit: string;
+  /** Its tag, or its short commit. */
+  name: string;
+  /** The version the heart keeps running instead; null when an older heart recorded it. */
+  running: string | null;
+  /** The step that failed, in one line; null when unknown. */
+  why: string | null;
+  /** When it was refused (ISO); null when unknown. */
+  since: string | null;
+}
+
+/**
+ * Record that boros refuses version `commit` (a failed install, load or build, or a rollback): the updater never
+ * moves to it again, and the update's state says so until a newer version runs.
+ */
+export function recordBlocked(
+  kvSet: (key: string, value: string) => void,
+  b: { commit: string; name: string; running: string | null; why: string; at: Date },
+): void {
+  kvSet("update.blocked", b.commit);
+  const facts: BlockedFacts = {
+    name: b.name,
+    running: b.running,
+    why: b.why.split("\n")[0]?.slice(0, 200) ?? "",
+    since: b.at.toISOString(),
+  };
+  kvSet(BLOCKED_FACTS_KEY, JSON.stringify(facts));
+}
+
+/** How a heart on the release checkout lags behind the newest release, and since when (HEART-159). */
+export interface ReleaseLag {
+  /** The release the heart runs; null when its checkout is on no tag. */
+  running: string | null;
+  /** The newest release tag, blocked or not. */
+  newest: string;
+  /** Since when the heart has been seen behind `newest` (ms). */
+  since: number;
+}
+const RELEASE_LAG_KEY = "update.releaseLag";
+const StoredLag = z.object({ newest: z.string(), since: z.number() });
 
 /**
  * How many times a release may fail to install, load or build before it is blocked for good. A single failure can be
@@ -246,6 +302,8 @@ export class Updater {
   private refusals: ((refusal: Refusal) => boolean) | null = null;
   /** One sentence on a release step running too long, for the stuck-update alert; empty when none (FIX-246). */
   private releaseNote: () => string = () => "";
+  /** The commit of the release last proven in the staging checkout: it is not installed and loaded again. */
+  private proven: string | null = null;
   private readonly stored: UrgencyStore;
 
   constructor(private readonly d: UpdaterDeps) {
@@ -644,14 +702,63 @@ export class Updater {
     return null;
   }
 
-  /** From the release checkout: check out the newer tag, prove it and restart onto it (or go back to the old one). */
+  /**
+   * From the release checkout: install and prove the newer tag in the staging checkout first (HEART-159), so a release
+   * that does not install or load never touches the checkout the heart runs from; then check it out here, build the
+   * UI and restart onto it (or go back to the old one when that fails).
+   */
   private async toRelease(git: Git, tag: string): Promise<"current" | "waiting" | "restarting" | "failed"> {
     const before = await git.head();
+    const commit = await git.tryRun("rev-parse", `${tag}^{commit}`);
+    if (!commit.ok) return this.fail(`release ${tag} is not in ${this.d.repoDir}: ${commit.out}`);
+    const to = firstLine(commit.out);
+    if (to === this.bootCommit) return "current";
+    const release = { channel: "release", fromTag: this.bootTag, toTag: tag } as const;
+    if (this.proven !== to) {
+      const proof = await this.proveRelease(tag);
+      if (proof === "busy") return "current";
+      if (!proof.ok) {
+        const from = this.bootCommit ?? before;
+        const failed = { from, to, fromName: this.bootTag ?? from.slice(0, 7), toName: tag, release };
+        return proof.again
+          ? this.retryRelease(proof.why, failed)
+          : this.refused({ ...failed, why: proof.why, output: proof.output });
+      }
+      this.proven = to;
+    }
     const checkout = await git.tryRun("checkout", "-q", "--detach", "--force", tag);
     if (!checkout.ok) return this.fail(`git checkout ${tag} failed in ${this.d.repoDir}: ${checkout.out}`);
-    const to = await git.head();
-    if (to === this.bootCommit) return "current";
-    return this.restartOnto(git, to, before, { channel: "release", fromTag: this.bootTag, toTag: tag });
+    return this.restartOnto(git, to, before, release);
+  }
+
+  /**
+   * Install release `tag` in the staging checkout and prove it loads there, never in the running checkout. `again`: it
+   * failed for a reason that is not the release's (the staging checkout could not be prepared). "busy": another
+   * process prepares a release checkout right now.
+   */
+  private async proveRelease(
+    tag: string,
+  ): Promise<{ ok: true } | { ok: false; why: string; output: string; again: boolean } | "busy"> {
+    const dir = join(this.d.home, RELEASE_STAGING_DIR);
+    const prepared = await withReleaseLock(this.d.home, () =>
+      prepareRelease({ source: this.d.repoDir, dir, tag }),
+    );
+    if (prepared === null) return "busy";
+    if (!prepared.ok)
+      return { ok: false, why: `it cannot prepare ${dir} at ${tag}: ${prepared.why}`, output: "", again: true };
+    const r = await (this.d.install ?? pnpmInstall)(dir);
+    if (!r.ok)
+      return { ok: false, why: `pnpm install failed for ${tag}: ${r.output.slice(-200)}`, output: r.output, again: false };
+    const s = await (this.d.smoke ?? smokeTest)(dir);
+    if (!s.ok)
+      return { ok: false, why: `the new heart does not load: ${s.output.slice(-200)}`, output: s.output, again: false };
+    return { ok: true };
+  }
+
+  /** A newer release could not be tried for a reason that may pass: say why, and look again in an hour. */
+  private retryRelease(why: string, o: { fromName: string; toName: string }): "failed" {
+    this.releaseAfter = this.now() + RETRY_MS;
+    return this.fail(`${why}. boros keeps running ${o.fromName} and tries ${o.toName} again in an hour.`);
   }
 
   /**
@@ -711,6 +818,7 @@ export class Updater {
       "boros moves to its releases",
       `Restarting on ${tag} from ${dir}. ${sessions}${this.waitNote()}`,
     );
+    this.clearBlocked();
     this.restarting = true;
     this.relaunching = true;
     this.relaunch(service);
@@ -862,6 +970,75 @@ export class Updater {
     );
   }
 
+  /**
+   * A new version did not install, load or build. A release is tried again an hour later up to RELEASE_TRIES times,
+   * then blocked; a commit of main is blocked at once. A blocked version is recorded (`update.blocked`), shown as the
+   * update's state until a newer version runs, and handed to the culprit (HEART-96).
+   */
+  private refused(o: {
+    from: string;
+    to: string;
+    fromName: string;
+    toName: string;
+    release?: { toTag: string };
+    why: string;
+    output: string;
+  }): "failed" {
+    if (o.release) {
+      const tries = this.triedRelease(o.release.toTag);
+      if (tries < RELEASE_TRIES) {
+        this.releaseAfter = this.now() + RETRY_MS;
+        return this.fail(
+          `${o.why}. boros keeps running ${o.fromName} and tries ${o.toName} again in an hour (try ${tries} of ${RELEASE_TRIES}).`,
+        );
+      }
+      blockRelease(this.d.home, o.release.toTag);
+    }
+    recordBlocked(this.d.kvSet, {
+      commit: o.to,
+      name: o.toName,
+      running: o.fromName,
+      why: o.why,
+      at: new Date(this.now()),
+    });
+    const taken = this.refusals?.({ from: o.from, to: o.to, name: o.toName, step: o.why, log: o.output }) ?? false;
+    if (taken) return "failed";
+    return this.fail(
+      `${o.why}. boros keeps running ${o.fromName}; ${o.toName} is not retried. Start a rescue to fix it.`,
+    );
+  }
+
+  /**
+   * The version boros refused to run (kv `update.blocked`) while the heart still runs an older one, or null when none
+   * is: shown as the update's state in `boros status` and `/api/health` (HEART-159).
+   */
+  blockedUpdate(): BlockedUpdate | null {
+    const commit = this.d.kvGet("update.blocked");
+    if (!commit) return null;
+    const raw = this.d.kvGet(BLOCKED_FACTS_KEY);
+    let facts: BlockedFacts | null = null;
+    try {
+      const parsed = BlockedFacts.safeParse(raw ? JSON.parse(raw) : null);
+      facts = parsed.success ? parsed.data : null;
+    } catch {
+      // Stored by an older heart, or damaged: the commit alone still says what is blocked.
+      facts = null;
+    }
+    return {
+      commit,
+      name: facts?.name ?? commit.slice(0, 7),
+      running: facts?.running ?? null,
+      why: facts?.why ?? null,
+      since: facts?.since ?? null,
+    };
+  }
+
+  /** A newer version is about to run: whatever was blocked before is behind it now. */
+  private clearBlocked(): void {
+    if (this.d.kvGet("update.blocked")) this.d.kvSet("update.blocked", "");
+    if (this.d.kvGet(BLOCKED_FACTS_KEY)) this.d.kvSet(BLOCKED_FACTS_KEY, "");
+  }
+
   /** Counts one more failed try of release `tag` and returns how many there were. */
   private triedRelease(tag: string): number {
     const key = `update.releaseTries.${tag}`;
@@ -953,29 +1130,17 @@ export class Updater {
         await git.run("reset", "--hard", before);
         if (depsChanged) await install(this.d.repoDir);
       }
-      if (release) {
-        const tries = this.triedRelease(release.toTag);
-        if (tries < RELEASE_TRIES) {
-          this.releaseAfter = this.now() + RETRY_MS;
-          return this.fail(
-            `${why}. boros keeps running ${fromName} and tries ${toName} again in an hour (try ${tries} of ${RELEASE_TRIES}).`,
-          );
-        }
-        blockRelease(this.d.home, release.toTag);
-      }
-      this.d.kvSet("update.blocked", to);
-      const taken = this.refusals?.({ from, to, name: toName, step: why, log: output }) ?? false;
-      if (taken) return "failed";
-      return this.fail(
-        `${why}. boros keeps running ${fromName}; ${toName} is not retried. Start a rescue to fix it.`,
-      );
+      return this.refused({ from, to, fromName, toName, ...(release ? { release } : {}), why, output });
     };
     if (depsChanged) {
       const r = await install(this.d.repoDir);
       if (!r.ok) return refuse(`pnpm install failed for ${toName}: ${r.output.slice(-200)}`, r.output);
     }
-    const s = await smoke(this.d.repoDir);
-    if (!s.ok) return refuse(`the new heart does not load: ${s.output.slice(-200)}`, s.output);
+    // A release was proven in the staging checkout already (see toRelease).
+    if (this.proven !== to) {
+      const s = await smoke(this.d.repoDir);
+      if (!s.ok) return refuse(`the new heart does not load: ${s.output.slice(-200)}`, s.output);
+    }
     // The heart serves the UI from its build: without this the browser keeps the old screens.
     const b = await (this.d.build ?? uiBuilder(this.d.home))(this.d.repoDir);
     if (!b.ok) return refuse(`the UI does not build: ${b.output.slice(-200)}`, b.output);
@@ -985,6 +1150,7 @@ export class Updater {
     const record: DeployRecord = { from, to, at: new Date().toISOString(), attempts: 0, ...(release ?? {}) };
     writeFileSync(join(this.d.home, DEPLOY_FILE), JSON.stringify(record, null, 2));
     this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${toName}.${this.waitNote()}`);
+    this.clearBlocked();
     this.restarting = true;
     this.d.restart();
     return "restarting";
@@ -1129,6 +1295,11 @@ export function deployRecord(home: string): DeployRecord | null {
   } catch {
     return null;
   }
+}
+
+/** The first line of a git output (Git.tryRun appends stderr). */
+function firstLine(out: string): string {
+  return out.split("\n")[0]?.trim() ?? "";
 }
 
 export function clearDeploy(home: string): void {

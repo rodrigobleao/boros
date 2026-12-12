@@ -7,6 +7,11 @@ import { compareVersions, latestTag, parseTag } from "../release/version";
 export const RELEASE_BLOCKED_FILE = "release-blocked.json";
 /** Held while a release checkout is prepared, so `boros install` and the heart never prepare it at once. */
 export const RELEASE_LOCK = "release.lock";
+/**
+ * The checkout where a heart on the release checkout installs and proves a newer release before it touches its own
+ * (HEART-159): a release that does not install or load never changes the code the heart runs from. In the state folder.
+ */
+export const RELEASE_STAGING_DIR = "release-next";
 /** A lock older than this was left by a process that died: it is taken over. */
 const STALE_LOCK_MS = 30 * 60_000;
 
