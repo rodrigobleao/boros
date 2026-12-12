@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { IDENTITY_FILE } from "../volume/home";
-import { expectedHomeId, homeChecks, installedHeartHome, stateVolumeChecks } from "./doctor";
+import { expectedHomeId, heartLogFiles, homeChecks, installedHeartHome, stateVolumeChecks } from "./doctor";
 import { heartPlist } from "./install";
 
 const ID = "4f0cdc99-fdf0-499a-9e2f-eacdc96ea99e";
@@ -81,9 +81,10 @@ describe("homeChecks", () => {
   it("fails when BOROS_HOME does not exist", () => {
     const w = installed("home");
     const missing = join(w.root, "gone");
-    expect(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: missing }, w.plist)).toEqual([
-      { status: "fail", text: expect.stringContaining("does not exist") },
-    ]);
+    expect(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: missing }, w.plist)[0]).toEqual({
+      status: "fail",
+      text: expect.stringContaining("does not exist"),
+    });
     expect(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: missing }, w.plist)[0]?.text).toContain(w.dir);
   });
 
@@ -94,17 +95,42 @@ describe("homeChecks", () => {
     expect(check?.text).toContain(`the installed heart uses ${w.dir}`);
   });
 
+  const failures = (checks: { status: string }[]) => checks.filter((c) => c.status === "fail");
+
   it("says nothing without BOROS_HOME, or when it is the heart's folder", () => {
     const w = installed("home");
-    expect(homeChecks({ BOROS_CONFIG: w.config }, w.plist)).toEqual([]);
-    expect(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: w.dir }, w.plist)).toEqual([]);
+    expect(failures(homeChecks({ BOROS_CONFIG: w.config }, w.plist))).toEqual([]);
+    expect(failures(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: w.dir }, w.plist))).toEqual([]);
   });
 
   it("only reports a missing folder where no heart is installed", () => {
     const w = installed("home");
     const none = join(w.root, "none.plist");
-    expect(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: w.root }, none)).toEqual([]);
-    expect(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: join(w.root, "gone") }, none)).toHaveLength(1);
+    expect(failures(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: w.root }, none))).toEqual([]);
+    expect(
+      failures(homeChecks({ BOROS_CONFIG: w.config, BOROS_HOME: join(w.root, "gone") }, none)),
+    ).toHaveLength(1);
+  });
+
+  it("prints the heart's log files from its plist", () => {
+    const w = installed("home");
+    const plist = join(w.root, "heart.plist");
+    writeFileSync(
+      plist,
+      "<dict><key>StandardOutPath</key><string>/Users/me/Library/Logs/boros-heart.log</string>" +
+        "<key>StandardErrorPath</key><string>/Users/me/Library/Logs/boros-heart.err.log</string></dict>",
+    );
+    expect(homeChecks({ BOROS_CONFIG: w.config }, plist)).toContainEqual({
+      status: "ok",
+      text: "heart logs: /Users/me/Library/Logs/boros-heart.log and /Users/me/Library/Logs/boros-heart.err.log",
+    });
+  });
+
+  it("names the default log files when no heart is installed", () => {
+    expect(heartLogFiles("/Users/me/Library/LaunchAgents/dev.boros.heart.plist")).toEqual({
+      out: "/Users/me/Library/Logs/boros/heart.log",
+      err: "/Users/me/Library/Logs/boros/heart.err.log",
+    });
   });
 
   it("reads the installed heart's folder from its plist, then its config file", () => {
