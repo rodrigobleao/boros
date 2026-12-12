@@ -421,6 +421,19 @@ export const LESSONS = /^LESSONS-\d+$/;
 /** Cards the heart runs itself, never a fang. */
 export const HEART_CARD = /^(RESCUE|ADOPT|LESSONS)-\d+$/;
 
+/** A card by the ids it has had: its id, and the old id that is its alias once the card is read by issue reference. */
+type CardIds = { id: string; alias?: string | undefined };
+
+/** Whether the card's id or its alias matches (ADR 0035: `RESCUE-3` becomes the alias of `boros#12`). */
+function idMatches(re: RegExp, card: CardIds): boolean {
+  return re.test(card.id) || (card.alias !== undefined && re.test(card.alias));
+}
+export const isRescueCard = (card: CardIds): boolean => idMatches(RESCUE, card);
+export const isAdoptCard = (card: CardIds): boolean => idMatches(ADOPT, card);
+export const isLessonsCard = (card: CardIds): boolean => idMatches(LESSONS, card);
+/** A card the heart runs itself, by its id or its alias. */
+export const isHeartCard = (card: CardIds): boolean => idMatches(HEART_CARD, card);
+
 /** Statuses of a card that reaches its end without anyone acting: it may track a blocking bug. */
 export const RUNS_BY_ITSELF: ReadonlySet<CardStatus> = new Set<CardStatus>([
   "ready",
