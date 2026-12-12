@@ -10,6 +10,7 @@
 | `boros upgrade` | Moves the heart to the newest [release](releases-and-rollback.md) and restarts it; the database migrates on start. With no release yet (or when the move fails): pull, install, build and restart, moving the locations an older install kept in the heart's plist to the config file |
 | `boros move [--data-dir <dir>] [--dev-root <dir>]` | Moves the data and/or projects folder, with verification and rollback ([moving folders](config-file.md#moving-the-data-or-projects-folder)) |
 | `boros kill [project]` / `boros revive [project]` | Engage or release the [kill switch](kill-switch-and-circuit-breakers.md), of a project or global |
+| `boros archive cat <session>` / `boros archive events <from> <to>` | Print an archived session's messages, or the archived system events between two dates (`YYYY-MM-DD` or ISO, both days included, one JSON line each), from the [archive](disk.md) |
 | `boros watchdog status` / `restart` / `install` | The [watchdog](watchdog.md)'s last health reading, last ladder steps and the heart's crash count; ask it to restart the heart; reinstall its copy and agent |
 
 The service is `dev.boros.heart` (launchd). It listens on `127.0.0.1:7414`; `tailscale serve --bg 7414` publishes it

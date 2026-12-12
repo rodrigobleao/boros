@@ -232,7 +232,8 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
   (created, status changed, merged) and system events (heart start and stop, eat state, quota, connectivity, holds,
   commands, user messages and notifications by reference). No free text, personal data or tokens.
 - **Writer** (`events/log.ts`): `EventLog.append` is the only one. Inside a `Db.tx`, the event commits or rolls back
-  with its change. Card events are kept with the card; system events are pruned after 90 days by the janitor.
+  with its change. Card events are kept with the card; system events are pruned after 90 days by the janitor, which first appends them
+  to the analysis archive (`~/.boros/archive`, HEART-162).
 - **Named consumers** (`events/consumers.ts`): each reads in `seq` order from its own cursor in `event_consumers`, at
   least once, so handlers are idempotent; a failing one is retried and reported without holding the others. A new
   feature that reacts to events registers one on `heart.eventConsumers`; none is registered yet.
@@ -529,6 +530,7 @@ into projects.
 | --- | --- |
 | `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue, decision ledger, undo log, digest, pending lessons, event log, card stops and merge history (`card_stops`, `card_rebases`, `merge_outcomes`: never pruned; `card_recovery` holds only each card's last stop, HEART-163) |
 | `~/.boros/transcripts/` | Masked full transcripts (30 days) |
+| `~/.boros/archive/` | The analysis archive: monthly JSONL of sessions (row, messages, transcript) and system events past their retention; never deleted (HEART-162) |
 | `~/.boros/worktrees/` | One worktree per running card |
 | `~/.boros/references/` | Read-only checkouts of reference implementations, one per `repo@sha` |
 | `~/.boros/mounts/` | boros's control skills mounted into heads |

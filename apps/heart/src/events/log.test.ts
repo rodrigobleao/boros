@@ -1,5 +1,9 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { NewEvent } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
+import { Archive } from "../archive/archive";
 import { Db } from "../db/database";
 import { EventLog, type EventLogOptions } from "./log";
 
@@ -132,5 +136,50 @@ describe("retention", () => {
     later(91);
     log.prune();
     expect(log.append(system).seq).toBe(2);
+  });
+});
+
+describe("archiving pruned system events (HEART-162)", () => {
+  function archived(enabled = true) {
+    const dir = join(tempDir("event-archive"), "archive");
+    const reported: Error[] = [];
+    const archive = new Archive({ dir, enabled: () => enabled, report: (e) => reported.push(e) });
+    return { dir, archive, reported };
+  }
+
+  it("appends system events past the retention to the archive before deleting them", async () => {
+    const { archive } = archived();
+    const { log, later, count } = setup({ archive });
+    const stored = log.append(system);
+    log.append(ofCard);
+    later(91);
+    expect(log.prune()).toBe(1);
+    expect(count()).toBe(1);
+    const events = await archive.events("2026-01-01T00:00:00.000Z", "2026-01-31T23:59:59.999Z");
+    expect(events).toEqual([
+      expect.objectContaining({ seq: stored.seq, at: stored.at, kind: "heart.started", data: stored.data }),
+    ]);
+  });
+
+  it("deletes without archiving when the archive is off", async () => {
+    const { archive } = archived(false);
+    const { log, later, count } = setup({ archive });
+    log.append(system);
+    later(91);
+    expect(log.prune()).toBe(1);
+    expect(count()).toBe(0);
+    expect(await archive.events("2026-01-01T00:00:00.000Z", "2026-12-31T00:00:00.000Z")).toEqual([]);
+  });
+
+  it("deletes nothing when archiving fails, and reports it once", () => {
+    const { dir, archive, reported } = archived();
+    writeFileSync(dir, "not a folder");
+    const { log, later, count } = setup({ archive });
+    log.append(system);
+    later(91);
+    expect(log.prune()).toBe(0);
+    expect(log.prune()).toBe(0);
+    expect(count()).toBe(1);
+    expect(reported).toHaveLength(1);
   });
 });

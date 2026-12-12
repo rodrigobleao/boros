@@ -352,3 +352,27 @@ describe("Janitor footprint", () => {
     );
   });
 });
+
+describe("Janitor and the archive (HEART-162)", () => {
+  const budgetGb = (bytes: number) => bytes / 1024 ** 3;
+
+  it("never deletes the archive, even over the budget", async () => {
+    const env = setup({}, { budgetGb: budgetGb(10 * KB), logMaxMb: 50 });
+    const month = write(join(env.dirs.home, "archive", "2026-01.jsonl"), 200 * KB);
+    age(month, 300 * DAY);
+    const transcript = write(join(env.dirs.transcripts, "a.jsonl"), 50 * KB);
+    age(transcript, 5 * DAY);
+    const report = await env.janitor.sweep();
+    expect(report.overBudget.map((r) => r.path)).toEqual([transcript]);
+    expect(existsSync(month)).toBe(true);
+  });
+
+  it("shows the archive's size in the disk report, outside the budget's total", async () => {
+    const env = setup();
+    write(join(env.dirs.home, "archive", "2026-01.jsonl"), 128 * KB);
+    const { footprint } = await env.janitor.sweep();
+    expect(footprint.archive).toBeGreaterThanOrEqual(128 * KB);
+    expect(footprint.total).toBeLessThan(128 * KB);
+    expect(footprintLine(footprint, 10, null)).toContain("logs 0 MB; archive 0 MB kept outside the budget);");
+  });
+});

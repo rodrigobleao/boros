@@ -479,6 +479,12 @@ export const SettingsSchema = z.object({
     routineExpiryDays: z.number().int().min(1).default(7),
   }),
   transcripts: z.object({ retentionDays: z.number().int().min(1), maskSecrets: z.boolean() }),
+  /**
+   * The analysis archive (HEART-162): what the retention removes from the live tables and folders (transcripts and
+   * messages of old sessions, old system events) is first appended to a monthly file under `~/.boros/archive`, which
+   * nothing deletes. Off, the retention deletes them as before.
+   */
+  archive: z.object({ enabled: z.boolean().default(true) }).default({ enabled: true }),
   /** What boros may keep on disk (principle 9): the hourly janitor enforces it. */
   disk: z.object({
     /** boros's whole footprint (worktrees, stores, temp, transcripts, logs), in GB: over it, the oldest go first. */
