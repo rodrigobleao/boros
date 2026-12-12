@@ -24,6 +24,11 @@ export interface SpendReading {
   windowPct: number | null;
   /** Spend by role since `roleSince`, most first. */
   roles: RoleSpend[];
+  /**
+   * Cards under way now (FIX-255): each one's reviews, verifications and judge answers are normal traffic, so a
+   * role's hourly limit is `roleUsdPerHour` for each of them (at least one).
+   */
+  cardsUnderWay: number;
 }
 
 /** What the alarm tells and acts on when it fires. */
@@ -36,6 +41,8 @@ export interface SpendAlarmFacts {
   minutes: number;
   /** The roles that spent the most in the last hour (at most three). */
   top: RoleSpend[];
+  /** Cards under way when it fired. */
+  cardsUnderWay: number;
 }
 
 export interface SpendRateDeps {
@@ -46,6 +53,11 @@ export interface SpendRateDeps {
   paused: () => boolean;
   /** The alarm fires: pause new sessions that are not fangs, notify and wake the head. */
   fire: (facts: SpendAlarmFacts) => void;
+  /**
+   * Spend keeps rising while the pause holds (FIX-255): what was spent since the alarm is over the limits again. The
+   * pause then holds new card starts too. Called at most once per pause.
+   */
+  escalate?: (facts: SpendAlarmFacts) => void;
   /** The latest reading, for the status and the inspector. */
   noted?: (reading: SpendReading, now: Date) => void;
 }
@@ -56,22 +68,31 @@ const HOUR = 60 * MINUTE;
 /**
  * The spend-rate alarm (HEART-168): sessions that are not fangs raising the session window more than `windowPct`
  * points within `minutes`, or one of their roles spending more than `roleUsdPerHour` in an hour. The window's level
- * alone never fires it: only its rise does. It fires once per episode: while its pause holds it does not fire again,
- * and once the pause lifts it only counts spend from then on, so the spend that fired it never fires it twice.
+ * alone never fires it: only its rise does. The role limit is per card under way (FIX-255), so a role's spend scales
+ * with the cards it serves. It fires once per episode: while its pause holds it does not fire again, and once the
+ * pause lifts it only counts spend from then on, so the spend that fired it never fires it twice. While the pause
+ * holds, spend since the alarm that is over the limits again escalates it once (`escalate`).
  */
 export function spendRateDetector<I extends DetectorInput>(d: SpendRateDeps): Detector<I> {
   /** Spend before this instant was already told (an alarm, or its pause). */
   let floor = Number.NEGATIVE_INFINITY;
   let wasPaused = false;
+  /** Whether this pause was escalated already. */
+  let escalated = false;
   const reasonsOf = (reading: SpendReading, l: Limits): string[] => {
     const reasons: string[] = [];
     if (reading.windowPoints !== null && reading.windowPoints > l.windowPct)
       reasons.push(
         `sessions that are not fangs raised the session window ${round(reading.windowPoints)} points within ${l.minutes} minutes (limit ${l.windowPct})`,
       );
+    const cards = Math.max(1, reading.cardsUnderWay);
+    const limit = l.roleUsdPerHour * cards;
+    const why =
+      cards > 1
+        ? `limit $${round(limit)}: $${l.roleUsdPerHour} for each of ${cards} cards under way`
+        : `limit $${l.roleUsdPerHour}`;
     for (const r of reading.roles)
-      if (r.usd > l.roleUsdPerHour)
-        reasons.push(`role ${r.role} spent $${round(r.usd)} in the last hour (limit $${l.roleUsdPerHour})`);
+      if (r.usd > limit) reasons.push(`role ${r.role} spent $${round(r.usd)} in the last hour (${why})`);
     return reasons;
   };
   const readAt = (now: Date, l: Limits): SpendReading => {
@@ -89,22 +110,30 @@ export function spendRateDetector<I extends DetectorInput>(d: SpendRateDeps): De
       const paused = d.paused();
       // The pause just lifted: what was spent until now was already told.
       if (wasPaused && !paused) floor = now.getTime();
+      if (!paused) escalated = false;
       wasPaused = paused;
       const reading = readAt(now, l);
       d.noted?.(reading, now);
       const reasons = reasonsOf(reading, l);
       if (reasons.length === 0) return [];
+      const facts: SpendAlarmFacts = {
+        at: now.toISOString(),
+        reasons,
+        windowPoints: reading.windowPoints,
+        windowPct: reading.windowPct,
+        minutes: l.minutes,
+        top: reading.roles.slice(0, 3),
+        cardsUnderWay: reading.cardsUnderWay,
+      };
       if (!paused) {
-        d.fire({
-          at: now.toISOString(),
-          reasons,
-          windowPoints: reading.windowPoints,
-          windowPct: reading.windowPct,
-          minutes: l.minutes,
-          top: reading.roles.slice(0, 3),
-        });
+        d.fire(facts);
         floor = now.getTime();
+        escalated = false;
         wasPaused = d.paused();
+      } else if (!escalated) {
+        // Counted from the alarm on (the floor): spend kept rising through the pause.
+        escalated = true;
+        d.escalate?.(facts);
       }
       const signal: Signal<I> = {
         detector: "spend-rate",

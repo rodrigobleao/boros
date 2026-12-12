@@ -23,7 +23,9 @@ function setup(over: Partial<typeof defaults> = {}) {
   const spent: Spent[] = [];
   let windowPct = 20;
   let pausedUntil: number | null = null;
+  let cardsUnderWay = 0;
   const fired: SpendAlarmFacts[] = [];
+  const escalated: SpendAlarmFacts[] = [];
   const read = (at: Date, since: { windowSince: Date; roleSince: Date }): SpendReading => {
     const inWindow = spent.filter((s) => s.at >= since.windowSince.getTime() && s.at <= at.getTime());
     const inHour = spent.filter((s) => s.at >= since.roleSince.getTime() && s.at <= at.getTime());
@@ -47,6 +49,7 @@ function setup(over: Partial<typeof defaults> = {}) {
           projects: ["app"],
         }))
         .sort((a, b) => b.usd - a.usd),
+      cardsUnderWay,
     };
   };
   const registry = new DetectorRegistry<DetectorInput>(() => {}).register(
@@ -58,10 +61,15 @@ function setup(over: Partial<typeof defaults> = {}) {
         fired.push(facts);
         pausedUntil = now + limits.coolMinutes * MINUTE;
       },
+      escalate: (facts) => escalated.push(facts),
     }),
   );
   return {
     fired,
+    escalated,
+    underWay: (n: number) => {
+      cardsUnderWay = n;
+    },
     spend: (s: Omit<Spent, "at">) => spent.push({ ...s, at: now }),
     level: (pct: number) => {
       windowPct = pct;
@@ -121,5 +129,43 @@ describe("spend-rate detector (HEART-168)", () => {
     t.spend({ role: "judge", card: null, session: "j3", usd: 20, points: 0 });
     t.tick(1);
     expect(t.fired).toHaveLength(2);
+  });
+
+  it("scales the role limit with the cards under way: 20 reviews of 5 running cards for $15 an hour fire nothing", () => {
+    // 2026-12-12 14:53: 20 chew sessions over 5 running cards, about $15 in an hour, one review every three minutes.
+    const t = setup();
+    t.underWay(5);
+    for (let i = 0; i < 20; i++) {
+      t.spend({ role: "chew", card: `APP-${i % 5}`, session: `c${i}`, usd: 0.8, points: 0.3 });
+      expect(t.tick(3).raised).toEqual([]);
+    }
+    expect(t.fired).toEqual([]);
+  });
+
+  it("still fires a role over its limit for every card under way, and says so", () => {
+    const t = setup();
+    t.underWay(2);
+    t.spend({ role: "research", card: "APP-1", session: "r1", usd: 31, points: 0 });
+    t.tick(1);
+    expect(t.fired[0]?.reasons).toEqual([
+      "role research spent $31 in the last hour (limit $30: $15 for each of 2 cards under way)",
+    ]);
+    expect(t.fired[0]?.cardsUnderWay).toBe(2);
+  });
+
+  it("escalates once when spend keeps rising during the pause, and not when it stops", () => {
+    const t = setup();
+    t.spend({ role: "judge", card: null, session: "j1", usd: 20, points: 0 });
+    t.tick(1);
+    expect(t.fired).toHaveLength(1);
+    t.tick(5);
+    expect(t.escalated).toEqual([]);
+    t.spend({ role: "judge", card: null, session: "j2", usd: 16, points: 0 });
+    t.tick(1);
+    t.spend({ role: "judge", card: null, session: "j3", usd: 16, points: 0 });
+    t.tick(1);
+    expect(t.escalated).toHaveLength(1);
+    expect(t.escalated[0]?.reasons).toEqual(["role judge spent $16 in the last hour (limit $15)"]);
+    expect(t.fired).toHaveLength(1);
   });
 });

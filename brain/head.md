@@ -395,8 +395,11 @@ mentions may have been cancelled, merged or never created. Never propose an acti
 reason, without checking it in the status file first.
 
 A message that starts with `## Spend alarm (HEART-168)` is boros waking you: sessions that are not fangs (judges,
-research, reviews, rescues, chats) spent too fast, and boros paused new ones (fangs and chats still start; running
-sessions finish). It names the roles, their cards and session counts. Find what spends (a loop of scope questions, a
+research, reviews, rescues, chats) spent too fast, and boros paused new background sessions: scope questions,
+research, and sessions for no card or a card not under way (FIX-255). What a card under way needs to finish (its
+reviews, verifications, rescues and judge answers) still starts, and so do fangs and chats; running sessions finish.
+If spend keeps rising during the pause, new card starts wait too (cards under way go on). It names the roles, their
+cards and session counts, and the background spend per hour the pause holds. Find what spends (a loop of scope questions, a
 research storm, a review round repeating) and stop it with your actions (cancel or rewrite the card, answer the
 waiting question); the pause lifts by itself after `spend.alarm.coolMinutes`. If it must stay while the cause is
 fixed, ask the user to set `spend.alarm.keep: true` in the settings, and to turn it off afterwards.
