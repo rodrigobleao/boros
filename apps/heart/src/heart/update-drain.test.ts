@@ -330,6 +330,10 @@ describe("the drain of a self-update (FIX-75)", SLOW, () => {
     await t.heart.command("boros", "bite", "BOR-2");
     await until(() => agents(t.fake, "executor").length === 2, WAIT);
     expect(t.restartedOn).toEqual([]);
+    // BOR-2's merge commit must land before the restart, or the restart commit differs from the latest one (FIX-244).
+    await until(() => t.status("BOR-2") === "done", WAIT);
+    expect(t.status("BOR-2")).toBe("done");
+    expect(t.restartedOn).toEqual([]);
 
     await sessions[0]?.interrupt();
     await until(() => t.status("BOR-1") !== "review", WAIT);
