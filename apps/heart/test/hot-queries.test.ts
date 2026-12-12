@@ -4,6 +4,7 @@
  */
 import type { SQLInputValue } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mergeHistory } from "../src/pipeline/card-stops";
 import { runHistory } from "../src/scheduler/estimate";
 import { createApp } from "../src/server/app";
 import { bigCard, cardId, fillBigDatabase, queryPlan, recordStatements, SIZES } from "./big-db";
@@ -139,6 +140,37 @@ describe("the heart over a large database", () => {
       })
       // By name or by the alias a query gives them.
       .filter(({ plan }) => /\bSCAN (messages|llm_calls|usage|runs|sessions|s|m)\b/.test(plan));
+    expect(scans).toEqual([]);
+  });
+
+  it("records and reads card stops and merge history through an index (HEART-163)", async () => {
+    const h = t.heart;
+    const card = cardId(1);
+    const stopSql = new Set<string>();
+    const remember = async (fn: () => unknown) => {
+      await measure(fn);
+      for (const s of log.report()) stopSql.add(s.sql);
+    };
+    await remember(() =>
+      h.recovery.record("app", card, "crash", "crashed", h.recovery.plan("app", card, "crash")),
+    );
+    await remember(() => h.recovery.resumed("app", card));
+    await remember(() => h.recovery.rebased("app", card, ["src/a.ts"]));
+    await remember(() => h.recovery.drop("app", card));
+    await remember(() => h.recovery.stops.list("app", card));
+    await remember(() => mergeHistory(t.db, "app", card));
+    await remember(() => h.conflictFeedback.share("app"));
+    const history = [...stopSql].filter((sql) =>
+      /\b(card_stops|card_rebases|merge_outcomes|card_attempts)\b/.test(sql),
+    );
+    expect(history.length).toBeGreaterThanOrEqual(7);
+    const scans = history
+      .filter((sql) => !sql.startsWith("INSERT INTO card_rebases"))
+      .map((sql) => {
+        const params = Array<SQLInputValue>(sql.split("?").length - 1).fill("x");
+        return { sql, plan: queryPlan(t.db, sql, params) };
+      })
+      .filter(({ plan }) => /\bSCAN (card_stops|card_rebases|merge_outcomes|card_attempts)\b/.test(plan));
     expect(scans).toEqual([]);
   });
 });

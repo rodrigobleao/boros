@@ -64,4 +64,30 @@ describe("the conflict-share feedback (FIX-87)", () => {
     for (let i = 0; i < 10; i++) expect(f.recordMerge("boros", `C-${i}`, true, 1, MAX)).toBeNull();
     expect(f.limit("boros", 1)).toBe(1);
   });
+
+  it("never prunes merge outcomes and still reads only the last 20", () => {
+    const db = new Db(":memory:");
+    const f = new ConflictFeedback(db);
+    // 30 old conflicted merges, then 20 clean ones: only the clean ones count.
+    record(f, [...times(30, true), ...times(20, false)]);
+    expect(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM merge_outcomes")?.n).toBe(50);
+    expect(f.share("boros")).toEqual({ conflicted: 0, merges: FEEDBACK_WINDOW });
+  });
+
+  it("stores each merge's conflicting files and the runs and rebases the card needed", () => {
+    const db = new Db(":memory:");
+    const f = new ConflictFeedback(db);
+    f.recordMerge("boros", "C-1", true, BASE, MAX, {
+      conflictFiles: ["src/a.ts", "src/b.ts"],
+      runs: 3,
+      rebases: 2,
+    });
+    f.recordMerge("boros", "C-2", false, BASE, MAX);
+    expect(
+      db.all("SELECT card_id, conflict, conflict_files, runs, rebases FROM merge_outcomes ORDER BY seq"),
+    ).toEqual([
+      { card_id: "C-1", conflict: 1, conflict_files: '["src/a.ts","src/b.ts"]', runs: 3, rebases: 2 },
+      { card_id: "C-2", conflict: 0, conflict_files: "[]", runs: null, rebases: null },
+    ]);
+  });
 });

@@ -137,7 +137,8 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   merges. Migrations, `scheduler.exclusivePaths`, a code symbol two cards' plans both name and refactors still lock. A
   card that waited more than 2 rounds goes ahead of later cards on the same file; the conflict-share feedback
   (`scheduler/feedback.ts`) lowers the limit by one while conflict rework exceeds `scheduler.maxConflictShare` of the
-  last 20 merges. Two write scopes overlap (`scheduler/scope.ts`) when they are in the same repository and some path
+  last 20 merges. `merge_outcomes` keeps every merge (HEART-163), with the files the card's rebases conflicted on and
+  the runs and rebases it needed; the feedback reads only the last 20. Two write scopes overlap (`scheduler/scope.ts`) when they are in the same repository and some path
   could match both: segments are compared from the root, plain names must be equal and a name with `*` or `?` must
   be able to match the other (`apps/heart/vitest*.config.ts` never overlaps `apps/heart/src/git.ts`, FIX-150); a `**`
   or bare `*` segment, other glob syntax, or a scope that ends first (a folder) counts as an overlap. Two scopes that
@@ -496,7 +497,7 @@ into projects.
 
 | Path | What |
 | --- | --- |
-| `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue, decision ledger, undo log, digest, pending lessons, event log |
+| `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue, decision ledger, undo log, digest, pending lessons, event log, card stops and merge history (`card_stops`, `card_rebases`, `merge_outcomes`: never pruned; `card_recovery` holds only each card's last stop, HEART-163) |
 | `~/.boros/transcripts/` | Masked full transcripts (30 days) |
 | `~/.boros/worktrees/` | One worktree per running card |
 | `~/.boros/references/` | Read-only checkouts of reference implementations, one per `repo@sha` |

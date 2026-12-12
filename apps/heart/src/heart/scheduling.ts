@@ -11,6 +11,7 @@ import {
 import type { ProjectFeastState } from "../feast/allocate";
 import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
+import { mergeHistory } from "../pipeline/card-stops";
 import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
 import { type Combined, testCombined } from "../queue/combined";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
@@ -245,7 +246,10 @@ export class HeartScheduling {
     );
   }
 
-  /** A card merged: record whether it needed conflict rework, and move the shared-file limit when due (FIX-87). */
+  /**
+   * A card merged: record whether it needed conflict rework, with the files, runs and rebases it took (HEART-163), and
+   * move the shared-file limit when due (FIX-87).
+   */
   mergeOutcome(this: Heart, project: string, card: string): void {
     // The merge may have added a migration.
     this.repoFiles.invalidate();
@@ -260,6 +264,7 @@ export class HeartScheduling {
       conflict,
       s.sharedFileConcurrency,
       s.maxConflictShare,
+      mergeHistory(this.d.db, project, card),
     );
     if (!change) return;
     this.digest.recordNote(project, {
@@ -1143,6 +1148,8 @@ export class HeartScheduling {
         const n = due.attempts[due.cause] ?? 1;
         // Cleared first: a failure below must not retry it on every tick.
         this.recovery.clearPending(project.slug, card.id);
+        // The stop's history says when the card ran again (HEART-163).
+        this.recovery.resumed(project.slug, card.id);
         retriesOf(this).preparing.add(key);
         claimed = true;
         await this.runner.prepareRetry(

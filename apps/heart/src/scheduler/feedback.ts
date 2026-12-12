@@ -1,4 +1,5 @@
 import type { Db } from "../db/database";
+import type { MergeHistory } from "../pipeline/card-stops";
 
 /** The merges the conflict share is measured over. */
 export const FEEDBACK_WINDOW = 20;
@@ -52,7 +53,8 @@ export class ConflictFeedback {
 
   /**
    * Record a merge and re-evaluate the project's limit. Returns the change when the limit moved, null otherwise.
-   * `base` is scheduler.sharedFileConcurrency, `maxShare` scheduler.maxConflictShare.
+   * `base` is scheduler.sharedFileConcurrency, `maxShare` scheduler.maxConflictShare. Every merge is kept, with what
+   * the card needed when known (HEART-163); the feedback reads only the last FEEDBACK_WINDOW.
    */
   recordMerge(
     project: string,
@@ -60,19 +62,17 @@ export class ConflictFeedback {
     conflict: boolean,
     base: number,
     maxShare: number,
+    history: MergeHistory | null = null,
   ): LimitChange | null {
     this.db.run(
-      "INSERT INTO merge_outcomes (project, card_id, conflict, merged_at) VALUES (?, ?, ?, ?)",
+      "INSERT INTO merge_outcomes (project, card_id, conflict, merged_at, conflict_files, runs, rebases) VALUES (?, ?, ?, ?, ?, ?, ?)",
       project,
       card,
       conflict ? 1 : 0,
       this.now().toISOString(),
-    );
-    this.db.run(
-      "DELETE FROM merge_outcomes WHERE project = ? AND seq NOT IN (SELECT seq FROM merge_outcomes WHERE project = ? ORDER BY seq DESC LIMIT ?)",
-      project,
-      project,
-      FEEDBACK_WINDOW,
+      JSON.stringify(history?.conflictFiles ?? []),
+      history?.runs ?? null,
+      history?.rebases ?? null,
     );
     return this.evaluate(project, base, maxShare);
   }
