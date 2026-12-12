@@ -70,6 +70,21 @@ export class ProjectScopeMissingError extends Error {
   }
 }
 
+/**
+ * Of two issues that carry one card id, whether `a` is the one that keeps it (FIX-241): an open issue over a closed
+ * one, then the first repository of the project, then the lowest number. The listing and the card index both use it.
+ */
+function keepsIssue(
+  project: Project,
+  a: { repo: string; issue: RawIssue },
+  b: { repo: string; issue: RawIssue },
+): boolean {
+  if ((a.issue.state === "open") !== (b.issue.state === "open")) return a.issue.state === "open";
+  const order = (repo: string): number => project.repos.findIndex((r) => r.github === repo);
+  if (a.repo !== b.repo) return order(a.repo) < order(b.repo);
+  return a.issue.number < b.issue.number;
+}
+
 /** A card's issue, as dependencies and the board need it. */
 interface Located {
   repo: string;
@@ -481,7 +496,7 @@ export class GitHubCards {
       if (!card) this.reportInvalid(repo, i, issueProblems(input, { ...this.options, specs }));
       if (card && card.project === project.slug) cards.push({ card, repo, issue: i });
     }
-    return withAliasedDeps(this.withoutDuplicateIds(cards));
+    return withAliasedDeps(this.withoutDuplicateIds(project, cards));
   }
 
   private reportInvalid(repo: string, issue: RawIssue, problems: string[] | null): void {
@@ -493,12 +508,15 @@ export class GitHubCards {
    * id, and the others are reported through the invalid hook (one comment and one heart.problem, said once) and are
    * not listed.
    */
-  private withoutDuplicateIds(entries: Array<{ card: Card; repo: string; issue: RawIssue }>): Card[] {
+  private withoutDuplicateIds(
+    project: Project,
+    entries: Array<{ card: Card; repo: string; issue: RawIssue }>,
+  ): Card[] {
     const keeper = new Map<string, { repo: string; issue: RawIssue }>();
     for (const e of entries) {
       if (e.issue.state !== "open") continue;
       const first = keeper.get(e.card.id);
-      if (!first || (e.repo === first.repo && e.issue.number < first.issue.number))
+      if (!first || keepsIssue(project, { repo: e.repo, issue: e.issue }, first))
         keeper.set(e.card.id, { repo: e.repo, issue: e.issue });
     }
     const cards: Card[] = [];
@@ -594,7 +612,7 @@ export class GitHubCards {
       cards.push({ card, repo, issue });
       if (closedBoardDrift(card, values)) drift?.(card, issue);
     }
-    return withAliasedDeps(this.withoutDuplicateIds(cards));
+    return withAliasedDeps(this.withoutDuplicateIds(project, cards));
   }
 
   /**
@@ -641,9 +659,12 @@ export class GitHubCards {
         databaseId: at.issue.databaseId,
         nodeId: at.issue.nodeId,
       };
-      // Two issues with one id (FIX-241): the lower number is the card, as in withoutDuplicateIds.
+      // Two issues with one id (FIX-241): the issue withoutDuplicateIds keeps is the card writes reach.
       const held = index.get(ids.id);
-      if (held && held.repo === located.repo && held.number < located.number) continue;
+      if (held) {
+        const heldIssue = byKey.get(`${held.repo}#${held.number}`);
+        if (heldIssue && !keepsIssue(project, at, heldIssue)) continue;
+      }
       index.set(ids.id, located);
       if (ids.alias) index.set(ids.alias, located);
     }
