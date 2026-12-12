@@ -46,6 +46,17 @@ function boundarySetup(
       rejected: false,
       source: "test",
     });
+  /** The first reading of the window after its reset at 13:30: usage.reset. */
+  const newWindow = () =>
+    t.heart.usage.onRateLimit("fake", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilization: 0,
+      resetsAt: new Date(RESET + 300 * MINUTE).toISOString(),
+      rejected: false,
+      source: "test",
+    });
   const wakeup = () => t.heart.wakeups.get("app", "APP-1");
   /** Wait for the card's stored wake-up, move the clock past it and tick: the card sends its message again. */
   const resume = async (minutes: number) => {
@@ -64,7 +75,7 @@ function boundarySetup(
     return times;
   };
   const notes = (event: string) => t.heart.notifier.list().filter((n) => n.event === event);
-  return { ...t, heard, readBeforeReset, wakeup, resume, notes, scheduled };
+  return { ...t, heard, readBeforeReset, newWindow, wakeup, resume, notes, scheduled };
 }
 
 /** The reset time Claude's adapter reads from the refusal at the heart's clock. */
@@ -102,37 +113,54 @@ describe("a quota refusal at the moment the window resets (FIX-253)", () => {
   });
 
   it("retries a refusal right after a usage.reset a minute later, before any pause", async () => {
+    // Long past the clock-time grace, and with no reset time to read: only the usage.reset tells.
     const clock = { at: RESET - 30 * MINUTE };
     let refusals = 1;
     const t = boundarySetup(clock, (opts) =>
-      opts.level === "executor" && refusals-- > 0 ? adapterReset(clock) : undefined,
+      opts.level === "executor" && refusals-- > 0 ? { resetsAt: null } : undefined,
     );
+    t.settings.update({ feast: { quotaRetryMinutes: 15 } });
     t.readBeforeReset();
     await createCards(t.heart, []);
     t.heart.economy.setEat("app", "eating", null);
-    clock.at = RESET + 5_000;
-    // The first reading of the new window: usage.reset.
-    t.heart.usage.onRateLimit("fake", {
-      type: "rate_limit",
-      window: "session",
-      windowMinutes: 300,
-      utilization: 0,
-      resetsAt: new Date(RESET + 300 * MINUTE).toISOString(),
-      rejected: false,
-      source: "test",
-    });
+    clock.at = RESET + 40 * MINUTE;
+    t.newWindow();
     expect(t.notes("usage.reset").length).toBeGreaterThan(0);
-    clock.at = RESET + 30_000;
-    const scheduled = t.scheduled();
+    clock.at += 30_000;
     await t.heart.command("app", "bite", "APP-1");
-    await until(() => scheduled.length > 0);
-    expect(scheduled.every((at) => at - clock.at <= 2 * MINUTE)).toBe(true);
+    await until(() => t.wakeup()?.consumedAt === null);
     await t.heart.tick();
-    expect(t.heart.economy.eatState("app").state).not.toBe("paused");
-    await t.resume(2);
+    expect(t.heart.economy.eatState("app").state).toBe("eating");
+    // Two minutes on, well before the 15-minute retry: the card has sent its message again.
+    clock.at += 2 * MINUTE;
+    await t.heart.tick();
     await t.heart.idle();
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.heard).toEqual([IMPLEMENT]);
     expect(t.notes("eat.paused")).toEqual([]);
+  });
+
+  it("pauses as usual for a second refusal after the retry that followed a usage.reset", async () => {
+    const clock = { at: RESET + 40 * MINUTE };
+    let refusals = 2;
+    const t = boundarySetup(clock, (opts) =>
+      opts.level === "executor" && refusals-- > 0 ? { resetsAt: null } : undefined,
+    );
+    t.settings.update({ feast: { quotaRetryMinutes: 15 } });
+    t.readBeforeReset();
+    await createCards(t.heart, []);
+    t.newWindow();
+    clock.at += 30_000;
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.wakeup()?.consumedAt === null);
+    clock.at += 2 * MINUTE;
+    await t.heart.tick();
+    // The retry is refused again: the card waits for the next try, not another short one.
+    await until(() => refusals === 0 && t.wakeup()?.consumedAt === null);
+    clock.at += 2 * MINUTE;
+    await t.heart.tick();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("in_progress");
+    expect(Date.parse(t.wakeup()?.wakeAt ?? "") - clock.at).toBeGreaterThan(5 * MINUTE);
   });
 
   it("probes a card paused for quota every quotaRetryMinutes even when its reset time is known, and resumes it when a probe succeeds", async () => {
