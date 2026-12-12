@@ -453,7 +453,7 @@ export class GitHubCards {
   // ---------- reading ----------
 
   private async readLabels(project: Project): Promise<Card[]> {
-    const cards: Card[] = [];
+    const cards: Array<{ card: Card; repo: string; issue: RawIssue }> = [];
     const all: Array<{ repo: string; issue: RawIssue }> = [];
     for (const r of project.repos) {
       const issues = await this.gh.listIssues(r.github, null);
@@ -479,13 +479,44 @@ export class GitHubCards {
       };
       const card = issueToCard(input, { ...this.options, specs });
       if (!card) this.reportInvalid(repo, i, issueProblems(input, { ...this.options, specs }));
-      if (card && card.project === project.slug) cards.push(card);
+      if (card && card.project === project.slug) cards.push({ card, repo, issue: i });
     }
-    return withAliasedDeps(cards);
+    return withAliasedDeps(this.withoutDuplicateIds(cards));
   }
 
   private reportInvalid(repo: string, issue: RawIssue, problems: string[] | null): void {
     if (problems) this.hooks.invalid?.({ repo, number: issue.number, title: issue.title, problems });
+  }
+
+  /**
+   * Two open issues that carry one card id (FIX-241): the one with the lowest number in the first repository keeps the
+   * id, and the others are reported through the invalid hook (one comment and one heart.problem, said once) and are
+   * not listed.
+   */
+  private withoutDuplicateIds(entries: Array<{ card: Card; repo: string; issue: RawIssue }>): Card[] {
+    const keeper = new Map<string, { repo: string; issue: RawIssue }>();
+    for (const e of entries) {
+      if (e.issue.state !== "open") continue;
+      const first = keeper.get(e.card.id);
+      if (!first || (e.repo === first.repo && e.issue.number < first.issue.number))
+        keeper.set(e.card.id, { repo: e.repo, issue: e.issue });
+    }
+    const cards: Card[] = [];
+    for (const e of entries) {
+      const kept = keeper.get(e.card.id);
+      if (
+        e.issue.state === "open" &&
+        kept &&
+        (kept.repo !== e.repo || kept.issue.number !== e.issue.number)
+      ) {
+        this.reportInvalid(e.repo, e.issue, [
+          `card id ${e.card.id} is also carried by open issue ${kept.repo}#${kept.issue.number}, which boros keeps; give this issue another id or close it`,
+        ]);
+        continue;
+      }
+      cards.push(e.card);
+    }
+    return cards;
   }
 
   /** The listed issues as cards, with the board status of closed ones reconciled (reconcileClosed). */
@@ -537,7 +568,7 @@ export class GitHubCards {
     );
     const phases = specPhases(project, all);
     const read: ReadOptions = { ...options, ...(options.specs ? { specs: memoSpecs(options.specs) } : {}) };
-    const cards: Card[] = [];
+    const cards: Array<{ card: Card; repo: string; issue: RawIssue }> = [];
     for (const { repo, issue } of all) {
       const values: Partial<Record<BoardFieldKey, string>> = {};
       for (const [name, value] of Object.entries(issue.boardItem?.values ?? {})) {
@@ -560,10 +591,10 @@ export class GitHubCards {
       const card = issueToCard(input, read);
       if (!card) this.reportInvalid(repo, issue, issueProblems(input, read));
       if (!card || card.project !== project.slug) continue;
-      cards.push(card);
+      cards.push({ card, repo, issue });
       if (closedBoardDrift(card, values)) drift?.(card, issue);
     }
-    return withAliasedDeps(cards);
+    return withAliasedDeps(this.withoutDuplicateIds(cards));
   }
 
   /**
@@ -610,6 +641,9 @@ export class GitHubCards {
         databaseId: at.issue.databaseId,
         nodeId: at.issue.nodeId,
       };
+      // Two issues with one id (FIX-241): the lower number is the card, as in withoutDuplicateIds.
+      const held = index.get(ids.id);
+      if (held && held.repo === located.repo && held.number < located.number) continue;
       index.set(ids.id, located);
       if (ids.alias) index.set(ids.alias, located);
     }
