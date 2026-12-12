@@ -114,6 +114,8 @@ describe("SettingsStore", () => {
       windowMinutes: 60,
       coolDownMinutes: 30,
       maxCoolDownMinutes: 240,
+      scopedHold: true,
+      diagnosisRetryMinutes: 10,
     });
     expect(s.get().notifications.events["breaker.opened"]).toBe("active");
     expect(s.get().scope.projects.boros).toContain("apps/heart/src/safety/**");

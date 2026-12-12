@@ -14,6 +14,7 @@ import { footprintLine } from "../janitor/footprint";
 import { mergeHistory } from "../pipeline/card-stops";
 import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
 import { type Combined, testCombined } from "../queue/combined";
+import { diagnoseBreakers } from "../safety/breaker-diagnosis-heart";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
 import { freeDiskGb } from "../scheduler/environment";
 import type { RunSample } from "../scheduler/estimate";
@@ -297,10 +298,19 @@ export class HeartScheduling {
     const unproduced = unproducedContracts(cards);
     const now = this.now();
     const resuming = new Set(this.resumeList());
+    const ready = new Map<string, Card[]>();
+    const readyIn = (project: string): Card[] => {
+      const known = ready.get(project);
+      if (known) return known;
+      const list = cards.filter((c) => c.project === project && c.status === "ready");
+      ready.set(project, list);
+      return list;
+    };
     return (c) =>
       !isHeartCard(c) &&
-      // A kill switch holds every card; an open circuit breaker every new one (HEART-36).
-      this.safetyHold(c.project, resuming.has(`${c.project}/${c.id}`)) === null &&
+      // A kill switch holds every card; an open circuit breaker every new one that can touch its failing area
+      // (HEART-36, FIX-249).
+      this.safetyHoldCard(c, resuming.has(`${c.project}/${c.id}`), readyIn(c.project)) === null &&
       !unproduced.has(c.id) &&
       !this.editing.has(`${c.project}/${c.id}`) &&
       // The judge decides its refreshed write scope first (FIX-107).
@@ -320,6 +330,22 @@ export class HeartScheduling {
     const killed = this.safety.killReason(project);
     if (killed) return killed;
     return resuming ? null : this.safety.startHold(project);
+  }
+
+  /**
+   * Why this card may not start now for the kill switch or the circuit breaker, or null (FIX-249): an open breaker
+   * diagnosed holds only the cards whose write scope can touch its failing area, and half-open lets only its one try
+   * start, chosen among the project's `ready` cards. A card a restart interrupted resumes through an open breaker.
+   */
+  safetyHoldCard(this: Heart, card: Card, resuming: boolean, ready: readonly Card[]): string | null {
+    const killed = this.safety.killReason(card.project);
+    if (killed) return killed;
+    return resuming ? null : this.safety.cardHold(card.project, card, ready);
+  }
+
+  /** The project's Ready cards as the heart last stored them: the candidates for a half-open breaker's one try. */
+  readyCached(this: Heart, project: string): Card[] {
+    return this.cachedCards(project).filter((c) => c.status === "ready");
   }
 
   /** Why a card cannot take its files now because they are reserved for an aged card ahead of it, or null (FIX-99). */
@@ -497,8 +523,9 @@ export class HeartScheduling {
     const key = `${project.slug}/${picked.id}`;
     if (this.running.has(key) || this.editing.has(key)) return;
     // Every way a card starts passes here: a kill switch or an open breaker refuses it (HEART-36).
-    if (this.safetyHold(project.slug, picked.status !== "ready") !== null) return;
-    if (picked.status === "ready") this.safety.started(project.slug, picked.id);
+    const ready = picked.status === "ready" ? this.readyCached(project.slug) : [];
+    if (this.safetyHoldCard(picked, picked.status !== "ready", ready) !== null) return;
+    if (picked.status === "ready") this.safety.started(project.slug, picked.id, picked, ready);
     // Started, by whatever path: it no longer waits in the bite queue (FIX-69).
     this.biteQueue.drop(project.slug, picked.id);
     if (express) this.express = key;
@@ -1036,6 +1063,8 @@ export class HeartScheduling {
     // The detector registry (HEART-129): cards in progress, in review or merging with no progress event climb the
     // supervision ladder (FIX-189, offline it waits); Ready cards, quota available and nothing running in an eating
     // project start one or file the bug (FIX-189); open breakers; then the system-level signals of the event log.
+    // An open breaker whose diagnosis is due reads main and acts, in the background (FIX-249).
+    diagnoseBreakers(this, projects);
     at("detectors");
     const resumesBefore = this.resumeList().length;
     const pass = this.detect({

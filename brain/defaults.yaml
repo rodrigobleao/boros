@@ -389,6 +389,10 @@ evals:
 # once; cancelled, superseded and infrastructure runs never count. While open, no new card of the project starts;
 # after the cool-down exactly one card starts (half-open): its merge closes the breaker, its failure reopens it with
 # double the cool-down, up to maxCoolDownMinutes. A red main opens it half-open at once: its critical fix is the try.
+# An open breaker is diagnosed (FIX-249): main read at its current commit decides the action, and a diagnosis main
+# cannot answer yet (CI pending, not run, unread) is tried again after diagnosisRetryMinutes. Once diagnosed, with
+# scopedHold on, only Ready cards whose write scope can touch the failing area are held, and the half-open try is the
+# smallest low-risk Ready card that touches it.
 safety:
   breakers:
     codeFailureCards: 3
@@ -396,6 +400,8 @@ safety:
     windowMinutes: 60
     coolDownMinutes: 30
     maxCoolDownMinutes: 240
+    scopedHold: true
+    diagnosisRetryMinutes: 10
 
 # The sweep ledger (HEART-108): a fang's small findings (documentation drift, cleanups) are recorded in the ledger
 # instead of becoming FIX cards. A bug, or a finding that blocks anything, always becomes a card. A finding in a

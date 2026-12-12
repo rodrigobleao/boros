@@ -1,6 +1,7 @@
-import type { BreakerView, Settings } from "@boros/shared";
+import type { BreakerView, Card, Settings } from "@boros/shared";
 import { z } from "zod";
 import type { BlockCause } from "../pipeline/recovery";
+import { anyOverlap, parseScope } from "../scheduler/scope";
 import type { KvStore } from "./kill-switch";
 
 /** A card's code failures within the window: one entry per card, however often its CI was red (FIX-248). */
@@ -10,6 +11,9 @@ const Failure = z.object({
   at: z.string(),
   /** The failing tests its red runs named (empty when they named only jobs and steps). */
   tests: z.array(z.string()),
+  /** The card's repository and write scope (FIX-249): where its failure lies. Absent before FIX-249. */
+  repo: z.string().default(""),
+  scope: z.array(z.string()).default([]),
 });
 type Failure = z.infer<typeof Failure>;
 
@@ -22,8 +26,21 @@ const Stored = z.object({
   trial: z.string().nullable(),
   /** Code failures within the window; a breaker stored before FIX-248 has none (its streak counters are dropped). */
   failures: z.array(Failure).default([]),
+  /** The failures that opened it (FIX-249), kept for the diagnosis while the window moves on. */
+  opening: z.array(Failure).default([]),
+  /**
+   * The failing area (FIX-249): `repo:glob` scopes of the failing tests and of the failing cards. While open, a card
+   * whose write scope cannot touch it starts once the breaker is diagnosed; empty: every card is held.
+   */
+  area: z.array(z.string()).default([]),
+  /** When the breaker's diagnosis is due (again), or null: none is (a red main's opening, or diagnosed). */
+  diagnoseAt: z.string().nullable().default(null),
+  /** What the diagnosis found and did, once diagnosed. */
+  diagnosis: z.object({ kind: z.string(), summary: z.string(), action: z.string() }).nullable().default(null),
 });
 type Stored = z.infer<typeof Stored>;
+export type StoredFailure = z.infer<typeof Failure>;
+export type StoredDiagnosis = NonNullable<Stored["diagnosis"]>;
 
 const CLOSED: Stored = {
   cause: null,
@@ -32,24 +49,47 @@ const CLOSED: Stored = {
   coolDownMs: null,
   trial: null,
   failures: [],
+  opening: [],
+  area: [],
+  diagnoseAt: null,
+  diagnosis: null,
 };
 
 /** A red run the CI classifier called a code failure, of failures not all known flaky (FIX-248). */
 export interface CodeFailure {
   /** The failing tests it names; empty when it names only jobs and steps, which says nothing about the same test. */
   tests: string[];
+  /** The card's repository and write scope, when known: the failing area includes them (FIX-249). */
+  repo?: string;
+  scope?: string[];
 }
+
+/** What a card-level hold reads of a card (FIX-249). */
+export type HeldCard = Pick<Card, "id" | "repo" | "writeScope" | "risk" | "tokenBudget" | "createdAt">;
+
+/** What the diagnosis of an open breaker reads (FIX-249). */
+export interface DueDiagnosis {
+  cause: string;
+  openedAt: string;
+  failures: StoredFailure[];
+}
+
+type Shipped = Settings["safety"]["breakers"];
+/** The breaker's settings; those FIX-249 added may be absent in hand-built settings, and default then. */
+export type BreakerSettings = Omit<Shipped, "scopedHold" | "diagnosisRetryMinutes"> &
+  Partial<Pick<Shipped, "scopedHold" | "diagnosisRetryMinutes">>;
 
 /** Something a breaker did, for the digest and the notification. */
 export type BreakerEvent =
   | { kind: "opened"; project: string; cause: string; at: string; halfOpenAt: string }
   | { kind: "half_open"; project: string; card: string; at: string }
-  | { kind: "closed"; project: string; why: string; at: string };
+  | { kind: "closed"; project: string; why: string; at: string }
+  | { kind: "diagnosed"; project: string; diagnosis: StoredDiagnosis; at: string };
 
 export interface BreakerDeps {
   kv: KvStore;
   now: () => Date;
-  settings: () => Settings["safety"]["breakers"];
+  settings: () => BreakerSettings;
   /** Told each opening, half-open start and closing. */
   event: (e: BreakerEvent) => void;
 }
@@ -104,6 +144,66 @@ export class Breakers {
     return v.trial ? `its circuit breaker is half-open: ${v.trial} is its one try` : null;
   }
 
+  /**
+   * Why this Ready card may not start now (FIX-249), or null. Once the breaker is diagnosed and `scopedHold` is on, a
+   * card whose write scope cannot touch the failing area starts while it is open; one that can is held. Half-open, the
+   * one try is the smallest low-risk Ready card that touches the area (`ready`: the project's Ready cards); when no
+   * such card is Ready, or no area is known, the first card that starts is the try, as before.
+   */
+  holdCard(project: string, card: HeldCard, ready: readonly HeldCard[]): string | null {
+    const v = this.view(project);
+    if (v.state === "closed") return null;
+    const s = this.read(project);
+    if (!this.touches(s, card)) return null;
+    const area = this.scoped(s)
+      ? ` (${card.id}'s write scope can touch the failing area: ${s.area.join(", ")})`
+      : "";
+    if (v.state === "open") return `${this.hold(project) ?? ""}${area}`;
+    if (v.trial) return v.trial === card.id ? null : `${this.hold(project) ?? ""}${area}`;
+    const trial = this.trialOf(s, ready);
+    if (!trial || trial.id === card.id) return null;
+    return `its circuit breaker is half-open: ${trial.id}, the smallest low-risk Ready card that touches the failing area, is its one try`;
+  }
+
+  /** The half-open try among the Ready cards: the smallest low-risk one that touches the failing area, or null. */
+  trialCard(project: string, ready: readonly HeldCard[]): HeldCard | null {
+    return this.trialOf(this.read(project), ready);
+  }
+
+  private trialOf(s: Stored, ready: readonly HeldCard[]): HeldCard | null {
+    // No failing area known (a red main's opening, failures naming no repository): the first card to start tries.
+    if (s.area.length === 0) return null;
+    const candidates = ready.filter((c) => c.risk === "low" && this.touchesArea(s, c));
+    return (
+      [...candidates].sort(
+        (a, b) =>
+          a.tokenBudget - b.tokenBudget ||
+          a.writeScope.length - b.writeScope.length ||
+          a.createdAt.localeCompare(b.createdAt) ||
+          a.id.localeCompare(b.id),
+      )[0] ?? null
+    );
+  }
+
+  /** Whether the hold is scoped to the failing area now: the setting is on, the area known and the breaker diagnosed. */
+  private scoped(s: Stored): boolean {
+    return (this.d.settings().scopedHold ?? true) && s.area.length > 0 && s.diagnosis !== null;
+  }
+
+  /** Whether a card's write scope can touch the failing area, as far as the hold goes: every card when unscoped. */
+  private touches(s: Stored, card: HeldCard): boolean {
+    return !this.scoped(s) || this.touchesArea(s, card);
+  }
+
+  private touchesArea(s: Stored, card: HeldCard): boolean {
+    if (s.area.length === 0) return true;
+    const area = s.area.map((a) => parseScope(a, card.repo));
+    return anyOverlap(
+      card.writeScope.map((w) => parseScope(w, card.repo)),
+      area,
+    );
+  }
+
   /** Whether the breaker is not closed: the project's eat waits for it rather than ending. */
   isOpen(project: string): boolean {
     return this.read(project).openedAt !== null;
@@ -114,10 +214,15 @@ export class Breakers {
     return this.recent(this.read(project)).map((f) => f.card);
   }
 
-  /** A card started: in a half-open breaker it is the one try. */
-  started(project: string, card: string): void {
+  /**
+   * A card started: in a half-open breaker it is the one try, when it touches the failing area or none of the Ready
+   * cards does (FIX-249); a card the scoped hold lets through is not.
+   */
+  started(project: string, card: string, held?: HeldCard, ready: readonly HeldCard[] = []): void {
     const s = this.read(project);
     if (this.view(project).state !== "half_open" || s.trial) return;
+    if (held && !this.touchesArea(s, held) && ready.some((c) => c.id !== card && this.touchesArea(s, c)))
+      return;
     this.save(project, { ...s, trial: card });
     this.d.event({ kind: "half_open", project, card, at: this.d.now().toISOString() });
   }
@@ -141,6 +246,8 @@ export class Breakers {
       card,
       at,
       tests: [...new Set([...(own?.tests ?? []), ...failure.tests])].sort(),
+      repo: failure.repo ?? own?.repo ?? "",
+      scope: failure.scope ?? own?.scope ?? [],
     };
     const failures = [...recent.filter((f) => f.card !== card), mine];
     this.save(project, { ...s, failures });
@@ -164,7 +271,7 @@ export class Breakers {
    */
   mainRed(project: string, why: string): void {
     if (this.read(project).openedAt !== null) return;
-    this.open(project, why, false, 0);
+    this.open(project, why, false, 0, false);
   }
 
   /** A card was blocked for `cause`: when it was the half-open try, the breaker opens again for twice as long. */
@@ -190,6 +297,49 @@ export class Breakers {
     if (s.trial === card) this.save(project, { ...s, trial: null });
   }
 
+  /** The diagnosis due now of an open breaker (FIX-249), or null. */
+  dueDiagnosis(project: string): DueDiagnosis | null {
+    const s = this.read(project);
+    if (s.openedAt === null || s.diagnoseAt === null || s.cause === null) return null;
+    if (Date.parse(s.diagnoseAt) > this.d.now().getTime()) return null;
+    return { cause: s.cause, openedAt: s.openedAt, failures: s.opening };
+  }
+
+  /**
+   * Record the diagnosis of the opening at `openedAt` (null: not diagnosed yet) and when to diagnose again (null:
+   * never). `trial`: the card that must be the one try (a red main's critical fix), half-open at once. Told only when
+   * the diagnosis changed. Nothing when the breaker closed or opened again meanwhile.
+   */
+  diagnosed(
+    project: string,
+    openedAt: string,
+    diagnosis: StoredDiagnosis | null,
+    again: string | null,
+    opts: { trial?: string } = {},
+  ): void {
+    const s = this.read(project);
+    if (s.openedAt !== openedAt) return;
+    const now = this.d.now().toISOString();
+    const halfOpenAt = opts.trial && (s.halfOpenAt === null || s.halfOpenAt > now) ? now : s.halfOpenAt;
+    this.save(project, {
+      ...s,
+      diagnosis: diagnosis ?? s.diagnosis,
+      diagnoseAt: again,
+      halfOpenAt,
+      trial: opts.trial ?? s.trial,
+    });
+    const changed =
+      diagnosis !== null &&
+      (s.diagnosis?.kind !== diagnosis.kind || s.diagnosis.summary !== diagnosis.summary);
+    if (changed) this.d.event({ kind: "diagnosed", project, diagnosis, at: now });
+  }
+
+  /** The diagnosis of the open breaker, or null. */
+  diagnosis(project: string): StoredDiagnosis | null {
+    const s = this.read(project);
+    return s.openedAt === null ? null : s.diagnosis;
+  }
+
   /** Close the breaker; false when it was closed already. */
   close(project: string, why: string): boolean {
     const s = this.read(project);
@@ -209,8 +359,10 @@ export class Breakers {
    * Open the breaker. `again`: a failed half-open try doubles the last cool-down. `coolDownMs` overrides the
    * cool-down of this opening (0: half-open at once), while the stored one stays the setting's, for a later doubling.
    */
-  private open(project: string, cause: string, again = false, coolDownMs?: number): void {
+  private open(project: string, cause: string, again = false, coolDownMs?: number, diagnose = true): void {
     const s = this.read(project);
+    // The failures that opened it: the window's, or for a reopening the ones the first opening kept.
+    const opening = again ? s.opening : this.recent(s);
     const limits = this.d.settings();
     const max = limits.maxCoolDownMinutes * 60_000;
     const stored = Math.min(again && s.coolDownMs ? s.coolDownMs * 2 : limits.coolDownMinutes * 60_000, max);
@@ -222,9 +374,37 @@ export class Breakers {
       openedAt: now.toISOString(),
       halfOpenAt,
       coolDownMs: stored,
+      opening,
+      area: areaOf(opening),
+      // A red main's opening is diagnosed already: its incident is the action. A reopening keeps its diagnosis.
+      diagnoseAt: diagnose && !(again && s.diagnosis) ? now.toISOString() : null,
+      diagnosis: again ? s.diagnosis : null,
     });
     this.d.event({ kind: "opened", project, cause, at: now.toISOString(), halfOpenAt });
   }
+}
+
+/** Where a test lives: the file part of its name (`src/a.test.ts > a > works`), or null when it names none. */
+export function testFile(test: string): string | null {
+  const head = test.split(/\s+[>›]\s+/)[0]?.trim() ?? "";
+  return /\.(test|spec|e2e)\.[cm]?[jt]sx?$/.test(head) ? head : null;
+}
+
+/** The failing area of failures: their tests' files and their cards' write scopes, as `repo:glob`, sorted. */
+export function areaOf(failures: readonly StoredFailure[]): string[] {
+  const out = new Set<string>();
+  for (const f of failures) {
+    if (f.repo === "") continue;
+    for (const t of f.tests) {
+      const file = testFile(t);
+      if (file) out.add(`${f.repo}:${file}`);
+    }
+    for (const w of f.scope) {
+      const scope = parseScope(w, f.repo);
+      out.add(`${scope.repo}:${scope.glob}`);
+    }
+  }
+  return [...out].sort();
 }
 
 /** A failing test named on at least `cards` distinct cards, with them; null when there is none. */

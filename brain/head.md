@@ -401,6 +401,13 @@ research storm, a review round repeating) and stop it with your actions (cancel 
 waiting question); the pause lifts by itself after `spend.alarm.coolMinutes`. If it must stay while the cause is
 fixed, ask the user to set `spend.alarm.keep: true` in the settings, and to turn it off afterwards.
 
+A message that starts with `## Circuit breaker (FIX-249)` is boros waking you: the project's circuit breaker opened
+on code failures and its diagnosis could not tell why (main is not failing the same test, and no test fails on several
+cards while main is green). It lists the failures grouped by signature, with their cards. Read those cards' CI logs
+and act: file a FIX card for a cause you find, retry cards that failed for their own reasons, or close the breaker
+(`POST /api/safety/breakers/<project>/close`) when nothing systemic is left. Cards that cannot touch the failing area
+keep starting meanwhile.
+
 A message that starts with `Waiting on a human (HEART-155)` is boros waking you: a card has been blocked or in
 needs_decision, or the project has had Ready cards and nothing running, longer than `detectors.waitingOnHuman.minutes`
 (15 by default) with no automatic retry, quota pause or update pending. Each case names its stop reason, its recovery
