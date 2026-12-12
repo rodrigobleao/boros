@@ -58,7 +58,7 @@ export type HeartUpdate = NonNullable<ConstructorParameters<typeof Heart>[0]["up
 let heart: Heart | null = null;
 
 /** How long stopHeart() waits for the heart's work to end: a hung fang never does, and must not hold the test. */
-const STOP_WAIT_MS = 500;
+const STOP_WAIT_MS = 100;
 
 /**
  * Stops the heart the last setup() started: every test file calls it after each test. The heart stops at once; the
