@@ -24,6 +24,7 @@ import { unproducedContracts } from "../scheduler/preflight";
 import { type Promotion, planPromotions } from "../scheduler/promotion";
 import { type QueueLine, queueEntries } from "../scheduler/ready-queue";
 import { parseScope, type Scope } from "../scheduler/scope";
+import { capReason, overCap } from "../scheduler/scope-cap";
 import {
   type BatchPlan,
   frozenContracts,
@@ -1116,8 +1117,26 @@ export class HeartScheduling {
     runs.busy.add(project.slug);
     let promoted = false;
     try {
+      const cap = this.d.settings.get().scheduler.scopeCap;
       for (const p of plan.promotions) {
-        const c = p.card;
+        let c = p.card;
+        // A card above the cap cannot be promoted as it is (FIX-225): a replan session splits it into chained pieces
+        // under the cap, and the first piece is promoted; the others, Ready, follow it by dependsOn. A failed split is
+        // told once and not tried again while the card's scope is the same.
+        if (overCap(c.writeScope, cap)) {
+          const key = `${project.slug}/split/${c.id}/${JSON.stringify(c.writeScope)}`;
+          if (runs.told.has(key)) continue;
+          const r = await this.replan(project, c, capReason(c, cap));
+          const head = r.ok ? r.pieces[0] : undefined;
+          if (!head) {
+            once(
+              key,
+              `${c.id} cannot be promoted by boros (${promotionReason(p)}): its write scope is above scheduler.scopeCap and the split failed (${r.ok ? "no piece" : r.reason}). Split it with update_card or promote_card.`,
+            );
+            continue;
+          }
+          c = head;
+        }
         const action = HeadAction.safeParse({
           action: "promote_card",
           card: c.id,

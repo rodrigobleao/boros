@@ -124,3 +124,60 @@ describe("delivery waves (HEART-148, ADR 0066)", () => {
     expect(t.status("APP-5")).toBe("backlog");
   });
 });
+
+describe("a backlog dependency above the scope cap (FIX-225)", () => {
+  const wide = Array.from({ length: 4 }, (_, i) => `src/wide/f${i}.ts`);
+  const pieces = {
+    pieces: [
+      { title: "One", acceptance: ["a"], writeScope: wide.slice(0, 2) },
+      { title: "Two", acceptance: ["b"], writeScope: wide.slice(2) },
+    ],
+  };
+  async function wideSeed(answer: string) {
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "investigator") return answer;
+        if (opts.level === "planner") return "ok";
+        return "working";
+      },
+      hang: (opts) => opts.level !== "planner" && opts.level !== "investigator",
+    });
+    t.settings.update({ scheduler: { wavePromoteAt: 0, scopeCap: 2 } });
+    const project = t.heart.projects.get("app");
+    const make = (id: string, extra: Partial<Card>) =>
+      t.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id),
+          project: "app",
+          writeScope: [`src/${id}/**`],
+          createdAt: "2026-12-01T00:00:00Z",
+          ...extra,
+        }),
+      );
+    await make("APP-1", { status: "ready", dependsOn: ["APP-2"] });
+    await make("APP-2", { status: "backlog", backlog: "near-term", writeScope: wide });
+    return t;
+  }
+
+  it("splits the dependency with the replan session, promotes its first piece and starts the dependent after them", async () => {
+    const t = await wideSeed(`\`\`\`boros-replan\n${JSON.stringify(pieces)}\n\`\`\``);
+    await t.heart.command("app", "eat");
+    await until(() => t.backend.cards.get("app/APP-2")?.status === "ready");
+    const all = [...t.backend.cards.values()];
+    const second = all.find((c) => c.title === "Two");
+    expect(second?.dependsOn).toEqual(["APP-2"]);
+    expect(t.backend.cards.get("app/APP-2")?.writeScope).toEqual(wide.slice(0, 2));
+    expect(t.backend.cards.get("app/APP-1")?.dependsOn).toEqual([second?.id]);
+  });
+
+  it("tells the head once when the split fails, and does not ask again", async () => {
+    const t = await wideSeed("no block");
+    for (let i = 0; i < 3; i++) {
+      t.heart.economy.setEat("app", "eating", null);
+      await t.heart.tick();
+    }
+    expect(t.backend.cards.get("app/APP-2")?.status).toBe("backlog");
+    expect(t.logged.filter((l) => l.includes("APP-2 cannot be promoted by boros"))).toHaveLength(1);
+  });
+});
