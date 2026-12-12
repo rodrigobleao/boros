@@ -85,6 +85,27 @@ describe("boros control commands", () => {
     });
   });
 
+  it("pins a card's model, with an optional effort, or removes the pin", () => {
+    expect(controlRequest(["model", "boros", "UI-1", "claude/claude-opus-5-5:high"])).toEqual({
+      path: "/api/cli/model",
+      body: {
+        project: "boros",
+        card: "UI-1",
+        model: { runtime: "claude", model: "claude-opus-5-5", effort: "high" },
+      },
+    });
+    expect(controlRequest(["model", "boros", "UI-1", "codex/gpt-x"])).toEqual({
+      path: "/api/cli/model",
+      body: { project: "boros", card: "UI-1", model: { runtime: "codex", model: "gpt-x" } },
+    });
+    expect(controlRequest(["model", "boros", "UI-1", "default"])).toEqual({
+      path: "/api/cli/model",
+      body: { project: "boros", card: "UI-1", model: null },
+    });
+    expect(controlRequest(["model", "boros", "UI-1", "nonsense"])).toBeNull();
+    expect(controlRequest(["model", "boros", "UI-1"])).toBeNull();
+  });
+
   it("reads a project's digest and acts on its items", () => {
     expect(controlRequest(["digest", "app"])).toEqual({ path: "/api/cli/digest", body: { project: "app" } });
     expect(controlRequest(["digest", "app", "accept", "#3"])).toEqual({

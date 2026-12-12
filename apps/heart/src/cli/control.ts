@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { BiteAnswer, HeartRuns } from "@boros/shared";
+import { BiteAnswer, Effort, HeartRuns, RuntimeId } from "@boros/shared";
 import type { HomeSource } from "../paths";
 import { type WaitStatus, waitingMessage } from "../volume/wait";
 import { heartLogsText } from "./doctor";
@@ -22,6 +22,7 @@ export const CONTROL_USAGE = [
   "boros say <project|global> <text>  write to the boros chat; prints its answer",
   "boros reply <project> <card> <text>  answer a card's fang",
   "boros retry <project> <card> [reason]  run a blocked card again",
+  "boros model <project> <card> <runtime/model[:effort]|default>  pin a Ready or backlog card to a model, or remove its pin",
   "boros kill [project]               engage the kill switch: stop running cards, start none (global: no GitHub write)",
   "boros revive [project]             release the kill switch: stopped cards start again",
   "boros decisions <project> [card]   decisions of a project, or of one card",
@@ -69,6 +70,22 @@ function digestRequest(project: string, args: string[]): ControlRequest | null {
   };
 }
 
+/**
+ * `boros model` (UI-52): `runtime/model` with an optional `:effort`, or `default` to remove the card's pin. Null when
+ * the text is neither; whether the runtime offers the model is the heart's to check.
+ */
+function modelPin(text: string): Record<string, string> | null {
+  const slash = text.indexOf("/");
+  const runtime = RuntimeId.safeParse(text.slice(0, slash));
+  if (slash < 0 || !runtime.success) return null;
+  let model = text.slice(slash + 1);
+  const colon = model.lastIndexOf(":");
+  const effort = colon < 0 ? undefined : Effort.safeParse(model.slice(colon + 1));
+  if (effort?.success) model = model.slice(0, colon);
+  else if (colon >= 0 && model.slice(colon + 1) === "") return null;
+  return model ? { runtime: runtime.data, model, ...(effort?.success ? { effort: effort.data } : {}) } : null;
+}
+
 const COMMANDS: Record<string, string> = { status: "rattle", eat: "eat", bite: "bite", bask: "bask" };
 
 /** The request for a control command line, or null when it is unknown or incomplete. */
@@ -107,6 +124,12 @@ export function controlRequest(argv: string[]): ControlRequest | null {
   if (cmd === "reply") return text ? { path: "/api/cli/reply", body: { project, card, text } } : null;
   if (cmd === "retry")
     return { path: "/api/cli/retry", body: { project, card, ...(text ? { reason: text } : {}) } };
+  if (cmd === "model") {
+    if (words.length !== 1 || !text) return null;
+    if (text === "default") return { path: "/api/cli/model", body: { project, card, model: null } };
+    const model = modelPin(text);
+    return model ? { path: "/api/cli/model", body: { project, card, model } } : null;
+  }
   return null;
 }
 

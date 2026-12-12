@@ -56,9 +56,10 @@ export function holdsChanges(
   card: Card,
   changes: Extract<CardAction, { action: "update_card" }>["changes"],
 ): boolean {
-  const { lane, descriptionAppend, ...rest } = changes;
+  const { lane, descriptionAppend, modelOverride, ...rest } = changes;
   const fields: Record<string, unknown> = card;
   return (
+    (modelOverride === undefined || sameValue(card.modelOverride ?? null, modelOverride)) &&
     (lane === undefined || card.backlog === lane) &&
     // An append already ran when the description ends with it: running it again would repeat the text.
     (descriptionAppend === undefined ||
@@ -293,6 +294,18 @@ export class HeartActions {
       case "update_card": {
         const project = this.ownProject(projectSlug);
         const card = await this.unfinishedCard(project, action.card);
+        if (action.changes.modelOverride !== undefined) {
+          // The same pin the UI sets (UI-51): validated against the catalogue, saved with the card, audited and undone
+          // like any other change of it.
+          const pin = action.changes.modelOverride;
+          await this.setModelOverride(project.slug, card.id, pin);
+          const entry = this.audit(project.slug, card.id, "update_card", describeAction(action), card);
+          note(
+            projectSlug,
+            `${card.id} ${pin ? `is pinned to ${pin.model} on ${pin.runtime}${pin.effort ? ` (${pin.effort})` : ""}` : "has no model pin now: the routing matrix decides"}.${auditNote([entry.id])}`,
+          );
+          return;
+        }
         const { lane, descriptionAppend, priority, rank, priorityCritical, ...rest } = action.changes;
         if (card.status === "backlog") {
           const refused = Object.keys(action.changes).filter((f) => !BACKLOG_CHANGES.has(f));

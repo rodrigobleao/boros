@@ -559,6 +559,29 @@ export function createApp(d: AppDeps) {
       return cliFailed(c, e);
     }
   });
+  // Pins a card's model, or removes the pin with `model: null` (UI-52): what the UI's routes do, for the CLI.
+  app.post("/api/cli/model", async (c) => {
+    const body = z
+      .object({
+        project: z.string().min(1),
+        card: z.string().min(1),
+        model: SetModelOverrideRequest.nullable(),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "model needs a project, a card and a model (or null)" }, 400);
+    try {
+      const { project, card, model } = body.data;
+      const done = await h.setModelOverride(project, card, model);
+      return c.json({
+        reply:
+          done.inUse === "default"
+            ? `${card} has no model pin: the routing matrix decides.`
+            : `${card} is pinned to ${done.inUse.model} on ${done.inUse.runtime}${done.inUse.effort ? ` (${done.inUse.effort})` : ""}.`,
+      });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
   app.post("/api/cli/retry", async (c) => {
     const body = z
       .object({ project: z.string().min(1), card: z.string().min(1), reason: RetryReason.optional() })

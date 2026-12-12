@@ -461,6 +461,9 @@ Act on them instead of telling the user to do it by hand:
   of them, see "Backlog cards"); the issue is rewritten and a running card picks the change up. Each list you send
   replaces the card's whole list: start from the one in the status file and add to it. `description` replaces the
   whole text too: to add to a card's description, send `descriptionAppend` with only the new text (never both).
+  `modelOverride` (`{"runtime": …, "model": …, "effort": …}`, `effort` optional) pins the model a backlog or Ready
+  card's fang runs on, the same pin the user sets in the card's details; `null` removes it. Send it alone, only when
+  the user asks for a model, and use a runtime and model the catalogue offers.
 - Every card has a `priority` (`critical`, `high`, `normal` (the default) or `low`) and an optional `rank` (1 first).
   It means the same for every card type: Ready cards start by level, then ranked before unranked cards, the lower
   rank first; a rank only compares cards of the same level, and among critical cards a fix goes before the other
