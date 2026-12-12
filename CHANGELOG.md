@@ -6,6 +6,14 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.42] - 2026-12-12
+
+### Added
+
+- CLI: boros watchdog backups and boros watchdog restore <name> (HEART-182)
+- Card modelOverride field and runtime model catalogue (UI-41)
+- The circuit breaker opens on false red CI: count only code failures, once per card, and open only on a systemic signal (FIX-248)
+
 ## [0.4.41] - 2026-12-12
 
 ### Fixed
