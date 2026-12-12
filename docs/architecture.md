@@ -102,6 +102,9 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   exists at once, its messages wait, and its runtime starts when its turn comes: fangs, reviews and rescues first, then
   chats and interviews, then scope questions and research. A fail-over or a resume in place keeps its admission. So a
   quota reset or a restart releases queued work gradually; `inspect_scheduler` and the status file show the queue.
+  When Ready cards wait and none runs, `GET /api/state` carries the reason per project (`idleReasons`, from
+  `heart/idle-reason.ts`: offline, a self-update draining, the AI quota window used up, or the eat stopped) and the
+  header shows it right of the logo (UI-49); the UI never recomputes it.
   The limiter also holds the spend-rate alarm's pause (HEART-168): the `spend-rate` detector
   (`detectors/spend-rate.ts`, read by `heart/spend-alarm.ts` from `llm_calls` joined to `sessions` and the stored
   quota readings) fires when sessions that are not fangs raise the session window more than `spend.alarm.windowPct`

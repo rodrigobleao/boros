@@ -35,7 +35,9 @@ import type { Passkeys } from "../auth/passkeys";
 import { decisionLines } from "../decisions/format";
 import { digestText } from "../digest/digest";
 import { followEvents } from "../events/stream";
+import { windowLabel } from "../feast/usage";
 import type { Heart } from "../heart";
+import { idleReason } from "../heart/idle-reason";
 import type { UserTap } from "../metrics/flow";
 import type { RuntimeStatus } from "../runtimes/types";
 import { safetyRoutes } from "../safety/routes";
@@ -269,7 +271,32 @@ export function createApp(d: AppDeps) {
   app.get("/api/health", async (c) => c.json(await h.health()));
 
   app.get("/api/state", async (c) => {
+    // Why nothing runs although a card is Ready, from the heart's own scheduler state, per project (UI-49).
+    const idleReasons = Object.fromEntries(
+      h.projects.list().map((p) => {
+        const cards = h.cardStatuses(p.slug);
+        // Only a project with a Ready card needs the scheduler's state read.
+        if (!cards.includes("ready")) return [p.slug, null];
+        const window = h.economy.snapshot().session;
+        return [
+          p.slug,
+          idleReason({
+            cards,
+            running: h.sessions.list(p.slug).some((s) => s.kind === "fang" && s.state === "running"),
+            offline: h.connectivity.isOffline(),
+            updating: h.updater.holding(),
+            eat: { ...h.economy.eatState(p.slug), hungry: h.economy.hungry(p.slug) },
+            window: {
+              label: windowLabel(window.minutes),
+              usedPct: window.usedPct,
+              resetsAt: window.resetsAt,
+            },
+          }),
+        ];
+      }),
+    );
     return c.json({
+      idleReasons,
       brainVersion: h.brainVersion(),
       projects: h.projects.list().map((p) => ({
         ...p,
