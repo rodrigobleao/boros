@@ -19,6 +19,7 @@ import {
   RuntimeId,
   type ServerMessage,
   SetChatModeRequest,
+  SetModelOverrideRequest,
   StartInterviewsRequest,
   SwapDecisionRequest,
   Tier,
@@ -876,6 +877,42 @@ export function createApp(d: AppDeps) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }
     return c.json({ ok: true });
+  });
+  // Model catalogue and a card's model override (UI-51).
+  app.get("/api/models", (c) => c.json(h.modelCatalogue()));
+  app.get("/api/cards/:project/:id/model", async (c) => {
+    const { project, id } = c.req.param();
+    try {
+      return c.json(await h.cardModel(project, id));
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
+    }
+  });
+  app.put("/api/cards/:project/:id/model", async (c) => {
+    const { project, id } = c.req.param();
+    const body = SetModelOverrideRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "give runtime, model and optionally effort" }, 400);
+    try {
+      return c.json(await h.setModelOverride(project, id, body.data));
+    } catch (e) {
+      return c.json(
+        { error: `cannot set the model of ${project}/${id}: ${e instanceof Error ? e.message : String(e)}` },
+        400,
+      );
+    }
+  });
+  app.delete("/api/cards/:project/:id/model", async (c) => {
+    const { project, id } = c.req.param();
+    try {
+      return c.json(await h.setModelOverride(project, id, null));
+    } catch (e) {
+      return c.json(
+        {
+          error: `cannot remove the model of ${project}/${id}: ${e instanceof Error ? e.message : String(e)}`,
+        },
+        400,
+      );
+    }
   });
   // Editing a card that is not running is a card action too: a tap is enough.
   app.post("/api/cards/:project/:id/edit", async (c) => {

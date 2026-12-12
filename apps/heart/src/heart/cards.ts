@@ -7,11 +7,16 @@ import {
   type CardDetails,
   type CardHistory,
   type CardMigration,
+  type CardModelResponse,
   type CardStatus,
+  Effort,
   type HistoryAttempt,
   isLegacyCardId,
+  type ModelCatalogueResponse,
+  type ModelOverride,
   normalizeCardPriority,
   type Project,
+  RUNTIMES,
 } from "@boros/shared";
 import { cardHistory } from "../attempts/history";
 import { Git } from "../git";
@@ -386,6 +391,79 @@ export class HeartCards {
     return this.d.db
       .all<{ status: CardStatus }>("SELECT status FROM cards WHERE project = ?", project)
       .map((r) => r.status);
+  }
+
+  /** Every enabled AI with the models it offers (UI-51), grouped by AI; a runtime not installed here is left out. */
+  modelCatalogue(this: Heart): ModelCatalogueResponse {
+    const settings = this.d.settings.get();
+    const ais: ModelCatalogueResponse["ais"] = [];
+    for (const runtime of RUNTIMES) {
+      if (!settings.runtimes[runtime]?.enabled) continue;
+      const catalogue = this.d.adapters[runtime]?.catalogue?.();
+      if (!catalogue) continue;
+      ais.push({
+        runtime,
+        models: catalogue.models,
+        efforts: catalogue.supportsEffort ? [...Effort.options] : [],
+      });
+    }
+    return { ais };
+  }
+
+  /** The entry a card runs on: its pinned model, or `default` when the routing matrix decides. */
+  async cardModel(this: Heart, projectSlug: string, cardId: string): Promise<CardModelResponse> {
+    const project = this.projects.get(projectSlug);
+    const card = (await this.cards(project)).find((c) => c.id === cardId);
+    if (!card) throw new Error(`${project.slug} has no card ${cardId}`);
+    return { inUse: card.modelOverride ?? "default" };
+  }
+
+  /** Pin a model on a card, or remove its pin with `null`; the change is saved with the card. */
+  async setModelOverride(
+    this: Heart,
+    projectSlug: string,
+    cardId: string,
+    override: ModelOverride | null,
+  ): Promise<CardModelResponse> {
+    const project = this.projects.get(projectSlug);
+    const key = `${project.slug}/${cardId}`;
+    if (this.editing.has(key)) throw new Error(`another edit of ${cardId} is being saved: try again`);
+    this.editing.add(key);
+    try {
+      const card = (await this.cards(project)).find((c) => c.id === cardId);
+      if (!card) throw new Error(`${project.slug} has no card ${cardId}`);
+      if (card.status !== "backlog" && card.status !== "ready")
+        throw new Error(`${cardId} is ${card.status}: only backlog and Ready cards can change model`);
+      if (this.running.has(key)) throw new Error(`${cardId} is running: its model can no longer change`);
+      if (override) {
+        const entry = this.modelCatalogue().ais.find((a) => a.runtime === override.runtime);
+        if (!entry) throw new Error(`${override.runtime} is not enabled or not installed here`);
+        if (!entry.models.some((m) => m.id === override.model))
+          throw new Error(`${override.runtime} offers no model ${override.model}`);
+        if (override.effort && entry.efforts.length === 0)
+          throw new Error(`${override.runtime} takes no effort level`);
+      }
+      const { modelOverride: _old, ...rest } = card;
+      const updated: Card = override ? { ...rest, modelOverride: override } : rest;
+      await this.backend.updateCard(project, updated);
+      this.cacheCard(project.slug, updated);
+      await this.backend
+        .comment(
+          project,
+          updated,
+          override
+            ? `model pinned by the user: ${override.model} on ${override.runtime}`
+            : "model pin removed by the user",
+        )
+        .catch((e) => this.problem(e, `commenting on ${cardId}'s model`));
+      this.hub.publish(
+        { type: "card.updated", project: project.slug, cardId, status: updated.status },
+        project.slug,
+      );
+      return { inUse: override ?? "default" };
+    } finally {
+      this.editing.delete(key);
+    }
   }
 
   /** A card and its live state, or null when there is no such project or card. */
