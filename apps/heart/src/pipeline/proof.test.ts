@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Settings } from "@boros/shared";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { brain, git } from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
 import { Git } from "../git";
@@ -111,11 +111,15 @@ describe("the quick re-run", () => {
     expect(r.failures).toEqual(["`typecheck` of apps/web fails:\nTS2322"]);
   });
 
-  const settings: Settings = new SettingsStore({
-    defaultsFile: join(brain, "defaults.yaml"),
-    userFile: join(tempDir("proof-settings"), "settings.yaml"),
-    changelogFile: join(tempDir("proof-log"), "changelog.jsonl"),
-  }).get();
+  // Built in a hook: folders made while the file is collected are left behind by a filtered run.
+  let settings: Settings;
+  beforeAll(() => {
+    settings = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(tempDir("proof-settings"), "settings.yaml"),
+      changelogFile: join(tempDir("proof-log"), "changelog.jsonl"),
+    }).get();
+  });
 
   /** A stand-in for sandbox-exec: it drops `-p <profile>` and runs the command. */
   function fakeSandbox(): string {
