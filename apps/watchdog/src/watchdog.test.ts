@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { listBackups } from "./backup";
 import { cleanSessionTemp, DISK_FLOOR_BYTES, endedSessions } from "./disk";
 import type { HealthFacts, HealthResult } from "./health";
 import type { CommandOutcome } from "./launchctl";
@@ -9,6 +10,7 @@ import { emptyStatus, loadStatus, RESTART_REQUEST_FILE, STATUS_FILE } from "./st
 import { tempDir } from "./test-support";
 import { dataVolume, knownImage } from "./volume";
 import {
+  BACKUP_RETRY_MS,
   DISK_CLEAN_RETRY_MS,
   GAVE_UP_RETRY_MS,
   HEALTH_INTERVAL_MS,
@@ -36,7 +38,7 @@ const TIMEOUT: HealthResult = { ok: false, error: "the health endpoint did not a
 const REFUSED: HealthResult = { ok: false, error: "the health endpoint is unreachable: ECONNREFUSED" };
 
 /** A watchdog with a fake clock, health client, launchctl and notifier. */
-function setup() {
+function setup(backups: { dbFile: string; dir: string } | null = null) {
   const dir = tempDir("ladder");
   let now = new Date("2026-12-09T10:00:00Z").getTime();
   let health: (at: Date) => HealthResult = (at) => ({
@@ -68,6 +70,7 @@ function setup() {
     // The ladder's tests read neither the machine's disk nor its volumes.
     volume: { missing: () => null, image: () => null, mount: async () => ({ ok: true, detail: "" }) },
     disk: { free: () => null, clean: async () => ({ freed: [], problems: [] }) },
+    backups,
   });
   const restarts = () => commands.filter((c) => c[0] !== "print");
   return {
@@ -539,5 +542,58 @@ describe("a missing data volume", () => {
   it("sees no volume for a data folder on the system disk", () => {
     const home = tempDir("home");
     expect(dataVolume(home, { volumes: tempDir("volumes"), isMountPoint: () => false }).missing()).toBeNull();
+  });
+});
+
+describe("the daily backup", () => {
+  const HOUR = 60 * MIN;
+
+  function withDatabase() {
+    const dbFile = join(tempDir("data"), "state.db");
+    const db = new DatabaseSync(dbFile);
+    db.exec("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('x')");
+    db.close();
+    const dir = join(tempDir("data"), "backups");
+    return { ...setup({ dbFile, dir }), dbFile, backups: dir };
+  }
+
+  it("backs up the state database at the first poll, and again once a day passes", async () => {
+    const t = withDatabase();
+    await t.watchdog.poll();
+    expect(listBackups(t.backups).map((b) => b.kind)).toEqual(["daily"]);
+    t.advance(23 * HOUR);
+    await t.watchdog.poll();
+    expect(listBackups(t.backups)).toHaveLength(1);
+    t.advance(HOUR);
+    await t.watchdog.poll();
+    expect(listBackups(t.backups).map((b) => b.kind)).toEqual(["daily", "daily"]);
+  });
+
+  it("keeps the last 7 daily backups as the days pass", async () => {
+    const t = withDatabase();
+    for (let day = 0; day < 10; day++) {
+      await t.watchdog.poll();
+      t.advance(24 * HOUR);
+    }
+    expect(listBackups(t.backups)).toHaveLength(7);
+  });
+
+  it("skips a missing database quietly", async () => {
+    const t = setup({ dbFile: join(tempDir("data"), "state.db"), dir: join(tempDir("data"), "backups") });
+    await t.watchdog.poll();
+    expect(t.log.filter((l) => /backup/.test(l))).toEqual([]);
+  });
+
+  it("logs a failed backup and tries again an hour later", async () => {
+    const data = tempDir("data");
+    const dbFile = join(data, "state.db");
+    writeFileSync(dbFile, "not a database");
+    const t = setup({ dbFile, dir: join(data, "backups") });
+    await t.watchdog.poll();
+    await t.watchdog.poll();
+    expect(t.log.filter((l) => /daily backup failed/.test(l))).toHaveLength(1);
+    t.advance(BACKUP_RETRY_MS);
+    await t.watchdog.poll();
+    expect(t.log.filter((l) => /daily backup failed/.test(l))).toHaveLength(2);
   });
 });

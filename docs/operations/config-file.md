@@ -3,7 +3,7 @@
 `~/.config/boros/config.yaml` says where boros keeps its data and where your projects are:
 
 ```yaml
-dataDir: /Volumes/Env/boros-home   # the data folder (state.db, worktrees, transcripts); default ~/.boros
+dataDir: /Volumes/Env/boros-home   # the data folder (state.db, backups, worktrees, transcripts); default ~/.boros
 devRoot: /Volumes/Env/Dev          # the projects folder (projects, boros-settings, boros-prey); default ~/Dev
 ```
 
@@ -21,6 +21,10 @@ devRoot: /Volumes/Env/Dev          # the projects folder (projects, boros-settin
   file holds no settings or prey folder: when an older plist sets `BOROS_SETTINGS_DIR` or `BOROS_PREY_DIR` to a folder
   other than `<devRoot>/boros-settings` or `<devRoot>/boros-prey`, `boros upgrade` leaves the plist as it is with a
   warning, and `boros install` stops. Move the folder there (or link it), then run the command again.
+- **Database backups** live in `<dataDir>/backups`. The watchdog writes a consistent copy of `state.db` there once a
+  day (SQLite's `VACUUM INTO`, safe while the heart writes) and keeps the last 7 daily copies; copies made before an
+  update are kept 3 at a time. Files are named `state.<daily|pre-update>.<time>.db`; a failed daily backup is logged
+  in the watchdog's log and tried again an hour later.
 - **Logs** of the heart go to `~/Library/Logs/boros` (`heart.log`, `heart.err.log`), outside the data folder and its
   volume, so a refused boot is still logged.
 - **Sandboxes** get the real path of every folder (a data or projects folder reached through a symbolic link is
