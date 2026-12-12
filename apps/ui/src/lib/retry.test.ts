@@ -21,6 +21,12 @@ describe("retrying a blocked card", () => {
     expect(deps.request.mock.calls).toEqual([["POST", "/api/cards/app/APP-1/retry"]]);
   });
 
+  it("URL-encodes the project and the card id", async () => {
+    const deps = fakes();
+    await retryCard("app", "boros#12", deps);
+    expect(deps.request.mock.calls).toEqual([["POST", "/api/cards/app/boros%2312/retry"]]);
+  });
+
   it("sends nothing when the user cancels", async () => {
     const deps = fakes({ confirmed: false });
     await expect(retryCard("app", "APP-1", deps)).resolves.toBe(false);

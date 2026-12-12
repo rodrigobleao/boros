@@ -33,8 +33,18 @@ export class RunnerConversation {
     const cards = await this.d.backend.listCards(project).catch(() => [] as Card[]);
     const related: RelatedCard[] = [];
     for (const id of ids) {
-      const known = cards.find((c) => c.id === id);
-      const log = await git.tryRun("log", base, "-F", `--grep=(${id}):`, "--format=%h", "-n", "1");
+      const known = cards.find((c) => c.id === id || c.alias === id);
+      // A card merged under its old id (ADR 0035) is found by every id it has had.
+      const names = [...new Set([id, known?.id, known?.alias].filter((n): n is string => !!n))];
+      const log = await git.tryRun(
+        "log",
+        base,
+        "-F",
+        ...names.map((n) => `--grep=(${n}):`),
+        "--format=%h",
+        "-n",
+        "1",
+      );
       related.push({
         id,
         title: known?.title,

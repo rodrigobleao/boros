@@ -9,6 +9,6 @@ export interface RetryDeps {
  */
 export async function retryCard(project: string, cardId: string, deps: RetryDeps): Promise<boolean> {
   if (!deps.confirm(`Retry ${cardId} from its existing branch?`)) return false;
-  await deps.request("POST", `/api/cards/${project}/${cardId}/retry`);
+  await deps.request("POST", `/api/cards/${encodeURIComponent(project)}/${encodeURIComponent(cardId)}/retry`);
   return true;
 }

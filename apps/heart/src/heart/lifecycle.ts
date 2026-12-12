@@ -14,7 +14,14 @@ import { BURST_WINDOW_MS, ProblemBurst } from "../update/boot-probe-burst";
 import { moveRestartsSessions } from "../update/supervisor-change";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
 import { heldProblemWatch } from "./problems";
-import { ADOPT, DRAIN_TURN_MS, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } from "./support";
+import {
+  DRAIN_TURN_MS,
+  isAdoptCard,
+  isLessonsCard,
+  isRescueCard,
+  JANITOR_EVERY_MS,
+  RESUME_KEY,
+} from "./support";
 import { tickSteps } from "./tick-step";
 
 /** Set per project once the one-off scope refresh of FIX-107 ran. */
@@ -161,6 +168,27 @@ export class HeartLifecycle {
     }
   }
 
+  /**
+   * The folder of a card's worktree, found under its id or any old id it had (ADR 0035), or null when none exists.
+   */
+  keptWorktree(this: Heart, project: Project, card: Card): string | null {
+    const ids = new Set<string>([card.id]);
+    if (card.alias) ids.add(card.alias);
+    const moved = this.cardAliases.idOf(project.slug, card.id);
+    if (moved) ids.add(moved);
+    for (const row of this.d.db.all<{ alias: string }>(
+      "SELECT alias FROM card_aliases WHERE project = ? AND id = ?",
+      project.slug,
+      card.id,
+    ))
+      ids.add(row.alias);
+    for (const id of ids) {
+      const path = join(this.d.paths.worktrees, project.slug, id);
+      if (existsSync(path)) return path;
+    }
+    return null;
+  }
+
   /** One janitor sweep (principle 9); its failures are reported, never thrown. */
   async sweepDisk(this: Heart): Promise<void> {
     await this.janitor.sweep().catch((e: unknown) => this.problem(e, "janitor"));
@@ -253,23 +281,23 @@ export class HeartLifecycle {
       if (
         // Approved and merging when it stopped: the approval was recorded, so it merges without asking again.
         (card.status === "awaiting_approval" || card.status === "merging") &&
-        !ADOPT.test(card.id) &&
-        !LESSONS.test(card.id) &&
-        !RESCUE.test(card.id) &&
+        !isAdoptCard(card) &&
+        !isLessonsCard(card) &&
+        !isRescueCard(card) &&
         this.runner.canResumeApproval(project.slug, card.id)
       ) {
         // Nothing of it was running: its work is pushed and its pull request waits for the user's approval.
         this.resumeApproval(project, card);
         continue;
       }
-      if (ADOPT.test(card.id) || LESSONS.test(card.id)) {
+      if (isAdoptCard(card) || isLessonsCard(card)) {
         // Cheap to do again: the head can ask for the same adoption, and the lessons are still waiting.
         await this.setCardStatus(project, card, "cancelled");
         continue;
       }
-      if (RESCUE.test(card.id)) {
+      if (isRescueCard(card)) {
         // A rescue is a conversation: it cannot resume by itself. Its work is kept on its branch.
-        await new Git(join(this.d.paths.worktrees, project.slug, card.id))
+        await new Git(this.keptWorktree(project, card) ?? join(this.d.paths.worktrees, project.slug, card.id))
           .commitAll(`wip(${card.id}): kept at restart`)
           .catch(() => false);
         await this.setCardStatus(project, card, "cancelled");
@@ -401,7 +429,7 @@ export class HeartLifecycle {
     const checkpoint = this.runner.checkpoints.get(project.slug, card.id);
     const why = checkpoint ? checkpointReasonText(checkpoint.reason) : CRASH_REASON;
     // Without its worktree (it never got that far, or it was lost) it continues on its branch, never over it.
-    const worktree = existsSync(join(this.d.paths.worktrees, project.slug, card.id));
+    const worktree = this.keptWorktree(project, card) !== null;
     const waiting = checkpoint?.question
       ? "It still waits for your answer; the answer resumes its agent session."
       : worktree

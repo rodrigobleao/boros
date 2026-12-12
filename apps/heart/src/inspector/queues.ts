@@ -1,5 +1,6 @@
 import type { Card } from "@boros/shared";
 import { z } from "zod";
+import { isHeartCard } from "../heart/support";
 import { decideParallelism, type ParallelDecision } from "../scheduler/parallel";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import { queuePictureLines } from "../scheduler/queue-holders";
@@ -16,7 +17,6 @@ const project = z
   .describe("The project's slug; a project's own session may leave it out.");
 
 /** Cards the heart runs itself, never a fang: the scheduler leaves them out of its picks. */
-const HEART_CARD = /^(RESCUE|ADOPT|LESSONS)-\d+$/;
 
 /** The projects with cards or eat records in the session's reach, sorted. */
 function reachable(ctx: InspectorContext, asked: string | undefined): string[] | string {
@@ -79,7 +79,7 @@ function verdicts(
   const ordered = readyQueue(input);
   const queued = new Set(ordered.map((c) => c.id));
   const gate = (c: Card): string | null => {
-    if (HEART_CARD.test(c.id)) return "the heart runs it itself; the scheduler never picks it";
+    if (isHeartCard(c)) return "the heart runs it itself; the scheduler never picks it";
     const missing = unproduced.get(c.id);
     if (missing) return `unproduced contract: ${unproducedReason(missing)}`;
     return ctx.scheduling.hold(slug, c) ?? eatReason(ctx, slug, c);
