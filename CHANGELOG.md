@@ -6,6 +6,17 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.37] - 2026-12-12
+
+### Added
+
+- CI logs for agents: inspect_ci and the failed job's log in the CI-fix brief (HEART-131)
+- Digest page: pinned decisions first, weekly summary of old provisional decisions with batch accept, expired items marked (UI-34)
+
+### Fixed
+
+- A conflict found in the merge lock stops the card instead of being resolved in its live run (FIX-238)
+
 ## [0.4.36] - 2026-12-12
 
 ### Added
