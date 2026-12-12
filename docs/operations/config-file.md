@@ -28,8 +28,8 @@ devRoot: /Volumes/Env/Dev          # the projects folder (projects, boros-settin
 - **Logs** of the heart go to `~/Library/Logs/boros` (`heart.log`, `heart.err.log`), outside the data folder and its
   volume, so a refused boot is still logged.
 - **Sandboxes** get the real path of every folder (a data or projects folder reached through a symbolic link is
-  resolved), and no agent may read `state.db` (with `-wal` and `-shm`), `vapid.json`, `cli-token`, `transcripts`
-  and the logs at their configured locations.
+  resolved), and no agent may read `state.db` (with `-wal` and `-shm`), its `backups` folder next to it, `vapid.json`,
+  `cli-token`, `transcripts` and the logs at their configured locations.
 
 **The CLI and the running heart.** A control command (`boros status`, `eat`, `say`, `release major`, …) reads the
 CLI token from the data folder the installed heart uses (the `BOROS_HOME` of an older heart plist, else the config
