@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.41] - 2026-12-12
+
+### Fixed
+
+- Heart-card checks in scheduling and card changes still test only the card id (FIX-251)
+
 ## [0.4.40] - 2026-12-12
 
 ### Added
