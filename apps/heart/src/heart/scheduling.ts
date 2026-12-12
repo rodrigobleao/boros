@@ -36,6 +36,7 @@ import {
 } from "../scheduler/select";
 import { HeadAction } from "../sessions/protocol";
 import { ADOPT, HEART_CARD, LESSONS, RESCUE } from "./support";
+import { tickSteps } from "./tick-step";
 
 /** Block causes whose retry only runs CI again: they wait while a CI incident pauses the project (FIX-97). */
 /**
@@ -796,9 +797,27 @@ export class HeartScheduling {
     );
   }
 
-  /** The control loop: the economy's stop/resume and Always Feasting, then fill free agent slots by fair share. */
+  /**
+   * The control loop: the economy's stop/resume and Always Feasting, then fill free agent slots by fair share. The step
+   * it is on is kept (tickSteps), so the health report and the stuck-update alert say where a tick hangs (FIX-240).
+   */
   async tick(this: Heart): Promise<FeastState> {
+    const steps = tickSteps(this);
+    const id = steps.begin("wait for recovery");
+    try {
+      const feast = await this.tickRound((step) => steps.at(id, step));
+      steps.end(id);
+      return feast;
+    } catch (e) {
+      steps.end(id, e);
+      throw e;
+    }
+  }
+
+  /** One tick's work; `at` names each step as it starts. */
+  async tickRound(this: Heart, at: (step: string) => void): Promise<FeastState> {
     if (this.recovering) await this.recovering;
+    at("prepare");
     const retriesEnded = retriesOf(this).ended;
     // Cards a kill switch covers stop within the tick (HEART-36).
     this.safety.enforce();
@@ -820,6 +839,7 @@ export class HeartScheduling {
     // so nothing new starts, nothing reads GitHub for a start (held cards, retries, scope refreshes) and the cards
     // start again by themselves at the reset. Awaited only until the client is built.
     const github = this.d.github;
+    at("github budget");
     if (github && !this.connectivity.followsBudget())
       await this.connectivity.followBudget(async () => (await github()).client.queue);
     const reserve = this.connectivity.readReserve(s.github.readReserve);
@@ -845,7 +865,9 @@ export class HeartScheduling {
       this.offlineTicked = false;
     } else {
       this.offlineTicked = false;
+      at("resume held cards");
       await this.resumeHeld();
+      at("watch main");
       // Main's health first: a red main holds every new card, retries included (FIX-110).
       await this.watchMain(projects);
       // CI health reads GitHub: in the background, one probe at a time, so the tick never waits on it (FIX-97).
@@ -856,6 +878,7 @@ export class HeartScheduling {
           .finally(() => {
             this.probingCi = null;
           });
+      at("due retries");
       await this.startDueRetries(projects);
       // Blocked cards with no automatic retry left climb the escalation ladder, in the background (FIX-61).
       void this.autopilot.climb(projects, (p) => this.cards(p));
@@ -863,6 +886,7 @@ export class HeartScheduling {
       this.sweepLedgers(projects);
     }
     this.resumeMigrations(projects);
+    at("read quotas");
     await this.readQuotas(false);
     const plan = this.economy.assess(slugs, this.running.size, (p) => this.runningIn(p).length > 0);
 
@@ -871,11 +895,13 @@ export class HeartScheduling {
     const cardsBy = new Map<string, Card[]>();
     for (const p of projects) {
       if (!this.economy.hungry(p.slug)) continue;
+      at(`read cards of ${p.slug}`);
       const cards = await this.cards(p).catch(() => null);
       if (!cards) continue;
       cardsBy.set(p.slug, cards);
       if (reserve) continue;
       // Backlog cards a Ready card needs, and the next wave once this one is nearly done, become Ready (HEART-148).
+      at(`promote backlog of ${p.slug}`);
       if (!offline && (await this.promoteBacklog(p, cards))) {
         const fresh = await this.cards(p).catch(() => null);
         if (fresh) cardsBy.set(p.slug, fresh);
@@ -904,7 +930,9 @@ export class HeartScheduling {
         );
       }, 0);
     // Parked cards wait with their slots free; those whose awaited cards ended take theirs back first.
+    at("resume parked cards");
     await this.resumeParked(projects, cardsBy);
+    at("plan starts");
     const active = this.activeCount();
     const signals = this.signals();
     // Cards a restart interrupted can start whether or not their project eats: they count as startable too (an
@@ -934,9 +962,12 @@ export class HeartScheduling {
     // A red main's fix starts before anything else, whatever the slots and the write-scope rules (FIX-110).
     if (!holding && !diskLow) this.startMainFixes(projects, cardsBy);
     // Cards a restart interrupted take the free slots before anything new starts.
+    at("resume interrupted cards");
     const resumed = holding ? 0 : await this.resumeRecovered(projects, cardsBy, decision.allowed - active);
     // Then the cards bites deferred, in their order, ahead of the eat's next pick (FIX-69).
+    at("start queued bites");
     const free = holding ? 0 : await this.startQueued(projects, cardsBy, resumed);
+    at("start cards");
     let slots = drain
       ? Math.max(0, decision.allowed - active)
       : holding
@@ -995,6 +1026,7 @@ export class HeartScheduling {
     // The detector registry (HEART-129): cards in progress, in review or merging with no progress event climb the
     // supervision ladder (FIX-189, offline it waits); Ready cards, quota available and nothing running in an eating
     // project start one or file the bug (FIX-189); open breakers; then the system-level signals of the event log.
+    at("detectors");
     const resumesBefore = this.resumeList().length;
     const pass = this.detect({
       projects,
@@ -1035,15 +1067,18 @@ export class HeartScheduling {
         this.runningIn(p).length > 0 || this.safety.holdsEat(p) || scopePendingIn(p) || retryPendingIn(p),
       states,
     );
+    at("interviews");
     this.continuePausedInterviews();
     // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
     if (!holding) await this.interviews.pumpAll();
+    at("digest");
     await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
     lastRounds.set(this, { allowed: decision.allowed, limitedBy: decision.limitedBy, plan });
     const feast = this.feastSnapshot(states);
     this.hub.publish({ type: "feast.updated", feast });
     // Before the self-update, which may take minutes: the report says "updating" meanwhile.
     this.lastTickAt = this.now();
+    at("self-update");
     if (!offline) await this.updater.maybeUpdate().catch((e) => this.problem(e, "self-update"));
     // A due release starts in the background: its CI wait never holds the tick (ADR 0042).
     // The global kill switch: no release reaches GitHub either (HEART-36).

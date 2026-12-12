@@ -13,5 +13,6 @@
 | The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays` |
 | A notification says boros is waiting for its volume; `boros status` says so too | Mount the volume it names (the `dev.boros.volume` agent retries by itself): the heart starts within 10 seconds |
 | The heart does not start, a notification says boros heart is stopped | The state volume is missing or not the right one: `boros doctor`, then mount it or run `boros install` |
+| "boros's update is stuck", or `lastTickAt` in `GET /api/health` is old | The alert and the health report's `tick` (`step`, `since`, `seconds`) name the tick step under way and for how long; the alert also names the step the last tick failed on. Look for that step's error in `heart.err.log` |
 | Anything else | `~/Library/Logs/boros/heart.err.log` and `heart.log` |
 | The heart or `boros` stops with `invalid boros config …` | Fix the file it names (`~/.config/boros/config.yaml`) or delete it and run `boros install` |

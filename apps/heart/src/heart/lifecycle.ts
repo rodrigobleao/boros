@@ -15,6 +15,7 @@ import { moveRestartsSessions } from "../update/supervisor-change";
 import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
 import { heldProblemWatch } from "./problems";
 import { ADOPT, DRAIN_TURN_MS, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } from "./support";
+import { tickSteps } from "./tick-step";
 
 /** Set per project once the one-off scope refresh of FIX-107 ran. */
 export const SCOPE_REFRESH_ONCE = "scope-refresh.once";
@@ -80,6 +81,8 @@ export class HeartLifecycle {
     // A heart that boots during an outage keeps probing until the connection returns.
     this.connectivity.start();
     this.updater.watchConnection(() => this.connectivity.isOffline());
+    // The stuck-update alert names the tick step in progress (FIX-240).
+    this.updater.watchTicks(() => tickSteps(this).describe());
     // The move to the release checkout keeps the sessions of a supervisor the new heart can speak to (FIX-135).
     const supervisor = this.d.supervisor;
     if (supervisor)
@@ -451,7 +454,7 @@ export class HeartLifecycle {
   /** The health contract the out-of-band watchdog polls (ADR 0041). */
   async health(this: Heart): Promise<HealthReport> {
     const build = await this.build;
-    return healthReport({
+    const report = healthReport({
       db: this.d.db,
       build,
       lastTickAt: this.lastTickAt,
@@ -459,6 +462,16 @@ export class HeartLifecycle {
       drainDeadline: this.updater.drain()?.deadline ?? null,
       runningCards: this.busyCards().length,
     });
+    // The tick step under way, so a hung tick names where it hangs (FIX-240).
+    const step = tickSteps(this).current();
+    const tick = step
+      ? {
+          step: step.step,
+          since: new Date(step.since).toISOString(),
+          seconds: Math.max(0, Math.floor((this.now().getTime() - step.since) / 1000)),
+        }
+      : null;
+    return { ...report, tick };
   }
 
   /**
