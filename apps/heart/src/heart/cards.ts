@@ -19,6 +19,7 @@ import type { Heart } from "../heart";
 import { blockedWhy } from "../pipeline/recovery";
 import type { CardVersions } from "../reconcile/cached-backend";
 import { parseScope } from "../scheduler/scope";
+import { recordStatusChange } from "../timeline/record";
 import { maskSecrets } from "../transcripts/mask";
 import { LESSONS, listedKey } from "./support";
 
@@ -418,6 +419,9 @@ export class HeartCards {
       this.writeCachedCard(project, c);
       this.syncLease(project, c);
       withIt?.();
+      // A status the card changed to without boros's own move (on GitHub, by a reconcile) ends one interval and starts
+      // the next at once (HEART-165); a change already logged by the caller records nothing.
+      recordStatusChange(this.events, project, c.id, was, c.status);
       this.d.db.raw.exec("RELEASE cache_card");
     } catch (e) {
       this.d.db.raw.exec("ROLLBACK TO cache_card; RELEASE cache_card");

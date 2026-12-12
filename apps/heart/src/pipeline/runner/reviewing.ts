@@ -80,6 +80,7 @@ export class RunnerReviewing {
       previous ? { ...spec, id: previous.session, resume: previous.runtimeSessionId } : spec,
     );
     this.resumable.remember("chew", project.slug, card.id, chew.id, worktree);
+    const endReview = this.phases.open(project.slug, card.id, "review", this.whoIs(chew.id));
     try {
       const ask = `Review the change now. Finish with the boros-verdict block.\n\n${REVIEWER_QUESTION_NOTE}`;
       const reason = this.restarts.get(`${project.slug}/${card.id}`) ?? CRASH_REASON;
@@ -144,6 +145,7 @@ export class RunnerReviewing {
           : "The reviewer did not produce a verdict.",
       };
     } finally {
+      endReview();
       this.d.sessions.end(chew.id);
       this.resumable.forget("chew", project.slug, card.id);
     }
@@ -302,15 +304,12 @@ export class RunnerReviewing {
         `/p/${project.slug}`,
       );
       this.d.sessions.setPhase(fang, "fix");
-      report = await this.converse(
-        project,
-        card,
-        fang,
-        worktree,
-        withFacts(
-          `The review requested changes. Address every finding, then finish with the boros-report block:\n${findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
-          await this.relatedFacts(project, card, worktree),
-        ),
+      const fixMessage = withFacts(
+        `The review requested changes. Address every finding, then finish with the boros-report block:\n${findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
+        await this.relatedFacts(project, card, worktree),
+      );
+      report = await this.phases.track(project.slug, card.id, "fix", this.whoIs(fang), () =>
+        this.converse(project, card, fang, worktree, fixMessage),
       );
       if (!report || this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));

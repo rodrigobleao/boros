@@ -190,6 +190,8 @@ export class RunnerParking {
     }
     const key = `${project.slug}/${card.id}`;
     const wakeAt = next.wakeAt.getTime();
+    const resume = this.phases.pause(project.slug, card.id);
+    const endPause = this.phases.open(project.slug, card.id, "quota", this.whoIs(sessionId));
     await new Promise<void>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const done = () => {
@@ -211,6 +213,8 @@ export class RunnerParking {
       arm();
     });
     this.pauses.delete(key);
+    endPause();
+    resume();
     return this.cancelledWhy(project, card) ? "cancelled" : "resumed";
   }
 
@@ -251,6 +255,9 @@ export class RunnerParking {
       .catch(() => {});
     this.d.notify("card.handoff", `${card.id} parked until ${when}`, why, `/p/${project.slug}/board`);
     this.attempts.note(project.slug, card.id, "quota", why);
+    // The pause lasts past this run: it ends when the card's next run starts (closeOpen).
+    this.phases.pause(project.slug, card.id);
+    this.phases.open(project.slug, card.id, "quota", this.whoIs(sessionId));
     this.d.sessions.end(sessionId);
     await this.d.setCardStatus(project, card, "ready");
   }
