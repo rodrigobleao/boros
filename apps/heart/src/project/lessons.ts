@@ -360,6 +360,7 @@ export class LessonsService {
       JSON.stringify([parseScope(LESSONS_FILE, repo.name)]),
       this.d.now().toISOString(),
     );
+    let published = false;
     try {
       await git.addWorktree(worktree, branch, base);
       // Another branch may add to the file meanwhile: both additions are kept.
@@ -444,7 +445,7 @@ export class LessonsService {
       await this.d.setCardStatus(project, card, "done");
       this.d.notify("card.finished", `${card.id} merged`, card.title, `/p/${project.slug}`);
       this.d.merged(project);
-      await this.consolidateIfDue(project, repo);
+      published = true;
     } catch (e) {
       await this.close(project, card, `It failed: ${e instanceof Error ? e.message : String(e)}`).catch(
         (closing: unknown) => this.d.problem(closing, `closing ${card.id}`),
@@ -455,6 +456,11 @@ export class LessonsService {
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       await git.removeWorktree(worktree);
     }
+    // After the merge is recorded: a failure here must not turn a merged lessons card into a failed one.
+    if (published)
+      await this.consolidateIfDue(project, repo).catch((e: unknown) =>
+        this.d.problem(e, `consolidation card of ${project.slug}/${repo.name}`),
+      );
   }
 
   /**
@@ -504,7 +510,8 @@ export class LessonsService {
 
   private async createCard(project: Project, repo: Repo, consolidation = false): Promise<Card> {
     const existing = (await this.d.cards(project)).map((c) => c.id);
-    const [id = ""] = this.d.cardIds.assign(project.slug, existing, ["LESSONS-?"]);
+    // A consolidation is an ordinary card a fang carries out: a LESSONS id is never started by the scheduler.
+    const [id = ""] = this.d.cardIds.assign(project.slug, existing, [consolidation ? "DOCS-?" : "LESSONS-?"]);
     try {
       return await this.d.backend.createCard(project, this.draft(project, repo, id, consolidation));
     } catch (e) {

@@ -231,6 +231,7 @@ describe("the lessons service", () => {
     };
     const backend = new MemoryBackend();
     const statuses = new Map<string, string>();
+    const problems: unknown[] = [];
     const service = new LessonsService({
       db,
       store,
@@ -256,7 +257,7 @@ describe("the lessons service", () => {
       mergeLock: (fn) => fn(),
       merged: () => {},
       problem: (e) => {
-        throw e;
+        problems.push(e);
       },
       now: () => new Date("2026-12-08T00:00:00Z"),
     });
@@ -264,8 +265,8 @@ describe("the lessons service", () => {
       service.publishDue(() => true);
       await Promise.all(service.running());
     };
-    const lessonCards = () => [...backend.cards.values()].filter((c) => c.id.startsWith("LESSONS-"));
-    return { store, backend, service, publish, lessonCards, age };
+    const lessonCards = () => [...backend.cards.values()].filter((c) => /^(LESSONS|DOCS)-/.test(c.id));
+    return { store, backend, service, publish, lessonCards, age, statuses, problems };
   }
 
   it("lists a lesson a line already covers in the pull request, without adding it", async () => {
@@ -311,6 +312,47 @@ describe("the lessons service", () => {
       "Consolidate the lessons learned in the project's rules",
     ]);
     expect(s.store.addedSince("app", "web")).toBe(0);
+  });
+
+  it("creates the consolidation card with an id the scheduler can start, in Ready", async () => {
+    const s = service();
+    s.store.add(
+      "app",
+      "web",
+      "APP-2",
+      Array.from(
+        { length: LESSONS_CONSOLIDATE_AFTER },
+        (_, i) => `distinct rule number${i} about topic${i} only`,
+      ),
+    );
+    await s.publish();
+    const card = s.lessonCards().find((c) => c.title.startsWith("Consolidate"));
+    expect(card?.status).toBe("ready");
+    expect(card?.id).not.toMatch(/^(RESCUE|ADOPT|LESSONS)-/);
+  });
+
+  it("keeps the merged lessons card done when the consolidation card cannot be created", async () => {
+    const s = service();
+    s.store.add(
+      "app",
+      "web",
+      "APP-2",
+      Array.from(
+        { length: LESSONS_CONSOLIDATE_AFTER },
+        (_, i) => `distinct rule number${i} about topic${i} only`,
+      ),
+    );
+    const create = s.backend.createCard.bind(s.backend);
+    Object.assign(s.backend, {
+      createCard: async (...args: Parameters<typeof create>) => {
+        if (args[1].title.startsWith("Consolidate")) throw new Error("github down");
+        return create(...args);
+      },
+    });
+    s.problems.length = 0;
+    await s.publish();
+    expect(s.statuses.get("LESSONS-1")).toBe("done");
+    expect(s.problems.map(String).join()).toContain("github down");
   });
 
   it("does not create a consolidation card with fewer than 10 added lines", async () => {
