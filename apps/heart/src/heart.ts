@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { BOROS_SLUG } from "@boros/shared";
+import { Archive, archiveIn } from "./archive/archive";
 import { Autopilot } from "./autopilot/autopilot";
 import { approvalOf, approvalQuestion, proposeRemedy } from "./autopilot/remedy";
 import { CiHealth } from "./ci/health";
@@ -387,7 +388,14 @@ export class Heart extends mixins<HeartMethods>(
       this.connectivity,
     );
     this.projects = new Projects(d.paths.projectsFile);
-    this.events = new EventLog(d.db, { now: this.now });
+    // One analysis archive (HEART-162) for what the retention removes: old system events and old sessions.
+    const archive = new Archive({
+      dir: archiveIn(d.paths.home),
+      enabled: () => d.settings.get().archive.enabled,
+      report: (e) => this.problem(e, "archive"),
+      now: this.now,
+    });
+    this.events = new EventLog(d.db, { now: this.now, archive });
     this.eventConsumers = new EventConsumers({
       db: d.db,
       log: this.events,
@@ -481,6 +489,7 @@ export class Heart extends mixins<HeartMethods>(
       settings: d.settings,
       adapters: d.adapters,
       transcriptsDir: d.paths.transcripts,
+      archive,
       usage: this.usage,
       isolated: d.isolated ?? (() => true),
       brainVersion: this.instructions.version(),

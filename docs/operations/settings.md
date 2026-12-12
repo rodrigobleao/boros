@@ -20,6 +20,10 @@ chats and interviews, then scope questions and research. After a quota reset or 
 work a few sessions a minute instead of all at once. `inspect_scheduler` and the project's status file show the
 sessions waiting to start.
 
+`archive.enabled` (default true) keeps what the retention removes (old sessions' messages and transcripts, old
+system events) in the monthly files of `~/.boros/archive` before deleting it; off, it is deleted as before
+([disk](disk.md)).
+
 `release.stepTimeoutMinutes` (default 20) is how long one step of boros's own release (a git or GitHub call, the
 wait for the merge lock) may take: past it the release is abandoned, notified and tried again on the next tick
 ([releases and rollback](releases-and-rollback.md)).

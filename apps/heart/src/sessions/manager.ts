@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
   AttemptState,
@@ -16,6 +16,7 @@ import type {
   Tier,
 } from "@boros/shared";
 import { z } from "zod";
+import { Archive, archiveIn, type Filed } from "../archive/archive";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import { inspects } from "../inspector/registry";
@@ -195,6 +196,22 @@ export interface Reattached {
   turn: Promise<TurnResult> | null;
 }
 
+/** Sessions archived and pruned at once (HEART-162). */
+const PRUNE_BATCH = 200;
+
+/** The id a transcript line's message carries, or "" for a line that is not one. */
+function messageId(line: string): string {
+  try {
+    const parsed: unknown = JSON.parse(line);
+    return typeof parsed === "object" && parsed !== null && "id" in parsed && typeof parsed.id === "string"
+      ? parsed.id
+      : "";
+  } catch {
+    // Not JSON (a line cut short): kept as it is in the archive.
+    return "";
+  }
+}
+
 const supervisedKey = (id: string) => `supervised:${id}`;
 const lostKey = (id: string) => `session-lost:${id}`;
 
@@ -244,6 +261,8 @@ export class SessionManager {
   readonly cooldowns: Cooldowns;
   /** Admits every new session (HEART-167): `sessions.startsPerMinute` and `sessions.maxConcurrent`. */
   readonly limiter: StartLimiter;
+  /** Where transcripts and messages past the retention go before they are deleted (HEART-162). */
+  readonly archive: Archive;
 
   constructor(
     private readonly deps: {
@@ -278,6 +297,11 @@ export class SessionManager {
       lost?: (info: SessionInfo, why: string) => void;
       /** Supervises the turns of fangs, chews and judges (HEART-122). Absent, turns are not supervised. */
       supervision?: SessionSupervision;
+      /**
+       * Where transcripts and messages past the retention go before they are deleted (HEART-162). Default: the
+       * archive of the state folder, on when `archive.enabled`, reporting failures as problems.
+       */
+      archive?: Archive;
       now?: () => Date;
     },
   ) {
@@ -285,6 +309,14 @@ export class SessionManager {
       for (const live of [...this.live.values()])
         if (live.supervised) this.markLost(live.info.id, "the session supervisor stopped");
     });
+    this.archive =
+      deps.archive ??
+      new Archive({
+        dir: archiveIn(dirname(deps.transcriptsDir)),
+        enabled: () => deps.settings.get().archive.enabled,
+        report: (e) => (deps.problem ? deps.problem(e) : deps.warn?.(e.message)),
+        now: deps.now,
+      });
     this.chats = new ChatStore(deps.db, () => this.now());
     this.cooldowns = new Cooldowns(deps.db, () => this.clock());
     this.ledger = new UsageLedger({
@@ -1204,26 +1236,74 @@ export class SessionManager {
 
   /**
    * Delete transcripts older than the retention (decision 47), files and stored messages; returns the files removed.
-   * Card reports live on the issues. The janitor runs it every hour.
+   * With the archive on (HEART-162), each session's messages and transcript are appended to it first, and what it
+   * could not take is not deleted. Card reports live on the issues. The janitor runs it every hour.
    */
   pruneTranscripts(): string[] {
     const days = this.deps.settings.get().transcripts.retentionDays;
     const cutoff = (this.deps.now ?? (() => new Date()))().getTime() - days * 86_400_000;
-    const removed: string[] = [];
+    const files = new Map<string, string>();
     if (existsSync(this.deps.transcriptsDir))
       for (const f of readdirSync(this.deps.transcriptsDir)) {
         const p = join(this.deps.transcriptsDir, f);
-        if ((statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? cutoff) < cutoff) {
-          rmSync(p, { force: true });
-          removed.push(p);
-        }
+        if ((statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? cutoff) < cutoff)
+          files.set(f.replace(/\.jsonl$/, ""), p);
       }
     const cutoffIso = new Date(cutoff).toISOString();
-    this.deps.db.run(
-      "DELETE FROM messages WHERE session_id IN (SELECT id FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?)",
-      cutoffIso,
+    if (!this.archive.enabled()) {
+      for (const p of files.values()) rmSync(p, { force: true });
+      this.deps.db.run(
+        "DELETE FROM messages WHERE session_id IN (SELECT id FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?)",
+        cutoffIso,
+      );
+      return [...files.values()];
+    }
+    const ended = new Map(
+      this.deps.db
+        .all<Record<string, unknown>>(
+          "SELECT * FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ? AND EXISTS (SELECT 1 FROM messages WHERE session_id = sessions.id)",
+          cutoffIso,
+        )
+        .map((row) => [String(row.id), row]),
     );
+    const ids = [...new Set([...ended.keys(), ...files.keys()])];
+    const removed: string[] = [];
+    for (let i = 0; i < ids.length; i += PRUNE_BATCH) {
+      const batch = ids.slice(i, i + PRUNE_BATCH);
+      const records = batch.map((id) => this.archived(id, ended.get(id) ?? null, files.get(id)));
+      // Nothing the archive could not take is deleted; the next sweep tries again.
+      if (!this.archive.append(records)) break;
+      for (const id of batch) {
+        const file = files.get(id);
+        if (file) {
+          rmSync(file, { force: true });
+          removed.push(file);
+        }
+        if (ended.has(id)) this.deps.db.run("DELETE FROM messages WHERE session_id = ?", id);
+      }
+    }
     return removed;
+  }
+
+  /** One session's archive record: its row, its stored messages when it ended past the retention, its transcript. */
+  private archived(id: string, endedRow: Record<string, unknown> | null, file: string | undefined): Filed {
+    const session =
+      endedRow ??
+      this.deps.db.get<Record<string, unknown>>("SELECT * FROM sessions WHERE id = ?", id) ??
+      null;
+    const messages = endedRow
+      ? this.deps.db.all<{ id: string; role: string; text: string; at: string }>(
+          "SELECT id, role, text, at FROM messages WHERE session_id = ? ORDER BY at",
+          id,
+        )
+      : [];
+    const stored = new Set(messages.map((m) => m.id));
+    const transcript = file
+      ? readFileSync(file, "utf8")
+          .split("\n")
+          .filter((line) => line.trim() !== "" && !stored.has(messageId(line)))
+      : [];
+    return { type: "session", id, session, messages, transcript };
   }
 
   /**

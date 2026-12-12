@@ -11,6 +11,11 @@ export interface Footprint {
   bytes: Record<Category, number>;
   total: number;
   at: string;
+  /**
+   * Bytes of the analysis archive (HEART-162): shown, never deleted, so outside `total` and the budget. Absent when
+   * not measured.
+   */
+  archive?: number;
 }
 
 /** Folders read at once while measuring: enough to be quick, few enough never to run out of file descriptors. */
@@ -84,14 +89,23 @@ export async function diskUsage(
   return walk(path, path.split(sep).includes("node_modules"));
 }
 
-/** Measures every category's folders; a missing folder takes nothing. */
-export async function measure(dirs: Record<Category, string[]>, at: Date): Promise<Footprint> {
+/**
+ * Measures every category's folders, and the archive's when given (outside the total); a missing folder takes
+ * nothing.
+ */
+export async function measure(
+  dirs: Record<Category, string[]>,
+  at: Date,
+  archive?: string,
+): Promise<Footprint> {
   const seen = new Set<string>();
   const bytes = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
   // Stores go first: what is cloned or linked from them then adds nothing where it was installed.
   for (const c of ["stores", ...CATEGORIES.filter((c) => c !== "stores")] as const)
     for (const d of dirs[c]) bytes[c] += await diskUsage(d, seen, { store: c === "stores" });
-  return { bytes, total: CATEGORIES.reduce((sum, c) => sum + bytes[c], 0), at: at.toISOString() };
+  const total = CATEGORIES.reduce((sum, c) => sum + bytes[c], 0);
+  if (archive === undefined) return { bytes, total, at: at.toISOString() };
+  return { bytes, total, at: at.toISOString(), archive: await diskUsage(archive, seen) };
 }
 
 const GB = 1024 ** 3;
@@ -110,5 +124,7 @@ export function footprintLine(f: Footprint | null, budgetGb: number, freeGb: num
   const free = freeGb === null ? "free space unknown" : `${freeGb.toFixed(1)} GB free on the machine`;
   if (!f) return `Disk: boros's footprint is not measured yet; ${free}.`;
   const parts = CATEGORIES.map((c) => `${c} ${formatBytes(f.bytes[c])}`).join(", ");
-  return `Disk: boros uses ${formatBytes(f.total)} of its ${budgetGb} GB budget (${parts}); ${free}.`;
+  const archive =
+    f.archive === undefined ? "" : `; archive ${formatBytes(f.archive)}, kept outside the budget`;
+  return `Disk: boros uses ${formatBytes(f.total)} of its ${budgetGb} GB budget (${parts})${archive}; ${free}.`;
 }

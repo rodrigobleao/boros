@@ -15,7 +15,7 @@ the installed plist (`heart logs: …`).
 | A "CI did not run" notification | Do what it says (billing, runner); boros re-runs CI and continues by itself when jobs start again ([CI incidents](ci-that-did-not-run.md)) |
 | GitHub errors | `gh auth status`; the token needs the `project` scope (`gh auth refresh -s project`) |
 | Cloning a private repository fails (new project, strike) | `gh auth setup-git` (done by `boros install`) |
-| The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays` |
+| The disk fills up | `boros status` shows boros's footprint by category; lower `disk.budgetGb` or `transcripts.retentionDays`; the archive (`~/.boros/archive`) is never deleted by boros: remove old months by hand |
 | A notification says boros is waiting for its volume; `boros status` says so too | Mount the volume it names (the `dev.boros.volume` agent retries by itself): the heart starts within 10 seconds |
 | The heart does not start, a notification says boros heart is stopped | The state volume is missing or not the right one: `boros doctor`, then mount it or run `boros install` |
 | "boros's update is stuck", or `lastTickAt` in `GET /api/health` is old | The alert and the health report's `tick` (`step`, `since`, `seconds`) name the tick step under way and for how long; the alert also names the step the last tick failed on. Look for that step's error in the heart's error log (`boros-heart.err.log`). It also names a release step running too long (abandoned after `release.stepTimeoutMinutes`, then retried) |

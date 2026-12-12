@@ -9,6 +9,7 @@ import {
   type NewEvent,
 } from "@boros/shared";
 import { z } from "zod";
+import type { Archive } from "../archive/archive";
 import type { Db } from "../db/database";
 
 /** How long a system event is kept when nothing else is asked. */
@@ -20,7 +21,12 @@ export interface EventLogOptions {
   now?: () => Date;
   /** Days a system event (no card) is kept. */
   systemRetentionDays?: number;
+  /** Where system events past their retention go before they are deleted (HEART-162). Absent: they are deleted. */
+  archive?: Archive;
 }
+
+/** System events archived and deleted at once: enough for few appends, few enough to hold in memory. */
+const PRUNE_BATCH = 500;
 
 /** One stored row: `event` is null when this release cannot read it (a newer one wrote it, before a rollback). */
 export interface StoredEvent {
@@ -43,6 +49,7 @@ export class EventLog {
   private readonly listeners = new Set<() => void>();
   private readonly now: () => Date;
   private readonly retentionDays: number;
+  private readonly archive: Archive | null;
 
   constructor(
     private readonly db: Db,
@@ -53,6 +60,7 @@ export class EventLog {
       .number()
       .positive()
       .parse(options.systemRetentionDays ?? DEFAULT_SYSTEM_EVENT_DAYS);
+    this.archive = options.archive ?? null;
   }
 
   /**
@@ -130,10 +138,33 @@ export class EventLog {
     return row && data?.success ? { seq: row.seq, to: data.data.to } : null;
   }
 
-  /** Removes the system events past their retention; returns how many. */
+  /**
+   * Removes the system events past their retention; returns how many. With the archive on, each batch is appended to
+   * it first, and a batch it could not take stays in the log (HEART-162).
+   */
   prune(): number {
     const before = new Date(this.now().getTime() - this.retentionDays * DAY_MS).toISOString();
-    return this.db.all("DELETE FROM events WHERE card IS NULL AND at < ? RETURNING seq", before).length;
+    const archive = this.archive;
+    if (!archive?.enabled())
+      return this.db.all("DELETE FROM events WHERE card IS NULL AND at < ? RETURNING seq", before).length;
+    let pruned = 0;
+    for (;;) {
+      const rows = this.db
+        .all<Record<string, unknown>>(
+          "SELECT * FROM events WHERE card IS NULL AND at < ? ORDER BY at LIMIT ?",
+          before,
+          PRUNE_BATCH,
+        )
+        .map((raw) => EventRow.parse(raw));
+      if (rows.length === 0) return pruned;
+      const archived = archive.append(
+        rows.map(({ data, ...row }) => ({ type: "event" as const, ...row, data: json(data) })),
+      );
+      if (!archived) return pruned;
+      const seqs = rows.map((r) => r.seq);
+      this.db.run(`DELETE FROM events WHERE seq IN (${seqs.map(() => "?").join(", ")})`, ...seqs);
+      pruned += rows.length;
+    }
   }
 
   /**

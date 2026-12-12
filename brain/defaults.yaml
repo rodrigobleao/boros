@@ -277,6 +277,11 @@ transcripts:
   retentionDays: 30
   maskSecrets: true
 
+# What the retention above (and the event log's for system events) removes is first appended to a monthly file in
+# ~/.boros/archive, kept for analysis: the janitor never deletes it. Off, the retention deletes them as before.
+archive:
+  enabled: true
+
 # What boros may keep on disk (principle 9). Every hour the janitor removes leftovers (temp folders of ended
 # sessions, worktrees of done or cancelled cards, old transcripts) and rotates heart logs; over the budget it deletes
 # the oldest removable items first.

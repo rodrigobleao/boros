@@ -11,6 +11,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import type { CardStatus } from "@boros/shared";
+import { archiveIn } from "../archive/archive";
 import { cwdFolderName } from "../pipeline/runner";
 import { type Category, diskUsage, type Footprint, formatBytes, measure } from "./footprint";
 
@@ -31,6 +32,11 @@ export interface JanitorDirs {
   heartLogs?: string;
   /** Where agent runtimes keep their temporary folders (/tmp/claude-<uid>). */
   agentTemp: string[];
+  /**
+   * The analysis archive (HEART-162), default `archive` in the state folder: measured, never deleted, whatever the
+   * budget.
+   */
+  archive?: string;
   /**
    * Temporary folders boros shares with everything else (default: this process's own): only old boros test folders
    * are removed from them.
@@ -202,7 +208,19 @@ export class Janitor {
         logs: this.logDirs(),
       },
       this.d.now(),
+      this.archiveDir(),
     );
+  }
+
+  private archiveDir(): string {
+    return this.d.dirs.archive ?? archiveIn(this.d.dirs.home);
+  }
+
+  /** Whether `path` is the archive or lies inside it: the janitor never deletes it (HEART-162). */
+  private archived(path: string): boolean {
+    const p = resolve(path);
+    const archive = resolve(this.archiveDir());
+    return p === archive || p.startsWith(`${archive}${sep}`) || archive.startsWith(`${p}${sep}`);
   }
 
   /** The folders holding logs: boros's own and the heart's output. */
@@ -224,6 +242,10 @@ export class Janitor {
   }
 
   private remove(path: string): boolean {
+    if (this.archived(path)) {
+      this.d.warn?.(`janitor: refused to remove ${path}, which holds the archive`);
+      return false;
+    }
     if (!this.owned(path)) {
       this.d.warn?.(`janitor: refused to remove ${path}, outside boros's folders`);
       return false;
