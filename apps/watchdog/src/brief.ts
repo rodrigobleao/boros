@@ -101,7 +101,10 @@ watchdog's restart ladder (graceful restart, forced restart) did not bring it ba
   \`main\`. Fix the cause in the code there and commit it (\`git commit\`), with a test for the fix when you can. The
   watchdog pushes the branch and opens a pull request after you end; boros reviews and merges it once it is healthy.
   Never try to push, merge or reach GitHub with credentials: you have none.
-- You can write only in this working copy and in your temporary folder (\`$TMPDIR\`). You cannot run launchctl.
+- You can write only in this working copy and in your temporary folder (\`$TMPDIR\`). No file in those two folders
+  can be executed or loaded as native code: run a script through its interpreter (\`sh script.sh\`, \`node file.mjs\`),
+  and expect installed tools with native binaries not to start there; CI tests your fix on the pull request. You
+  cannot run launchctl, signal processes that are not yours, or open other applications.
 - To act on the heart, call the watchdog's operations, and only those:
   - \`${b.opsCommand} status\`: the watchdog's status now.
   - \`${b.opsCommand} restart\`: a graceful restart of the heart (then the forced one if it stays unhealthy).

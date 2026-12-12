@@ -1,5 +1,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import {
+  chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -22,7 +24,16 @@ import {
   REPAIR_TIMEOUT_MS,
 } from "./repair";
 import { INCIDENTS_DIR } from "./restore";
-import { type AgentEnd, type AgentLaunch, agentEnv, repairProfile, spawnRunner } from "./sandbox";
+import {
+  type AgentEnd,
+  type AgentLaunch,
+  agentEnv,
+  credentialPaths,
+  DENIED_PROGRAMS,
+  repairProfile,
+  SANDBOX_EXEC,
+  spawnRunner,
+} from "./sandbox";
 import { emptyStatus } from "./status";
 import { tempDir } from "./test-support";
 import { RUNG_WAIT_MS, Watchdog } from "./watchdog";
@@ -72,11 +83,15 @@ interface FakeAgent {
 }
 
 /** A watchdog whose heart never answers, with a fake agent runner, real git and a fake gh. */
-function setup(o: { command?: string[] } = {}) {
+function setup(o: { command?: string[]; linkedState?: boolean } = {}) {
   const root = realpathSync(tempDir("repair"));
   const home = join(root, "home");
-  const stateDir = join(home, "watchdog");
+  let stateDir = join(home, "watchdog");
   mkdirSync(stateDir, { recursive: true });
+  if (o.linkedState) {
+    symlinkSync(stateDir, join(root, "linked"));
+    stateDir = join(root, "linked");
+  }
   const repos = repositories(root);
   const heartLog = join(root, "heart.log");
   writeFileSync(
@@ -298,10 +313,117 @@ describe("the repair agent's command and sandbox", () => {
     expect(profile).toMatch(/\(deny file-read\* file-write\* .*\.ssh/);
     expect(profile).toContain("cli-token");
     expect(profile).toContain('(deny process-exec (literal "/bin/launchctl")');
+    // Only its own processes: it can neither kill nor inspect the heart or the watchdog, nor leave the sandbox
+    // through another application.
+    const rules = profile.split("\n");
+    expect(rules.indexOf("(deny signal)")).toBeGreaterThan(rules.indexOf("(allow default)"));
+    expect(rules.indexOf("(allow signal (target same-sandbox))")).toBeGreaterThan(
+      rules.indexOf("(deny signal)"),
+    );
+    for (const rule of [
+      "(deny mach-priv-task-port)",
+      "(deny job-creation)",
+      "(deny appleevent-send)",
+      "(deny lsopen)",
+    ])
+      expect(rules).toContain(rule);
+    for (const program of ["/usr/bin/osascript", "/usr/bin/open"]) expect(DENIED_PROGRAMS).toContain(program);
     expect(launch.env.GH_TOKEN).toBeUndefined();
     expect(launch.env.SSH_AUTH_SOCK).toBeUndefined();
     expect(launch.env.ANTHROPIC_API_KEY).toBe("sk-ant-model-key-for-the-agent");
   });
+
+  it("runs and loads nothing from the folders the agent can write, so a copy of launchctl there cannot run", async () => {
+    const t = setup();
+    await t.climbToGaveUp();
+    t.advance(REPAIR_AFTER_MS);
+    await t.watchdog.check();
+    const launch = t.agents[0]?.launch;
+    if (!launch) throw new Error("no agent started");
+    const rules = (launch.args[1] ?? "").split("\n");
+    const writable = `(subpath "${launch.cwd}") (subpath "${launch.env.TMPDIR}")`;
+    const allowed = rules.findIndex((l) => l.startsWith("(allow file-write*"));
+    expect(rules[allowed]).toContain(writable);
+    // Every folder it may write is one it may not execute from, and no later rule allows it again.
+    const noExec = rules.indexOf(`(deny process-exec ${writable})`);
+    const noLoad = rules.indexOf(`(deny file-map-executable ${writable})`);
+    expect(noExec).toBeGreaterThan(allowed);
+    expect(noLoad).toBeGreaterThan(allowed);
+    const later = rules.slice(Math.min(noExec, noLoad) + 1).join("\n");
+    expect(later).not.toMatch(/\(allow [^\n]*(process-exec|file-map-executable|process\*|default)/);
+  });
+
+  it("keeps the operations command where the agent can run it and never change it", async () => {
+    const t = setup();
+    await t.climbToGaveUp();
+    t.advance(REPAIR_AFTER_MS);
+    await t.watchdog.check();
+    const launch = t.agents[0]?.launch;
+    if (!launch) throw new Error("no agent started");
+    const ops = launch.env.BOROS_WATCHDOG ?? "";
+    expect(existsSync(ops)).toBe(true);
+    expect(ops.startsWith(`${launch.cwd}/`)).toBe(false);
+    expect(ops.startsWith(`${launch.env.TMPDIR}/`)).toBe(false);
+    expect(launch.stdin).toContain(`${ops} restart`);
+  });
+
+  it("uses real paths in the sandbox when the watchdog's folder is reached through a link", async () => {
+    const t = setup({ linkedState: true });
+    await t.climbToGaveUp();
+    t.advance(REPAIR_AFTER_MS);
+    await t.watchdog.check();
+    const launch = t.agents[0]?.launch;
+    if (!launch) throw new Error("no agent started");
+    expect(launch.cwd).toBe(realpathSync(launch.cwd));
+    expect(launch.env.TMPDIR).toBe(realpathSync(launch.env.TMPDIR ?? ""));
+    expect(launch.args[1]).toContain(`(deny process-exec (subpath "${launch.cwd}")`);
+  });
+
+  // Only on a Mac: sandbox-exec compiles the profile before applying it. Inside another sandbox the apply is refused
+  // (exit 71), which still proves that every rule is one Seatbelt knows (a bad one exits 65).
+  describe.skipIf(process.platform !== "darwin" || !existsSync(SANDBOX_EXEC))(
+    "under the real sandbox-exec",
+    () => {
+      const sandboxed = (profile: string, file: string, args: string[]) =>
+        new Promise<{ code: number; out: string }>((resolve) => {
+          execFile(SANDBOX_EXEC, ["-p", profile, file, ...args], (error, stdout, stderr) =>
+            resolve({ code: error ? Number(error.code ?? 1) : 0, out: `${stdout}${stderr}` }),
+          );
+        });
+      const folders = () => {
+        const root = realpathSync(tempDir("seatbelt"));
+        const writable = [join(root, "worktree"), join(root, "tmp")];
+        for (const dir of writable) mkdirSync(dir);
+        return { writable, profile: repairProfile({ writable, deniedReads: credentialPaths() }) };
+      };
+
+      it("has a profile Seatbelt accepts", async () => {
+        const { profile } = folders();
+        const ran = await sandboxed(profile, "/usr/bin/true", []);
+        expect(ran.out).not.toMatch(/unbound variable|syntax|Backtrace/);
+        expect([0, 71]).toContain(ran.code);
+      });
+
+      it("refuses to run a copy of launchctl from the agent's folders, and launchctl itself", async (ctx) => {
+        const { writable, profile } = folders();
+        // sandbox-exec cannot nest: inside an agent's own sandbox there is nothing to observe.
+        if ((await sandboxed(profile, "/usr/bin/true", [])).code !== 0) return ctx.skip();
+        expect((await sandboxed(profile, "/bin/echo", ["ok"])).out).toContain("ok");
+        for (const dir of writable) {
+          const copy = join(dir, "launchctl-copy");
+          copyFileSync("/bin/launchctl", copy);
+          chmodSync(copy, 0o755);
+          const ran = await sandboxed(profile, copy, ["version"]);
+          expect(ran.code).not.toBe(0);
+          expect(ran.out).toMatch(/not permitted/i);
+          // The same copy through a shell the sandbox does allow.
+          const viaShell = await sandboxed(profile, "/bin/sh", ["-c", `"${copy}" version`]);
+          expect(viaShell.code).not.toBe(0);
+        }
+        expect((await sandboxed(profile, "/bin/launchctl", ["version"])).code).not.toBe(0);
+      });
+    },
+  );
 
   it("keeps every GitHub variable out of the agent's environment", () => {
     const env = agentEnv(

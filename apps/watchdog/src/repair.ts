@@ -140,15 +140,19 @@ export class RepairAgent {
     if (this.run) return { ok: false, why: "a repair agent is already running" };
     const now = this.d.now();
     const stamp = now.toISOString().replace(/[:.]/g, "-");
-    const dir = join(this.d.stateDir, REPAIR_DIR, stamp);
-    const worktree = join(dir, "worktree");
-    const tmp = join(dir, "tmp");
+    let dir = join(this.d.stateDir, REPAIR_DIR, stamp);
     const branch = `fix/watchdog-repair-${stamp.slice(0, 19)}`;
     try {
-      mkdirSync(tmp, { recursive: true });
+      mkdirSync(dir, { recursive: true });
+      // The sandbox matches real paths: a linked data folder would leave its rules about these folders unmatched.
+      dir = realpathSync(dir);
+      const worktree = join(dir, "worktree");
+      const tmp = join(dir, "tmp");
+      mkdirSync(tmp);
       const base = await this.workingCopy(worktree, branch);
       const ops = join(tmp, "ops");
-      const opsCommand = join(tmp, "bin", "boros-watchdog");
+      // Outside the agent's writable folders, where nothing may be executed: the agent can run it, never change it.
+      const opsCommand = join(dir, "bin", "boros-watchdog");
       writeOpsScript(opsCommand, ops);
       const reportFile = join(tmp, "report.md");
       const briefFile = join(tmp, "brief.md");
@@ -492,8 +496,7 @@ export function parseOp(text: string): AgentOp | null {
 }
 
 /**
- * The command the agent calls the watchdog with: it leaves a request in `ops/requests` (the only place it can write
- * besides its working copy) and prints the watchdog's answer.
+ * The command the agent calls the watchdog with: it leaves a request in `ops/requests` (in its temporary folder) and prints the watchdog's answer.
  */
 export function opsScript(ops: string): string {
   const quoted = `'${ops.replace(/'/g, "'\\''")}'`;
