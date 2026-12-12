@@ -336,9 +336,16 @@ describe("the drain of a self-update (FIX-75)", SLOW, () => {
     expect(t.restartedOn).toEqual([]);
 
     await sessions[0]?.interrupt();
-    await until(() => t.status("BOR-1") !== "review", WAIT);
-    await t.heart.idle();
-    await t.heart.tick();
+    // The interrupted review ends in its own time (a retry, a merge commit of its own): tick until the drain has
+    // restarted (it must then be exactly once, on the newest commit) instead of asserting after a fixed number of ticks (FIX-245).
+    const deadline = Date.now() + WAIT;
+    while (Date.now() < deadline) {
+      await t.heart.idle();
+      await t.heart.tick();
+      await t.heart.idle();
+      if (t.restartedOn.length > 0) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
     expect(t.restartedOn).toEqual([t.c.latest()]);
   });
 });
