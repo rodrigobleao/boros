@@ -130,4 +130,10 @@ describe("telling a code failure from flaky and cancelled CI (FIX-250)", () => {
     );
     expect(v).toMatchObject({ kind: "code", failing: [TEST] });
   });
+
+  it("keeps a runner outage (cancelled jobs with no steps and GitHub's message) an incident, not a re-run", () => {
+    const v = classify(recorded("no-runner"));
+    expect(v).toMatchObject({ kind: "infrastructure", cause: "no_runner" });
+    expect(v).not.toHaveProperty("cancelled");
+  });
 });

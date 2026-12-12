@@ -235,6 +235,13 @@ export function classify(inspection: CiInspection | null): CiVerdict {
     const detail =
       said[0] ??
       `${bad.length} job${bad.length === 1 ? "" : "s"} (${bad.map((j) => j.name).join(", ")}) ended ${bad[0]?.conclusion ?? "failed"} without CI running them to a result.`;
+    // Cancelled from outside, not a runner outage: GitHub names no infrastructure cause, and either the aggregate job
+    // failed because of them or a cancelled job had started. A runner outage (no steps, GitHub's own message) stays an
+    // incident the cards wait on.
+    const superseded =
+      infra.every((x) => x.job.conclusion === "cancelled" || downstream(x.job)) &&
+      !bad.some((j) => j.messages.some((m) => INFRA_TEXT.test(m))) &&
+      bad.some((j) => downstream(j) || j.steps > 0);
     return {
       kind: "infrastructure",
       cause,
@@ -242,9 +249,7 @@ export function classify(inspection: CiInspection | null): CiVerdict {
       action: ACTION[cause],
       signature: `infra:${cause}`,
       startedAt: inspection.startedAt,
-      ...(infra.every((x) => x.job.conclusion === "cancelled" || downstream(x.job))
-        ? { cancelled: true as const }
-        : {}),
+      ...(superseded ? { cancelled: true as const } : {}),
     };
   }
   if (code.every((j) => passedOnce(j) && !failedBefore(j))) {
