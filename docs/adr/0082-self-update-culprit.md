@@ -22,15 +22,15 @@ subject is `type(<ID>): …`), and acts only when there is exactly one (HEART-96
   restarts from scratch, from the new `main`, on a new branch, with the failure as its brief.
 - **Several cards, or none:** nothing is reverted; the incident lists them.
 - **A card that broke two releases** is reverted again but not run again automatically: its stop goes to the digest.
-- Each broken release is one incident (detector `self-update.culprit`, keyed by the failing commit, severity
-  `warning`), so one passive notification and one digest item ([ADR 0081](0081-incident-notifications.md)). It
-  replaces the rolled-back heart's `heart.problem` about the rollback and the updater's about a refusal. No user
-  action is needed.
+- Each broken release is told once: one incident (detector `self-update.culprit`, keyed by the failing commit,
+  severity `warning`, raised and quiet at once so it resolves by itself), one passive notification (`card.handoff`)
+  and one note in boros's digest. It replaces the rolled-back heart's `heart.problem` about the rollback and the
+  updater's about a refusal, both time sensitive. No user action is needed.
 
 Broken releases reach this from the rolled-back boot (the deploy record) and from the updater, which hands over a
 release it refuses for good because it did not install, load or build (`Updater.handRefusals`, with the failing step
-and its whole output). The updater then sends no `heart.problem` of its own: the culprit's incident is the one
-notification, on both paths. A heart without boros's own project takes nothing, and the updater and the rolled-back
+and its whole output). The updater then sends no `heart.problem` of its own: the culprit's notification is the
+one notification, on both paths. A heart without boros's own project takes nothing, and the updater and the rolled-back
 heart tell the user as before. Each broken release is handled once, as a job in the kv table that a restart resumes
 where it stopped.
 

@@ -1,9 +1,11 @@
-import type { Card, Project } from "@boros/shared";
+import { resolve } from "node:path";
+import { BOROS_SLUG, type Card, type Project } from "@boros/shared";
 import type { Heart } from "../heart";
 import {
   BROKE_SELF_UPDATE,
   type BrokenRelease,
   CULPRIT_DETECTOR,
+  type CulpritReport,
   CulpritService,
   jobKey,
   MAX_BROKEN_RELEASES,
@@ -26,7 +28,7 @@ export function culprits(heart: Heart): CulpritService {
   const service = new CulpritService({
     kvGet: (key) => heart.d.db.kvGet(key),
     kvSet: (key, value) => heart.d.db.kvSet(key, value),
-    boros: () => heart.borosRepo(),
+    boros: () => borosProject(heart),
     cards: (project) => heart.cards(project),
     backend: heart.backend,
     waitForChecks: (project, card, branch) => heart.runner.waitForChecks(project, card, branch),
@@ -52,23 +54,50 @@ export function culprits(heart: Heart): CulpritService {
       const now = latest(heart, project, card);
       if (now.status === "blocked") await heart.setCardStatus(project, now, "ready");
     },
-    report: (r) => {
-      const reported = heart.incidents.report({
-        detector: CULPRIT_DETECTOR,
-        key: r.key,
-        project: "",
-        card: r.card,
-        severity: "warning",
-        summary: `${r.title}: ${r.body}`.replace(/\s+/g, " ").slice(0, 300),
-        evidence: { events: [], facts: { title: r.title, body: r.body.slice(0, 300), card: r.card } },
-      });
-      if (reported.change) heart.followIncident(reported.change);
-    },
+    report: (r) => tell(heart, r),
     worktreesDir: heart.d.paths.worktrees,
     warn: (line) => heart.d.log?.warn(line),
   });
   services.set(heart, service);
   return service;
+}
+
+/**
+ * One broken release told once: one incident (raised and quiet at once, so it resolves by itself after
+ * `incidents.quietMinutes`), one passive notification and one item in boros's digest. Nothing asks the user to act.
+ */
+function tell(heart: Heart, r: CulpritReport): void {
+  const now = heart.now().toISOString();
+  const signal = {
+    detector: CULPRIT_DETECTOR,
+    key: r.key,
+    project: "",
+    card: r.card,
+    severity: "warning" as const,
+    summary: `${r.title}: ${r.body}`.replace(/\s+/g, " ").slice(0, 300),
+    evidence: { events: [], facts: { title: r.title, card: r.card } },
+    openedAt: now,
+    seenAt: now,
+  };
+  try {
+    heart.incidents.follow({ raised: [signal], cleared: [signal] }, []);
+  } catch (e) {
+    heart.d.log?.warn(`the incident of the broken release ${r.key.slice(0, 7)}: ${String(e)}`);
+  }
+  const slug = borosProject(heart)?.project.slug ?? BOROS_SLUG;
+  void heart.notifier.emit("card.handoff", r.title, r.body.slice(0, 300), `/p/${slug}/board`).catch(() => {});
+  heart.digest.recordNote(slug, { ref: `${CULPRIT_DETECTOR}:${r.key}`, title: r.title, detail: r.body });
+}
+
+/**
+ * boros's own project and the repository its cards merge into: the project `boros`, with the repository the heart
+ * runs from when it is one of them, otherwise its first. Null when this heart has no such project.
+ */
+export function borosProject(heart: Heart): { project: Project; repo: Project["repos"][number] } | null {
+  const project = heart.projects.list().find((p) => p.slug === BOROS_SLUG);
+  const root = resolve(heart.d.paths.repo);
+  const repo = project?.repos.find((r) => resolve(r.path) === root) ?? project?.repos[0];
+  return project && repo ? { project, repo } : null;
 }
 
 function latest(heart: Heart, project: Project, card: Card): Card {
@@ -80,7 +109,7 @@ function latest(heart: Heart, project: Project, card: Card): Card {
  * incident once it is handled); false when this heart has no boros project to look in, and the caller tells it.
  */
 export function afterRollback(heart: Heart, release: BrokenRelease): boolean {
-  if (!heart.borosRepo()) return false;
+  if (!borosProject(heart)) return false;
   culprits(heart).take(release);
   return true;
 }
@@ -104,7 +133,7 @@ export function watchCulprits(heart: Heart): void {
  * took it (it tells the user, in one incident); false when this heart has no boros project, and the updater does.
  */
 export function takeRefusal(heart: Heart, refusal: Refusal): boolean {
-  if (!heart.borosRepo()) return false;
+  if (!borosProject(heart)) return false;
   culprits(heart).take({ kind: "load_check", ...refusal });
   return true;
 }

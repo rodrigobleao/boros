@@ -81,7 +81,7 @@ describe("self-update culprit in the heart (HEART-96)", () => {
     await culprits(h.t.heart).idle();
     await h.t.heart.idle();
 
-    const told = h.t.heart.notifier.list().filter((n) => n.event === "heart.problem");
+    const told = h.t.heart.notifier.list();
     expect(told.map((n) => [n.title, n.level])).toEqual([
       ["boros rolled back v0.4.2 and reverted HEART-7", "passive"],
     ]);
@@ -90,11 +90,9 @@ describe("self-update culprit in the heart (HEART-96)", () => {
     const incidents = h.t.heart.incidents.open().filter((i) => i.detector === CULPRIT_DETECTOR);
     expect(incidents.map((i) => [i.key, i.card])).toEqual([[h.bad, "HEART-7"]]);
     const digest = h.t.db.all<{ title: string }>(
-      "SELECT title FROM digest_items WHERE project = 'boros' AND ref LIKE 'incident:%'",
+      "SELECT title FROM digest_items WHERE project = 'boros' AND ref LIKE 'self-update.culprit:%'",
     );
-    expect(digest.map((d) => d.title)).toEqual([
-      `Incident ${incidents[0]?.id} open: boros rolled back v0.4.2 and reverted HEART-7`,
-    ]);
+    expect(digest.map((d) => d.title)).toEqual(["boros rolled back v0.4.2 and reverted HEART-7"]);
     // The revert merged without a review, and the card waits in Ready to run again from main.
     expect(h.t.backend.prs.map((p) => [p.card, p.merged])).toEqual([["HEART-7", true]]);
     expect(h.t.fake.sessions.filter((s) => s.level === "investigator")).toEqual([]);
@@ -117,7 +115,7 @@ describe("self-update culprit in the heart (HEART-96)", () => {
     ).toBe(true);
     await culprits(h.t.heart).idle();
     await h.t.heart.idle();
-    const told = h.t.heart.notifier.list().filter((n) => n.event === "heart.problem");
+    const told = h.t.heart.notifier.list();
     expect(told.map((n) => [n.title, n.level])).toEqual([
       [`boros refused ${h.bad.slice(0, 7)} and reverted HEART-7`, "passive"],
     ]);
