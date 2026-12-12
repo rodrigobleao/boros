@@ -85,7 +85,8 @@ batched by `release.patchBatchMinutes` unless urgent) applies at the next safe p
 does not become healthy after the restart is undone by the boot guard (ADR 0014). A release that fails to install,
 load or build is tried again an hour later and blocked only after three failed tries (ADR 0059); one the boot guard
 undid is not tried again. Blocked tags are listed in `~/.boros/release-blocked.json`. To correct a release that runs
-but misbehaves, merge a `FIX` card or ship a rescue: it is released at once.
+but misbehaves, ship a rescue or merge a `priority:critical` card: it is released at once. A plain `FIX` card is
+released with the next patch batch, `release.patchBatchMinutes` (default 60) after the first unreleased fix (ADR 0077).
 
 **Proving a new release** (ADR 0076): after a self-update the boot counts as healthy only once every project listed its
 cards from GitHub, wrote and read back a harmless value (an outbox entry, removed in the same transaction) and the
