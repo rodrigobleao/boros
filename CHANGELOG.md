@@ -6,6 +6,20 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.42] - 2026-12-12
+
+### Added
+
+- CLI: boros watchdog backups and boros watchdog restore <name> (HEART-182)
+- Card modelOverride field and runtime model catalogue (UI-41)
+- The circuit breaker opens on false red CI: count only code failures, once per card, and open only on a systemic signal (FIX-248)
+- Fang runs with the card's model override (UI-50)
+- Self-update safety net, part 1: revert a bad release's culprit card and run it again (HEART-96)
+
+### Fixed
+
+- A quota refusal at the moment the window resets is read as resetting tomorrow, and pauses boros for a day (FIX-253)
+
 ## [0.4.41] - 2026-12-12
 
 ### Fixed
