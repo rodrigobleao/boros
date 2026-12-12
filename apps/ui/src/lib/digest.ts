@@ -15,7 +15,7 @@ const HEADINGS: Record<DigestKind, string> = {
 };
 
 export interface DigestSection {
-  kind: DigestKind;
+  kind: DigestKind | "pinned";
   heading: string;
   items: DigestItem[];
 }
@@ -26,12 +26,29 @@ function sectionsOf(items: DigestItem[], kinds: readonly DigestKind[]): DigestSe
     .filter((s) => s.items.length > 0);
 }
 
-/** The digest's open items grouped in its order; merged cards are left to `mergedLine`. */
+const isPinned = (i: DigestItem) => i.pinned === true && !i.expired;
+
+/** Pinned decisions (one-way doors, high reversal cost) listed before everything else; null without any. */
+export function pinnedSection(digest: Digest): DigestSection | null {
+  const items = digest.items.filter(isPinned);
+  return items.length === 0 ? null : { kind: "pinned", heading: "Pinned decisions", items };
+}
+
+/** The digest's items without the pinned ones, which `pinnedSection` lists first. */
+export function unpinnedItems(digest: Digest): DigestItem[] {
+  return digest.items.filter((i) => !isPinned(i));
+}
+
+/** The digest's open items grouped in its order, pinned decisions first; merged cards are left to `mergedLine`. */
 export function digestSections(digest: Digest): DigestSection[] {
-  return sectionsOf(digest.items, ["decision", "action", "failure", "parked", "note"]);
+  const pinned = pinnedSection(digest);
+  const rest = sectionsOf(unpinnedItems(digest), ["decision", "action", "failure", "parked", "note"]);
+  return pinned ? [pinned, ...rest] : rest;
 }
 
 export interface DigestPageSections {
+  /** Pinned decisions, shown before everything else. */
+  pinned: DigestSection | null;
   /** Failures and parked cards. */
   exceptions: DigestSection[];
   /** Actions and notes, collapsed; merged cards are left to `mergedLine`. */
@@ -41,15 +58,49 @@ export interface DigestPageSections {
 
 /** The digest page below its Decisions section, which lists every decision item (`decisionGroups`). */
 export function digestPageSections(digest: Digest): DigestPageSections {
-  const exceptions = sectionsOf(digest.items, ["failure", "parked"]);
-  const routine = sectionsOf(digest.items, ["action", "note"]);
+  const rest = unpinnedItems(digest);
+  const exceptions = sectionsOf(rest, ["failure", "parked"]);
+  const routine = sectionsOf(rest, ["action", "note"]);
   const merged = digest.items.filter((i) => i.kind === "merged").length;
-  return { exceptions, routine, routineCount: routine.reduce((n, s) => n + s.items.length, merged) };
+  return {
+    pinned: pinnedSection(digest),
+    exceptions,
+    routine,
+    routineCount: routine.reduce((n, s) => n + s.items.length, merged),
+  };
 }
 
-/** How many items still wait for the user's audit. */
+/** How many items still wait for the user's audit: expired items are not open. */
 export function auditCount(digest: Digest | undefined): number {
-  return digest?.items.length ?? 0;
+  return digest?.items.filter((i) => !i.expired).length ?? 0;
+}
+
+/** The weekly summary of old provisional decisions, or null when the digest carries none. */
+export function oldProvisionalLine(digest: Digest): string | null {
+  const old = digest.oldProvisional;
+  if (!old) return null;
+  return `${old.count} provisional decision${old.count === 1 ? "" : "s"} older than a week`;
+}
+
+/** Accept every old provisional decision after a confirmation. Resolves false when there is none or the user cancels. */
+export async function acceptOldProvisional(
+  project: string,
+  digest: Digest,
+  deps: Pick<DigestDeps, "confirm" | "request">,
+): Promise<boolean> {
+  const old = digest.oldProvisional;
+  if (!old || old.items.length === 0) return false;
+  if (!deps.confirm(`Accept ${old.items.length} provisional decisions older than a week?`)) return false;
+  await deps.request("POST", `/api/projects/${encodeURIComponent(project)}/digest/accept`, {
+    items: old.items,
+  });
+  return true;
+}
+
+/** The old provisional decisions' items, for the per-item swap. */
+export function oldProvisionalItems(digest: Digest): DigestItem[] {
+  const ids = new Set(digest.oldProvisional?.items ?? []);
+  return digest.items.filter((i) => ids.has(i.id) && !i.expired);
 }
 
 /** The home shows a project's digest by itself only while its latest one is unopened and has something in it. */

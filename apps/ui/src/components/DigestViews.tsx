@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../lib/api";
 import {
+  acceptOldProvisional,
   acknowledgeAll,
   actOnItem,
   auditCount,
@@ -13,8 +14,11 @@ import {
   digestSections,
   markDigestOpened,
   mergedLine,
+  oldProvisionalItems,
+  oldProvisionalLine,
   ratesLine,
   showDigestOnHome,
+  unpinnedItems,
 } from "../lib/digest";
 import { CardLinks, CardText } from "./CardLink";
 import { DecisionList } from "./DecisionList";
@@ -71,6 +75,7 @@ function useDigestActions(project: string) {
     error,
     act: (item: DigestItem, verb: "accept" | "swap" | "undo" | "acknowledge") =>
       void run(() => actOnItem(project, item, verb, deps)),
+    acceptOld: (digest: Digest) => void run(() => acceptOldProvisional(project, digest, deps)),
     acknowledgeAll: () => void run(() => acknowledgeAll(project, deps)),
     /** An action on a decision's record, for one with no digest item to act on. */
     run: (action: (d: typeof deps) => Promise<unknown>) => void run(() => action(deps)),
@@ -85,6 +90,11 @@ function Items({ items, actions }: { items: DigestItem[]; actions: Actions }) {
       {items.map((item) => (
         <li key={item.id} className="rounded-xl border border-border bg-surface p-3 text-sm">
           <p className="break-words">
+            {item.expired && (
+              <span className="mr-2 rounded-full border border-border px-1.5 text-xs text-muted">
+                Expired
+              </span>
+            )}
             <CardText text={item.title} />
           </p>
           {item.detail && (
@@ -126,6 +136,47 @@ function Sections({ sections, actions }: { sections: DigestSection[]; actions: A
       <Items items={section.items} actions={actions} />
     </section>
   ));
+}
+
+/** The weekly summary of old provisional decisions, with a batch accept and the per-item swap. */
+function OldProvisional({ digest, actions }: { digest: Digest; actions: Actions }) {
+  const line = oldProvisionalLine(digest);
+  if (!line) return null;
+  const items = oldProvisionalItems(digest).filter((i) => i.verbs.includes("swap"));
+  return (
+    <section className="mb-3 rounded-xl border border-border p-3 text-sm">
+      <p className="flex items-center gap-3">
+        <span className="font-semibold">{line}</span>
+        <button
+          type="button"
+          disabled={actions.busy}
+          onClick={() => actions.acceptOld(digest)}
+          className={ACTION}
+        >
+          Accept all
+        </button>
+      </p>
+      {items.length > 0 && (
+        <ul className="mt-2 flex flex-col gap-1">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center gap-3">
+              <span className="min-w-0 flex-1 break-words">
+                <CardText text={item.title} />
+              </span>
+              <button
+                type="button"
+                disabled={actions.busy}
+                onClick={() => actions.act(item, "swap")}
+                className={ACTION}
+              >
+                Swap
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 /** The sidebar's Digest entry, with how many items still wait for an audit. */
@@ -172,6 +223,7 @@ export function HomeDigest({ project }: { project: string }) {
           </p>
         )}
         {d.items.length === 0 && <p className="text-muted">Nothing waits for you.</p>}
+        <OldProvisional digest={d} actions={actions} />
         <Sections sections={digestSections(d)} actions={actions} />
         {merged && (
           <p className="px-1 text-muted">
@@ -225,9 +277,11 @@ export function DigestBody({ project }: { project: string }) {
         )}
         {digest.isPending && <p className="text-muted">Loading…</p>}
         {d && d.items.length === 0 && <p className="mb-3 text-muted">Nothing waits for you.</p>}
+        {page?.pinned && <Sections sections={[page.pinned]} actions={actions} />}
+        {d && <OldProvisional digest={d} actions={actions} />}
         <DecisionList
           project={project}
-          items={d?.items ?? []}
+          items={d ? unpinnedItems(d) : []}
           busy={actions.busy}
           onItem={actions.act}
           onRecord={actions.run}
