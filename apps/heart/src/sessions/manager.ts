@@ -53,6 +53,9 @@ import { ChatStore } from "./chats";
 import { withQuestions } from "./protocol";
 import { DeferredAgent, StartLimiter } from "./start-limiter";
 
+/** The id under which a card's pinned model rests after an availability failure. */
+const pinId = (pin: ModelOverride) => `pin:${pin.runtime}:${pin.model}`;
+
 export interface StartSession {
   project: string | null;
   kind: SessionKind;
@@ -396,7 +399,7 @@ export class SessionManager {
    */
   private pinnedModel(spec: StartSession): {
     usable: boolean;
-    chosen: { runtime: RuntimeId; tier: Tier; model: string; effort: Effort | null };
+    chosen: ResolvedRole;
     note: string | null;
   } | null {
     const pin = spec.modelOverride;
@@ -404,11 +407,17 @@ export class SessionManager {
     const settings = this.deps.settings.get();
     const config = settings.runtimes[pin.runtime];
     const effort = pin.effort && supportsEffort(pin.runtime) ? pin.effort : null;
-    const chosen = {
+    // The pinned model rests under its own id, so a failure of it sends the work to the matrix (failOver).
+    const ai = pinId(pin);
+    const chosen: ResolvedRole = {
+      ai,
+      family:
+        settings.ais.find((e) => e.runtime === pin.runtime && e.model === pin.model)?.family ?? pin.runtime,
       runtime: pin.runtime,
-      tier: TIERS.find((t) => config.tiers[t] === pin.model) ?? ("standard" as Tier),
+      tier: TIERS.find((t) => config.tiers[t] === pin.model) ?? "standard",
       model: pin.model,
       effort,
+      sameFamily: false,
     };
     let why: string | null = null;
     if (!config.enabled) why = `the ${pin.runtime} runtime is off`;
@@ -416,6 +425,7 @@ export class SessionManager {
     else if (EXECUTOR_ROLES.includes(spec.role) && !(this.deps.isolated ?? (() => true))(pin.runtime))
       why = `${pin.runtime} has not passed the isolation test`;
     else if (
+      this.cooldowns.cooling(ai) ||
       settings.ais.some(
         (e) => e.runtime === pin.runtime && e.model === pin.model && this.cooldowns.cooling(e.id),
       )
@@ -441,6 +451,9 @@ export class SessionManager {
     until: Date,
     cause: AvailabilityCause,
   ): void {
+    // A model pinned by a card is not in the catalogue: it rests under its own id.
+    this.cooldowns.rest(route.ai, until);
+    this.deps.db.kvSet(`${REST_CAUSE}${route.ai}`, cause);
     for (const e of this.deps.settings.get().ais)
       if (e.id === route.ai || (e.runtime === route.runtime && e.model === route.model)) {
         this.cooldowns.rest(e.id, until);
@@ -514,7 +527,7 @@ export class SessionManager {
     const pinned = spec.override ? null : this.pinnedModel(spec);
     const cell = spec.override || pinned?.usable ? null : this.cellFor(spec);
     if (cell) this.restUninstalled(cell);
-    const route = cell ? toResolved(settings, cell) : null;
+    const route = cell ? toResolved(settings, cell) : pinned?.usable ? pinned.chosen : null;
     // A switch to another runtime or tier picks that tier's model at the runtime's default effort.
     const chosen = spec.override
       ? {
@@ -522,9 +535,7 @@ export class SessionManager {
           model: settings.runtimes[spec.override.runtime].tiers[spec.override.tier],
           effort: null,
         }
-      : pinned?.usable
-        ? pinned.chosen
-        : route;
+      : route;
     if (!chosen) throw new Error(`no AI for role "${spec.role}"`);
     const { runtime, model, effort } = chosen;
     const adapter = this.deps.adapters[runtime];

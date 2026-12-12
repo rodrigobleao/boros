@@ -780,6 +780,46 @@ describe("routing on the AI list (ADR 0031)", () => {
     sessions.end(s.id);
   });
 
+  it("moves a pinned fang whose model is unavailable to the matrix, and starts later ones there too (UI-50)", async () => {
+    const { sessions, fake } = manager({
+      unavailable: (opts) => (opts.model === "pinned-x" ? "auth" : undefined),
+    });
+    const pin = { runtime: "fake" as const, model: "pinned-x" };
+    const spec = (id?: string) => ({
+      project: "app",
+      kind: "fang" as const,
+      role: "fang" as const,
+      risk: "high" as const,
+      title: "fang",
+      cardId: "APP-1",
+      cwd: tempDir("session-pin-failover"),
+      level: "executor" as const,
+      instructions: "",
+      readDirs: [],
+      skillDirs: [],
+      allowWebSearch: false,
+      modelOverride: pin,
+      ...(id ? { id } : {}),
+    });
+    const s = sessions.start(spec());
+    expect(fake.sessions.map((o) => o.model)).toEqual(["pinned-x"]);
+    const turn = await sessions.send(s.id, "work", "heart");
+    expect(turn.unavailable).toEqual({ cause: "auth", resetsAt: null });
+    const switched = sessions.failOver(s.id, turn.unavailable ?? { cause: "auth", resetsAt: null });
+    expect(switched).toMatchObject({ cause: "auth", to: { ai: "fake-a" } });
+    expect(fake.sessions.map((o) => o.model)).toEqual(["pinned-x", "fake-a-model"]);
+    sessions.end(s.id);
+    const again = sessions.start(spec());
+    expect(fake.sessions.map((o) => o.model)).toEqual(["pinned-x", "fake-a-model", "fake-a-model"]);
+    expect(
+      sessions
+        .messages(again.id)
+        .map((m) => m.text)
+        .join("\n"),
+    ).toContain("pinned-x");
+    sessions.end(again.id);
+  });
+
   it("rests an AI refused for quota until the provider's reset time", async () => {
     const resetsAt = "2026-12-08T15:00:00.000Z";
     const { sessions, start } = manager({ quota: () => ({ resetsAt }) });
