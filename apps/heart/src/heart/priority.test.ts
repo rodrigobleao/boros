@@ -158,7 +158,7 @@ describe("set_priority (HEART-136)", () => {
     );
   });
 
-  it("rejects the whole action naming unknown, done, cancelled and running cards, and changes nothing", async () => {
+  it("changes the cards it can and lists the unknown, done, cancelled and running ones as skipped", async () => {
     const action = {
       action: "set_priority",
       reason: "reorder",
@@ -179,6 +179,28 @@ describe("set_priority (HEART-136)", () => {
       ],
       action,
     );
+    await t.say();
+    expect(t.card("APP-1")?.priority).toBe("high");
+    expect(t.card("APP-1")?.rank).toBe(1);
+    expect(t.card("APP-2")?.priority).not.toBe("high");
+    const note = t.said().find((m) => m.includes("Skipped"));
+    expect(note).toContain("Set the priority of APP-1");
+    expect(note).toContain("unknown: APP-9");
+    expect(note).toContain("done: APP-2");
+    expect(note).toContain("cancelled: APP-3");
+    expect(note).toContain("APP-4 (in_progress)");
+  });
+
+  it("changes nothing when every card it names is unknown or finished", async () => {
+    const action = {
+      action: "set_priority",
+      reason: "reorder",
+      cards: [
+        { card: "APP-2", priority: "high" },
+        { card: "APP-9", priority: "high" },
+      ],
+    };
+    const t = await headWith([{ id: "APP-1" }, { id: "APP-2", status: "done" }], action);
     const before = t.priorities();
     await t.say();
     expect(t.priorities()).toEqual(before);
@@ -186,8 +208,6 @@ describe("set_priority (HEART-136)", () => {
     const failure = t.said().find((m) => m.includes("set_priority changed nothing"));
     expect(failure).toContain("unknown: APP-9");
     expect(failure).toContain("done: APP-2");
-    expect(failure).toContain("cancelled: APP-3");
-    expect(failure).toContain("APP-4 (in_progress)");
   });
 
   /**

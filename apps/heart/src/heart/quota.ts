@@ -1,12 +1,23 @@
-import type { RuntimeId } from "@boros/shared";
+import type { RuntimeId, SessionInfo } from "@boros/shared";
+import { z } from "zod";
 import type { Refuse } from "../events/system";
 import { eatLockedReason } from "../feast/economy";
 import { type QuotaWindow, windowText } from "../feast/usage";
 import type { Heart } from "../heart";
-import type { PauseMatch } from "../interviews/queue";
+import type { PauseMatch, QuotaPause } from "../interviews/queue";
 import type { QuotaReading, RuntimeAdapter } from "../runtimes/types";
 import type { SessionManager } from "../sessions/manager";
 import { QUOTA_READ_MAX_AGE_MS, type ResearchRun } from "./support";
+
+/** kv key prefix of a head chat's message waiting for quota (FIX-242). */
+const HEAD_PAUSE = "head-quota:";
+const StoredHeadPause = z.object({
+  runtime: z.string(),
+  window: z.enum(["session", "weekly"]),
+  retryAt: z.string(),
+  since: z.string(),
+  message: z.string(),
+});
 
 /** Research sessions and waits for a runtime's quota, and waking what waited. */
 export class HeartQuota {
@@ -162,6 +173,7 @@ export class HeartQuota {
     this.wakeResearch({ runtime, window });
     this.wakeJudges({ runtime, window });
     this.wakeInterviews({ runtime, window });
+    this.wakeHeads({ runtime, window });
     const why = `The ${window === "weekly" ? "weekly" : "session"} window of ${runtime} reset`;
     const projects = this.projects.list().map((p) => p.slug);
     if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
@@ -177,6 +189,7 @@ export class HeartQuota {
     this.wakeResearch({ runtime, window });
     this.wakeJudges({ runtime, window });
     this.wakeInterviews({ runtime, window });
+    this.wakeHeads({ runtime, window });
     const why = `${runtime} accepts work again`;
     const projects = this.projects.list().map((p) => p.slug);
     if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
@@ -236,6 +249,120 @@ export class HeartQuota {
       );
   }
 
+  /**
+   * A head chat's message the runtime refused for quota (FIX-242): kept in the state database until the window
+   * resets or the next try (`feast.quotaRetryMinutes`), then sent again by the heart. Only the chat's heads: an
+   * interview of lick all has its own pause. False when the chat is no head's.
+   */
+  pauseHead(
+    this: Heart,
+    info: SessionInfo,
+    refusal: { runtime: string; window: QuotaWindow; resetsAt: string | null },
+    message: string,
+    previous?: QuotaPause | null,
+  ): boolean {
+    if (info.kind !== "head") return false;
+    const now = this.now().getTime();
+    const minutes = this.d.settings.get().feast.quotaRetryMinutes;
+    const resets = refusal.resetsAt ? Date.parse(refusal.resetsAt) : Number.NaN;
+    const untilReset = Number.isFinite(resets)
+      ? Math.max(0, resets - now) + (this.d.quotaMarginMs ?? 60_000)
+      : minutes * 60_000;
+    const pause: QuotaPause = {
+      runtime: refusal.runtime,
+      window: refusal.window,
+      retryAt: new Date(now + Math.min(untilReset, minutes * 60_000)).toISOString(),
+      since: previous?.since ?? new Date(now).toISOString(),
+      message,
+    };
+    this.d.db.kvSet(`${HEAD_PAUSE}${info.id}`, JSON.stringify(pause));
+    if (!previous) {
+      const at = new Date(now + untilReset).toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      this.sessionMessage(
+        info.project,
+        info.id,
+        `Paused: the runtime's ${refusal.window} quota is used up. boros sends your message again by itself at ${at}; it tries again every ${minutes} minutes in case it resets early.`,
+      );
+    }
+    return true;
+  }
+
+  /** End a head chat's pause, if it has one, and return it. */
+  unpauseHead(this: Heart, sessionId: string): QuotaPause | null {
+    const stored = this.headPauses().find((p) => p.sessionId === sessionId);
+    if (!stored) return null;
+    this.d.db.run("DELETE FROM kv WHERE key = ?", `${HEAD_PAUSE}${sessionId}`);
+    const { sessionId: _id, ...pause } = stored;
+    return pause;
+  }
+
+  /** The head chats whose message waits for quota. */
+  headPauses(this: Heart): Array<QuotaPause & { sessionId: string }> {
+    return this.d.db
+      .all<{ key: string; value: string }>("SELECT key, value FROM kv WHERE key LIKE ?", `${HEAD_PAUSE}%`)
+      .flatMap((row) => {
+        try {
+          return [
+            { ...StoredHeadPause.parse(JSON.parse(row.value)), sessionId: row.key.slice(HEAD_PAUSE.length) },
+          ];
+        } catch (e) {
+          this.d.log?.warn(`unreadable quota pause of head chat ${row.key}: ${String(e)}`);
+          return [];
+        }
+      });
+  }
+
+  /** Make the matching head pauses due now; returns the chats. */
+  wakeHeads(this: Heart, match: PauseMatch): string[] {
+    const retryAt = this.now().toISOString();
+    const woken = this.headPauses().filter((p) =>
+      "project" in match
+        ? this.sessions.get(p.sessionId)?.project === match.project
+        : p.runtime === match.runtime && p.window === match.window,
+    );
+    for (const { sessionId, ...pause } of woken)
+      this.d.db.kvSet(`${HEAD_PAUSE}${sessionId}`, JSON.stringify({ ...pause, retryAt }));
+    if (woken.length > 0) void Promise.resolve().then(() => this.continuePausedHeads());
+    return woken.map((p) => p.sessionId);
+  }
+
+  /** Send every head chat whose quota pause is due its message again, in the background; it answers once. */
+  continuePausedHeads(this: Heart): void {
+    const now = this.now().getTime();
+    for (const { sessionId, ...pause } of this.headPauses()) {
+      if (Date.parse(pause.retryAt) > now || this.unpausing.has(sessionId)) continue;
+      const info = this.sessions.get(sessionId);
+      if (!info || info.state === "ended" || info.chat?.archivedAt) {
+        this.d.db.run("DELETE FROM kv WHERE key = ?", `${HEAD_PAUSE}${sessionId}`);
+        continue;
+      }
+      this.unpausing.add(sessionId);
+      const send = async () => {
+        try {
+          await this.headTurn(
+            this.sessions.isLive(sessionId) ? info : this.reviveChat(sessionId),
+            `The runtime's quota stopped your last turn: continue it where it stopped. The message you were answering:\n\n${pause.message}`,
+            "heart",
+            { resuming: pause },
+          );
+        } catch (e) {
+          const retry = this.d.settings.get().feast.quotaRetryMinutes * 60_000;
+          this.d.db.kvSet(
+            `${HEAD_PAUSE}${sessionId}`,
+            JSON.stringify({ ...pause, retryAt: new Date(now + retry).toISOString() }),
+          );
+          throw e;
+        } finally {
+          this.unpausing.delete(sessionId);
+        }
+      };
+      this.inBackground(send(), `continuing a head chat after a quota pause`);
+    }
+  }
+
   /** End matching interview pauses now; returns their cards. */
   wakeInterviews(this: Heart, match: PauseMatch): string[] {
     const cards = this.interviews.wake(match);
@@ -270,7 +397,10 @@ export class HeartQuota {
       ...this.wakeResearch({ project: project.slug }),
       ...this.wakeJudges({ project: project.slug }),
     ];
-    const interviews = this.wakeInterviews({ project: project.slug });
+    const interviews = [
+      ...this.wakeInterviews({ project: project.slug }),
+      ...this.wakeHeads({ project: project.slug }).map(() => "a head chat"),
+    ];
     const eat = this.economy.eatState(project.slug);
     const quotaEat = eat.state === "paused" && eat.reason === "usage";
     if (cards.length === 0 && interviews.length === 0 && !quotaEat)

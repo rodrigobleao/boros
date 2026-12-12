@@ -212,6 +212,11 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   `promote_card`, `reply_fang`, `reply_reviewer`) is resolved the same way before the action runs (HEART-152,
   HEART-156). An unknown reference, or
   a bare `#12` that two repositories of the project have, is rejected with the reason, which the head is told.
+  A head's batch does not stall on one failure (FIX-242): `set_priority` changes the backlog or Ready cards it can and
+  lists the skipped ones with their status; a `cancel_card` depends on a failed action only through its own card, not
+  through a card its reason mentions; a batch that ends with a failed or not-run action gives the head one
+  heart-initiated turn with the failures; and a head chat message refused for quota is stored (kv `head-quota:<session>`)
+  and sent again by the tick after the window resets (`HeartQuota.pauseHead`, `continuePausedHeads`).
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's

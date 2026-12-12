@@ -575,8 +575,9 @@ export class HeartActions {
 
   /**
    * set_priority (HEART-136): the priority and rank of several backlog or Ready cards, each issue rewritten, in one
-   * undo entry. An unknown, finished or running card refuses the whole action before anything changes; a write that
-   * fails puts back the cards already written. Resolves with the note for the head.
+   * undo entry. An unknown, finished or running card is skipped and listed with its status (FIX-242); only when
+   * none can change does the action fail. A write that fails puts back the cards already written. Resolves with
+   * the note for the head.
    */
   async setPriorities(
     this: Heart,
@@ -601,14 +602,14 @@ export class HeartActions {
           updated: withPriorityChange(card, { priority: want.priority, rank: want.rank }),
         });
     }
-    if (refused.size > 0)
-      throw new Error(
-        `set_priority changed nothing: ${[...refused].map(([why, ids]) => `${why}: ${ids.join(", ")}`).join("; ")}`,
-      );
+    const skippedText = [...refused].map(([why, ids]) => `${why}: ${ids.join(", ")}`).join("; ");
+    if (wanted.length === 0 && refused.size > 0)
+      throw new Error(`set_priority changed nothing: ${skippedText}`);
+    const skipped = refused.size > 0 ? ` Skipped, not in the backlog or Ready (${skippedText}).` : "";
     const changing = wanted.filter(({ card, updated }) => !samePriority(card, updated));
     const listed = (cards: Card[]): string => cards.map((c) => `${c.id} ${priorityText(c)}`).join(", ");
     if (changing.length === 0)
-      return `${listed(wanted.map((w) => w.card))} already hold these priorities: set_priority had nothing left to do.`;
+      return `${listed(wanted.map((w) => w.card))} already hold these priorities: set_priority had nothing left to do.${skipped}`;
     // Each write starts from the card as cached right now and changes only its priority and rank (FIX-131): the
     // scheduler may start or change a listed card while earlier issues are written, and a copy read before those
     // writes would put back its old status.
@@ -663,7 +664,7 @@ export class HeartActions {
       describeAction(action),
       changing.map((c) => c.card),
     );
-    return `Set the priority of ${listed(saved)}.${auditNote([entry.id])}`;
+    return `Set the priority of ${listed(saved)}.${skipped}${auditNote([entry.id])}`;
   }
 
   /** A card action a head ran without waiting goes in the undo log and the project's digest (ADR 0026). */

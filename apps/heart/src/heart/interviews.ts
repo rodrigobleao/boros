@@ -130,7 +130,7 @@ export class HeartInterviews {
     opts: { round?: number; resuming?: QuotaPause; reporting?: boolean } = {},
   ): Promise<void> {
     this.headTurns.set(info.id, (this.headTurns.get(info.id) ?? 0) + 1);
-    const paused = this.interviews.unpause(info.id) ?? opts.resuming;
+    const paused = this.interviews.unpause(info.id) ?? this.unpauseHead(info.id) ?? opts.resuming;
     const message = opts.resuming?.message ?? text;
     const refreshing = this.syncHeadCheckout(info);
     if (refreshing) await refreshing;
@@ -143,12 +143,14 @@ export class HeartInterviews {
     if (turn.quota) {
       const refusal = { runtime: info.runtime, ...turn.quota };
       if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
+      if (this.pauseHead(info, refusal, message, paused)) return;
     }
     if (paused) {
       // A try that failed for another reason answered nothing either: it stays paused until the next one.
       if (turn.isError) {
         const refusal = { runtime: info.runtime, window: paused.window, resetsAt: null };
         if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
+        if (this.pauseHead(info, refusal, message, paused)) return;
       } else this.quotaRestored(info.runtime, paused.window, new Date(paused.since));
     }
     await this.handleHeadOutput(info.project, turn.text, info.id, opts.round, opts.reporting);
