@@ -28,6 +28,23 @@ export const HealthReport = z.object({
     state: z.enum(["idle", "updating"]),
     /** While running work drains, when it is checkpointed so the restart goes ahead. */
     drainDeadline: z.iso.datetime().nullable(),
+    /**
+     * A version boros refused to run (kv `update.blocked`: it did not install, load or build, or it was rolled back),
+     * while the heart keeps running an older one (HEART-159); null when none is. Absent from older hearts.
+     */
+    blocked: z
+      .object({
+        /** The refused version: its tag, or its short commit. */
+        name: z.string().min(1),
+        commit: z.string().min(1),
+        /** The version the heart keeps running; null when unknown. */
+        running: z.string().nullable(),
+        /** The step that failed, in one line; null when unknown. */
+        why: z.string().nullable(),
+        since: z.iso.datetime().nullable(),
+      })
+      .nullable()
+      .optional(),
   }),
   /** Cards running work that a restart would interrupt (not those awaiting approval). */
   runningCards: z.number().int().nonnegative(),

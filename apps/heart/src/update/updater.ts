@@ -745,13 +745,28 @@ export class Updater {
     );
     if (prepared === null) return "busy";
     if (!prepared.ok)
-      return { ok: false, why: `it cannot prepare ${dir} at ${tag}: ${prepared.why}`, output: "", again: true };
+      return {
+        ok: false,
+        why: `it cannot prepare ${dir} at ${tag}: ${prepared.why}`,
+        output: "",
+        again: true,
+      };
     const r = await (this.d.install ?? pnpmInstall)(dir);
     if (!r.ok)
-      return { ok: false, why: `pnpm install failed for ${tag}: ${r.output.slice(-200)}`, output: r.output, again: false };
+      return {
+        ok: false,
+        why: `pnpm install failed for ${tag}: ${r.output.slice(-200)}`,
+        output: r.output,
+        again: false,
+      };
     const s = await (this.d.smoke ?? smokeTest)(dir);
     if (!s.ok)
-      return { ok: false, why: `the new heart does not load: ${s.output.slice(-200)}`, output: s.output, again: false };
+      return {
+        ok: false,
+        why: `the new heart does not load: ${s.output.slice(-200)}`,
+        output: s.output,
+        again: false,
+      };
     return { ok: true };
   }
 
@@ -1001,7 +1016,8 @@ export class Updater {
       why: o.why,
       at: new Date(this.now()),
     });
-    const taken = this.refusals?.({ from: o.from, to: o.to, name: o.toName, step: o.why, log: o.output }) ?? false;
+    const taken =
+      this.refusals?.({ from: o.from, to: o.to, name: o.toName, step: o.why, log: o.output }) ?? false;
     if (taken) return "failed";
     return this.fail(
       `${o.why}. boros keeps running ${o.fromName}; ${o.toName} is not retried. Start a rescue to fix it.`,
@@ -1031,6 +1047,39 @@ export class Updater {
       why: facts?.why ?? null,
       since: facts?.since ?? null,
     };
+  }
+
+  /**
+   * How far a heart on the release checkout lags behind the newest release tag (blocked or not), and since when it
+   * has been seen behind that tag; null when it runs the newest, or does not run from the release checkout. Reads the
+   * local tags only: the updater fetches them. The first sighting is kept in kv, so a restart does not reset it.
+   */
+  async releaseLag(): Promise<ReleaseLag | null> {
+    if (!this.onRelease()) return null;
+    const git = new Git(this.d.repoDir);
+    if (this.bootCommit === null) {
+      this.bootCommit = await git.head();
+      this.bootTag = await headTag(git);
+    }
+    const newest = newestRelease(await localTags(git), []);
+    if (!newest || !isNewer(newest, this.bootTag)) {
+      if (this.d.kvGet(RELEASE_LAG_KEY)) this.d.kvSet(RELEASE_LAG_KEY, "");
+      return null;
+    }
+    let stored: z.infer<typeof StoredLag> | null = null;
+    try {
+      const raw = this.d.kvGet(RELEASE_LAG_KEY);
+      const parsed = StoredLag.safeParse(raw ? JSON.parse(raw) : null);
+      stored = parsed.success ? parsed.data : null;
+    } catch {
+      // A damaged record only loses when the lag was first seen: it starts again now.
+      stored = null;
+    }
+    if (stored?.newest !== newest) {
+      stored = { newest, since: this.now() };
+      this.d.kvSet(RELEASE_LAG_KEY, JSON.stringify(stored));
+    }
+    return { running: this.bootTag, newest, since: stored.since };
   }
 
   /** A newer version is about to run: whatever was blocked before is behind it now. */
