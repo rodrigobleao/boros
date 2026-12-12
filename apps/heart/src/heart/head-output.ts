@@ -81,7 +81,7 @@ export class HeartHeadOutput {
       await this.retryActions(autonomous, failures, retry, round);
     else if (
       headId &&
-      (results.length > 0 || (failures.length > 0 && !reporting && round < AUTONOMOUS_ROUNDS))
+      (results.length > 0 || (failures.length > 0 && !autonomous && !reporting && round < AUTONOMOUS_ROUNDS))
     )
       await this.reportCommands(headId, results, round, failures);
     if (batch && results.length > 0) this.settleBatch(batch);
