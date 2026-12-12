@@ -43,22 +43,34 @@ function setup(quietMinutes = 30) {
   const clock = { minute: 0 };
   const now = () => new Date(T0 + clock.minute * 60_000);
   const events = new EventLog(db, { now });
-  const registry = new DetectorRegistry<DetectorInput>((e) => {
-    throw e;
+  const build = () => ({
+    registry: new DetectorRegistry<DetectorInput>((e) => {
+      throw e;
+    }),
+    incidents: new Incidents({ db, events, now, quietMinutes: () => quietMinutes }),
   });
-  const incidents = new Incidents({ db, events, now, quietMinutes: () => quietMinutes });
-  /** One tick at `minute`: the registry runs, then incidents follow its pass. */
-  const tick = (minute: number) => {
-    clock.minute = minute;
-    const pass = registry.run({ now: now(), events: [] });
-    return incidents.follow(pass, registry.open());
-  };
   const logged = (): LoggedEvent[] =>
     events
       .after(0, 500)
       .map((e) => e.event)
       .filter((e): e is LoggedEvent => e !== null && e.kind === "incident.changed");
-  return { db, registry, incidents, tick, logged };
+  const t = {
+    db,
+    ...build(),
+    logged,
+    /** One tick at `minute`: the registry runs, then incidents follow its pass. */
+    tick: (minute: number) => {
+      clock.minute = minute;
+      const pass = t.registry.run({ now: now(), events: [] });
+      return t.incidents.follow(pass, t.registry.open());
+    },
+    /** A heart restart: a new registry, empty, with `detector`, and new incidents over the same database. */
+    restart: (detector: Detector) => {
+      Object.assign(t, build());
+      t.registry.register(detector);
+    },
+  };
+  return t;
 }
 
 describe("incidents", () => {
@@ -225,5 +237,58 @@ describe("incidents", () => {
     t.tick(1);
     t.tick(2);
     expect(() => t.incidents.mark(id, "mitigating")).toThrow(/resolved/);
+  });
+
+  it("does not count a problem that never went away as a new occurrence after a restart", () => {
+    const t = setup();
+    const f = fake();
+    t.registry.register(f.detector);
+    t.tick(0);
+    t.restart(f.detector);
+    t.tick(5);
+    t.tick(6);
+    expect(t.incidents.open()).toEqual([
+      expect.objectContaining({ count: 1, state: "open", quietSince: null }),
+    ]);
+  });
+
+  it("never takes an incident whose signal the restarted registry does not hold as quiet", () => {
+    const t = setup(30);
+    const f = fake();
+    t.registry.register(f.detector);
+    t.tick(0);
+    // The heart restarts; the detector no longer detects the problem but its quiet check was never asked.
+    f.state.firing = false;
+    t.restart(f.detector);
+    t.tick(5);
+    t.tick(60);
+    expect(t.incidents.open()).toEqual([
+      expect.objectContaining({ count: 1, state: "open", quietSince: null }),
+    ]);
+    // The detector raises it again, then its quiet check holds: only then does the quiet time start.
+    f.state.firing = true;
+    t.tick(61);
+    f.state.firing = false;
+    f.state.quiet = true;
+    t.tick(62);
+    t.tick(91);
+    expect(t.incidents.open()).toHaveLength(1);
+    t.tick(92);
+    expect(t.incidents.open()).toEqual([]);
+  });
+
+  it("keeps the quiet time an incident started before a restart", () => {
+    const t = setup(30);
+    const f = fake();
+    t.registry.register(f.detector);
+    t.tick(0);
+    f.state.firing = false;
+    f.state.quiet = true;
+    t.tick(1);
+    t.restart(f.detector);
+    t.tick(30);
+    expect(t.incidents.open()).toHaveLength(1);
+    t.tick(31);
+    expect(t.incidents.open()).toEqual([]);
   });
 });

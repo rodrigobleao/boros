@@ -56,17 +56,22 @@ const MOVES: Record<"mitigating" | "mitigated", readonly IncidentState[]> = {
 
 /**
  * Incidents (HEART-98): one open problem is one incident. A detector's signal opens one, deduplicated by its detector
- * and key; the same problem raised again while it is not resolved raises its count instead (and reopens a mitigated
- * one, whose mitigation did not hold). Once the registry no longer holds its signal (its quiet check held), the
- * incident waits `quietMinutes` more and is resolved only if the problem stayed away. Every state change is an
- * `incident.changed` event, written in the same transaction as the change.
+ * and key. The problem occurring again after it went quiet, while the incident is not resolved, raises its count
+ * instead (and reopens a mitigated one, whose mitigation did not hold). The incident's quiet time starts only when the
+ * registry clears its signal (its quiet check held), and it is resolved only once that lasted `quietMinutes`. Every
+ * state change is an `incident.changed` event, written in the same transaction as the change.
+ *
+ * The registry keeps its signals in memory, the incidents in the database: after a restart the new registry raises a
+ * problem that never went away again, which is the same occurrence (no count). An incident whose signal no registry of
+ * this process holds, and that was not quiet before the restart, is never taken as quiet: it waits for its detector
+ * to raise the problem again and clear it.
  */
 export class Incidents {
   constructor(private readonly d: IncidentsDeps) {}
 
   /**
-   * Follow one pass of the detector registry. `open` is every signal the registry holds after the pass: an unresolved
-   * incident whose signal is not among them is quiet. Returns the state changes it made.
+   * Follow one pass of the detector registry. `open` is every signal the registry holds after the pass. Returns the
+   * state changes it made.
    */
   follow(pass: DetectorPass, open: readonly OpenSignal[]): IncidentChange[] {
     const at = this.d.now();
@@ -81,10 +86,13 @@ export class Incidents {
           changes.push(this.create(signal, now));
           continue;
         }
-        const state = found.state === "mitigated" ? "open" : found.state;
+        // Only a problem that had gone quiet occurs again; one raised again by a restarted registry never went away.
+        const again = found.quietSince !== null;
+        const state = again && found.state === "mitigated" ? "open" : found.state;
         this.d.db.run(
-          `UPDATE incidents SET count = count + 1, severity = ?, summary = ?, evidence = ?, last_seen_at = ?,
+          `UPDATE incidents SET count = count + ?, severity = ?, summary = ?, evidence = ?, last_seen_at = ?,
              quiet_since = NULL, state = ? WHERE id = ?`,
+          again ? 1 : 0,
           signal.severity,
           signal.summary,
           JSON.stringify(signal.evidence),
@@ -94,9 +102,7 @@ export class Incidents {
         );
         if (state !== found.state) changes.push(this.changed(found.id, found.state, state));
       }
-      const held = new Set<string>();
       for (const signal of open) {
-        held.add(id(signal));
         if (raised.has(id(signal))) continue;
         this.d.db.run(
           `UPDATE incidents SET severity = ?, summary = ?, evidence = ?, last_seen_at = ?, quiet_since = NULL
@@ -109,12 +115,17 @@ export class Incidents {
           signal.key,
         );
       }
+      // The registry cleared these signals because their quiet check held: their incidents' quiet time starts.
+      for (const signal of pass.cleared)
+        this.d.db.run(
+          `UPDATE incidents SET quiet_since = COALESCE(quiet_since, ?)
+             WHERE detector = ? AND dedup_key = ? AND state <> 'resolved'`,
+          now,
+          signal.detector,
+          signal.key,
+        );
       for (const incident of this.open()) {
-        if (held.has(id(incident))) continue;
-        if (incident.quietSince === null) {
-          this.d.db.run("UPDATE incidents SET quiet_since = ? WHERE id = ?", now, incident.id);
-          continue;
-        }
+        if (incident.quietSince === null) continue;
         if (at.getTime() - Date.parse(incident.quietSince) < quietMs) continue;
         this.d.db.run(
           "UPDATE incidents SET state = 'resolved', resolved_at = ? WHERE id = ?",

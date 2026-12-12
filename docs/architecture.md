@@ -259,11 +259,15 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
 `HeartIncidents.trackIncidents`, which hands the pass and the registry's open signals to `Incidents.follow`:
 
 - A raised signal opens an incident (table `incidents`) with the signal's detector, dedup key, severity, summary and
-  evidence. A partial unique index keeps at most one unresolved incident per detector and key: the same problem raised
-  again while it is not resolved raises the incident's `count` (and turns a `mitigated` incident back to `open`).
-- An incident whose signal the registry no longer holds (its quiet check held) starts its quiet time; it is resolved
-  only once its detector stayed quiet for `incidents.quietMinutes` (default 30). Seen again before that, the quiet
-  time starts over. A resolved incident is final: the problem coming back later opens a new one.
+  evidence. A partial unique index keeps at most one unresolved incident per detector and key: the problem occurring
+  again after it went quiet, while the incident is not resolved, raises its `count` (and turns a `mitigated` incident
+  back to `open`).
+- An incident's quiet time starts when the registry clears its signal (its quiet check held); it is resolved only
+  once that lasted `incidents.quietMinutes` (default 30). Seen again before that, the quiet time starts over. A
+  resolved incident is final: the problem coming back later opens a new one.
+- The registry's signals live in memory, incidents in the database. After a restart, a problem the new registry raises
+  again without having gone quiet is the same occurrence (no count). An incident no registry of this process holds,
+  and that was not quiet before the restart, is never taken as quiet: it waits for its detector to raise and clear it.
 - States are `open`, `mitigating`, `mitigated` and `resolved` (`INCIDENT_STATES`); `Incidents.mark` moves one to
   `mitigating` or `mitigated`. Every state change is an `incident.changed` event, appended in the same transaction.
 
