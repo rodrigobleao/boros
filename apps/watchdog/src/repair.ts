@@ -1,15 +1,16 @@
 import { execFile } from "node:child_process";
 import {
   chmodSync,
-  existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { LOG_TAIL_LINES, maskSecrets, repairBrief, tailOf } from "./brief";
 import type { CommandOutcome } from "./launchctl";
 import { appendToIncident } from "./restore";
@@ -46,15 +47,20 @@ export type AgentOp =
   | { op: "restore"; name: string }
   | { op: "cleanup" };
 
-/** Runs a program outside the sandbox (git, gh); never rejects. */
-export type Exec = (file: string, args: string[], cwd: string) => Promise<CommandOutcome>;
+/** Runs a program (git, gh, sandbox-exec), with `env` instead of the watchdog's own when given; never rejects. */
+export type Exec = (
+  file: string,
+  args: string[],
+  cwd: string,
+  env?: Record<string, string>,
+) => Promise<CommandOutcome>;
 
-export const exec: Exec = (file, args, cwd) =>
+export const exec: Exec = (file, args, cwd, env) =>
   new Promise((resolve) => {
     execFile(
       file,
       args,
-      { cwd, timeout: 5 * 60_000, maxBuffer: 16 * 1024 * 1024 },
+      { cwd, timeout: 5 * 60_000, maxBuffer: 16 * 1024 * 1024, ...(env ? { env } : {}) },
       (error, stdout, stderr) => {
         if (error)
           resolve({ ok: false, detail: `${String(stderr)}${String(stdout)}`.trim() || error.message });
@@ -112,6 +118,8 @@ interface Run {
  */
 export class RepairAgent {
   private run: Run | null = null;
+  /** The origin URL read from the boros checkout while preparing the working copy. */
+  private origin: string | null = null;
 
   constructor(private readonly d: RepairDeps) {}
 
@@ -160,7 +168,11 @@ export class RepairAgent {
       writeFileSync(briefFile, brief);
       const launch: AgentLaunch = {
         file: this.d.sandboxExec,
-        args: ["-p", repairProfile({ worktree, tmp, deniedReads: this.d.deniedReads }), ...this.d.command],
+        args: [
+          "-p",
+          repairProfile({ writable: [worktree, tmp], deniedReads: this.d.deniedReads }),
+          ...this.d.command,
+        ],
         cwd: worktree,
         env: agentEnv(
           { ...this.agentSecrets(), ...this.d.env },
@@ -177,6 +189,7 @@ export class RepairAgent {
       };
       const seen: RepairSeen = {
         incidentFile,
+        origin: this.origin ?? "",
         startedAt: now.toISOString(),
         dir,
         branch,
@@ -237,6 +250,8 @@ export class RepairAgent {
       return out.detail;
     };
     const url = await must(["remote", "get-url", "origin"], repoDir, `${repoDir} has no origin`);
+    // Recorded before the agent runs: it may rewrite its clone's origin, which is never read again.
+    this.origin = url;
     // A clone, not a linked worktree: a linked one writes its commits into the source repository's own .git.
     await must(["clone", "--quiet", "--shared", "--no-checkout", repoDir, worktree], repoDir, "cannot clone");
     await must(["remote", "set-url", "origin", url], worktree, "cannot set the origin");
@@ -279,13 +294,10 @@ export class RepairAgent {
     for (const name of names) {
       const id = name.slice(0, -".req".length);
       const file = join(requests, name);
-      let text: string;
-      try {
-        text = readFileSync(file, "utf8");
-      } finally {
-        rmSync(file, { force: true });
-      }
-      if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) continue;
+      // The agent writes this folder: never follow a link it left there to a file it may not read.
+      const text = regularFileText(file, 4096);
+      rmSync(file, { force: true });
+      if (text === null || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) continue;
       const op = parseOp(text);
       let answer: string;
       if (!op)
@@ -298,20 +310,73 @@ export class RepairAgent {
           answer = `failed: ${errorText(e)}`;
         }
       }
-      const out = join(ops, "answers", `${id}.txt`);
-      mkdirSync(join(ops, "answers"), { recursive: true });
-      writeFileSync(`${out}.tmp`, `${answer}\n`);
-      renameSync(`${out}.tmp`, out);
+      try {
+        writeAnswer(ops, id, answer);
+      } catch (e) {
+        this.d.log(`cannot answer the repair agent: ${errorText(e)}`);
+      }
     }
+  }
+
+  /**
+   * Copies the agent's branch into a bare repository the watchdog controls (`<repair>/push.git`, outside the agent's
+   * writable paths), so no hook, config or origin the agent wrote in its clone ever runs with the user's credentials.
+   * The copy itself reads the untrusted clone, so it runs under sandbox-exec too, writing only to push.git and without
+   * credentials; then push.git's hooks, config and alternates are replaced by the watchdog's own before any command
+   * with credentials touches it. Returns a git runner on push.git with hooks off.
+   */
+  private async takeBranch(
+    seen: RepairSeen,
+  ): Promise<
+    { ok: true; push: string; run: (args: string[]) => Promise<CommandOutcome> } | { ok: false; why: string }
+  > {
+    if (!seen.origin) return { ok: false, why: "the origin of the boros checkout was not recorded" };
+    const worktree = join(seen.dir, "worktree");
+    const push = join(seen.dir, "push.git");
+    rmSync(push, { recursive: true, force: true });
+    const init = await this.d.exec("git", ["init", "--quiet", "--bare", push], seen.dir);
+    if (!init.ok) return { ok: false, why: `cannot prepare the push repository: ${init.detail}` };
+    const fetched = await this.d.exec(
+      this.d.sandboxExec,
+      [
+        "-p",
+        repairProfile({ writable: [push], deniedReads: this.d.deniedReads }),
+        "git",
+        "-c",
+        "core.hooksPath=/dev/null",
+        `--git-dir=${push}`,
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        worktree,
+        `+refs/heads/${seen.branch}:refs/heads/${seen.branch}`,
+      ],
+      seen.dir,
+      agentEnv(this.d.env, {}),
+    );
+    // Whatever ran in the sandbox may have written push.git's hooks or config: put back the watchdog's own.
+    rmSync(join(push, "hooks"), { recursive: true, force: true });
+    rmSync(join(push, "objects", "info", "alternates"), { force: true });
+    writeFileSync(
+      join(push, "config"),
+      `[core]\n\trepositoryformatversion = 0\n\tbare = true\n[remote "origin"]\n\turl = ${seen.origin}\n`,
+    );
+    if (!fetched.ok)
+      return { ok: false, why: `cannot read the agent's branch ${seen.branch}: ${fetched.detail}` };
+    return {
+      ok: true,
+      push,
+      run: (args) =>
+        this.d.exec("git", ["-c", "core.hooksPath=/dev/null", `--git-dir=${push}`, ...args], seen.dir),
+    };
   }
 
   /** Pushes the agent's commits and opens a pull request, appends the report to the incident, notifies, cleans up. */
   private async finish(seen: RepairSeen, end: AgentEnd): Promise<void> {
-    const worktree = join(seen.dir, "worktree");
     const tmp = join(seen.dir, "tmp");
     const secrets = this.d.secrets();
     const reportFile = join(tmp, "report.md");
-    const written = existsSync(reportFile) ? readFileSync(reportFile, "utf8") : "";
+    const written = regularFileText(reportFile, 1024 * 1024) ?? "";
     const report = maskSecrets(
       written.trim() || end.output.trim() || "(the agent wrote no report)",
       secrets,
@@ -321,54 +386,65 @@ export class RepairAgent {
       : end.exitCode === null
         ? "stopped"
         : `exited with code ${end.exitCode}`;
-    const range = `${seen.base}..refs/heads/${seen.branch}`;
-    const count = await this.d.exec("git", ["rev-list", "--count", range], worktree);
-    const commits = count.ok ? Number(count.detail) || 0 : 0;
+    let commits = 0;
     let pullRequest: string | null = null;
     let problem: string | null = null;
     let patch: string | null = null;
-    if (commits > 0) {
-      const pushed = await this.d.exec(
-        "git",
-        ["push", "--quiet", "origin", `refs/heads/${seen.branch}:refs/heads/${seen.branch}`],
-        worktree,
-      );
-      if (!pushed.ok) {
-        problem = `pushing ${seen.branch} failed: ${pushed.detail}`;
-        const diff = await this.d.exec("git", ["format-patch", "--stdout", range], worktree);
-        patch = diff.ok ? maskSecrets(diff.detail, secrets).slice(0, PATCH_KEPT) : null;
-      } else {
-        const subject = await this.d.exec("git", ["log", "--reverse", "--format=%s", range], worktree);
-        const title =
-          (subject.ok ? subject.detail.split("\n")[0] : "") || `fix: watchdog repair ${seen.branch}`;
-        const bodyFile = join(tmp, "pull-request.md");
-        writeFileSync(
-          bodyFile,
-          `A fix by the boros watchdog's repair agent (ADR 0041), made while the heart was unhealthy. The watchdog never merges it: boros reviews and merges it through its normal gate once the heart is healthy.\n\n## The agent's report\n\n${report}\n`,
-        );
-        const opened = await this.d.exec(
-          "gh",
-          [
-            "pr",
-            "create",
-            "--head",
-            seen.branch,
-            "--base",
-            "main",
-            "--title",
-            title,
-            "--body-file",
+    const taken = await this.takeBranch(seen);
+    if (!taken.ok) problem = taken.why;
+    else {
+      const { push, run } = taken;
+      const range = `${seen.base}..refs/heads/${seen.branch}`;
+      const count = await run(["rev-list", "--count", range]);
+      commits = count.ok ? Number(count.detail) || 0 : 0;
+      if (!count.ok) problem = `cannot read the agent's commits since main: ${count.detail}`;
+      if (commits > 0) {
+        const pushed = await run([
+          "push",
+          "--quiet",
+          "--no-verify",
+          seen.origin,
+          `refs/heads/${seen.branch}:refs/heads/${seen.branch}`,
+        ]);
+        if (!pushed.ok) {
+          problem = `pushing ${seen.branch} failed: ${pushed.detail}`;
+          const diff = await run(["format-patch", "--stdout", range]);
+          patch = diff.ok ? maskSecrets(diff.detail, secrets).slice(0, PATCH_KEPT) : null;
+        } else {
+          const subject = await run(["log", "--reverse", "--format=%s", range]);
+          const title =
+            (subject.ok ? subject.detail.split("\n")[0] : "") || `fix: watchdog repair ${seen.branch}`;
+          const bodyFile = join(push, "pull-request.md");
+          writeFileSync(
             bodyFile,
-          ],
-          worktree,
-        );
-        if (opened.ok) pullRequest = opened.detail.split("\n").filter(Boolean).at(-1) ?? opened.detail;
-        else problem = `${seen.branch} was pushed, but opening its pull request failed: ${opened.detail}`;
+            `A fix by the boros watchdog's repair agent (ADR 0041), made while the heart was unhealthy. The watchdog never merges it: boros reviews and merges it through its normal gate once the heart is healthy.\n\n## The agent's report\n\n${report}\n`,
+          );
+          const repo = githubRepo(seen.origin);
+          const opened = await this.d.exec(
+            "gh",
+            [
+              "pr",
+              "create",
+              ...(repo ? ["--repo", repo] : []),
+              "--head",
+              seen.branch,
+              "--base",
+              "main",
+              "--title",
+              title,
+              "--body-file",
+              bodyFile,
+            ],
+            push,
+          );
+          if (opened.ok) pullRequest = opened.detail.split("\n").filter(Boolean).at(-1) ?? opened.detail;
+          else problem = `${seen.branch} was pushed, but opening its pull request failed: ${opened.detail}`;
+        }
       }
     }
     const outcome =
       commits === 0
-        ? "no commits: nothing was pushed"
+        ? `no commits: nothing was pushed${problem ? ` (${problem})` : ""}`
         : pullRequest
           ? `${commits} commit${commits === 1 ? "" : "s"} on ${seen.branch}, pull request ${pullRequest}`
           : (problem ?? "");
@@ -441,6 +517,41 @@ done
 cat "$ops/answers/$id.txt"
 rm -f "$ops/answers/$id.txt"
 `;
+}
+
+/** The text of `file` when it is a regular file (never through a link the agent left), else null. */
+function regularFileText(file: string, maxBytes: number): string | null {
+  try {
+    if (!lstatSync(file).isFile()) return null;
+    return readFileSync(file, "utf8").slice(0, maxBytes);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Writes an answer in the agent's `ops/answers`: only inside its real temporary folder (no linked folder), with a
+ * new file (O_EXCL never follows a link the agent left), renamed into place.
+ */
+function writeAnswer(ops: string, id: string, answer: string): void {
+  const answers = join(ops, "answers");
+  mkdirSync(answers, { recursive: true });
+  const tmp = realpathSync(dirname(ops));
+  if (!lstatSync(ops).isDirectory() || !lstatSync(answers).isDirectory())
+    throw new Error(`${answers} is not a folder`);
+  if (!realpathSync(answers).startsWith(`${tmp}/`))
+    throw new Error(`${answers} leads out of the agent's folder`);
+  const out = join(answers, `${id}.txt`);
+  const part = `${out}.part`;
+  rmSync(part, { force: true });
+  writeFileSync(part, `${answer}\n`, { flag: "wx" });
+  renameSync(part, out);
+}
+
+/** `owner/name` of a GitHub remote URL (https or ssh), or null. */
+export function githubRepo(url: string): string | null {
+  const m = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url);
+  return m?.[1] && m[2] ? `${m[1]}/${m[2]}` : null;
 }
 
 function writeOpsScript(file: string, ops: string): void {
