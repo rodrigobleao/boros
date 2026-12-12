@@ -170,6 +170,8 @@ export class CiHealth {
    */
   report(project: Project, card: Card, verdict: CiVerdict): CiReaction {
     if (verdict.kind !== "infrastructure" && verdict.kind !== "code") return "fail";
+    // Cancelled jobs are no incident (FIX-250): the gate runs them again, and only when they stay red does it end.
+    if (verdict.kind === "infrastructure" && verdict.cancelled) return "fail";
     const slug = project.slug;
     const now = this.d.now();
     const open = this.incident(slug);

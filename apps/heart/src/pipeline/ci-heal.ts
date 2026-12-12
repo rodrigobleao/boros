@@ -21,6 +21,12 @@ import { bringUpToDate, resolutionChanges } from "./runner/merging";
 import { ciLogKey, errorText, type Outcome, withFacts } from "./runner/support";
 import { scopeMatcher } from "./write-request";
 
+/**
+ * How many times a card's failed jobs run once more only because they are known flaky or quarantined (FIX-250). Past
+ * it the failure is the fang's to fix: a flaky verdict every push is a real failure taken for a flaky job.
+ */
+export const MAX_FLAKY_RERUNS = 2;
+
 /** The references a card's run checked out for its fang and reviewer. */
 export type CheckedOutReferences = Awaited<ReturnType<References["checkoutAll"]>>;
 
@@ -94,6 +100,8 @@ export class RunnerCi {
     let stale = new Set<number>();
     /** Commits whose known flaky jobs already ran once more. */
     const rerunOn = new Set<string>();
+    /** Re-runs made only because the failed jobs were known flaky (capped by MAX_FLAKY_RERUNS). */
+    let flakyReruns = 0;
     let failedFixes = 0;
     let fixPushed = false;
     let rejected: string | undefined;
@@ -211,9 +219,11 @@ export class RunnerCi {
       // starting a fix.
       if (
         !rerunOn.has(red.sha) &&
+        flakyReruns < MAX_FLAKY_RERUNS &&
         failed.every((r) => this.ci.isFlakyJob(project.slug, card.repo, r.job) || quarantinedOnly(r))
       ) {
         rerunOn.add(red.sha);
+        flakyReruns++;
         this.d.tell(
           project.slug,
           m.fang,
@@ -327,12 +337,12 @@ export class RunnerCi {
     branch: string,
     stale: ReadonlySet<number>,
   ): Promise<{ state: "success" | "failure" | "cancelled" | "none"; ci: CiRead | null }> {
-    const deadline = Date.now() + (this.d.checksTimeoutMs ?? 60 * 60_000);
+    const deadline = this.clock().getTime() + (this.d.checksTimeoutMs ?? 60 * 60_000);
     for (;;) {
       const state = await this.waitForChecks(project, card, branch);
       if (state === "none" || state === "cancelled") return { state, ci: null };
       const runs = await this.d.backend.checkRuns(project, card, branch);
-      if (runs && stale.size > 0 && runs.some((r) => stale.has(r.id)) && Date.now() <= deadline) {
+      if (runs && stale.size > 0 && runs.some((r) => stale.has(r.id)) && this.clock().getTime() <= deadline) {
         await new Promise((r) => setTimeout(r, this.d.checksPollMs ?? 20_000));
         continue;
       }
