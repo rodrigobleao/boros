@@ -12,7 +12,8 @@ import { anyOverlap, parseScope, type Scope } from "../scheduler/scope";
 export class HeartUpdateDrain {
   /**
    * Running cards in review: a restart cannot checkpoint them, so it waits for them. Not those waiting at the turn
-   * gate between rounds: nothing of theirs runs, so they are checkpointed and resume after the restart (FIX-256).
+   * gate between rounds: nothing of theirs runs, so they are checkpointed and resume after the restart (FIX-256,
+   * ADR 0084).
    */
   inReview(this: Heart): string[] {
     const waiting = reviewsAtGate(this.runner);
