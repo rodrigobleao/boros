@@ -147,6 +147,9 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs and `scheduler.mergeablePaths` never block; any other
   shared file takes up to `scheduler.sharedFileConcurrency` cards, and the conflict is resolved when the later card
   merges. Migrations, `scheduler.exclusivePaths`, a code symbol two cards' plans both name and refactors still lock. A
+  file a card moves, splits or deletes (its title, description or criteria say so, or its branch's diff shows it
+  renamed or deleted, recorded by the runner) is that card's alone until it merges (HEART-169): other cards that write
+  it wait for it, Ready ones too while it is Ready, whatever their place in the queue. A
   card that waited more than 2 rounds goes ahead of later cards on the same file; the conflict-share feedback
   (`scheduler/feedback.ts`) lowers the limit by one while conflict rework exceeds `scheduler.maxConflictShare` of the
   last 20 merges. `merge_outcomes` keeps every merge (HEART-163), with the files the card's rebases conflicted on and

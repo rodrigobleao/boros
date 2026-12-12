@@ -8,6 +8,7 @@ import {
   exclusiveFilesIn,
   type Holder,
   overlapKind,
+  restructuresOf,
   STRICT_RULES,
   symbolsOf,
   within,
@@ -293,7 +294,17 @@ describe("the 2026-12-08 board (FIX-87)", () => {
       p.waiting.get(id)?.includes("exclusive path"),
     );
     expect(migrations).toHaveLength(1);
-    expect([p.waiting.get("FIX-57"), p.waiting.get("HEART-130")].join(" ")).toContain("`mergeLock`");
+    // HEART-106 splits heart.ts (HEART-169): both cards on heart.ts wait for it first.
+    for (const id of ["FIX-57", "HEART-130"])
+      expect(p.waiting.get(id)).toContain("HEART-106 moves, splits or deletes apps/heart/src/heart.ts");
+    // Without it, the two still lock on the symbol both plans name.
+    const rest = plan(
+      cards.filter((c) => c.id !== "HEART-106"),
+      leased,
+      defaults,
+      51,
+    );
+    expect([rest.waiting.get("FIX-57"), rest.waiting.get("HEART-130")].join(" ")).toContain("`mergeLock`");
   });
 });
 
@@ -565,5 +576,103 @@ describe("cards that add migrations (FIX-108)", () => {
         "B-1",
       ),
     ).toContain("exclusive path");
+  });
+});
+
+describe("a card that moves, splits or deletes a file others write (HEART-169)", () => {
+  const split = card({
+    id: "DOCS-14",
+    title: "Split docs/operations.md into one file per topic",
+    writeScope: ["docs/operations.md", "docs/operations/**"],
+  });
+  const adds = (id: string) =>
+    card({ id, title: `Add a section for ${id}`, writeScope: ["docs/operations.md", `src/${id}/**`] });
+
+  it("reads the files a card's text says it moves, splits or deletes, by path or by name", () => {
+    expect(restructuresOf(split)).toEqual([scope("docs/operations.md")]);
+    const named = card({
+      id: "A-1",
+      writeScope: ["apps/heart/src/cli/index.ts", "apps/heart/src/cli/commands/**"],
+      acceptance: ["Move the commands out of `index.ts` into apps/heart/src/cli/commands/run.ts."],
+    });
+    expect(restructuresOf(named)).toEqual([
+      scope("apps/heart/src/cli/index.ts"),
+      scope("apps/heart/src/cli/commands/run.ts"),
+    ]);
+    const deletes = card({
+      id: "B-1",
+      writeScope: ["src/**"],
+      description: "Delete src/old.ts; it is dead code.",
+    });
+    expect(restructuresOf(deletes)).toEqual([scope("src/old.ts")]);
+  });
+
+  it("reads no restructure from a card that only edits, or names a file outside its write scope", () => {
+    expect(restructuresOf(adds("HEART-155"))).toEqual([]);
+    const outside = card({
+      id: "C-1",
+      writeScope: ["docs/operations/settings.md"],
+      description: "DOCS-14 (splitting docs/operations.md) conflicted three times.",
+    });
+    expect(restructuresOf(outside)).toEqual([]);
+  });
+
+  it("locks the restructured file against a card that writes it, whichever card runs", () => {
+    expect(kind(split, adds("HEART-155"), rules())).toBe("lock");
+    expect(kind(adds("HEART-155"), split, rules())).toBe("lock");
+  });
+
+  it("makes a Ready card wait for a running card that splits its file, with that reason", () => {
+    const p = plan([adds("HEART-155")], [running(split)], rules());
+    expect(p.picked).toEqual([]);
+    expect(p.waiting.get("HEART-155")).toBe(
+      "it must not share docs/operations.md with DOCS-14: DOCS-14 moves, splits or deletes docs/operations.md, so it holds that file alone until it merges",
+    );
+    expect(p.blockedBy.get("HEART-155")).toEqual(["DOCS-14"]);
+  });
+
+  it("holds the file for a Ready card that splits it: others wait for it, even ahead of it in the queue", () => {
+    const a = adds("HEART-155");
+    const b = adds("HEART-160");
+    // HEART-161 runs and writes the file: DOCS-14 waits for it, and nobody else takes the file meanwhile.
+    const p = plan([a, b, split], [running(adds("HEART-161"))], rules());
+    expect(p.picked).toEqual([]);
+    expect(p.waiting.get("DOCS-14")).toContain("with HEART-161");
+    for (const id of ["HEART-155", "HEART-160"]) {
+      expect(p.waiting.get(id)).toBe(
+        "it must not share docs/operations.md with DOCS-14: DOCS-14 moves, splits or deletes docs/operations.md, so it holds that file alone until it merges",
+      );
+      expect(p.blockedBy.get(id)).toEqual(["DOCS-14"]);
+    }
+    // Once the file is free, the splitting card starts alone on it.
+    expect(plan([a, b, split], [], rules()).picked.map((c) => c.id)).toEqual(["DOCS-14"]);
+  });
+
+  it("holds a file the card's branch was seen to move or delete", () => {
+    const quiet = card({ id: "A-1", title: "Tidy the docs", writeScope: ["docs/**"] });
+    const writer = adds("HEART-155");
+    const cards = [writer];
+    const input = {
+      cards,
+      frozenContracts: frozenContracts(cards),
+      leased: [running(quiet)],
+      rules: rules(),
+    };
+    expect(planBatch(input, 6).picked.map((c) => c.id)).toEqual(["HEART-155"]);
+    const seen = planBatch({ ...input, restructures: new Map([["A-1", ["docs/operations.md"]]]) }, 6);
+    expect(seen.picked).toEqual([]);
+    expect(seen.waiting.get("HEART-155")).toContain("A-1 moves, splits or deletes docs/operations.md");
+  });
+
+  it("keeps scheduler.sharedFileConcurrency for every other shared path", () => {
+    const other = (id: string) => card({ id, writeScope: ["docs/architecture.md", `src/${id}/**`] });
+    // The splitting card also writes docs/architecture.md, which it does not restructure: that file stays shared.
+    const wide = { ...split, writeScope: [...split.writeScope, "docs/architecture.md"] };
+    const p = plan([other("B-1"), other("C-1")], [running(wide)], rules());
+    expect(p.picked.map((c) => c.id)).toEqual(["B-1"]);
+    expect(p.waiting.get("C-1")).toBe(
+      "2 cards already write docs/architecture.md (DOCS-14, B-1), the limit of scheduler.sharedFileConcurrency (2)",
+    );
+    expect(kind(other("B-1"), other("C-1"), rules())).toBe("shared");
   });
 });

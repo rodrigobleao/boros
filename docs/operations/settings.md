@@ -53,7 +53,10 @@ is widened with them and it goes on (FIX-222). It never reaches the digest for t
 each other's files only one waits.
 
 - `scheduler.sharedFileConcurrency` (default 2): how many cards may write the same file at once; 1 makes every
-  overlap wait, as before.
+  overlap wait, as before. A file a card moves, splits or deletes never counts as shared (HEART-169): the card holds
+  it alone until it merges, and other cards that write it wait for it, with that reason. boros knows it from the
+  card's title, description or criteria (a sentence with move, split, delete or rename naming a file of its write
+  scope) or from its branch (`git diff --name-status` shows the file renamed or deleted).
 - `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles and changelogs (`CHANGELOG.md`,
   `changelog.d/`, `.changeset/`).
 - `scheduler.exclusivePaths`: globs two cards never write at once, besides existing migrations (`migrations/`,
@@ -64,7 +67,8 @@ each other's files only one waits.
   them) and merges the registry keeping both sides' lines; a scope over the whole migrations folder, or one that
   names an existing migration, still waits. Two folder scopes overlap on an exclusive path when the repository tracks a matching file under
   the shared folder (read with `git ls-files`, every 5 minutes and after each merge; if it cannot be read, every
-  folder overlap waits). Two cards whose plans name the same code symbol in backticks, and refactor cards, also wait.
+  folder overlap waits). Two cards whose plans name the same code symbol in backticks, refactor cards, and a card on
+  a file another card moves, splits or deletes also wait.
 - `scheduler.maxConflictShare` (default 0.3): when more than this share of the project's last 20 merges needed
   conflict rework, the shared-file limit drops by one; it goes back once the share falls under half of it. Each move
   is a note in the digest.

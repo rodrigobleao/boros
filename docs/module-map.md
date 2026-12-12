@@ -112,7 +112,8 @@ of `brain/CHANGELOG.md`; the brain version is still the newest `## [x.y.z]` ther
 ## What it changes for parallel cards
 
 The scheduler lets at most `scheduler.sharedFileConcurrency` (2) running cards share a file, and every shared file
-is a conflict to resolve at merge (FIX-87). Before the split, every card that changed the heart's behaviour named
+is a conflict to resolve at merge (FIX-87), except a file a card moves, splits or deletes, which that card holds alone
+until it merges (HEART-169). Before the split, every card that changed the heart's behaviour named
 `heart.ts`, `heart.test.ts` or `runner.ts` (and brain cards `brain/CHANGELOG.md`), so among startable cards at most
 one such card could run without overlap, and at most two at all. After it, a card names the module of its
 subject: up to 12 heart subjects, 11 runner subjects and 13 heart test files can be worked on at once, and brain

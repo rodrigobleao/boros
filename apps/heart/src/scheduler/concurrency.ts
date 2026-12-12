@@ -1,13 +1,13 @@
 import type { Card } from "@boros/shared";
 import picomatch from "picomatch";
 import { isRegistry } from "../db/migration-numbering";
-import { foldersOverlap, type Scope, scopesOverlap, staticPrefix } from "./scope";
+import { foldersOverlap, parseScope, type Scope, scopesOverlap, staticPrefix } from "./scope";
 
 /**
  * Optimistic concurrency (FIX-87). Two cards whose write scopes overlap may still run at once: most overlaps never
  * conflict, and those that do are resolved when the second card merges (the conflict remedy). Only overlaps that a
- * merge cannot resolve safely lock: existing migrations, exclusive paths, a symbol both cards' plans name, and
- * refactors that move or split files. Adding a migration never locks (FIX-108): new migrations are numbered when
+ * merge cannot resolve safely lock: existing migrations, exclusive paths, a symbol both cards' plans name,
+ * refactors, and a file a card moves, splits or deletes (HEART-169). Adding a migration never locks (FIX-108): new migrations are numbered when
  * their card merges, and their registry merges like a changelog.
  */
 
@@ -180,6 +180,61 @@ export interface Holder {
   scopes: Scope[];
   /** The card itself, when known: its type and plan decide some locks. */
   card?: Card;
+  /** Files its branch was seen to move or delete (git diff R or D, HEART-169), on top of those its text names. */
+  restructures?: Scope[];
+}
+
+/** A verb saying a card moves, splits or deletes a file (HEART-169). */
+const RESTRUCTURE_VERB =
+  /\b(?:mov(?:e|es|ed|ing)|split(?:s|ting)?|delet(?:e|es|ed|ing)|renam(?:e|es|ed|ing))\b/i;
+/** A token that may name a file: plain path characters, its last segment with an extension. */
+const FILE_TOKEN = /[A-Za-z0-9_@~./-]+/g;
+
+const restructureCache = new WeakMap<Card, Scope[]>();
+
+/**
+ * The files of its write scope a card's text says it moves, splits or deletes (HEART-169): a sentence of its title,
+ * description or criteria with such a verb names the file, by its path or by its bare name. Only files (a last segment
+ * with an extension, no wildcard) count; a folder move is left to the refactor type.
+ */
+export function restructuresOf(card: Card | undefined): Scope[] {
+  if (!card) return [];
+  const known = restructureCache.get(card);
+  if (known) return known;
+  const scopes = card.writeScope.map((s) => parseScope(s, card.repo));
+  const text = [card.title, card.description ?? "", ...card.acceptance].join("\n");
+  const out = new Map<string, Scope>();
+  for (const sentence of text.split(/\n|(?<=[.;!?:])\s+/)) {
+    if (!RESTRUCTURE_VERB.test(sentence)) continue;
+    for (const m of sentence.matchAll(FILE_TOKEN)) {
+      const token = m[0].replace(/^\.\//, "").replace(/\.+$/, "");
+      if (!/\.[A-Za-z0-9]+$/.test(token)) continue;
+      for (const scope of scopes) {
+        const named = token.includes("/")
+          ? matcher(scope.glob)(token) || scope.glob === token
+          : !WILDCARDS.test(scope.glob) && scope.glob.split("/").pop() === token;
+        if (!named) continue;
+        const glob = token.includes("/") ? token : scope.glob;
+        out.set(`${scope.repo}:${glob}`, { repo: scope.repo, glob });
+      }
+    }
+  }
+  const found = [...out.values()];
+  restructureCache.set(card, found);
+  return found;
+}
+
+const WILDCARDS = /[*?[\]{}!]/;
+
+/** What a holder moves, splits or deletes: what its text names and what its branch was seen to do. */
+export function restructured(h: Holder): Scope[] {
+  const named = restructuresOf(h.card);
+  return h.restructures && h.restructures.length > 0 ? [...named, ...h.restructures] : named;
+}
+
+/** Why another card may not write a file a card moves, splits or deletes. */
+export function restructureWhy(id: string, glob: string): string {
+  return `${id} moves, splits or deletes ${glob}, so it holds that file alone until it merges`;
 }
 
 /** Identifiers that look like code (camelCase, snake_case, a.b, f()), named in backticks in a card's plan. */
@@ -238,6 +293,11 @@ export function overlapKind(
   const refactor = [ca, cb].find((h) => h.card?.type === "refactor");
   if (refactor)
     return { kind: "lock", region: r, why: `${refactor.id} is a refactor that may move or split files` };
+  // A file one of them moves, splits or deletes is that card's alone (HEART-169): a merge cannot follow it.
+  for (const h of [ca, cb])
+    for (const m of restructured(h))
+      if (scopesOverlap(m, a) && scopesOverlap(m, b) && !within(m, rules.mergeable))
+        return { kind: "lock", region: m, why: restructureWhy(h.id, m.glob) };
   if (shared.size > 0)
     return {
       kind: "lock",
