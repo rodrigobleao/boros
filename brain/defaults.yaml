@@ -350,12 +350,15 @@ github:
 
 # boros's own releases (ADR 0042, numbering ADR 0061), numbered MAJOR.STABLE.DAILY: once a day after dailyAt (local
 # HH:MM) when main is green and has feat, fix, perf or breaking commits since the last vX.Y.Z tag, bumping the third
-# number; a rescue or a FIX card merged into boros is released at once the same way. A daily the heart ran
+# number. A fix or perf commit, or one touching apps/heart, on main since the last tag (merged by a card or not) makes a
+# patch release due: it waits patchBatchMinutes, then goes out once for every merge in the window; a rescue, a critical
+# card or a change to apps/heart/src/update/** or recovery releases at once (ADR 0078). A daily the heart ran
 # stableAfterHours without a rollback, a rescue, a failed boot or a red main becomes the next stable release (the
 # second number, same commit). Major changes only on the user's command.
 release:
   dailyAt: "18:00"
   stableAfterHours: 96
+  patchBatchMinutes: 60
 
 # The eval suite of golden cases (ADR 0034): a private git repository no agent session can read or write.
 evals:

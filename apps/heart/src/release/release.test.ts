@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { EventName } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import type { CheckState, ReleaseHost } from "./host";
-import { type ReleaseEvent, ReleaseService } from "./release";
+import { type ReleaseDeps, type ReleaseEvent, ReleaseService } from "./release";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
@@ -153,27 +153,27 @@ function setup(opts: { dailyAt?: string; now?: Date } = {}) {
     mainRed: false,
   };
   const events: ReleaseEvent[] = [];
-  const service = () =>
-    new ReleaseService({
-      host,
-      target: () => ({ project: "boros", path: checkout, github: "me/boros" }),
-      worktreesDir: join(root, "worktrees"),
-      dailyAt: () => opts.dailyAt ?? "18:00",
-      kvGet: (k) => kv.get(k) ?? null,
-      kvSet: (k, v) => kv.set(k, v),
-      notify: (event, title, body) => notes.push({ event, title, body }),
-      problem: (e) => problems.push(e),
-      now: () => clock.now,
-      checksPollMs: 1,
-      checksTimeoutMs: 0,
-      retryMs: 60_000,
-      stableAfterHours: () => 96,
-      running: async () => health.running,
-      blocked: () => health.blocked,
-      bootFailed: (tag) => health.bootFailed.includes(tag),
-      mainRed: () => health.mainRed,
-      record: (e) => events.push(e),
-    });
+  const deps: ReleaseDeps = {
+    host,
+    target: () => ({ project: "boros", path: checkout, github: "me/boros" }),
+    worktreesDir: join(root, "worktrees"),
+    dailyAt: () => opts.dailyAt ?? "18:00",
+    kvGet: (k) => kv.get(k) ?? null,
+    kvSet: (k, v) => kv.set(k, v),
+    notify: (event, title, body) => notes.push({ event, title, body }),
+    problem: (e) => problems.push(e),
+    now: () => clock.now,
+    checksPollMs: 1,
+    checksTimeoutMs: 0,
+    retryMs: 60_000,
+    stableAfterHours: () => 96,
+    running: async () => health.running,
+    blocked: () => health.blocked,
+    bootFailed: (tag) => health.bootFailed.includes(tag),
+    mainRed: () => health.mainRed,
+    record: (e) => events.push(e),
+  };
+  const service = () => new ReleaseService(deps);
   /** Tag main's tip on the remote, as an earlier release would have. */
   const tag = (name: string) => {
     git(seed, "pull", "-q", "--rebase", "origin", "main");
@@ -193,6 +193,7 @@ function setup(opts: { dailyAt?: string; now?: Date } = {}) {
     clock,
     health,
     events,
+    deps,
     service,
     release: service(),
   };
@@ -330,7 +331,7 @@ describe("when a release is due", () => {
     expect(t.release.due()).toBe(true);
   });
 
-  it("is due at once after a rescue or a FIX card, before the daily time", async () => {
+  it("is due at once after a rescue or a critical card, before the daily time", async () => {
     const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
     t.commit("fix(FIX-9): a");
     expect(t.release.due()).toBe(false);
@@ -356,6 +357,125 @@ describe("when a release is due", () => {
     await t.release.settled();
     expect(t.host.releases.has("v0.1.0")).toBe(true);
     expect(t.problems).toEqual([]);
+  });
+});
+
+describe("a patch release due from main itself (FIX-230)", () => {
+  /** A commit on main that changes `file` (folders made as needed), merged by a card or not. */
+  const change = (t: ReturnType<typeof setup>, subject: string, file: string) => {
+    git(t.seed, "pull", "-q", "--rebase", "origin", "main");
+    mkdirSync(dirname(join(t.seed, file)), { recursive: true });
+    writeFileSync(join(t.seed, file), `${subject}\n`);
+    git(t.seed, "add", "-A");
+    git(t.seed, "commit", "-q", "-m", subject);
+    git(t.seed, "push", "-q", "origin", "main");
+  };
+  /** One tick of the heart: main is looked at, and a due release goes out. */
+  const tick = async (t: ReturnType<typeof setup>) => {
+    t.release.maybeRelease();
+    await t.release.settled();
+  };
+  const minutes = (t: ReturnType<typeof setup>, n: number) => {
+    t.clock.now = new Date(t.clock.now.getTime() + n * 60_000);
+  };
+
+  it("makes a patch release due for a fix merged outside any card, after its batch window", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    change(t, "fix: pushed straight to main", "notes/a.md");
+    await tick(t);
+    expect(t.release.patchBatch()).toEqual({ applyAt: new Date(2026, 11, 9, 9, 0), merges: 1 });
+    expect(t.host.prs).toEqual([]);
+    minutes(t, 60);
+    await tick(t);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    expect(t.problems).toEqual([]);
+  });
+
+  it("makes a patch release due for a perf commit or any change to apps/heart", async () => {
+    const perf = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    change(perf, "perf: faster", "notes/a.md");
+    await tick(perf);
+    expect(perf.release.patchBatch()?.merges).toBe(1);
+
+    const heart = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    change(heart, "refactor: tidy the heart", "apps/heart/src/a.ts");
+    await tick(heart);
+    expect(heart.release.patchBatch()?.merges).toBe(1);
+  });
+
+  it("makes none due for chore or docs commits only", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    change(t, "docs: a page", "docs/a.md");
+    change(t, "chore: a script", "scripts/a.sh");
+    await tick(t);
+    expect(t.release.patchBatch()).toBeNull();
+    expect(t.release.due()).toBe(false);
+  });
+
+  it("makes none due for a fix that is already released", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    change(t, "fix: released already", "notes/a.md");
+    t.tag("v0.3.2");
+    change(t, "docs: after the release", "docs/a.md");
+    await tick(t);
+    expect(t.release.patchBatch()).toBeNull();
+  });
+
+  it("goes out once for every merge in the window, after the window of the first", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    change(t, "fix(FIX-1): first", "notes/a.md");
+    t.release.merged();
+    await tick(t);
+    minutes(t, 30);
+    change(t, "fix(FIX-2): second", "notes/b.md");
+    t.release.merged();
+    await tick(t);
+    expect(t.release.patchBatch()).toEqual({ applyAt: new Date(2026, 11, 9, 9, 0), merges: 2 });
+    minutes(t, 29);
+    await tick(t);
+    expect(t.host.prs).toEqual([]);
+    minutes(t, 1);
+    await tick(t);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    expect(t.host.releases.get("v0.1.0")).toContain("first");
+    expect(t.host.releases.get("v0.1.0")).toContain("second");
+    // The released merges leave the batch: nothing more goes out.
+    minutes(t, 120);
+    await tick(t);
+    expect(t.release.patchBatch()).toBeNull();
+    expect(t.host.prs).toHaveLength(1);
+  });
+
+  it("follows release.patchBatchMinutes", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    const release = new ReleaseService({ ...t.deps, patchBatchMs: () => 10 * 60_000 });
+    change(t, "fix: short window", "notes/a.md");
+    release.maybeRelease();
+    await release.settled();
+    expect(release.patchBatch()?.applyAt).toEqual(new Date(2026, 11, 9, 8, 10));
+  });
+
+  it("releases at once a merge that changes apps/heart/src/update/** or the recovery code", async () => {
+    for (const file of ["apps/heart/src/update/updater.ts", "apps/heart/src/pipeline/recovery.ts"]) {
+      const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+      change(t, "refactor(HEART-9): urgent code", file);
+      t.release.merged();
+      await tick(t);
+      expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    }
+  });
+
+  it("releases at once a merged critical card or rescue, without waiting for the batch", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    change(t, "fix(FIX-1): batched", "notes/a.md");
+    await tick(t);
+    expect(t.host.prs).toEqual([]);
+    change(t, "feat(HEART-2): critical", "notes/b.md");
+    t.release.merged();
+    t.release.patchDue();
+    expect(t.release.patchBatch()).toBeNull();
+    await tick(t);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
   });
 });
 

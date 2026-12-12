@@ -763,9 +763,12 @@ export class Heart extends mixins<HeartMethods>(
         this.prey.recordMerge(p.slug, c.id, repoPath, firstPass);
         this.mergeOutcome(p.slug, c.id);
         this.safety.merged(p.slug, c.id);
-        // A FIX card or a critical card of any type merged into boros is released at once (ADR 0042, FIX-128).
-        if (p.slug === BOROS_SLUG && (c.id.startsWith("FIX-") || c.priorityCritical))
-          this.releases?.patchDue();
+        // Main is looked at for a patch release (FIX-230): a fix, perf or heart change waits for the batch window,
+        // a critical card of any type is released at once (ADR 0078, FIX-128).
+        if (p.slug === BOROS_SLUG) {
+          this.releases?.merged();
+          if (c.priorityCritical) this.releases?.patchDue();
+        }
       },
       notify: (e, t, b, u) => this.notify(this.fangEvent(e, u), t, b, u),
       budgetExtended: (project, card, detail) => {
@@ -945,6 +948,7 @@ export class Heart extends mixins<HeartMethods>(
           worktreesDir: d.paths.worktrees,
           dailyAt: () => d.settings.get().release.dailyAt,
           stableAfterHours: () => d.settings.get().release.stableAfterHours,
+          patchBatchMs: () => d.settings.get().release.patchBatchMinutes * 60_000,
           running: () => this.runningRelease(),
           blocked: () => blockedReleases(d.paths.home),
           bootFailed: (tag) => failedBoots(d.paths.home).includes(tag),

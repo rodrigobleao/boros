@@ -11,11 +11,16 @@ from which checkout: a release tag from the release checkout, or `main at <commi
 with the newest release and any refused one. When the heart does not answer, the line says it is a guess made from
 the checkouts.
 
-**A release** is cut by boros itself, once a day and at once (a patch release) when a rescue merges, or a `FIX` card or
-a `priority:critical` card of any type merges into boros:
+**A release** is cut by boros itself, once a day, and as a **patch release** when boros's `main` has a `fix` or `perf`
+commit, or one touching `apps/heart/`, since the last tag, whether a card merged it or not (ADR 0078). The heart looks
+at `main` after every card merge into boros and every few minutes. A due patch release waits
+`release.patchBatchMinutes` (default 60) from the first such commit it saw, then goes out once for every merge in the
+window; the board and `boros status` show `patch release batched: goes out at HH:MM (N merges)`. A rescue, a
+`priority:critical` card of any type, or a change to `apps/heart/src/update/**` or `apps/heart/src/pipeline/recovery.ts`
+releases at once instead. Commits already released, or only `chore`/`docs` commits, make none due. Every release:
 
 1. It starts only from a `main` commit whose checks are all green.
-2. It needs a `feat`, `fix` or `perf` commit (breaking or not) since the last tag; the version is
+2. It needs a `feat`, `fix` or `perf` commit (breaking or not), or a change to `apps/heart/`, since the last tag; the version is
    **MAJOR.STABLE.DAILY** (below).
 3. A `chore(release)` pull request updates `CHANGELOG.md` (Keep a Changelog) and merges after green CI. It runs
    `pnpm changelog release <x.y.z>`, which turns the fragments in `brain/changelog.d/` into the brain's version
@@ -59,8 +64,8 @@ per window and eat keeps starting cards meanwhile. Once the window closes, a hea
 one that replaces the supervisor drains (ADR 0058). The board and the head show `update batched: applies at HH:MM
 (N merges)`. A `priority:critical` card of any type, a rescue, or a change to `apps/heart/src/update/**` or
 `apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead, also when the heart restarts before the
-update applied (FIX-128). A heart running releases is not batched: a new tag (already a batch, or a patch release for a
-`FIX` card, a critical card or a rescue) applies at the next safe point. During the drain before a supervisor update:
+update applied (FIX-128). A heart running releases is not batched: a new tag (already a batch, or a patch release, itself
+batched by `release.patchBatchMinutes` unless urgent) applies at the next safe point. During the drain before a supervisor update:
 
 - the restart waits for running cards expected to end before the deadline (from their start and the p80 duration of
   the project's past runs of the same type and risk, falling back to the same type, the whole project, then 60
@@ -80,7 +85,8 @@ update applied (FIX-128). A heart running releases is not batched: a new tag (al
 does not become healthy after the restart is undone by the boot guard (ADR 0014). A release that fails to install,
 load or build is tried again an hour later and blocked only after three failed tries (ADR 0059); one the boot guard
 undid is not tried again. Blocked tags are listed in `~/.boros/release-blocked.json`. To correct a release that runs
-but misbehaves, merge a `FIX` card or ship a rescue: it is released at once.
+but misbehaves, ship a rescue or merge a `priority:critical` card: it is released at once. A plain `FIX` card is
+released with the next patch batch, `release.patchBatchMinutes` (default 60) after the first unreleased fix (ADR 0078).
 
 **Proving a new release** (ADR 0076): after a self-update the boot counts as healthy only once every project listed its
 cards from GitHub, wrote and read back a harmless value (an outbox entry, removed in the same transaction) and the

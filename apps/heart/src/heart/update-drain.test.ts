@@ -17,6 +17,7 @@ import { tempDir } from "../../test/temp";
 import { clock } from "../connectivity/connectivity";
 import type { CardsBackend } from "../core/backend";
 import { Heart } from "../heart";
+import type { ReleaseHost } from "../release/host";
 import type { FakeAdapter, FakeScript } from "../runtimes/fake";
 import type { AgentSession } from "../runtimes/types";
 
@@ -335,5 +336,36 @@ describe("the drain of a self-update (FIX-75)", SLOW, () => {
     await t.heart.idle();
     await t.heart.tick();
     expect(t.restartedOn).toEqual([t.c.latest()]);
+  });
+});
+
+describe("a batched patch release on the board and in status (FIX-230)", SLOW, () => {
+  it("says when the patch release for a fix merged outside any card goes out", async () => {
+    const c = borosCheckout();
+    const t = setup({ respond: () => report("done") }, undefined, {
+      repoDir: c.repo,
+      now: () => new Date(2026, 11, 9, 8, 0),
+      // Never reached: the batch window is still open, so nothing is released.
+      release: { host: {} as ReleaseHost },
+    });
+    t.settings.update({ release: { patchBatchMinutes: 60 } });
+    t.heart.projects.upsert({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: c.repo, github: "me/boros" }],
+    });
+    c.merge("fix: pushed straight to main");
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+
+    const applyAt = new Date(2026, 11, 9, 9, 0);
+    expect((await t.heart.tick()).update).toEqual({
+      state: "batched",
+      applyAt: applyAt.toISOString(),
+      merges: 1,
+    });
+    expect(await t.heart.command("boros", "rattle")).toContain(
+      `patch release batched: goes out at ${clock(applyAt)} (1 merge)`,
+    );
   });
 });

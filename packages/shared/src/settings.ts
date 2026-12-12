@@ -521,8 +521,9 @@ export const SettingsSchema = z.object({
     readReserve: z.number().int().min(0).max(5_000).default(100),
   }),
   /**
-   * boros's own releases (ADR 0042, numbering ADR 0061): a daily release, a patch release at once after a rescue or a
-   * FIX card, and the promotion of a proven daily to the next stable release.
+   * boros's own releases (ADR 0042, numbering ADR 0061, batching ADR 0078): a daily release, a patch release batched
+   * from main's own fix, perf or heart commits (at once after a rescue, a critical card or an update/recovery change),
+   * and the promotion of a proven daily to the next stable release.
    */
   release: z.object({
     /** When the daily release is cut (local HH:MM), if releasable commits exist. */
@@ -532,6 +533,15 @@ export const SettingsSchema = z.object({
       .number()
       .min(1)
       .max(24 * 60),
+    /**
+     * How long a due patch release collects merges before it goes out once for all of them (minutes; 0: at once).
+     * A rescue, a critical card or a change to the update or recovery code never waits for it (ADR 0078).
+     */
+    patchBatchMinutes: z
+      .number()
+      .min(0)
+      .max(24 * 60)
+      .default(60),
   }),
   /** The eval suite of golden cases (ADR 0034). */
   evals: z.object({

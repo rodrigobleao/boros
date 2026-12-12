@@ -19,6 +19,7 @@ import {
   isStable,
   latestTag,
   nextVersion,
+  parseCommit,
   parseTag,
   RELEASE_SUBJECT,
   releasable,
@@ -71,6 +72,16 @@ export interface ReleaseDeps {
   mainRed?: () => boolean;
   /** A promotion or a major release, for the digest; a promotion can be undone from there. */
   record?: (event: ReleaseEvent) => void;
+  /** How long a due patch release collects merges before it goes out (ms; 0: at once). */
+  patchBatchMs?: () => number;
+  /** How often main is looked at for commits that make a patch release due (ms). */
+  scanMs?: number;
+}
+
+/** A patch release waiting for its batch window to close (FIX-230): when it goes out, and for how many merges. */
+export interface PatchBatch {
+  applyAt: Date;
+  merges: number;
 }
 
 /** What the digest records about releases (HEART-110). */
@@ -96,11 +107,42 @@ const KEY_RETRY = "release:retry-at";
 const KEY_PENDING = "release:pending";
 const KEY_MAJOR = "release:major-due";
 const KEY_WINDOW = "release:window";
+const KEY_BATCH = "release:patch-batch";
 const DEFAULT_STABLE_AFTER_HOURS = 96;
 
 const CHECKS_POLL_MS = 30_000;
 const CHECKS_TIMEOUT_MS = 2 * 60 * 60_000;
 const RETRY_MS = 10 * 60_000;
+const PATCH_BATCH_MS = 60 * 60_000;
+const SCAN_MS = 5 * 60_000;
+
+/**
+ * Paths whose change cannot wait for the batch window (ADR 0078): the code that applies updates and the code that
+ * recovers cards, as for a self-update (FIX-128).
+ */
+const URGENT_PATHS = ["apps/heart/src/update/", "apps/heart/src/pipeline/recovery"];
+
+/**
+ * The unreleased commits on main that make a patch release due, each with the time the heart first saw it (ISO):
+ * the batch window opens at the oldest one.
+ */
+const Batch = z.object({ seen: z.record(z.string(), z.string()) });
+type Batch = z.infer<typeof Batch>;
+
+/** A commit on main with the files it changed. */
+type MainCommit = Commit & { files: string[] };
+
+/** Whether a commit makes a patch release due: a fix or perf, or a change to the heart (FIX-230). */
+export function patchWorthy(c: Pick<MainCommit, "subject" | "body" | "files">): boolean {
+  if (RELEASE_SUBJECT.test(c.subject)) return false;
+  const type = parseCommit(c)?.type;
+  return type === "fix" || type === "perf" || c.files.some((f) => f.startsWith("apps/heart/"));
+}
+
+/** Whether a commit changes the update or recovery code, which is released at once (ADR 0078). */
+export function urgentChange(files: string[]): boolean {
+  return files.some((f) => URGENT_PATHS.some((p) => f.startsWith(p)));
+}
 
 /** A release whose pull request is open: kept so a restart continues it. */
 const Pending = z.object({
@@ -137,8 +179,10 @@ function minutes(hhmm: string): number {
 }
 
 /**
- * boros's own releases (ADR 0042, numbering ADR 0061): once a day after `release.dailyAt`, and at once as a patch
- * release when a rescue or a FIX card merges. A release starts only from a main commit whose checks are all green and
+ * boros's own releases (ADR 0042, numbering ADR 0061): once a day after `release.dailyAt`, and as a patch release when
+ * main has a fix, perf or heart commit since the last tag, merged by a card or not: it waits `release.patchBatchMinutes`
+ * and goes out once for every merge in the window, or at once after a rescue, a critical card or a change to the update
+ * or recovery code (ADR 0078). A release starts only from a main commit whose checks are all green and
  * with a feat, fix or perf since the last `vX.Y.Z` tag. Versions are MAJOR.STABLE.DAILY: a daily or patch release
  * bumps the third number whatever its commits; a daily the heart ran `release.stableAfterHours` without a strike (a
  * rollback, a rescue, a failed boot, a red main) is promoted to the next STABLE on the same commit; only the user's
@@ -150,6 +194,10 @@ export class ReleaseService {
   private running: Promise<void> | null = null;
   /** The release tag this heart booted on; undefined until read. */
   private runningTag: string | null | undefined;
+  /** When main was last looked at for commits that make a patch release due (ms); 0: not yet. */
+  private lastScan = 0;
+  /** A card merged into boros: main is looked at on the next tick. */
+  private scanRequested = false;
 
   constructor(private readonly d: ReleaseDeps) {
     void (d.running?.() ?? Promise.resolve(null))
@@ -227,11 +275,79 @@ export class ReleaseService {
     return this.d.now().getTime() - new Date(w.since).getTime() >= hours * 3_600_000;
   }
 
-  /** A rescue or a FIX card merged into boros: a patch release is due at once. */
+  /**
+   * A merge that cannot wait for the batch window (a rescue, a critical card, a change to the update or recovery
+   * code): a patch release is due at once (ADR 0078).
+   */
   patchDue(): void {
     if (!this.d.kvGet(KEY_PATCH)) this.d.kvSet(KEY_PATCH, this.d.now().toISOString());
     // A patch does not wait for a retry pause meant for the daily release.
     this.d.kvSet(KEY_RETRY, "");
+  }
+
+  /**
+   * A card merged into boros: main is looked at on the next tick, and a fix, perf or heart change in it joins the
+   * patch release's batch (FIX-230).
+   */
+  merged(): void {
+    this.scanRequested = true;
+  }
+
+  /** The patch release waiting for its batch window, or null when none waits (none due, or due at once). */
+  patchBatch(): PatchBatch | null {
+    if (this.d.kvGet(KEY_PATCH)) return null;
+    const batch = this.batch();
+    const times = batch ? Object.values(batch.seen).map((t) => new Date(t).getTime()) : [];
+    if (times.length === 0) return null;
+    const batchMs = this.d.patchBatchMs?.() ?? PATCH_BATCH_MS;
+    return { applyAt: new Date(Math.min(...times) + batchMs), merges: times.length };
+  }
+
+  private batch(): Batch | null {
+    const raw = this.d.kvGet(KEY_BATCH);
+    if (!raw) return null;
+    try {
+      const parsed = Batch.safeParse(JSON.parse(raw));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      // An unreadable batch is rebuilt by the next look at main.
+      return null;
+    }
+  }
+
+  private batchDue(): boolean {
+    const batch = this.patchBatch();
+    return batch !== null && this.d.now().getTime() >= batch.applyAt.getTime();
+  }
+
+  private scanDue(): boolean {
+    return this.scanRequested || this.d.now().getTime() - this.lastScan >= (this.d.scanMs ?? SCAN_MS);
+  }
+
+  /**
+   * Look at main for commits since the last release that make a patch release due, whether a card merged them or
+   * not: each joins the batch, and one that changes the update or recovery code makes it due at once.
+   */
+  private async scan(target: ReleaseTarget): Promise<void> {
+    this.scanRequested = false;
+    this.lastScan = this.d.now().getTime();
+    const git = new Git(target.path);
+    await git.run("fetch", "origin", "--tags");
+    const head = await git.run("rev-parse", `origin/${await git.defaultBranch()}`);
+    const tagList = await git.run("tag", "--list", "v*", "--merged", head);
+    const last = latestTag(tagList ? tagList.split("\n") : []);
+    const worthy = (await this.commits(git, last ? `${last.tag}..${head}` : head)).filter(patchWorthy);
+    const before = this.batch()?.seen ?? {};
+    const now = this.d.now().toISOString();
+    const seen: Record<string, string> = {};
+    let urgent = false;
+    for (const c of worthy) {
+      const known = before[c.sha];
+      seen[c.sha] = known ?? now;
+      if (!known && urgentChange(c.files)) urgent = true;
+    }
+    this.d.kvSet(KEY_BATCH, worthy.length > 0 ? JSON.stringify({ seen }) : "");
+    if (urgent) this.patchDue();
   }
 
   /** Whether a release is being prepared, waited for or published. */
@@ -244,9 +360,12 @@ export class ReleaseService {
     return this.running ?? Promise.resolve();
   }
 
-  /** Whether a release is due now: a major or a patch, or the day's release once its time has passed. */
+  /**
+   * Whether a release is due now: a major, a patch due at once or whose batch window closed, or the day's release
+   * once its time has passed.
+   */
   due(): boolean {
-    return !!this.d.kvGet(KEY_MAJOR) || !!this.d.kvGet(KEY_PATCH) || this.dailyDue();
+    return !!this.d.kvGet(KEY_MAJOR) || !!this.d.kvGet(KEY_PATCH) || this.batchDue() || this.dailyDue();
   }
 
   private dailyDue(): boolean {
@@ -267,20 +386,29 @@ export class ReleaseService {
     const window = this.observe();
     const retryAt = Number(this.d.kvGet(KEY_RETRY) || 0);
     if (this.d.now().getTime() < retryAt) return;
-    const release = this.pending() !== null || this.due();
-    if (!release && !this.promotable(window)) return;
-    const step = async (): Promise<ReleaseOutcome> => {
+    const scan = this.scanDue();
+    if (!scan && this.pending() === null && !this.due() && !this.promotable(window)) return;
+    // null: nothing was tried, so nothing is retried later.
+    const step = async (): Promise<ReleaseOutcome | null> => {
+      if (scan) await this.scan(target);
+      const release = this.pending() !== null || this.due();
       if (release) {
         const outcome = await this.run();
         // A due daily with nothing to release must not starve the promotion of the release running.
         if (outcome.kind !== "nothing") return outcome;
+        return this.promotable(window) ? this.promote(target, window) : outcome;
       }
-      return this.promotable(window) ? this.promote(target, window) : { kind: "nothing" };
+      return this.promotable(window) ? this.promote(target, window) : null;
     };
     this.running = step()
       .then((outcome) => {
         // A superseded release is prepared again on the next tick, from the new main.
-        if (outcome.kind !== "released" && outcome.kind !== "superseded" && outcome.kind !== "promoted")
+        if (
+          outcome !== null &&
+          outcome.kind !== "released" &&
+          outcome.kind !== "superseded" &&
+          outcome.kind !== "promoted"
+        )
           this.retryLater();
       })
       .catch((e: unknown) => {
@@ -328,9 +456,10 @@ export class ReleaseService {
     const commits = await this.commits(git, last ? `${last.tag}..${head}` : head);
     // Only the user's command makes a major; what the commits contain never decides the number (HEART-110).
     const kind = this.d.kvGet(KEY_MAJOR) ? "major" : "daily";
-    if (kind === "daily" && !releasable(commits)) {
+    if (kind === "daily" && !releasable(commits) && !commits.some(patchWorthy)) {
       // Nothing to release: a patch request is answered; the daily release looks again later.
       this.d.kvSet(KEY_PATCH, "");
+      this.d.kvSet(KEY_BATCH, "");
       return { kind: "nothing" };
     }
     const tag = `v${formatVersion(nextVersion(last?.version ?? null, kind))}`;
@@ -422,16 +551,20 @@ export class ReleaseService {
     return fragments;
   }
 
-  /** Commits in `range`, oldest first. */
-  private async commits(git: Git, range: string): Promise<Commit[]> {
-    const out = await git.run("log", "--reverse", "--format=%H%x1f%s%x1f%b%x1e", range);
+  /** Commits in `range`, oldest first, with the files each changed. */
+  private async commits(git: Git, range: string): Promise<MainCommit[]> {
+    const out = await git.run("log", "--reverse", "--name-only", "--format=%x1e%H%x1f%s%x1f%b%x1d", range);
     return out
       .split("\x1e")
-      .map((r) => r.trim())
-      .filter((r) => r.length > 0)
+      .filter((r) => r.trim().length > 0)
       .map((r) => {
-        const [sha = "", subject = "", body = ""] = r.split("\x1f");
-        return { sha, subject, body };
+        const [header = "", names = ""] = r.split("\x1d");
+        const [sha = "", subject = "", body = ""] = header.split("\x1f");
+        const files = names
+          .split("\n")
+          .map((f) => f.trim())
+          .filter((f) => f.length > 0);
+        return { sha: sha.trim(), subject: subject.trim(), body: body.trim(), files };
       })
       .filter((c) => !RELEASE_SUBJECT.test(c.subject));
   }
@@ -480,6 +613,8 @@ export class ReleaseService {
     const patch = this.d.kvGet(KEY_PATCH);
     // A patch asked for while this release was prepared waits for the next one.
     if (patch && patch <= p.startedAt) this.d.kvSet(KEY_PATCH, "");
+    // What this release shipped leaves the batch on the next look at main; what merged after it stays.
+    this.scanRequested = true;
     if (p.kind === "major") {
       this.d.kvSet(KEY_MAJOR, "");
       this.d.record?.({
