@@ -1,0 +1,3 @@
+# What the transcripts' retention (and the event log's for system events) removes is first appended to a monthly file in
+# ~/.boros/archive, kept for analysis: the janitor never deletes it. Off, the retention deletes them as before.
+enabled: true

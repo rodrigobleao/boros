@@ -1,0 +1,10 @@
+# The spend-rate alarm (HEART-168): when sessions that are not fangs raise the session (5-hour) window more than
+# windowPct points within `minutes`, or one of their roles spends more than roleUsdPerHour USD in an hour, boros raises
+# one time-sensitive heart.problem, pauses new sessions that are not fangs or chats (running ones finish) and wakes the
+# head. The window's level alone never fires it. The pause lifts by itself after coolMinutes, unless keep is true.
+alarm:
+  windowPct: 10
+  minutes: 15
+  roleUsdPerHour: 15
+  coolMinutes: 30
+  keep: false

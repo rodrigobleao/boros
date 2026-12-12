@@ -1,0 +1,48 @@
+# An AI that failed for availability rests until its runtime's reset time; this long when the runtime gives none.
+cooldownMinutes: 30
+# Who plays each role, at each card risk (ADR 0056). Each row has a default chain (also used for work without a
+# card) and a chain per risk; null inherits the row default. A role goes to the first AI of its chain that is on an
+# enabled runtime, has what the role needs (fang and handoff: toolUse and sandbox), passed the isolation test (fang
+# and handoff), is installed and is not resting after an availability failure (a used-up quota, a failed login, an
+# unreachable runtime, an overflowing context); then the work goes on with the next one. With alternateFamily, a
+# review goes to another family than the author's when one is usable.
+matrix:
+  head: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+  interview: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+  planning: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+  fang:
+    default: [claude-sonnet, opencode]
+    low: null
+    medium: null
+    high: [claude-sonnet]
+    alternateFamily: false
+  # Reviews, and the verifier of their blocking findings, follow the card's risk (HEART-171): low-risk ones go to
+  # the cheaper sonnet, medium-risk ones stay on opus, high-risk ones go to Codex first once it is enabled.
+  chew:
+    default: [claude-opus, codex, opencode]
+    low: [claude-sonnet, codex, opencode]
+    medium: null
+    high: [codex, claude-opus]
+    alternateFamily: true
+  handoff:
+    default: [codex, claude-sonnet, opencode]
+    low: null
+    medium: null
+    high: [codex, claude-sonnet]
+    alternateFamily: false
+  mechanical:
+    default: [claude-haiku, opencode]
+    low: null
+    medium: null
+    high: [claude-haiku]
+    alternateFamily: false
+  # The judge answers fangs' questions and autonomous interviews instead of you: the strongest model by default.
+  judge: { default: [claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+  # When the review still requests changes after quality.maxReviewRounds, one third round goes to a stronger AI
+  # (HEART-112): it gets every review's findings, then a normal review decides. Never a fourth round.
+  rescue:
+    { default: [claude-fable, claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+  # Narrowing a card's folder write scope to the files it needs, from their first lines and the card's text
+  # (FIX-234): a cheap model, with no tools.
+  scope:
+    { default: [claude-haiku, claude-sonnet], low: null, medium: null, high: null, alternateFamily: false }

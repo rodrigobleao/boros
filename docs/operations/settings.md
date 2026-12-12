@@ -4,6 +4,10 @@ Every value is in **Settings** in the app. Only the values you change are stored
 committed automatically a few minutes after the last change. To go back to a default, use **Reset** next to the
 value. The change log is at the bottom of the page and in `changelog.jsonl`.
 
+The defaults boros ships are one file per section in `brain/defaults.d/<section>.yaml`, with the section's schema in
+`packages/shared/src/settings/<section>.ts` (ADR 0080); `brain/defaults.yaml` is the same values assembled in one file,
+kept for the code that still reads it whole.
+
 A change made in **Settings** applies at once. A hand edit of `boros-settings/settings.yaml` is read only when the
 heart starts: restart the heart (or let the next self-update do it) for it to apply.
 
@@ -69,7 +73,9 @@ each other's files only one waits.
 - `scheduler.sharedFileConcurrency` (default 2): how many cards may write the same file at once; 1 makes every
   overlap wait, as before.
 - `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles and changelogs (`CHANGELOG.md`,
-  `changelog.d/`, `.changeset/`).
+  `changelog.d/`, `.changeset/`). `<repo>:<glob>` applies in that repository only. boros's defaults list its two
+  settings registries, `boros:packages/shared/src/settings.ts` and `boros:brain/defaults.yaml` (ADR 0080): each
+  settings section has its own schema and defaults files, so two cards that add different sections never wait.
 - `scheduler.exclusivePaths`: globs two cards never write at once, besides existing migrations (`migrations/`,
   `migrations.*`). Adding a numbered migration never waits (ADR 0057): a scope naming a file that does not exist yet
   (`db/migrations/0020-what.ts`, or `db/migrations/*-what.ts` for whichever number is free) and the registry next to

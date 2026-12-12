@@ -1,0 +1,10 @@
+# The tick decides from boros's local card cache; each project's cards are reconciled with GitHub this often (a longer
+# x-poll-interval from GitHub wins). A reconcile lists the cards only when the issues' ETag or the board's
+# fingerprint changed (board moves and deleted issues included), and in full every 10 intervals in any case.
+# Every GitHub call of the heart goes through one client (ADR 0067): one request at a time, writes first and at least
+# writeSpacingMs apart, the whole queue paused on retry-after or an exhausted rate limit (each request retried up to
+# rateLimitRetries times), and reads refused while a rate budget is down to readReserve, kept for writes.
+reconcileSeconds: 60
+writeSpacingMs: 1000
+rateLimitRetries: 3
+readReserve: 100

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Card } from "@boros/shared";
+import { type Card, SettingsSchema } from "@boros/shared";
 import { describe, expect, it } from "vitest";
+import { assembleDefaults } from "../settings/defaults-loader";
 import {
   type ConcurrencyRules,
   concurrencyRules,
@@ -565,5 +566,50 @@ describe("cards that add migrations (FIX-108)", () => {
         "B-1",
       ),
     ).toContain("exclusive path");
+  });
+});
+
+describe("cards that add settings sections (HEART-175)", () => {
+  const brainDir = join(import.meta.dirname, "../../../../brain");
+  /** The scheduler settings boros ships (brain/defaults.d/scheduler.yaml). */
+  const shipped = SettingsSchema.shape.scheduler.parse(
+    assembleDefaults(join(brainDir, "defaults.d")).scheduler,
+  );
+  const section = (id: string, name: string) =>
+    card({
+      id,
+      title: `Add the ${name} settings section`,
+      writeScope: [
+        `packages/shared/src/settings/${name}.ts`,
+        "packages/shared/src/settings.ts",
+        `brain/defaults.d/${name}.yaml`,
+        "brain/defaults.yaml",
+      ],
+      acceptance: [`\`SettingsSchema\` has the ${name} section, listed in \`SETTINGS_SECTIONS\``],
+    });
+
+  it("runs two cards that add different section files at once, even when no file may be shared", () => {
+    const a = section("A-1", "alpha");
+    const b = section("B-1", "beta");
+    const strict = concurrencyRules(shipped, 1, MIGRATIONS);
+    expect(plan([a, b], [], strict).picked.map((x) => x.id)).toEqual(["A-1", "B-1"]);
+    expect(plan([b], [running(a)], strict).waiting.get("B-1")).toBeUndefined();
+    expect(plan([b], [running(a)], strict).picked.map((x) => x.id)).toEqual(["B-1"]);
+  });
+
+  it("still makes two cards that write the same section file wait", () => {
+    const a = section("A-1", "alpha");
+    const b = card({ ...section("B-1", "alpha"), title: "Change the alpha settings section" });
+    const strict = concurrencyRules(shipped, 1, MIGRATIONS);
+    expect(plan([b], [running(a)], strict).picked).toEqual([]);
+  });
+
+  it("applies a <repo>:<glob> mergeable path in that repository only", () => {
+    const r = rules({ mergeablePaths: ["boros:packages/shared/src/settings.ts"] }, 1);
+    const inBoros = (id: string) => card({ id, writeScope: ["packages/shared/src/settings.ts"] });
+    const inOther = (id: string) =>
+      card({ id, repo: "other", writeScope: ["packages/shared/src/settings.ts"] });
+    expect(kind(inBoros("A-1"), inBoros("B-1"), r)).toBe("none");
+    expect(kind(inOther("A-1"), inOther("B-1"), r)).toBe("lock");
   });
 });

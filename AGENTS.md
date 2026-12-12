@@ -36,10 +36,15 @@ on it like on any other project (it is registered as the `boros` project).
 - Keep `~/Dev/boros` on `main`: work in a git worktree outside the repository
   (`git worktree add ../boros-wt/<branch> -b <branch>`). Until HEART-50 merges the heart still runs from
   `~/Dev/boros` and updates itself only on a clean `main`, so never switch branches there.
-- Cards touching the Constitution, `brain/defaults.yaml`, the sandbox, the scheduler, merge rules or the
+- Cards touching the Constitution, the defaults (`brain/defaults.d/`, `brain/defaults.yaml`), the sandbox, the scheduler, merge rules or the
   settings schema are high risk automatically. Whether a risk needs the user's approval is the setting
   `quality.approvalRisks` (the user's `boros-settings/settings.yaml` sets it to `[]`: nothing waits for them), so
   never leave such a card waiting for the user; boros decides, and the user audits.
+- To add a setting, add it to its section: the schema in `packages/shared/src/settings/<section>.ts` (give a field
+  added to an existing section a `.default(...)`, so older settings files still load) and its default in
+  `brain/defaults.d/<section>.yaml`, mirrored in `brain/defaults.yaml` until that file is retired
+  (`settings/defaults-loader.test.ts` keeps them equal). A new section is a new pair of files plus one line in
+  `SETTINGS_SECTIONS` (`packages/shared/src/settings.ts`); never grow that registry with schema code (ADR 0080).
 - A brain change adds a fragment `brain/changelog.d/<card>.md` (Keep a Changelog sections); never edit
   `brain/CHANGELOG.md`, which a release assembles (`pnpm changelog release <x.y.z>`).
 - The heart and the card runner are split by subject ([module map](docs/module-map.md)): `heart.ts` and

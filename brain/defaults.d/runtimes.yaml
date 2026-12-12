@@ -1,0 +1,27 @@
+claude:
+  enabled: true
+  tiers: { reasoning: opus, standard: sonnet, fast: haiku }
+  # Models offered when an AI is added or edited (Settings > AI > Tools), besides the tiers' own.
+  models: [fable, opus, sonnet, haiku]
+  # Your subscription plan (e.g. pro, max-5x, max-20x). Change it when you switch plans: boros then forgets the
+  # runtime's quota readings, which belonged to the old limits, until the next reading.
+  plan: ""
+codex:
+  enabled: false # enable after `boros doctor` passes the isolation test
+  tiers: { reasoning: default, standard: default, fast: default }
+  plan: ""
+fake:
+  enabled: false # test double used by the test suite and demos
+  tiers: { reasoning: fake, standard: fake, fast: fake }
+# Any agent that speaks the Agent Client Protocol over stdio; OpenCode by default. Its process and terminals run
+# under macOS Seatbelt (writes only to the session's writable folders and the agent's stateDirs) and reach the
+# network only through a local proxy limited to the session's domains plus `domains` (the agent's model provider).
+acp:
+  enabled: false # enable after `boros doctor --isolation` passes for acp
+  tiers: { reasoning: default, standard: default, fast: default }
+  command: [opencode, acp]
+  stateDirs: [~/.local/share/opencode, ~/.local/state/opencode, ~/.cache/opencode]
+  domains: [opencode.ai, models.dev, api.anthropic.com, api.openai.com]
+  env:
+    # OpenCode asks before it edits, runs a command or fetches, so boros answers from the session's policy.
+    OPENCODE_CONFIG_CONTENT: '{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}'

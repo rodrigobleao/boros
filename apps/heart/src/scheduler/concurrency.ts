@@ -1,7 +1,7 @@
 import type { Card } from "@boros/shared";
 import picomatch from "picomatch";
 import { isRegistry } from "../db/migration-numbering";
-import { foldersOverlap, type Scope, scopesOverlap, staticPrefix } from "./scope";
+import { foldersOverlap, parseScope, type Scope, scopesOverlap, staticPrefix } from "./scope";
 
 /**
  * Optimistic concurrency (FIX-87). Two cards whose write scopes overlap may still run at once: most overlaps never
@@ -37,7 +37,10 @@ export const NEVER_LOCK_PATHS = [
 export const ALWAYS_EXCLUSIVE_PATHS = ["**/migrations/**", "**/migrations.*"];
 
 export interface ConcurrencyRules {
-  /** Globs whose overlaps never block (the built-in lockfiles and changelogs, plus scheduler.mergeablePaths). */
+  /**
+   * Globs whose overlaps never block (the built-in lockfiles and changelogs, plus scheduler.mergeablePaths);
+   * `<repo>:<glob>` applies to that repository only.
+   */
   mergeable: string[];
   /** Globs two cards never write at once (migrations, plus scheduler.exclusivePaths). */
   exclusive: string[];
@@ -98,7 +101,19 @@ export function within(scope: Scope, globs: string[]): boolean {
   const exact = prefix.join("/") === scope.glob.replace(/^\.\//, "").replace(/\/+$/, "");
   const probe = exact ? prefix.join("/") : [...prefix, "__boros_probe__"].join("/");
   if (probe === "") return false;
-  return globs.some((g) => matcher(g)(probe));
+  return globs.some((g) => {
+    const glob = globIn(g, scope.repo);
+    return glob !== null && matcher(glob)(probe);
+  });
+}
+
+/**
+ * The glob a rule entry applies in a repository: a plain glob applies in every repository, `<repo>:<glob>` (the
+ * write-scope syntax) only in that one (HEART-175); null when it does not apply there.
+ */
+function globIn(entry: string, repo: string): string | null {
+  const s = parseScope(entry, repo);
+  return s.repo === repo ? s.glob : null;
 }
 
 /**
