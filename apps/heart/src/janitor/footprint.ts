@@ -124,7 +124,8 @@ export function footprintLine(f: Footprint | null, budgetGb: number, freeGb: num
   const free = freeGb === null ? "free space unknown" : `${freeGb.toFixed(1)} GB free on the machine`;
   if (!f) return `Disk: boros's footprint is not measured yet; ${free}.`;
   const parts = CATEGORIES.map((c) => `${c} ${formatBytes(f.bytes[c])}`).join(", ");
+  // The archive closes the list, inside the brackets: it is never deleted, so it is outside the total and the budget.
   const archive =
-    f.archive === undefined ? "" : `; archive ${formatBytes(f.archive)}, kept outside the budget`;
-  return `Disk: boros uses ${formatBytes(f.total)} of its ${budgetGb} GB budget (${parts})${archive}; ${free}.`;
+    f.archive === undefined ? "" : `; archive ${formatBytes(f.archive)} kept outside the budget`;
+  return `Disk: boros uses ${formatBytes(f.total)} of its ${budgetGb} GB budget (${parts}${archive}); ${free}.`;
 }

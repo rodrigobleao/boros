@@ -342,7 +342,7 @@ describe("Janitor footprint", () => {
     expect(env.janitor.footprint()).toEqual(footprint);
     const line = footprintLine(footprint, 10, 120.34);
     expect(line).toMatch(
-      /^Disk: boros uses .* of its 10 GB budget \(worktrees .*, stores .*, temp .*, transcripts .*, logs .*\); archive .*, kept outside the budget; 120\.3 GB free on the machine\.$/,
+      /^Disk: boros uses .* of its 10 GB budget \(worktrees .*, stores .*, temp .*, transcripts .*, logs .*\); 120\.3 GB free on the machine\.$/,
     );
   });
 
@@ -373,6 +373,6 @@ describe("Janitor and the archive (HEART-162)", () => {
     const { footprint } = await env.janitor.sweep();
     expect(footprint.archive).toBeGreaterThanOrEqual(128 * KB);
     expect(footprint.total).toBeLessThan(128 * KB);
-    expect(footprintLine(footprint, 10, null)).toContain("; archive 0 MB, kept outside the budget;");
+    expect(footprintLine(footprint, 10, null)).toContain("logs 0 MB; archive 0 MB kept outside the budget);");
   });
 });
