@@ -6,6 +6,25 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.36] - 2026-12-12
+
+### Added
+
+- Open the pull request right after the criteria map holds, so CI, quick checks and review run at the same time (HEART-170)
+- Lessons stay lean: a duplicate check when a lesson is written, and a consolidation card when they pile up (HEART-174)
+- Head and operator actions run as tools in the same turn, with their result (HEART-133)
+- The header says why nothing is running when In progress is empty (UI-49)
+
+### Fixed
+
+- A full merge queue keeps the cards in it from resuming after a restart: no card starts until a person raises the limit (FIX-247)
+- A patch release is due from main itself, batched by release.patchBatchMinutes (FIX-230)
+- 'CI is green' / 'the checks pass' as an acceptance criterion causes no_changes stops (FIX-239)
+- Automatic promotion refuses a backlog dependency above the scope cap, so its dependent waits forever (FIX-225)
+- llm_calls rows without a role (FIX-231)
+- Eat-locked projects: boros resume reports a resumed eat, and the kill switch release throws (FIX-235)
+- update-drain test races on the restart commit in CI (FIX-244)
+
 ## [0.4.35] - 2026-12-12
 
 ### Added
