@@ -100,6 +100,12 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   exists at once, its messages wait, and its runtime starts when its turn comes: fangs, reviews and rescues first, then
   chats and interviews, then scope questions and research. A fail-over or a resume in place keeps its admission. So a
   quota reset or a restart releases queued work gradually; `inspect_scheduler` and the status file show the queue.
+  The limiter also holds the spend-rate alarm's pause (HEART-168): the `spend-rate` detector
+  (`detectors/spend-rate.ts`, read by `heart/spend-alarm.ts` from `llm_calls` joined to `sessions` and the stored
+  quota readings) fires when sessions that are not fangs raise the session window more than `spend.alarm.windowPct`
+  points within `spend.alarm.minutes`, or a role of theirs spends more than `spend.alarm.roleUsdPerHour` in an hour.
+  It sends one `time_sensitive` heart.problem, pauses new sessions that are not fangs or chats for
+  `spend.alarm.coolMinutes` (unless `spend.alarm.keep`) and wakes the head with the facts.
 - **Supervision** (`supervision/`, HEART-107, HEART-122, HEART-123): a heartbeat per agent attempt of fangs, chews,
   judges, rescues and interviews. `attempt.ts` hears the session's events and samples its agent's and tool's processes
   (`processes.ts`, a pid told apart from a reused one by its start time) and classifies the attempt into an **attempt

@@ -7,7 +7,7 @@ import { Db } from "../db/database";
 import { FakeAdapter } from "../runtimes/fake";
 import { SettingsStore } from "../settings/store";
 import { SessionManager, type StartSession } from "./manager";
-import { StartLimiter } from "./start-limiter";
+import { StartLimiter, startLimiterLines } from "./start-limiter";
 
 const brain = join(import.meta.dirname, "../../../../brain");
 
@@ -176,6 +176,75 @@ function sessions(limits = { startsPerMinute: 6, maxConcurrent: 4 }) {
   };
   return { manager, fake, start, advance };
 }
+
+describe("StartLimiter > spend alarm pause (HEART-168)", () => {
+  const MINUTE = 60_000;
+  const pauseFor = (t: ReturnType<typeof limiter>, minutes: number, kept = () => false) => {
+    const now = Date.parse("2026-12-10T22:30:00Z");
+    t.l.pause({
+      since: new Date(now).toISOString(),
+      until: new Date(now + minutes * MINUTE).toISOString(),
+      reason: "Spend alarm: role judge spent $40 in the last hour (limit $15).",
+      kept,
+    });
+  };
+
+  it("holds new sessions that are not fangs or chats, while fangs and chats still start", () => {
+    const t = limiter({ startsPerMinute: 100, maxConcurrent: 100 });
+    pauseFor(t, 30);
+    t.start("judge-1", "judge");
+    t.start("research-1", "research");
+    t.start("chew-1", "chew");
+    t.start("fang-1", "fang");
+    t.start("head-1", "head");
+    t.start("global-1", "global");
+    expect(t.started).toEqual(["fang-1", "head-1", "global-1"]);
+    expect(t.l.view().queue.map((q) => q.id)).toEqual(["chew-1", "judge-1", "research-1"]);
+  });
+
+  it("lifts by itself after its cool-down and releases what waited", () => {
+    const t = limiter({ startsPerMinute: 100, maxConcurrent: 100 });
+    pauseFor(t, 30);
+    t.start("judge-1", "judge");
+    t.advance(29 * MINUTE);
+    expect(t.started).toEqual([]);
+    expect(t.l.paused()).not.toBeNull();
+    t.advance(MINUTE);
+    expect(t.started).toEqual(["judge-1"]);
+    expect(t.l.paused()).toBeNull();
+    expect(t.l.view().pause).toBeNull();
+  });
+
+  it("stays past its end while it is kept, and lifts once it no longer is", () => {
+    const t = limiter({ startsPerMinute: 100, maxConcurrent: 100 });
+    let kept = true;
+    pauseFor(t, 30, () => kept);
+    t.start("judge-1", "judge");
+    t.advance(45 * MINUTE);
+    expect(t.started).toEqual([]);
+    expect(t.l.paused()?.kept).toBe(true);
+    kept = false;
+    expect(t.l.paused()).toBeNull();
+    expect(t.started).toEqual(["judge-1"]);
+  });
+
+  it("shows the pause and the spend rate in its lines", () => {
+    const t = limiter({ startsPerMinute: 100, maxConcurrent: 100 });
+    pauseFor(t, 30);
+    t.l.noteSpend({
+      at: "2026-12-10T22:30:00.000Z",
+      windowPoints: 14.25,
+      minutes: 15,
+      topRole: { role: "judge", usd: 40 },
+    });
+    const lines = startLimiterLines(t.l.view(), new Date("2026-12-10T22:30:00Z")).join("\n");
+    expect(lines).toContain(
+      "Spend rate of sessions that are not fangs: session window +14.3 points in 15 minutes; top role judge $40 in the last hour.",
+    );
+    expect(lines).toContain("Paused by the spend alarm since 2026-12-10T22:30:00.000Z");
+    expect(lines).toContain("until 2026-12-10T23:00:00.000Z");
+  });
+});
 
 describe("SessionManager > start limiter", () => {
   it("defaults to 6 starts per minute and 4 sessions that are not fangs at once", () => {

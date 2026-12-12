@@ -2,6 +2,7 @@ import type { BreakerView, Card, DetectorInput, Project } from "@boros/shared";
 import type { IdleOutcome } from "../autopilot/anomaly";
 import type { StallStep } from "../autopilot/stall";
 import type { LoadSignals } from "../scheduler/parallel";
+import type { SpendRateDeps } from "./spend-rate";
 
 /** What the heart's tick hands the registry, besides the clock and the event log's window. */
 export interface TickInput extends DetectorInput {
@@ -35,6 +36,8 @@ export interface TickDetectorDeps {
   claimWaiting: (key: string) => boolean;
   /** The heart acts on a project's newly claimed waiting cases: it wakes the head and files what is its own. */
   actOnWaiting: (project: string, cases: WaitingCase[]) => void;
+  /** The spend-rate alarm's reads and actions (HEART-168); without them the alarm does not run. */
+  spend?: SpendRateDeps;
 }
 
 /** A blocked card's last stop, as recorded (ADR 0040). */

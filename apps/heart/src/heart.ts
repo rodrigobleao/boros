@@ -40,6 +40,7 @@ import { HeartProblems } from "./heart/problems";
 import { HeartQuota } from "./heart/quota";
 import { HeartReleases } from "./heart/releases";
 import { HeartScheduling } from "./heart/scheduling";
+import { SpendAlarm, wakeHeadWith } from "./heart/spend-alarm";
 import {
   defaultAgentTempDirs,
   type HeartDeps,
@@ -685,6 +686,17 @@ export class Heart extends mixins<HeartMethods>(
         waitFacts: (project, cards) => this.waitFacts(project, cards),
         claimWaiting: (key) => this.claimWaiting(key),
         actOnWaiting: (project, cases) => this.actOnWaiting(project, cases),
+        // The spend-rate alarm (HEART-168): pauses new sessions that are not fangs in the start limiter.
+        spend: new SpendAlarm({
+          db: d.db,
+          now: this.now,
+          settings: () => d.settings.get().spend.alarm,
+          usage: () => this.usage.all(),
+          limiter: this.sessions.limiter,
+          notify: (event, title, body) => this.notify(event, title, body),
+          wake: (project, brief) => wakeHeadWith(this, project, brief),
+          log: (m) => d.log?.warn(m),
+        }).deps(),
       },
       () => d.settings.get().detectors,
       (e, where) => this.problem(e, where),

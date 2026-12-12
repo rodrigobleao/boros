@@ -366,14 +366,15 @@ export class StatusBoard {
   }
 
   /**
-   * The session start limiter (HEART-167): the machine's counts, and the sessions of this project waiting to start;
-   * empty when nothing waits anywhere.
+   * The session start limiter (HEART-167): the machine's counts, the spend rate of sessions that are not fangs and
+   * the spend alarm's pause (HEART-168), and the sessions of this project waiting to start; empty when nothing waits
+   * anywhere, nothing is paused and no spend was read yet.
    */
   private startsSection(project: string): string {
     const limiter = limiterOf(this.d.sessions);
     if (!limiter) return "";
     const view = limiter.view();
-    if (view.queue.length === 0) return "";
+    if (view.queue.length === 0 && !view.pause && !view.spend) return "";
     return ["## Session starts", ...startLimiterLines(view, this.d.now(), (q) => q.project === project)].join(
       "\n",
     );
