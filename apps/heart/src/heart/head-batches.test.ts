@@ -139,11 +139,11 @@ describe("every head action ends with a result (FIX-104)", () => {
   });
 
   it("keeps the dependency rules for the actions left after a restart", async () => {
-    // The update of a card that does not exist fails; the cancellation that names it is held back.
+    // The update of a card that does not exist fails; the update that makes a card depend on it is held back.
     const t = await board([
       rename("APP-99"),
       cancel("APP-3"),
-      { action: "cancel_card", card: "APP-4", reason: "APP-99 takes it over" },
+      { action: "update_card", card: "APP-4", reason: "after it", changes: { dependsOn: ["APP-99"] } },
       cancel("APP-5"),
     ]);
     const hang = hangOn(t, "APP-3");
@@ -151,7 +151,7 @@ describe("every head action ends with a result (FIX-104)", () => {
     await until(hang.reached);
     hang.release();
     await restart(t);
-    expect(t.states()).toEqual(["failed", "done", "not_run", "done"]);
+    expect(t.states()).toEqual(["failed", "not_run", "done", "done"]);
     expect(t.card("APP-4")?.status).toBe("backlog");
     expect(t.results("APP-4")).toHaveLength(1);
     expect(t.results("APP-4")[0]?.text).toContain("not run: it depends on Action update_card (APP-99)");
@@ -215,5 +215,24 @@ describe("every head action ends with a result (FIX-104)", () => {
     await t.heart.chat(t.head.id, "go");
     t.heart.rejectAction(t.heart.listPendingActions()[0]?.id ?? "");
     expect(t.states()).toEqual(["not_run"]);
+  });
+});
+
+describe("a batch that ends with a failed action (FIX-242)", () => {
+  it("gives the chat's head one turn of its own with the failures", async () => {
+    const t = await board([cancel("APP-99"), cancel("APP-3")]);
+    await t.heart.chat(t.head.id, "go");
+    await t.heart.idle();
+    const turns = t.heard.filter((h) => h.includes("Your last action(s) failed or did not run"));
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toContain("APP-99");
+    expect(t.card("APP-3")?.status).toBe("cancelled");
+  });
+
+  it("gives the head no extra turn when every action worked", async () => {
+    const t = await board([cancel("APP-3")]);
+    await t.heart.chat(t.head.id, "go");
+    await t.heart.idle();
+    expect(t.heard.filter((h) => h.includes("failed or did not run"))).toHaveLength(0);
   });
 });
