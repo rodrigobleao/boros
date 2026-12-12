@@ -587,6 +587,59 @@ describe("blocked-card recovery (ADR 0040)", () => {
     expect(t.heart.recovery.get("app", "APP-1")).toBeNull();
   });
 
+  it("keeps a card cancelled while its automatic retry is being prepared", async () => {
+    const t = await recovering(blockedFang("the build tool is missing"));
+    await t.bite();
+    const prepare = t.heart.runner.prepareRetry.bind(t.heart.runner);
+    t.heart.runner.prepareRetry = async (...args: Parameters<typeof prepare>) => {
+      const retry = await prepare(...args);
+      // The user cancels the card while preparing is still slow.
+      const [project, card] = args;
+      const current = t.backend.cards.get(`${project.slug}/${card.id}`) as Card;
+      await t.heart.setCardStatus(project, current, "cancelled");
+      return retry;
+    };
+
+    await t.later(10_000);
+
+    expect(t.status()).toBe("cancelled");
+  });
+
+  it("prepares a due retry once when two ticks find it due together", async () => {
+    const t = await recovering(blockedFang("the build tool is missing"));
+    await t.bite();
+    t.db.run(
+      "UPDATE card_recovery SET due_at = ? WHERE project = 'app' AND card_id = 'APP-1'",
+      "2020-01-01T00:00:00.000Z",
+    );
+    const prepare = t.heart.runner.prepareRetry.bind(t.heart.runner);
+    let prepared = 0;
+    t.heart.runner.prepareRetry = async (...args: Parameters<typeof prepare>) => {
+      prepared++;
+      return prepare(...args);
+    };
+
+    const projects = t.heart.projects.list();
+    await Promise.all([t.heart.startDueRetries(projects), t.heart.startDueRetries(projects)]);
+
+    expect(prepared).toBe(1);
+  });
+
+  it("keeps a project eating while a retry is pending, and runs the retry once it is due (FIX-207)", async () => {
+    const t = await recovering(blockedFang("the build tool is missing"));
+    await t.heart.command("app", "eat");
+    await t.heart.idle();
+    await t.heart.tick();
+    expect(t.status()).toBe("blocked");
+    expect(t.heart.economy.eatState("app").state).toBe("eating");
+    const before = t.fangs().length;
+
+    await t.later(10_000);
+    await t.heart.idle();
+
+    expect(t.fangs().length).toBe(before + 1);
+  });
+
   it("does not retry a card blocked before causes were stored", async () => {
     const t = await recovering({ respond: () => "ok" }, { status: "blocked" });
     t.backend.cards.set("app/APP-1", { ...(t.backend.cards.get("app/APP-1") as Card), status: "blocked" });

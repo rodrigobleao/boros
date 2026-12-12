@@ -1,8 +1,9 @@
 import { Card } from "@boros/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
 import type { ScopeHistory } from "../scheduler/scope-refresh";
 import { fakeHistory } from "../scheduler/scope-refresh-testing";
+import type { JudgeAnswer } from "../sessions/protocol";
 import { useScopeHistory } from "./card-changes";
 import { SCOPE_REFRESH_ONCE } from "./lifecycle";
 
@@ -118,5 +119,42 @@ describe("the scope refresh never holds up the tick (FIX-117)", () => {
     expect(t.fangs[0]).toContain("src/new.ts");
     expect(t.fangs[0]).not.toContain("src/old.ts");
     await until(() => t.db.get("SELECT 1 FROM leases WHERE card_id = 'APP-1'") === undefined);
+  });
+});
+
+describe("an eat stays on while the judge decides a scope (FIX-170)", () => {
+  it("keeps the project eating with no fang until the decision, then starts the card", async () => {
+    const t = await hanging([{ id: "APP-1", writeScope: ["src/old.ts"] }]);
+    // A merge deleted src/old.ts and its content went to two files, none clearly: the judge decides.
+    useScopeHistory(t.heart, async () =>
+      fakeHistory({ "src/old.ts": { kind: "ambiguous", candidates: ["src/a.ts", "src/b.ts"] } }),
+    );
+    let decide: (answers: JudgeAnswer[]) => void = () => {};
+    const decision = new Promise<JudgeAnswer[]>((resolve) => {
+      decide = resolve;
+    });
+    vi.spyOn(t.heart.judge, "judge").mockReturnValue(decision);
+
+    await t.heart.command("app", "eat");
+    await t.heart.tick();
+
+    expect(t.heart.economy.eatState("app").state).toBe("eating");
+    expect(t.fangs).toEqual([]);
+
+    decide([
+      {
+        id: "p1",
+        verdict: "decide",
+        choice: "Drop it",
+        rationale: "the file is gone",
+        confidence: "high",
+        reversalCost: "low",
+        door: "two-way",
+      },
+    ]);
+    await until(() => t.fangs.length > 0);
+    await t.heart.tick();
+
+    expect(t.fangs.length).toBeGreaterThan(0);
   });
 });
