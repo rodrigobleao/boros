@@ -41,6 +41,7 @@ feast:
   eatLocked: [boros-prey]
 ```
 
-While it is locked nothing turns its eat on: not `boros eat`, a head's `eat` or `run_command`, Feast, Always Feasting
-or the quota auto-resume. Each refusal says that the lock must be lifted first. An eat left on when you lock it starts
+While it is locked nothing turns its eat on: not `boros eat`, a head's `eat` or `run_command`, Feast, Always Feasting,
+the quota auto-resume, `boros resume` (for an eat paused for quota) or a kill switch's release, which gives every
+other project its eat back. Each refusal says that the lock must be lifted first. An eat left on when you lock it starts
 no new card and ends once its running cards finish; `bask` still works. To lift the lock, remove the slug from the list.

@@ -1,5 +1,6 @@
 import type { RuntimeId } from "@boros/shared";
 import type { Refuse } from "../events/system";
+import { eatLockedReason } from "../feast/economy";
 import { type QuotaWindow, windowText } from "../feast/usage";
 import type { Heart } from "../heart";
 import type { PauseMatch } from "../interviews/queue";
@@ -259,6 +260,11 @@ export class HeartQuota {
   async runResume(this: Heart, projectSlug: string, refuse: Refuse): Promise<string> {
     const project = this.projects.get(projectSlug);
     this.d.db.kvSet("activity.last", this.now().toISOString());
+    // The CLI calls this directly, past eatStateHold: an eat-locked project's eat paused for quota is never turned
+    // back on, so the resume refuses with the lock's reason instead of reporting a resumed eat (FIX-235).
+    const paused = this.economy.eatState(project.slug);
+    if (paused.state === "paused" && paused.reason === "usage" && this.economy.locked(project.slug))
+      return refuse(eatLockedReason(project.slug));
     const cards = [
       ...this.runner.wakeQuota({ project: project.slug }),
       ...this.wakeResearch({ project: project.slug }),
