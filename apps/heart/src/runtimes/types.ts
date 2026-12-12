@@ -130,8 +130,22 @@ export interface QuotaReading {
   weekly: QuotaWindowReading | null;
 }
 
+/** A model a runtime offers, for choosing one by hand (UI-41). */
+export interface RuntimeModel {
+  id: string;
+  label: string;
+}
+
+/** What an adapter offers for choosing a model: its models and whether it takes an effort level. */
+export interface ModelCatalogue {
+  models: RuntimeModel[];
+  supportsEffort: boolean;
+}
+
 export interface RuntimeAdapter {
   id: RuntimeId;
+  /** The models this runtime offers and whether it supports effort levels; absent = the runtime lists none. */
+  catalogue?(): ModelCatalogue;
   status(): Promise<RuntimeStatus>;
   start(opts: StartOptions): AgentSession;
   /**
