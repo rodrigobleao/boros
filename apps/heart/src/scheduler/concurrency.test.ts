@@ -648,6 +648,29 @@ describe("a card that moves, splits or deletes a file others write (HEART-169)",
     expect(plan([a, b, split], [], rules()).picked.map((c) => c.id)).toEqual(["DOCS-14"]);
   });
 
+  it("never lets two Ready cards that each restructure a file the other writes wait for each other", () => {
+    const a = card({
+      id: "A-1",
+      title: "Split docs/a.md into topics",
+      writeScope: ["docs/a.md", "docs/b.md"],
+    });
+    const b = card({
+      id: "B-1",
+      title: "Move the intro from docs/b.md into docs/a.md",
+      writeScope: ["docs/a.md", "docs/b.md"],
+    });
+    const p = plan([a, b], [], rules());
+    // The first in the queue goes; the second waits for it, never the other way round too.
+    expect(p.picked.map((c) => c.id)).toEqual(["A-1"]);
+    expect(p.waiting.get("B-1")).toContain("it must not share docs/a.md with A-1");
+    expect(p.blockedBy.get("B-1")).toEqual(["A-1"]);
+    // With the first held by a running card, the second still waits for it rather than for itself.
+    const held = plan([a, b], [running(card({ id: "X-1", writeScope: ["docs/a.md"] }))], rules());
+    expect(held.picked).toEqual([]);
+    expect(held.blockedBy.get("A-1")).toEqual(["X-1"]);
+    expect(held.blockedBy.get("B-1")).toEqual(["X-1"]);
+  });
+
   it("holds a file the card's branch was seen to move or delete", () => {
     const quiet = card({ id: "A-1", title: "Tidy the docs", writeScope: ["docs/**"] });
     const writer = adds("HEART-155");

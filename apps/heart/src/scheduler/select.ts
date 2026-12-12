@@ -66,7 +66,7 @@ interface Claim {
 }
 
 /**
- * The files the competing cards move, splits or delete, each claimed by the first of them in the order: the others
+ * The files the competing cards move, split or delete, each claimed by the first of them in the order: the others
  * wait for it (a second card restructuring the same file waits too), whatever their place in the order.
  */
 function claimsOf(ordered: Holder[], rules: ConcurrencyRules): Claim[] {
@@ -80,10 +80,17 @@ function claimsOf(ordered: Holder[], rules: ConcurrencyRules): Claim[] {
   return claims;
 }
 
-/** The first claim of another card a card's scope would write, or null. */
-function claimOn(me: Holder, claims: Claim[]): Claim | null {
+/**
+ * The first claim of another card a card's scope would write, or null. A card that claims files itself waits only for
+ * the claims of cards ahead of it in the order (`rank`): two cards that each restructure a file the other writes never
+ * wait for each other; the first goes, and the second waits for it.
+ */
+function claimOn(me: Holder, claims: Claim[], rank: ReadonlyMap<string, number>): Claim | null {
+  const claimant = claims.some((c) => c.by === me.id);
+  const mine = rank.get(me.id) ?? Number.POSITIVE_INFINITY;
   for (const c of claims) {
     if (c.by === me.id) continue;
+    if (claimant && (rank.get(c.by) ?? Number.POSITIVE_INFINITY) > mine) continue;
     if (me.scopes.some((s) => scopesOverlap(s, c.region))) return c;
   }
   return null;
@@ -329,6 +336,7 @@ export function planBatch(
     ordered.map((c) => [c.id, holder(c.id, scopesOf(c), c, observed(input, c.id, c.repo))]),
   );
   const claims = claimsOf([...mine.values()], rules);
+  const rank = new Map(ordered.map((c, i) => [c.id, i]));
   const aged = (c: Card) => (waited.get(c.id) ?? 0) > AGED_ROUNDS;
   const starting = (c: Card) => leasedHere.has(c.id);
   // Leases of leased cards that wait in this plan: they still hold their files against the cards without a lease.
@@ -355,7 +363,7 @@ export function planBatch(
     }
     if (behind) reserved.set(card.id, behind.reservation);
     // A start in flight already holds its files: only cards without a lease wait for a claim (HEART-169).
-    const claim = starting(card) || behind ? null : claimOn(me, claims);
+    const claim = starting(card) || behind ? null : claimOn(me, claims, rank);
     const why =
       conflict?.reason ??
       (behind ? reservationReason(behind.reservation, behind.glob) : null) ??
