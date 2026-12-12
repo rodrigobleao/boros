@@ -111,6 +111,46 @@ describe("the quick re-run", () => {
     expect(r.failures).toEqual(["`typecheck` of apps/web fails:\nTS2322"]);
   });
 
+  describe("a half-installed node_modules", () => {
+    const dir = () => repo(files);
+    const pkgs = "error TS2307: Cannot find module 'vitest' or its corresponding type declarations.";
+    const rel = "error TS2307: Cannot find module './gone' or its corresponding type declarations.";
+    const typecheck = (out: string) => async (_c: string, args: string[]) =>
+      args[1] === "typecheck" ? { ok: false, out } : { ok: true, out: "" };
+
+    it("does not hand TS2307 for package specifiers to the fang as a code failure", async () => {
+      const r = await quickChecks(dir(), ["apps/web/src/a.ts"], typecheck(`a.ts(1,1): ${pkgs}`));
+      expect(r.failures).toEqual([]);
+      expect(r.skipped[0]).toContain("install --frozen-lockfile --force");
+    });
+
+    it("still fails a relative import of the card's own code", async () => {
+      const r = await quickChecks(
+        dir(),
+        ["apps/web/src/a.ts"],
+        typecheck(`a.ts(1,1): ${rel}\na.ts(2,1): ${pkgs}`),
+      );
+      expect(r.failures).toHaveLength(1);
+      expect(r.skipped).toEqual([]);
+    });
+
+    it("repairs once and does not repeat the repair when the recheck fails the same way", async () => {
+      let repairs = 0;
+      const r = await quickChecks(
+        dir(),
+        ["apps/web/src/a.ts", "apps/web/src/b.ts"],
+        typecheck(pkgs),
+        async () => {
+          repairs++;
+          return true;
+        },
+      );
+      expect(repairs).toBe(1);
+      expect(r.failures).toEqual([]);
+      expect(r.skipped).toHaveLength(1);
+    });
+  });
+
   // Built in a hook: folders made while the file is collected are left behind by a filtered run.
   let settings: Settings;
   beforeAll(() => {
