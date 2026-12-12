@@ -6,6 +6,18 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.38] - 2026-12-12
+
+### Added
+
+- One archive for analysis data that boros deletes today: transcripts, messages and system events (HEART-162)
+- Watchdog, part 1: crash-loop rollback (HEART-90)
+- Watchdog, part 3: missing data volume and the disk floor (HEART-173)
+
+### Fixed
+
+- Flaky test: src/heart/update-drain.test.ts > the drain of a self-update (FIX-75) > starts Ready cards again once a revie (FIX-245)
+
 ## [0.4.37] - 2026-12-12
 
 ### Added
