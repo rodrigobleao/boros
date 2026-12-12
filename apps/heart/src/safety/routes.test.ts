@@ -11,9 +11,9 @@ function api() {
     now: () => new Date("2026-12-10T10:00:00Z"),
     settings: () => ({
       breakers: {
-        redCiRuns: 3,
-        reviewExhaustedCards: 2,
-        blockedCards: 3,
+        codeFailureCards: 3,
+        sameFailureCards: 2,
+        windowMinutes: 60,
         coolDownMinutes: 30,
         maxCoolDownMinutes: 240,
       },
@@ -45,7 +45,12 @@ describe("the safety API", () => {
     expect(
       (await post("/api/safety/kill", { project: "app", engaged: true, reason: "bad deploy" })).status,
     ).toBe(200);
-    for (const card of ["A-1", "A-2"]) safety.blocked("web", card, "review_exhausted", card);
+    for (const card of ["A-1", "A-2", "A-3"])
+      safety.verdict(
+        "web",
+        { id: card, repo: "web" },
+        { kind: "code", failing: [card], signature: card, startedAt: null },
+      );
     expect(await state()).toEqual({
       global: null,
       projects: [
@@ -59,7 +64,7 @@ describe("the safety API", () => {
           kill: null,
           breaker: {
             state: "open",
-            cause: expect.stringContaining("exhausted review rounds"),
+            cause: expect.stringContaining("code failures on 3 cards"),
             openedAt: "2026-12-10T10:00:00.000Z",
             halfOpenAt: "2026-12-10T10:30:00.000Z",
             trial: null,
@@ -71,7 +76,12 @@ describe("the safety API", () => {
 
   it("POST /api/safety/breakers/:project/close closes a breaker by hand", async () => {
     const { safety, post, state } = api();
-    for (const card of ["A-1", "A-2"]) safety.blocked("web", card, "review_exhausted", card);
+    for (const card of ["A-1", "A-2", "A-3"])
+      safety.verdict(
+        "web",
+        { id: card, repo: "web" },
+        { kind: "code", failing: [card], signature: card, startedAt: null },
+      );
     const res = await post("/api/safety/breakers/web/close");
     expect(await res.json()).toMatchObject({ reply: expect.stringMatching(/is closed/) });
     expect((await state()).projects[1]?.breaker.state).toBe("closed");

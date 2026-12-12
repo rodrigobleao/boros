@@ -20,9 +20,17 @@ project's digest. `GET /api/safety` returns the global and per-project kill swit
 
 **Circuit breakers** (boros's own brake, thresholds in `safety.breakers` of the settings):
 
-- A project's breaker opens after 3 consecutive red CI runs on its cards, 2 consecutive cards blocked by exhausted
-  review rounds, or 3 consecutive cards blocked for `ci_failed`, `review_exhausted` or `crash` (conflict, quota,
-  `ci_cancelled`, infrastructure and `out_of_scope` stops never count). A merge ends every streak.
+- A project's breaker opens only on a systemic signal ([ADR 0081](../adr/0081-breaker-systemic-signal.md)):
+  - code failures on 3 distinct cards (`codeFailureCards`) within 60 minutes (`windowMinutes`);
+  - the same failing test on 2 cards (`sameFailureCards`) within the window;
+  - main red: it opens half-open at once, and the red main's critical fix is its one try.
+- A red run counts only when the CI classifier calls it a code failure: cancelled or superseded runs (an aggregate
+  job red only because others were cancelled), infrastructure failures, flaky runs and failures made only of tests
+  known flaky or [in quarantine](flaky-tests-in-quarantine.md) never count. A card's repeated code failures count
+  once; its green CI or its merge removes it from the count. Two cards failing the same job and step without naming a
+  test are not "the same failure".
+- Blocked cards (exhausted review rounds, crashes, `ci_failed`) never open a closed breaker; the burst detector reports
+  them.
 - Open: no new card of the project starts; running cards go on and may merge. A `breaker.opened` notification (level
   `active`) names the cause.
 - After the cool-down (30 minutes) the breaker is half-open: exactly one card starts. Its merge closes the breaker;

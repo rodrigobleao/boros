@@ -1,9 +1,9 @@
 import { join } from "node:path";
-import type { EventName, Settings } from "@boros/shared";
+import type { Card, EventName, Project, Settings } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
+import { type CiInspection, type CiJob, type CiVerdict, classify } from "../ci/classify";
 import { SettingsStore } from "../settings/store";
-import { SAME_RUN_MS } from "./breakers";
 import { Safety } from "./safety";
 
 const brain = join(import.meta.dirname, "../../../../brain");
@@ -18,15 +18,16 @@ function shipped(): Settings["safety"] {
   }).get().safety;
 }
 
-function safety(start = Date.parse("2026-12-10T10:00:00Z")) {
-  let now = start;
+function safety(opts: { knownFlaky?: (project: string, repo: string, test: string) => boolean } = {}) {
+  let now = Date.parse("2026-12-10T10:00:00Z");
   const kv = new Map<string, string>();
   const notes: Array<{ project: string; title: string; detail: string }> = [];
   const notifications: Array<{ event: EventName; title: string; body: string }> = [];
+  const settings = shipped();
   const s = new Safety({
     kv: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) },
     now: () => new Date(now),
-    settings: shipped,
+    settings: () => settings,
     projects: () => ["app"],
     running: () => [],
     abort: () => {},
@@ -35,86 +36,318 @@ function safety(start = Date.parse("2026-12-10T10:00:00Z")) {
     record: (project, note) => notes.push({ project, ...note }),
     notify: (event, title, body) => notifications.push({ event, title, body }),
     changed: () => {},
+    ...(opts.knownFlaky ? { knownFlaky: opts.knownFlaky } : {}),
   });
   const later = (ms: number) => {
     now += ms;
   };
-  return { s, notes, notifications, later };
+  return { s, notes, notifications, later, settings };
 }
 
 const MIN = 60_000;
 
-describe("a project's circuit breaker", () => {
-  it("opens after 3 consecutive red CI runs, holds new cards and notifies breaker.opened with the cause", () => {
-    const { s, notifications, later } = safety();
-    for (const card of ["APP-1", "APP-2", "APP-3"]) {
-      expect(s.startHold("app")).toBeNull();
-      s.ci("app", card, "failure");
-      later(SAME_RUN_MS);
+/** A code failure the classifier names after `tests` (or after a job and step when `tests` is empty). */
+const code = (...tests: string[]): CiVerdict =>
+  tests.length > 0
+    ? { kind: "code", failing: tests, signature: `code:${tests.join("|")}`, startedAt: null, named: "tests" }
+    : {
+        kind: "code",
+        failing: ["check › Run pnpm test"],
+        signature: "code:check › Run pnpm test",
+        startedAt: null,
+        named: "jobs",
+      };
+
+const card = (id: string) => ({ id, repo: "app" });
+
+/** Code failures on distinct cards, each naming its own test. */
+function failOn(s: Safety, ...ids: string[]): void {
+  for (const id of ids) s.verdict("app", card(id), code(`src/${id}.test.ts > ${id} > works`));
+}
+
+// ---------- 2026-12-12's three red runs, as GitHub recorded their jobs ----------
+
+const job = (
+  run: number,
+  attempt: number,
+  name: string,
+  conclusion: string,
+  extra: Partial<CiJob> = {},
+): CiJob => ({
+  name,
+  run,
+  attempt,
+  status: "completed",
+  conclusion,
+  steps: 10,
+  failedSteps: [],
+  messages: [],
+  failures: [],
+  ...extra,
+});
+
+/** The jobs every run of boros's CI has, passing, and the aggregate `CI passed` job. */
+const passing = (run: number, attempt: number, except: string[]): CiJob[] =>
+  [
+    "unit (shared, ui, supervisor, watchdog)",
+    "unit (heart)",
+    "heart.test.ts (1/2)",
+    "heart.test.ts (2/2)",
+    "crash",
+    "e2e",
+    "lint + typecheck",
+  ]
+    .filter((n) => !except.includes(n))
+    .map((n) => job(run, attempt, n, "success"));
+
+const aggregate = (run: number, attempt: number): CiJob =>
+  job(run, attempt, "CI passed", "failure", {
+    steps: 3,
+    failedSteps: ["Every check succeeded"],
+    messages: ["Process completed with exit code 1."],
+  });
+
+/** SWEEP-1, run 48993722163: two jobs cancelled on both attempts, the aggregate red only because of them. */
+const SWEEP_1: CiInspection = {
+  sha: "a".repeat(40),
+  startedAt: "2026-12-12T15:49:15Z",
+  jobs: [1, 2].flatMap((attempt) => [
+    ...passing(48993722163, attempt, ["heart.test.ts (1/2)", "unit (heart)"]),
+    job(48993722163, attempt, "heart.test.ts (1/2)", "cancelled", {
+      failedSteps: [],
+    }),
+    job(48993722163, attempt, "unit (heart)", "cancelled"),
+    aggregate(48993722163, attempt),
+  ]),
+};
+
+const SAFETY_TEST =
+  "src/safety/heart-safety.test.ts > a project's circuit breaker > opens on red CI runs: running cards merge, no new card starts, then one half-open card closes it";
+const SPEND_TEST =
+  "src/heart/spend-alarm.test.ts > spend-rate alarm (HEART-168) > the 22:30 burst raises exactly one time-sensitive alarm";
+
+/** HEART-158, run 48995411902: two jobs failed on tests that are known flaky. */
+const HEART_158: CiInspection = {
+  sha: "b".repeat(40),
+  startedAt: "2026-12-12T16:05:57Z",
+  jobs: [
+    ...passing(48995411902, 1, ["unit (heart)", "heart.test.ts (2/2)"]),
+    job(48995411902, 1, "unit (heart)", "failure", {
+      failedSteps: ["Run pnpm test:heart-unit"],
+      failures: [SAFETY_TEST],
+    }),
+    job(48995411902, 1, "heart.test.ts (2/2)", "failure", {
+      failedSteps: ["Run pnpm test:heart --shard=2/2"],
+      failures: [SPEND_TEST],
+    }),
+    aggregate(48995411902, 1),
+  ],
+};
+
+/** FIX-229, run 48992594464: heart.test.ts (1/2) failed on both attempts, naming no test. */
+const FIX_229: CiInspection = {
+  sha: "c".repeat(40),
+  startedAt: "2026-12-12T15:38:05Z",
+  jobs: [1, 2].flatMap((attempt) => [
+    ...passing(48992594464, attempt, ["heart.test.ts (1/2)"]),
+    job(48992594464, attempt, "heart.test.ts (1/2)", "failure", {
+      failedSteps: ["Run pnpm test:heart --shard=1/2"],
+      messages: ["Process completed with exit code 1."],
+    }),
+    aggregate(48992594464, attempt),
+  ]),
+};
+
+const project = { slug: "app" } as Pick<Project, "slug"> as Project;
+const cardOf = (id: string) => ({ id, repo: "app" }) as Pick<Card, "id" | "repo"> as Card;
+
+describe("what a project's circuit breaker counts (FIX-248)", () => {
+  it("counts only FIX-229 of 2026-12-12's three red runs, and stays closed", async () => {
+    const flaky = new Set([SAFETY_TEST, SPEND_TEST]);
+    const { s } = safety({ knownFlaky: (_p, _r, test) => flaky.has(test) });
+    const runs = new Map([
+      ["SWEEP-1", SWEEP_1],
+      ["HEART-158", HEART_158],
+      ["FIX-229", FIX_229],
+    ]);
+    // The runner's CI gate, classifying with the real classifier.
+    const gate = s.countingVerdicts({
+      inspectCard: async (_p: Project, c: Card, _branch: string) => classify(runs.get(c.id) ?? null),
+    });
+    const verdicts: string[] = [];
+    for (const id of runs.keys()) verdicts.push((await gate.inspectCard(project, cardOf(id), "b")).kind);
+    expect(verdicts).toEqual(["infrastructure", "code", "code"]);
+    expect(s.breakers.counted("app")).toEqual(["FIX-229"]);
+    expect(s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("never counts cancelled, infrastructure or flaky runs", () => {
+    const { s } = safety();
+    for (const id of ["APP-1", "APP-2", "APP-3"]) {
+      s.verdict("app", card(id), classify(SWEEP_1));
+      s.verdict("app", card(id), {
+        kind: "infrastructure",
+        cause: "billing",
+        detail: "spending limit",
+        action: "pay",
+        signature: "infra:billing",
+        startedAt: null,
+      });
+      s.verdict("app", card(id), {
+        kind: "flaky",
+        green: false,
+        jobs: ["e2e"],
+        signature: "flaky:e2e",
+        startedAt: null,
+      });
     }
+    expect(s.breakers.counted("app")).toEqual([]);
+    expect(s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("never counts a code failure made only of known-flaky or quarantined tests", () => {
+    const { s } = safety({ knownFlaky: (_p, repo, test) => repo === "app" && test.startsWith("flaky") });
+    for (const id of ["APP-1", "APP-2", "APP-3"]) s.verdict("app", card(id), code("flaky > a", "flaky > b"));
+    expect(s.breakers.counted("app")).toEqual([]);
+    s.verdict("app", card("APP-4"), code("flaky > a", "real > c"));
+    expect(s.breakers.counted("app")).toEqual(["APP-4"]);
+  });
+
+  it("counts a card's repeated code failures once", () => {
+    const { s, later } = safety();
+    for (let i = 0; i < 5; i++) {
+      s.verdict("app", card("APP-1"), code());
+      later(5 * MIN);
+    }
+    s.verdict("app", card("APP-2"), code());
+    expect(s.breakers.counted("app")).toEqual(["APP-1", "APP-2"]);
+    expect(s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("opens on code failures on 3 distinct cards within the window, holds new cards and notifies breaker.opened", () => {
+    const { s, notifications, settings } = safety();
+    expect(settings.breakers.codeFailureCards).toBe(3);
+    failOn(s, "APP-1", "APP-2");
+    expect(s.startHold("app")).toBeNull();
+    failOn(s, "APP-3");
     expect(s.breakers.view("app").state).toBe("open");
-    expect(s.startHold("app")).toMatch(/circuit breaker.*3 consecutive red CI runs/);
+    expect(s.startHold("app")).toMatch(
+      /circuit breaker.*code failures on 3 cards within 60 minutes \(APP-1, APP-2, APP-3\)/,
+    );
     expect(notifications).toEqual([
       expect.objectContaining({
         event: "breaker.opened",
-        body: expect.stringContaining("3 consecutive red CI runs"),
+        body: expect.stringContaining("code failures on 3 cards"),
       }),
     ]);
   });
 
-  it("counts a red run read twice once, and a green run ends the streak", () => {
+  it("forgets a code failure older than the window", () => {
     const { s, later } = safety();
-    s.ci("app", "APP-1", "failure");
-    s.ci("app", "APP-1", "failure");
-    s.ci("app", "APP-2", "failure");
-    s.ci("app", "APP-3", "success");
-    s.ci("app", "APP-4", "failure");
-    later(SAME_RUN_MS);
-    s.ci("app", "APP-4", "failure");
+    failOn(s, "APP-1", "APP-2");
+    later(60 * MIN);
+    failOn(s, "APP-3");
+    expect(s.breakers.counted("app")).toEqual(["APP-3"]);
     expect(s.breakers.view("app").state).toBe("closed");
   });
 
-  it("opens after 2 consecutive cards blocked by exhausted review rounds", () => {
+  it("forgets a card's failures once its CI is green or it merges", () => {
     const { s } = safety();
-    s.blocked("app", "APP-1", "review_exhausted", "t1");
+    failOn(s, "APP-1", "APP-2");
+    s.ci("app", "APP-1", "success");
+    s.merged("app", "APP-2");
+    failOn(s, "APP-3");
+    expect(s.breakers.counted("app")).toEqual(["APP-3"]);
     expect(s.breakers.view("app").state).toBe("closed");
-    s.blocked("app", "APP-2", "review_exhausted", "t2");
-    expect(s.breakers.view("app").state).toBe("open");
-    expect(s.breakers.view("app").cause).toMatch(/exhausted review rounds/);
   });
 
-  it("opens after 3 consecutive cards blocked for ci_failed, review_exhausted or crash", () => {
+  it("opens on the same failing test on 2 cards", () => {
     const { s } = safety();
-    s.blocked("app", "APP-1", "ci_failed", "t1");
-    s.blocked("app", "APP-2", "crash", "t2");
+    s.verdict("app", card("APP-1"), code("src/a.test.ts > a > works"));
     expect(s.breakers.view("app").state).toBe("closed");
-    s.blocked("app", "APP-3", "ci_failed", "t3");
-    expect(s.breakers.view("app").state).toBe("open");
+    s.verdict("app", card("APP-2"), code("src/b.test.ts > b > works", "src/a.test.ts > a > works"));
+    expect(s.breakers.view("app")).toMatchObject({
+      state: "open",
+      cause: "the same failing test on 2 cards (APP-1, APP-2): src/a.test.ts > a > works",
+    });
   });
 
-  it("never counts conflict, ci_cancelled or out_of_scope blocks", () => {
+  it("does not call two cards failing in the same job and step the same failure", () => {
     const { s } = safety();
-    s.blocked("app", "APP-1", "ci_failed", "t1");
-    s.blocked("app", "APP-2", "conflict", "t2");
-    s.blocked("app", "APP-3", "ci_cancelled", "t3");
-    s.blocked("app", "APP-4", "out_of_scope", "t4");
-    s.blocked("app", "APP-5", "quota_loop", "t5");
-    s.blocked("app", "APP-6", "crash", "t6");
+    s.verdict("app", card("APP-1"), code());
+    s.verdict("app", card("APP-2"), code());
     expect(s.breakers.view("app").state).toBe("closed");
   });
 
-  it("ends a streak when a card merges", () => {
+  it("opens when main is red, half-open at once: the critical fix is its one try and its merge closes it", () => {
+    const { s, notifications } = safety();
+    s.mainRed("app", "Main is red: app/app");
+    expect(s.breakers.view("app")).toMatchObject({ state: "half_open", cause: "Main is red: app/app" });
+    expect(notifications.map((n) => n.event)).toEqual(["breaker.opened"]);
+    expect(s.startHold("app")).toBeNull();
+    s.started("app", "FIX-1");
+    expect(s.startHold("app")).toMatch(/FIX-1 is its one try/);
+    s.merged("app", "FIX-1");
+    expect(s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("opens again for the full cool-down when a red main's critical fix fails", () => {
     const { s } = safety();
-    s.blocked("app", "APP-1", "ci_failed", "t1");
-    s.blocked("app", "APP-2", "ci_failed", "t2");
-    s.merged("app", "APP-3");
-    s.blocked("app", "APP-4", "ci_failed", "t4");
+    s.mainRed("app", "Main is red: app/app");
+    s.started("app", "FIX-1");
+    s.blocked("app", "FIX-1", "ci_failed");
+    const v = s.breakers.view("app");
+    expect(v.state).toBe("open");
+    expect((Date.parse(v.halfOpenAt ?? "") - Date.parse(v.openedAt ?? "")) / MIN).toBe(60);
+  });
+
+  it("never opens on blocked cards that are not its half-open try", () => {
+    const { s } = safety();
+    for (const [i, cause] of (
+      ["ci_failed", "review_exhausted", "crash", "review_exhausted"] as const
+    ).entries())
+      s.blocked("app", `APP-${i}`, cause);
     expect(s.breakers.view("app").state).toBe("closed");
   });
 
+  it("keeps an open breaker stored before FIX-248 open", () => {
+    const kv = new Map<string, string>();
+    const at = "2026-12-10T09:50:00Z";
+    kv.set(
+      "safety.breaker.app",
+      JSON.stringify({
+        cause: "3 consecutive red CI runs",
+        openedAt: at,
+        halfOpenAt: "2026-12-10T10:20:00Z",
+        coolDownMs: 30 * MIN,
+        trial: null,
+        redCi: 3,
+        reviewExhausted: 0,
+        blocked: 0,
+      }),
+    );
+    const settings = shipped();
+    const s = new Safety({
+      kv: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) },
+      now: () => new Date("2026-12-10T10:00:00Z"),
+      settings: () => settings,
+      projects: () => ["app"],
+      running: () => [],
+      abort: () => {},
+      eating: () => false,
+      resumeEat: () => {},
+      record: () => {},
+      notify: () => {},
+      changed: () => {},
+    });
+    expect(s.breakers.view("app")).toMatchObject({ state: "open", openedAt: at });
+  });
+});
+
+describe("a project's circuit breaker", () => {
   it("lets exactly one card start after its cool-down, and that card's merge closes it", () => {
     const { s, later } = safety();
-    for (const t of ["t1", "t2"]) s.blocked("app", `APP-${t}`, "review_exhausted", t);
+    failOn(s, "APP-1", "APP-2", "APP-3");
     later(30 * MIN - 1);
     expect(s.startHold("app")).not.toBeNull();
     later(1);
@@ -129,7 +362,7 @@ describe("a project's circuit breaker", () => {
 
   it("opens again with double the cool-down when the half-open card fails, up to 4 hours", () => {
     const { s, later } = safety();
-    for (const t of ["t1", "t2"]) s.blocked("app", `APP-${t}`, "review_exhausted", t);
+    failOn(s, "APP-1", "APP-2", "APP-3");
     const cooldowns: number[] = [];
     for (let i = 0; i < 5; i++) {
       const v = s.breakers.view("app");
@@ -138,7 +371,7 @@ describe("a project's circuit breaker", () => {
       later(wait);
       s.started("app", `TRY-${i}`);
       // Any failure of the try counts, even a cause that never opens a closed breaker.
-      s.blocked("app", `TRY-${i}`, "conflict", `try-${i}`);
+      s.blocked("app", `TRY-${i}`, "conflict");
     }
     expect(cooldowns).toEqual([30, 60, 120, 240, 240]);
     expect(s.breakers.view("app").state).toBe("open");
@@ -146,7 +379,7 @@ describe("a project's circuit breaker", () => {
 
   it("is closed by hand", () => {
     const { s, notes } = safety();
-    for (const t of ["t1", "t2"]) s.blocked("app", `APP-${t}`, "review_exhausted", t);
+    failOn(s, "APP-1", "APP-2", "APP-3");
     expect(s.closeBreaker("app")).toMatch(/is closed/);
     expect(s.breakers.view("app")).toEqual({
       state: "closed",

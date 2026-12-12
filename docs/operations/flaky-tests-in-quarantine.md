@@ -14,6 +14,8 @@ failed jobs name (from GitHub's annotations, or from the job's log): also a run 
   owner card with the count of flaky failures so far.
 - A failure that includes any test outside quarantine is handled as before: the fang fixes it, and the card is
   blocked for `ci_failed` after the failed attempts.
+- A failure made only of quarantined or known-flaky tests never counts toward the project's
+  [circuit breaker](kill-switch-and-circuit-breakers.md) (FIX-248).
 - A job known flaky, or whose tests are quarantined, runs once more at most twice per card run (`MAX_FLAKY_RERUNS`):
   past that the fang gets the CI-fix turn with the log, so a real failure is never re-run on every push (FIX-250).
 - A job is flaky only when it passed on another attempt of the same workflow run; a pass of a same-named job in

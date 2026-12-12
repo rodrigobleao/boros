@@ -135,8 +135,17 @@ export type CiVerdict =
     }
   /** A job failed on an attempt and passed on another of the same commit. `green`: the latest attempt passed. */
   | { kind: "flaky"; green: boolean; jobs: string[]; signature: string; startedAt: string | null }
-  /** The code failed: `failing` names the failing tests (or jobs and steps when no test is named). */
-  | { kind: "code"; failing: string[]; signature: string; startedAt: string | null };
+  /**
+   * The code failed: `failing` names the failing tests (or jobs and steps when no test is named). `named` says which
+   * (absent in verdicts built by hand: tests).
+   */
+  | {
+      kind: "code";
+      failing: string[];
+      signature: string;
+      startedAt: string | null;
+      named?: "tests" | "jobs";
+    };
 
 const GOOD = new Set(["success", "skipped", "neutral"]);
 
@@ -273,7 +282,26 @@ export function classify(inspection: CiInspection | null): CiVerdict {
             ),
           ),
         ].sort();
-  return { kind: "code", failing, signature: `code:${failing.join("|")}`, startedAt: inspection.startedAt };
+  return {
+    kind: "code",
+    failing,
+    signature: `code:${failing.join("|")}`,
+    startedAt: inspection.startedAt,
+    named: tests.length > 0 ? "tests" : "jobs",
+  };
+}
+
+/**
+ * Whether a code failure is made only of tests already known flaky or quarantined (FIX-139): such a red run says
+ * nothing new about the code (FIX-248). A failure that names only jobs and steps is never known flaky: a job that was
+ * flaky once may still fail for real.
+ */
+export function onlyKnownFlaky(
+  verdict: Extract<CiVerdict, { kind: "code" }>,
+  knownFlaky: (test: string) => boolean,
+): boolean {
+  if (verdict.named === "jobs" || verdict.failing.length === 0) return false;
+  return verdict.failing.every((t) => knownFlaky(t));
 }
 
 /** Whether jobs started (ran at least one step) in a run that started after `since`: GitHub Actions works again. */

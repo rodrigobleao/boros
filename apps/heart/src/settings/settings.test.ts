@@ -109,9 +109,9 @@ describe("SettingsStore", () => {
   it("ships the circuit breaker thresholds, a level for breaker.opened and the safety module as protected (HEART-36)", () => {
     const { s } = store();
     expect(s.get().safety.breakers).toEqual({
-      redCiRuns: 3,
-      reviewExhaustedCards: 2,
-      blockedCards: 3,
+      codeFailureCards: 3,
+      sameFailureCards: 2,
+      windowMinutes: 60,
       coolDownMinutes: 30,
       maxCoolDownMinutes: 240,
     });

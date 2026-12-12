@@ -1,4 +1,5 @@
-import type { EventName, SafetyState, Settings } from "@boros/shared";
+import type { Card, EventName, Project, SafetyState, Settings } from "@boros/shared";
+import { type CiVerdict, onlyKnownFlaky } from "../ci/classify";
 import type { BlockCause } from "../pipeline/recovery";
 import { type BreakerEvent, Breakers } from "./breakers";
 import { addRemoteGate, type RemoteGate } from "./gate";
@@ -23,6 +24,13 @@ export interface SafetyDeps {
   notify: (event: EventName, title: string, body: string, url?: string) => void;
   /** The safety state changed: wake the scheduler and tell the clients. */
   changed: () => void;
+  /** Whether a test of a repository is known flaky or quarantined (FIX-139); absent: none is. */
+  knownFlaky?: (project: string, repo: string, test: string) => boolean;
+}
+
+/** What reads a card's CI verdict: the runner's CI gate (FIX-97). */
+export interface VerdictReader {
+  inspectCard(project: Project, card: Card, branch: string): Promise<CiVerdict>;
 }
 
 /**
@@ -77,12 +85,52 @@ export class Safety implements RemoteGate {
     this.breakers.started(project, card);
   }
 
+  /** CI finished on a card's branch: green ends the card's own failures; red counts only through verdict(). */
   ci(project: string, card: string, state: string): void {
-    this.breakers.ci(project, card, state);
+    if (state === "success") this.breakers.passed(project, card);
   }
 
-  blocked(project: string, card: string, cause: BlockCause, stoppedAt: string): void {
-    this.breakers.blocked(project, card, cause, stoppedAt);
+  /**
+   * The classifier's verdict on a card's red CI (FIX-248): only a code failure counts, and not one made only of known
+   * flaky or quarantined tests. Cancelled or superseded runs and infrastructure are `infrastructure`, never counted.
+   */
+  verdict(project: string, card: Pick<Card, "id" | "repo">, verdict: CiVerdict): void {
+    if (verdict.kind === "success") {
+      this.breakers.passed(project, card.id);
+      return;
+    }
+    if (verdict.kind !== "code") return;
+    const known = this.d.knownFlaky;
+    if (known && onlyKnownFlaky(verdict, (test) => known(project, card.repo, test))) return;
+    this.breakers.codeFailure(project, card.id, { tests: verdict.named === "jobs" ? [] : verdict.failing });
+  }
+
+  /** The project's main is red: its breaker opens (FIX-248), its critical fix being the half-open try. */
+  mainRed(project: string, why: string): void {
+    this.breakers.mainRed(project, why);
+  }
+
+  /**
+   * The same CI gate, telling this safety each verdict it reads: every red CI a card's run judges is classified there
+   * once, so the breaker counts on the same verdict the runner acts on, without reading GitHub again.
+   */
+  countingVerdicts<G extends VerdictReader>(gate: G): G {
+    const inspectCard = async (project: Project, card: Card, branch: string): Promise<CiVerdict> => {
+      const v = await gate.inspectCard(project, card, branch);
+      this.verdict(project.slug, card, v);
+      return v;
+    };
+    return new Proxy(gate, {
+      get(target, prop) {
+        if (prop === "inspectCard") return inspectCard;
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }
+
+  blocked(project: string, card: string, cause: BlockCause): void {
+    this.breakers.blocked(project, card, cause);
   }
 
   merged(project: string, card: string): void {

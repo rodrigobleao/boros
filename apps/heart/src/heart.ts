@@ -60,6 +60,7 @@ import { Notifier } from "./notifications/notifier";
 import { processPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { ciFixProtocol } from "./pipeline/ci-fix";
+import { CiRecord } from "./pipeline/ci-record";
 import { conflictProtocol, RecoveryStore } from "./pipeline/recovery";
 import { RescueService } from "./pipeline/rescue";
 import { CardRunner } from "./pipeline/runner";
@@ -380,7 +381,7 @@ export class Heart extends mixins<HeartMethods>(
           this.wake();
         },
         checked: (project, card, state) => {
-          // Red and green CI runs move the project's circuit breaker (HEART-36).
+          // A green CI ends a card's own failures in its project's circuit breaker; red counts by its verdict (FIX-248).
           this.safety.ci(project.slug, card.id, state);
           this.wake();
         },
@@ -430,16 +431,29 @@ export class Heart extends mixins<HeartMethods>(
       },
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       changed: () => this.wake(),
+      // A red run of only known-flaky or quarantined tests never moves a breaker (FIX-248).
+      knownFlaky: (project, repo, test) => {
+        const record = new CiRecord(d.db, this.now);
+        return (
+          record.isFlakyTest(project, repo, test) || record.isQuarantined(project, repo, test, this.now())
+        );
+      },
     });
     // The kill switch survives a restart: its gate holds from the first write on (HEART-36). Held weakly, it goes
     // with the heart.
     this.safety.gateRemoteWrites();
-    // Blocked cards move their project's circuit breaker; a half-open try back in Ready lets another try.
+    // A blocked half-open try opens its project's circuit breaker again; a half-open try back in Ready lets another
+    // try. A red main opens the breaker (FIX-248): main.red is told once per incident, whatever restarts come between.
     this.hub.subscribe("*", (msg) => {
+      if (msg.type === "notification" && msg.event === "main.red") {
+        const project = msg.url?.match(/^\/p\/([^/?#]+)/)?.[1];
+        if (project) this.safety.mainRed(project, msg.title);
+        return;
+      }
       if (msg.type !== "card.updated") return;
       if (msg.status === "blocked") {
         const stop = this.recovery.get(msg.project, msg.cardId);
-        if (stop) this.safety.blocked(msg.project, msg.cardId, stop.cause, stop.stoppedAt);
+        if (stop) this.safety.blocked(msg.project, msg.cardId, stop.cause);
       } else if (msg.status === "ready" || msg.status === "cancelled" || msg.status === "backlog")
         this.safety.left(msg.project, msg.cardId);
     });
@@ -815,7 +829,8 @@ export class Heart extends mixins<HeartMethods>(
         known: (project, card) => this.mainKnownRedFor(project, card),
         green: (project, card) => this.mainGreenFor(project, card),
       },
-      ciHealth: this.ciHealth,
+      // Every red CI verdict the runner reads also reaches the circuit breakers (FIX-248).
+      ciHealth: this.safety.countingVerdicts(this.ciHealth),
       // Read from the backend itself: nothing of it is cached.
       ...(d.backend.failedJobs ? { failedJobs: d.backend.failedJobs.bind(d.backend) } : {}),
       ...(d.lockfileExec ? { lockfileExec: d.lockfileExec } : {}),
