@@ -36,6 +36,30 @@ import { type ChewReview, errorText, type Outcome, restartHead, withFacts } from
 /** How many questions one review may ask before it must give its verdict with what it has (HEART-156). */
 export const MAX_REVIEWER_QUESTIONS = 3;
 
+/** Cards (project/card) waiting at the turn gate between review rounds, per runner (FIX-256). */
+const atGate = new WeakMap<CardRunner, Set<string>>();
+
+/**
+ * The cards of this runner that wait at the turn gate between review rounds: nothing of theirs runs, so a restart
+ * checkpoints them and they resume after it instead of holding the update back (FIX-256).
+ */
+export function reviewsAtGate(runner: CardRunner): ReadonlySet<string> {
+  return atGate.get(runner) ?? new Set();
+}
+
+/** Wait while the turn gate is closed, with the card counted as waiting (see `reviewsAtGate`). */
+export async function atReviewGate(runner: CardRunner, project: Project, card: Card): Promise<void> {
+  const key = `${project.slug}/${card.id}`;
+  const set = atGate.get(runner) ?? new Set<string>();
+  atGate.set(runner, set);
+  set.add(key);
+  try {
+    await runner.atTurnGate();
+  } finally {
+    set.delete(key);
+  }
+}
+
 /** How many times a review that failed for a runtime error (not quota) is sent again before the run fails (FIX-253). */
 export const MAX_REVIEW_ERRORS = 2;
 
@@ -333,6 +357,7 @@ export class RunnerReviewing {
     for (let round = 1; ; round++) {
       if (this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
+      await atReviewGate(this, project, card);
       const ready = await this.integrateRound(r);
       if (ready) return ready;
       // The card may have changed while the fang worked (a widened scope, new criteria): review the current one.
@@ -376,6 +401,8 @@ export class RunnerReviewing {
         ),
       ];
       if (findings.length === 0) return { kind: "approved", rounds: round, report };
+      // The fix turn is a new turn: with a self-update due it waits here, where a restart can checkpoint it (FIX-256).
+      await atReviewGate(this, project, card);
       asked.push({ round, findings });
       this.attempts.reviewed(project.slug, card.id, reviewReason(round, findings));
       const exhausted = round >= this.d.settings.get().quality.maxReviewRounds;

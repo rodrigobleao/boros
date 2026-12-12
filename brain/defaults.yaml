@@ -184,6 +184,9 @@ scheduler:
   # per window while cards keep starting. A critical fix, a rescue or a change to the update or recovery code applies
   # at the next safe point. 0 applies at once.
   updateBatchMinutes: 45
+  # A due self-update waits this long for a card in review or a merge while new cards keep starting; past it no new
+  # card or review round starts until the update applies, and reviews under way are checkpointed between rounds.
+  updateMaxWaitMinutes: 60
   # Optimistic concurrency: up to this many cards may write the same file at once; conflicts are resolved when the
   # later card merges (1: any overlap waits). Lockfiles and changelogs never block; migrations always do.
   sharedFileConcurrency: 2

@@ -22,6 +22,12 @@ export const schedulerSection = z.object({
    */
   updateBatchMinutes: z.number().min(0),
   /**
+   * How long a due self-update waits for work a restart cannot checkpoint (a card in review, a merge) while new cards
+   * keep starting (FIX-160). Past it no new card or review round starts until the update applies; reviews under way
+   * wait between rounds and are checkpointed (FIX-256).
+   */
+  updateMaxWaitMinutes: z.number().min(1).default(60),
+  /**
    * Optimistic concurrency (FIX-87): how many cards may write the same file at once. Overlaps are resolved when the
    * later card merges; 1 makes any overlap wait, as before.
    */

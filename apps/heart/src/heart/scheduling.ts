@@ -984,6 +984,7 @@ export class HeartScheduling {
     this.diskLow = diskLow;
 
     // A self-update is due: nothing new starts, so the running work drains and the heart restarts on the new code.
+    this.updater.limitWait(s.scheduler.updateMaxWaitMinutes * 60_000);
     const holding = offline || reserve !== null || this.updater.holding();
     // Free slots still take eating projects' cards expected to end before the drain's deadline and writing no file a
     // running card writes (backfill, FIX-75).

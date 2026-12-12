@@ -85,6 +85,10 @@ batched by `release.patchBatchMinutes` unless urgent) applies at the next safe p
   while the update stays pending (the same for a heart-only update, and while a rescue or an adoption runs). When what
   it waited for ends, the update applies as usual and its notification says how long it waited and for what. If other
   cards reached review meanwhile, new starts are held again for one more window (at least a minute);
+- that goes on at most `scheduler.updateMaxWaitMinutes` (default 60, FIX-256) from the moment the update was due: past
+  it no new card and no new review round starts until the update applies. A card in review that finishes a round
+  waits at the turn gate, where it counts as checkpointable, so the restart no longer waits for it and the card
+  resumes after the restart. Cards entering review one after another can no longer keep boros on old code;
 - free slots take small Ready cards whose p80 fits before the deadline, never one whose write scope overlaps a running
   card's; each says `backfill: fits before the update at HH:MM` on its issue;
 - after the restart, the checkpointed cards start again on the first tick, whether or not the project is eating.
