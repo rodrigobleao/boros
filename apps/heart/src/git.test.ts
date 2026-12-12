@@ -474,6 +474,35 @@ describe("a worktree removal cut short (FIX-194)", () => {
     expect(git(code, "show", `${BRANCH}:new.txt`)).toBe("new\n");
   });
 
+  /** Installed dependencies at the root and in a nested package of the worktree. */
+  function installed(worktree: string): string[] {
+    const folders = [join(worktree, "node_modules"), join(worktree, "apps/a/node_modules")];
+    for (const f of folders) {
+      mkdirSync(f, { recursive: true });
+      writeFileSync(join(f, "dep.js"), "dep\n");
+    }
+    return folders;
+  }
+
+  it("drops the installed dependencies, root and nested, when the folder is reused", async () => {
+    const { code, worktree } = added();
+    const folders = installed(worktree);
+    await cutShort(code, worktree, () => rmSync(join(worktree, TRACKED)));
+
+    await new Git(worktree).detach();
+
+    for (const f of folders) expect(existsSync(f)).toBe(false);
+  });
+
+  it("keeps the installed dependencies of a folder no removal cut short", async () => {
+    const { worktree } = added();
+    const folders = installed(worktree);
+
+    await new Git(worktree).detach();
+
+    for (const f of folders) expect(existsSync(f)).toBe(true);
+  });
+
   it("keeps the work of a worktree added later into the same folder", async () => {
     const { code, worktree } = added();
     await cutShort(code, worktree, () => {
