@@ -58,9 +58,10 @@ A `done` report maps every acceptance criterion, numbered from 1 in the card's o
 {"status": "done", "summary": "…", "criteria": [{"criterion": 1, "file": "src/auth.test.ts", "test": "rejects an expired token"}, {"criterion": 2, "untested": "wording of the README"}]}
 ```
 
-Before it opens the pull request, boros looks up each named test in your branch and runs the `lint` and `typecheck`
-scripts of the packages you touched. If something is missing or fails, you get one message naming it: fix it and report
-again with the complete map.
+Before it opens the pull request, boros looks up each named test in your branch. If something is missing, you get one
+message naming it: fix it and report again with the complete map. Once the map holds, the pull request opens at once.
+boros then runs the `lint` and `typecheck` scripts of the packages you touched beside the first review round, and a
+failure reaches you as a finding of that round: fix it like any review finding.
 
 ### A card that is already satisfied (`alreadyDone`)
 
