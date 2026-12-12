@@ -48,14 +48,24 @@ one repair agent for it: never a second one for the same incident, and never two
   minutes, then it is killed with everything it started.
 - **Sandbox.** `sandbox-exec` with a profile that writes only to the working copy and the repair's temporary folder
   (`$TMPDIR`, `<data folder>/watchdog/repair/<time>/tmp`); denies reading `~/.ssh`, `~/.config/gh`, `~/.netrc`,
-  git's stored credentials, the CLI token, the VAPID keys and the push subscriptions; denies running `launchctl` and
-  the keychain tool, the keychain itself and the SSH agent. Its environment is a short allow-list (no `GH_TOKEN`,
+  git's stored credentials, the CLI token, the VAPID keys and the push subscriptions; denies the keychain and the
+  SSH agent. Seatbelt cannot filter what a process says to launchd, so the profile limits which code runs: no file
+  in the two writable folders can be executed or loaded as native code (a copy of `launchctl`, a program the agent
+  built or downloaded), and `launchctl`, `security`, `osascript`, `open`, `shortcuts` and `automator` cannot run. The
+  agent can signal and inspect only its own processes (never the heart or the watchdog), start no launchd job, and
+  send no Apple Event or LaunchServices request, which would run something outside the sandbox. The cost: scripts
+  in the working copy run only through their interpreter (`sh x.sh`, `node x.mjs`) and tools with native binaries
+  installed there do not start, so the fix is tested by CI on its pull request. What is left is an interpreter
+  already on the Mac that can call the system's libraries by itself (a foreign-function interface): it could still
+  speak to launchd, with no more reach than restarting or unloading the heart's job, and no credentials. Its
+  environment is a short allow-list (no `GH_TOKEN`,
   `GITHUB_TOKEN` or `SSH_AUTH_SOCK`): it has no GitHub credentials (ADR 0004). Claude Code keeps its own files in the
   temporary folder (`CLAUDE_CONFIG_DIR`), so it cannot read its keychain login: give it `ANTHROPIC_API_KEY` or
   `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) as a `KEY=value` line in
   `<data folder>/watchdog/repair-agent.env`; no other key of that file is read.
 - **Operations.** The agent acts on the heart only through `$BOROS_WATCHDOG status|restart|rollback|restore
-  <backup>|cleanup`: the command leaves a request in its temporary folder, the watchdog runs it on its next poll (the
+  <backup>|cleanup`: the command (kept outside the writable folders, so the agent cannot change it) leaves a request
+  in its temporary folder, the watchdog runs it on its next poll (the
   same restart, rollback and restore as the `boros watchdog` commands; cleanup deletes the temporary folders of ended
   sessions) and prints the answer. Anything else is refused. The watchdog reads only regular files from the agent's
   folders (never through a link it left) and writes its answers as new files inside them.
@@ -65,8 +75,8 @@ one repair agent for it: never a second one for the same incident, and never two
   paths; the copy reads the agent's clone under `sandbox-exec`, without credentials, and the watchdog then replaces
   that repository's hooks and config with its own). From there, with hooks off, it pushes the branch with the user's
   own git credentials to the origin it read before the agent ran, and opens a pull request with `gh pr create`, never
-  in the agent's clone: no hook, config or remote the agent wrote ever runs with credentials. It never merges it: boros reviews and merges it through the normal gate once the heart is healthy. A push
-  that fails keeps the commits as a patch in the incident. The outcome is notified, and the working copy and the
+  in the agent's clone: no hook, config or remote the agent wrote ever runs with credentials. It never merges it:
+  boros reviews and merges it through the normal gate once the heart is healthy. A push that fails keeps the commits as a patch in the incident. The outcome is notified, and the working copy and the
   temporary folder are deleted. A watchdog restarted while its agent ran stops what is left of it and finishes it the
   same way.
 

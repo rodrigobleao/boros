@@ -110,8 +110,19 @@ export function credentialPaths(userHome: string = homedir()): string[] {
   ];
 }
 
-/** Programs the agent may not run: launchctl (only the watchdog's operations touch the heart) and the keychain. */
-const DENIED_PROGRAMS = ["/bin/launchctl", "/usr/bin/security"];
+/**
+ * Programs already on the machine the agent may not run: launchctl (only the watchdog's operations touch the heart),
+ * the keychain tool, and the ones that have another program run something outside the sandbox (Apple Events,
+ * LaunchServices, Shortcuts, Automator).
+ */
+export const DENIED_PROGRAMS = [
+  "/bin/launchctl",
+  "/usr/bin/security",
+  "/usr/bin/osascript",
+  "/usr/bin/open",
+  "/usr/bin/shortcuts",
+  "/usr/bin/automator",
+];
 
 export interface RepairSandbox {
   /** The only folders it may write: the agent's working copy and temporary folder. */
@@ -121,20 +132,34 @@ export interface RepairSandbox {
 }
 
 /**
- * The repair agent's Seatbelt profile: it writes only to its working copy and its temporary folder, reads no
- * credential, runs neither launchctl nor the keychain tool, cannot ask the keychain or an SSH agent for a secret.
- * Network stays open (its model's API); without credentials it cannot push to GitHub.
+ * The repair agent's Seatbelt profile. It writes only to its working copy and its temporary folder and reads no
+ * credential. Network stays open (its model's API); without credentials it cannot push to GitHub.
+ *
+ * It acts on the heart only through the watchdog's operations. Seatbelt cannot filter what a process says to launchd,
+ * so the rule is about which code runs: nothing in a folder the agent can write may be executed or loaded as native
+ * code (a copy of launchctl, a program it built or downloaded), and launchctl itself may not run. It can signal and
+ * inspect only its own processes (never the heart's or the watchdog's), start no launchd job, and reach no program
+ * outside the sandbox through Apple Events or LaunchServices, nor the keychain or an SSH agent.
  */
 export function repairProfile(s: RepairSandbox): string {
   const list = (paths: string[], kind: "subpath" | "literal") =>
     paths.map((p) => `(${kind} ${seatbeltPath(p)})`).join(" ");
+  const writable = list(s.writable, "subpath");
   return [
     "(version 1)",
     "(allow default)",
     "(deny file-write*)",
-    `(allow file-write* ${list(DEVICES, "literal")} (subpath "/dev/fd") ${list(s.writable, "subpath")})`,
+    `(allow file-write* ${list(DEVICES, "literal")} (subpath "/dev/fd") ${writable})`,
     `(deny file-read* file-write* ${list(s.deniedReads, "subpath")})`,
     `(deny process-exec ${list(DENIED_PROGRAMS, "literal")})`,
+    `(deny process-exec ${writable})`,
+    `(deny file-map-executable ${writable})`,
+    "(deny signal)",
+    "(allow signal (target same-sandbox))",
+    "(deny mach-priv-task-port)",
+    "(deny job-creation)",
+    "(deny appleevent-send)",
+    "(deny lsopen)",
     '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))',
     '(deny network-outbound (remote unix-socket (path-regex #"^/private/tmp/com\\.apple\\.launchd\\.")))',
   ].join("\n");
