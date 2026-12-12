@@ -31,10 +31,27 @@ project's digest. `GET /api/safety` returns the global and per-project kill swit
   test are not "the same failure".
 - Blocked cards (exhausted review rounds, crashes, `ci_failed`) never open a closed breaker; the burst detector reports
   them.
-- Open: no new card of the project starts; running cards go on and may merge. A `breaker.opened` notification (level
-  `active`) names the cause.
-- After the cool-down (30 minutes) the breaker is half-open: exactly one card starts. Its merge closes the breaker;
-  its failure opens it again with double the cool-down, up to 4 hours.
+- Open: no new card of the project starts until it is diagnosed; running cards go on and may merge. A
+  `breaker.opened` notification (level `active`) names the cause.
+- Diagnosis ([ADR 0083](../adr/0083-breaker-diagnosis-and-scoped-hold.md)): at its next tick the heart groups the failures that opened it by signature (the failing test,
+  or the jobs and steps when no test is named), reads CI on main's current commit and acts:
+  - main fails the same test: main's health incident opens and its critical fix is filed; the fix is the breaker's
+    one try, half-open at once;
+  - main is green and the same test failed on several cards: a FIX card naming the test is filed (low risk, its write
+    scope the test file);
+  - CI did not run on main (infrastructure), or is still running or unreadable: it waits
+    `safety.breakers.diagnosisRetryMinutes` (10) and reads main again;
+  - anything else: the project's head is woken with the grouped failures to decide.
+  A second `breaker.opened` notification, titled `<project>: circuit breaker diagnosed`, states the diagnosis and the
+  action.
+- Once diagnosed, the hold is scoped to the failing area (`safety.breakers.scopedHold`, default on): the failing
+  tests' files and the failing cards' write scopes. A Ready card whose write scope cannot touch that area starts; one
+  that can is held, and the scheduler inspector's `cardHold` says why. With the setting off, or an area that is not
+  known, every new card is held.
+- After the cool-down (30 minutes) the breaker is half-open: exactly one card that touches the failing area starts,
+  the smallest low-risk Ready card that does (smallest token budget, then fewest write-scope entries, then oldest);
+  when no such card is Ready, the first card that starts is the try. Its merge closes the breaker; its failure opens
+  it again with double the cool-down, up to 4 hours.
 - `POST /api/safety/breakers/<project>/close` closes it by hand.
 - An open or half-open breaker is also a signal of the [detector registry](../architecture.md#detector-registry): the
   heart's log names it once when it opens and once when it closes.

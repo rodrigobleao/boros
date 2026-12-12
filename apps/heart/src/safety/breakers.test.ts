@@ -407,3 +407,78 @@ describe("the kill switch", () => {
     ]);
   });
 });
+
+describe("an open breaker's hold, scoped to its failing area (FIX-249)", () => {
+  type Held = Parameters<Safety["cardHold"]>[1];
+  const ready = (id: string, writeScope: string[], extra: Partial<Held> = {}): Held => ({
+    id,
+    repo: "app",
+    writeScope,
+    risk: "low",
+    tokenBudget: 300_000,
+    createdAt: "2026-12-10T09:00:00Z",
+    ...extra,
+  });
+  /** Open the breaker on two cards failing the same test in src/shared, then diagnose it. */
+  function opened(diagnose = true) {
+    const t = safety();
+    for (const id of ["A-1", "A-2"])
+      t.s.verdict("app", { id, repo: "app", writeScope: [`src/${id}/**`] }, code("src/shared/x.test.ts > x"));
+    expect(t.s.breakers.view("app").state).toBe("open");
+    const openedAt = t.s.breakers.view("app").openedAt ?? "";
+    if (diagnose)
+      t.s.breakers.diagnosed(
+        "app",
+        openedAt,
+        { kind: "same_test", summary: "Diagnosis: x", action: "Action: y" },
+        null,
+      );
+    return t;
+  }
+
+  it("starts a Ready card whose write scope cannot touch the failing area and holds one that can, with the reason", () => {
+    const { s } = opened();
+    const away = ready("B-1", ["docs/**"]);
+    const near = ready("B-2", ["src/shared/**"]);
+    expect(s.cardHold("app", away, [away, near])).toBeNull();
+    expect(s.cardHold("app", near, [away, near])).toMatch(
+      /^circuit breaker: its circuit breaker is open .*B-2's write scope can touch the failing area: app:src\/A-1\/\*\*, app:src\/A-2\/\*\*, app:src\/shared\/x\.test\.ts/,
+    );
+  });
+
+  it("holds every card until the breaker is diagnosed", () => {
+    const { s } = opened(false);
+    const away = ready("B-1", ["docs/**"]);
+    expect(s.cardHold("app", away, [away])).toMatch(/^circuit breaker: its circuit breaker is open/);
+  });
+
+  it("holds every card when the scoped hold is off", () => {
+    const t = opened();
+    t.settings.breakers.scopedHold = false;
+    const away = ready("B-1", ["docs/**"]);
+    expect(t.s.cardHold("app", away, [away])).toMatch(/^circuit breaker: its circuit breaker is open/);
+  });
+
+  it("makes the smallest low-risk Ready card that touches the failing area the half-open try", () => {
+    const t = opened();
+    t.later(30 * MIN);
+    expect(t.s.breakers.view("app").state).toBe("half_open");
+    const away = ready("B-1", ["docs/**"], { tokenBudget: 10_000 });
+    const risky = ready("B-2", ["src/shared/**"], { risk: "medium", tokenBudget: 10_000 });
+    const big = ready("B-3", ["src/**"], { tokenBudget: 500_000 });
+    const small = ready("B-4", ["src/shared/x.test.ts"], { tokenBudget: 100_000 });
+    const all = [away, risky, big, small];
+    expect(t.s.breakers.trialCard("app", all)?.id).toBe("B-4");
+    expect(t.s.cardHold("app", big, all)).toMatch(/B-4, the smallest low-risk Ready card .* is its one try/);
+    expect(t.s.cardHold("app", risky, all)).toMatch(/B-4, the smallest .* is its one try/);
+    // A card that cannot touch the area starts, and is not the try.
+    expect(t.s.cardHold("app", away, all)).toBeNull();
+    t.s.started("app", away.id, away, all);
+    expect(t.s.breakers.view("app").trial).toBeNull();
+    expect(t.s.cardHold("app", small, all)).toBeNull();
+    t.s.started("app", small.id, small, all);
+    expect(t.s.breakers.view("app").trial).toBe("B-4");
+    t.s.merged("app", "B-4");
+    expect(t.s.breakers.view("app").state).toBe("closed");
+  });
+});
