@@ -19,7 +19,9 @@ export type StepKind =
   | "gave-up"
   | "healthy-again"
   | "restart-requested"
-  | "crash";
+  | "crash"
+  | "rollback"
+  | "rollback-refused";
 
 export interface Step {
   at: string;
@@ -50,6 +52,17 @@ export interface WatchdogStatus {
   ladder: { rung: Rung; since: string; reason: "unhealthy" | "requested" };
   /** When the heart's current process started (now minus its uptime), to notice restarts. */
   heartStartedAt: string | null;
+  /**
+   * The heart version the watchdog sees, since when (null when it was already running before the watchdog knew it,
+   * so its deploy time is unknown) and the version it saw before (rollback.ts).
+   */
+  release: ReleaseSeen | null;
+}
+
+export interface ReleaseSeen {
+  version: string;
+  since: string | null;
+  previous: string | null;
 }
 
 export function emptyStatus(now: Date): WatchdogStatus {
@@ -61,6 +74,7 @@ export function emptyStatus(now: Date): WatchdogStatus {
     crashes: 0,
     ladder: { rung: "idle", since: now.toISOString(), reason: "unhealthy" },
     heartStartedAt: null,
+    release: null,
   };
 }
 
@@ -77,11 +91,23 @@ export function loadStatus(dir: string, now: Date): WatchdogStatus {
       crashes: typeof r.crashes === "number" ? r.crashes : 0,
       lastReading: r.lastReading ?? null,
       heartStartedAt: typeof r.heartStartedAt === "string" ? r.heartStartedAt : null,
+      release: releaseSeen(r.release),
     };
   } catch {
     // No status yet, or a damaged one: start a fresh count.
     return fresh;
   }
+}
+
+function releaseSeen(raw: unknown): ReleaseSeen | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.version !== "string") return null;
+  return {
+    version: r.version,
+    since: typeof r.since === "string" ? r.since : null,
+    previous: typeof r.previous === "string" ? r.previous : null,
+  };
 }
 
 /** Written atomically: the CLI may read it at any time. */

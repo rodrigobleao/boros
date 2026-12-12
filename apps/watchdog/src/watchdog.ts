@@ -1,5 +1,16 @@
+import { dirname, join } from "node:path";
 import type { HealthClient, HealthFacts } from "./health";
 import { type CommandOutcome, forcedRestart, gracefulRestart, type Launchctl } from "./launchctl";
+import {
+  CRASH_LOOP_CRASHES,
+  CRASH_LOOP_WINDOW_MS,
+  crashesSince,
+  FRESH_DEPLOY_MS,
+  type GitRunner,
+  releaseTag,
+  startRollback,
+  takeRollbackRequest,
+} from "./rollback";
 import {
   type Reading,
   type Rung,
@@ -24,6 +35,11 @@ export const GAVE_UP_RETRY_MS = 30 * 60_000;
 export const UNREACHABLE_GRACE_MS = 60_000;
 /** How often the heart's health is read. */
 export const HEALTH_INTERVAL_MS = 30_000;
+/**
+ * After a rollback the heart's next boot runs the deploy guard, which checks out and installs the older release
+ * before it exits: the ladder leaves the heart alone this long, so no restart kills the guard halfway.
+ */
+export const ROLLBACK_HOLD_MS = 10 * 60_000;
 /** A heart start time that moved by more than this is a new process. */
 const RESTART_SLACK_MS = 60_000;
 
@@ -40,6 +56,12 @@ export interface WatchdogDeps {
   waitingFor: () => string | null;
   stateDir: string;
   status: WatchdogStatus;
+  /** The boros state folder (deploy.json, release-blocked.json); by default the parent of `stateDir`. */
+  home?: string;
+  /** The release checkout the heart runs; by default `<home>/release`. */
+  releaseDir?: string;
+  /** Runs git in the release checkout (tests). */
+  git?: GitRunner;
 }
 
 type Assessment =
@@ -57,6 +79,8 @@ export class Watchdog {
   private restartOrdered = false;
   /** The last reading's state, so the log only says when it changes. */
   private previousState: Reading["state"] | null = null;
+  /** Until when the ladder leaves the heart alone after a rollback (epoch ms). */
+  private holdUntil = 0;
 
   constructor(private readonly d: WatchdogDeps) {}
 
@@ -64,8 +88,12 @@ export class Watchdog {
     return this.d.status;
   }
 
-  /** One poll: a restart asked by `boros watchdog restart`, then the health check when it is due. */
+  /**
+   * One poll: a rollback asked by `boros watchdog rollback`, a restart asked by `boros watchdog restart`, then the
+   * health check when it is due.
+   */
   async poll(): Promise<void> {
+    if (takeRollbackRequest(this.d.stateDir)) await this.requestedRollback();
     if (takeRestartRequest(this.d.stateDir)) await this.requestedRestart();
     if (this.d.now().getTime() >= this.nextCheck) await this.check();
   }
@@ -78,7 +106,8 @@ export class Watchdog {
     const assessment = result.ok ? this.assess(result.facts, now) : this.failure(result.error, now);
     if (result.ok) {
       this.unreachableSince = null;
-      await this.noticeRestart(result.facts, now);
+      this.observeVersion(result.facts.version, now);
+      if (await this.noticeRestart(result.facts, now)) await this.crashLoopRollback(now);
     }
     this.d.status.lastReading = reading(now, assessment, result.ok ? result.facts : null);
     if (assessment.state !== this.previousState)
@@ -119,29 +148,125 @@ export class Watchdog {
     return { state: "unhealthy", detail: error, urgent };
   }
 
-  /** A heart process the watchdog did not restart, whose last exit was an error, is a crash. */
-  private async noticeRestart(facts: HealthFacts, now: Date): Promise<void> {
+  /**
+   * A heart process the watchdog did not restart, whose last exit was an error, is a crash. True when it recorded one.
+   */
+  private async noticeRestart(facts: HealthFacts, now: Date): Promise<boolean> {
     const startedAt = now.getTime() - facts.uptimeSeconds * 1000;
     const previous = this.d.status.heartStartedAt ? Date.parse(this.d.status.heartStartedAt) : null;
     this.d.status.heartStartedAt = new Date(startedAt).toISOString();
-    if (previous === null || startedAt - previous <= RESTART_SLACK_MS) return;
+    if (previous === null || startedAt - previous <= RESTART_SLACK_MS) return false;
     if (this.restartOrdered) {
       this.restartOrdered = false;
-      return;
+      return false;
     }
     const exit = lastExit(await this.d.launchctl(["print", this.d.heartService]));
     if (exit === null) {
       this.d.log("the heart restarted without the watchdog (clean exit or unknown)");
-      return;
+      return false;
     }
     this.d.status.crashes += 1;
     this.record("crash", `the heart restarted after ${exit} (crash ${this.d.status.crashes})`);
+    return true;
+  }
+
+  /**
+   * Remembers which version the heart runs and since when. The first version a watchdog without a record sees was
+   * deployed at an unknown time, so it is never taken for a fresh deploy.
+   */
+  private observeVersion(version: string, now: Date): void {
+    if (version === "unknown") return;
+    const seen = this.d.status.release;
+    if (seen?.version === version) return;
+    this.d.status.release = {
+      version,
+      since: seen ? now.toISOString() : null,
+      previous: seen ? seen.version : null,
+    };
+    if (seen) this.d.log(`the heart now runs ${version} (was ${seen.version})`);
+  }
+
+  /**
+   * CRASH_LOOP_CRASHES crashes within CRASH_LOOP_WINDOW_MS of a release deployed less than FRESH_DEPLOY_MS ago: back
+   * to the previous good release. Only crashes of this version count (those since it was first seen).
+   */
+  private async crashLoopRollback(now: Date): Promise<void> {
+    const seen = this.d.status.release;
+    const tag = releaseTag(seen?.version);
+    if (!seen || !tag || seen.since === null) return;
+    const since = Date.parse(seen.since);
+    if (now.getTime() - since >= FRESH_DEPLOY_MS) return;
+    const crashes = crashesSince(this.d.status.steps, Math.max(since, now.getTime() - CRASH_LOOP_WINDOW_MS));
+    if (crashes < CRASH_LOOP_CRASHES) return;
+    await this.rollBack(
+      tag,
+      `crashed ${crashes} times within ${minutes(CRASH_LOOP_WINDOW_MS)} minutes, ${minutes(now.getTime() - since)} minutes after it was deployed`,
+      now,
+      "automatic",
+    );
+  }
+
+  private async requestedRollback(): Promise<void> {
+    const now = this.d.now();
+    const version = this.d.status.release?.version ?? this.d.status.lastReading?.version ?? null;
+    const tag = releaseTag(version);
+    if (!tag) {
+      await this.step(
+        "rollback-refused",
+        `boros watchdog rollback: the heart does not run a release (${version ?? "version unknown"})`,
+        false,
+      );
+      this.save();
+      return;
+    }
+    await this.rollBack(tag, "was rolled back by hand (boros watchdog rollback)", now, "requested");
+    this.save();
+  }
+
+  /**
+   * Rolls `tag` back through the deploy guard (rollback.ts), then restarts the heart so its next boot runs the guard.
+   * An automatic rollback the guard or an earlier rollback already took care of is only logged.
+   */
+  private async rollBack(
+    tag: string,
+    why: string,
+    now: Date,
+    mode: "automatic" | "requested",
+  ): Promise<void> {
+    const home = this.d.home ?? dirname(this.d.stateDir);
+    const result = startRollback({
+      home,
+      repoDir: this.d.releaseDir ?? join(home, "release"),
+      failing: tag,
+      seenPrevious: this.d.status.release?.previous ?? null,
+      reason: why,
+      now,
+      ...(this.d.git ? { git: this.d.git } : {}),
+    });
+    if (!result.ok) {
+      if (mode === "requested")
+        await this.step("rollback-refused", `boros watchdog rollback of ${tag}: ${result.why}`, false);
+      else this.d.log(`no rollback of ${tag} (${why}): ${result.why}`);
+      return;
+    }
+    const outcome = await gracefulRestart(this.d.launchctl, this.d.heartService);
+    this.restartOrdered = true;
+    this.holdUntil = now.getTime() + ROLLBACK_HOLD_MS;
+    const failed = outcome.ok ? "" : ` (launchctl kickstart failed: ${outcome.detail})`;
+    await this.step(
+      "rollback",
+      `${tag} ${why}: boros goes back to ${result.target}. ${tag} is blocked, and the heart restarts on the older release${failed}`,
+      true,
+    );
+    this.setRung("graceful", now, "requested");
   }
 
   private async climb(a: Assessment, now: Date): Promise<void> {
     const { ladder } = this.d.status;
     const waited = now.getTime() - Date.parse(ladder.since);
     if (a.state === "waiting") return;
+    // The rollback restarted the heart: readings until the hold ends may still be the release it rolls back.
+    if (now.getTime() < this.holdUntil) return;
     if (a.state === "healthy") {
       if (ladder.rung !== "idle") {
         const quiet = ladder.reason === "requested" && ladder.rung === "graceful";
@@ -251,6 +376,8 @@ const TITLES: Record<StepKind, string> = {
   "healthy-again": "boros watchdog: the heart is healthy again",
   "restart-requested": "boros watchdog: restart requested",
   crash: "boros watchdog: the heart crashed",
+  rollback: "boros watchdog: rolling back a release",
+  "rollback-refused": "boros watchdog: no rollback",
 };
 
 function reading(now: Date, a: Assessment, facts: HealthFacts | null): Reading {

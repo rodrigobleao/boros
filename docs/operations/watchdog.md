@@ -31,8 +31,21 @@ and never stops the ladder.
 **Crash count.** A heart process the watchdog did not restart whose previous exit was an error (launchd's last exit
 code or terminating signal) counts as a crash.
 
+**Crash-loop rollback.** 3 crashes within 10 minutes of a release deployed less than an hour ago (since the watchdog
+first saw that version answer; a version already running when the watchdog had no record of it is never taken for
+fresh) roll it back to the previous good tag through the release mechanism ([releases and
+rollback](releases-and-rollback.md)): the watchdog writes `deploy.json` as a release that used up its boot attempts,
+going back to the release it saw before (or else the newest older tag that is not blocked), adds the tag to
+`release-blocked.json`, restarts the heart gracefully and notifies. The deploy guard does the rest at the next boot,
+with its own rules (schema floor, two failing dailies), and the older heart tells the user why it was rolled back. For
+10 minutes after, the restart ladder leaves the heart alone so no restart kills the guard while it installs the older
+release. Nothing happens when the deploy guard already rolled the release back, the tag is already blocked, the heart
+runs `main` rather than a release, or no older release is left: the log says why.
+
 **Commands.** `boros watchdog status` reads `<data folder>/watchdog/status.json`, so it works while the heart is
 down. `boros watchdog restart` leaves a request the watchdog takes within 5 seconds: a graceful restart, followed by
-the forced one if the heart is still unhealthy 2 minutes later. To stop the watchdog:
+the forced one if the heart is still unhealthy 2 minutes later. `boros watchdog rollback` rolls the running release
+back the same way at once, whatever its age and crash count, and prints where it goes back to or why it would not.
+To stop the watchdog:
 `launchctl bootout gui/$(id -u)/dev.boros.watchdog`. Without the watchdog, restart the heart yourself with
 `launchctl kickstart -k gui/$(id -u)/dev.boros.heart` (`$(id -u)` is your `<uid>`).
