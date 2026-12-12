@@ -22,25 +22,9 @@ import type { UsageTracker } from "./feast/usage";
 import { QuotaWakeups } from "./feast/wakeups";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
-import { HeartActions } from "./heart/actions";
-import { HeartAutopilot } from "./heart/autopilot";
-import { HeartCardChanges } from "./heart/card-changes";
-import { HeartCardRefs } from "./heart/card-refs";
-import { HeartCards } from "./heart/cards";
-import { HeartCommands } from "./heart/commands";
-import { HeartDigest } from "./heart/digest";
-import { HeartHeadBatches } from "./heart/head-batches";
-import { HeartHeadOutput } from "./heart/head-output";
-import { HeartHeads } from "./heart/heads";
-import { HeartIncidents } from "./heart/incidents";
-import { HeartInterviews } from "./heart/interviews";
-import { HeartLifecycle } from "./heart/lifecycle";
-import { HeartMainHealth } from "./heart/main-health";
 import { mixins } from "./heart/mixins";
-import { HeartProblems } from "./heart/problems";
-import { HeartQuota } from "./heart/quota";
-import { HeartReleases } from "./heart/releases";
-import { HeartScheduling } from "./heart/scheduling";
+import { type HeartMethods, heartModules, initHeartModules } from "./heart/registry";
+import "./heart/registry-modules";
 import { SpendAlarm, wakeHeadWith } from "./heart/spend-alarm";
 import {
   defaultAgentTempDirs,
@@ -49,8 +33,6 @@ import {
   type PendingHeadAction,
   type ResearchRun,
 } from "./heart/support";
-import { HeartUpdateDrain } from "./heart/update-drain";
-import { HeartWaitingOnHuman } from "./heart/waiting-on-human";
 import { Incidents } from "./incidents";
 import { InterviewQueue } from "./interviews/queue";
 import { Janitor } from "./janitor/janitor";
@@ -103,6 +85,7 @@ import { replacesSupervisor } from "./update/supervisor-change";
 import { Updater } from "./update/updater";
 import { recordReady, UsageMetricsReader } from "./usage-metrics";
 
+export type { HeartMethods } from "./heart/registry";
 export type { HeartCommand, HeartDeps, HeartLog, PendingAction } from "./heart/support";
 
 /** What the heart takes besides HeartDeps: the API-key proxy (HEART-57), listening, with the Keychain behind it. */
@@ -112,57 +95,14 @@ export interface HeartSecrets {
 }
 export { describeAction } from "./heart/support";
 
-/** Every method of the heart, by subject. */
-export interface HeartMethods
-  extends HeartLifecycle,
-    HeartCards,
-    HeartScheduling,
-    HeartUpdateDrain,
-    HeartCommands,
-    HeartHeads,
-    HeartInterviews,
-    HeartHeadOutput,
-    HeartHeadBatches,
-    HeartActions,
-    HeartCardChanges,
-    HeartCardRefs,
-    HeartDigest,
-    HeartQuota,
-    HeartProblems,
-    HeartMainHealth,
-    HeartReleases,
-    HeartAutopilot,
-    HeartWaitingOnHuman,
-    HeartIncidents {}
-
 /**
  * The heart: composition root and control loop. Owns the heads, the scheduler tick, the Feast, Always Feasting,
  * commands and the privileged actions heads may request.
  *
- * Its methods live in `heart/`, one module per subject (HEART-106): add code to the subject's module, never here.
+ * Its methods live in `heart/`, one module per subject (HEART-106), and each module registers itself
+ * (`heart/registry.ts`, HEART-176): add code to the subject's module or a new one, never here.
  */
-export class Heart extends mixins<HeartMethods>(
-  HeartLifecycle,
-  HeartCards,
-  HeartScheduling,
-  HeartUpdateDrain,
-  HeartCommands,
-  HeartHeads,
-  HeartInterviews,
-  HeartHeadOutput,
-  HeartHeadBatches,
-  HeartActions,
-  HeartCardChanges,
-  HeartCardRefs,
-  HeartDigest,
-  HeartQuota,
-  HeartProblems,
-  HeartMainHealth,
-  HeartReleases,
-  HeartAutopilot,
-  HeartWaitingOnHuman,
-  HeartIncidents,
-) {
+export class Heart extends mixins<HeartMethods>(...heartModules()) {
   readonly hub = new Hub();
   /** The append-only event log and its named consumers (ADR 0072). */
   readonly events: EventLog;
@@ -1031,6 +971,8 @@ export class Heart extends mixins<HeartMethods>(
     });
     // What the boot left to say about releases, once the heart is built.
     void Promise.resolve().then(() => this.releaseNotices());
+    // Each module's own wiring (HEART-176), once every field above is set.
+    initHeartModules(this);
   }
 
   now = (): Date => (this.d.now ?? (() => new Date()))();
