@@ -130,6 +130,8 @@ export type CiVerdict =
       action: string;
       signature: string;
       startedAt: string | null;
+      /** Every red job was cancelled (or red only because of that): re-running them is the first answer (FIX-250). */
+      cancelled?: true;
     }
   /** A job failed on an attempt and passed on another of the same commit. `green`: the latest attempt passed. */
   | { kind: "flaky"; green: boolean; jobs: string[]; signature: string; startedAt: string | null }
@@ -166,7 +168,9 @@ function infraCause(job: CiJob): InfraCause | null {
   if (BILLING.test(text)) return "billing";
   if (NO_RUNNER.test(text)) return "no_runner";
   if (RUNNER_LOST.test(text)) return "runner_lost";
-  if (job.steps === 0) return job.conclusion === "cancelled" ? "no_runner" : "not_started";
+  // A cancelled job was stopped from outside (no runner, a concurrency cancel, a lost runner): never the code's fault.
+  if (job.conclusion === "cancelled") return "no_runner";
+  if (job.steps === 0) return "not_started";
   if (job.conclusion === "startup_failure") return "not_started";
   return null;
 }
@@ -185,13 +189,23 @@ export function classify(inspection: CiInspection | null): CiVerdict {
   if (current.some((j) => j.status !== "completed")) return { kind: "pending" };
   const bad = current.filter((j) => !GOOD.has(j.conclusion ?? ""));
   const earlier = inspection.jobs.filter((j) => !current.includes(j));
-  const passedOnce = (name: string) =>
-    inspection.jobs.some((j) => j.name === name && j.conclusion === "success");
+  // A job is flaky only when it passed in the same workflow run (another attempt of it): a pass of a job with the same
+  // name in another run (another trigger, another workflow) says nothing about this one.
+  const passedOnce = (job: CiJob) =>
+    inspection.jobs.some((j) => j.run === job.run && j.name === job.name && j.conclusion === "success");
+  // A test that failed on an earlier attempt of the same job and fails again did not pass on the re-run: not flaky.
+  const failedBefore = (job: CiJob) =>
+    job.failures.some((t) =>
+      earlier.some(
+        (e) =>
+          e.run === job.run && e.name === job.name && e.conclusion === "failure" && e.failures.includes(t),
+      ),
+    );
   if (bad.length === 0) {
     const flaky = [
       ...new Set(
         earlier
-          .filter((j) => j.conclusion === "failure" && infraCause(j) === null && passedOnce(j.name))
+          .filter((j) => j.conclusion === "failure" && infraCause(j) === null && passedOnce(j))
           .map((j) => j.name),
       ),
     ].sort();
@@ -205,7 +219,12 @@ export function classify(inspection: CiInspection | null): CiVerdict {
         }
       : { kind: "success" };
   }
-  const infra = bad.map((j) => ({ job: j, cause: infraCause(j) }));
+  // An aggregate job ("ci" needing the others) fails only because jobs of its run were cancelled: it names no test and
+  // carries no failure of its own, so the cancelled jobs are the cause, not the code.
+  const cancelledRuns = new Set(bad.filter((j) => j.conclusion === "cancelled").map((j) => j.run));
+  const downstream = (j: CiJob) =>
+    j.conclusion === "failure" && j.failures.length === 0 && cancelledRuns.has(j.run);
+  const infra = bad.map((j) => ({ job: j, cause: infraCause(j) ?? (downstream(j) ? "no_runner" : null) }));
   const code = infra.filter((x) => x.cause === null).map((x) => x.job);
   if (code.length === 0) {
     const causes = infra.map((x) => x.cause as InfraCause);
@@ -215,7 +234,7 @@ export function classify(inspection: CiInspection | null): CiVerdict {
     const said = [...new Set(bad.flatMap((j) => j.messages).filter((m) => INFRA_TEXT.test(m)))];
     const detail =
       said[0] ??
-      `${bad.length} job${bad.length === 1 ? "" : "s"} (${bad.map((j) => j.name).join(", ")}) ended ${bad[0]?.conclusion ?? "failed"} without running a step.`;
+      `${bad.length} job${bad.length === 1 ? "" : "s"} (${bad.map((j) => j.name).join(", ")}) ended ${bad[0]?.conclusion ?? "failed"} without CI running them to a result.`;
     return {
       kind: "infrastructure",
       cause,
@@ -223,9 +242,12 @@ export function classify(inspection: CiInspection | null): CiVerdict {
       action: ACTION[cause],
       signature: `infra:${cause}`,
       startedAt: inspection.startedAt,
+      ...(infra.every((x) => x.job.conclusion === "cancelled" || downstream(x.job))
+        ? { cancelled: true as const }
+        : {}),
     };
   }
-  if (code.every((j) => passedOnce(j.name))) {
+  if (code.every((j) => passedOnce(j) && !failedBefore(j))) {
     const names = [...new Set(code.map((j) => j.name))].sort();
     return {
       kind: "flaky",

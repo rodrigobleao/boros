@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { classify, inspectionFrom, ranSince } from "./classify";
+import { type CiJob, classify, inspectionFrom, ranSince } from "./classify";
 
 const fixtures = join(import.meta.dirname, "../../test/fixtures/ci");
 /** A recorded GitHub API answer about one commit's CI. */
@@ -78,5 +78,56 @@ describe("classifying CI from recorded GitHub payloads", () => {
 
   it("rejects a payload of another shape", () => {
     expect(() => inspectionFrom({ runs: {} })).toThrow();
+  });
+});
+
+const job = (over: Partial<CiJob>): CiJob => ({
+  name: "unit",
+  run: 1,
+  attempt: 1,
+  status: "completed",
+  conclusion: "failure",
+  steps: 6,
+  failedSteps: [],
+  messages: [],
+  failures: [],
+  ...over,
+});
+const at = (jobs: CiJob[]) => ({ sha: "a".repeat(40), startedAt: "2026-12-11T10:00:00Z", jobs });
+const TEST = "src/api.test.ts > api > logs in";
+
+describe("telling a code failure from flaky and cancelled CI (FIX-250)", () => {
+  it("calls a named failing test that failed again on the re-run a code failure, though a job of that name passed in another run", () => {
+    const v = classify(
+      at([
+        job({ run: 1, attempt: 1, failures: [TEST] }),
+        job({ run: 1, attempt: 2, failures: [TEST] }),
+        job({ run: 2, attempt: 1, conclusion: "success" }),
+      ]),
+    );
+    expect(v).toMatchObject({ kind: "code", failing: [TEST] });
+  });
+
+  it("neither calls flaky nor code an aggregate job that is red only because two jobs were cancelled", () => {
+    const v = classify(
+      at([
+        job({ name: "unit (1/2)", conclusion: "cancelled", steps: 0 }),
+        job({ name: "unit (2/2)", conclusion: "cancelled", steps: 3 }),
+        job({ name: "ci", failedSteps: ["Check results"] }),
+        job({ name: "lint", conclusion: "success" }),
+      ]),
+    );
+    expect(v).toMatchObject({ kind: "infrastructure", cancelled: true });
+  });
+
+  it("still calls a failing test code when another job of the run was cancelled", () => {
+    const v = classify(
+      at([
+        job({ name: "unit", failures: [TEST] }),
+        job({ name: "e2e", conclusion: "cancelled", steps: 0 }),
+        job({ name: "ci", failedSteps: ["Check results"] }),
+      ]),
+    );
+    expect(v).toMatchObject({ kind: "code", failing: [TEST] });
   });
 });
