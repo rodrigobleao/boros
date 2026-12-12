@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.33] - 2026-12-12
+
+### Fixed
+
+- Any agent text that quotes Claude's quota refusal pauses boros as if the quota were used up (FIX-243)
+
 ## [0.4.32] - 2026-12-12
 
 ### Added
