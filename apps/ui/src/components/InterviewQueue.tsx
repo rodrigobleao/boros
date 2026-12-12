@@ -1,4 +1,4 @@
-import type { BacklogLane, InterviewEntry } from "@boros/shared";
+import type { InterviewEntry } from "@boros/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -9,7 +9,7 @@ import {
   queueSections,
   queueSummary,
   setQueueMode,
-  startLickAll,
+  showsInterviews,
   stopLickAll,
 } from "../lib/interview-queue";
 
@@ -19,10 +19,10 @@ const button =
 const small = "text-sm text-link underline hover:text-hover transition-colors disabled:opacity-50";
 
 /**
- * `lick all` on the board (ADR 0030): start it over a lane of the backlog, see its open interview chats and its next
- * cards, skip or drop them, switch the whole queue's mode, or stop it.
+ * `lick all` on the board (ADR 0030): see its open interview chats and its next cards, skip or drop them, switch the
+ * whole queue's mode, or stop it. Shown only while a card is in an interview; the backlog columns start it (UI-47).
  */
-export function InterviewQueue({ project, hasBacklog }: { project: string; hasBacklog: boolean }) {
+export function InterviewQueue({ project }: { project: string }) {
   const qc = useQueryClient();
   const queue = useInterviewQueue(project);
   const live = useLive();
@@ -50,15 +50,14 @@ export function InterviewQueue({ project, hasBacklog }: { project: string; hasBa
       await qc.invalidateQueries({ queryKey: ["state"] });
     }
   };
-  const start = (lane: BacklogLane) => void run(() => startLickAll(project, lane, deps));
   const view = queue.data ?? null;
-  if (!view && !hasBacklog && !note) return null;
+  if (!showsInterviews(view)) return null;
   const { chats, upcoming, more } = queueSections(view);
   return (
     <section className="mb-4 max-w-3xl rounded-xl border border-border bg-surface p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-semibold">Interviews</h2>
-        {view ? (
+        {view && (
           <>
             <span className="text-muted">{queueSummary(view)}</span>
             <span className="ml-auto flex gap-2">
@@ -86,15 +85,6 @@ export function InterviewQueue({ project, hasBacklog }: { project: string; hasBa
               )}
             </span>
           </>
-        ) : (
-          <span className="ml-auto flex gap-2">
-            <button type="button" disabled={busy} className={button} onClick={() => start("near-term")}>
-              Lick all
-            </button>
-            <button type="button" disabled={busy} className={button} onClick={() => start("long-term")}>
-              Lick all long-term
-            </button>
-          </span>
         )}
       </div>
       {note && <p className="mt-2 text-muted">{note}</p>}

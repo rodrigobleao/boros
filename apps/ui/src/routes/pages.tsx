@@ -1,10 +1,10 @@
-import type { Card, InboxNotification, SessionInfo } from "@boros/shared";
+import type { BacklogLane, Card, InboxNotification, SessionInfo } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import clsx from "clsx";
 import { useCallback, useEffect, useState } from "react";
 import { ApprovalBatch, useTrain } from "../components/ApprovalBatch";
 import { BoardBody } from "../components/BoardBody";
+import { LickAll } from "../components/BoardColumns";
 import {
   AttemptChip,
   BoardNotices,
@@ -13,12 +13,14 @@ import {
   Loader,
   useCardAttempts,
 } from "../components/CardDetails";
+import { ElapsedTimer, InfoTip } from "../components/CardReason";
 import { Chat } from "../components/Chat";
 import { DigestBody, HomeDigest } from "../components/DigestViews";
 import { Inbox } from "../components/Inbox";
 import { InterviewQueue } from "../components/InterviewQueue";
 import { NotificationModal } from "../components/NotificationModal";
 import { PendingActionItem } from "../components/PendingAction";
+import { PriorityChip } from "../components/PriorityChip";
 import { QueueList } from "../components/QueueList";
 import { RiskChip } from "../components/RiskChip";
 import { RunSummaryModal } from "../components/RunSummary";
@@ -29,8 +31,10 @@ import { approveMerge, biteCard } from "../lib/board-actions";
 import { createCardTarget, starterText } from "../lib/board-empty";
 import { useBoardView, useOptimisticBoard } from "../lib/board-react";
 import { isEditable } from "../lib/card-edit";
+import { positionTag, reasonNote } from "../lib/card-face";
 import { historyChats } from "../lib/chats";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
+import { startLickAll } from "../lib/interview-queue";
 import { notificationPath } from "../lib/notification";
 import { useCurrentProject } from "../lib/project";
 import { runOfUrl } from "../lib/run-summary";
@@ -261,6 +265,21 @@ export function BoardPage() {
   // visit are not loading: they show while the heart is asked (FIX-59).
   const loading = cards.data === undefined;
   const empty = !loading && view.cards.every((c) => c.status === "cancelled") && view.removing.length === 0;
+  const [lickNote, setLickNote] = useState<string | null>(null);
+  const [licking, setLicking] = useState(false);
+  const qc = useQueryClient();
+  const lickAll = (lane: BacklogLane) => {
+    setLicking(true);
+    setLickNote(null);
+    startLickAll(project, lane, { request: (method, path, body) => api(method, path, body) })
+      .then((reply) => setLickNote(reply || null))
+      .catch((e) => setLickNote(e instanceof Error ? e.message : String(e)))
+      .finally(() => {
+        setLicking(false);
+        void qc.invalidateQueries({ queryKey: ["interviews", project] });
+        void qc.invalidateQueries({ queryKey: ["state"] });
+      });
+  };
   const close = () => {
     setSelected(null);
     if (linked) void navigate({ to: "/p/$project/board", params: { project }, search: {}, replace: true });
@@ -271,34 +290,35 @@ export function BoardPage() {
         <p className="mb-3 text-danger">Could not load the board: {(cards.error as Error).message}</p>
       )}
       <BoardNotices project={project} />
-      {!empty && (
-        <InterviewQueue project={project} hasBacklog={view.cards.some((c) => c.status === "backlog")} />
-      )}
+      {!empty && <InterviewQueue project={project} />}
+      {lickNote && <p className="mb-3 text-muted">{lickNote}</p>}
       {view.removing.map((id) => (
         <p key={id} className="mb-3 flex items-center gap-2 text-muted">
           <Loader label={`Waiting for the heart on ${id}`} />
           Cancelling {id}
         </p>
       ))}
-      <BoardBody
-        cards={loading ? undefined : view.cards}
-        failed={cards.isError}
-        waiting={view.removing.length > 0}
-        onCreate={() => void navigate(createCardTarget(project))}
-        renderCard={(c) => (
-          <CardItem
-            key={c.id}
-            project={project}
-            card={c}
-            pending={view.pending.has(c.id)}
-            attempt={cardAttemptView(attempts.data, c.id)}
-            onOpen={() => setSelected({ project, id: c.id, edit: false })}
-            onEdit={() => setSelected({ project, id: c.id, edit: true })}
-            onBite={() => bite(c.id)}
-            onApprove={() => approve(c.id)}
-          />
-        )}
-      />
+      <LickAll.Provider value={{ start: lickAll, busy: licking }}>
+        <BoardBody
+          cards={loading ? undefined : view.cards}
+          failed={cards.isError}
+          waiting={view.removing.length > 0}
+          onCreate={() => void navigate(createCardTarget(project))}
+          renderCard={(c) => (
+            <CardItem
+              key={c.id}
+              project={project}
+              card={c}
+              pending={view.pending.has(c.id)}
+              attempt={cardAttemptView(attempts.data, c.id)}
+              onOpen={() => setSelected({ project, id: c.id, edit: false })}
+              onEdit={() => setSelected({ project, id: c.id, edit: true })}
+              onBite={() => bite(c.id)}
+              onApprove={() => approve(c.id)}
+            />
+          )}
+        />
+      </LickAll.Provider>
       {open && (
         <CardDetailsModal
           key={`${project}/${open.id}`}
@@ -314,7 +334,9 @@ export function BoardPage() {
   );
 }
 
-function CardItem({
+const inProgress = (card: Card): boolean => card.status === "in_progress" || card.status === "review";
+
+export function CardItem({
   project,
   card,
   pending,
@@ -348,44 +370,67 @@ function CardItem({
         aria-haspopup="dialog"
         className="absolute inset-0 cursor-pointer rounded-xl"
       />
-      {isEditable(card) && !pending && (
+      <div className="relative flex items-start gap-2">
+        {positionTag(card) && (
+          <span title="Its place in the start queue" className="font-semibold text-accent">
+            {positionTag(card)}
+          </span>
+        )}
+        <p className="min-w-0 flex-1 text-muted">
+          {card.id} · {card.type}
+        </p>
+        {/* Above the covering button, so the tooltips show; a tap on the chips still opens the details. */}
+        {card.issue?.url && (
+          <a
+            href={card.issue.url}
+            target="_blank"
+            rel="noreferrer"
+            className="relative rounded-lg border border-border px-2 text-xs hover:text-hover hover:border-hover transition-colors"
+          >
+            GitHub
+          </a>
+        )}
         <button
           type="button"
-          onClick={onEdit}
-          aria-label={`Edit ${card.id}: ${card.title}`}
-          aria-haspopup="dialog"
-          className="absolute top-2 right-2 cursor-pointer rounded-lg p-1 text-muted hover:text-hover transition-colors"
+          tabIndex={-1}
+          onClick={onOpen}
+          className="relative flex cursor-pointer flex-col items-start gap-1"
         >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            className="size-4"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-          </svg>
-        </button>
-      )}
-      {pending && (
-        <span className="absolute top-3 right-3">
-          <Loader label={`Waiting for the heart on ${card.id}`} />
-        </span>
-      )}
-      <p className={clsx("text-muted", (isEditable(card) || pending) && "pr-7")}>
-        {card.id} · {card.type} · {card.repo}{" "}
-        {/* Above the covering button, so the tooltip shows; a tap still opens the details. */}
-        <button type="button" tabIndex={-1} onClick={onOpen} className="relative cursor-pointer">
           <RiskChip risk={card.risk} />
+          <PriorityChip card={card} />
         </button>
+        {isEditable(card) && !pending && (
+          <button
+            type="button"
+            onClick={onEdit}
+            aria-label={`Edit ${card.id}: ${card.title}`}
+            aria-haspopup="dialog"
+            className="relative cursor-pointer rounded-lg p-1 text-muted hover:text-hover transition-colors"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="size-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+          </button>
+        )}
+        {pending && <Loader label={`Waiting for the heart on ${card.id}`} />}
+      </div>
+      <p className="mt-1 font-semibold">
+        {card.title}{" "}
+        {reasonNote(card) && <InfoTip text={reasonNote(card) ?? ""} label={`Why ${card.id} stopped`} />}
       </p>
-      <p className="mt-1 font-semibold">{card.title}</p>
-      {attempt && (
-        <p className="mt-1">
-          <AttemptChip view={attempt} />
+      {(attempt || (card.attemptStartedAt && inProgress(card))) && (
+        <p className="mt-1 flex items-center gap-2">
+          {attempt && <AttemptChip view={attempt} />}
+          {card.attemptStartedAt && inProgress(card) && <ElapsedTimer startedAt={card.attemptStartedAt} />}
         </p>
       )}
       {card.dependsOn.length > 0 && <p className="mt-1 text-muted">After {card.dependsOn.join(", ")}</p>}
@@ -396,7 +441,13 @@ function CardItem({
       {card.status === "backlog" && card.description && (
         <p className="mt-1 line-clamp-3 text-muted">{card.description}</p>
       )}
-      <CardActions project={project} card={card} onBite={onBite} onApprove={onApprove} />
+      {/* The GitHub button is in the card's top row. */}
+      <CardActions
+        project={project}
+        card={{ ...card, issue: undefined }}
+        onBite={onBite}
+        onApprove={onApprove}
+      />
     </article>
   );
 }

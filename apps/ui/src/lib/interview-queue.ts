@@ -9,6 +9,11 @@ export function interviewsPath(project: string): string {
   return `/api/projects/${encodeURIComponent(project)}/interviews`;
 }
 
+/** Whether the board shows the Interviews panel: a lick all is running or a card is in an interview (UI-47). */
+export function showsInterviews(view: InterviewQueueView | null): boolean {
+  return view !== null && (view.state === "running" || view.entries.length > 0);
+}
+
 /** The queue as the board shows it: interviews with a chat, then the next cards, at most `next` of them. */
 export function queueSections(
   view: InterviewQueueView | null,

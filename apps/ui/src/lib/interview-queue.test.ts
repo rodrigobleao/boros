@@ -5,6 +5,7 @@ import {
   queueSections,
   queueSummary,
   setQueueMode,
+  showsInterviews,
   startLickAll,
   stopLickAll,
 } from "./interview-queue";
@@ -80,5 +81,17 @@ describe("the lick all queue on the board", () => {
       ["POST", "/api/projects/app/interviews/A-2/drop"],
       ["POST", "/api/projects/app/interviews/mode", { mode: "manual" }],
     ]);
+  });
+});
+
+describe("showing the Interviews panel", () => {
+  it("hides it when no card is in an interview", () => {
+    expect(showsInterviews(null)).toBe(false);
+    expect(showsInterviews(view([], { state: "paused" }))).toBe(false);
+  });
+
+  it("shows it for a running lick all, and while an interview is open", () => {
+    expect(showsInterviews(view([], { state: "running" }))).toBe(true);
+    expect(showsInterviews(view([entry("A-1", "open")], { state: "stopping" }))).toBe(true);
   });
 });

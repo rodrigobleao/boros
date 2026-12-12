@@ -2,7 +2,18 @@ import type { Card, CardStatus } from "@boros/shared";
 import { Children, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { BoardColumns, EmptyBoard } from "./BoardColumns";
+import { BoardColumns, EmptyBoard, LickAllButton } from "./BoardColumns";
+
+vi.mock("../lib/board-react", () => ({ useBoardView: () => ({}), useOptimisticBoard: () => ({}) }));
+vi.mock("./Chat", () => ({ Chat: () => null }));
+vi.mock("./CardDetails", () => ({
+  AttemptChip: () => null,
+  BoardNotices: () => null,
+  CardActions: () => null,
+  CardDetailsModal: () => null,
+  Loader: () => null,
+  useCardAttempts: () => ({}),
+}));
 
 const card = (id: string, status: CardStatus): Card => ({
   id,
@@ -58,5 +69,160 @@ describe("board", () => {
     if (!isValidElement<{ onClick: () => void }>(button)) throw new Error("the empty state has no button");
     button.props.onClick();
     expect(onCreate).toHaveBeenCalledOnce();
+  });
+});
+
+describe("board columns' header", () => {
+  const withExtra = (id: string, status: CardStatus, extra: Partial<Card>): Card => ({
+    ...card(id, status),
+    ...extra,
+  });
+  const renderWith = (cards: Card[], onLickAll?: (lane: string) => void) =>
+    renderToStaticMarkup(
+      <BoardColumns
+        cards={cards}
+        renderCard={(c) => <p key={c.id}>{c.id}</p>}
+        onCreate={() => {}}
+        onLickAll={onLickAll}
+      />,
+    );
+
+  it("has no Queued column: cards the heart queued are in Ready", () => {
+    const html = renderWith([withExtra("APP-1", "ready", { startQueue: { position: 1, reason: "x" } })]);
+    expect(html).not.toContain("Queued");
+    expect(headings(html)).toEqual(["Ready"]);
+  });
+
+  it("lists Ready in the heart's start order", () => {
+    const html = renderWith([
+      withExtra("APP-1", "ready", { startQueue: { position: 2, reason: "x" } }),
+      withExtra("APP-2", "ready", { startQueue: { position: 1, reason: "x" } }),
+    ]);
+    expect(html.indexOf("APP-2")).toBeLessThan(html.indexOf("APP-1"));
+  });
+
+  it("shows an 'i' with the hold's text next to the Ready count when the cards are not starting", () => {
+    const html = renderWith([
+      withExtra("APP-1", "ready", { startHold: "quota: paused for the session window" }),
+    ]);
+    expect(html).toContain('aria-label="Why the Ready cards are not starting"');
+    expect(html).toContain('title="quota: paused for the session window"');
+  });
+
+  it("shows no 'i' when nothing holds the Ready cards", () => {
+    expect(renderWith([card("APP-1", "ready")])).not.toContain("not starting");
+  });
+
+  it("shows a Lick all button in each backlog lane that holds cards", () => {
+    const html = renderWith(
+      [
+        withExtra("APP-1", "backlog", { backlog: "near-term" }),
+        withExtra("APP-2", "backlog", { backlog: "long-term" }),
+      ],
+      () => {},
+    );
+    expect(html.match(/Lick all/g)).toHaveLength(2);
+  });
+
+  it("shows no Lick all button on the other columns, nor without a way to start it", () => {
+    expect(renderWith([card("APP-1", "ready")], () => {})).not.toContain("Lick all");
+    expect(renderWith([withExtra("APP-1", "backlog", {})])).not.toContain("Lick all");
+  });
+
+  it("starts lick all over the lane of the button's column", () => {
+    const start = vi.fn();
+    const button = LickAllButton({ lane: "long-term", start, busy: false });
+    button.props.onClick();
+    expect(start).toHaveBeenCalledWith("long-term");
+  });
+});
+
+const { CardItem } = await import("../routes/pages");
+
+const fullCard = (extra: Partial<Card> = {}): Card => ({
+  id: "web#7",
+  title: "Do the thing",
+  project: "my-project",
+  repo: "web",
+  type: "feat",
+  risk: "medium",
+  status: "ready",
+  version: "v1",
+  priorityCritical: false,
+  priority: "high",
+  skills: [],
+  dependsOn: [],
+  consumes: [],
+  produces: [],
+  writeScope: ["src/**"],
+  tokenBudget: 1,
+  acceptance: ["works"],
+  createdAt: "2026-12-04T00:00:00Z",
+  references: [],
+  issue: { url: "https://github.com/o/r/issues/7", number: 7 } as Card["issue"],
+  ...extra,
+});
+
+const renderItem = (c: Card): string =>
+  renderToStaticMarkup(
+    <CardItem
+      project="my-project"
+      card={c}
+      pending={false}
+      attempt={null}
+      onOpen={() => {}}
+      onEdit={() => {}}
+      onBite={() => {}}
+      onApprove={() => {}}
+    />,
+  );
+
+describe("a card on the board", () => {
+  it("shows its place in the queue in the top-left corner", () => {
+    const html = renderItem(fullCard({ startQueue: { position: 2, reason: "x" } }));
+    expect(html).toContain("#2");
+    expect(html.indexOf("#2")).toBeLessThan(html.indexOf(">web#7"));
+  });
+
+  it("stacks risk and priority between the GitHub button and the edit icon", () => {
+    const html = renderItem(fullCard());
+    const at = (text: string) => html.indexOf(text);
+    expect(at("GitHub")).toBeGreaterThan(-1);
+    expect(at("GitHub")).toBeLessThan(at("medium risk"));
+    expect(at("medium risk")).toBeLessThan(at("high</span>"));
+    expect(at("high</span>")).toBeLessThan(at("Edit web#7"));
+    expect(html).toContain("flex-col");
+  });
+
+  it("does not show the project name", () => {
+    expect(renderItem(fullCard())).not.toContain("my-project");
+  });
+
+  it("shows an 'i' with the last attempt's error for a card that ran and is not finished", () => {
+    const html = renderItem(fullCard({ status: "blocked", attemptCount: 3, attemptNote: "CI failed twice" }));
+    expect(html).toContain('title="CI failed twice"');
+  });
+
+  it("shows no 'i' for a card that never ran or is finished", () => {
+    expect(renderItem(fullCard({ attemptNote: "stale" }))).not.toContain("Why web#7 stopped");
+    expect(renderItem(fullCard({ status: "done", attemptCount: 2, attemptNote: "old" }))).not.toContain(
+      "Why web#7 stopped",
+    );
+  });
+
+  it("shows the elapsed time of the running attempt", () => {
+    const started = new Date(Date.now() - 65 * 60_000 - 5_000).toISOString();
+    expect(renderItem(fullCard({ status: "in_progress", attemptStartedAt: started }))).toContain("1 h 05");
+    expect(renderItem(fullCard({ status: "review", attemptStartedAt: started }))).toContain("1 h 05");
+    expect(renderItem(fullCard({ status: "ready", attemptStartedAt: started }))).not.toContain("1 h 05");
+  });
+});
+
+describe("the elapsed timer", () => {
+  it("shows 1 h 05 for an attempt started 65 minutes ago on the injected clock", async () => {
+    const { ElapsedTimer } = await import("./CardReason");
+    const started = "2026-12-11T10:00:00.000Z";
+    const clock = { now: () => Date.parse(started) + 65 * 60_000, every: () => () => {} };
+    expect(renderToStaticMarkup(<ElapsedTimer startedAt={started} clock={clock} />)).toContain("1 h 05");
   });
 });

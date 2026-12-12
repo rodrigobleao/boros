@@ -1,8 +1,10 @@
-import type { Card } from "@boros/shared";
+import type { BacklogLane, Card } from "@boros/shared";
 import clsx from "clsx";
-import type { ReactElement, ReactNode } from "react";
+import { createContext, type ReactElement, type ReactNode, useContext } from "react";
 import { visibleColumns } from "../lib/backlog";
+import { readyHold } from "../lib/card-face";
 import { STATUS_DOT, STATUS_TEXT } from "../lib/status";
+import { InfoTip } from "./CardReason";
 
 export function EmptyBoard({ onCreate }: { onCreate: () => void }): ReactElement<{ children: ReactNode }> {
   return (
@@ -19,16 +21,52 @@ export function EmptyBoard({ onCreate }: { onCreate: () => void }): ReactElement
   );
 }
 
+/**
+ * What the lanes' Lick all buttons do (UI-47). A context, so the board's loading wrapper need not know about it; the
+ * lanes show no button without a `start`.
+ */
+export const LickAll = createContext<{ start?: (lane: BacklogLane) => void; busy: boolean }>({ busy: false });
+
+/** A backlog lane's Lick all button (UI-47). */
+export function LickAllButton({
+  lane,
+  start,
+  busy,
+}: {
+  lane: BacklogLane;
+  start: (lane: BacklogLane) => void;
+  busy: boolean;
+}): ReactElement<{ onClick: () => void }> {
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => start(lane)}
+      className="rounded-lg border border-border px-2 py-0.5 text-sm font-normal text-text hover:bg-highlight hover:text-hover transition-colors disabled:opacity-50"
+    >
+      Lick all
+    </button>
+  );
+}
+
 /** The board's columns that hold cards, or the empty state when none does. */
 export function BoardColumns({
   cards,
   renderCard,
   onCreate,
+  onLickAll,
+  lickBusy,
 }: {
   cards: Card[];
   renderCard: (card: Card) => ReactNode;
   onCreate: () => void;
+  /** Starts lick all over a backlog lane; defaults to the LickAll context's. */
+  onLickAll?: (lane: BacklogLane) => void;
+  lickBusy?: boolean;
 }): ReactElement {
+  const lick = useContext(LickAll);
+  const start = onLickAll ?? lick.start;
+  const busy = lickBusy ?? lick.busy;
   const columns = visibleColumns(cards);
   if (columns.length === 0) return <EmptyBoard onCreate={onCreate} />;
   return (
@@ -38,6 +76,10 @@ export function BoardColumns({
           <h2 className={clsx("mb-2 flex items-center gap-2 px-1 font-semibold", STATUS_TEXT[column.status])}>
             <span className={clsx("size-2 rounded-full", STATUS_DOT[column.status])} aria-hidden="true" />
             {column.label} <span className="font-normal text-muted">{column.cards.length}</span>
+            {column.key === "ready" && readyHold(column.cards) && (
+              <InfoTip text={readyHold(column.cards) ?? ""} label="Why the Ready cards are not starting" />
+            )}
+            {column.lane && start && <LickAllButton lane={column.lane} start={start} busy={busy} />}
           </h2>
           <div className="flex flex-col gap-2">{column.cards.map(renderCard)}</div>
         </section>
