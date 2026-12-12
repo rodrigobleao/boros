@@ -193,7 +193,9 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   project promotes the backlog cards Ready cards depend on (transitively; cancelled or done ones never, a cycle is told
   once) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
   milestone's near-term backlog, one wave at a time. Each runs through the head's `promote_card` (scope cap, risk,
-  undo log) with a comment naming why.
+  undo log) with a comment naming why. A backlog card above `scheduler.scopeCap` is first split by the replan session
+  into chained pieces under the cap, in the background (FIX-225): its first piece is promoted, the others follow by `dependsOn`, and a
+  failed split is told to the head once, never retried while the scope is the same.
 - **Dependency references** (`heart/card-refs.ts`, `scheduler/dependencies.ts`, `resolveCardRef` in
   `packages/shared`, ADR 0035): `dependsOn` names a card by `#12`, `repo#12` or its old `AREA-N` id. The heart stores
   the card's own id when a head action writes it, reads a stored reference as the card it names when it caches the
