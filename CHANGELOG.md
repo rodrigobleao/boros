@@ -6,6 +6,17 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.39] - 2026-12-12
+
+### Added
+
+- Watchdog: consistent state DB backups with daily schedule and retention (HEART-91)
+
+### Fixed
+
+- A real CI failure taken for a flaky job is re-run on every push and never reaches the fang, and the card waits in review with no next step (FIX-250)
+- Card-id leftovers of the identity migration: kind regexes, related-cards check, worktree lookups and retry URL encoding (FIX-210)
+
 ## [0.4.38] - 2026-12-12
 
 ### Added
