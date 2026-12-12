@@ -57,6 +57,13 @@ describe("the board's Ready order", () => {
     expect(card?.startHold).toContain("every agent slot is taken");
   });
 
+  it("says why the Ready cards are not starting when the eat is paused for usage", async () => {
+    const { t, project } = await withCards([{ id: "APP-1" }]);
+    t.heart.economy.setEat("app", "paused", "usage");
+    const [card] = await t.heart.boardView(project);
+    expect(card?.startHold).toContain("paused for usage");
+  });
+
   it("gives no hold when nothing keeps the Ready cards from starting", async () => {
     const { project, t } = await withCards([{ id: "APP-1" }]);
     const [card] = await t.heart.boardView(project);

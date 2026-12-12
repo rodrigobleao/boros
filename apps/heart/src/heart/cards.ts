@@ -129,6 +129,11 @@ export class HeartCards {
     const card = cards.find((c) => c.id === firstId);
     const held = card ? this.cardHold(slug, card) : null;
     if (held) return held;
+    const eat = this.economy.eatState(slug);
+    if (eat.state === "paused")
+      return eat.reason === "usage"
+        ? "the eat is paused for usage: it resumes when the usage window has room again"
+        : "the eat is paused (bask): bite a card or eat again to start them";
     const maxAgents = this.d.settings.get().scheduler.maxAgents;
     const active = this.activeCount();
     if (active >= maxAgents) return `every agent slot is taken (${active} of ${maxAgents})`;
