@@ -495,7 +495,8 @@ is cleared when the card's run ends.
   are feasting** is on), keeps a 20% weekly reserve, and only takes low and medium risk cards. The start time is
   recomputed every 10 minutes.
 - Parallelism is the number of independent ready cards, reduced on CPU or memory pressure, recent rate limits or a
-  long merge queue, with a safety ceiling of 6.
+  long merge queue, with a safety ceiling of 6. A long merge queue holds only new cards: cards a restart interrupted
+  resume through it (they are often the queue's own entries, and only resuming them drains it).
 
 ## Security
 
