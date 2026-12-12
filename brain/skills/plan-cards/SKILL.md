@@ -34,6 +34,8 @@ description: Use to close an interview (feature spec, architecture decision, bug
 - `priority`: `critical`, `high`, `normal` (the default, leave it out) or `low`, and an optional `rank` (1 first)
   among cards of the same level: the scheduler starts Ready cards by level, then rank (ADR 0070). Keep `critical` for
   what is truly urgent (a critical bug, an outage).
+- Acceptance criteria: never write "CI is green" or "the project's checks pass"; the merge gate proves them and no
+  test can cover them.
 - `skills`: names of the project's own skills (`.claude/skills/`) the card should use, if any.
 - `references`: only for ported implementations (strike), each `{github, sha, paths}`.
 

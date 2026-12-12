@@ -44,6 +44,24 @@ describe("the criteria map", () => {
     expect(r.problems).toEqual([`Criterion 2 is not in the map: "two"`]);
   });
 
+  it("counts 'CI is green' and 'the checks pass' as proven by the merge gate", async () => {
+    const r = await check(
+      ["rejects old tokens", "CI is green.", "The project's checks pass.", "the checks pass"],
+      [{ criterion: 1, file: "src/a.test.ts", test: "auth > rejects an 'old' token" }],
+    );
+    expect(r.problems).toEqual([]);
+  });
+
+  it("still requires a test for a compound criterion that adds behaviour to 'CI is green'", async () => {
+    const r = await check(["CI is green and the login page rejects expired tokens"], []);
+    expect(r.problems).toHaveLength(1);
+  });
+
+  it("still requires a test for a criterion that only mentions the checks", async () => {
+    const r = await check(["Lint passes for the checks module and reports every rule"], []);
+    expect(r.problems).toHaveLength(1);
+  });
+
   it("names a test absent from the tree, and a file outside it", async () => {
     const r = await check(
       ["one"],

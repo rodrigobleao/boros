@@ -13,6 +13,9 @@ import { coveringLine } from "./lesson-dedupe";
 /** Project lessons live in a standard Claude Code rules file, so they work with or without boros. */
 export const LESSONS_FILE = ".claude/rules/lessons.md";
 
+/** The acceptance criteria of a lessons card: only what a test or the reviewer can check, never "CI is green" (FIX-239). */
+export const LESSONS_ACCEPTANCE: readonly string[] = ["The pending lessons are in the rules file."];
+
 const HEADER = `# Lessons learned
 
 Short rules learned while working on this project. Keep each one specific and actionable; remove it when it is no
@@ -499,9 +502,8 @@ export class LessonsService {
       acceptance: consolidation
         ? [
             `Lines of \`${LESSONS_FILE}\` that say the same are merged into one, and lines that are no longer true are removed.`,
-            "CI is green.",
           ]
-        : ["The pending lessons are in the rules file.", "CI is green."],
+        : [...LESSONS_ACCEPTANCE],
       references: [],
       createdAt: this.d.now().toISOString(),
     };
