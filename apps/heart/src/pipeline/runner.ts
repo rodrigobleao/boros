@@ -1,8 +1,10 @@
 import type { Card, Project } from "@boros/shared";
 import { CardAttempts } from "../attempts/record";
+import { EventLog } from "../events/log";
 import { mixins } from "../heart/mixins";
 import { type FangReport, findingText } from "../sessions/protocol";
 import type { SweepService } from "../sweep/service";
+import { CardPhases, type PhaseWho } from "../timeline/record";
 import { RunnerCi } from "./ci-heal";
 import { CiRecord } from "./ci-record";
 import type { BlockCause } from "./recovery";
@@ -148,6 +150,8 @@ export class CardRunner extends mixins<RunnerMethods>(
   readonly ci: CiRecord;
   /** One recorded row per card attempt (HEART-145). */
   readonly attempts: CardAttempts;
+  /** The phases of each attempt as events: fang, review, fix, CI, merge and quota pauses (HEART-165). */
+  readonly phases: CardPhases;
 
   constructor(readonly d: RunnerDeps) {
     super();
@@ -155,6 +159,26 @@ export class CardRunner extends mixins<RunnerMethods>(
     this.checkpoints = new CardCheckpoints(d.db);
     this.ci = new CiRecord(d.db);
     this.attempts = new CardAttempts(d.db);
+    this.phases = new CardPhases(
+      d.db,
+      d.events ?? new EventLog(d.db),
+      (project, card) => this.attempts.list(project, card).length,
+      (e) =>
+        d.notify(
+          "heart.problem",
+          "Could not record a card phase",
+          e instanceof Error ? e.message : String(e),
+        ),
+    );
+  }
+
+  /** Who works in a phase: the session, and the runtime and model it runs on. */
+  whoIs(session: string): PhaseWho {
+    return {
+      session,
+      runtime: this.d.sessions.get(session)?.runtime ?? null,
+      model: this.d.sessions.route(session)?.model ?? null,
+    };
   }
 
   /** A card that waits for its approval again after a restart goes on with its attempt (HEART-145). */
@@ -183,7 +207,11 @@ export class CardRunner extends mixins<RunnerMethods>(
     card: Card,
     branch: string,
   ): Promise<"success" | "failure" | "cancelled" | "none"> {
-    return this.watchCi(project, card, branch);
+    // The wait is a phase of its own: whatever phase the card is in (a merge) ends for it and resumes after.
+    const resume = this.phases.pause(project.slug, card.id);
+    return this.phases
+      .track(project.slug, card.id, "ci", {}, () => this.watchCi(project, card, branch))
+      .finally(resume);
   }
 
   /**

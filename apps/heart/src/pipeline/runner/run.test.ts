@@ -1,4 +1,4 @@
-import { Card } from "@boros/shared";
+import { Card, EVENT_DATA } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, newCard, report, setup, stopHeart } from "../../../test/heart-setup";
 
@@ -89,5 +89,40 @@ describe("a run that changes nothing", () => {
     expect(await t.status()).toBe("blocked");
     expect(t.checked).toEqual([]);
     expect(t.heart.recovery.get("app", "APP-1")?.cause).toBe("no_changes");
+  });
+});
+
+describe("the phases of a run (HEART-165)", () => {
+  it("records the fang, the review and the merge as intervals with their session and attempt", async () => {
+    const env = setup({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done", { lessons: [] })),
+      writes: { "src/phase.ts": "export const phase = 1;\n" },
+    });
+    const card = { ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-08T00:00:00Z" };
+    await env.backend.createCard(env.heart.projects.get("app"), Card.parse(card));
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+
+    const rows = env.heart.d.db.all<{ actor: string; data: string }>(
+      "SELECT actor, data FROM events WHERE card = 'APP-1' AND kind = 'card.phase_changed' ORDER BY seq",
+    );
+    const phases = rows.map((r) => ({
+      actor: r.actor,
+      ...EVENT_DATA["card.phase_changed"].parse(JSON.parse(r.data)),
+    }));
+    const names = phases.map((p) => `${p.phase}:${p.state}`);
+    expect(names).toContain("fang:started");
+    expect(names).toContain("review:ended");
+    expect(names).toContain("merge:ended");
+    // Every phase that started also ended, and each belongs to the first attempt.
+    for (const phase of new Set(phases.map((p) => p.phase)))
+      expect(names.filter((n) => n === `${phase}:started`)).toHaveLength(
+        names.filter((n) => n === `${phase}:ended`).length,
+      );
+    expect(new Set(phases.map((p) => p.attempt))).toEqual(new Set([1]));
+    const fang = phases.find((p) => p.phase === "fang");
+    expect(fang?.session).toEqual(expect.any(String));
+    expect(fang?.runtime).toBe("fake");
+    expect(phases.find((p) => p.phase === "review")?.actor).toBe("chew");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EventSubject } from "./events";
+import { CARD_PHASES, EVENT_DATA, EventSubject } from "./events";
 
 describe("EventSubject", () => {
   const subject = (card: string | null) =>
@@ -14,5 +14,27 @@ describe("EventSubject", () => {
   it("rejects what names no card", () => {
     expect(subject("#12")).toBe(false);
     expect(subject("web")).toBe(false);
+  });
+});
+
+describe("card.phase_changed", () => {
+  const data = (over: Record<string, unknown> = {}) =>
+    EVENT_DATA["card.phase_changed"].safeParse({
+      phase: "review",
+      state: "started",
+      attempt: 1,
+      session: "s1",
+      runtime: "claude",
+      model: null,
+      ...over,
+    }).success;
+
+  it("accepts each phase the runner records", () => {
+    for (const phase of CARD_PHASES) expect(data({ phase })).toBe(true);
+  });
+
+  it("rejects an unknown phase and an attempt below 1", () => {
+    expect(data({ phase: "sleeping" })).toBe(false);
+    expect(data({ attempt: 0 })).toBe(false);
   });
 });

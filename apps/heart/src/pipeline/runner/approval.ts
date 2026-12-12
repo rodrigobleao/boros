@@ -265,8 +265,8 @@ export class RunnerApproval {
     const paused = () => this.d.ciHealth?.paused(project.slug, card.id) ?? false;
     const healing = async () => {
       await this.holdForCi(project, card, branch, m.fang, paused);
-      return await this.mergeHealing(
-        this.d.mainHealth?.known(project, card) || paused() ? { ...m, fix: undefined } : m,
+      return await this.phases.track(project.slug, card.id, "merge", {}, () =>
+        this.mergeHealing(this.d.mainHealth?.known(project, card) || paused() ? { ...m, fix: undefined } : m),
       );
     };
     let told = false;

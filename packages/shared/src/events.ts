@@ -14,6 +14,10 @@ export type EventActor = z.infer<typeof EventActor>;
 const EventCommand = z.enum([...COMMANDS, "lick", "resume"]);
 const QuotaWindowName = z.enum(["session", "weekly"]);
 
+/** The stretches of a card's run the runner records (HEART-165). */
+export const CARD_PHASES = ["fang", "review", "fix", "ci", "merge", "quota"] as const;
+export type CardPhase = (typeof CARD_PHASES)[number];
+
 /**
  * Every event kind with the shape of its data: a closed union (ADR 0072). A new kind is added here and nowhere else.
  * Appending refuses unknown fields; reading drops them, so an older release still reads a newer one's events. Data
@@ -24,6 +28,19 @@ export const EVENT_DATA = {
   "card.created": z.object({ type: CardType }),
   "card.status_changed": z.object({ from: CardStatus.nullable(), to: CardStatus }),
   "card.merged": z.object({ pr: z.number().int().positive() }),
+  /**
+   * A stretch of the runner's work on a card started or ended (HEART-165): a fang session working, a chew review, a
+   * fix of review findings, a wait for CI, a merge, or a pause for quota. Each is its own interval, so the time the
+   * card spent waiting is never counted as working. `attempt` is the card's attempt (HEART-69) the phase belongs to.
+   */
+  "card.phase_changed": z.object({
+    phase: z.enum(CARD_PHASES),
+    state: z.enum(["started", "ended"]),
+    attempt: z.number().int().positive(),
+    session: z.string().min(1).nullable(),
+    runtime: z.string().min(1).nullable(),
+    model: z.string().min(1).nullable(),
+  }),
   "heart.started": z.object({ version: z.string().min(1) }),
   "heart.stopped": z.object({ version: z.string().min(1) }),
   "eat.changed": z.object({

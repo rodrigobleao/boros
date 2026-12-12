@@ -5,6 +5,7 @@ import type { CardsBackend } from "../../core/backend";
 import type { Db } from "../../db/database";
 import { assumptionLines } from "../../decisions/format";
 import type { DecisionService } from "../../decisions/service";
+import type { EventLog } from "../../events/log";
 import type { QuotaWindow } from "../../feast/usage";
 import type { QuotaWakeups } from "../../feast/wakeups";
 import { Git } from "../../git";
@@ -176,6 +177,8 @@ export const NO_CHECKS_POLLS = 6;
 
 export interface RunnerDeps {
   db: Db;
+  /** The event log the runner records its phases in (HEART-165); a log on `db` when absent. */
+  events?: EventLog;
   backend: CardsBackend;
   sessions: SessionManager;
   settings: SettingsStore;
