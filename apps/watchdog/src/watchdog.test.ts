@@ -1,11 +1,22 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { cleanSessionTemp, DISK_FLOOR_BYTES, endedSessions } from "./disk";
 import type { HealthFacts, HealthResult } from "./health";
 import type { CommandOutcome } from "./launchctl";
 import { emptyStatus, loadStatus, RESTART_REQUEST_FILE, STATUS_FILE } from "./status";
 import { tempDir } from "./test-support";
-import { GAVE_UP_RETRY_MS, HEALTH_INTERVAL_MS, lastExit, RUNG_WAIT_MS, Watchdog } from "./watchdog";
+import { dataVolume, knownImage } from "./volume";
+import {
+  DISK_CLEAN_RETRY_MS,
+  GAVE_UP_RETRY_MS,
+  HEALTH_INTERVAL_MS,
+  lastExit,
+  MOUNT_RETRY_MS,
+  RUNG_WAIT_MS,
+  Watchdog,
+} from "./watchdog";
 
 const SERVICE = "gui/501/dev.boros.heart";
 const MIN = 60_000;
@@ -54,6 +65,9 @@ function setup() {
     waitingFor: () => waiting,
     stateDir: dir,
     status: emptyStatus(new Date(now)),
+    // The ladder's tests read neither the machine's disk nor its volumes.
+    volume: { missing: () => null, image: () => null, mount: async () => ({ ok: true, detail: "" }) },
+    disk: { free: () => null, clean: async () => ({ freed: [], problems: [] }) },
   });
   const restarts = () => commands.filter((c) => c[0] !== "print");
   return {
@@ -63,6 +77,7 @@ function setup() {
     restarts,
     notified,
     log,
+    clock: () => new Date(now),
     advance: (ms: number) => {
       now += ms;
     },
@@ -303,5 +318,226 @@ describe("the status file", () => {
     expect(loaded.lastReading).toMatchObject({ state: "unhealthy" });
     expect(loaded.steps.map((s) => s.kind)).toEqual(["graceful-restart"]);
     expect(loaded.crashes).toBe(0);
+  });
+});
+
+/** A boros data folder with a state.db whose sessions table holds `sessions` (id → state), and their temp folders. */
+function dataFolder(sessions: Record<string, string>, folders: string[]) {
+  const home = tempDir("home");
+  const db = new DatabaseSync(join(home, "state.db"));
+  db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, state TEXT NOT NULL)");
+  const insert = db.prepare("INSERT INTO sessions (id, state) VALUES (?, ?)");
+  for (const [id, state] of Object.entries(sessions)) insert.run(id, state);
+  db.close();
+  for (const name of folders) {
+    mkdirSync(join(home, "tmp", name), { recursive: true });
+    writeFileSync(join(home, "tmp", name, "big.bin"), Buffer.alloc(64 * 1024, 1));
+  }
+  return home;
+}
+
+describe("the disk floor", () => {
+  /** A watchdog over `home` whose disk reports `free()` bytes; the cleanup is the real one. */
+  function diskSetup(home: string, free: () => number) {
+    const t = setup();
+    const cleanups: number[] = [];
+    const watchdog = new Watchdog({
+      now: t.clock,
+      health: async () => ({ ok: true, facts: facts({ lastTickAt: new Date().toISOString() }) }),
+      launchctl: async () => ({ ok: true, detail: "" }),
+      heartService: SERVICE,
+      notify: async (title, body) => {
+        t.notified.push({ title, body });
+      },
+      log: (line) => t.log.push(line),
+      waitingFor: () => null,
+      stateDir: join(home, "watchdog"),
+      status: emptyStatus(new Date()),
+      volume: { missing: () => null, image: () => null, mount: async () => ({ ok: true, detail: "" }) },
+      disk: {
+        free,
+        clean: () => {
+          cleanups.push(t.clock().getTime());
+          return cleanSessionTemp({
+            tempRoot: join(home, "tmp"),
+            ended: () => endedSessions(join(home, "state.db")),
+          });
+        },
+      },
+    });
+    return { ...t, watchdog, cleanups };
+  }
+
+  it("under the hard floor, deletes only temporary folders of ended sessions and notifies what it freed", async () => {
+    const home = dataFolder({ old: "ended", live: "running", waiting: "waiting_user" }, [
+      "old",
+      "live",
+      "waiting",
+      "unknown",
+    ]);
+    const t = diskSetup(home, () => DISK_FLOOR_BYTES - 1);
+    await t.watchdog.check();
+    expect(readdirSync(join(home, "tmp")).sort()).toEqual(["live", "unknown", "waiting"]);
+    expect(t.notified).toEqual([
+      {
+        title: "boros watchdog: disk space freed",
+        body: expect.stringMatching(
+          /^freed \d+ KB under the disk floor .*deleted 1 temporary folder of ended sessions/,
+        ),
+      },
+    ]);
+    expect(t.log.some((l) => l.includes(join(home, "tmp", "old")))).toBe(true);
+  });
+
+  it("leaves every folder alone above the floor", async () => {
+    const home = dataFolder({ old: "ended" }, ["old"]);
+    const t = diskSetup(home, () => DISK_FLOOR_BYTES);
+    await t.watchdog.check();
+    expect(readdirSync(join(home, "tmp"))).toEqual(["old"]);
+    expect(t.cleanups).toEqual([]);
+    expect(t.notified).toEqual([]);
+  });
+
+  it("deletes nothing when the heart's database cannot be read", async () => {
+    const home = dataFolder({}, ["old"]);
+    writeFileSync(join(home, "state.db"), "not a database");
+    const t = diskSetup(home, () => 0);
+    await t.watchdog.check();
+    expect(readdirSync(join(home, "tmp"))).toEqual(["old"]);
+    expect(t.log.some((l) => l.includes("cannot read the sessions in"))).toBe(true);
+    expect(t.notified).toEqual([
+      { title: "boros watchdog: the disk is full", body: expect.stringContaining("no temporary folder") },
+    ]);
+  });
+
+  it("cleans again only after a pause, and says the disk is full only once", async () => {
+    const home = dataFolder({}, []);
+    const t = diskSetup(home, () => 0);
+    await t.watchdog.check();
+    t.advance(HEALTH_INTERVAL_MS);
+    await t.watchdog.check();
+    expect(t.cleanups).toHaveLength(1);
+    t.advance(DISK_CLEAN_RETRY_MS);
+    await t.watchdog.check();
+    expect(t.cleanups).toHaveLength(2);
+    expect(t.notified.map((n) => n.title)).toEqual(["boros watchdog: the disk is full"]);
+  });
+});
+
+describe("a missing data volume", () => {
+  /** A data folder on a volume of a fake /Volumes, unmounted until `mount()` succeeds. */
+  function volumeSetup(image: string | null) {
+    const t = setup();
+    // Realpath: the watchdog resolves /tmp to /private/tmp on macOS.
+    const volumes = realpathSync(tempDir("volumes"));
+    const home = join(volumes, "borosData", "boros-home");
+    const plist = join(tempDir("agents"), "dev.boros.volume.plist");
+    if (image)
+      writeFileSync(
+        plist,
+        `<plist><dict><key>EnvironmentVariables</key><dict><key>BOROS_VOLUME_MOUNT</key><string>${join(volumes, "borosData")}</string><key>BOROS_VOLUME_IMAGE</key><string>${image}</string></dict></dict></plist>`,
+      );
+    let mounted = false;
+    let mountWorks = false;
+    let healthReads = 0;
+    const mounts: Array<{ volume: string; image: string | null }> = [];
+    const real = dataVolume(home, { volumes, isMountPoint: () => mounted, plistFile: plist });
+    const watchdog = new Watchdog({
+      now: t.clock,
+      health: async () => {
+        healthReads += 1;
+        return TIMEOUT;
+      },
+      launchctl: async (args) => {
+        t.commands.push(args);
+        return { ok: true, detail: "" };
+      },
+      heartService: SERVICE,
+      notify: async (title, body) => {
+        t.notified.push({ title, body });
+      },
+      log: (line) => t.log.push(line),
+      waitingFor: () => null,
+      stateDir: join(home, "watchdog"),
+      status: emptyStatus(new Date()),
+      volume: {
+        ...real,
+        mount: async (volume, img) => {
+          mounts.push({ volume, image: img });
+          if (mountWorks) mounted = true;
+          return mountWorks ? { ok: true, detail: "" } : { ok: false, detail: "hdiutil: attach failed" };
+        },
+      },
+      disk: { free: () => null, clean: async () => ({ freed: [], problems: [] }) },
+    });
+    return {
+      ...t,
+      watchdog,
+      volumes,
+      mounts,
+      healthReads: () => healthReads,
+      mountWorks: () => {
+        mountWorks = true;
+      },
+    };
+  }
+
+  it("notifies once, tries to mount the known image and never creates folders on the missing path", async () => {
+    const t = volumeSetup("/Volumes/HD/borosData.sparsebundle");
+    for (let i = 0; i < 5; i++) {
+      await t.watchdog.poll();
+      t.advance(HEALTH_INTERVAL_MS);
+    }
+    expect(t.notified).toEqual([
+      {
+        title: "boros watchdog: the data volume is missing",
+        body: expect.stringContaining("/Volumes/HD/borosData.sparsebundle"),
+      },
+    ]);
+    expect(t.mounts).toEqual([
+      { volume: join(t.volumes, "borosData"), image: "/Volumes/HD/borosData.sparsebundle" },
+    ]);
+    expect(readdirSync(t.volumes)).toEqual([]);
+    expect(t.healthReads()).toBe(0);
+    expect(t.commands).toEqual([]);
+  });
+
+  it("tries to mount again after a pause, then watches the heart again once the volume is back", async () => {
+    const t = volumeSetup("/Volumes/HD/borosData.sparsebundle");
+    await t.watchdog.poll();
+    t.advance(MOUNT_RETRY_MS - 1);
+    await t.watchdog.poll();
+    expect(t.mounts).toHaveLength(1);
+    t.mountWorks();
+    t.advance(1);
+    await t.watchdog.poll();
+    expect(t.mounts).toHaveLength(2);
+    expect(t.healthReads()).toBe(1);
+    expect(t.log).toContain(`the data volume ${join(t.volumes, "borosData")} is mounted again`);
+    expect(t.notified.filter((n) => n.title.includes("volume"))).toHaveLength(1);
+  });
+
+  it("mounts the volume by name when no disk image is known", async () => {
+    const t = volumeSetup(null);
+    await t.watchdog.poll();
+    expect(t.mounts).toEqual([{ volume: join(t.volumes, "borosData"), image: null }]);
+    expect(t.notified[0]?.body).toContain("no disk image known");
+    expect(existsSync(join(t.volumes, "borosData"))).toBe(false);
+  });
+
+  it("reads the known image only for the data folder's volume", () => {
+    const plist = join(tempDir("agents"), "dev.boros.volume.plist");
+    writeFileSync(
+      plist,
+      "<dict><key>BOROS_VOLUME_MOUNT</key><string>/Volumes/borosData</string><key>BOROS_VOLUME_IMAGE</key><string>/Volumes/HD/a &amp; b.sparsebundle</string></dict>",
+    );
+    expect(knownImage(plist, "/Volumes/borosData")).toBe("/Volumes/HD/a & b.sparsebundle");
+    expect(knownImage(plist, "/Volumes/other")).toBeNull();
+    expect(knownImage(join(tempDir("agents"), "none.plist"), "/Volumes/borosData")).toBeNull();
+  });
+
+  it("sees no volume for a data folder on the system disk", () => {
+    const home = tempDir("home");
+    expect(dataVolume(home, { volumes: tempDir("volumes"), isMountPoint: () => false }).missing()).toBeNull();
   });
 });

@@ -42,6 +42,21 @@ with its own rules (schema floor, two failing dailies), and the older heart tell
 release. Nothing happens when the deploy guard already rolled the release back, the tag is already blocked, the heart
 runs `main` rather than a release, or no older release is left: the log says why.
 
+**Missing data volume.** When the data folder lives on a volume (`/Volumes/<name>`, see [state volume](state-volume.md))
+that is no longer mounted, the watchdog notifies once, tries to mount it (the disk image `boros install` recorded as
+`BOROS_VOLUME_IMAGE` in the `dev.boros.volume` agent, or else the volume by name with `diskutil mount`) at once and
+every 5 minutes, and does nothing else until the volume is back: no health check, no restart or rollback, no
+request taken and no status written, so it never creates a folder on the missing path. Its log says when the volume
+is mounted again, and the ladder resumes. A watchdog that is not running when the volume goes (its copy lives on the
+volume) leaves this to the volume agent and the heart's boot step.
+
+**Disk floor.** At each health check the watchdog reads the free space of the data folder's disk. Under the hard
+floor of 2 GB (below `scheduler.minFreeDiskGb`, where the heart already stops starting cards and its janitor
+sweeps) it deletes the temporary folders (`<data folder>/tmp/<session-id>`) of sessions the heart's database records
+as ended, and nothing else: a live session's folder, a folder the database does not know and anything that is not a
+real folder stay, and with an unreadable database nothing is deleted. It notifies what it freed and cleans again at
+most every 10 minutes while the disk stays under the floor; with nothing to free it says once that the disk is full.
+
 **Commands.** `boros watchdog status` reads `<data folder>/watchdog/status.json`, so it works while the heart is
 down. `boros watchdog restart` leaves a request the watchdog takes within 5 seconds: a graceful restart, followed by
 the forced one if the heart is still unhealthy 2 minutes later. `boros watchdog rollback` rolls the running release

@@ -45,3 +45,7 @@ need them. Read it with `boros archive cat <session>` and `boros archive events 
 the archive's size (outside the budget) as of the last sweep, and the machine's free space. Under `scheduler.minFreeDiskGb` (default 5 GB) free, no new card
 starts, the janitor sweeps at once, and a time-sensitive `disk.low` push is sent (at most once an hour; ADR 0029).
 Other machine problems (the network, memory) stay `machine.problem`, which is `active`.
+
+Under a hard floor of 2 GB free, the [watchdog](watchdog.md) frees space itself, also while the heart is
+down: it deletes only the temporary folders of sessions the heart's database records as ended, and notifies what it
+freed.
