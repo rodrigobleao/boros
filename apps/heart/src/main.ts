@@ -105,7 +105,8 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   // sandbox fails closed (failIfUnavailable). The sessions and Settings > AI use the same predicate.
   const isolated = (r: RuntimeId) => r === "claude" || r === "fake" || isolation[r] === true;
   const adapters: Record<RuntimeId, RuntimeAdapter> = {
-    claude: new ClaudeAdapter(paths.mounts),
+    // A refusal's reset clock time is read with the grace the settings give, when the refusal comes (FIX-253).
+    claude: new ClaudeAdapter(paths.mounts, () => settings.get().feast.quotaResetGraceMinutes),
     codex: new CodexAdapter(),
     fake: new FakeAdapter(),
     acp: new AcpAdapter({ config: () => settings.get().runtimes.acp }),

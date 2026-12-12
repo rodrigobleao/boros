@@ -153,3 +153,11 @@ time and its source.
 - `runtimes.<runtime>.plan`: your subscription plan, e.g. `max-20x`. Change it when you switch plans: boros
   clears that runtime's readings and notes "plan or limits changed" in every project's digest. boros does the same
   when the runtime's use drops without a reset, or when it accepts work while its window is stored as used up.
+- A refusal for quota names when the window resets. Claude names only a clock time ("resets 1:30pm"), so boros reads
+  it as the reset happening now when that time passed less than `feast.quotaResetGraceMinutes` (15) ago, or lies
+  within a window's length of the last reset the runtime reported: the work tries again a minute later, never the
+  next day. Otherwise it is the next time the clock time comes round, if that is within one window's length; a reset
+  further away is unknown. Work paused for quota tries again every `feast.quotaRetryMinutes` (15) whatever the reset
+  time says, and continues as soon as a try is accepted.
+- A review the runtime refused for quota waits like the card's fang and is then run again; a review that failed for
+  any other runtime error is run again too. Neither is ever sent to the fang as review findings.

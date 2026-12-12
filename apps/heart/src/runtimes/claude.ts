@@ -156,17 +156,32 @@ function zoneOffsetMinutes(utcMs: number, zone: string): number {
   return Math.round((wall - utcMs) / 60_000);
 }
 
+/** Claude's windows, in minutes: the 5-hour session and the 7-day week. */
+const WINDOW_MINUTES = { session: 300, weekly: 7 * 24 * 60 } as const;
+
+/** How long after a reset clock time a refusal naming it is read as resetting now, when no setting says (FIX-253). */
+export const DEFAULT_RESET_GRACE_MINUTES = 15;
+
+/** How a refusal's reset clock time is read: the grace after it, and the last reset the runtime reported. */
+export interface RefusalContext {
+  /** A reset clock time passed less than this many minutes ago is read as now (`feast.quotaResetGraceMinutes`). */
+  graceMinutes?: number;
+  /** The last reset time of this window the runtime reported (its rate-limit events), if any. */
+  lastResetAt?: string | null;
+}
+
 /**
  * Claude's own refusal for quota ("You've hit your 5-hour limit · resets 4:50pm (America/Fortaleza)"), read here so
- * nothing outside this adapter knows its wording: the window, and the next time the reset clock time comes round in
- * the zone it names. Null when the text is not such a refusal: the refusal must be the whole text (anchored and
- * short), so a message that merely quotes the sentence is never read as one.
+ * nothing outside this adapter knows its wording: the window, and when it resets. Null when the text is not such a
+ * refusal: the refusal must be the whole text (anchored and short), so a message that merely quotes the sentence is
+ * never read as one.
  */
 const MAX_REFUSAL_LENGTH = 200;
 
 export function quotaRefusal(
   text: string,
   now: Date = new Date(),
+  context: RefusalContext = {},
 ): { window: "session" | "weekly"; resetsAt: string | null } | null {
   const trimmed = text.trim();
   if (trimmed.length > MAX_REFUSAL_LENGTH) return null;
@@ -182,17 +197,45 @@ export function quotaRefusal(
   try {
     const offset = zoneOffsetMinutes(now.getTime(), zone);
     const local = new Date(now.getTime() + offset * 60_000);
-    let at =
+    const today =
       Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), hour, minute) -
       offset * 60_000;
-    if (at <= now.getTime()) at += 24 * 3_600_000;
-    return { window, resetsAt: new Date(at).toISOString() };
+    const at = refusalReset(today, now.getTime(), WINDOW_MINUTES[window] * 60_000, context);
+    return { window, resetsAt: at === null ? null : new Date(at).toISOString() };
   } catch {
     return { window, resetsAt: null }; // an unknown zone name
   }
 }
 
-function toEvents(m: SDKMessage): AgentEvent[] {
+/**
+ * When a window named by a bare clock time resets (FIX-253). The refusal carries no date, so the clock time is
+ * yesterday's, today's or tomorrow's. One that passed within the grace minutes, or that lies within a window's
+ * length of the last reset the runtime reported, is the reset happening now: the provider has not caught up yet, so
+ * the work is tried again shortly, never a day later. Otherwise the reset is the occurrence still ahead, as long as it
+ * lies within one window's length (no window resets later than that); beyond it the time is unknown (null), and the
+ * work tries again every `feast.quotaRetryMinutes`.
+ */
+function refusalReset(today: number, now: number, windowMs: number, context: RefusalContext): number | null {
+  const day = 24 * 3_600_000;
+  const graceMs = (context.graceMinutes ?? DEFAULT_RESET_GRACE_MINUTES) * 60_000;
+  const last = context.lastResetAt ? Date.parse(context.lastResetAt) : Number.NaN;
+  const candidates = [today - day, today, today + day];
+  for (const at of candidates) {
+    if (at > now) continue;
+    if (now - at <= graceMs) return now;
+    if (Number.isFinite(last) && Math.abs(at - last) <= windowMs && now - at <= windowMs) return now;
+  }
+  const ahead = candidates.find((at) => at > now);
+  return ahead !== undefined && ahead - now <= windowMs ? ahead : null;
+}
+
+/** What reading a refusal needs from the stream it came on: the clock, and the context of each window. */
+interface RefusalReading {
+  now: Date;
+  context: (window: "session" | "weekly") => RefusalContext;
+}
+
+function toEvents(m: SDKMessage, reading?: RefusalReading): AgentEvent[] {
   switch (m.type) {
     case "system":
       return "subtype" in m && m.subtype === "init"
@@ -226,13 +269,13 @@ function toEvents(m: SDKMessage): AgentEvent[] {
       const text = m.subtype === "success" ? m.result : `error: ${m.subtype}`;
       // In case the SDK sent no rejected rate_limit_event: the refusal reaches the heart in the common shape. Only an
       // error result can be a refusal: the text of a successful turn is the model's, which may quote the sentence.
-      const refusal = m.is_error ? quotaRefusal(text) : null;
+      const refusal = m.is_error ? readRefusal(text, reading) : null;
       const refused: AgentEvent[] = refusal
         ? [
             {
               type: "rate_limit",
               window: refusal.window,
-              windowMinutes: refusal.window === "session" ? 300 : 7 * 24 * 60,
+              windowMinutes: WINDOW_MINUTES[refusal.window],
               utilization: 1,
               resetsAt: refusal.resetsAt,
               rejected: true,
@@ -257,6 +300,13 @@ function toEvents(m: SDKMessage): AgentEvent[] {
     default:
       return [];
   }
+}
+
+/** A refusal read with its window's context: the window is known only once the text is read. */
+function readRefusal(text: string, reading?: RefusalReading): ReturnType<typeof quotaRefusal> {
+  const first = quotaRefusal(text, reading?.now);
+  if (!first || !reading) return first;
+  return quotaRefusal(text, reading.now, reading.context(first.window));
 }
 
 /**
@@ -334,21 +384,34 @@ export class ClaudeStream {
   private totals = new Map<string, ModelTotal>();
   /** A resumed session's first totals include earlier turns, so they only set where counting starts. */
   private baselineOnly: boolean;
+  /** The last reset time each window's rate-limit events reported: a refusal's clock time is read against it. */
+  private lastReset: Record<"session" | "weekly", string | null> = { session: null, weekly: null };
+  private readonly graceMinutes: () => number;
 
   constructor(
-    opts: { resumed?: boolean } = {},
+    opts: { resumed?: boolean; graceMinutes?: () => number } = {},
     private readonly now: () => number = Date.now,
   ) {
     this.baselineOnly = opts.resumed ?? false;
+    this.graceMinutes = opts.graceMinutes ?? (() => DEFAULT_RESET_GRACE_MINUTES);
   }
 
   translate(m: SDKMessage): AgentEvent[] {
     if (m.type === "stream_event") return this.stream(m);
-    if (m.type !== "result") return toEvents(m);
+    if (m.type !== "result") {
+      const events = toEvents(m);
+      for (const e of events)
+        if (e.type === "rate_limit" && e.resetsAt) this.lastReset[e.window] = e.resetsAt;
+      return events;
+    }
     // A call cut mid-response never says it stopped.
     const cut = [...this.open.keys()].flatMap((key) => this.finish(key));
     const models = this.turnTotals(m.modelUsage ?? {});
-    return [...cut, ...toEvents(m).map((e) => (e.type === "result" ? { ...e, models } : e))];
+    const reading: RefusalReading = {
+      now: new Date(this.now()),
+      context: (window) => ({ graceMinutes: this.graceMinutes(), lastResetAt: this.lastReset[window] }),
+    };
+    return [...cut, ...toEvents(m, reading).map((e) => (e.type === "result" ? { ...e, models } : e))];
   }
 
   private stream(m: SDKPartialAssistantMessage): AgentEvent[] {
@@ -464,7 +527,11 @@ export class ClaudeAdapter implements RuntimeAdapter {
     };
   }
 
-  constructor(private readonly mountRoot: string) {}
+  constructor(
+    private readonly mountRoot: string,
+    /** `feast.quotaResetGraceMinutes`, read when a refusal comes (FIX-253); the default without settings. */
+    private readonly graceMinutes: () => number = () => DEFAULT_RESET_GRACE_MINUTES,
+  ) {}
 
   async status() {
     try {
@@ -496,7 +563,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
       },
     });
 
-    const stream = new ClaudeStream({ resumed: opts.resume !== undefined });
+    const stream = new ClaudeStream({ resumed: opts.resume !== undefined, graceMinutes: this.graceMinutes });
     (async () => {
       try {
         for await (const m of q) for (const e of stream.translate(m)) events.push(e);

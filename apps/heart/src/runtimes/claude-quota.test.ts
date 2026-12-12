@@ -12,10 +12,11 @@ describe("Claude quota refusals", () => {
     });
   });
 
-  it("rolls a reset time that already passed today over to tomorrow", () => {
-    expect(quotaRefusal("You've hit your 5-hour limit · resets 9am (America/Fortaleza)", now)?.resetsAt).toBe(
-      "2026-12-05T12:00:00.000Z",
-    );
+  it("never rolls a session reset that passed hours ago over to tomorrow: more than a window away is unknown", () => {
+    // Tomorrow's 9am is 19 hours away, longer than the 5-hour window can last (FIX-253).
+    expect(
+      quotaRefusal("You've hit your 5-hour limit · resets 9am (America/Fortaleza)", now)?.resetsAt,
+    ).toBeNull();
   });
 
   it("knows the weekly window, even without a reset time it can read", () => {
