@@ -156,6 +156,10 @@ export class StartLimiter {
     this.spendRate = rate;
   }
 
+  /**
+   * Whether the pause holds; a pause past its end and no longer kept is dropped here. Callers outside pump() must
+   * pump after a drop (paused() does), or what waited on it stays queued.
+   */
   private pauseHolds(): boolean {
     const p = this.held;
     if (!p) return false;
@@ -300,6 +304,9 @@ export class StartLimiter {
   }
 
   view(): StartLimiterView {
+    // First, as paused() does: a pause that ended is lifted and what waited on it released, so the view shows the
+    // queue after that release and nothing stays queued behind a pause no one reads again.
+    const pause = this.paused();
     const now = this.now().getTime();
     const { startsPerMinute, maxConcurrent } = this.deps.limits();
     const recent = this.starts.filter((t) => t > now - MINUTE);
@@ -314,7 +321,7 @@ export class StartLimiter {
         recent.length >= startsPerMinute && oldest !== undefined
           ? new Date(oldest + MINUTE).toISOString()
           : null,
-      pause: this.pauseHolds() ? this.pauseView() : null,
+      pause,
       spend: this.spendRate,
     };
   }

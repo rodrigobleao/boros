@@ -215,6 +215,19 @@ describe("StartLimiter > spend alarm pause (HEART-168)", () => {
     expect(t.l.view().pause).toBeNull();
   });
 
+  it("releases what waited when the status or the inspector reads the view after a kept pause stops being kept", () => {
+    const t = limiter({ startsPerMinute: 100, maxConcurrent: 100 });
+    let kept = true;
+    pauseFor(t, 30, () => kept);
+    t.start("judge-1", "judge");
+    t.advance(45 * MINUTE);
+    kept = false;
+    // The view is read first (status file, inspect_scheduler): it lifts the pause and the waiting judge starts.
+    expect(t.l.view().pause).toBeNull();
+    expect(t.started).toEqual(["judge-1"]);
+    expect(t.l.view().queue).toEqual([]);
+  });
+
   it("stays past its end while it is kept, and lifts once it no longer is", () => {
     const t = limiter({ startsPerMinute: 100, maxConcurrent: 100 });
     let kept = true;
