@@ -74,11 +74,16 @@ export type RestoreOutcome =
     }
   | { restored: false; rejected: RejectedBackup[] };
 
-/** `state.db` → `state.corrupt-<time>.db`: the -wal and -shm keep their suffix after it, so SQLite pairs them. */
-export function corruptName(dbFile: string, now: Date): string {
+/** `state.db` → `state.<label>-<time>.db`: the -wal and -shm keep their suffix after it, so SQLite pairs them. */
+export function asideName(dbFile: string, label: string, now: Date): string {
   const ext = extname(dbFile);
   const stem = ext ? dbFile.slice(0, -ext.length) : dbFile;
-  return `${stem}.corrupt-${now.toISOString().replace(/[:.]/g, "-")}${ext}`;
+  return `${stem}.${label}-${now.toISOString().replace(/[:.]/g, "-")}${ext}`;
+}
+
+/** `state.db` → `state.corrupt-<time>.db`: the -wal and -shm keep their suffix after it, so SQLite pairs them. */
+export function corruptName(dbFile: string, now: Date): string {
+  return asideName(dbFile, "corrupt", now);
 }
 
 /**
@@ -98,28 +103,57 @@ export function restoreDatabase(o: { dbFile: string; backupsDir: string; now: Da
     rejected.push({ file: backup.file, detail: check.detail });
   }
   if (!good) return { restored: false, rejected };
-  const staged = `${o.dbFile}.restoring`;
+  const corrupt = swapIn(o.dbFile, good.file, corruptName(o.dbFile, o.now));
+  return { restored: true, backup: good, corrupt, rejected };
+}
+
+/**
+ * The backup named `name` in `backupsDir`, when it is one of the backups listed there (never another path) and passes
+ * the integrity check; otherwise why it cannot be restored.
+ */
+export function namedBackup(
+  backupsDir: string,
+  name: string,
+): { ok: true; backup: Backup } | { ok: false; detail: string } {
+  const backup = listBackups(backupsDir).find((b) => basename(b.file) === name);
+  if (!backup) return { ok: false, detail: `no backup named ${JSON.stringify(name)} in ${backupsDir}` };
+  const check = integrityCheck(backup.file);
+  if (!check.ok) return { ok: false, detail: `${name} fails the integrity check: ${check.detail}` };
+  return { ok: true, backup };
+}
+
+/**
+ * Replaces the stopped database `dbFile` with `backup`, asked by hand (`boros watchdog restore`). The database it
+ * replaces, with its -wal and -shm, is moved aside as `state.replaced-<time>.db`; returns where they went.
+ */
+export function restoreBackup(o: { dbFile: string; backup: Backup; now: Date }): string[] {
+  return swapIn(o.dbFile, o.backup.file, asideName(o.dbFile, "replaced", o.now));
+}
+
+/**
+ * Copies `source` next to `dbFile` under a temporary name, moves `dbFile` (with its -wal and -shm) to `aside` and
+ * renames the copy into place, so `dbFile` is never half-written. A failure puts back what was moved and throws.
+ */
+function swapIn(dbFile: string, source: string, aside: string): string[] {
+  const staged = `${dbFile}.restoring`;
   rmSync(staged, { force: true });
-  copyFileSync(good.file, staged);
-  const aside = corruptName(o.dbFile, o.now);
-  const corrupt: string[] = [];
+  copyFileSync(source, staged);
+  const moved: string[] = [];
   try {
     for (const suffix of ["", ...SIDE_FILES]) {
-      const from = `${o.dbFile}${suffix}`;
+      const from = `${dbFile}${suffix}`;
       if (!existsSync(from)) continue;
       renameSync(from, `${aside}${suffix}`);
-      corrupt.push(`${aside}${suffix}`);
+      moved.push(`${aside}${suffix}`);
     }
-    renameSync(staged, o.dbFile);
+    renameSync(staged, dbFile);
   } catch (e) {
     rmSync(staged, { force: true });
     // Put back what was moved, so a failed restore leaves the database as it found it.
-    for (const moved of corrupt) renameSync(moved, `${o.dbFile}${moved.slice(aside.length)}`);
-    throw new Error(
-      `cannot restore ${good.file} to ${o.dbFile}: ${e instanceof Error ? e.message : String(e)}`,
-    );
+    for (const file of moved) renameSync(file, `${dbFile}${file.slice(aside.length)}`);
+    throw new Error(`cannot restore ${source} to ${dbFile}: ${e instanceof Error ? e.message : String(e)}`);
   }
-  return { restored: true, backup: good, corrupt, rejected };
+  return moved;
 }
 
 export interface Incident {

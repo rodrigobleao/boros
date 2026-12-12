@@ -10,6 +10,12 @@ export const STATUS_FILE = "status.json";
 /** `boros watchdog restart` creates this file in the watchdog's folder; the watchdog takes it on its next poll. */
 export const RESTART_REQUEST_FILE = "restart-request";
 
+/**
+ * `boros watchdog restore <name>` writes the backup's file name into this file in the watchdog's folder; the watchdog
+ * takes it on its next poll.
+ */
+export const RESTORE_REQUEST_FILE = "restore-request";
+
 /** How many ladder steps the status keeps. */
 export const STEPS_KEPT = 20;
 
@@ -24,7 +30,8 @@ export type StepKind =
   | "rollback-refused"
   | "database-restored"
   | "database-restore-failed"
-  | "database-intact";
+  | "database-intact"
+  | "restore-refused";
 
 export interface Step {
   at: string;
@@ -128,4 +135,17 @@ export function takeRestartRequest(dir: string): boolean {
   if (!existsSync(file)) return false;
   rmSync(file, { force: true });
   return true;
+}
+
+/** The backup name `boros watchdog restore` asked for, and the request removed; null when there is none. */
+export function takeRestoreRequest(dir: string): string | null {
+  const file = join(dir, RESTORE_REQUEST_FILE);
+  if (!existsSync(file)) return null;
+  let name: string;
+  try {
+    name = readFileSync(file, "utf8").trim();
+  } finally {
+    rmSync(file, { force: true });
+  }
+  return name;
 }
