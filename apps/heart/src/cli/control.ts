@@ -201,7 +201,7 @@ export interface RunControlDeps {
   restartWaitMs?: number;
   /** Waits between two attempts; tests replace it. */
   sleep?: (ms: number) => Promise<void>;
-  /** Told once when the command starts waiting for the heart (stderr in the CLI). */
+  /** Told once when the command starts waiting for the heart (default: a line on stderr). */
   progress?: (text: string) => void;
   /** The heart's log files, named when the wait ends without an answer (default: from its installed plist). */
   logs?: () => string;
@@ -273,9 +273,8 @@ export async function runControl(command: string, deps: RunControlDeps): Promise
         };
       }
       if (!told) {
-        deps.progress?.(
-          `the heart is not answering (restarting?): waiting up to ${Math.round(limit / 1000)} s…`,
-        );
+        const progress = deps.progress ?? ((text: string) => process.stderr.write(`${text}\n`));
+        progress(`the heart is not answering (restarting?): waiting up to ${Math.round(limit / 1000)} s…`);
         told = true;
       }
       await sleep(Math.min(RETRY_EVERY_MS, limit - waited));

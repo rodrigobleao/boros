@@ -265,6 +265,7 @@ describe("say, reply and retry while the heart restarts", () => {
       sent,
       deps: {
         waiting: () => null,
+        progress: () => {},
         now: () => new Date(at),
         sleep: async (ms: number) => {
           at += ms;
@@ -315,6 +316,18 @@ describe("say, reply and retry while the heart restarts", () => {
       expect(out.text).toContain("fetch failed");
       expect(out.text).toContain("/Users/me/Library/Logs/boros-heart.err.log");
       expect(r.sent.count).toBe(31);
+    }
+  });
+
+  it("tells on stderr that it waits for the heart when no progress is given", async () => {
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const { progress: _quiet, ...deps } = restarting(2).deps;
+      expect(await runControl("say", deps)).toEqual({ ok: true, text: "the head's answer" });
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(String(write.mock.calls[0]?.[0])).toContain("the heart is not answering (restarting?)");
+    } finally {
+      write.mockRestore();
     }
   });
 
