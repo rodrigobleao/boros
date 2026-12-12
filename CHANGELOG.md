@@ -6,6 +6,20 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.30] - 2026-12-12
+
+### Added
+
+- Incidents, part 1: one open problem is one deduplicated incident, opened from detector signals and resolved only when quiet (HEART-98)
+- Card timeline: shared schema and phase read model (HEART-71)
+- Card stops and merge outcomes keep their history (HEART-163)
+
+### Fixed
+
+- Card details request does not URL-encode the card id (FIX-213)
+- Worktree folders are not found after a card's id changes (FIX-217)
+- The waiting-on-a-human detector starts eating a project the user left off (FIX-232)
+
 ## [0.4.29] - 2026-12-11
 
 ### Added
