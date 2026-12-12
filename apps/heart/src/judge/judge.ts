@@ -149,9 +149,19 @@ export class Judge {
    * A card's write scope narrowed to the files it needs (FIX-234): put to the cheap `scope` role instead of the
    * judge, in an empty folder, without inspector tools or the project's rules: the questions quote each file's first
    * lines, which is all it reads. A choice is checked by the caller against the listed files, like the judge's.
+   * A question the cheap model leaves without an answer (no judgement block, a failed session) goes to the judge,
+   * so the narrowing is still decided (principle: recover by itself).
    */
   async narrow(ask: JudgeAsk): Promise<JudgeAnswer[]> {
     if (ask.questions.length === 0) return [];
+    const cheap = await this.narrowCheaply(ask);
+    const left = ask.questions.filter((q) => !cheap.some((a) => a.id === q.id));
+    if (left.length === 0) return cheap;
+    const judged = await this.judge({ ...ask, questions: left });
+    return [...cheap, ...judged];
+  }
+
+  private async narrowCheaply(ask: JudgeAsk): Promise<JudgeAnswer[]> {
     const empty = mkdtempSync(join(tmpdir(), "boros-narrow-"));
     try {
       return await this.ask(ask, ask.questions, {

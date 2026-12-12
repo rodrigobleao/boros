@@ -165,7 +165,7 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   criteria, by path or file name). A card that names none keeps `<dir>/**` provisionally; when it starts, it is
   narrowed by rule when its text points at exactly one of the files (its file name, its own changelog fragment, an ADR
   it cites; `scheduler/scope-narrow-rule.ts`), or else by a model of the cheap `scope` routing role, which reads only
-  the card and each file's first lines, with no tools, inspector or project checkout (FIX-234); its reason is posted,
+  the card and each file's first lines, with no tools, inspector or project checkout (FIX-234), or by the judge when that model gives no answer; its reason is posted,
   recorded as the card's decision and audited. A scope an earlier refresh expanded with every successor of a split file
   is narrowed the same way, once per card. The same path narrows contested folders (HEART-160, scope hygiene): a Ready
   card's folder glob (`dir/**`) over a folder that other Ready or running cards write is narrowed, in the refresh pass,

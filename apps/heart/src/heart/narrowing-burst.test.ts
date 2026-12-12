@@ -156,3 +156,56 @@ describe("scope narrowings after a quota reset (FIX-234)", () => {
     }
   });
 });
+
+describe("a scope narrowing the cheap model leaves unanswered (FIX-234)", () => {
+  it("is decided by the judge instead", async () => {
+    const decided = {
+      id: "f1",
+      verdict: "decide",
+      choice: "Narrow to: src/mod/orders.ts",
+      rationale: "the card changes orders",
+      confidence: "high",
+      reversalCost: "low",
+      door: "two-way",
+    };
+    let narrowSessions = 0;
+    const t = setup({
+      respond: (opts) => {
+        if (opts.instructions.includes(NARROW_INSTRUCTIONS)) {
+          narrowSessions++;
+          return "I cannot tell.";
+        }
+        if (opts.instructions.includes("You are the boros judge")) return judgement([decided]);
+        return "ok";
+      },
+    });
+    t.settings.update({ roles: { scope: [{ runtime: "fake", tier: "standard" }] } });
+    const project = t.heart.projects.get("app");
+    if (!project) throw new Error("no project");
+    const card = Card.parse({
+      ...newCard("APP-1", { title: "Change the orders", writeScope: ["src/mod/**"] }),
+      project: "app",
+      status: "ready",
+      createdAt: "2026-01-01T00:00:00Z",
+    });
+
+    const answers = await t.heart.judge.narrow({
+      project,
+      card,
+      risk: card.risk,
+      questions: [
+        {
+          id: "f1",
+          text: "Which files of src/mod/** does the card need?",
+          options: ["Narrow to: src/mod/orders.ts", "Keep src/mod/**"],
+          kind: "write-scope",
+        },
+      ],
+    });
+
+    expect(narrowSessions).toBeGreaterThan(0);
+    expect(answers).toEqual([
+      expect.objectContaining({ id: "f1", verdict: "decide", choice: decided.choice }),
+    ]);
+  });
+});

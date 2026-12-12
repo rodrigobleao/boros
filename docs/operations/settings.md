@@ -108,7 +108,8 @@ A Ready card's folder glob (`dir/**`) over a folder that other Ready or running 
 refresh (HEART-160): to the folder's tracked files the card's text names; else, by rule, to the one file its text
 points at (its file name, with spaces for its dashes, the card's own changelog fragment or file, or an ADR the card
 cites by number; FIX-234); else by a model of the `scope` routing role (claude-haiku, then claude-sonnet, by
-default), which reads only the card and each file's first lines, with no tools, inspector or project rules. The card
+default), which reads only the card and each file's first lines, with no tools, inspector or project rules; a
+question it leaves unanswered goes to the judge. The card
 does not start (so it reserves nothing) until the folder is narrowed. The tick's pass over every card asks no model:
 a model is asked only for a card the scheduler picks to start, at most `scheduler.scopeNarrowings` (default 2) at a
 time with as many waiting their turn; a card picked while those are taken is held out of planning until one ends.
