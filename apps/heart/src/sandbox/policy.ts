@@ -1,6 +1,6 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { Project, type Settings } from "@boros/shared";
 import { type BorosPaths, expandHome, processPaths } from "../paths";
 import type { PermissionLevel } from "../runtimes/types";
@@ -58,6 +58,8 @@ export function sensitivePaths(state: StatePaths = processPaths(), home = homedi
     state.db,
     `${state.db}-wal`,
     `${state.db}-shm`,
+    // The watchdog's full copies of state.db (apps/watchdog/src/backup.ts) hold the same data.
+    join(dirname(state.db), "backups"),
     state.vapid,
     // Controls the heart (ADR 0022): an agent holding it could start cards and write to the heads.
     state.cliToken,

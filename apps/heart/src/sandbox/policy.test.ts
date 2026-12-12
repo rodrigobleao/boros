@@ -272,6 +272,21 @@ describe("paths no agent may read", () => {
     ])
       expect(denied).toContain(join(realHome, file));
   });
+
+  it("cover the watchdog's database backups next to state.db", () => {
+    const denied = sensitivePaths(state("/Volumes/Env/boros-home"), "/Users/me");
+    expect(denied).toContain("/Volumes/Env/boros-home/backups");
+  });
+
+  it("cover the real location of the backups of a data folder reached through a symbolic link", () => {
+    const root = tempDir("policy-backups-link");
+    const real = join(root, "volume", "boros-home");
+    mkdirSync(real, { recursive: true });
+    const link = join(root, "link");
+    symlinkSync(real, link);
+    const denied = sensitivePaths(state(link), "/Users/me");
+    expect(denied).toContain(join(realpathSync(real), "backups"));
+  });
 });
 
 describe("buildPolicy paths", () => {
