@@ -72,8 +72,10 @@ each other's files only one waits.
 
 - `scheduler.sharedFileConcurrency` (default 2): how many cards may write the same file at once; 1 makes every
   overlap wait, as before.
-- `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles and changelogs (`CHANGELOG.md`,
-  `changelog.d/`, `.changeset/`). `<repo>:<glob>` applies in that repository only. boros's defaults list its two
+- `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles, changelogs (`CHANGELOG.md`,
+  `changelog.d/`, `.changeset/`) and boros's heart module registry, `boros:apps/heart/src/heart/registry-modules.ts`
+  (HEART-176: built in, one import line per module, so two cards that add different heart modules never wait; the
+  setting cannot remove it). `<repo>:<glob>` applies in that repository only. boros's defaults list its two
   settings registries, `boros:packages/shared/src/settings.ts` and `boros:brain/defaults.yaml` (ADR 0080): each
   settings section has its own schema and defaults files, so two cards that add different sections never wait.
 - `scheduler.exclusivePaths`: globs two cards never write at once, besides existing migrations (`migrations/`,
