@@ -69,6 +69,23 @@ describe("self-healing CI (HEART-29)", () => {
     expect(t.asked()).toHaveLength(1);
   });
 
+  it("gives the fix message the failed job's masked log when its own check run has none (FIX-165)", async () => {
+    const t = await redCard(fixFile());
+    t.backend.checkStates = ["failure", "success"];
+    t.backend.jobRuns = [[run(2, "test", RED, "failure")], [run(4, "test", FIX, "success")]];
+    // No log for the check run of the earlier attempt; the branch's CI still has one.
+    t.backend.failedJobLogs = [
+      {
+        job: "test",
+        steps: [{ name: "Run tests", startedAt: null, completedAt: null }],
+        log: "FAIL src/a.test.ts > earlier attempt\n##[error]exit 1",
+      },
+    ];
+    await t.bite();
+    expect(t.asked()[0]).toContain("### Failing CI log");
+    expect(t.asked()[0]).toContain("FAIL src/a.test.ts > earlier attempt");
+  });
+
   it("records every check run with its commit, conclusion and the failed tests from its log", async () => {
     const t = await redCard(fixFile());
     t.backend.checkStates = ["failure", "success"];

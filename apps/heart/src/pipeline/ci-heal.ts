@@ -1,6 +1,7 @@
 import type { Card, Project } from "@boros/shared";
 import type { CheckRun } from "../core/backend";
 import { Git } from "../git";
+import { ciBrief, readCiFailure } from "../github/ci-log";
 import type { References } from "../project/references";
 import type { Tested } from "../queue/queue";
 import { needsApproval } from "../scheduler/risk";
@@ -474,6 +475,22 @@ export class RunnerCi {
   }
 
   /**
+   * The masked log of the failed jobs, read again from the branch's CI, when a failed job's own log came back empty
+   * (the check run of an earlier attempt of the run no longer has one). "" when every log was read.
+   */
+  async missingLogs(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    branch: string,
+    failed: CiRead["runs"],
+  ): Promise<string> {
+    if (failed.every((r) => r.log !== "")) return "";
+    const read = this.d.failedJobs;
+    return ciBrief(await readCiFailure(read && (() => read(project, card, branch))));
+  }
+
+  /**
    * One attempt to fix a red pull request, outside the merge lock: the fang gets the failed jobs and their logs. A
    * fix that, in a test file of the default branch, changes, deletes or adds lines among the default branch's own (the
    * card's own lines may be rewritten), or a fix that changes nothing, is rejected and undone; one that stands is
@@ -512,13 +529,18 @@ export class RunnerCi {
       fang,
       worktree,
       withFacts(
-        ciFixMessage({
-          sha: m.red.sha,
-          attempt: m.attempt,
-          jobs: m.failed,
-          protocol: this.d.ciFixProtocol?.() ?? "",
-          rejected: m.rejected,
-        }),
+        [
+          ciFixMessage({
+            sha: m.red.sha,
+            attempt: m.attempt,
+            jobs: m.failed,
+            protocol: this.d.ciFixProtocol?.() ?? "",
+            rejected: m.rejected,
+          }),
+          await this.missingLogs(project, card, m.branch, m.failed),
+        ]
+          .filter((x) => x !== "")
+          .join("\n\n"),
         await this.relatedFacts(project, card, worktree),
       ),
     );

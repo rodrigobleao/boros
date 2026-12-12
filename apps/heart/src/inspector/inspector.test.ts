@@ -323,6 +323,7 @@ describe("inspector tools", () => {
       inspect_machine: [{}],
       inspect_heart: [{}],
       inspect_logs: [{}, { log: "error", lines: 5, contains: "x" }],
+      inspect_ci: [{ target: "card", card: "APP-1" }, { target: "pr", pr: 7 }, { target: "default" }],
     };
     expect(Object.keys(inputs).sort()).toEqual(inspectorToolNames().sort());
     // The machine is faked: these tools would otherwise read this Mac's disk, git checkout and heart logs.
