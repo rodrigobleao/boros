@@ -31,7 +31,27 @@ describe("parseHealth", () => {
         lastTickAt: "2026-12-09T10:00:00.000Z",
         runningCards: 2,
         update: { state: "idle", drainDeadline: null },
+        database: { writable: true, error: null },
       },
+    });
+  });
+
+  it("reads a database the heart could not write to", () => {
+    const report = {
+      ...REPORT,
+      database: { writable: false, error: "SQLITE_CORRUPT: database disk image is malformed" },
+    };
+    expect(parseHealth(report)).toMatchObject({
+      ok: true,
+      facts: { database: { writable: false, error: "SQLITE_CORRUPT: database disk image is malformed" } },
+    });
+  });
+
+  it("reads a report without the database probe as writable", () => {
+    const { database: _, ...early } = REPORT;
+    expect(parseHealth(early)).toMatchObject({
+      ok: true,
+      facts: { database: { writable: true, error: null } },
     });
   });
 

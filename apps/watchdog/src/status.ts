@@ -21,7 +21,10 @@ export type StepKind =
   | "restart-requested"
   | "crash"
   | "rollback"
-  | "rollback-refused";
+  | "rollback-refused"
+  | "database-restored"
+  | "database-restore-failed"
+  | "database-intact";
 
 export interface Step {
   at: string;

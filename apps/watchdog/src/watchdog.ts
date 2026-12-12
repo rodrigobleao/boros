@@ -1,9 +1,19 @@
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { BACKUPS_DIR, backupDatabase, dailyBackupDue } from "./backup";
 import { type Cleanup, DISK_FLOOR_BYTES, type DiskWatch, diskWatch, formatBytes } from "./disk";
 import type { HealthClient, HealthFacts } from "./health";
-import { type CommandOutcome, forcedRestart, gracefulRestart, type Launchctl } from "./launchctl";
+import {
+  type CommandOutcome,
+  forcedRestart,
+  gracefulRestart,
+  type Launchctl,
+  serviceParts,
+  startService,
+  stopService,
+} from "./launchctl";
+import { recordIncident, restoreDatabase, stoppedIntegrityCheck } from "./restore";
 import {
   CRASH_LOOP_CRASHES,
   CRASH_LOOP_WINDOW_MS,
@@ -50,6 +60,8 @@ export const MOUNT_RETRY_MS = 5 * 60_000;
 export const DISK_CLEAN_RETRY_MS = 10 * 60_000;
 /** After a failed daily backup, how long before the next attempt. */
 export const BACKUP_RETRY_MS = 60 * 60_000;
+/** After a database repair (restored or not), how long before the watchdog tries again. */
+export const DATABASE_REPAIR_RETRY_MS = 30 * 60_000;
 /** A heart start time that moved by more than this is a new process. */
 const RESTART_SLACK_MS = 60_000;
 
@@ -81,6 +93,10 @@ export interface WatchdogDeps {
    * the daily backup off.
    */
   backups?: { dbFile: string; dir: string } | null;
+  /** The heart's launchd plist, to load it again after stopping it; by default `~/Library/LaunchAgents/<label>.plist`. */
+  heartPlist?: string;
+  /** Waits (tests pass a fake one). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 type Assessment =
@@ -108,6 +124,8 @@ export class Watchdog {
   private readonly disk: DiskWatch;
   /** When the next daily backup may be tried (epoch ms); moved on by a failed attempt. */
   private nextBackupTry = 0;
+  /** When the next database repair may be tried (epoch ms). */
+  private nextDatabaseRepair = 0;
 
   constructor(private readonly d: WatchdogDeps) {
     const home = d.home ?? dirname(d.stateDir);
@@ -159,6 +177,103 @@ export class Watchdog {
     return { dbFile: join(home, "state.db"), dir: join(home, BACKUPS_DIR) };
   }
 
+  /**
+   * The heart cannot write its state database: stops it, checks the stopped database and, when it is corrupt, moves
+   * it aside (with its -wal and -shm) and restores the newest backup that passes the integrity check (restore.ts),
+   * then starts the heart again and notifies. With no good backup the database stays as it is and an incident is
+   * recorded. Tried again at most every DATABASE_REPAIR_RETRY_MS.
+   */
+  private async repairDatabase(error: string | null, now: Date): Promise<void> {
+    const where = this.backupPaths();
+    if (!where) return;
+    this.nextDatabaseRepair = now.getTime() + DATABASE_REPAIR_RETRY_MS;
+    const why = `the heart cannot write its state database${error ? ` (${error})` : ""}`;
+    this.d.log(`${why}: stopping the heart to check the database`);
+    const sleep = this.d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    const stopped = await stopService(this.d.launchctl, this.d.heartService, sleep);
+    this.restartOrdered = true;
+    if (!stopped.ok) {
+      await this.startHeart();
+      await this.repairFailed(
+        `the watchdog could not stop the heart to check its state database (${stopped.detail}): ${why}`,
+        now,
+      );
+      return;
+    }
+    let check: ReturnType<typeof stoppedIntegrityCheck>;
+    try {
+      check = stoppedIntegrityCheck(where.dbFile);
+    } catch (e) {
+      // Copying the database for the check can fail (a full disk): the heart must never stay stopped.
+      const started = await this.startHeart();
+      await this.repairFailed(
+        `the watchdog could not check the stopped state database (${e instanceof Error ? e.message : String(e)}), so it restored nothing and started the heart again${started}: ${why}`,
+        now,
+      );
+      return;
+    }
+    if (check.ok) {
+      const started = await this.startHeart();
+      await this.step(
+        "database-intact",
+        `${why}, but the stopped database passes the integrity check: the heart was restarted without a restore${started}`,
+        true,
+      );
+      return;
+    }
+    let outcome: ReturnType<typeof restoreDatabase>;
+    try {
+      outcome = restoreDatabase({ dbFile: where.dbFile, backupsDir: where.dir, now });
+    } catch (e) {
+      await this.startHeart();
+      await this.repairFailed(
+        `restoring the state database failed (${e instanceof Error ? e.message : String(e)}): ${why} and its integrity check fails (${check.detail})`,
+        now,
+      );
+      return;
+    }
+    const rejected = outcome.rejected.map((r) => `${basename(r.file)}: ${r.detail}`).join("; ");
+    if (!outcome.restored) {
+      await this.startHeart();
+      await this.repairFailed(
+        `no backup of the state database passes the integrity check, so the database is left as it is: ${why} and its integrity check fails (${check.detail}). Backups: ${rejected || "none"}`,
+        now,
+      );
+      return;
+    }
+    const started = await this.startHeart();
+    const aside = outcome.corrupt[0] ? basename(outcome.corrupt[0]) : "";
+    await this.step(
+      "database-restored",
+      `restored the state database from the backup ${basename(outcome.backup.file)}: ${why} and its integrity check fails (${check.detail}). The corrupt copy is kept as ${aside}${rejected ? `; newer backups that failed the check: ${rejected}` : ""}${started}`,
+      true,
+    );
+  }
+
+  /** Loads the heart again after repairDatabase stopped it; a note for the step when it failed, else "". */
+  private async startHeart(): Promise<string> {
+    const plist =
+      this.d.heartPlist ??
+      join(homedir(), "Library", "LaunchAgents", `${serviceParts(this.d.heartService).label}.plist`);
+    const outcome = await startService(this.d.launchctl, this.d.heartService, plist);
+    return outcome.ok ? "" : ` (starting the heart again failed: ${outcome.detail})`;
+  }
+
+  /** Records the incident for the heart to file as a card, then the step, and notifies. */
+  private async repairFailed(detail: string, now: Date): Promise<void> {
+    try {
+      const file = recordIncident(this.d.stateDir, {
+        at: now.toISOString(),
+        kind: "database-restore-failed",
+        detail,
+      });
+      this.d.log(`incident recorded in ${file}`);
+    } catch (e) {
+      this.d.log(`cannot record the incident: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    await this.step("database-restore-failed", detail, true);
+  }
+
   /** Reads the heart's health once and acts on it. */
   async check(): Promise<void> {
     const now = this.d.now();
@@ -174,6 +289,12 @@ export class Watchdog {
     if (assessment.state !== this.previousState)
       this.d.log(`heart ${assessment.state}: ${assessment.detail}`);
     this.previousState = assessment.state;
+    const database = result.ok ? result.facts.database : undefined;
+    if (database?.writable === false && now.getTime() >= this.nextDatabaseRepair) {
+      await this.repairDatabase(database.error, now);
+      this.save();
+      return;
+    }
     await this.climb(assessment, now);
     await this.watchDisk(now);
     this.save();
@@ -513,6 +634,9 @@ const TITLES: Record<StepKind, string> = {
   crash: "boros watchdog: the heart crashed",
   rollback: "boros watchdog: rolling back a release",
   "rollback-refused": "boros watchdog: no rollback",
+  "database-restored": "boros watchdog: state database restored",
+  "database-restore-failed": "boros watchdog: the state database cannot be restored",
+  "database-intact": "boros watchdog: the state database was not writable",
 };
 
 function reading(now: Date, a: Assessment, facts: HealthFacts | null): Reading {

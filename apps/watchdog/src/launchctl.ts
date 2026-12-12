@@ -37,3 +37,44 @@ export async function gracefulRestart(run: Launchctl, service: string): Promise<
 export async function forcedRestart(run: Launchctl, service: string): Promise<CommandOutcome> {
   return run(["kickstart", "-k", service]);
 }
+
+/** How long stopping the heart may take before the watchdog gives up waiting. */
+export const STOP_WAIT_MS = 60_000;
+const STOP_POLL_MS = 1_000;
+
+/** The launchd domain and label of a service target (`gui/<uid>/<label>`). */
+export function serviceParts(service: string): { domain: string; label: string } {
+  const slash = service.lastIndexOf("/");
+  return { domain: service.slice(0, slash), label: service.slice(slash + 1) };
+}
+
+/**
+ * Stops the service and keeps it stopped (KeepAlive would start it again after a kill): `launchctl bootout` unloads
+ * it, then the watchdog waits until launchd no longer knows it. Not ok when it is still loaded after STOP_WAIT_MS.
+ */
+export async function stopService(
+  run: Launchctl,
+  service: string,
+  sleep: (ms: number) => Promise<void>,
+): Promise<CommandOutcome> {
+  const out = await run(["bootout", service]);
+  for (let waited = 0; ; waited += STOP_POLL_MS) {
+    const print = await run(["print", service]);
+    if (!print.ok) return { ok: true, detail: "" };
+    if (waited >= STOP_WAIT_MS)
+      return {
+        ok: false,
+        detail: `still loaded ${STOP_WAIT_MS / 1000} seconds after launchctl bootout${out.ok ? "" : ` (${out.detail})`}`,
+      };
+    await sleep(STOP_POLL_MS);
+  }
+}
+
+/** Loads a service `stopService` unloaded again from its plist, which starts it (RunAtLoad). */
+export async function startService(run: Launchctl, service: string, plist: string): Promise<CommandOutcome> {
+  const boot = await run(["bootstrap", serviceParts(service).domain, plist]);
+  if (boot.ok) return boot;
+  // Already loaded (someone else started it): make sure it runs.
+  const kick = await run(["kickstart", service]);
+  return kick.ok ? kick : { ok: false, detail: `bootstrap: ${boot.detail}; kickstart: ${kick.detail}` };
+}

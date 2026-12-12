@@ -57,6 +57,17 @@ as ended, and nothing else: a live session's folder, a folder the database does 
 real folder stay, and with an unreadable database nothing is deleted. It notifies what it freed and cleans again at
 most every 10 minutes while the disk stays under the floor; with nothing to free it says once that the disk is full.
 
+**Corrupt state database.** When the health report says the heart cannot write its state database
+(`database.writable: false`), the watchdog stops the heart and keeps it stopped (`launchctl bootout`, then it waits
+until launchd no longer knows the job), and runs `PRAGMA integrity_check` on a copy of the stopped database with its
+`-wal` and `-shm` (the files themselves stay as they are). When the check passes, it starts the heart again
+(`launchctl bootstrap gui/<uid> ~/Library/LaunchAgents/dev.boros.heart.plist`) and notifies that the database was
+not writable but intact. When it fails, it moves `state.db`, `state.db-wal` and `state.db-shm` aside as
+`state.corrupt-<time>.db` (with the same suffixes), copies in the newest backup of `<data folder>/backups` that
+passes the integrity check, starts the heart and notifies which backup it used. When no backup passes, it leaves the
+database untouched, writes an incident file to `<data folder>/watchdog/incidents/`, starts the heart again and
+notifies. It tries this again at most every 30 minutes.
+
 **Commands.** `boros watchdog status` reads `<data folder>/watchdog/status.json`, so it works while the heart is
 down. `boros watchdog restart` leaves a request the watchdog takes within 5 seconds: a graceful restart, followed by
 the forced one if the heart is still unhealthy 2 minutes later. `boros watchdog rollback` rolls the running release
