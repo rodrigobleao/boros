@@ -250,3 +250,44 @@ describe("what the per-role figures read", () => {
     db.close();
   });
 });
+
+describe("llm_calls roles (FIX-231)", () => {
+  it("refuses to record a call without a role", () => {
+    const { ledger } = setup();
+    const noRole = { ...context(), role: undefined } as unknown as CallContext;
+    expect(() => ledger.record(noRole, call())).toThrow(/no role/);
+  });
+
+  it("fills the empty roles of past rows from their sessions", () => {
+    const file = join(tempDir("ledger-backfill"), "state.db");
+    const old = new Db(file, { migrations: MIGRATIONS.filter((m) => m.version < 38) });
+    const session = (id: string, kind: string, role: string) =>
+      old.run(
+        `INSERT INTO sessions (id, project, kind, state, title, runtime, tier, role, cost_usd, started_at)
+         VALUES (?, 'app', ?, 'ended', 't', 'claude', 'standard', ?, 0, 'a')`,
+        id,
+        kind,
+        role,
+      );
+    session("s-chew", "chew", "chew");
+    session("s-global", "global", "");
+    const call = (id: string) =>
+      old.run(
+        `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, input_tokens, output_tokens,
+           cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens, web_search_requests,
+           session_id, phase, attempt, source, price_table_version)
+         VALUES ('v', 'a', 'p', 'claude', 'opus', 1, 1, 0, 0, 0, 0, ?, 'plan', 1, 'call', 'v')`,
+        id,
+      );
+    call("s-chew");
+    call("s-global");
+    old.close();
+
+    const db = new Db(file);
+    expect(db.all("SELECT session_id, role FROM llm_calls ORDER BY seq")).toEqual([
+      { session_id: "s-chew", role: "chew" },
+      { session_id: "s-global", role: "head" },
+    ]);
+    db.close();
+  });
+});

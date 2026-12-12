@@ -199,6 +199,17 @@ const supervisedKey = (id: string) => `supervised:${id}`;
 const lostKey = (id: string) => `session-lost:${id}`;
 
 /** What a session's work is, unless the heart says otherwise. A head's chat about a card is its interview. */
+/** The role a session of a kind plays when its stored row has none. */
+const ROLE_OF: Record<SessionKind, Role> = {
+  head: "head",
+  global: "head",
+  fang: "fang",
+  chew: "chew",
+  rescue: "rescue",
+  research: "planning",
+  judge: "judge",
+};
+
 const PHASE_OF: Record<SessionKind, Phase> = {
   head: "plan",
   global: "plan",
@@ -1398,7 +1409,8 @@ export class SessionManager {
       project,
       cardId: cardId ?? chatCard,
       phase: live.phase ?? (chatCard ? "interview" : PHASE_OF[kind]),
-      role: live.info.role,
+      // A row of a session stored without a role (older heart) still gets one, from its kind.
+      role: live.info.role || ROLE_OF[kind],
     };
   }
 
