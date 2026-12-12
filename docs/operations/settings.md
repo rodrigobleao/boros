@@ -20,6 +20,10 @@ chats and interviews, then scope questions and research. After a quota reset or 
 work a few sessions a minute instead of all at once. `inspect_scheduler` and the project's status file show the
 sessions waiting to start.
 
+`release.stepTimeoutMinutes` (default 20) is how long one step of boros's own release (a git or GitHub call, the
+wait for the merge lock) may take: past it the release is abandoned, notified and tried again on the next tick
+([releases and rollback](releases-and-rollback.md)).
+
 A spend-rate alarm watches what sessions that are not fangs spend (HEART-168): when they raise the session (5-hour)
 window more than `spend.alarm.windowPct` points (default 10) within `spend.alarm.minutes` (default 15), or one of their
 roles spends more than `spend.alarm.roleUsdPerHour` USD (default 15) in an hour, boros sends one time-sensitive

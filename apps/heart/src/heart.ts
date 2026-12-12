@@ -949,6 +949,7 @@ export class Heart extends mixins<HeartMethods>(
           dailyAt: () => d.settings.get().release.dailyAt,
           stableAfterHours: () => d.settings.get().release.stableAfterHours,
           patchBatchMs: () => d.settings.get().release.patchBatchMinutes * 60_000,
+          stepTimeoutMinutes: () => d.settings.get().release.stepTimeoutMinutes,
           running: () => this.runningRelease(),
           blocked: () => blockedReleases(d.paths.home),
           bootFailed: (tag) => failedBoots(d.paths.home).includes(tag),
@@ -965,6 +966,9 @@ export class Heart extends mixins<HeartMethods>(
           ...(d.release?.retryMs !== undefined ? { retryMs: d.release.retryMs } : {}),
         })
       : null;
+    // The stuck-update alert names a release step running too long (FIX-246).
+    const releases = this.releases;
+    if (releases) this.updater.watchReleases(() => releases.stepNote());
     this.status = new StatusBoard({
       db: d.db,
       sessions: this.sessions,

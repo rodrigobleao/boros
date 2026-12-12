@@ -41,6 +41,16 @@ folder: preparation, the plist switch, `bootout`, each `bootstrap` try, the firs
 long gap shows there. The reload retries `bootstrap` until the agent is loaded (a macOS notification after 5
 failures), and the old heart exits by itself only if the reload has not stopped it after a minute.
 
+**A release step that hangs (FIX-246).** Every git or GitHub call of a release, and its wait for the merge lock, has
+a deadline: `release.stepTimeoutMinutes` (default 20). A step past it is abandoned: its calls stop (a merge-lock holder
+lets the lock go, so cards merge again), a `heart.problem` names the step, and the release is tried again on the next
+tick. A release pull request that merged meanwhile (its merge went through without an answer, or someone merged it) is
+then tagged once, never twice. Until a release goes through again, the "boros's update is stuck" alert also names the
+abandoned step, or a release step under way for a minute or more.
+
+To restart the heart without the watchdog (it is not installed, or you want it now):
+`launchctl kickstart -k gui/$(id -u)/dev.boros.heart`. Running cards resume after the restart (ADR 0031).
+
 **Release numbers: MAJOR.STABLE.DAILY (ADR 0061).**
 
 - **DAILY:** every daily or patch release bumps the third number, whatever its commits contain (`v0.3.2` → `v0.3.3`).

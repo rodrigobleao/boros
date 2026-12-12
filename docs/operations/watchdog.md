@@ -34,4 +34,5 @@ code or terminating signal) counts as a crash.
 **Commands.** `boros watchdog status` reads `<data folder>/watchdog/status.json`, so it works while the heart is
 down. `boros watchdog restart` leaves a request the watchdog takes within 5 seconds: a graceful restart, followed by
 the forced one if the heart is still unhealthy 2 minutes later. To stop the watchdog:
-`launchctl bootout gui/$(id -u)/dev.boros.watchdog`.
+`launchctl bootout gui/$(id -u)/dev.boros.watchdog`. Without the watchdog, restart the heart yourself with
+`launchctl kickstart -k gui/$(id -u)/dev.boros.heart` (`$(id -u)` is your `<uid>`).

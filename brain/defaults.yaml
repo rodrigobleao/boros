@@ -359,6 +359,8 @@ release:
   dailyAt: "18:00"
   stableAfterHours: 96
   patchBatchMinutes: 60
+  # A release step (git, GitHub, the merge lock) running longer is abandoned and retried on the next tick.
+  stepTimeoutMinutes: 20
 
 # The eval suite of golden cases (ADR 0034): a private git repository no agent session can read or write.
 evals:

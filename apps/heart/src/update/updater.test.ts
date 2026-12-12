@@ -795,6 +795,19 @@ describe("a due update the tick never reaches (FIX-119)", () => {
     t.s.now = MINUTE;
     expect(t.u.holding()).toBe(false);
   });
+
+  it("names a release step running too long (FIX-246)", () => {
+    const t = stalled(checkout());
+    t.u.watchReleases(() => 'Release step "merging release pull request #7" runs for 25 min.');
+    t.u.holding();
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+    expect(t.notes).toHaveLength(1);
+    expect(t.notes[0]?.title).toBe("boros's update is stuck");
+    expect(t.notes[0]?.body.slice(0, 300)).toContain(
+      'Release step "merging release pull request #7" runs for 25 min.',
+    );
+  });
 });
 
 describe("an update step's result", () => {
