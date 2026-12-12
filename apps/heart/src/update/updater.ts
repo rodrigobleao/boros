@@ -225,6 +225,8 @@ export class Updater {
   /** What the pending update waited for past a deadline, and since when it was due: told with the restart. */
   private waited: { since: number; work: Set<string> } | null = null;
   private offline: () => boolean = () => false;
+  /** One sentence on the tick step under way, for the stuck-update alert; empty until the heart says. */
+  private tickNote: () => string = () => "";
   private readonly stored: UrgencyStore;
 
   constructor(private readonly d: UpdaterDeps) {
@@ -261,6 +263,11 @@ export class Updater {
   /** While offline the heart skips `maybeUpdate` on purpose: that time never counts against the tick. */
   watchConnection(offline: () => boolean): void {
     this.offline = offline;
+  }
+
+  /** Where the scheduling tick is (its step and for how long): the stuck-update alert says it (FIX-240). */
+  watchTicks(describe: () => string): void {
+    this.tickNote = describe;
   }
 
   /**
@@ -350,10 +357,17 @@ export class Updater {
       this.d.notify(
         "heart.problem",
         "boros's update is stuck",
-        `An update is due (${due}), but for ${Math.floor(waited / 60_000)} min no scheduling tick got through the self-update step: the tick fails or hangs. New cards start again meanwhile; the heart's log has the tick's error.`,
+        // The tick's step comes first: bodies are cut at 300 characters (FIX-240).
+        `For ${Math.floor(waited / 60_000)} min no scheduling tick got through the self-update step.${this.tickLine()} An update is due (${due}); new cards start again meanwhile, the heart's log has the tick's error.`,
       );
     }
     return true;
+  }
+
+  /** The tick's step for the stuck-update alert, with a leading space; "" when unknown. */
+  private tickLine(): string {
+    const note = this.tickNote().trim();
+    return note ? ` ${note}` : "";
   }
 
   /** Whether this heart runs from the release checkout. */

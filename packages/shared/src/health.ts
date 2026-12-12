@@ -31,5 +31,17 @@ export const HealthReport = z.object({
   }),
   /** Cards running work that a restart would interrupt (not those awaiting approval). */
   runningCards: z.number().int().nonnegative(),
+  /**
+   * The step of the control loop's tick under way the longest, and since when (FIX-240); null while no tick runs.
+   * Absent from hearts older than FIX-240.
+   */
+  tick: z
+    .object({
+      step: z.string().min(1),
+      since: z.iso.datetime(),
+      seconds: z.number().int().nonnegative(),
+    })
+    .nullable()
+    .optional(),
 });
 export type HealthReport = z.infer<typeof HealthReport>;
