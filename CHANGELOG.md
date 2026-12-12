@@ -6,6 +6,16 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.43] - 2026-12-12
+
+### Added
+
+- Heart API: model catalogue, in-use entry and override routes (UI-51)
+
+### Fixed
+
+- A CI job that hits its timeout is read as cancelled and re-run forever instead of going to the fang as the card's failure (FIX-254)
+
 ## [0.4.42] - 2026-12-12
 
 ### Added
