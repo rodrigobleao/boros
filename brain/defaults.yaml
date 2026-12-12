@@ -112,10 +112,11 @@ routing:
       medium: null
       high: [claude-sonnet]
       alternateFamily: false
-    # Low- and medium-risk reviews stay on opus; high-risk reviews go to Codex first once it is enabled.
+    # Reviews, and the verifier of their blocking findings, follow the card's risk (HEART-171): low-risk ones go to
+    # the cheaper sonnet, medium-risk ones stay on opus, high-risk ones go to Codex first once it is enabled.
     chew:
       default: [claude-opus, codex, opencode]
-      low: null
+      low: [claude-sonnet, codex, opencode]
       medium: null
       high: [codex, claude-opus]
       alternateFamily: true

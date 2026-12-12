@@ -98,7 +98,15 @@ function subsets<T>(items: T[]): T[][] {
  * avoided the author's family for any role it was asked to; only reviews (chew) ever ask, so only chew is compared
  * with an author.
  */
-function expectSameAsList(s: SettingsStore, list: LegacyAiEntry[]) {
+/** A default cell that deliberately no longer matches the list (HEART-171: low-risk reviews go to sonnet). */
+const changedSince = (role: Role, risk: Risk | null) => role === "chew" && risk === "low";
+
+function expectSameAsList(
+  s: SettingsStore,
+  list: LegacyAiEntry[],
+  /** Cells the comparison leaves out: their own test pins them. */
+  skip: (role: Role, risk: Risk | null) => boolean = () => false,
+) {
   const groups = [...new Set(list.map(group))];
   const families = [null, ...new Set(list.map((e) => e.family))];
   // A role added after the list (HEART-112) has no answer of the list to agree with: the next tests cover it.
@@ -114,6 +122,7 @@ function expectSameAsList(s: SettingsStore, list: LegacyAiEntry[]) {
           for (const role of roles)
             for (const risk of [null, ...RISK_LEVELS])
               for (const avoidFamily of role === "chew" ? families : [null]) {
+                if (skip(role, risk)) continue;
                 const w: World = {
                   runtimes: settings.runtimes,
                   isolated,
@@ -142,7 +151,13 @@ function expectSameAsList(s: SettingsStore, list: LegacyAiEntry[]) {
 
 describe("migrating the AI list to the routing matrix (ADR 0056)", () => {
   it("writes defaults that resolve every role, risk and resting AI as the AI list's defaults did", () => {
-    expectSameAsList(storeWith({}), oldList);
+    expectSameAsList(storeWith({}), oldList, changedSince);
+  });
+
+  it("routes low-risk reviews to sonnet by default, unlike the AI list (HEART-171)", () => {
+    const s = storeWith({});
+    expect(resolveRole(s.get(), "chew", "low").ai).toBe("claude-sonnet");
+    expect(resolveRole(s.get(), "chew", "medium").ai).toBe("claude-opus");
   });
 
   it("loads an old settings file of the AI list and resolves every role, risk and resting AI the same", () => {

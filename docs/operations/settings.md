@@ -43,6 +43,12 @@ Saving asks for Face ID and warns when a role is left with no usable AI. **Who t
 for a card (`project/CARD-1`) or a risk. Settings files of the AI list or the older roles matrix still load: they are
 converted to the matrix with the same picks.
 
+A review costs about as much as the fang it reviews, so the default matrix routes it by the card's risk (HEART-171):
+a low-risk card's review goes to the cheaper `claude-sonnet`, a medium-risk one to `claude-opus` and a high-risk one to
+Codex first (once enabled), then `claude-opus`. The verifier, which checks a review's blocking findings, plays the
+review role at the same risk and starts only when the review raised a blocking finding; a review without one starts
+no verifier session.
+
 ## Cards that share files
 
 Two Ready cards whose write scopes overlap may run at once: the later one to merge resolves the conflict in its
