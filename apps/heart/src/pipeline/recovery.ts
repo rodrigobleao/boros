@@ -22,6 +22,7 @@ export const BLOCK_CAUSES = [
   "budget_exhausted",
   "stalled",
   "attempt_cap",
+  "broke_self_update",
 ] as const;
 export const BlockCause = z.enum(BLOCK_CAUSES);
 export type BlockCause = z.infer<typeof BlockCause>;
@@ -46,6 +47,8 @@ export const RETRIES: Record<BlockCause, number> = {
   stalled: MAX_ATTEMPTS,
   // A second cap means the card is too big for one attempt: the autopilot's ladder (FIX-61) rewrites or splits it.
   attempt_cap: 0,
+  // Run again once from the new main after its revert; a second broken release leaves it to the digest (HEART-96).
+  broke_self_update: 1,
 };
 
 /** What the retried run does about each cause, for the fang's retry brief. */
@@ -70,6 +73,8 @@ export const REMEDY: Record<BlockCause, string> = {
     "The run made no progress for too long, even after a nudge, so boros stopped it and kept its work on the branch. Check what is there and continue from it; avoid whatever hung (a command that never ends, a watcher, a prompt waiting for input).",
   attempt_cap:
     "The run reached the attempt cap twice, even after a wrap-up: the card is likely too big for one attempt. Finish only what is closest to done, or report blocked with the smaller cards it needs.",
+  broke_self_update:
+    "The card's merged change broke a boros release, which was rolled back, and boros reverted it on the default branch. Your worktree starts from the default branch without it: read the failing step and the load check output below, find why the release failed and implement the card again so that it loads and boots.",
 };
 
 /** The note of a retry given back because main was red when the card stopped (FIX-110). */
