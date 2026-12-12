@@ -123,6 +123,19 @@ describe("cardTimeline", () => {
     expect(CardTimeline.safeParse(tl).success).toBe(true);
   });
 
+  it("marks a phase backfilled when the log skipped the change that led to it", () => {
+    const t = setup();
+    t.move(0, "ready", "in_progress");
+    t.move(10, "review", "blocked"); // the change from in_progress to review was never logged
+    t.move(20, "blocked", "in_progress");
+    const phases = t.read().attempts.flatMap((a) => a.phases);
+    expect(phases.map((p) => [p.status, p.backfilled])).toEqual([
+      ["in_progress", false],
+      ["blocked", true],
+      ["in_progress", false],
+    ]);
+  });
+
   it("backfills phases from sessions and calls for a card that ran before events were recorded", () => {
     const t = setup();
     t.session("f1", 5, 15);
