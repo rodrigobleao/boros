@@ -1,7 +1,6 @@
 import type { Card, Project } from "@boros/shared";
 import { cardHistory } from "../attempts/history";
 import { CardAttempts } from "../attempts/record";
-import { EventLog } from "../events/log";
 import { mixins } from "../heart/mixins";
 import { type FangReport, findingText } from "../sessions/protocol";
 import type { SweepService } from "../sweep/service";
@@ -162,7 +161,7 @@ export class CardRunner extends mixins<RunnerMethods>(
     this.attempts = new CardAttempts(d.db);
     this.phases = new CardPhases(
       d.db,
-      d.events ?? new EventLog(d.db),
+      d.events,
       // HEART-69's attempts, the ones the timeline groups its phases by.
       (project, card) => cardHistory(d.db, project, card).attempts.length,
       (e) =>
