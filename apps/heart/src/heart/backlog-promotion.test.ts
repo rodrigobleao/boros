@@ -133,10 +133,13 @@ describe("a backlog dependency above the scope cap (FIX-225)", () => {
       { title: "Two", acceptance: ["b"], writeScope: wide.slice(2) },
     ],
   };
-  async function wideSeed(answer: string) {
+  async function wideSeed(answer: string, asked: string[] = []) {
     const t = setup({
       respond: (opts) => {
-        if (opts.level === "investigator") return answer;
+        if (opts.level === "investigator") {
+          asked.push(opts.cwd ?? "");
+          return answer;
+        }
         if (opts.level === "planner") return "ok";
         return "working";
       },
@@ -163,7 +166,13 @@ describe("a backlog dependency above the scope cap (FIX-225)", () => {
   it("splits the dependency with the replan session, promotes its first piece and starts the dependent after them", async () => {
     const t = await wideSeed(`\`\`\`boros-replan\n${JSON.stringify(pieces)}\n\`\`\``);
     await t.heart.command("app", "eat");
-    await until(() => t.backend.cards.get("app/APP-2")?.status === "ready");
+    // The split runs in the background; the next tick promotes the first piece.
+    for (let i = 0; i < 6 && t.backend.cards.get("app/APP-2")?.status !== "ready"; i++) {
+      await t.heart.idle();
+      t.heart.economy.setEat("app", "eating", null);
+      await t.heart.tick();
+    }
+    expect(t.backend.cards.get("app/APP-2")?.status).toBe("ready");
     const all = [...t.backend.cards.values()];
     const second = all.find((c) => c.title === "Two");
     expect(second?.dependsOn).toEqual(["APP-2"]);
@@ -172,11 +181,22 @@ describe("a backlog dependency above the scope cap (FIX-225)", () => {
   });
 
   it("tells the head once when the split fails, and does not ask again", async () => {
-    const t = await wideSeed("no block");
+    const asked: string[] = [];
+    const t = await wideSeed("no block", asked);
+    for (let i = 0; i < 4; i++) {
+      t.heart.economy.setEat("app", "eating", null);
+      await t.heart.tick();
+      await t.heart.idle();
+    }
+    // Two answers at most: the session's one retry in the single attempt; a later tick never asks again.
+    const first = asked.length;
+    expect(first).toBeGreaterThan(0);
     for (let i = 0; i < 3; i++) {
       t.heart.economy.setEat("app", "eating", null);
       await t.heart.tick();
+      await t.heart.idle();
     }
+    expect(asked).toHaveLength(first);
     expect(t.backend.cards.get("app/APP-2")?.status).toBe("backlog");
     expect(t.logged.filter((l) => l.includes("APP-2 cannot be promoted by boros"))).toHaveLength(1);
   });

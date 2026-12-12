@@ -83,12 +83,12 @@ function retriesOf(heart: Heart): { preparing: Set<string>; ended: number } {
  * Automatic backlog promotions per heart (HEART-148): the projects promoting now (ticks overlap) and what was already
  * told about cycles and refused promotions, so each is said once.
  */
-const promotionRuns = new WeakMap<Heart, { busy: Set<string>; told: Set<string> }>();
+const promotionRuns = new WeakMap<Heart, { busy: Set<string>; told: Set<string>; splitting: Set<string> }>();
 
-function promotionsOf(heart: Heart): { busy: Set<string>; told: Set<string> } {
+function promotionsOf(heart: Heart): { busy: Set<string>; told: Set<string>; splitting: Set<string> } {
   const known = promotionRuns.get(heart);
   if (known) return known;
-  const runs = { busy: new Set<string>(), told: new Set<string>() };
+  const runs = { busy: new Set<string>(), told: new Set<string>(), splitting: new Set<string>() };
   promotionRuns.set(heart, runs);
   return runs;
 }
@@ -1119,23 +1119,29 @@ export class HeartScheduling {
     try {
       const cap = this.d.settings.get().scheduler.scopeCap;
       for (const p of plan.promotions) {
-        let c = p.card;
+        const c = p.card;
         // A card above the cap cannot be promoted as it is (FIX-225): a replan session splits it into chained pieces
-        // under the cap, and the first piece is promoted; the others, Ready, follow it by dependsOn. A failed split is
-        // told once and not tried again while the card's scope is the same.
+        // under the cap, in the background (it never holds up the tick, FIX-97). The next tick promotes the first
+        // piece, the others, Ready, follow it by dependsOn. A failed split is told once and not tried again while the
+        // card's scope is the same.
         if (overCap(c.writeScope, cap)) {
           const key = `${project.slug}/split/${c.id}/${JSON.stringify(c.writeScope)}`;
-          if (runs.told.has(key)) continue;
-          const r = await this.replan(project, c, capReason(c, cap));
-          const head = r.ok ? r.pieces[0] : undefined;
-          if (!head) {
-            once(
-              key,
-              `${c.id} cannot be promoted by boros (${promotionReason(p)}): its write scope is above scheduler.scopeCap and the split failed (${r.ok ? "no piece" : r.reason}). Split it with update_card or promote_card.`,
-            );
-            continue;
-          }
-          c = head;
+          if (runs.told.has(key) || runs.splitting.has(key)) continue;
+          runs.splitting.add(key);
+          void this.replan(project, c, capReason(c, cap))
+            .then((r) => {
+              if (!r.ok || !r.pieces[0]) {
+                runs.told.add(key);
+                const text = `${c.id} cannot be promoted by boros (${promotionReason(p)}): its write scope is above scheduler.scopeCap and the split failed (${r.ok ? "no piece" : r.reason}). Split it with update_card or promote_card.`;
+                this.d.log?.warn(`${project.slug}: ${text}`);
+                this.noteForHead(project.slug, text);
+              }
+            })
+            .finally(() => {
+              runs.splitting.delete(key);
+              this.wake();
+            });
+          continue;
         }
         const action = HeadAction.safeParse({
           action: "promote_card",
