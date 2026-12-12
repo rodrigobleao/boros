@@ -212,8 +212,8 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's
   digest: an inbox of provisional decisions, actions to undo, failures, parked cards and merges, sent once a day
   when there is something new, with its open and veto rates (ADR 0026).
-- **Settings** (`settings/`): defaults from `brain/defaults.yaml` merged with your overrides; validated, with a
-  change log; invariants such as "every role has an enabled runtime" and "shares sum to 100".
+- **Settings** (`settings/`): defaults from `brain/defaults.d/` (one file per section, ADR 0080) merged with your
+  overrides; validated, with a change log; invariants such as "every role has an enabled runtime" and "shares sum to 100".
 - **Heart loop** (`heart.ts`, its methods by subject in `heart/`): every few seconds — asks the economy what may
   run, picks ready cards with the scheduler and starts them; sends each project's digest when it is due.
 
@@ -286,8 +286,9 @@ reads take only what was appended since) and, for the heart's own checks, the ti
   from a settings getter, so a change applies without a restart), with a test fed with recorded events that fires it
   and one that shows it stays quiet on healthy input (`detectors/events.test.ts` records them through the real event
   log). Register it in `heartDetectors` (`detectors/index.ts`) and widen `lookbackMinutes` if it reads further back.
-  New thresholds go in `SettingsSchema.detectors` with a default and in `brain/defaults.yaml`. Its imports stay
-  within what `detectors/tick.test.ts` allows.
+  New thresholds go in the detectors section (`packages/shared/src/settings/detectors.ts`) with a default in
+  `brain/defaults.d/detectors.yaml`, mirrored in `brain/defaults.yaml`. Its imports stay within what
+  `detectors/tick.test.ts` allows.
 
 ### Incidents
 
@@ -543,4 +544,6 @@ into projects.
 
 - A new runtime implements `RuntimeAdapter` (`runtimes/types.ts`) and maps its sandbox from `SandboxPolicy`.
 - The card store is behind `CardsBackend` (`core/backend.ts`): GitHub in production, in-memory in tests.
-- Everything tunable is a setting with a default in `brain/defaults.yaml` and a schema in `packages/shared`.
+- Everything tunable is a setting of a section, with its schema in `packages/shared/src/settings/<section>.ts` and its
+  default in `brain/defaults.d/<section>.yaml` (ADR 0080); `brain/defaults.yaml` is the same defaults in one file,
+  kept for the code that still reads it whole.
