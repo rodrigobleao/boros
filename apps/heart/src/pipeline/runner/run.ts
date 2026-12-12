@@ -13,7 +13,7 @@ import { parseScope } from "../../scheduler/scope";
 import type { StartSession } from "../../sessions/manager";
 import { type FangReport, parseVerification } from "../../sessions/protocol";
 import type { Commit, ItemResult } from "../../sweep/outcome";
-import { proofMessage, proofSection } from "../proof";
+import { proofMessage, proofSection, provenByMergeGate } from "../proof";
 import { type BlockCause, stopComment } from "../recovery";
 import { readSplit, splitBrief } from "../replan";
 import { answeredAfterRestart, lastReport, resumedPrompt, resumeSeed, seededPrompt } from "../resume";
@@ -43,17 +43,21 @@ const AlreadyDone = z.array(
   z.object({ criterion: z.number().int().min(1), evidence: z.string().trim().min(1).max(2_000) }),
 );
 
-/** The evidence of each acceptance criterion, in order; null unless the claim covers every one of them. */
+/** The evidence of each acceptance criterion, in order; null unless the claim covers every one the merge gate does not prove (FIX-239). */
 function claimedEvidence(acceptance: string[], claim: unknown): string[] | null {
   const read = AlreadyDone.safeParse(claim);
   if (!read.success || acceptance.length === 0) return null;
-  const evidence = acceptance.map((_, i) =>
-    read.data
-      .filter((e) => e.criterion === i + 1)
-      .map((e) => e.evidence)
-      .join(" "),
+  const evidence = acceptance.map((criterion, i) =>
+    provenByMergeGate(criterion)
+      ? ""
+      : read.data
+          .filter((e) => e.criterion === i + 1)
+          .map((e) => e.evidence)
+          .join(" "),
   );
-  return evidence.every((e) => e !== "") ? evidence : null;
+  const claimed = acceptance.every((criterion, i) => provenByMergeGate(criterion) || evidence[i] !== "");
+  const real = acceptance.some((criterion) => !provenByMergeGate(criterion));
+  return claimed && real ? evidence.map((e) => e || "Proven by the merge gate.") : null;
 }
 
 /** What the verifier is told when it checks such a claim instead of review findings (there is no diff). */
@@ -712,11 +716,19 @@ export class RunnerRun {
     brief: string,
     evidence: string[],
   ): Promise<string | null> {
-    const claims = card.acceptance.map((criterion, i) => ({
-      severity: "blocking" as const,
-      summary: `Criterion ${i + 1} already holds: ${criterion}`,
-      evidence: evidence[i] ?? "",
-    }));
+    // A criterion the merge gate proves ("CI is green") is never put to the verifier (FIX-239).
+    const claims = card.acceptance.flatMap((criterion, i) =>
+      provenByMergeGate(criterion)
+        ? []
+        : [
+            {
+              severity: "blocking" as const,
+              summary: `Criterion ${i + 1} already holds: ${criterion}`,
+              evidence: evidence[i] ?? "",
+            },
+          ],
+    );
+    const numbers = card.acceptance.flatMap((criterion, i) => (provenByMergeGate(criterion) ? [] : [i + 1]));
     const session = this.d.sessions.start({
       project: project.slug,
       kind: "chew",
@@ -743,7 +755,7 @@ export class RunnerRun {
       const rejected = claims.flatMap((_, i) => {
         const answer = answers.findings.find((a) => a.finding === i + 1);
         if (answer?.confirmed) return [];
-        return [`- Criterion ${i + 1}: ${answer?.why || "not confirmed"}`];
+        return [`- Criterion ${numbers[i]}: ${answer?.why || "not confirmed"}`];
       });
       return rejected.length === 0 ? null : rejected.join("\n");
     } finally {
