@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.30] - 2026-12-12
+
+### Fixed
+
+- Card details request does not URL-encode the card id (FIX-213)
+
 ## [0.4.29] - 2026-12-11
 
 ### Added
