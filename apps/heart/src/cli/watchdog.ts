@@ -18,8 +18,10 @@ export const WATCHDOG_BUNDLER = join(import.meta.dirname, "../../../watchdog/scr
  */
 const STATUS_FILE = "status.json";
 const RESTART_REQUEST_FILE = "restart-request";
+/** apps/watchdog/src/rollback.ts. */
+const ROLLBACK_REQUEST_FILE = "rollback-request";
 
-export const WATCHDOG_USAGE = "boros watchdog <status | restart | install>";
+export const WATCHDOG_USAGE = "boros watchdog <status | restart | rollback | install>";
 
 /** The watchdog's folder under the boros data folder: its copy, config, status and restart requests. */
 export function watchdogDir(home: string): string {
@@ -245,7 +247,7 @@ export function formatWatchdogStatus(s: WatchdogStatusView | null, now: Date): s
   return lines.join("\n");
 }
 
-export interface RestartDeps {
+export interface RequestDeps {
   home: string;
   now: () => Date;
   sleep: (ms: number) => Promise<void>;
@@ -257,18 +259,44 @@ export interface RestartDeps {
  * `boros watchdog restart`: leaves a request the watchdog takes on its next poll (every 5 seconds), then waits for it
  * to record the restart.
  */
-export async function requestWatchdogRestart(d: RestartDeps): Promise<{ ok: boolean; text: string }> {
+export async function requestWatchdogRestart(d: RequestDeps): Promise<{ ok: boolean; text: string }> {
+  return request(d, RESTART_REQUEST_FILE, (step) =>
+    step.kind === "restart-requested"
+      ? { ok: true, text: "the watchdog is restarting the heart (graceful restart)" }
+      : null,
+  );
+}
+
+/**
+ * `boros watchdog rollback`: asks the watchdog to roll the running release back to the previous good tag through the
+ * deploy guard (HEART-90), then waits for it to say it did or why it would not.
+ */
+export async function requestWatchdogRollback(d: RequestDeps): Promise<{ ok: boolean; text: string }> {
+  return request(d, ROLLBACK_REQUEST_FILE, (step) => {
+    if (step.kind === "rollback") return { ok: true, text: `the watchdog is rolling back: ${step.detail}` };
+    if (step.kind === "rollback-refused") return { ok: false, text: step.detail };
+    return null;
+  });
+}
+
+/** Leaves a request file the watchdog takes on its next poll (every 5 seconds) and waits for the step it records. */
+async function request(
+  d: RequestDeps,
+  file: string,
+  answer: (step: WatchdogStatusView["steps"][number]) => { ok: boolean; text: string } | null,
+): Promise<{ ok: boolean; text: string }> {
   const dir = watchdogDir(d.home);
   if (!existsSync(dir))
     return { ok: false, text: "the watchdog is not installed: run `boros watchdog install` on macOS" };
   const asked = d.now();
-  writeFileSync(join(dir, RESTART_REQUEST_FILE), `${asked.toISOString()}\n`);
+  writeFileSync(join(dir, file), `${asked.toISOString()}\n`);
   const deadline = asked.getTime() + (d.waitMs ?? 15_000);
   while (d.now().getTime() < deadline) {
-    const taken = readWatchdogStatus(d.home)?.steps.find(
-      (s) => s.kind === "restart-requested" && Date.parse(s.at) >= asked.getTime() - 1000,
-    );
-    if (taken) return { ok: true, text: "the watchdog is restarting the heart (graceful restart)" };
+    for (const step of readWatchdogStatus(d.home)?.steps ?? []) {
+      if (Date.parse(step.at) < asked.getTime() - 1000) continue;
+      const done = answer(step);
+      if (done) return done;
+    }
     await d.sleep(500);
   }
   return {

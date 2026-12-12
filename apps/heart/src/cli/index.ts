@@ -63,6 +63,7 @@ import {
   installWatchdog,
   readWatchdogStatus,
   requestWatchdogRestart,
+  requestWatchdogRollback,
   WATCHDOG_BUNDLER,
   WATCHDOG_USAGE,
 } from "./watchdog";
@@ -412,7 +413,7 @@ async function setUpWatchdog(paths: BorosPaths): Promise<boolean> {
   return result.ok;
 }
 
-/** `boros watchdog status|restart|install`: works without the heart. */
+/** `boros watchdog status|restart|rollback|install`: works without the heart. */
 async function watchdog(paths: BorosPaths, args: string[]): Promise<number> {
   switch (args[0]) {
     case "status":
@@ -420,6 +421,15 @@ async function watchdog(paths: BorosPaths, args: string[]): Promise<number> {
       return 0;
     case "restart": {
       const r = await requestWatchdogRestart({
+        home: paths.home,
+        now: () => new Date(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      });
+      r.ok ? ok(r.text) : fail(r.text);
+      return r.ok ? 0 : 1;
+    }
+    case "rollback": {
+      const r = await requestWatchdogRollback({
         home: paths.home,
         now: () => new Date(),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

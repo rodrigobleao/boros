@@ -10,6 +10,7 @@ import {
   parseWatchdogStatus,
   readWatchdogStatus,
   requestWatchdogRestart,
+  requestWatchdogRollback,
   WATCHDOG_BUNDLER,
   WATCHDOG_LABEL,
   watchdogDir,
@@ -214,6 +215,63 @@ describe("boros watchdog restart", () => {
   it("refuses when the watchdog is not installed", async () => {
     const t = setup();
     const result = await requestWatchdogRestart({
+      home: t.home,
+      now: () => new Date(),
+      sleep: async () => {},
+    });
+    expect(result).toMatchObject({ ok: false, text: expect.stringMatching(/not installed/) });
+  });
+});
+
+describe("boros watchdog rollback", () => {
+  /** A fake watchdog that takes the rollback request on its poll and records `step`. */
+  async function rollback(step: { kind: string; detail: string }) {
+    const t = setup();
+    const dir = watchdogDir(t.home);
+    mkdirSync(dir, { recursive: true });
+    let now = new Date("2026-12-12T10:00:00Z").getTime();
+    let asked = false;
+    const result = await requestWatchdogRollback({
+      home: t.home,
+      now: () => new Date(now),
+      sleep: async (ms) => {
+        asked ||= existsSync(join(dir, "rollback-request"));
+        writeFileSync(
+          join(dir, "status.json"),
+          JSON.stringify({
+            ...STATUS,
+            steps: [...STATUS.steps, { at: new Date(now).toISOString(), ...step }],
+          }),
+        );
+        now += ms;
+      },
+    });
+    return { result, asked };
+  }
+
+  it("asks the watchdog for a rollback and reports where the release goes back to", async () => {
+    const { result, asked } = await rollback({
+      kind: "rollback",
+      detail: "v0.4.36 was rolled back by hand (boros watchdog rollback): boros goes back to v0.4.35",
+    });
+    expect(asked).toBe(true);
+    expect(result).toEqual({
+      ok: true,
+      text: expect.stringContaining("boros goes back to v0.4.35"),
+    });
+  });
+
+  it("reports why the watchdog would not roll back", async () => {
+    const { result } = await rollback({
+      kind: "rollback-refused",
+      detail: "boros watchdog rollback of v0.4.36: v0.4.36 is already blocked",
+    });
+    expect(result).toEqual({ ok: false, text: expect.stringContaining("already blocked") });
+  });
+
+  it("refuses when the watchdog is not installed", async () => {
+    const t = setup();
+    const result = await requestWatchdogRollback({
       home: t.home,
       now: () => new Date(),
       sleep: async () => {},
