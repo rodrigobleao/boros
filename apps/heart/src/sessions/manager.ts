@@ -7,6 +7,7 @@ import type {
   ChatMessage,
   ChatMode,
   Effort,
+  ModelOverride,
   Risk,
   Role,
   RuntimeId,
@@ -15,6 +16,7 @@ import type {
   SessionState,
   Tier,
 } from "@boros/shared";
+import { EXECUTOR_ROLES, supportsEffort, TIERS } from "@boros/shared";
 import { z } from "zod";
 import { Archive, archiveIn, type Filed } from "../archive/archive";
 import type { Hub } from "../core/hub";
@@ -69,6 +71,11 @@ export interface StartSession {
   /** Folders this session must not read on top of the usual ones (an eval case's source repository, ADR 0034). */
   hiddenDirs?: string[];
   override?: { runtime: RuntimeId; tier: Tier };
+  /**
+   * The model the user pinned for the card (UI-50): the session starts on it instead of the routing matrix's pick.
+   * When its runtime is off or not installed here, or the AI is resting, the matrix decides and the session's log says so.
+   */
+  modelOverride?: ModelOverride;
   /** A review: prefer an AI of another family than this one, the author's, when its row alternates (ADR 0056). */
   avoidFamily?: string | null;
   resume?: string;
@@ -383,6 +390,46 @@ export class SessionManager {
     });
   }
 
+  /**
+   * The card's pinned model (UI-50) as a session starts on it: usable when its runtime is on, installed here and (for
+   * an executor) isolated, and no catalogue AI of that model rests. Otherwise a note says why the matrix decides.
+   */
+  private pinnedModel(spec: StartSession): {
+    usable: boolean;
+    chosen: { runtime: RuntimeId; tier: Tier; model: string; effort: Effort | null };
+    note: string | null;
+  } | null {
+    const pin = spec.modelOverride;
+    if (!pin) return null;
+    const settings = this.deps.settings.get();
+    const config = settings.runtimes[pin.runtime];
+    const effort = pin.effort && supportsEffort(pin.runtime) ? pin.effort : null;
+    const chosen = {
+      runtime: pin.runtime,
+      tier: TIERS.find((t) => config.tiers[t] === pin.model) ?? ("standard" as Tier),
+      model: pin.model,
+      effort,
+    };
+    let why: string | null = null;
+    if (!config.enabled) why = `the ${pin.runtime} runtime is off`;
+    else if (!this.deps.adapters[pin.runtime]) why = `${pin.runtime} is not installed on this Mac`;
+    else if (EXECUTOR_ROLES.includes(spec.role) && !(this.deps.isolated ?? (() => true))(pin.runtime))
+      why = `${pin.runtime} has not passed the isolation test`;
+    else if (
+      settings.ais.some(
+        (e) => e.runtime === pin.runtime && e.model === pin.model && this.cooldowns.cooling(e.id),
+      )
+    )
+      why = `${pin.model} rests after an availability failure`;
+    return {
+      usable: why === null,
+      chosen,
+      note: why
+        ? `The card pins \`${pin.model}\` on ${pin.runtime}, which cannot take it (${why}): the routing matrix decides.`
+        : null,
+    };
+  }
+
   /** The AI of the matrix for a session: the first usable link of its chain that is not resting. */
   private routeFor(spec: StartSession): ResolvedRole {
     return toResolved(this.deps.settings.get(), this.cellFor(spec));
@@ -464,7 +511,8 @@ export class SessionManager {
   /** `readmit`: the same session again (a fail-over, a resume in place), which keeps its admission. */
   private open(spec: StartSession, readmit: boolean): SessionInfo {
     const settings = this.deps.settings.get();
-    const cell = spec.override ? null : this.cellFor(spec);
+    const pinned = spec.override ? null : this.pinnedModel(spec);
+    const cell = spec.override || pinned?.usable ? null : this.cellFor(spec);
     if (cell) this.restUninstalled(cell);
     const route = cell ? toResolved(settings, cell) : null;
     // A switch to another runtime or tier picks that tier's model at the runtime's default effort.
@@ -474,7 +522,9 @@ export class SessionManager {
           model: settings.runtimes[spec.override.runtime].tiers[spec.override.tier],
           effort: null,
         }
-      : route;
+      : pinned?.usable
+        ? pinned.chosen
+        : route;
     if (!chosen) throw new Error(`no AI for role "${spec.role}"`);
     const { runtime, model, effort } = chosen;
     const adapter = this.deps.adapters[runtime];
@@ -572,7 +622,9 @@ export class SessionManager {
     if (route) this.keepRoute(info.id, route);
     this.refused.delete(info.id);
     this.live.set(info.id, live);
-    const note = cell ? this.routingNote(cell) : null;
+    const note =
+      [pinned?.note ?? null, cell ? this.routingNote(cell) : null].filter((n) => n !== null).join(" ") ||
+      null;
     const previous = spec.id ? this.load(spec.id) : undefined;
     if (previous) {
       // The same session again: its history stays, its cost and start carry on.

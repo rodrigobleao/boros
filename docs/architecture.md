@@ -317,7 +317,10 @@ first link of the cell's chain that is on an enabled runtime, has what the role 
 installed and not resting; every link it skips carries the rule that skipped it, shown in the Settings cell, in "Who
 takes this?" (`POST /api/routing/explain`) and in the session's log. An AI may set an `effort` (low, medium, high,
 xhigh, max); it reaches runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort`
-option) and the others ignore it. Every row of `llm_calls` records the model and effort the session asked for
+option) and the others ignore it. A card may pin its fang's model (`modelOverride`: runtime, model, optional effort,
+UI-41): the fang starts on it instead of the matrix's pick, at bite and eat alike; reviews and the judge keep their own
+routing, and the card's `tokenBudget` is unchanged. When the pinned runtime is off, not installed, not isolated or the
+model rests, the matrix decides and the session's log says why. Every row of `llm_calls` records the model and effort the session asked for
 (`request_model`, `request_effort`) and the routing role of the session (`role`, never empty: the ledger refuses a call without one, and migration 38 filled the rows written before it from `sessions.role`, or from the session's kind). The last call of
 a turn that failed for availability also records why (`unavailable`).
 

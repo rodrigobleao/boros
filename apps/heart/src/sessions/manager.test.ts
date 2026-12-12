@@ -459,7 +459,7 @@ describe("models and efforts per action", () => {
         skillDirs: [],
         allowWebSearch: false,
       });
-    return { sessions, fake, codex, db, start };
+    return { sessions, fake, codex, db, start, settings };
   }
   const call = {
     provider: "anthropic",
@@ -515,6 +515,75 @@ describe("models and efforts per action", () => {
     ]);
     sessions.end(judge.id);
     sessions.end(chew.id);
+  });
+
+  describe("a card's model override (UI-50)", () => {
+    function pinned(
+      modelOverride: Parameters<ReturnType<typeof manager>["sessions"]["start"]>[0]["modelOverride"],
+    ) {
+      const m = manager();
+      const info = m.sessions.start({
+        project: "app",
+        kind: "fang",
+        role: "fang",
+        risk: "low",
+        title: "card",
+        cardId: null,
+        cwd: tempDir("session-pin"),
+        level: "executor",
+        instructions: "",
+        readDirs: [],
+        skillDirs: [],
+        allowWebSearch: false,
+        ...(modelOverride ? { modelOverride } : {}),
+      });
+      return { ...m, info };
+    }
+
+    it("starts the fang on the override's runtime, model and effort", async () => {
+      const { codex, fake, info, sessions } = pinned({ runtime: "codex", model: "gpt-5-pin" });
+      expect(codex.sessions.map(invoked)).toEqual([{ model: "gpt-5-pin", effort: undefined }]);
+      expect(fake.sessions).toEqual([]);
+      const withEffort = pinned({ runtime: "fake", model: "opus", effort: "max" });
+      expect(withEffort.fake.sessions.map(invoked)).toEqual([{ model: "opus", effort: "max" }]);
+      await withEffort.sessions.send(withEffort.info.id, "go");
+      expect(withEffort.db.all("SELECT request_model, request_effort FROM llm_calls")).toEqual([
+        { request_model: "opus", request_effort: "max" },
+      ]);
+      sessions.end(info.id);
+      withEffort.sessions.end(withEffort.info.id);
+    });
+
+    it("falls back to the routing matrix with a note when the chosen runtime is off", () => {
+      const m = manager();
+      m.settings.update({
+        runtimes: { codex: { enabled: false } },
+        roles: { handoff: [{ runtime: "fake", tier: "standard" }] },
+      });
+      const info = m.sessions.start({
+        project: "app",
+        kind: "fang",
+        role: "fang",
+        risk: "high",
+        title: "card",
+        cardId: null,
+        cwd: tempDir("session-pin"),
+        level: "executor",
+        instructions: "",
+        readDirs: [],
+        skillDirs: [],
+        allowWebSearch: false,
+        modelOverride: { runtime: "codex", model: "gpt-5-pin" },
+      });
+      expect(m.codex.sessions).toEqual([]);
+      expect(m.fake.sessions.map(invoked)).toEqual([{ model: "opus", effort: "high" }]);
+      const notes = m.sessions
+        .messages(info.id)
+        .filter((x) => x.role === "system")
+        .map((x) => x.text);
+      expect(notes.join("\n")).toContain("the codex runtime is off");
+      m.sessions.end(info.id);
+    });
   });
 });
 
