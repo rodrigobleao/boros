@@ -6,6 +6,13 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.32] - 2026-12-12
+
+### Fixed
+
+- Health and the stuck-update/stuck-tick alert name the tick step in progress (FIX-240)
+- Two open issues with one card id: keep one, comment once on the other (FIX-241)
+
 ## [0.4.31] - 2026-12-12
 
 ### Added
