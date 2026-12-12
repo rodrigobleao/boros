@@ -66,7 +66,8 @@ describe("a split card and the files of its sibling pieces", () => {
       "src/b.ts": "export const b = 2;\n",
     });
     expect(t.card("APP-1")?.status).toBe("done");
-    expect(t.card("APP-1")?.writeScope).toEqual(["src/a.ts"]);
+    // The piece gains its sibling test (implied write scope, FIX-229).
+    expect(t.card("APP-1")?.writeScope).toEqual(["src/a.ts", "src/a.test.ts"]);
     expect(git(t.code, "show", `${t.branch()}:src/a.ts`)).toBe("export const a = 1;\n");
     expect(() => git(t.code, "show", `${t.branch()}:src/b.ts`)).toThrow();
     expect(t.comments("APP-1").some((b) => b.startsWith("### Files of sibling pieces restored"))).toBe(true);

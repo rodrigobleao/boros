@@ -182,7 +182,8 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   Each change goes in the undo log and the card's lease follows its scope. A Ready card holds at most
   `scheduler.scopeCap` scope entries (`scheduler/scope-cap.ts`), a folder glob counting as the files it matches on the default branch when the heart
   checks a card before it starts (a piece of a split counts its entries, as the replan checked them):
-  `create_cards` and `promote_card` refuse a card above it, naming the cap and the count,
+  `create_cards` and `promote_card` refuse a card above it, naming the cap and the count (implied entries, below,
+  never count),
   and a Ready card above it that the scheduler would start is split first by a replan session
   (`pipeline/replan.ts`, `brain/protocols/replan.md`): the card's issue keeps the first piece, the next pieces are new
   cards chained by `dependsOn`, the last one produces what the card produced and the card's dependents depend on it,
@@ -192,6 +193,14 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   says to leave their files alone, and files a piece's branch changed that a sibling owns (an earlier run did the whole
   card) are restored to the merge base's version and committed by the heart, which goes on instead of stopping
   `out_of_scope`.
+  Implied write scope (FIX-229, `scheduler/implied-scope.ts`): `create_cards`, `promote_card` and the replan add to a
+  card's scope the files every card of its kind needs, from the rules of `scheduler.impliedScope` (a changelog
+  fragment for `brain/`, the migrations registry, any free number for an ADR path, sibling tests, the wiring files of
+  a new heart or runner module); a replan's piece gains only those the split card's scope covers, besides the files
+  named by its own id (its changelog fragment). Implied entries never count toward the cap (`explicitEntries`), and the wiring files
+  are `scheduler.mergeablePaths`, so implied files make no card wait. Id placeholders are replaced in the write scope
+  as in the rest of a card (a replan names its pieces `AREA-?1`, `AREA-?2`…), and `refuseDeadDependencies` also
+  refuses a `dependsOn` that closes a cycle through unfinished cards.
   Backlog cards are promoted by the scheduler itself (ADR 0073, `scheduler/promotion.ts`): each tick of an eating
   project promotes the backlog cards Ready cards depend on (transitively; cancelled or done ones never, a cycle is told
   once) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next

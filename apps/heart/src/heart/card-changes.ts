@@ -15,9 +15,15 @@ import { findingOfKey } from "../pipeline/recovery";
 import { type ReplanResult, readSplit, replanCard } from "../pipeline/replan";
 import type { RetryFrom } from "../pipeline/runner";
 import { scopeMatcher } from "../pipeline/write-request";
+import {
+  explicitEntries,
+  type ImpliedContext,
+  impliedRules,
+  withImpliedScope,
+} from "../scheduler/implied-scope";
 import { unknownContracts } from "../scheduler/preflight";
 import { effectiveRisk } from "../scheduler/risk";
-import { capReason, globFiles, overCap } from "../scheduler/scope-cap";
+import { type Countable, capReason, cardOverCap, globFiles } from "../scheduler/scope-cap";
 import type { ScopeHistory } from "../scheduler/scope-refresh";
 import type { HistoryRange } from "../scheduler/scope-refresh-git";
 import { ScopeRefresher } from "../scheduler/scope-refresh-service";
@@ -269,8 +275,10 @@ export class HeartCardChanges {
           const path = project.repos.find((r) => r.name === repo)?.path;
           return path ? this.repoFiles.files(path) : null;
         });
-    if (overCap(narrowed.writeScope, cap, files) && failed !== JSON.stringify(narrowed.writeScope)) {
-      const why = capReason(narrowed, cap, files);
+    // Implied entries (FIX-229) never count toward the cap.
+    const countable = this.countable(project, narrowed.repo);
+    if (cardOverCap(narrowed, cap, files, countable) && failed !== JSON.stringify(narrowed.writeScope)) {
+      const why = capReason(narrowed, cap, files, countable);
       this.noteForHead(project.slug, `${card.id} waits: ${why}. A replan session splits it.`);
       const r = await this.replan(project, narrowed, why);
       if (r.ok && r.pieces[0]) return r.pieces[0];
@@ -322,6 +330,10 @@ export class HeartCardChanges {
         db: this.d.db,
         now: () => this.now(),
         warn: (message) => this.d.log?.warn(message),
+        implied: {
+          rules: impliedRules(this.d.settings.get().scheduler),
+          context: (c) => this.impliedContext(project, c),
+        },
       },
       project,
       card,
@@ -343,6 +355,36 @@ export class HeartCardChanges {
       .finally(() => running.delete(key));
     running.set(key, run);
     return run;
+  }
+
+  // ---------- implied write scope (FIX-229) ----------
+
+  /** What the implied-scope rules read for a card of `project`: its id, its repository and the repositories' files. */
+  impliedContext(this: Heart, project: Project, card: Pick<Card, "id" | "repo">): ImpliedContext {
+    return {
+      card: card.id,
+      repo: card.repo,
+      files: (repo) => {
+        const path = project.repos.find((r) => r.name === repo)?.path;
+        return path ? this.repoFiles.files(path) : null;
+      },
+    };
+  }
+
+  /** A card's write scope with the files every card of its kind needs (scheduler.impliedScope). */
+  withImplied(this: Heart, project: Project, card: Pick<Card, "id" | "repo" | "writeScope">): string[] {
+    return withImpliedScope(
+      card.writeScope,
+      impliedRules(this.d.settings.get().scheduler),
+      this.impliedContext(project, card),
+    );
+  }
+
+  /** The entries of a card's write scope that count toward scheduler.scopeCap: implied ones never do. */
+  countable(this: Heart, project: Project, repo: string): Countable {
+    const rules = impliedRules(this.d.settings.get().scheduler);
+    return (card) =>
+      explicitEntries(card.writeScope, rules, this.impliedContext(project, { id: card.id, repo }));
   }
 
   /** Whether the judge is deciding a card's write scope, or a replan splits it: it does not start meanwhile. */
@@ -849,6 +891,11 @@ export class HeartCardChanges {
     );
     if (dead.length > 0)
       throw new Error(`${dead.join("; ")}. Depend only on cards that exist and are not cancelled.`);
+    const cycle = dependencyCycle(existing, cards);
+    if (cycle)
+      throw new Error(
+        `${cycle.join(" → ")} is a dependency cycle: none of these cards could ever start. Make the card that must run first depend on none of the others.`,
+      );
   }
 
   /** A card may only consume a contract that a card produces, like a dependency must exist (FIX-13). */
@@ -880,4 +927,40 @@ export class HeartCardChanges {
       throw new Error(`${id} is already ${card.status}`);
     return card;
   }
+}
+
+/**
+ * A dependency cycle the cards' new `dependsOn` would close through unfinished cards (FIX-229), as the way from a card
+ * back to itself, or null. The cards' own lists replace those `existing` holds for them.
+ */
+export function dependencyCycle(
+  existing: ReadonlyArray<Pick<Card, "id" | "status" | "dependsOn">>,
+  cards: ReadonlyArray<{ id: string; dependsOn: readonly string[] }>,
+): string[] | null {
+  const deps = new Map<string, readonly string[]>();
+  const finished = new Set<string>();
+  for (const c of existing) {
+    deps.set(c.id, c.dependsOn);
+    if (c.status === "done" || c.status === "cancelled") finished.add(c.id);
+  }
+  for (const c of cards) {
+    deps.set(c.id, c.dependsOn);
+    finished.delete(c.id);
+  }
+  for (const start of cards) {
+    const seen = new Set<string>();
+    const back = (id: string): string[] | null => {
+      if (finished.has(id) || seen.has(id)) return null;
+      seen.add(id);
+      for (const dep of deps.get(id) ?? []) {
+        if (dep === start.id) return [id, dep];
+        const rest = back(dep);
+        if (rest) return [id, ...rest];
+      }
+      return null;
+    };
+    const way = back(start.id);
+    if (way) return way;
+  }
+  return null;
 }

@@ -12,6 +12,7 @@ import { Git } from "../git";
 import type { Heart } from "../heart";
 import { type Candidate, type Match, ProblemMatcher } from "../pipeline/duplicates";
 import { PREY_SLUG } from "../projects";
+import { resolveScopeIds } from "../scheduler/implied-scope";
 import { effectiveRisk } from "../scheduler/risk";
 import { refuseOverCap } from "../scheduler/scope-cap";
 import {
@@ -31,6 +32,25 @@ function appendedDescription(card: Card, text: string): string {
       `the description of ${card.id} with the appended text is refused: ${read.error.issues.map((i) => i.message).join("; ")}`,
     );
   return joined;
+}
+
+/**
+ * An action with the id placeholders of its write scope replaced by the ids the heart assigned earlier in the message
+ * (FIX-229): resolveActionRefs covers the prose and the dependencies, not the scope.
+ */
+function withScopeIds(action: HeadAction, ids: ReadonlyMap<string, string>): HeadAction {
+  if (ids.size === 0) return action;
+  if (action.action === "promote_card")
+    return {
+      ...action,
+      fields: { ...action.fields, writeScope: resolveScopeIds(action.fields.writeScope, ids) },
+    };
+  if (action.action === "update_card" && action.changes.writeScope)
+    return {
+      ...action,
+      changes: { ...action.changes, writeScope: resolveScopeIds(action.changes.writeScope, ids) },
+    };
+  return action;
 }
 
 /** The cards each heart's current head message cancels, as `project/card`: a new card never joins one of them. */
@@ -126,7 +146,7 @@ export class HeartActions {
   ): Promise<void> {
     const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
     // A dependsOn naming `#12`, `repo#12` or an old id: every step below sees the card's own id (HEART-141).
-    const action = await this.resolveActionCards(projectSlug, sent);
+    const action = withScopeIds(await this.resolveActionCards(projectSlug, sent), assigned);
     if (
       action.action === "cancel_card" ||
       action.action === "close_card" ||
@@ -341,14 +361,21 @@ export class HeartActions {
         if (card.status !== "backlog")
           throw new Error(`${card.id} is ${card.status}, not in the backlog: change it with update_card`);
         const { priority, rank, priorityCritical, ...fields } = action.fields;
+        const asked = Card.parse({ ...card, ...fields, status: "ready", backlog: undefined });
+        // The files every card of its kind needs join its scope (FIX-229).
         const promoted = withPriorityChange(
-          Card.parse({ ...card, ...fields, status: "ready", backlog: undefined }),
+          Card.parse({ ...asked, writeScope: this.withImplied(project, asked) }),
           { priority, rank, priorityCritical },
         );
         const all = await this.cards(project);
         this.refuseDeadDependencies(all, new Map(), [promoted]);
         this.refuseUnknownContracts(all, [promoted]);
-        const over = refuseOverCap([promoted], this.d.settings.get().scheduler.scopeCap);
+        const over = refuseOverCap(
+          [promoted],
+          this.d.settings.get().scheduler.scopeCap,
+          undefined,
+          this.countable(project, promoted.repo),
+        );
         if (over) throw new Error(over);
         const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug, this.d.settings.get()) };
         // The fields first, still in the backlog: the move to Ready is a status change, with its event.
@@ -496,10 +523,15 @@ export class HeartActions {
       const renamed = new Map(sent.map((id, i) => [id, ids[i] ?? id]));
       for (const [id, { same }] of matches) if (same?.kind === "card") renamed.set(id, same.ref);
       const refs = new Map([...assigned, ...renamed]);
-      const cards = fresh.map((c) => ({
-        ...resolveCardRefs(c, refs),
-        id: renamed.get(c.id) ?? c.id,
-      }));
+      // Placeholders are replaced everywhere, the write scope included; then the files every card of its kind
+      // needs join the scope (FIX-229).
+      const cards = fresh.map((c) => {
+        const id = renamed.get(c.id) ?? c.id;
+        const resolved = { ...resolveCardRefs(c, refs), id };
+        if (!("writeScope" in resolved)) return resolved;
+        const writeScope = resolveScopeIds(resolved.writeScope, refs);
+        return { ...resolved, writeScope: this.withImplied(project, { ...resolved, writeScope }) };
+      });
       try {
         this.refuseDeadDependencies(
           existing,
@@ -518,6 +550,11 @@ export class HeartActions {
         const over = refuseOverCap(
           cards.map((c) => ({ id: c.id, writeScope: "writeScope" in c ? c.writeScope : undefined })),
           this.d.settings.get().scheduler.scopeCap,
+          undefined,
+          (card) => {
+            const repo = cards.find((c) => c.id === card.id)?.repo ?? project.repos[0]?.name ?? "";
+            return this.countable(project, repo)(card);
+          },
         );
         if (over) throw new Error(over);
       } catch (e) {

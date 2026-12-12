@@ -185,8 +185,13 @@ scheduler:
   # More conflict rework than this share of the last 20 merges lowers the limit above by one; under half of it, it
   # goes back.
   maxConflictShare: 0.3
-  # Globs whose overlaps never block, besides lockfiles and changelogs.
-  mergeablePaths: []
+  # Globs whose overlaps never block, besides lockfiles and changelogs. boros's wiring files (heart.ts,
+  # heart/support.ts, pipeline/runner.ts) only list modules: every card adding one writes them (implied scope below),
+  # and a merge resolves their overlaps.
+  mergeablePaths:
+    - apps/heart/src/heart.ts
+    - apps/heart/src/heart/support.ts
+    - apps/heart/src/pipeline/runner.ts
   # Globs two cards never write at once, besides migrations.
   exclusivePaths: []
   # The most entries a Ready card's write scope may hold: create_cards and promote_card refuse a card above it, and a
@@ -195,6 +200,52 @@ scheduler:
   # How many scope narrowings (a Ready card's folder write scope narrowed to the files it needs, by the scope role)
   # run at once. Only cards about to start are narrowed; the others wait their turn.
   scopeNarrowings: 2
+  # Implied write scope (FIX-229): files every card of a kind needs, added to its scope by create_cards, promote_card
+  # and the replan, and never counted toward scopeCap. A scope entry `when` matches (and no `except` glob) also
+  # writes the files of `add`: {card} is the card's id, {dir} the entry's folder, {base} its name without extension,
+  # {ext} its extension, {unnumbered} its name without its leading number. `onlyNew` applies only to a file the
+  # repository does not have yet (or a pattern, which may add one).
+  impliedScope:
+    changelogFragment:
+      when: "brain/**"
+      except:
+        - brain/changelog.d/**
+        - brain/CHANGELOG.md
+      add:
+        - brain/changelog.d/{card}.md
+    migrationRegistry:
+      when: "**/migrations/*-*.ts"
+      add:
+        - "{dir}.{ext}"
+    adrNumber:
+      when: "docs/adr/[0-9][0-9][0-9][0-9]-*.md"
+      add:
+        - "{dir}/*-{unnumbered}.md"
+    siblingTest:
+      when: "**/*.{ts,tsx}"
+      except:
+        - "**/*.test.*"
+        - "**/*.spec.*"
+        - "**/*.d.ts"
+        - "**/migrations/**"
+        - "**/test/**"
+      add:
+        - "{dir}/{base}.test.{ext}"
+    heartWiring:
+      when: apps/heart/src/heart/**
+      except:
+        - "**/*.test.ts"
+      onlyNew: true
+      add:
+        - apps/heart/src/heart.ts
+        - apps/heart/src/heart/support.ts
+    runnerWiring:
+      when: apps/heart/src/pipeline/runner/**
+      except:
+        - "**/*.test.ts"
+      onlyNew: true
+      add:
+        - apps/heart/src/pipeline/runner.ts
   # Delivery waves (ADR 0066): when the lowest milestone with open work has fewer open cards than this, boros promotes
   # the next milestone's near-term backlog cards to Ready by itself. 0 never promotes a wave.
   wavePromoteAt: 3

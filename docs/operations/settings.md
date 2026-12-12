@@ -69,7 +69,16 @@ each other's files only one waits.
 - `scheduler.sharedFileConcurrency` (default 2): how many cards may write the same file at once; 1 makes every
   overlap wait, as before.
 - `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles and changelogs (`CHANGELOG.md`,
-  `changelog.d/`, `.changeset/`).
+  `changelog.d/`, `.changeset/`). The defaults list boros's wiring files (`apps/heart/src/heart.ts`,
+  `apps/heart/src/heart/support.ts`, `apps/heart/src/pipeline/runner.ts`), which every card adding a heart or runner
+  module writes.
+- `scheduler.impliedScope` (FIX-229): rules, keyed by name, of files every card of a kind needs. A scope entry that
+  matches `when` (and no `except` glob) also writes each file of `add`, where `{card}` is the card's id, `{dir}` the
+  entry's folder, `{base}` its name without extension, `{ext}` its extension and `{unnumbered}` its name without its
+  leading number; with `onlyNew`, only an entry naming a file the repository lacks (or a pattern) implies. The
+  defaults give a `brain/` card its changelog fragment, a migration the registry, an ADR path any free number, a
+  source file its sibling test and a new heart or runner module its wiring files. `create_cards`, `promote_card` and
+  the replan add them; they never count toward `scheduler.scopeCap`.
 - `scheduler.exclusivePaths`: globs two cards never write at once, besides existing migrations (`migrations/`,
   `migrations.*`). Adding a numbered migration never waits (ADR 0057): a scope naming a file that does not exist yet
   (`db/migrations/0020-what.ts`, or `db/migrations/*-what.ts` for whichever number is free) and the registry next to
