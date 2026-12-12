@@ -352,7 +352,7 @@ github:
 # HH:MM) when main is green and has feat, fix, perf or breaking commits since the last vX.Y.Z tag, bumping the third
 # number. A fix or perf commit, or one touching apps/heart, on main since the last tag (merged by a card or not) makes a
 # patch release due: it waits patchBatchMinutes, then goes out once for every merge in the window; a rescue, a critical
-# card or a change to apps/heart/src/update/** or recovery releases at once (ADR 0077). A daily the heart ran
+# card or a change to apps/heart/src/update/** or recovery releases at once (ADR 0078). A daily the heart ran
 # stableAfterHours without a rollback, a rescue, a failed boot or a red main becomes the next stable release (the
 # second number, same commit). Major changes only on the user's command.
 release:

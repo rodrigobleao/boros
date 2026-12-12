@@ -117,7 +117,7 @@ const PATCH_BATCH_MS = 60 * 60_000;
 const SCAN_MS = 5 * 60_000;
 
 /**
- * Paths whose change cannot wait for the batch window (ADR 0077): the code that applies updates and the code that
+ * Paths whose change cannot wait for the batch window (ADR 0078): the code that applies updates and the code that
  * recovers cards, as for a self-update (FIX-128).
  */
 const URGENT_PATHS = ["apps/heart/src/update/", "apps/heart/src/pipeline/recovery"];
@@ -139,7 +139,7 @@ export function patchWorthy(c: Pick<MainCommit, "subject" | "body" | "files">): 
   return type === "fix" || type === "perf" || c.files.some((f) => f.startsWith("apps/heart/"));
 }
 
-/** Whether a commit changes the update or recovery code, which is released at once (ADR 0077). */
+/** Whether a commit changes the update or recovery code, which is released at once (ADR 0078). */
 export function urgentChange(files: string[]): boolean {
   return files.some((f) => URGENT_PATHS.some((p) => f.startsWith(p)));
 }
@@ -182,7 +182,7 @@ function minutes(hhmm: string): number {
  * boros's own releases (ADR 0042, numbering ADR 0061): once a day after `release.dailyAt`, and as a patch release when
  * main has a fix, perf or heart commit since the last tag, merged by a card or not: it waits `release.patchBatchMinutes`
  * and goes out once for every merge in the window, or at once after a rescue, a critical card or a change to the update
- * or recovery code (ADR 0077). A release starts only from a main commit whose checks are all green and
+ * or recovery code (ADR 0078). A release starts only from a main commit whose checks are all green and
  * with a feat, fix or perf since the last `vX.Y.Z` tag. Versions are MAJOR.STABLE.DAILY: a daily or patch release
  * bumps the third number whatever its commits; a daily the heart ran `release.stableAfterHours` without a strike (a
  * rollback, a rescue, a failed boot, a red main) is promoted to the next STABLE on the same commit; only the user's
@@ -277,7 +277,7 @@ export class ReleaseService {
 
   /**
    * A merge that cannot wait for the batch window (a rescue, a critical card, a change to the update or recovery
-   * code): a patch release is due at once (ADR 0077).
+   * code): a patch release is due at once (ADR 0078).
    */
   patchDue(): void {
     if (!this.d.kvGet(KEY_PATCH)) this.d.kvSet(KEY_PATCH, this.d.now().toISOString());

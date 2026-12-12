@@ -521,7 +521,7 @@ export const SettingsSchema = z.object({
     readReserve: z.number().int().min(0).max(5_000).default(100),
   }),
   /**
-   * boros's own releases (ADR 0042, numbering ADR 0061, batching ADR 0077): a daily release, a patch release batched
+   * boros's own releases (ADR 0042, numbering ADR 0061, batching ADR 0078): a daily release, a patch release batched
    * from main's own fix, perf or heart commits (at once after a rescue, a critical card or an update/recovery change),
    * and the promotion of a proven daily to the next stable release.
    */
@@ -535,7 +535,7 @@ export const SettingsSchema = z.object({
       .max(24 * 60),
     /**
      * How long a due patch release collects merges before it goes out once for all of them (minutes; 0: at once).
-     * A rescue, a critical card or a change to the update or recovery code never waits for it (ADR 0077).
+     * A rescue, a critical card or a change to the update or recovery code never waits for it (ADR 0078).
      */
     patchBatchMinutes: z
       .number()

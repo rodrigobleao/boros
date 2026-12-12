@@ -764,7 +764,7 @@ export class Heart extends mixins<HeartMethods>(
         this.mergeOutcome(p.slug, c.id);
         this.safety.merged(p.slug, c.id);
         // Main is looked at for a patch release (FIX-230): a fix, perf or heart change waits for the batch window,
-        // a critical card of any type is released at once (ADR 0077, FIX-128).
+        // a critical card of any type is released at once (ADR 0078, FIX-128).
         if (p.slug === BOROS_SLUG) {
           this.releases?.merged();
           if (c.priorityCritical) this.releases?.patchDue();

@@ -1,4 +1,4 @@
-# 0077. Patch releases are due from main itself and batched
+# 0078. Patch releases are due from main itself and batched
 
 - Status: accepted
 - Supersedes in part: [0042](0042-boros-runs-tagged-releases.md) (the "When" rule: a patch release at once when a
