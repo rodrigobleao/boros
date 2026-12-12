@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { ISSUE_CARD_ID, LEGACY_CARD_ID } from "./card-ref";
-import { CardStatus, CardType } from "./domain";
+import { CardStatus, CardType, IncidentState } from "./domain";
 import { COMMANDS } from "./protocol";
 import { EventName, NotificationLevel, RuntimeId } from "./settings";
+import { SIGNAL_SEVERITIES } from "./signals";
 
 /** Who did what an event records: the user, the heart itself, or the agent of a kind of session. */
 export const EVENT_ACTORS = ["user", "heart", "head", "fang", "chew", "judge", "rescue", "research"] as const;
@@ -45,6 +46,15 @@ export const EVENT_DATA = {
   "command.run": z.object({ command: EventCommand, result: z.enum(["ok", "refused", "failed"]) }),
   /** A message the user wrote, by reference: its text stays in the chat. */
   "user.message": z.object({ message: z.uuid(), session: z.string().min(1) }),
+  /** An incident changed state (HEART-98): `from` is null when it opens. Its summary stays in the incidents table. */
+  "incident.changed": z.object({
+    incident: z.number().int().positive(),
+    detector: z.string().min(1),
+    from: IncidentState.nullable(),
+    to: IncidentState,
+    severity: z.enum(SIGNAL_SEVERITIES),
+    count: z.number().int().min(1),
+  }),
   /** A notification, by reference: its text stays in the Inbox. */
   "notification.created": z.object({
     notification: z.uuid(),

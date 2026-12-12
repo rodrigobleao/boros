@@ -639,6 +639,15 @@ export const SettingsSchema = z.object({
       waitingOnHuman: { minutes: 15 },
     }),
   /**
+   * Incidents (HEART-98): an incident opened from a detector's signal is resolved only once its detector has stayed
+   * quiet for `quietMinutes`. Defaulted, so a settings file from before incidents still loads.
+   */
+  incidents: z
+    .object({
+      quietMinutes: z.number().min(0),
+    })
+    .default({ quietMinutes: 30 }),
+  /**
    * Widening a card's write scope. A path inside the repository that matches no protected pattern and no running
    * card's write scope is granted at once; anything else is decided by the judge.
    */

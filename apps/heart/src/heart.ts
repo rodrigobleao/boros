@@ -31,6 +31,7 @@ import { HeartDigest } from "./heart/digest";
 import { HeartHeadBatches } from "./heart/head-batches";
 import { HeartHeadOutput } from "./heart/head-output";
 import { HeartHeads } from "./heart/heads";
+import { HeartIncidents } from "./heart/incidents";
 import { HeartInterviews } from "./heart/interviews";
 import { HeartLifecycle } from "./heart/lifecycle";
 import { HeartMainHealth } from "./heart/main-health";
@@ -48,6 +49,7 @@ import {
 } from "./heart/support";
 import { HeartUpdateDrain } from "./heart/update-drain";
 import { HeartWaitingOnHuman } from "./heart/waiting-on-human";
+import { Incidents } from "./incidents";
 import { InterviewQueue } from "./interviews/queue";
 import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
@@ -127,7 +129,8 @@ export interface HeartMethods
     HeartMainHealth,
     HeartReleases,
     HeartAutopilot,
-    HeartWaitingOnHuman {}
+    HeartWaitingOnHuman,
+    HeartIncidents {}
 
 /**
  * The heart: composition root and control loop. Owns the heads, the scheduler tick, the Feast, Always Feasting,
@@ -155,6 +158,7 @@ export class Heart extends mixins<HeartMethods>(
   HeartReleases,
   HeartAutopilot,
   HeartWaitingOnHuman,
+  HeartIncidents,
 ) {
   readonly hub = new Hub();
   /** The append-only event log and its named consumers (ADR 0072). */
@@ -203,6 +207,8 @@ export class Heart extends mixins<HeartMethods>(
   readonly detectors: DetectorRegistry<TickInput>;
   /** The recent window of the event log the detectors read. */
   readonly eventWindow: EventWindow;
+  /** Incidents (HEART-98): one deduplicated incident per open problem the detectors see. */
+  readonly incidents: Incidents;
   /** Cards paused for quota, with when each continues: kept across restarts, resumed by the tick (HEART-23). */
   readonly wakeups: QuotaWakeups;
   /** Cards bites deferred, waiting to start in order; kept across restarts (FIX-69). */
@@ -662,6 +668,12 @@ export class Heart extends mixins<HeartMethods>(
       },
     });
     this.eventWindow = new EventWindow(d.db, this.events);
+    this.incidents = new Incidents({
+      db: d.db,
+      events: this.events,
+      now: this.now,
+      quietMinutes: () => d.settings.get().incidents.quietMinutes,
+    });
     this.detectors = heartDetectors(
       {
         watchStalls: (project) => this.autopilot.watchStalls(project, this.cachedCards(project.slug)),

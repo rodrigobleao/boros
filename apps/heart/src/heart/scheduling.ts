@@ -991,13 +991,15 @@ export class HeartScheduling {
     // supervision ladder (FIX-189, offline it waits); Ready cards, quota available and nothing running in an eating
     // project start one or file the bug (FIX-189); open breakers; then the system-level signals of the event log.
     const resumesBefore = this.resumeList().length;
-    this.detect({
+    const pass = this.detect({
       projects,
       cardsBy,
       holding: holding || diskLow !== null,
       online: !offline && reserve === null,
       load: signals,
     });
+    // One open problem is one incident, resolved once its detector stayed quiet long enough (HEART-98).
+    this.trackIncidents(pass);
     // A card the stall watch killed and resumed starts again in this tick, as it did when the watch ran before the
     // starts.
     const resumes = this.resumeList().length;

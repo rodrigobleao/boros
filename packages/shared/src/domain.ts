@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ISSUE_CARD_ID, issueNumberOf, LEGACY_CARD_ID } from "./card-ref";
 import { type EventName, NotificationLevel, Risk } from "./settings";
+import type { SignalEvidence, SignalSeverity } from "./signals";
 
 export const RepoRef = z.object({
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -610,3 +611,38 @@ export const InboxPage = z.object({
   }),
 });
 export type InboxPage = z.infer<typeof InboxPage>;
+
+/**
+ * Where an incident is (HEART-98): `open` when a detector's signal opened it, `mitigating` while something acts on it,
+ * `mitigated` once that action is done, and `resolved` once its detector stayed quiet for `incidents.quietMinutes`.
+ * `resolved` is final: the same problem later is a new incident.
+ */
+export const INCIDENT_STATES = ["open", "mitigating", "mitigated", "resolved"] as const;
+export const IncidentState = z.enum(INCIDENT_STATES);
+export type IncidentState = z.infer<typeof IncidentState>;
+
+/** One open problem of boros, opened from a detector's signal (HEART-98) and deduplicated by its key. */
+export interface Incident {
+  id: number;
+  /** The detector whose signal opened it. */
+  detector: string;
+  /** The signal's dedup key: one incident is open at most per detector and key. */
+  key: string;
+  /** The project's slug; "" for boros as a whole. */
+  project: string;
+  card: string | null;
+  severity: SignalSeverity;
+  /** The latest signal's one-line summary. */
+  summary: string;
+  /** The latest signal's evidence. */
+  evidence: SignalEvidence;
+  state: IncidentState;
+  /** How many times the problem occurred while this incident was not resolved: 1 when it opens. */
+  count: number;
+  openedAt: string;
+  /** When a detector last saw the problem. */
+  lastSeenAt: string;
+  /** Since when its detector has been quiet; null while the problem is seen. */
+  quietSince: string | null;
+  resolvedAt: string | null;
+}
