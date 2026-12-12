@@ -539,20 +539,20 @@ export class RunnerRun {
           return await this.stop(project, card, fang.id, worktree, why, "no_changes");
         }
         if (!implementing) break;
-        const proven = await this.proveWork(project, card, fang.id, worktree, changed, report);
+        const proven = await this.proveWork(project, card, fang.id, worktree, report);
         if (this.cancelledWhy(project, card)) return await cancelled();
-        if (proven.missing.length === 0 && proven.failures.length === 0) {
+        if (proven.missing.length === 0) {
           proof = proofSection(card.acceptance, proven.entries);
           break;
         }
-        const message = proofMessage(proven.missing, proven.failures);
+        const message = proofMessage(proven.missing, []);
         if (asked >= s.quality.cardFailureLimit)
           return await this.stop(
             project,
             card,
             fang.id,
             worktree,
-            `The work is still not proven after ${asked} messages to the fang:\n${[...proven.missing, ...proven.failures].join("\n")}`,
+            `The work is still not proven after ${asked} messages to the fang:\n${proven.missing.join("\n")}`,
             "fang_blocked",
           );
         let next = await this.converse(project, card, fang.id, worktree, message);
@@ -629,6 +629,9 @@ export class RunnerRun {
         push: true,
         integrate: { base, defaultBranch },
         proof,
+        // The heart's lint and typecheck run beside the review, not before the pull request (HEART-170).
+        quickChecks: (checked) => this.quickCheck(project, fang.id, worktree, checked),
+        changed,
       });
       if (reviewed.kind === "stopped") return reviewed.outcome;
       const rounds = reviewed.rounds;

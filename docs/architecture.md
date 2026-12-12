@@ -436,6 +436,11 @@ promoted item becomes a FIX card. A failed item goes back to the ledger. Fixed i
 and a cancelled card returns its items. An item that failed `sweep.judgeAfterFailures` (2) sweeps goes to the judge,
 which sweeps it again, promotes it or drops it. A sweep card whose items all ended without a fix is cancelled with
 its checklist.
+A card's pull request opens as soon as the fang's criteria map holds (every criterion has a test found in the tree,
+HEART-115). The heart's quick checks (lint and typecheck of the touched packages) then run beside the first review
+round and CI, never before them (HEART-170). A failing quick check reaches the fang as a finding of that round, and runs
+again in the next one. The merge still waits for green CI.
+
 The digest shows the open ledger (HEART-126) with two actions per item: promote it to a FIX card, or drop it as
 obsolete with a reason. Both are undo log entries (`promote_sweep_item`, `drop_sweep_item`); undoing one sends the
 item back to the ledger, cancelling the promoted card first. The digest also shows findings per card merged in the
