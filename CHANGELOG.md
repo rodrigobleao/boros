@@ -6,6 +6,13 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.31] - 2026-12-12
+
+### Added
+
+- Board cards: no Queued column, Ready in run order with #N, stacked risk and priority, reason icon, run timer, no project name (UI-47)
+- One limiter admits every new agent session: at most N starts per minute and M non-fang sessions at once (HEART-167)
+
 ## [0.4.30] - 2026-12-12
 
 ### Added
