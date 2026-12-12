@@ -6,6 +6,18 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.40] - 2026-12-12
+
+### Added
+
+- Updater: back up the state database before applying an update (HEART-180)
+- Registry files stop holding the queue, part 1: settings schema and defaults assembled from one file per section (HEART-175)
+- Watchdog: restore a corrupt state database from the newest good backup (HEART-181)
+
+### Fixed
+
+- Agent sandboxes can read the state database backups (FIX-252)
+
 ## [0.4.39] - 2026-12-12
 
 ### Added
