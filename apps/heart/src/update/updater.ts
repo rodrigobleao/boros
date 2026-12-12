@@ -227,6 +227,8 @@ export class Updater {
   private offline: () => boolean = () => false;
   /** One sentence on the tick step under way, for the stuck-update alert; empty until the heart says. */
   private tickNote: () => string = () => "";
+  /** One sentence on a release step running too long, for the stuck-update alert; empty when none (FIX-246). */
+  private releaseNote: () => string = () => "";
   private readonly stored: UrgencyStore;
 
   constructor(private readonly d: UpdaterDeps) {
@@ -268,6 +270,11 @@ export class Updater {
   /** Where the scheduling tick is (its step and for how long): the stuck-update alert says it (FIX-240). */
   watchTicks(describe: () => string): void {
     this.tickNote = describe;
+  }
+
+  /** A release step running too long (or abandoned past its deadline): the stuck-update alert names it (FIX-246). */
+  watchReleases(describe: () => string): void {
+    this.releaseNote = describe;
   }
 
   /**
@@ -358,7 +365,7 @@ export class Updater {
         "heart.problem",
         "boros's update is stuck",
         // The tick's step comes first: bodies are cut at 300 characters (FIX-240).
-        `For ${Math.floor(waited / 60_000)} min no scheduling tick got through the self-update step.${this.tickLine()} An update is due (${due}); new cards start again meanwhile, the heart's log has the tick's error.`,
+        `For ${Math.floor(waited / 60_000)} min no scheduling tick got through the self-update step.${this.tickLine()}${this.releaseLine()} An update is due (${due}); new cards start again meanwhile, the heart's log has the tick's error.`,
       );
     }
     return true;
@@ -367,6 +374,12 @@ export class Updater {
   /** The tick's step for the stuck-update alert, with a leading space; "" when unknown. */
   private tickLine(): string {
     const note = this.tickNote().trim();
+    return note ? ` ${note}` : "";
+  }
+
+  /** A release step running too long, with a leading space; "" when none. */
+  private releaseLine(): string {
+    const note = this.releaseNote().trim();
     return note ? ` ${note}` : "";
   }
 

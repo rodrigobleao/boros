@@ -542,6 +542,15 @@ export const SettingsSchema = z.object({
       .min(0)
       .max(24 * 60)
       .default(60),
+    /**
+     * How long one step of a release (a git or GitHub call, the wait for the merge lock) may take before the release
+     * is abandoned and tried again on the next tick (FIX-246).
+     */
+    stepTimeoutMinutes: z
+      .number()
+      .min(1)
+      .max(24 * 60)
+      .default(20),
   }),
   /** The eval suite of golden cases (ADR 0034). */
   evals: z.object({

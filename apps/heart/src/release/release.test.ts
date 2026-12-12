@@ -24,6 +24,12 @@ class FakeHost implements ReleaseHost {
   mergeError: Error | null = null;
   /** While set, CI on the release pull request never answers (a heart that stopped while waiting). */
   hold: Promise<never> | null = null;
+  /** The merge goes through on GitHub, but its answer never comes back (FIX-246). */
+  mergeHangs = false;
+  /** How often CI on the release pull request, merge and createTag were asked. */
+  prChecksAsked = 0;
+  mergesAsked = 0;
+  tagsCreated = 0;
   /** Runs once when CI on the release pull request is looked at (a card merging into main meanwhile). */
   duringPrChecks: (() => void) | null = null;
   prs: Array<{
@@ -44,6 +50,7 @@ class FakeHost implements ReleaseHost {
   ) {}
 
   async checks(_repo: string, ref: string): Promise<CheckState> {
+    if (ref.startsWith("chore/release-")) this.prChecksAsked++;
     if (this.hold && ref.startsWith("chore/release-")) await this.hold;
     if (this.duringPrChecks && ref.startsWith("chore/release-")) {
       const during = this.duringPrChecks;
@@ -71,6 +78,7 @@ class FakeHost implements ReleaseHost {
     pr.state = "closed";
   }
   async merge(_repo: string, number: number, title: string) {
+    this.mergesAsked++;
     if (this.mergeError) throw this.mergeError;
     const pr = this.get(number);
     git(this.scratch, "fetch", "-q", "origin");
@@ -80,6 +88,7 @@ class FakeHost implements ReleaseHost {
     git(this.scratch, "push", "-q", "origin", "main");
     pr.sha = git(this.scratch, "rev-parse", "HEAD");
     pr.state = "merged";
+    if (this.mergeHangs) await new Promise<never>(() => {});
   }
   async mergeCommit(_repo: string, number: number) {
     const sha = this.get(number).sha;
@@ -94,6 +103,7 @@ class FakeHost implements ReleaseHost {
     }
   }
   async createTag(_repo: string, tag: string, sha: string) {
+    this.tagsCreated++;
     git(this.remote, "tag", tag, sha);
   }
   async hasRelease(_repo: string, tag: string) {
@@ -112,7 +122,9 @@ class FakeHost implements ReleaseHost {
   }
 }
 
-function setup(opts: { dailyAt?: string; now?: Date } = {}) {
+function setup(
+  opts: { dailyAt?: string; now?: Date; mergeLock?: <T>(fn: () => Promise<T>) => Promise<T> } = {},
+) {
   const root = tempDir("release");
   const remote = join(root, "origin.git");
   const seed = join(root, "seed");
@@ -172,6 +184,7 @@ function setup(opts: { dailyAt?: string; now?: Date } = {}) {
     bootFailed: (tag) => health.bootFailed.includes(tag),
     mainRed: () => health.mainRed,
     record: (e) => events.push(e),
+    ...(opts.mergeLock ? { mergeLock: opts.mergeLock } : {}),
   };
   const service = () => new ReleaseService(deps);
   /** Tag main's tip on the remote, as an earlier release would have. */
@@ -312,6 +325,116 @@ describe("cutting a release", () => {
     expect(await t.service().run()).toEqual({ kind: "released", tag: "v0.1.0" });
     expect(t.host.prs).toHaveLength(1);
     expect(t.host.releases.has("v0.1.0")).toBe(true);
+  });
+});
+
+describe("a release step that never answers (FIX-246)", () => {
+  const MINUTE = 60_000;
+  const later = (t: ReturnType<typeof setup>, minutes: number) => {
+    t.clock.now = new Date(t.clock.now.getTime() + minutes * MINUTE);
+  };
+  /** One lock at a time, like the heart's merge lock. */
+  const serialLock = () => {
+    let tail: Promise<unknown> = Promise.resolve();
+    return <T>(fn: () => Promise<T>): Promise<T> => {
+      const run = tail.then(fn);
+      tail = run.catch(() => undefined);
+      return run;
+    };
+  };
+
+  it("abandons a step past release.stepTimeoutMinutes, records it and retries on the next tick", async () => {
+    const t = setup();
+    t.commit("fix(FIX-1): a fix");
+    t.host.hold = new Promise<never>(() => {});
+    t.release.patchDue();
+    t.release.maybeRelease();
+    await until(() => t.host.prChecksAsked === 1);
+    expect(t.host.prChecksAsked).toBe(1);
+
+    later(t, 19);
+    t.release.maybeRelease();
+    expect(t.release.isBusy()).toBe(true);
+    expect(t.release.stepNote()).toBe('Release step "reading CI of chore/release-v0.1.0" runs for 19 min.');
+    expect(t.notes).toEqual([]);
+
+    later(t, 1);
+    t.host.hold = null;
+    t.release.maybeRelease();
+    await t.release.settled();
+    expect(t.notes).toEqual([
+      expect.objectContaining({ event: "heart.problem", title: "A release step ran too long" }),
+    ]);
+    expect(t.notes[0]?.body).toContain('"reading CI of chore/release-v0.1.0" ran 20 min');
+    expect(t.host.releases.has("v0.1.0")).toBe(true);
+    expect(t.host.prs).toHaveLength(1);
+    expect(t.problems).toEqual([]);
+  });
+
+  it("names the abandoned step for the stuck-update alert until a release goes through", async () => {
+    const t = setup();
+    t.commit("fix(FIX-1): a fix");
+    t.host.hold = new Promise<never>(() => {});
+    t.release.patchDue();
+    t.release.maybeRelease();
+    await until(() => t.host.prChecksAsked === 1);
+    later(t, 20);
+    t.host.hold = null;
+    t.host.pr = "failure";
+    t.release.maybeRelease();
+    await t.release.settled();
+    expect(t.release.stepNote()).toBe(
+      'Release step "reading CI of chore/release-v0.1.0" ran 20 min and was abandoned.',
+    );
+  });
+
+  it("tags once a release pull request merged while its CI check never answered", async () => {
+    const t = setup();
+    t.commit("fix(FIX-1): a fix");
+    t.host.hold = new Promise<never>(() => {});
+    t.release.patchDue();
+    t.release.maybeRelease();
+    await until(() => t.host.prChecksAsked === 1);
+    // Someone merges the release pull request on GitHub meanwhile.
+    await t.host.merge("me/boros", 1, "chore(release): v0.1.0 (#1)");
+
+    later(t, 20);
+    t.release.maybeRelease();
+    await t.release.settled();
+    expect(t.host.tagsCreated).toBe(1);
+    expect(t.host.releases.has("v0.1.0")).toBe(true);
+
+    later(t, 60);
+    t.release.maybeRelease();
+    await t.release.settled();
+    expect(t.host.tagsCreated).toBe(1);
+    expect(git(t.remote, "rev-parse", "v0.1.0^{commit}")).toBe(t.host.prs[0]?.sha);
+  });
+
+  it("tags once a merge that went through but never answered, and lets the merge lock go", async () => {
+    const lock = serialLock();
+    const t = setup({ mergeLock: lock });
+    t.commit("fix(FIX-1): a fix");
+    t.host.mergeHangs = true;
+    t.release.patchDue();
+    t.release.maybeRelease();
+    await until(() => t.host.mergesAsked === 1);
+    expect(t.host.prs[0]?.state).toBe("merged");
+
+    later(t, 20);
+    t.release.maybeRelease();
+    await t.release.settled();
+    expect(t.notes[0]?.body).toContain('"waiting for the merge lock"');
+    expect(t.host.tagsCreated).toBe(1);
+    expect(t.host.mergesAsked).toBe(1);
+    expect(t.host.releases.has("v0.1.0")).toBe(true);
+    // A card merging next is not kept waiting by the hung merge.
+    expect(await lock(async () => "card merged")).toBe("card merged");
+
+    later(t, 60);
+    t.release.maybeRelease();
+    await t.release.settled();
+    expect(t.host.tagsCreated).toBe(1);
   });
 });
 
