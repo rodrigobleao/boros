@@ -673,12 +673,15 @@ export function actionCards(action: HeadAction): ActionCards {
         : action.action !== "run_command" && "card" in action
           ? [action.card]
           : [];
+  // A cancel's reason only explains it: a card it mentions there is not one the cancel depends on (FIX-242).
+  if (action.action === "cancel_card") return { changes, names: [action.card] };
   return { changes, names: namedCards(strings(action).join("\n")) };
 }
 
 /**
  * Whether an action of a message must not run because an earlier one failed: it names a card the failed one was to
- * create or change, or it cancels a card the failed one names (what that card holds may not have moved yet).
+ * create or change, or it cancels a card the failed one names (what that card holds may not have moved yet). A card
+ * named only in a cancel's reason is no dependency.
  */
 export function dependsOnFailed(action: HeadAction, cards: ActionCards, failed: ActionCards): boolean {
   if (failed.changes.some((id) => cards.names.includes(id))) return true;

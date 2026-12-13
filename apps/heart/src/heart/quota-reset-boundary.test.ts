@@ -30,6 +30,9 @@ function boundarySetup(
         return report("done", { lessons: [] });
       },
       quota: (opts) => refuse(opts),
+      // The fake times its readings on the test's clock, not the machine's: a reading from the real clock moved the
+      // stored reset time and announced a reset before the test did (FIX-263).
+      clock: () => clock.at,
       writes: { "src/a.ts": "a\n" },
     },
     undefined,
@@ -93,8 +96,8 @@ describe("a quota refusal at the moment the window resets (FIX-253)", () => {
       if (opts.level === "investigator" && reviewRefusals-- > 0) return adapterReset(clock);
       return undefined;
     });
-    t.readBeforeReset();
     await createCards(t.heart, []);
+    t.readBeforeReset(); // after the head's own turn, which reads the window too
     t.heart.economy.setEat("app", "eating", null);
     clock.at = RESET + 103_000; // 13:31:43
     await t.heart.command("app", "bite", "APP-1");
@@ -120,8 +123,8 @@ describe("a quota refusal at the moment the window resets (FIX-253)", () => {
       opts.level === "executor" && refusals-- > 0 ? { resetsAt: null } : undefined,
     );
     t.settings.update({ feast: { quotaRetryMinutes: 15 } });
-    t.readBeforeReset();
     await createCards(t.heart, []);
+    t.readBeforeReset(); // after the head's own turn, which reads the window too
     t.heart.economy.setEat("app", "eating", null);
     clock.at = RESET + 40 * MINUTE;
     t.newWindow();
@@ -147,8 +150,8 @@ describe("a quota refusal at the moment the window resets (FIX-253)", () => {
       opts.level === "executor" && refusals-- > 0 ? { resetsAt: null } : undefined,
     );
     t.settings.update({ feast: { quotaRetryMinutes: 15 } });
-    t.readBeforeReset();
     await createCards(t.heart, []);
+    t.readBeforeReset(); // after the head's own turn, which reads the window too
     t.newWindow();
     clock.at += 30_000;
     await t.heart.command("app", "bite", "APP-1");

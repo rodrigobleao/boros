@@ -1109,6 +1109,7 @@ export class HeartScheduling {
     );
     at("interviews");
     this.continuePausedInterviews();
+    this.continuePausedHeads();
     // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
     if (!holding) await this.interviews.pumpAll();
     at("digest");
