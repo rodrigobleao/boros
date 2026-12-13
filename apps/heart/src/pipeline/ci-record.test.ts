@@ -32,6 +32,9 @@ describe("the CI record", () => {
         job: "lint",
         conclusion: "success",
         failedTests: [],
+        startedAt: null,
+        completedAt: null,
+        durationMs: null,
       },
       {
         runId: 2,
@@ -41,8 +44,58 @@ describe("the CI record", () => {
         job: "test",
         conclusion: "failure",
         failedTests: ["src/a.test.ts > adds"],
+        startedAt: null,
+        completedAt: null,
+        durationMs: null,
       },
     ]);
+  });
+
+  it("stores when a job started and finished, and reads its duration; runs without them store null", () => {
+    const ci = record();
+    ci.record("app", "web", "APP-1", "b", [
+      {
+        ...run(1, "test", "success"),
+        startedAt: "2026-12-08T09:00:00Z",
+        completedAt: "2026-12-08T09:02:30Z",
+      },
+      run(2, "lint", "success"),
+    ]);
+    const [timed, untimed] = ci.runs("app", "APP-1");
+    expect(timed).toMatchObject({
+      startedAt: "2026-12-08T09:00:00Z",
+      completedAt: "2026-12-08T09:02:30Z",
+      durationMs: 150_000,
+    });
+    expect(untimed).toMatchObject({ startedAt: null, completedAt: null, durationMs: null });
+  });
+
+  it("keeps the times a run was recorded with when it is read again without them", () => {
+    const ci = record();
+    const timed = { startedAt: "2026-12-08T09:00:00Z", completedAt: "2026-12-08T09:01:00Z" };
+    ci.record("app", "web", "APP-1", "b", [{ ...run(1, "test", "success"), ...timed }]);
+    ci.record("app", "web", "APP-1", "b", [run(1, "test", "success")]);
+    expect(ci.runs("app", "APP-1")[0]).toMatchObject({ ...timed, durationMs: 60_000 });
+  });
+
+  it("reads the median duration of a job's successful runs", () => {
+    const ci = record();
+    const at = (seconds: number) => ({
+      startedAt: "2026-12-08T09:00:00Z",
+      completedAt: new Date(Date.parse("2026-12-08T09:00:00Z") + seconds * 1000).toISOString(),
+    });
+    ci.record("app", "web", "APP-1", "b", [
+      { ...run(1, "test", "success"), ...at(10) },
+      { ...run(2, "test", "success"), ...at(300) },
+      { ...run(3, "test", "success"), ...at(40) },
+      { ...run(4, "test", "failure"), ...at(9000) },
+      run(5, "test", "success"),
+      { ...run(6, "lint", "success"), ...at(5) },
+    ]);
+    expect(ci.medianDurationMs("app", "web", "test")).toBe(40_000);
+    ci.record("app", "web", "APP-1", "b", [{ ...run(7, "test", "success"), ...at(100) }]);
+    expect(ci.medianDurationMs("app", "web", "test")).toBe(70_000);
+    expect(ci.medianDurationMs("app", "web", "build")).toBeNull();
   });
 
   it("marks a job and its failed tests flaky when it passes on the commit it failed on", () => {

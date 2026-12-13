@@ -174,3 +174,21 @@ describe("the heart over a large database", () => {
     expect(scans).toEqual([]);
   });
 });
+
+describe("CI job timing (HEART-185)", () => {
+  it("reads the median duration of a job through an index", () => {
+    const sqls = new Set<string>();
+    t.db.run(
+      "INSERT OR REPLACE INTO ci_runs (project, repo, run_id, card_id, branch, sha, job, conclusion, failed_tests, recorded_at, started_at, completed_at) VALUES ('app', 'web', 1, 'APP-1', 'b', 's', 'test', 'success', '[]', '2026-12-08T10:00:00Z', '2026-12-08T09:00:00Z', '2026-12-08T09:01:00Z')",
+    );
+    log.reset();
+    expect(t.heart.runner.ci.medianDurationMs("app", "web", "test")).toBe(60_000);
+    for (const s of log.report()) sqls.add(s.sql);
+    const reads = [...sqls].filter((sql) => /\bFROM ci_runs\b/.test(sql));
+    expect(reads.length).toBeGreaterThan(0);
+    for (const sql of reads) {
+      const params = Array<SQLInputValue>(sql.split("?").length - 1).fill("x");
+      expect(queryPlan(t.db, sql, params)).not.toMatch(/\bSCAN ci_runs\b/);
+    }
+  });
+});

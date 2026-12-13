@@ -63,7 +63,7 @@ when it is no longer true.
 - SweepService, LessonsService and AdoptService are built in apps/heart/src/heart.ts: a new dependency for them needs heart.ts in the card's write scope (FIX-209)
 - apps/heart/src/db/card-ids.test.ts asserts resolveCardRef's failure object with toEqual: adding a field to Resolution breaks it; expose extra information through a separate helper (HEART-141)
 - src/metrics/api.test.ts and server/cli.test.ts build createApp with partial fake hearts: a CLI route must not call a new Heart method before the one those fakes provide (let the existing method, e.g. retryCard, do the new work) (HEART-141)
-- The heart appends only card.status_changed for cards (heart/cards.ts); card.created and card.merged exist in the event vocabulary but nothing writes them yet: read a merge as a move to done (HEART-129)
+- The heart appends card.status_changed for cards (heart/cards.ts) and one card.merged per merge (Heart.mergeOutcome, heart/scheduling.ts); card.created exists in the event vocabulary but nothing writes it yet (HEART-129, HEART-185)
 - InterviewQueue.finishIfDone runs inside the heart's cards() transaction (cardChanged), so it must not open its own Db.tx (HEART-77)
 - A new HeadAction member needs sessions/protocol.ts (the union) and heart/support.ts (describeAction's exhaustive switch): ask for both up front (HEART-150)
 - apps/heart/tsconfig.json covers only src and bin: a new test/<suite> folder needs its own tsconfig.json and a `tsc --noEmit -p test/<suite>` in the typecheck script (HEART-154)
