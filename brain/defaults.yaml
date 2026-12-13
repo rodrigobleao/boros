@@ -413,11 +413,14 @@ web:
 # Every GitHub call of the heart goes through one client (ADR 0067): one request at a time, writes first and at least
 # writeSpacingMs apart, the whole queue paused on retry-after or an exhausted rate limit (each request retried up to
 # rateLimitRetries times), and reads refused while a rate budget is down to readReserve, kept for writes.
+# While GitHub is unreachable, boros works on up to the merge (boros#695): new cards still start from the card cache
+# for offlineStartHours hours, then only the cards already under way continue.
 github:
   reconcileSeconds: 60
   writeSpacingMs: 1000
   rateLimitRetries: 3
   readReserve: 100
+  offlineStartHours: 4
 
 # boros's own releases (ADR 0042, numbering ADR 0061), numbered MAJOR.STABLE.DAILY: once a day after dailyAt (local
 # HH:MM) when main is green and has feat, fix, perf or breaking commits since the last vX.Y.Z tag, bumping the third

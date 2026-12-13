@@ -270,7 +270,13 @@ export class RunnerTurns {
    */
   holdWhileGitHubFails(this: CardRunner): void {
     const c = this.d.connectivity;
-    if (c instanceof Connectivity && c.githubDown()) throw new HeldOffline();
+    // New cards still start from the card cache for `offlineStartHours` while GitHub is down (boros#695).
+    if (
+      c instanceof Connectivity &&
+      c.githubDown() &&
+      !c.startsAllowed(this.d.settings.get().github.offlineStartHours)
+    )
+      throw new HeldOffline();
   }
 
   /**

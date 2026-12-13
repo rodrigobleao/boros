@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 /**
@@ -7,6 +8,10 @@ import { z } from "zod";
  *
  * GitHub answering board writes with server errors is handled the same way (FIX-171). It still answers the probe, so
  * that outage ends only once the queued writes succeed.
+ *
+ * Since boros#695 (ADR 0089) boros works on without GitHub up to the merge: cards keep running, new ones start from the
+ * card cache for `offlineStartHours`, finished cards wait in the local merge queue, and on return a resync reconciles
+ * the queued writes with GitHub's version of each card before they are applied, each once (idempotency keys).
  */
 
 /** Error codes of a connection that could not be made or was lost. */
@@ -140,6 +145,18 @@ export interface ConnectivityDeps<W> {
   log?: (message: string) => void;
 }
 
+/** One queued write and its idempotency key: a write whose key was applied already is never sent again. */
+export interface OutboxEntry<W> {
+  key: string;
+  write: W;
+}
+
+/** What the resync on return made of the queued writes, and what it reports (dropped, conflicted). */
+export interface Resynced<W> {
+  entries: OutboxEntry<W>[];
+  report: string[];
+}
+
 /** A card held while offline. */
 const HeldCard = z.object({ project: z.string(), card: z.string() });
 export type HeldCard = z.infer<typeof HeldCard>;
@@ -150,6 +167,9 @@ const OUTBOX_KEY = "connectivity.outbox";
 const GITHUB_KEY = "connectivity.github";
 /** The reset (epoch ms) of the read-budget reserve already announced (FIX-181). */
 const RESERVE_KEY = "connectivity.readReserve";
+/** The idempotency keys of the writes applied last, newest last. */
+const APPLIED_KEY = "connectivity.applied";
+const KEPT_APPLIED = 500;
 const PROBE_EVERY_MS = 30_000;
 
 /** How a pass over the queued writes ended: `outage` is what stopped it, if anything did. */
@@ -175,6 +195,10 @@ export class Connectivity<W> {
   /** Where GitHub's rate budgets are read (FIX-181); null until the heart's client is built. */
   private budgets: BudgetSource | null = null;
   private loadingBudgets: Promise<void> | null = null;
+  /** Reconciles the queued writes with GitHub before they are applied on return (boros#695). */
+  private resync: ((entries: OutboxEntry<W>[]) => Promise<Resynced<W>>) | null = null;
+  /** How many cards wait in the local merge queue, for the status line. */
+  private mergeQueued: () => number = () => 0;
 
   constructor(private readonly d: ConnectivityDeps<W>) {
     const saved = d.kv.get(SINCE_KEY);
@@ -228,9 +252,34 @@ export class Connectivity<W> {
     if (!this.since) return null;
     const held = this.held().length;
     const queued = this.queued().length;
+    const merges = this.mergeQueued();
     const what = this.github ? "GitHub server errors" : "Offline";
     const until = this.github ? "GitHub answers again" : "the connection returns";
-    return `${what} since ${clock(this.since)}: running cards are held${held > 0 ? ` (${held})` : ""}, nothing new starts${queued > 0 ? `, ${queued} GitHub write(s) wait` : ""}; everything resumes by itself when ${until}.`;
+    return `${what} since ${clock(this.since)}, working without GitHub: ${merges} card(s) queued for merge${held > 0 ? `, ${held} held` : ""}${queued > 0 ? `, ${queued} GitHub write(s) wait` : ""}; nothing merges until ${until}, then boros resyncs and merges by itself.`;
+  }
+
+  /**
+   * Whether new cards may start now (boros#695): always online; offline only during the first `hours` of the outage,
+   * while the cached priorities can still be trusted.
+   */
+  startsAllowed(hours: number): boolean {
+    if (!this.since) return true;
+    return this.d.now().getTime() - this.since.getTime() < hours * 3_600_000;
+  }
+
+  /** Reconcile the queued writes with GitHub before they are applied on return (boros#695). Set once. */
+  resyncWith(resync: (entries: OutboxEntry<W>[]) => Promise<Resynced<W>>): void {
+    this.resync = resync;
+  }
+
+  /** Whether a resync is set already. */
+  resyncs(): boolean {
+    return this.resync !== null;
+  }
+
+  /** Read how many cards wait in the local merge queue, for the status line. */
+  followMergeQueue(count: () => number): void {
+    this.mergeQueued = count;
   }
 
   /** Called with true when the connection returns (after the queued writes), false when it is lost. */
@@ -354,13 +403,52 @@ export class Connectivity<W> {
     return this.since !== null || this.queued().length > 0;
   }
 
-  /** Queue a write, after every one queued before it. */
+  /** Queue a write, after every one queued before it, with a key of its own (boros#695). */
   enqueue(write: W): void {
-    this.d.kv.set(OUTBOX_KEY, JSON.stringify([...this.queued(), write]));
+    this.saveEntries([...this.entries(), { key: randomUUID(), write }]);
   }
 
   queued(): W[] {
-    return this.readList(OUTBOX_KEY, this.d.write);
+    return this.entries().map((e) => e.write);
+  }
+
+  /** The queued writes with their idempotency keys, in order. */
+  entries(): OutboxEntry<W>[] {
+    const entry = z.object({ key: z.string().min(1), write: this.d.write });
+    const raw = this.d.kv.get(OUTBOX_KEY);
+    if (!raw) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.flatMap((x, i) => {
+        const keyed = entry.safeParse(x);
+        if (keyed.success) return [{ key: keyed.data.key, write: keyed.data.write as W }];
+        // Queued before idempotency keys: a key of its own from its content and place.
+        const bare = this.d.write.safeParse(x);
+        return bare.success ? [{ key: `legacy-${i}-${JSON.stringify(x).length}`, write: bare.data }] : [];
+      });
+    } catch (e) {
+      this.d.log?.(`connectivity: unreadable ${OUTBOX_KEY}, reset (${String(e)})`);
+      return [];
+    }
+  }
+
+  /** Whether the write with this key was applied already. */
+  applied(key: string): boolean {
+    return this.appliedKeys().includes(key);
+  }
+
+  private appliedKeys(): string[] {
+    return this.readList(APPLIED_KEY, z.string());
+  }
+
+  private markApplied(key: string): void {
+    const keys = [...this.appliedKeys().filter((k) => k !== key), key].slice(-KEPT_APPLIED);
+    this.d.kv.set(APPLIED_KEY, JSON.stringify(keys));
+  }
+
+  private saveEntries(entries: OutboxEntry<W>[]): void {
+    this.d.kv.set(OUTBOX_KEY, entries.length > 0 ? JSON.stringify(entries) : "");
   }
 
   /**
@@ -380,11 +468,16 @@ export class Connectivity<W> {
   private async flushQueue(): Promise<Flushed> {
     let applied = 0;
     for (;;) {
-      const [next] = this.queued();
+      const [next] = this.entries();
       if (next === undefined || !this.d.apply) return { applied, outage: null };
       try {
-        await this.d.apply(next);
-        applied++;
+        // Applied already (the heart stopped before it left the queue): never sent twice.
+        if (this.applied(next.key)) this.d.log?.(`queued GitHub write ${next.key} applied already: skipped`);
+        else {
+          await this.d.apply(next.write);
+          this.markApplied(next.key);
+          applied++;
+        }
       } catch (e) {
         const refused = e instanceof RefusedWriteError;
         if (!refused && (e instanceof GitHubUnavailableError || isTransientRefusal(e)))
@@ -397,8 +490,7 @@ export class Connectivity<W> {
         );
       }
       // Re-read: writes queued while this one was applied went after it, at the end.
-      const left = this.queued().slice(1);
-      this.d.kv.set(OUTBOX_KEY, left.length > 0 ? JSON.stringify(left) : "");
+      this.saveEntries(this.entries().filter((e) => e.key !== next.key));
     }
   }
 
@@ -425,12 +517,12 @@ export class Connectivity<W> {
     if (announce && github)
       this.d.notify(
         `GitHub is failing since ${clock(at)}`,
-        `GitHub refuses or fails board writes. The writes wait in order, cards that would start are held and nothing new starts; boros tries again every ${every} s and resumes everything by itself.`,
+        `GitHub refuses or fails board writes. Cards keep working up to their merge and finished ones wait in the local merge queue; nothing merges until GitHub answers. boros tries again every ${every} s, resyncs and merges by itself.`,
       );
     else if (announce)
       this.d.notify(
         `boros is offline since ${clock(at)}`,
-        `The internet connection dropped. Running cards are held where they are and nothing new starts; boros checks the connection every ${every} s and resumes everything by itself when it returns.`,
+        `GitHub cannot be reached. Cards keep working up to their merge and finished ones wait in the local merge queue; nothing merges until it returns. boros checks every ${every} s, resyncs and merges by itself.`,
       );
     for (const l of this.listeners) l(false);
     this.schedule();
@@ -442,6 +534,9 @@ export class Connectivity<W> {
     this.since = null;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    // GitHub's version of every card the heart touched first (boros#695): the queued writes are merged with it per
+    // field, and what GitHub's side wins drops them. A resync that fails leaves the writes as they were.
+    const report = await this.resyncQueued();
     // The saved outage is cleared only once the queued writes are applied: a heart stopped during the flush boots
     // offline, probes and applies the rest when it finds the connection.
     const { applied, outage } = await this.flush();
@@ -459,10 +554,32 @@ export class Connectivity<W> {
     const held = this.held().length;
     this.d.notify(
       github ? "GitHub answers again" : "boros is back online",
-      `${github ? "GitHub failed" : "Offline"} for ${lasted} (since ${clock(since)}).${applied > 0 ? ` ${applied} queued GitHub write(s) applied in order.` : ""}${held > 0 ? ` ${held} held card(s) resume.` : ""}`,
+      `${github ? "GitHub failed" : "Offline"} for ${lasted} (since ${clock(since)}).${applied > 0 ? ` ${applied} queued GitHub write(s) applied in order.` : ""}${held > 0 ? ` ${held} held card(s) resume.` : ""}${report.length > 0 ? ` Resync: ${report.join("; ")}` : ""}`.slice(
+        0,
+        300,
+      ),
     );
     for (const l of this.listeners) l(true);
     for (const w of this.waiters.splice(0)) w();
+  }
+
+  /** Run the resync over the queued writes; its result replaces them. Returns what it reports. */
+  private async resyncQueued(): Promise<string[]> {
+    if (!this.resync) return [];
+    const before = this.entries();
+    try {
+      const { entries, report } = await this.resync(before);
+      // Writes queued while the resync ran go after the ones it kept.
+      const added = this.entries().filter((e) => !before.some((b) => b.key === e.key));
+      this.saveEntries([...entries, ...added]);
+      for (const line of report) this.d.log?.(`resync: ${line}`);
+      return report;
+    } catch (e) {
+      this.d.log?.(
+        `resync failed, the queued writes are applied as they are: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return [];
+    }
   }
 
   private every(): number {

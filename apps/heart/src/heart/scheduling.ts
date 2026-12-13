@@ -9,6 +9,8 @@ import {
   type QueueEntryView,
   RUNTIMES,
 } from "@boros/shared";
+import { LocalMergeQueue } from "../connectivity/integration";
+import { resyncWrites } from "../connectivity/resync";
 import type { ProjectFeastState } from "../feast/allocate";
 import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
@@ -194,7 +196,15 @@ export class HeartScheduling {
         this.queue
           .view(slug)
           .queue.filter((e) => e.state !== "approval")
-          .map((e) => e.card),
+          .map((e) => e.card)
+          // Offline, a card waiting in the local merge queue does not hold its dependents either (boros#695).
+          .concat(
+            this.connectivity.isOffline()
+              ? new LocalMergeQueue({ get: (k) => this.d.db.kvGet(k), set: (k, v) => this.d.db.kvSet(k, v) })
+                  .list(slug)
+                  .map((e) => e.card)
+              : [],
+          ),
       ),
     };
   }
@@ -694,6 +704,63 @@ export class HeartScheduling {
     };
   }
 
+  /**
+   * Work without GitHub up to the merge (boros#695, ADR 0089): the status line counts the local merge queue, and on
+   * return the queued writes are reconciled with GitHub's cards before they are applied. Set once.
+   */
+  workWithoutGitHub(this: Heart): void {
+    const queue = new LocalMergeQueue({
+      get: (k) => this.d.db.kvGet(k),
+      set: (k, v) => this.d.db.kvSet(k, v),
+    });
+    this.connectivity.followMergeQueue(() => queue.count());
+    if (this.connectivity.resyncs()) return;
+    const project = (slug: string) => this.projects.get(slug);
+    this.connectivity.resyncWith((entries) =>
+      resyncWrites(entries, {
+        touched: () => queue.list().map((e) => ({ project: e.project, card: e.card })),
+        // The version a queued rewrite was made from is the last one the heart read from GitHub.
+        base: (slug, card) =>
+          [...entries]
+            .reverse()
+            .flatMap((e) =>
+              e.write.kind === "updateCard" &&
+              e.write.project === slug &&
+              e.write.card.id === card &&
+              e.write.base
+                ? [e.write.base]
+                : [],
+            )[0] ?? null,
+        ours: (slug, card) => this.cachedCard(slug, card) ?? null,
+        theirs: async (slug) => this.d.backend.listCards(project(slug)),
+        pullRequestGone: async (slug, card) => {
+          const n = Number(this.d.db.kvGet(`pr:${slug}/${card.id}`) ?? "");
+          if (!Number.isInteger(n) || n <= 0) return null;
+          const state = await this.d.backend.pullRequestState(project(slug), card, n).catch(() => "open");
+          return state === "closed" ? `its pull request #${n} was closed on GitHub` : null;
+        },
+        stop: (slug, card, why) => {
+          queue.leave(slug, card);
+          this.runner.cancel(slug, card, why);
+        },
+        stopAtSafePoint: (slug, card, why) => {
+          queue.leave(slug, card);
+          this.runner.cancel(slug, card, why);
+        },
+        refang: (slug, card, text) => {
+          const fang = this.runner.fangOf(slug, card);
+          if (fang)
+            this.sessionMessage(
+              slug,
+              fang,
+              `The card was edited on GitHub while boros was offline.\n\n${text}`,
+            );
+        },
+        waitFor: (slug, card, deps) => queue.waitFor(slug, card, deps),
+      }),
+    );
+  }
+
   /** boros's disk footprint by category (as of the janitor's last sweep) and the machine's free space. */
   diskStatus(this: Heart): string {
     return footprintLine(
@@ -939,6 +1006,7 @@ export class HeartScheduling {
     at("github budget");
     if (github && !this.connectivity.followsBudget())
       await this.connectivity.followBudget(async () => (await github()).client.queue);
+    this.workWithoutGitHub();
     const reserve = this.connectivity.readReserve(s.github.readReserve);
     const heldUntil = reserve?.toISOString() ?? null;
     this.systemEvents.recordChange(
@@ -993,7 +1061,12 @@ export class HeartScheduling {
     for (const p of projects) {
       if (!this.economy.hungry(p.slug)) continue;
       at(`read cards of ${p.slug}`);
-      const cards = await this.cards(p).catch(() => null);
+      // Offline, within offlineStartHours, the cards are the card cache's (boros#695).
+      const cards = await this.cards(p).catch(() =>
+        offline && this.connectivity.startsAllowed(s.github.offlineStartHours)
+          ? this.cachedCards(p.slug)
+          : null,
+      );
       if (!cards) continue;
       cardsBy.set(p.slug, cards);
       if (reserve) continue;
@@ -1055,7 +1128,10 @@ export class HeartScheduling {
 
     // A self-update is due: nothing new starts, so the running work drains and the heart restarts on the new code.
     this.updater.limitWait(s.scheduler.updateMaxWaitMinutes * 60_000);
-    const holding = offline || reserve !== null || this.updater.holding();
+    // Offline, new cards still start from the card cache for offlineStartHours (boros#695); past it, only the cards
+    // under way continue.
+    const noStarts = offline && !this.connectivity.startsAllowed(s.github.offlineStartHours);
+    const holding = noStarts || reserve !== null || this.updater.holding();
     // Free slots still take eating projects' cards expected to end before the drain's deadline and writing no file a
     // running card writes (backfill, FIX-75).
     const drain = holding && !offline && reserve === null && !diskLow ? this.updater.drain() : null;

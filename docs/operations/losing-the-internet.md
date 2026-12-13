@@ -1,6 +1,8 @@
 # Losing the internet
 
-boros pauses cleanly when the Mac loses its connection, and resumes by itself (FIX-77). A failed call to GitHub or a
+boros copes cleanly when the Mac loses its connection, and resumes by itself (FIX-77). Since boros#695 (ADR 0089) it
+keeps working without GitHub up to the merge: see [working without GitHub](#working-without-github) below, which
+replaces "nothing new starts" and "held" where they differ. A failed call to GitHub or a
 runtime that looks like a lost connection (`ENOTFOUND`, `ECONNRESET`, `fetch failed`, "Connection error"…) makes the
 heart probe the internet (`HEAD https://api.github.com`); only when that fails too is boros **offline**:
 
@@ -32,3 +34,21 @@ A remote that never answers cannot stop the heart either (FIX-223): every git co
 for one that only asks what the remote holds, unless its caller sets a shorter one. Past it, git is killed with every
 process it started (ssh included, so nothing is left holding its output), the command counts as failed and the caller
 goes on.
+
+## Working without GitHub
+
+While GitHub cannot be reached (ADR 0089):
+
+- cards keep running; new ones start from the card cache for `github.offlineStartHours` hours (default 4) after the
+  outage began, then only the cards under way continue;
+- a card that finishes joins the **local merge queue** (its run ends held, its branch kept) and pushes nothing; a card
+  that depends on a queued card, or writes its files, starts from the local `boros/integration` branch (the default
+  branch plus the queued cards, never pushed);
+- nothing merges. The status line reads `working without GitHub: N card(s) queued for merge`.
+
+When GitHub answers, a **resync** runs before the queued writes are applied: a card closed, deleted or cancelled on
+GitHub stops (branch kept, writes dropped); a status the user set wins; a field changed on one side takes it, on both
+keeps GitHub's (a changed write scope or criterion goes back to the fang); a dependency added on GitHub makes the queued
+card wait; a closed pull request stops the card. Writes carry an idempotency key, so one applied before a restart is
+never sent twice. The back-online notification summarises the resync. Queued cards then open their pull requests in
+queue order and merge only after hosted CI passes; a failing card makes the cards stacked on it rebase on main.

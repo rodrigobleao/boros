@@ -1,10 +1,12 @@
 import type { Card, DropTo, Project } from "@boros/shared";
 import { z } from "zod";
+import { Connectivity } from "../../connectivity/connectivity";
+import { buildIntegration, INTEGRATION_BRANCH, LocalMergeQueue } from "../../connectivity/integration";
 import type { Git } from "../../git";
 import { diffSize } from "../../queue/combined";
 import type { Joining } from "../../queue/queue";
 import type { CardRunner } from "../runner";
-import type { Outcome } from "./support";
+import { HeldOffline, type Outcome } from "./support";
 
 /** Where a card started when its dependency waited in the merge queue: that card, and its branch's commit then. */
 const QueueBase = z.object({ dep: z.string(), sha: z.string() });
@@ -53,7 +55,20 @@ export class RunnerQueueing {
     card: Card,
     git: Git,
     hasRemote: boolean,
+    base = "HEAD",
   ): Promise<(QueueBase & { ref: string }) | null> {
+    // GitHub unreachable (boros#695): the cards waiting in the local merge queue are not on any remote branch; the card
+    // starts from the integration branch, the default branch with them merged on top, built here and never pushed.
+    const under = this.offline() ? this.localQueue().under(card) : [];
+    if (under.length > 0) {
+      const built = await buildIntegration(
+        git,
+        base,
+        under.map((e) => e.branch),
+      );
+      const last = [...under].reverse().find((e) => built.included.includes(e.branch));
+      if (last) return { dep: last.card, sha: built.sha, ref: INTEGRATION_BRANCH };
+    }
     for (const dep of card.dependsOn) {
       if (!this.d.queue?.isQueued(project.slug, dep)) continue;
       const branch = this.d.db.kvGet(`branch:${project.slug}/${dep}`);
@@ -63,6 +78,35 @@ export class RunnerQueueing {
       if (sha.ok) return { dep, sha: sha.out.trim(), ref };
     }
     return null;
+  }
+
+  /** The cards finished while GitHub was unreachable, waiting to open their pull requests (boros#695). */
+  localQueue(this: CardRunner): LocalMergeQueue {
+    return new LocalMergeQueue({ get: (k) => this.d.db.kvGet(k), set: (k, v) => this.d.db.kvSet(k, v) });
+  }
+
+  /** Whether GitHub cannot be reached now. */
+  offline(this: CardRunner): boolean {
+    const c = this.d.connectivity;
+    return c instanceof Connectivity && c.isOffline();
+  }
+
+  /**
+   * A finished card while GitHub cannot be reached: it joins the local merge queue, nothing is pushed, and its run ends
+   * held with its work kept; once GitHub answers it resumes and opens its pull request in the queue's order.
+   */
+  queueLocally(this: CardRunner, card: Card, branch: string): never {
+    this.localQueue().enqueue(card, branch, new Date());
+    throw new HeldOffline();
+  }
+
+  /** Wait for the card's turn to open its pull request: the cards queued before it open theirs first. */
+  async awaitQueueTurn(this: CardRunner, project: Project, card: Card): Promise<void> {
+    const q = this.localQueue();
+    while (!q.turn(project.slug, card.id).open) {
+      if (this.cancelledWhy(project, card) || this.offline()) return;
+      await new Promise((r) => setTimeout(r, 500));
+    }
   }
 
   recordQueueBase(this: CardRunner, project: string, card: string, from: QueueBase): void {
