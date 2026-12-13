@@ -1,4 +1,4 @@
-import type { Card, Project } from "@boros/shared";
+import { type Card, type Project, resolveCardRef } from "@boros/shared";
 import picomatch from "picomatch";
 import { z } from "zod";
 import { fixHereMessage, widenedComment } from "../../docscope/messages";
@@ -348,12 +348,22 @@ export class RunnerFindings {
     report: FangReport,
     filed: string[],
   ): Promise<Outcome | null> {
-    const named = [
+    const written = [
       ...(report.waitFor ?? []).filter((id): id is string => typeof id === "string"),
       ...(report.blocks && report.blocks !== "none" ? filed : []),
     ];
-    if (named.length === 0) return null;
+    if (written.length === 0) return null;
     const cards = await this.d.backend.listCards(project);
+    // A name may be an issue reference (`#12`, `repo#12`) or an old id: match by the card's own id (ADR 0035).
+    const named = [
+      ...new Set(
+        written.map((ref) => {
+          if (cards.some((c) => c.id === ref)) return ref;
+          const found = resolveCardRef(cards, ref);
+          return found.ok ? found.card.id : ref;
+        }),
+      ),
+    ];
     const mine = cards.find((c) => c.id === card.id);
     if (!mine) return null;
     // A follow-up of this card runs after it only because it was found there: now it comes first.
