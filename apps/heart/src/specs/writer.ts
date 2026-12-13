@@ -19,10 +19,16 @@ const PAYLOAD = "create_spec";
 
 /**
  * Renders a create_spec action into the files of `specs/<NNN>-<name>/`, NNN the next number after the repository's
- * spec folders, and checks them with the reader that turns specs into cards: when it finds a problem, its errors are
- * returned and nothing is to be written. Nothing is written into the repository here.
+ * spec folders (or `number`, when the caller knows a better one), and checks them with the reader that turns specs
+ * into cards: when it finds a problem, its errors are returned and nothing is to be written. Nothing is written into
+ * the repository here.
  */
-export function writeSpec(repoDir: string, input: unknown, now: Date = new Date()): SpecWriting {
+export function writeSpec(
+  repoDir: string,
+  input: unknown,
+  now: Date = new Date(),
+  number?: string,
+): SpecWriting {
   const parsed = CreateSpecAction.safeParse(input);
   if (!parsed.success) {
     return {
@@ -35,7 +41,7 @@ export function writeSpec(repoDir: string, input: unknown, now: Date = new Date(
     };
   }
   const spec = parsed.data;
-  const dir = posix.join("specs", `${nextNumber(repoDir)}-${spec.name}`);
+  const dir = posix.join("specs", `${number ?? nextNumber(repoDir)}-${spec.name}`);
   const files = renderSpec(spec, dir, now.toISOString().slice(0, 10));
   const reading = readRendered(repoDir, dir, files);
   return reading.ok
@@ -46,14 +52,21 @@ export function writeSpec(repoDir: string, input: unknown, now: Date = new Date(
 /** The number after the highest of the repository's `specs/<NNN>-…` folders, three digits at least. */
 export function nextNumber(repoDir: string): string {
   const specs = join(repoDir, "specs");
-  const taken = existsSync(specs)
+  const folders = existsSync(specs)
     ? readdirSync(specs, { withFileTypes: true })
         .filter((entry) => entry.isDirectory())
-        .map((entry) => /^(\d+)-/.exec(entry.name)?.[1])
-        .filter((n): n is string => n !== undefined)
-        .map(Number)
+        .map((entry) => entry.name)
     : [];
-  return String(Math.max(0, ...taken) + 1).padStart(3, "0");
+  return numberAfter(folders);
+}
+
+/** The number after the highest of these spec folder names (`<NNN>-<name>`) and taken numbers, three digits at least. */
+export function numberAfter(folders: string[], taken: number[] = []): string {
+  const numbers = folders
+    .map((name) => /^(\d+)-/.exec(name)?.[1])
+    .filter((n): n is string => n !== undefined)
+    .map(Number);
+  return String(Math.max(0, ...numbers, ...taken) + 1).padStart(3, "0");
 }
 
 /**

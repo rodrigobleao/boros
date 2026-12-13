@@ -46,6 +46,7 @@ import { CiRecord } from "./pipeline/ci-record";
 import { conflictProtocol, RecoveryStore } from "./pipeline/recovery";
 import { RescueService } from "./pipeline/rescue";
 import { CardRunner } from "./pipeline/runner";
+import { SpecDocsService } from "./pipeline/spec-docs";
 import { PreyService } from "./prey/service";
 import { projectContext } from "./project/context";
 import { LessonStore, LessonsService } from "./project/lessons";
@@ -219,6 +220,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   readonly status: StatusBoard;
   readonly rescue: RescueService;
   readonly adopt: AdoptService;
+  /** The docs pull requests of the specs heads write (ADR 0036). */
+  readonly specDocs: SpecDocsService;
   readonly cardIds: CardIds;
   /** Old `AREA-N` ids of cards read under their issue reference, and the state moved to it (ADR 0035). */
   readonly cardAliases: CardAliases;
@@ -841,6 +844,21 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       now: this.now,
       scope: () => d.settings.get().scope,
     });
+    this.specDocs = new SpecDocsService({
+      cardIds: this.cardIds,
+      db: d.db,
+      backend: this.backend,
+      runner: this.runner,
+      worktreesDir: d.paths.worktrees,
+      cards: (p) => this.cards(p),
+      setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
+      notify: (e, t, b, u) => this.notify(e, t, b, u),
+      mergeLock: (fn) => this.mergeLock(fn),
+      merged: (project) => this.updater.merged(project),
+      now: this.now,
+      scope: () => d.settings.get().scope,
+      problem: (e, where) => this.problem(e, where),
+    });
     this.lessons = new LessonsService({
       db: d.db,
       store: lessons,
@@ -870,6 +888,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
         this.busyCards().length > 0 ||
         this.rescue.isActive() ||
         this.adopt.isActive() ||
+        this.specDocs.isActive() ||
         this.lessons.isBusy(),
       // A review round under way or a merge is never checkpointed (FIX-75, FIX-256): the restart waits for it.
       unsafe: () => this.restartBlockers().length > 0,
