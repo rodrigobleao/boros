@@ -38,6 +38,7 @@ import { InterviewQueue } from "./interviews/queue";
 import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
 import { Judge } from "./judge/judge";
+import { memoryFor } from "./memory/inject";
 import { Notifier } from "./notifications/notifier";
 import { processPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
@@ -572,7 +573,10 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       sessions: this.sessions,
       instructions: this.instructions,
       ledger: this.decisions.ledger,
-      projectFacts: (project) => projectContext(project, this.prey, this.d.paths.references),
+      projectFacts: (project) =>
+        [projectContext(project, this.prey, this.d.paths.references), memoryFor(this, project.slug)]
+          .filter(Boolean)
+          .join("\n\n"),
       warn: (message) => this.d.log?.warn(message),
     });
     this.sweep = new SweepLedger(d.db, this.now);

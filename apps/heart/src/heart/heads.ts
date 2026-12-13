@@ -14,6 +14,7 @@ import { Git, hasOrigin } from "../git";
 import type { Heart } from "../heart";
 import { acts, inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
+import { memoryFor } from "../memory/inject";
 import { projectContext } from "../project/context";
 import { unproducedContracts } from "../scheduler/preflight";
 import { type QueuePicture, queuePicture, queuePictureLines } from "../scheduler/queue-holders";
@@ -210,7 +211,7 @@ export class HeartHeads {
       cwd: this.d.paths.settingsRepo,
       level: "planner",
       instructions:
-        this.instructions.global(this.projects.list()) +
+        this.instructions.global(this.projects.list(), memoryFor(this, null)) +
         (seed ? `\n\n---\n\n## Conversation so far\n${seed}` : ""),
       readDirs: [
         ...this.projects.list().flatMap((p) => p.repos.map((r) => r.path)),
@@ -252,6 +253,7 @@ export class HeartHeads {
           project,
           this.d.settings.get(),
           `${projectContext(project, this.prey, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
+          memoryFor(this, projectSlug),
         ) + (opts.seed ? `\n\n---\n\n## Conversation so far\n${opts.seed}` : ""),
       readDirs: [
         ...others.map((r) => r.path),

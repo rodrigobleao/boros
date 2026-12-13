@@ -2,8 +2,19 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, chatSays, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
+import {
+  approve,
+  chatSays,
+  newCard,
+  replaceHeart,
+  report,
+  setup,
+  stopHeart,
+  until,
+} from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
+import { Heart } from "../heart";
+import { memoryStore } from "../memory/actions";
 import { cwdFolderName } from "../pipeline/runner";
 
 afterEach(stopHeart);
@@ -135,6 +146,52 @@ describe("several head chats per project (ADR 0027)", () => {
     expect(t.heart.sessions.isLive(a.id)).toBe(true);
     expect(t.heart.sessions.isLive(b.id)).toBe(false);
     expect(t.heart.sessions.get(a.id)?.state).not.toBe("ended");
+  });
+
+  it("applies a preference saved in one chat in a new head chat after a heart restart", async () => {
+    const block = (a: unknown) => `\`\`\`boros-action\n${JSON.stringify(a)}\n\`\`\``;
+    const instructions: string[] = [];
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level !== "planner") return "ok";
+        instructions.push(opts.instructions);
+        return text.startsWith("save")
+          ? block({
+              action: "remember",
+              name: "terse",
+              description: "Keep answers short",
+              type: "preference",
+              body: "Answer in one line.",
+            })
+          : "ok";
+      },
+    });
+    const first = t.heart.createChat("app");
+    await t.heart.chat(first.id, "save it");
+    t.heart.stop();
+    const next = new Heart(t.heart.d);
+    replaceHeart(next);
+    await next.recover();
+    instructions.length = 0;
+    const fresh = next.createChat("app");
+    await next.chat(fresh.id, "hello");
+    expect(instructions.at(-1)).toContain("Answer in one line.");
+  });
+
+  it("gives the judge the global and the project memory items", async () => {
+    const t = setup({ respond: () => "ok" });
+    const store = memoryStore(t.heart);
+    store.write("global", { name: "g-item", description: "d", type: "preference", body: "global text" });
+    store.write({ project: "app" }, { name: "p-item", description: "d", type: "rule", body: "project text" });
+    await t.heart.judge.judge({
+      project: t.heart.projects.get("app"),
+      card: null,
+      risk: null,
+      questions: [{ id: "q1", text: "Which folder?", options: ["a", "b"] }],
+    });
+    const judge = t.fake.sessions.find((s) => s.instructions.includes("You are the boros judge"));
+    expect(judge?.instructions).toContain("global text");
+    expect(judge?.instructions).toContain("project text");
   });
 
   it("opens a card's chat titled with the card, and the same chat again", async () => {
