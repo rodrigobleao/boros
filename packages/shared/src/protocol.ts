@@ -586,6 +586,30 @@ export const CardModelResponse = z.object({
 });
 export type CardModelResponse = z.infer<typeof CardModelResponse>;
 
+/**
+ * One catalogue model's API-equivalent cost per 1k tokens (UI-45): the vendor-neutral stand-in for how fast it uses a
+ * plan's quota windows, whatever the plan's limits are.
+ */
+export const ModelQuotaRate = z.object({
+  runtime: RuntimeId,
+  model: z.string(),
+  /** Measured from the usage ledger (`llm_calls`) over the response's `days`; null without a priced call of it. */
+  ledgerUsdPer1k: z.number().nonnegative().nullable(),
+  /** From the price table's list prices for a typical token mix; null when the table does not list the model. */
+  estimateUsdPer1k: z.number().nonnegative().nullable(),
+});
+export type ModelQuotaRate = z.infer<typeof ModelQuotaRate>;
+
+/** `GET /api/cards/:project/:id/model/costs`: each catalogue model's rate, and the card's default to compare with. */
+export const CardModelCostsResponse = z.object({
+  /** The catalogue model the card runs on without an override (the matrix's fang pick for its risk); null if none. */
+  reference: z.object({ runtime: RuntimeId, model: z.string() }).nullable(),
+  /** How many days of the ledger the measured rates cover. */
+  days: z.number().int().positive(),
+  models: z.array(ModelQuotaRate),
+});
+export type CardModelCostsResponse = z.infer<typeof CardModelCostsResponse>;
+
 /** `PUT /api/cards/:project/:id/model`: pin a model for the card (`DELETE` removes the pin). */
 export const SetModelOverrideRequest = ModelOverride;
 export type SetModelOverrideRequest = z.infer<typeof SetModelOverrideRequest>;
