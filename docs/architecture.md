@@ -298,6 +298,15 @@ head's runtime, model and tokens summed from the ledger by session. `GET /api/ca
 `CardTimeline` (404 naming the project or the card when unknown); the log is the only store, so an open phase survives a
 restart and ends with the next recorded event.
 
+### Card story
+
+A card's whole story has one read model (ADR 0088): `GET /api/cards/:project/:id/story` answers the `CardStory` of
+`packages/shared/src/card-story.ts` (404 naming the project or the card when unknown) with the attempts, phases, status
+changes, stops with how each ended (`card_stops`), review findings in full (`review_findings`), the merge outcome
+(`merge_outcomes`) and the follow-ups. The `card-story` consumer of the event log (`card-story/projection.ts`) rebuilds
+a card's story at each of its events and keeps it in `kv`; its cursor in `event_consumers` carries it over a restart,
+and `CardStories.rebuild` regenerates every story from the log.
+
 A status change the card cache sees that boros did not make itself (a move on GitHub, a reconcile) appends its own
 `card.status_changed` event (`recordStatusChange`), ending one status interval and starting the next at the same time.
 
