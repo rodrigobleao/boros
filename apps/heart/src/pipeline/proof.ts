@@ -138,12 +138,29 @@ export type CheckExec = (
   cwd: string,
 ) => Promise<{ ok: boolean; out: string; skipped?: string }>;
 
+/**
+ * Whether a failed check's output only says a package is missing from `node_modules` (every `error TS…` is TS2307
+ * for a package specifier): a half-installed tree, not a fault of the card's code. A relative import that cannot be
+ * found is the card's own code and never counts.
+ */
+export function brokenInstall(out: string): boolean {
+  const errors = out.split("\n").filter((l) => /\berror TS\d+:/.test(l));
+  if (errors.length === 0) return false;
+  return errors.every((l) => {
+    const m = /\berror TS2307: Cannot find module '([^']+)'/.exec(l);
+    return m !== null && !/^[./]/.test(m[1] ?? "");
+  });
+}
+
 /** Run `lint` and `typecheck` of every touched package that has them. */
 export async function quickChecks(
   worktree: string,
   changed: string[],
   exec: CheckExec,
+  /** Repairs the install of a package folder once; resolves true when it did something. */
+  repair?: (dir: string) => Promise<boolean>,
 ): Promise<{ failures: string[]; skipped: string[] }> {
+  let repaired = false;
   const failures: string[] = [];
   const skipped: string[] = [];
   for (const pkg of touchedPackages(worktree, changed)) {
@@ -152,7 +169,20 @@ export async function quickChecks(
     for (const script of CHECK_SCRIPTS) {
       if (typeof scripts[script] !== "string") continue;
       const name = `\`${script}\` of ${pkg === "." ? "the root package" : pkg}`;
-      const r = await exec("npm", ["run", script], dir);
+      let r = await exec("npm", ["run", script], dir);
+      if (!r.skipped && !r.ok && brokenInstall(r.out)) {
+        // Once per run: a second repair would loop on an install that stays broken.
+        if (repair && !repaired) {
+          repaired = true;
+          if (await repair(dir)) r = await exec("npm", ["run", script], dir);
+        }
+        if (!r.skipped && !r.ok && brokenInstall(r.out)) {
+          skipped.push(
+            `${name}: its dependencies are half-installed (TS2307 for packages): delete node_modules, apps/*/node_modules and packages/*/node_modules, then run \`CI=true npx -y pnpm@10.28.0 install --frozen-lockfile --force\``,
+          );
+          continue;
+        }
+      }
       if (r.skipped) skipped.push(`${name}: ${r.skipped}`);
       else if (!r.ok) failures.push(`${name} fails:\n${r.out.slice(-3_000)}`);
     }
