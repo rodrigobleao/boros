@@ -131,9 +131,23 @@ describe("board columns' header", () => {
 
   it("starts lick all over the lane of the button's column", () => {
     const start = vi.fn();
-    const button = LickAllButton({ lane: "long-term", start, busy: false });
+    const button = LickAllButton({ lane: "long-term", start, busy: false, confirm: () => true });
     button.props.onClick();
     expect(start).toHaveBeenCalledWith("long-term");
+  });
+
+  it("asks before the near-term lane's Lick all starts", () => {
+    const start = vi.fn();
+    const confirm = vi.fn(() => true);
+    LickAllButton({ lane: "near-term", start, busy: false, confirm }).props.onClick();
+    expect(confirm).toHaveBeenCalledWith("Are you sure you want to lick all cards in the near-term lane?");
+    expect(start).toHaveBeenCalledWith("near-term");
+  });
+
+  it("does not start lick all when the user cancels the question", () => {
+    const start = vi.fn();
+    LickAllButton({ lane: "near-term", start, busy: false, confirm: () => false }).props.onClick();
+    expect(start).not.toHaveBeenCalled();
   });
 });
 
