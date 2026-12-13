@@ -141,10 +141,28 @@ export class UsageMetricsReader {
   /** Cards that may have a phase in the period: a status change in it, a phase still open, or a session in it. */
   private candidateCards(since: Date, until: Date): Array<{ project: string; card: string }> {
     const found = new Map<string, { project: string; card: string }>();
-    const add = (r: { project: string; card: string | null }) => {
-      if (r.card !== null) found.set(`${r.project}/${r.card}`, { project: r.project, card: r.card });
-    };
     const db = this.d.db;
+    // The event log keeps the id a card had when an event was logged (ADR 0035): follow renames to the current id,
+    // so a renamed card is one card, not two.
+    const renamed = new Map(
+      db
+        .all<{ project: string; alias: string; id: string }>("SELECT project, alias, id FROM card_aliases")
+        .map((a) => [`${a.project}/${a.alias}`, a.id]),
+    );
+    const current = (project: string, card: string): string => {
+      let id = card;
+      for (let hops = 0; hops < 8; hops++) {
+        const next = renamed.get(`${project}/${id}`);
+        if (next === undefined || next === id) break;
+        id = next;
+      }
+      return id;
+    };
+    const add = (r: { project: string; card: string | null }) => {
+      if (r.card === null) return;
+      const card = current(r.project, r.card);
+      found.set(`${r.project}/${card}`, { project: r.project, card });
+    };
     for (const r of db.all<{ project: string; card: string | null }>(
       "SELECT DISTINCT project, card FROM events WHERE kind = 'card.status_changed' AND at >= ? AND at <= ?",
       since.toISOString(),

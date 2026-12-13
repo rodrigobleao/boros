@@ -406,6 +406,43 @@ describe("time cards spend, from their phases", () => {
     expect(m.phaseMedians).toEqual([]);
   });
 
+  it("lists a card renamed mid-run once, under its current id", () => {
+    const db = new Db(":memory:");
+    db.run(
+      "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES ('app', 'app#7', 'in_progress', 'low', ?, ?)",
+      JSON.stringify({ type: "feat" }),
+      NOW.toISOString(),
+    );
+    db.run("INSERT INTO card_aliases (project, alias, id) VALUES ('app', 'APP-7', 'app#7')");
+    const change = (id: string, at: string, from: string, to: string) =>
+      db.run(
+        "INSERT INTO events (at, project, card, kind, actor, data) VALUES (?, 'app', ?, 'card.status_changed', 'heart', ?)",
+        at,
+        id,
+        JSON.stringify({ from, to }),
+      );
+    change("APP-7", "2026-12-10T06:00:00Z", "ready", "in_progress");
+    change("APP-7", "2026-12-10T08:00:00Z", "in_progress", "review");
+    change("app#7", "2026-12-10T09:00:00Z", "review", "in_progress");
+    const m = new UsageMetricsReader({ db, forecasts: () => [], now: () => NOW }).read("24h");
+    expect(m.cardTime).toEqual([
+      {
+        project: "app",
+        card: "app#7",
+        type: "feat",
+        workingMs: 6 * HOUR,
+        waitingMs: 0,
+        totalMs: 6 * HOUR,
+        waitingShare: 0,
+        running: true,
+      },
+    ]);
+    expect(m.phaseMedians.map((p) => [p.type, p.phase, p.n])).toEqual([
+      ["feat", "in_progress", 1],
+      ["feat", "review", 1],
+    ]);
+  });
+
   it("has no median for a phase that only has an open sample", () => {
     const db = new Db(":memory:");
     db.run(
