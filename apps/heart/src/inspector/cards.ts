@@ -1,4 +1,12 @@
-import { BacklogLane, branchName, type Card, CardStatus, type CardStory, CardType } from "@boros/shared";
+import {
+  BacklogLane,
+  branchName,
+  type Card,
+  CardStatus,
+  type CardStory,
+  CardType,
+  EVENT_DATA,
+} from "@boros/shared";
 import { z } from "zod";
 import { buildStory } from "../card-story/projection";
 import type { Db } from "../db/database";
@@ -125,11 +133,34 @@ const inspectCard = defineTool({
   },
 });
 
+/**
+ * The cause of each status change, in the order the story lists them: the actor of its event in the log. The story
+ * keeps no actor, and it drops an event whose data does not parse, so the same rows are filtered the same way.
+ */
+function statusCauses(ctx: InspectorContext, project: string, card: string): string[] {
+  const ids = [
+    card,
+    ...ctx.db
+      .all<{ alias: string }>("SELECT alias FROM card_aliases WHERE project = ? AND id = ?", project, card)
+      .map((r) => r.alias),
+  ];
+  return ctx.db
+    .all<{ actor: string; data: string }>(
+      `SELECT actor, data FROM events WHERE project = ? AND card IN (${ids.map(() => "?").join(", ")})
+       AND kind = 'card.status_changed' ORDER BY seq`,
+      project,
+      ...ids,
+    )
+    .flatMap((row) =>
+      EVENT_DATA["card.status_changed"].safeParse(JSON.parse(row.data)).success ? [row.actor] : [],
+    );
+}
+
 const dash = (v: string | number | null | undefined): string =>
   v === null || v === undefined ? "-" : String(v);
 
 /** A card's story as text, every reason and finding in full: paging and masking are the registry's. */
-function storyText(story: CardStory): string {
+function storyText(story: CardStory, causes: string[]): string {
   const out: string[] = [`History of card ${story.project}/${story.card} (events up to seq ${story.seq}).`];
   out.push("", `Attempts (${story.attempts.length}, newest first):`);
   for (const [i, a] of story.attempts.entries())
@@ -145,7 +176,8 @@ function storyText(story: CardStory): string {
     );
   }
   out.push("", `Status changes (${story.statusChanges.length}):`);
-  for (const c of story.statusChanges) out.push(`${c.at} ${dash(c.from)} -> ${c.to}`);
+  for (const [i, c] of story.statusChanges.entries())
+    out.push(`${c.at} ${dash(c.from)} -> ${c.to} cause=${causes[i] ?? "unknown"}`);
   out.push("", `Stops and block reasons (${story.stops.length}):`);
   for (const s of story.stops)
     out.push(
@@ -195,7 +227,7 @@ const inspectCardHistory = defineTool({
       story.attempts.length + story.phases.length + story.statusChanges.length + story.stops.length === 0 &&
       story.reviewFindings.length === 0;
     if (empty && found.length === 0) return `No history for card ${input.id} in project ${slug}.`;
-    return storyText(story);
+    return storyText(story, statusCauses(ctx, slug, input.id));
   },
 });
 

@@ -272,8 +272,8 @@ describe("inspector tools", () => {
     expect(out).toMatch(/running started=2026-12-08T10:00:00Z .* sessions=s-fang-1/);
     expect(out).toMatch(/blocked started=2026-12-09T12:00:00.000Z/);
     expect(out).toContain("Phases (");
-    expect(out).toMatch(/ready -> in_progress/);
-    expect(out).toMatch(/in_progress -> blocked/);
+    expect(out).toMatch(/ready -> in_progress cause=heart/);
+    expect(out).toMatch(/in_progress -> blocked cause=heart/);
     expect(out).toContain("cause=crash");
     expect(out).toContain(longReason);
     expect(out).toContain(longFinding);
