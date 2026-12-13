@@ -8,8 +8,11 @@ import type { Joining } from "../../queue/queue";
 import type { CardRunner } from "../runner";
 import { HeldOffline, type Outcome } from "./support";
 
-/** Where a card started when its dependency waited in the merge queue: that card, and its branch's commit then. */
-const QueueBase = z.object({ dep: z.string(), sha: z.string() });
+/**
+ * Where a card started when its dependency waited in the merge queue: that card, and its branch's commit then. A card
+ * started from the integration branch (boros#695) also records `stack`: every queued card merged into it, in order.
+ */
+const QueueBase = z.object({ dep: z.string(), sha: z.string(), stack: z.array(z.string()).optional() });
 export type QueueBase = z.infer<typeof QueueBase>;
 const queueBaseKey = (project: string, card: string) => `queue-base:${project}/${card}`;
 
@@ -66,8 +69,9 @@ export class RunnerQueueing {
         base,
         under.map((e) => e.branch),
       );
-      const last = [...under].reverse().find((e) => built.included.includes(e.branch));
-      if (last) return { dep: last.card, sha: built.sha, ref: INTEGRATION_BRANCH };
+      const stack = under.filter((e) => built.included.includes(e.branch)).map((e) => e.card);
+      const last = stack.at(-1);
+      if (last) return { dep: last, sha: built.sha, ref: INTEGRATION_BRANCH, stack };
     }
     for (const dep of card.dependsOn) {
       if (!this.d.queue?.isQueued(project.slug, dep)) continue;
@@ -110,7 +114,10 @@ export class RunnerQueueing {
   }
 
   recordQueueBase(this: CardRunner, project: string, card: string, from: QueueBase): void {
-    this.d.db.kvSet(queueBaseKey(project, card), JSON.stringify({ dep: from.dep, sha: from.sha }));
+    this.d.db.kvSet(
+      queueBaseKey(project, card),
+      JSON.stringify({ dep: from.dep, sha: from.sha, ...(from.stack ? { stack: from.stack } : {}) }),
+    );
   }
 
   queueBaseOf(this: CardRunner, project: string, card: string): QueueBase | null {
@@ -128,8 +135,9 @@ export class RunnerQueueing {
   /**
    * Right before its merge, a card that started from a queued dependency's branch leaves that work behind if the
    * dependency was dropped instead of merged: its branch is rebased onto the default branch without those commits.
-   * A merged dependency needs nothing: the usual rebase drops its commits, already in the default branch. False when
-   * the rebase conflicts.
+   * A merged dependency needs nothing: the usual rebase drops its commits, already in the default branch. A card
+   * started from the integration branch (boros#695) checks every card of its stack: one of them dropped is enough to
+   * rebase it onto the default branch (the merged ones' work is there already). False when the rebase conflicts.
    */
   async offDroppedBase(
     this: CardRunner,
@@ -140,25 +148,30 @@ export class RunnerQueueing {
   ): Promise<boolean> {
     const from = this.queueBaseOf(project.slug, card.id);
     if (!from) return true;
+    const stack = from.stack ?? [from.dep];
     // Still queued ahead of it: not dropped, it merges first (the queue's order puts dependencies first).
-    if (this.d.queue?.isQueued(project.slug, from.dep)) return true;
-    const dep = (await this.d.backend.listCards(project)).find((c) => c.id === from.dep);
+    // A card of the local merge queue that has not opened its pull request yet is still on its way too.
+    const local = this.localQueue();
+    if (stack.some((id) => this.d.queue?.isQueued(project.slug, id) || local.isQueued(project.slug, id)))
+      return true;
+    const cards = await this.d.backend.listCards(project);
+    const removed = this.d.queue?.view(project.slug).removed ?? [];
     // Merged just before it in the same batch: its status may not say done yet, its removal does.
-    const merged =
-      dep?.status === "done" ||
-      (this.d.queue?.view(project.slug).removed.some((r) => r.card === from.dep && r.outcome === "merged") ??
-        false);
+    const merged = (id: string) =>
+      cards.find((c) => c.id === id)?.status === "done" ||
+      removed.some((r) => r.card === id && r.outcome === "merged");
     this.d.db.run("DELETE FROM kv WHERE key = ?", queueBaseKey(project.slug, card.id));
-    if (merged) return true;
+    const dropped = stack.find((id) => !merged(id));
+    if (dropped === undefined) return true;
     const moved = await wt.tryRun("rebase", "--onto", base, from.sha);
     if (!moved.ok) {
       await wt.tryRun("rebase", "--abort");
       return false;
     }
     const fang = this.fangOf(project.slug, card.id);
-    const why = `${from.dep}, whose branch this card started from, left the merge queue without merging: this card's branch was rebased onto the default branch without its commits.`;
+    const why = `${dropped}, whose branch this card started from, left the merge queue without merging: this card's branch was rebased onto the default branch without its commits.`;
     if (fang) this.d.tell(project.slug, fang, why);
-    await this.d.backend.comment(project, card, `### Rebased off ${from.dep}\n\n${why}`).catch(() => {});
+    await this.d.backend.comment(project, card, `### Rebased off ${dropped}\n\n${why}`).catch(() => {});
     return true;
   }
 

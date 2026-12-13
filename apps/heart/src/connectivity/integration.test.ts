@@ -216,6 +216,51 @@ describe("a card finishing while GitHub is unreachable", () => {
     expect(sh(t.code, "show", `${INTEGRATION_BRANCH}:src/a.ts`)).toBe("a");
   });
 
+  it("rebases a card stacked on the integration branch onto the default branch when an earlier card of its stack fails", async () => {
+    const t = withDownGitHub();
+    sh(t.code, "config", "user.name", "t");
+    sh(t.code, "config", "user.email", "t@t");
+    t.net.up = false;
+    await t.heart.reportProblem(down(), "card reconcile of app");
+    /** A branch off `from` adding `file`, made in a worktree of its own. */
+    const branch = (name: string, from: string, file: string) => {
+      const dir = join(tempDir("stack"), name);
+      sh(t.code, "worktree", "add", "-q", "-b", name, dir, from);
+      writeFileSync(join(dir, file), `${name}\n`);
+      sh(dir, "add", ".");
+      sh(dir, "commit", "-q", "-m", name);
+      return dir;
+    };
+    branch("b1", "main", "one.txt");
+    branch("b2", "main", "two.txt");
+    const queue = new LocalMergeQueue({ get: (k) => t.db.kvGet(k), set: (k, v) => t.db.kvSet(k, v) });
+    queue.enqueue(card("APP-1", { writeScope: ["one/**"] }), "b1", new Date());
+    queue.enqueue(card("APP-2", { writeScope: ["two/**"] }), "b2", new Date());
+    const stacked = card("APP-3", { dependsOn: ["APP-2"], writeScope: ["three/**"] });
+    const from = await t.heart.runner.queueStart(t.project, stacked, new Git(t.code), false, "main");
+    expect(from?.stack).toEqual(["APP-1", "APP-2"]);
+    if (!from) return;
+    t.heart.runner.recordQueueBase("app", "APP-3", from);
+    const three = branch("b3", INTEGRATION_BRANCH, "three.txt");
+
+    // Back online: APP-2, the card it depends on, merged; APP-1, queued before it, failed and was cancelled.
+    t.net.up = true;
+    queue.leave("app", "APP-1");
+    queue.leave("app", "APP-2");
+    await t.add("APP-1", { status: "cancelled" });
+    await t.add("APP-2", { status: "done" });
+    await t.add("APP-3", { status: "in_progress", dependsOn: ["APP-2"], writeScope: ["three/**"] });
+    expect(await t.heart.connectivity.check()).toBe(true);
+    expect(await t.heart.runner.offDroppedBase(t.project, stacked, new Git(three), "main")).toBe(true);
+
+    const files = sh(three, "ls-tree", "-r", "--name-only", "HEAD").split("\n");
+    expect(files).toContain("three.txt");
+    expect(files).not.toContain("one.txt");
+    expect(
+      t.backend.comments.some((c) => c.card === "APP-3" && c.body.startsWith("### Rebased off APP-1")),
+    ).toBe(true);
+  });
+
   it("starts new cards for offlineStartHours and then stops them", async () => {
     let clock = new Date("2026-12-08T10:00:00.000Z");
     const net = { up: true };
