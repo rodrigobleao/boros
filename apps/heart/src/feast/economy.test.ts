@@ -346,6 +346,29 @@ describe("self-consumption", () => {
     expect(takes(t)).toBe(true);
   });
 
+  it("takes nothing in a project the user basked", () => {
+    const t = selfConsuming();
+    t.economy.setEat("app", "paused", "bask");
+    t.economy.assess(["app"], 0);
+    expect(t.economy.hungry("app")).toBe(false);
+    expect(t.economy.selfConsumed("app")).toBe(false);
+  });
+
+  it("lets an eating project start every Ready card whatever its risk, and not as self-consumption", () => {
+    const t = selfConsuming();
+    t.economy.setEat("app", "eating", null);
+    t.economy.assess(["app"], 0);
+    expect(t.economy.hungry("app")).toBe(true);
+    expect(t.economy.eligible("app")(high)).toBe(true);
+    expect(t.economy.selfConsumed("app")).toBe(false);
+  });
+
+  it("counts a project that neither eats nor was basked as self-consumed", () => {
+    const t = selfConsuming();
+    t.economy.assess(["app"], 0);
+    expect(t.economy.selfConsumed("app")).toBe(true);
+  });
+
   it("takes nothing by itself when off", () => {
     const t = clocked();
     t.economy.assess(["app"], 0);

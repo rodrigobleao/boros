@@ -8,16 +8,19 @@ import {
   type Project,
   type QueueEntryView,
   RUNTIMES,
+  type RuntimeId,
 } from "@boros/shared";
 import { LocalMergeQueue } from "../connectivity/integration";
 import { resyncWrites, savedPullRequestNumber } from "../connectivity/resync";
 import type { ProjectFeastState } from "../feast/allocate";
+import type { QuotaWakeup } from "../feast/wakeups";
 import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
 import { mergeHistory } from "../pipeline/card-stops";
 import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
 import { readRestructures } from "../pipeline/runner/scope";
 import { type Combined, testCombined } from "../queue/combined";
+import { resolveCell } from "../routing/resolve";
 import { diagnoseBreakers } from "../safety/breaker-diagnosis-heart";
 import { type BudgetPolicy, budgetHold, budgetPolicy } from "../scheduler/budget-policy";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
@@ -30,6 +33,7 @@ import { decideParallelism, diskLimit, type LoadSignals } from "../scheduler/par
 import { specHoldReason, unproducedContracts } from "../scheduler/preflight";
 import { type Promotion, planPromotions } from "../scheduler/promotion";
 import { type QueueLine, queueEntries } from "../scheduler/ready-queue";
+import { effectiveRisk } from "../scheduler/risk";
 import { parseScope, type Scope } from "../scheduler/scope";
 import { capReason, overCap } from "../scheduler/scope-cap";
 import {
@@ -399,6 +403,51 @@ export class HeartScheduling {
     const killed = this.safety.killReason(card.project);
     if (killed) return killed;
     return resuming ? null : this.safety.cardHold(card.project, card, ready);
+  }
+
+  /**
+   * Which of a project's cards the tick may start now: the economy's filter (an eat takes every risk, self-consumption
+   * only its eligible ones), and, for a start that comes from self-consumption alone, no card routed to a runtime that
+   * refused a card's turn for quota until that wake-up is due or a reading shows the window reset (ADR 0051,
+   * boros#1203). Cards routed to other runtimes keep starting. The pending wake-ups are read once per call.
+   */
+  dispatchable(this: Heart, project: string): (c: Card) => boolean {
+    const eligible = this.economy.eligible(project);
+    if (!this.economy.selfConsumed(project)) return eligible;
+    const held = this.quotaHeldRuntimes();
+    if (held.size === 0) return eligible;
+    return (c) => eligible(c) && !held.has(this.cardRuntime(project, c));
+  }
+
+  /**
+   * Why self-consumption starts no card of this one's runtime now, or null (boros#1203): another card of that runtime
+   * waits for a quota wake-up that is not due. Null whenever the start would come from an eat or a paused eat's try.
+   */
+  runtimeQuotaHold(this: Heart, project: string, card: Card): string | null {
+    if (!this.economy.selfConsumed(project)) return null;
+    const runtime = this.cardRuntime(project, card);
+    const w = this.quotaHeldRuntimes().get(runtime);
+    if (!w) return null;
+    return `quota: ${runtime} refused ${w.card}'s turn for its ${w.window} window; self-consumption starts no card of ${runtime} until ${w.wakeAt} or a reading shows the window reset`;
+  }
+
+  /** Runtimes with a pending quota wake-up not due yet, each with its soonest one (ADR 0051). */
+  quotaHeldRuntimes(this: Heart): Map<RuntimeId, QuotaWakeup> {
+    const now = this.now().toISOString();
+    const held = new Map<RuntimeId, QuotaWakeup>();
+    for (const w of this.wakeups.pending())
+      if (w.runtime !== null && w.wakeAt > now && !held.has(w.runtime)) held.set(w.runtime, w);
+    return held;
+  }
+
+  /** The runtime a card's fang would run on: its pinned model's (UI-50), or the routing matrix's pick (ADR 0056). */
+  cardRuntime(this: Heart, project: string, card: Card): RuntimeId {
+    if (card.modelOverride) return card.modelOverride.runtime;
+    const s = this.d.settings.get();
+    const cell = resolveCell(s, "fang", effectiveRisk(card, project, s), {
+      installed: (runtime) => this.d.adapters[runtime] !== undefined,
+    });
+    return s.ais.find((e) => e.id === cell.pick)?.runtime ?? this.economy.runtime();
   }
 
   /**
@@ -840,7 +889,7 @@ export class HeartScheduling {
         continue;
       }
       if (left <= 0) continue;
-      const eligible = this.economy.eligible(slug);
+      const eligible = this.dispatchable(slug);
       const picked = this.pick(cards, eligible, (c) => c.id === id);
       if (!picked) continue;
       this.launch(project, picked);
@@ -859,7 +908,7 @@ export class HeartScheduling {
     for (const project of projects) {
       const cards = cardsBy.get(project.slug);
       if (!cards) continue;
-      const eligible = this.economy.eligible(project.slug);
+      const eligible = this.dispatchable(project.slug);
       const card = this.pick(cards, eligible, isCriticalFix);
       if (!card) continue;
       this.launch(project, card, true);
@@ -887,7 +936,7 @@ export class HeartScheduling {
         const [p, c] = asked.split("/") as [string, string];
         if (this.running.has(asked) && this.runner.pauseRequested(p, c)) continue;
       }
-      const eligible = this.economy.eligible(slug);
+      const eligible = this.dispatchable(slug);
       if (!this.pick(cards, eligible, (c) => c.id === id)) continue;
       const candidates = this.runner
         .pausable()
@@ -1084,11 +1133,11 @@ export class HeartScheduling {
       this.refreshScopesInBackground(p, cardsBy.get(p.slug) ?? cards);
     }
     const startableIn = (slug: string) =>
-      this.pick(cardsBy.get(slug) ?? [], this.economy.eligible(slug)) !== undefined;
+      this.pick(cardsBy.get(slug) ?? [], this.dispatchable(slug)) !== undefined;
     const states = this.economy.states(slugs, startableIn);
 
     const runnableIn = (slug: string, cards: Card[]) => {
-      const eligible = this.economy.eligible(slug);
+      const eligible = this.dispatchable(slug);
       const unproduced = unproducedContracts(cards);
       return (c: Card) =>
         !isHeartCard(c) &&
@@ -1164,7 +1213,7 @@ export class HeartScheduling {
       const slug = this.economy.next(states);
       if (!slug) break;
       const st = states.find((x) => x.project === slug);
-      const eligible = this.economy.eligible(slug);
+      const eligible = this.dispatchable(slug);
       const card = this.pick(cardsBy.get(slug) ?? [], (c) => eligible(c) && fits(c));
       if (!st) break;
       if (!card) {
@@ -1204,7 +1253,7 @@ export class HeartScheduling {
         this.lessons.publishDue(
           (c) =>
             this.economy.hungry(c.project) &&
-            this.economy.eligible(c.project)(c) &&
+            this.dispatchable(c.project)(c) &&
             // A lessons pull request only needs CI: it waits while a CI incident pauses the project (FIX-97).
             !this.ciHealth.paused(c.project),
         );

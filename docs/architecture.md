@@ -617,6 +617,16 @@ is cleared when the card's run ends.
   reserve of the session or weekly window and no stop threshold: known, unknown, stale or high usage never holds it
   back (a refused window pauses the cards that hit it, as for any card). The Feast screen shows the mode with a switch
   and, when nothing starts, the current reason; a notification is sent only when it starts or stops dispatching.
+- While self-consumption is on, the tick starts every **dispatchable** card by itself, with no eat or bite
+  (boros#1203): Ready, its dependencies merged, its write scope not overlapping a lease, its risk eligible, its
+  project not basked, no pending quota wake-up of its own, no update drain under way, and never a backlog card. Due
+  quota wake-ups resume first ([ADR 0051](adr/0051-durable-quota-wake-ups.md)), then new cards follow the scheduler's
+  order. A card retried automatically, by the escalation ladder or by anyone becomes Ready and starts the same way.
+  When a provider refuses a card's turn for quota, the card pauses with its wake-up, and self-consumption starts no
+  other card routed to that runtime (its pinned model's, or the routing matrix's fang pick) until the wake-up is due
+  or a reading shows the window reset; cards routed to other runtimes keep starting (`dispatchable`,
+  `heart/scheduling.ts`). An eat still starts every Ready card of its project whatever its risk; bask stops
+  self-consumption in that project until the next eat.
 - Parallelism is the number of independent ready cards, reduced on CPU or memory pressure, recent rate limits or a
   long merge queue, with a safety ceiling of 6. A long merge queue holds only new cards: cards a restart interrupted
   resume through it (they are often the queue's own entries, and only resuming them drains it).
