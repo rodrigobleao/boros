@@ -100,7 +100,17 @@ batched by `release.patchBatchMinutes` unless urgent) applies at the next safe p
 **A rollback** returns to the previous tag by itself: a release that does not load is never started, and one that
 does not become healthy after the restart is undone by the boot guard (ADR 0014). A release that fails to install,
 load or build is tried again an hour later and blocked only after three failed tries (ADR 0059); one the boot guard
-undid is not tried again. Blocked tags are listed in `~/.boros/release-blocked.json`. To correct a release that runs
+undid is not tried again. Blocked tags are listed in `~/.boros/release-blocked.json`. A newer release is first
+installed and load-checked in a staging checkout, `~/.boros/release-next` (HEART-159): one that fails to install or
+load never touches `~/.boros/release`, the checkout the heart runs from. Only a proven release is checked out there,
+its UI built and the heart restarted. A version boros refused or rolled back (kv `update.blocked`) is a state of the
+update until a newer version runs: `boros status` says `Update blocked: <tag> was refused (<why>); boros keeps running
+<tag> …`, and `/api/health` has it as `update.blocked` (name, commit, running, why, since). A heart that still runs
+an older release than the newest tag (blocked or not) more than an hour after it appeared, with no drain under way,
+opens one incident for that tag (`release-lag`) and alerts once, in Needs you. The incident gets its one issue on
+boros's repository (HEART-158's incident issues), and that issue becomes the incident's FIX card: no second issue is
+opened for the problem, and a FIX card a restart cut short is filed at the next check. The incident goes quiet once the
+heart runs the tag or a newer one. To correct a release that runs
 but misbehaves, ship a rescue or merge a `priority:critical` card: it is released at once. A plain `FIX` card is
 released with the next patch batch, `release.patchBatchMinutes` (default 60) after the first unreleased fix (ADR 0078).
 

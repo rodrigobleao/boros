@@ -92,9 +92,16 @@ export class HeartUpdateDrain {
       return `Update pending: it waits for ${waits.join(", ")}, past the drain deadline; new cards and interviews start meanwhile.`;
     if (!this.updater.holding()) {
       const patch = this.releases?.patchBatch();
-      return patch
-        ? `patch release batched: goes out at ${clock(patch.applyAt)} (${patch.merges} merge${patch.merges === 1 ? "" : "s"}); cards keep starting meanwhile.`
-        : "";
+      if (patch)
+        return `patch release batched: goes out at ${clock(patch.applyAt)} (${patch.merges} merge${patch.merges === 1 ? "" : "s"}); cards keep starting meanwhile.`;
+      // A version boros refused stays a state of the update until a newer one runs (HEART-159).
+      const blocked = this.updater.blockedUpdate();
+      if (!blocked) return "";
+      const why = blocked.why ? ` (${blocked.why})` : "";
+      const running = blocked.running
+        ? ` boros keeps running ${blocked.running}`
+        : " boros keeps running its version";
+      return `Update blocked: ${blocked.name} was refused${why};${running} until a newer version installs and loads.`;
     }
     const running = this.busyCards().length;
     const drain = this.updater.drain();

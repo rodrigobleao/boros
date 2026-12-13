@@ -12,8 +12,9 @@ import { parseFangReport } from "../sessions/protocol";
 import { outboxRoundTrip, probeBoot, requestRollback } from "../update/boot-probe";
 import { BURST_WINDOW_MS, ProblemBurst } from "../update/boot-probe-burst";
 import { moveRestartsSessions } from "../update/supervisor-change";
-import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
+import { clearDeploy, deployRecord, HEALTHY_AFTER_MS, recordBlocked } from "../update/updater";
 import { heldProblemWatch } from "./problems";
+import { checkReleaseLag } from "./release-lag";
 import { afterRollback, watchCulprits } from "./self-update-culprit";
 import {
   DRAIN_TURN_MS,
@@ -38,6 +39,10 @@ const PLANNED: ReadonlySet<CardStatus> = new Set<CardStatus>(["backlog", "ready"
 
 /** The event consumer that watches heart.problem after a self-update (HEART-154). */
 const PROBLEM_CONSUMER = "boot-probe.problems";
+/** How often the heart looks whether it lags behind the newest release (HEART-159). */
+const RELEASE_LAG_CHECK_MS = 5 * 60_000;
+/** Each started heart's release lag timer. */
+const releaseLagTimers = new WeakMap<Heart, NodeJS.Timeout>();
 /** Hearts whose problems are watched already: a consumer is registered once. */
 const watchedProblems = new WeakSet<Heart>();
 
@@ -116,6 +121,11 @@ export class HeartLifecycle {
       .catch((e) => this.problem(e));
     this.timer = setInterval(() => this.wake(), tickMs);
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
+    // A heart left behind the newest release for an hour outside a drain opens one incident for that tag (HEART-159).
+    clearInterval(releaseLagTimers.get(this));
+    const lagTimer = setInterval(() => void checkReleaseLag(this), RELEASE_LAG_CHECK_MS);
+    lagTimer.unref?.();
+    releaseLagTimers.set(this, lagTimer);
   }
 
   recordStarted(this: Heart, version: string): void {
@@ -473,6 +483,8 @@ export class HeartLifecycle {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (this.janitorTimer) clearInterval(this.janitorTimer);
+    clearInterval(releaseLagTimers.get(this));
+    releaseLagTimers.delete(this);
     this.status.stop();
     this.eventConsumers.stop();
     // Approval requests still waiting to be told: the next process asks again as their cards wait again.
@@ -503,7 +515,21 @@ export class HeartLifecycle {
           seconds: Math.max(0, Math.floor((this.now().getTime() - step.since) / 1000)),
         }
       : null;
-    return { ...report, tick };
+    // The version boros refused while it keeps running an older one (HEART-159).
+    const blocked = this.updater.blockedUpdate();
+    const update = {
+      ...report.update,
+      blocked: blocked
+        ? {
+            name: blocked.name,
+            commit: blocked.commit,
+            running: blocked.running,
+            why: blocked.why,
+            since: blocked.since,
+          }
+        : null,
+    };
+    return { ...report, update, tick };
   }
 
   /**
@@ -559,10 +585,16 @@ export class HeartLifecycle {
     if (!record) return;
     const rolled = record as typeof record & { rolledBack?: boolean; reason?: string };
     if (rolled.rolledBack) {
-      this.d.db.kvSet("update.blocked", record.to);
       clearDeploy(this.d.paths.home);
       const name = record.toTag ?? record.to.slice(0, 7);
       const why = typeof rolled.reason === "string" ? rolled.reason : "did not stay up";
+      recordBlocked((k, v) => this.d.db.kvSet(k, v), {
+        commit: record.to,
+        name,
+        running: record.fromTag ?? record.from.slice(0, 7),
+        why: `rolled back: ${why}`,
+        at: this.now(),
+      });
       // Traced to the card that broke it, which is reverted and runs again: its incident tells the user (HEART-96).
       if (
         afterRollback(this, {
