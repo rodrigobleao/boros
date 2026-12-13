@@ -25,7 +25,6 @@ function setup(db = new Db(":memory:")) {
     db,
     new Hub(),
     () => {},
-    () => 0,
     () => new Date(at),
     () => plan,
   );
@@ -164,7 +163,6 @@ describe("a reading with no newer one", () => {
       t.db,
       new Hub(),
       () => {},
-      () => 0,
       () => new Date(NOW + 31 * MIN),
       () => "max-5x",
     );

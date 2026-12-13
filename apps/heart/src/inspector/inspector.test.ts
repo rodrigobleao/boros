@@ -452,7 +452,11 @@ function cache(db: Db, c: Card, updatedAt = "2026-12-08T10:00:00.000Z"): void {
 describe("inspector queue tools", () => {
   it("tells why each Ready card does not start, one card for each kind of reason", async () => {
     const { heart, db, settings } = setup();
-    settings.update({ scheduler: { maxAgents: 1, sharedFileConcurrency: 1 } });
+    // Eat reasons alone: self-consumption would start the cards of projects that do not eat.
+    settings.update({
+      scheduler: { maxAgents: 1, sharedFileConcurrency: 1 },
+      selfConsumption: { mode: "off" },
+    });
     heart.running.set("app/APP-1", Promise.resolve());
     cache(db, card("APP-1", { status: "in_progress", writeScope: ["src/a/**"] }));
     db.run(
@@ -607,7 +611,7 @@ describe("inspector queue tools", () => {
     );
     cache(db, card("OTH-1", { project: "other" }));
     const out = await tool(heart.inspectorTools(null), "inspect_eat").handler({});
-    expect(out).toMatch(/^Always Feasting: (on|off)/);
+    expect(out).toMatch(/^Self-consumption: (on|off)/);
     expect(out).toContain("app: paused — weekly quota");
     expect(out).toMatch(/other: off — /);
   });

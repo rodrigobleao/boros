@@ -12,7 +12,16 @@ import {
   Project,
 } from "./domain";
 import type { LoggedEvent } from "./events";
-import { Effort, type EventName, type NotificationLevel, Risk, Role, RuntimeId, Tier } from "./settings";
+import {
+  Effort,
+  type EventName,
+  type NotificationLevel,
+  Risk,
+  Role,
+  RuntimeId,
+  type SelfConsumptionMode,
+  Tier,
+} from "./settings";
 
 export const COMMANDS = [
   "bite",
@@ -817,11 +826,11 @@ export interface FeastState {
   limitedBy: string | null;
   /** The self-update waiting to apply, or null when none is due. */
   update: FeastUpdate | null;
-  alwaysFeasting: {
-    enabled: boolean;
-    todayWeAreFeasting: boolean;
-    nextStartAt: string | null;
-    reason: string;
+  /** Self-consumption (boros#1202): its mode and, while it starts nothing, why. */
+  selfConsumption: {
+    mode: SelfConsumptionMode;
+    /** Why nothing starts now, or null while a card runs or can start. */
+    reason: string | null;
   };
 }
 

@@ -16,13 +16,7 @@ function setup(db = new Db(":memory:")) {
   const notes: string[] = [];
   const resets: string[] = [];
   const now = () => new Date(at);
-  const usage = new UsageTracker(
-    db,
-    new Hub(),
-    (e) => notes.push(e),
-    () => 0,
-    now,
-  );
+  const usage = new UsageTracker(db, new Hub(), (e) => notes.push(e), now);
   usage.onReset((runtime, window) => resets.push(`${runtime}/${window}`));
   const ledger = new UsageLedger({ db, problem: () => {}, now });
   /** One call of the runtime that cost `usd`, made now. */

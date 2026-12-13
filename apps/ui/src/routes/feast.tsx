@@ -103,12 +103,9 @@ export function FeastPage() {
     }
   }
 
-  async function toggleToday(on: boolean) {
-    qc.setQueryData(["feast"], await api<FeastState>("POST", "/api/feast/today", { on }));
-  }
-
-  async function toggleAlways(on: boolean) {
-    await api("PUT", "/api/settings", { alwaysFeasting: { enabled: on } });
+  /** Turn self-consumption on or off: with it on, boros starts eligible-risk cards by itself. */
+  async function setSelfConsumption(on: boolean) {
+    await api("PUT", "/api/settings", { selfConsumption: { mode: on ? "on" : "off" } });
     await feast.refetch();
   }
 
@@ -159,37 +156,28 @@ export function FeastPage() {
 
       <section className="mt-8 rounded-3xl bg-surface p-6">
         <div className="flex flex-wrap items-center gap-4">
-          <h2 className="text-lg font-semibold">Always Feasting</h2>
+          <h2 className="text-lg font-semibold">Self-consumption</h2>
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
-              checked={data?.alwaysFeasting.enabled ?? false}
-              onChange={(e) => void toggleAlways(e.target.checked)}
+              role="switch"
+              checked={data?.selfConsumption.mode === "on"}
+              aria-checked={data?.selfConsumption.mode === "on"}
+              onChange={(e) => void setSelfConsumption(e.target.checked)}
               className="h-5 w-5 accent-accent"
             />
-            Use leftover quota before each reset
+            {data?.selfConsumption.mode ?? "…"}
           </label>
         </div>
-        <p className="mt-2 text-muted">{data?.alwaysFeasting.reason}</p>
-        {data?.alwaysFeasting.nextStartAt && (
-          <p className="text-muted">
-            Planned start: {new Date(data.alwaysFeasting.nextStartAt).toLocaleTimeString()}
+        <p className="mt-2 text-sm text-muted">
+          While on, boros starts the ready cards of the eligible risks by itself, using the whole quota
+          window.
+        </p>
+        {data?.selfConsumption.reason && (
+          <p className="mt-2 text-muted" role="status">
+            Nothing starts: {data.selfConsumption.reason}
           </p>
         )}
-        <label className="mt-4 flex items-center gap-2 border-t border-border pt-4">
-          <input
-            type="checkbox"
-            checked={data?.alwaysFeasting.todayWeAreFeasting ?? false}
-            onChange={(e) => void toggleToday(e.target.checked)}
-            className="h-5 w-5 accent-accent"
-          />
-          <span>
-            <strong>Today we are feasting</strong>{" "}
-            <span className="text-muted">
-              — start even while you are active (the weekly reserve still applies)
-            </span>
-          </span>
-        </label>
       </section>
     </div>
   );

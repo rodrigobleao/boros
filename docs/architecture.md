@@ -155,7 +155,7 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   at least a day for another; a lesson refused 3 times (by the review, or by cancelling the card) is dropped. After a
   merge, each lesson file that got `lessons.consolidateAfter` lines since its last consolidation, or holds more than
   `lessons.maxLines`, gets a consolidation card of its own (`DOCS-N`, scoped to that file), unless one is open.
-- **Economy** (`feast/economy.ts`): pure policy over reported quota — eat stop and resume, Always Feasting, fair
+- **Economy** (`feast/economy.ts`): pure policy over reported quota — eat stop and resume, self-consumption, fair
   share of agent slots. It never starts an agent; the heart loop does.
 - **Provisioning** (`provisioning/`): creating repositories (hatch), registering existing ones (coil), reference
   checkouts and prey proposals. Called only when a head asks.
@@ -610,11 +610,13 @@ is cleared when the card's run ends.
 - Accounting is by **cost-equivalent** in the **current session window** of the runtime playing the fang role (5
   hours for Claude; whatever window a runtime reports, in the vendor-neutral `session` / `weekly` shape). The next free slot goes to the eating
   project furthest below its share; a project with nothing to start lends its share.
-- Eating stops at 90% of the window (configurable) and resumes automatically after the reset.
-- **Always Feasting** computes a start time: `reset − safety margin − remaining ÷ burn rate`. Until 10 burn samples
-  exist it assumes a conservative 3 hours. It only runs after 60 minutes without your activity (unless **Today we
-  are feasting** is on), keeps a 20% weekly reserve, and only takes low and medium risk cards. The start time is
-  recomputed every 10 minutes.
+- Eating uses the whole window: it pauses only when the window is full and resumes automatically after the reset
+  (`feast.stopAtUsage` no longer stops it, boros#1202).
+- **Self-consumption** (`selfConsumption.mode`, on or off) replaces Always Feasting: while on, every project not
+  eat-locked takes the ready cards whose risk is in `selfConsumption.eligibleRisks`, with no planned start, no
+  reserve of the session or weekly window and no stop threshold: known, unknown, stale or high usage never holds it
+  back (a refused window pauses the cards that hit it, as for any card). The Feast screen shows the mode with a switch
+  and, when nothing starts, the current reason; a notification is sent only when it starts or stops dispatching.
 - Parallelism is the number of independent ready cards, reduced on CPU or memory pressure, recent rate limits or a
   long merge queue, with a safety ceiling of 6. A long merge queue holds only new cards: cards a restart interrupted
   resume through it (they are often the queue's own entries, and only resuming them drains it).

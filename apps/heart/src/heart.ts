@@ -436,7 +436,6 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       d.db,
       this.hub,
       (e, t, b) => this.notify(e, t, b),
-      () => d.settings.get().alwaysFeasting.weeklyReserve,
       this.now,
       (runtime) => d.settings.get().runtimes[runtime]?.plan ?? "",
     );
