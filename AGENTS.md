@@ -68,3 +68,7 @@ on it like on any other project (it is registered as the `boros` project).
 - Runtimes report quota in the vendor-neutral shape (`session` and `weekly` windows); nothing outside a runtime
   adapter may assume a specific vendor's limits.
 - Projects must never depend on boros: nothing boros-specific is written into a project's repository.
+- Lessons live in `.claude/rules/lessons/` (ADR 0085): `general.md` loads in every session, `<area>.md` only for files
+  under its `paths:`. The heart writes them from agents' reports (area rules: the `lessons` setting); never edit them
+  in a card unless its write scope names them, and read an area's file when your work concerns it without touching
+  its paths.

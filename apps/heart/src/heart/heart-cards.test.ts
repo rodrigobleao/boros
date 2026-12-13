@@ -20,6 +20,8 @@ afterEach(stopHeart);
 
 describe("the lessons pull request", () => {
   const LESSONS = ".claude/rules/lessons.md";
+  /** The always-loaded lesson file: the defaults' area rules for project `app` place no test lesson in an area. */
+  const GENERAL = ".claude/rules/lessons/general.md";
   const BRANCH = "docs/LESSONS-1-lessons";
   const many = (n: number) => Array.from({ length: n }, (_, i) => `lesson ${i}`);
   const changes = '```boros-verdict\n{"verdict":"changes","findings":["a line holds a secret"]}\n```';
@@ -83,8 +85,8 @@ describe("the lessons pull request", () => {
     await t.eat();
     expect(t.status()).toBe("done");
     expect(t.backend.prs.at(-1)).toMatchObject({ card: "LESSONS-1", branch: BRANCH, merged: true });
-    expect(git(t.code, "diff", "--name-only", `main...${BRANCH}`).trim()).toBe(LESSONS);
-    const file = git(t.code, "show", `${BRANCH}:${LESSONS}`);
+    expect(git(t.code, "diff", "--name-only", `main...${BRANCH}`).trim()).toBe(GENERAL);
+    const file = git(t.code, "show", `${BRANCH}:${GENERAL}`);
     expect(file).toContain("- lesson 0 (APP-1)");
     expect(file).toContain("- lesson 9 (APP-1)");
     expect(t.fake.sessions.some((o) => o.instructions.includes("# LESSONS-1"))).toBe(true);
@@ -102,10 +104,10 @@ describe("the lessons pull request", () => {
     t.later(1);
     await t.eat();
     expect(t.status()).toBe("done");
-    expect(git(t.code, "show", `${BRANCH}:${LESSONS}`)).toContain("- remember Y (APP-1)");
+    expect(git(t.code, "show", `${BRANCH}:${GENERAL}`)).toContain("- remember Y (APP-1)");
   });
 
-  it("is not made for lessons the file already holds", async () => {
+  it("is not made for lessons the legacy file already holds", async () => {
     const t = await learned(["remember Y"]);
     mkdirSync(join(t.code, ".claude/rules"), { recursive: true });
     writeFileSync(join(t.code, LESSONS), "# Lessons learned\n\n- Remember Y. (APP-9)\n");
@@ -114,6 +116,27 @@ describe("the lessons pull request", () => {
     t.later(24);
     await t.eat();
     expect(t.lessonCards()).toHaveLength(0);
+  });
+
+  it("is not made for lessons an area file already holds", async () => {
+    const t = await learned(["remember Y"]);
+    mkdirSync(join(t.code, ".claude/rules/lessons"), { recursive: true });
+    writeFileSync(join(t.code, GENERAL), "# Lessons learned\n\n- Remember Y. (APP-9)\n");
+    git(t.code, "add", "-A");
+    git(t.code, "commit", "-qm", "lessons");
+    t.later(24);
+    await t.eat();
+    expect(t.lessonCards()).toHaveLength(0);
+  });
+
+  it("writes a lesson into the file of the area the settings' rules give it", async () => {
+    const t = await learned(["Seed the fixture before each run"]);
+    t.later(24);
+    await t.eat();
+    expect(t.status()).toBe("done");
+    const tests = ".claude/rules/lessons/tests.md";
+    expect(git(t.code, "diff", "--name-only", `main...${BRANCH}`).trim()).toBe(tests);
+    expect(git(t.code, "show", `${BRANCH}:${tests}`)).toContain("- Seed the fixture before each run (APP-1)");
   });
 
   it("is closed when the review refuses it, and tried again a day later", async () => {

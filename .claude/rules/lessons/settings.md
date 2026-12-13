@@ -1,0 +1,23 @@
+---
+paths:
+  - "packages/shared/src/settings.ts"
+  - "packages/shared/src/settings/**"
+  - "brain/defaults.yaml"
+  - "brain/defaults.d/**"
+  - "apps/heart/src/settings/**"
+---
+
+# Lessons learned: settings
+
+Short rules learned while working on this area of the project. Keep each one specific and actionable; remove it
+when it is no longer true.
+
+- zod 4 z.record(z.enum(...), V) requires every key: adding an EventName needs a default level for it in brain/defaults.yaml (HEART-38)
+- Settings → Models renders every RuntimeConfig field generically (routes/settings.tsx leaves): a new runtime setting needs only the schema and brain/defaults.yaml to appear in the UI (FIX-90)
+- apps/heart server tests can build a real SettingsStore from brain/defaults.yaml (see server/ai-list.test.ts) and pass a partial fake Heart with only sessions.cooldowns and usage to createApp (UI-17)
+- A new key in SettingsSchema.runtimes needs a zod .default(...): settings.test.ts builds a defaults file from legacy-defaults.yaml, which lacks it (HEART-55)
+- Settings are parsed by SettingsSchema in packages/shared/src/settings.ts (zod strips unknown keys): a new brain/defaults.yaml section needs that file in the card's write scope (HEART-64)
+- Settings fields added to an existing SettingsSchema section need their own .default(...) so a settings file with the older section still parses (HEART-125)
+- The Settings page renders a list of objects as one text field and saves it back as a string: shape a new settings list of objects as a record keyed by name (FIX-229)
+- matrix.test.ts and settings.test.ts compare every default routing cell with the legacy AI list: changing any default chain in brain/defaults.yaml needs both test files in the card's write scope (HEART-171)
+- A settings section is packages/shared/src/settings/<section>.ts plus brain/defaults.d/<section>.yaml plus one line in SETTINGS_SECTIONS; until brain/defaults.yaml is retired, mirror every default there too (defaults-loader.test.ts fails otherwise) (HEART-175)

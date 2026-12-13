@@ -40,8 +40,13 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 A change of behaviour updates the docs that describe it, in the same pull request. boros adds the docs that mention
 what your card touches to your write scope, when the card starts and again from your diff, and lists them under
 "Docs this card must keep true": update whatever your change makes untrue. Drift your own change causes is never a
-finding: boros files no follow-up card for it and asks you to fix it here. `.claude/rules/lessons.md` stays the
-heart's.
+finding: boros files no follow-up card for it and asks you to fix it here. The lesson files
+(`.claude/rules/lessons/`) stay the heart's.
+
+The project's lessons are split by area (ADR 0085): `.claude/rules/lessons/general.md` is loaded in every session, and
+each `.claude/rules/lessons/<area>.md` only while you read files under its `paths:`. When your card concerns an area
+whose files you do not read (a setting, a test helper, a protocol), list `.claude/rules/lessons/` and read that area's
+file yourself before you start.
 
 An accepted ADR is never edited, not even its status. When your change contradicts one (and the card or a decision
 allows it), write a new ADR in the same folder that supersedes it and links to it, and ask for its path with `"scope"`
@@ -257,9 +262,10 @@ changes the card's scope, say it is a new request and ask them to send it to the
 
 Report what you learned that would have prevented a mistake, as specific, actionable one-liners:
 - `"scope": "project"` — true only for this project (a command, a quirk of its API). The heart keeps it and
-  proposes it, with other cards' lessons, in a lessons pull request that adds them to the project's
-  `.claude/rules/lessons.md` (once 10 wait or a day after the first, while the project is eating). Never edit
-  that file in your card unless its write scope names it.
+  proposes it, with other cards' lessons, in a lessons pull request that adds each to the project's lesson file of
+  its area, `.claude/rules/lessons/<area>.md` or `general.md` (once 10 wait or a day after the first, while the
+  project is eating). Name the file or folder a lesson is about: that is how it reaches its area. Never edit those
+  files in your card unless its write scope names them.
 - `"scope": "general"` — true for any project with a given stack; list the stack tags in `applies`. It becomes a
   proposal for the boros prey.
 

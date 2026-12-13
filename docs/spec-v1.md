@@ -44,7 +44,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | --- | --- |
 | 11 | There is **no boros-specific repository or file** in a project. A project is used as it is; adopting it (`coil`) changes nothing. |
 | 12 | Agents run with the project's own settings loaded natively (Claude Agent SDK `settingSources: ["project"]`; Codex reads `AGENTS.md`), exactly like a person running Claude Code in the repository. boros adds only its own rules and the card brief. |
-| 13 | Where knowledge lives: `AGENTS.md` (+ `CLAUDE.md` importing it), `.claude/rules/`, `.claude/skills/`, `docs/adr/` (or the project's existing decision log), contracts in code; card reports and handoffs as comments on the card's issue; project lessons in `.claude/rules/lessons.md`. Every change to these files goes through a card and a pull request. |
+| 13 | Where knowledge lives: `AGENTS.md` (+ `CLAUDE.md` importing it), `.claude/rules/`, `.claude/skills/`, `docs/adr/` (or the project's existing decision log), contracts in code; card reports and handoffs as comments on the card's issue; project lessons in `.claude/rules/lessons/` by area (ADR 0085). Every change to these files goes through a card and a pull request. |
 
 ### Prey and skills
 
@@ -56,7 +56,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | 17 | Third-party skills are prey items pinned by commit SHA; review before adopting and on every update. |
 | 17b | **Recipes** are reference implementations pinned by `repo@sha` with a `RECIPE.md` (purpose, invariants, adaptation points, dependencies, tests). `strike` ports a recipe or any repository you name: study the reference, interview only on divergences, plan cards whose fangs read the reference and adapt it to the project. `milk` extracts a recipe from a project into the prey. |
 | 18 | Single `interview` skill (= lick) with architecture / feature / bug checklists loaded by depth. The interview lives in the head conversation, which survives restarts (the new head is seeded with the previous one). |
-| 18b | **Lessons in two levels**: project lessons are kept by the heart and added to `.claude/rules/lessons.md` by a periodic lessons PR (`LESSONS-N`, Revision 3); general lessons become a high-risk card in `boros-prey` that adds or updates a prey guideline, so they reach other projects through adoption. |
+| 18b | **Lessons in two levels**: project lessons are kept by the heart and added to the lesson file of their area under `.claude/rules/lessons/` by a periodic lessons PR (`LESSONS-N`, Revision 3, ADR 0085); general lessons become a high-risk card in `boros-prey` that adds or updates a prey guideline, so they reach other projects through adoption. |
 
 ### Execution
 

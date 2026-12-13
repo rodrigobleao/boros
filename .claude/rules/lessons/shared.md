@@ -1,0 +1,16 @@
+---
+paths:
+  - "packages/shared/**"
+---
+
+# Lessons learned: shared
+
+Short rules learned while working on this area of the project. Keep each one specific and actionable; remove it
+when it is no longer true.
+
+- Card statuses are backlog, ready, in_progress, review, needs_decision, blocked, awaiting_approval, done, cancelled (packages/shared CARD_STATUSES): there is no 'running' status (HEART-46)
+- A new audited head action needs AUDITED_ACTIONS in packages/shared/src/domain.ts (not protocol.ts) in the card's write scope (FIX-47)
+- NOTIFICATION_KIND_OF in packages/shared/src/domain.ts is keyed by every EventName: adding an event needs its kind there (UI-27)
+- packages/shared has no DOM or Node lib in its tsconfig: `URL` does not typecheck there, so validate URLs with a regex (or z.url) instead (HEART-57)
+- Card.parse fills priorityCritical: false when it is absent, and normalizeCardPriority lets that flag win: set a card's priority with withCardPriority (packages/shared), never priority alone (HEART-82)
+- Adding an event kind means changing packages/shared/src/events.ts (EVENT_DATA), and a new settings section means changing packages/shared/src/settings.ts: ask for both up front when a card records events or reads new settings (HEART-98)
