@@ -229,3 +229,18 @@ describe("live updates of an open modal", () => {
     expect(changesCardDetails(message("s2"), "app", "s1")).toBe(false);
   });
 });
+
+describe("a card's id in the details", () => {
+  const issue = (singleRepo: boolean) =>
+    cardSections({ ...card(), id: "web#12" }, singleRepo)
+      .flatMap((s) => s.fields)
+      .find((f) => f.label === "ID")?.values;
+
+  it("shows #number in a single-repo project", () => {
+    expect(issue(true)).toEqual(["#12"]);
+  });
+
+  it("shows repo#number in a multi-repo project", () => {
+    expect(issue(false)).toEqual(["web#12"]);
+  });
+});

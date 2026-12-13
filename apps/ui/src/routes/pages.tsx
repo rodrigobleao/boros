@@ -1,6 +1,12 @@
-import type { BacklogLane, Card, InboxNotification, SessionInfo } from "@boros/shared";
+import {
+  type BacklogLane,
+  type Card,
+  type InboxNotification,
+  resolveCardRef,
+  type SessionInfo,
+} from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Link, Navigate, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { ApprovalBatch, useTrain } from "../components/ApprovalBatch";
 import { ModelChip } from "../components/BiteSplit";
@@ -455,7 +461,9 @@ export function CardItem({
       </div>
       <p className="mt-1 font-semibold">
         {card.title}{" "}
-        {reasonNote(card) && <InfoTip text={reasonNote(card) ?? ""} label={`Why ${shown(card.id)} stopped`} />}
+        {reasonNote(card) && (
+          <InfoTip text={reasonNote(card) ?? ""} label={`Why ${shown(card.id)} stopped`} />
+        )}
       </p>
       {(attempt || (card.attemptStartedAt && inProgress(card))) && (
         <p className="mt-1 flex items-center gap-2">

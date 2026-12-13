@@ -34,7 +34,11 @@ export function notificationActions(
   if (n.kind === "digest") return [{ to: "digest", label: "Open the digest", project }];
   const session = fangOf(n.url);
   const named = notificationCard(n);
-  const card = named ? cards.find((c) => c.id === named || c.alias === named || (named.startsWith("#") && c.id.endsWith(named))) : undefined;
+  const card = named
+    ? cards.find(
+        (c) => c.id === named || c.alias === named || (named.startsWith("#") && c.id.endsWith(named)),
+      )
+    : undefined;
   const actions: NotificationAction[] = [
     session
       ? { to: "fang", label: "Open chat", project, session }

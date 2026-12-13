@@ -81,3 +81,17 @@ describe("asking the head to edit a card", () => {
     });
   });
 });
+
+describe("the lick message of an issue card", () => {
+  it("names a single-repo project's card as #number", async () => {
+    const deps = fakes();
+    await lickCard("app", { id: "app#22", title: "Lick button" }, deps, true);
+    expect(deps.request.mock.calls[0]?.[2]).toEqual({ message: "lick #22: Lick button" });
+  });
+
+  it("names a multi-repo project's card as repo#number", async () => {
+    const deps = fakes();
+    await lickCard("app", { id: "app#22", title: "Lick button" }, deps, false);
+    expect(deps.request.mock.calls[0]?.[2]).toEqual({ message: "lick app#22: Lick button" });
+  });
+});

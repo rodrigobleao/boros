@@ -74,3 +74,19 @@ describe("opening a notification", () => {
     expect(parseBoardSearch({ card: "x APP-1" })).toEqual({});
   });
 });
+
+describe("a notification about an issue card", () => {
+  it("finds the card named as #number", () => {
+    const note = n({ title: "#12 blocked" });
+    expect(notificationCard(note)).toBe("#12");
+    expect(labels(note, [{ id: "web#12", status: "blocked" }])).toEqual([
+      "Open chat",
+      "Open card web#12",
+      "retry web#12",
+    ]);
+  });
+
+  it("finds the card named as repo#number", () => {
+    expect(notificationCard(n({ title: "web#12 blocked" }))).toBe("web#12");
+  });
+});

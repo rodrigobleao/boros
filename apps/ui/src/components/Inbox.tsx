@@ -1,10 +1,11 @@
-import type { InboxNotification, InboxPage } from "@boros/shared";
+import { displayCardRefs, type InboxNotification, type InboxPage } from "@boros/shared";
 import { keepPreviousData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useRef, useState } from "react";
 import { api, enablePush } from "../lib/api";
 import { filterGroups, type InboxSearch, inboxPath, toggleFilter, toolbarMove } from "../lib/inbox";
+import { useSingleRepo } from "../lib/project";
 
 export const INBOX_HEADING = "inbox-heading";
 export const inboxItemId = (id: string): string => `notification-${id}`;
@@ -68,6 +69,7 @@ function Filters({
 }
 
 function Item({ n, search }: { n: InboxNotification; search: InboxSearch }) {
+  const single = useSingleRepo(n.project ?? undefined);
   return (
     <li className={clsx(!n.read && "border-l-4 border-accent")}>
       <Link
@@ -79,8 +81,10 @@ function Item({ n, search }: { n: InboxNotification; search: InboxSearch }) {
         className="block px-4 py-3 hover:bg-highlight hover:text-hover transition-colors"
       >
         {!n.read && <span className="sr-only">Unread: </span>}
-        <span className={clsx("block break-words", !n.read && "font-semibold")}>{n.title}</span>
-        <span className="line-clamp-2 break-words text-sm">{n.body}</span>
+        <span className={clsx("block break-words", !n.read && "font-semibold")}>
+          {displayCardRefs(n.title, single)}
+        </span>
+        <span className="line-clamp-2 break-words text-sm">{displayCardRefs(n.body, single)}</span>
         <span className="block text-xs text-muted">
           {new Date(n.at).toLocaleString()}
           {n.project && ` · ${n.project}`} · {n.level.replace("_", " ")} · {n.pushed ? "pushed" : "silent"}

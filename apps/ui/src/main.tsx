@@ -22,6 +22,7 @@ import { FeastPage } from "./routes/feast";
 import {
   ApprovalsPage,
   BoardPage,
+  CardRedirect,
   DigestPage,
   FangPage,
   HeadChatPage,
