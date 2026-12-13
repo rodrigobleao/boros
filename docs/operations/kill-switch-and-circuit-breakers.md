@@ -51,7 +51,13 @@ project's digest. `GET /api/safety` returns the global and per-project kill swit
 - After the cool-down (30 minutes) the breaker is half-open: exactly one card that touches the failing area starts,
   the smallest low-risk Ready card that does (smallest token budget, then fewest write-scope entries, then oldest);
   when no such card is Ready, the first card that starts is the try. Its merge closes the breaker; its failure opens
-  it again with double the cool-down, up to 4 hours.
+  it again with double the cool-down, up to 4 hours. A try whose CI stays red on the breaker's failing test (one of
+  the tests that opened it) cannot pass until that test is fixed: once it has been red on it for the cool-down, it
+  counts as failed the same way, and the breaker's one try is free again after the doubled cool-down (FIX-265). While
+  a card holds the try, `cardHold` names it, and its red failing test with when it counts as failed.
+- The FIX card the diagnosis filed for a failing test (titled `Breaker: a test fails on several cards: <test>`) is
+  never held by the breaker, open or half-open, and does not take the half-open try from another card: it fixes what
+  holds the others (FIX-265).
 - `POST /api/safety/breakers/<project>/close` closes it by hand.
 - An open or half-open breaker is also a signal of the [detector registry](../architecture.md#detector-registry): the
   heart's log names it once when it opens and once when it closes.

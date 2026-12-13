@@ -482,3 +482,97 @@ describe("an open breaker's hold, scoped to its failing area (FIX-249)", () => {
     expect(t.s.breakers.view("app").state).toBe("closed");
   });
 });
+
+describe("a half-open try that cannot pass, and the fix card it waits on (FIX-265)", () => {
+  type Held = Parameters<Safety["cardHold"]>[1];
+  const TEST = "src/heart/quota-reset-boundary.test.ts > a quota refusal > retries";
+  const held = (id: string, writeScope: string[], extra: Partial<Held> = {}): Held => ({
+    id,
+    repo: "app",
+    writeScope,
+    risk: "low",
+    tokenBudget: 300_000,
+    createdAt: "2026-12-12T09:00:00Z",
+    ...extra,
+  });
+  /** 2026-12-12: the same test failed on two cards and the breaker opened, then went half-open with FIX-211 as its try. */
+  function halfOpenWithTrial() {
+    const t = safety();
+    for (const id of ["A-1", "A-2"])
+      t.s.verdict("app", { id, repo: "app", writeScope: [`src/${id}/**`] }, code(TEST));
+    const openedAt = t.s.breakers.view("app").openedAt ?? "";
+    t.s.breakers.diagnosed(
+      "app",
+      openedAt,
+      { kind: "same_test", summary: "Diagnosis: x", action: "Action: FIX-263 fixes the test" },
+      null,
+    );
+    t.later(30 * MIN);
+    const trial = held("FIX-211", ["src/heart/**"]);
+    t.s.started("app", trial.id, trial, [trial]);
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "half_open", trial: "FIX-211" });
+    return t;
+  }
+  const fixCard = (title = `Breaker: a test fails on several cards: ${TEST}`) =>
+    held("FIX-263", ["src/heart/quota-reset-boundary.test.ts"], { title, type: "fix", tokenBudget: 150_000 });
+
+  it("counts a try that stays red on the failing test as failed after the cool-down, freeing the try", () => {
+    const t = halfOpenWithTrial();
+    t.s.verdict("app", { id: "FIX-211", repo: "app" }, code(TEST, "src/other.test.ts > o"));
+    t.later(30 * MIN - 1);
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "half_open", trial: "FIX-211" });
+    t.later(1);
+    const v = t.s.breakers.view("app");
+    expect(v).toMatchObject({ state: "open", trial: null });
+    expect(v.cause).toMatch(/^FIX-211, its half-open try, failed src\/heart\/quota-reset-boundary/);
+    // A failed try doubles the cool-down; after it another card is the try.
+    expect((Date.parse(v.halfOpenAt ?? "") - Date.parse(v.openedAt ?? "")) / MIN).toBe(60);
+    t.later(60 * MIN);
+    const next = held("APP-9", ["src/heart/**"]);
+    t.s.started("app", next.id, next, [next]);
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "half_open", trial: "APP-9" });
+  });
+
+  it("keeps waiting on a try that is red on another test, or green again", () => {
+    const t = halfOpenWithTrial();
+    t.s.verdict("app", { id: "FIX-211", repo: "app" }, code("src/other.test.ts > o"));
+    t.later(60 * MIN);
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "half_open", trial: "FIX-211" });
+    t.s.verdict("app", { id: "FIX-211", repo: "app" }, code(TEST));
+    t.later(10 * MIN);
+    t.s.ci("app", "FIX-211", "success");
+    t.later(60 * MIN);
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "half_open", trial: "FIX-211" });
+  });
+
+  it("starts the FIX card filed for the failing test while open and while half-open with another try", () => {
+    const open = safety();
+    for (const id of ["A-1", "A-2"]) open.s.verdict("app", { id, repo: "app" }, code(TEST));
+    expect(open.s.breakers.view("app").state).toBe("open");
+    const fix = fixCard();
+    expect(open.s.cardHold("app", fix, [fix])).toBeNull();
+
+    const t = halfOpenWithTrial();
+    expect(t.s.cardHold("app", fix, [fix])).toBeNull();
+    // Starting does not take the try from FIX-211.
+    t.s.started("app", fix.id, fix, [fix]);
+    expect(t.s.breakers.view("app").trial).toBe("FIX-211");
+    // Any other card touching the area still waits.
+    const other = held("APP-5", ["src/heart/**"]);
+    expect(t.s.cardHold("app", other, [other])).not.toBeNull();
+    const unrelated = fixCard("Breaker: a test fails on several cards: src/x.test.ts > x");
+    expect(t.s.cardHold("app", unrelated, [unrelated])).not.toBeNull();
+  });
+
+  it("names the half-open try, and its red failing test, when cardHold holds a card", () => {
+    const t = halfOpenWithTrial();
+    const other = held("APP-5", ["src/heart/**"]);
+    expect(t.s.cardHold("app", other, [other])).toMatch(
+      /^circuit breaker: its circuit breaker is half-open: FIX-211 is its one try/,
+    );
+    t.s.verdict("app", { id: "FIX-211", repo: "app" }, code(TEST));
+    expect(t.s.cardHold("app", other, [other])).toMatch(
+      /FIX-211 is its one try, red on src\/heart\/quota-reset-boundary\.test\.ts .* since .* \(it counts as failed at 2026-12-10T11:00:00\.000Z\)/,
+    );
+  });
+});
