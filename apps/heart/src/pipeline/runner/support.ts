@@ -177,8 +177,8 @@ export const NO_CHECKS_POLLS = 6;
 
 export interface RunnerDeps {
   db: Db;
-  /** The event log the card timeline's phases are appended to (HEART-165); absent, the runner opens one on `db`. */
-  events?: EventLog;
+  /** The event log the card timeline's phases are appended to (HEART-165): the heart's, so its listeners and clock apply. */
+  events: EventLog;
   backend: CardsBackend;
   sessions: SessionManager;
   settings: SettingsStore;

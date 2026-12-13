@@ -1,7 +1,6 @@
 import type { Card, Project } from "@boros/shared";
 import { cardHistory } from "../attempts/history";
 import { CardAttempts } from "../attempts/record";
-import { EventLog } from "../events/log";
 import { mixins } from "../heart/mixins";
 import { type FangReport, findingText } from "../sessions/protocol";
 import type { SweepService } from "../sweep/service";
@@ -163,7 +162,7 @@ export class CardRunner extends mixins<RunnerMethods>(
     this.attempts = new CardAttempts(d.db);
     this.phases = new CardPhases(
       d.db,
-      d.events ?? new EventLog(d.db),
+      d.events,
       (project, card) => cardHistory(d.db, project, card).attempts.length,
       (e) => d.notify("heart.problem", "Could not record a card phase", errorText(e)),
     );
