@@ -6,6 +6,18 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.44] - 2026-12-13
+
+### Added
+
+- The board shows when a card in progress or review is not moving, and what it waits for (UI-54)
+
+### Fixed
+
+- Breaker: a test fails on several cards: src/heart/quota-reset-boundary.test.ts > a quota refusal at the moment the window resets (FIX-253) > retries a refusal right after a usage.reset a minute later, (FIX-263)
+- Turn on reading cards by issue reference (FIX-211)
+- A head's batch stalls on one failure: set_priority is all-or-nothing, unrelated actions are chained to it, and nobody re-sends (FIX-242)
+
 ## [0.4.43] - 2026-12-12
 
 ### Added
