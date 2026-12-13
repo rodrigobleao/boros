@@ -49,13 +49,12 @@ function eatReason(ctx: InspectorContext, slug: string, card: Card): string | nu
   if (ctx.scheduling.allows(slug, card)) return null;
   const eat = eatOf(ctx, slug);
   if (eat.state === "paused") return `eat paused${eat.reason ? `: ${eat.reason}` : ""}`;
-  const af = ctx.settings().alwaysFeasting;
+  if (ctx.settings().feast.eatLocked.includes(slug)) return "the project is eat-locked (feast.eatLocked)";
+  const sc = ctx.settings().selfConsumption;
   const risk = effectiveRisk(card, slug, ctx.settings());
-  if (af.enabled && af.eligibleRisks.includes(risk))
-    return "eat is off; only Always Feasting may start it, when its plan says so";
-  return af.enabled
-    ? `eat is off, and Always Feasting does not take ${risk}-risk cards`
-    : "eat is off (nothing is eating this project)";
+  return sc.mode === "on"
+    ? `eat is off, and self-consumption does not take ${risk}-risk cards`
+    : "eat is off (nothing is eating this project, and self-consumption is off)";
 }
 
 interface Verdict {
@@ -281,23 +280,23 @@ const inspectMergeQueue = defineTool({
 const inspectEat = defineTool({
   name: "inspect_eat",
   description:
-    "Show for each project whether eat is on, paused or off and why, and whether Always Feasting is on (and whether today is a Feast day).",
+    "Show for each project whether eat is on, paused or off and why, and whether self-consumption is on (and which risks it takes).",
   input: { project },
   run(ctx, input) {
     const slugs = reachable(ctx, input.project);
     if (typeof slugs === "string") return slugs;
-    const af = ctx.settings().alwaysFeasting;
-    const today = ctx.db.kvGet("feast.today") === ctx.now().toISOString().slice(0, 10);
+    const sc = ctx.settings().selfConsumption;
+    const on = sc.mode === "on";
     const lines = [
-      `Always Feasting: ${af.enabled ? "on" : "off"}${af.enabled ? ` (eligible risks: ${af.eligibleRisks.join(", ") || "none"})` : ""}; today ${today ? "is" : "is not"} marked a Feast day.`,
+      `Self-consumption: ${sc.mode}${on ? ` (eligible risks: ${sc.eligibleRisks.join(", ") || "none"})` : ""}.`,
     ];
     for (const slug of slugs) {
       const eat = eatOf(ctx, slug);
       const why =
         eat.reason ??
         (eat.state === "idle"
-          ? af.enabled
-            ? "not eating; Always Feasting may still start cards"
+          ? on
+            ? "not eating; self-consumption still starts eligible cards"
             : "nothing asked it to eat"
           : eat.state === "eating"
             ? "eating until the backlog is done or quota stops it"

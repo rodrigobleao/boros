@@ -22,14 +22,10 @@ function setup(resetsAt: string) {
     userFile: join(home, "settings.yaml"),
     changelogFile: join(home, "changelog.jsonl"),
   });
+  // Eats alone: self-consumption, on by default, would make every project hungry.
+  settings.update({ selfConsumption: { mode: "off" } });
   const now = () => NOW;
-  const usage = new UsageTracker(
-    db,
-    new Hub(),
-    () => {},
-    () => 0,
-    now,
-  );
+  const usage = new UsageTracker(db, new Hub(), () => {}, now);
   const economy = new Economy({ db, settings, usage, notify: () => {}, now });
   // The last reading of the session window, taken when it was used up.
   usage.onRateLimit(economy.runtime(), {
@@ -77,13 +73,7 @@ describe("usage across a restart of the heart", () => {
       changelogFile: join(home, "changelog.jsonl"),
     });
     const now = () => NOW;
-    const before = new UsageTracker(
-      db,
-      new Hub(),
-      () => {},
-      () => 0,
-      now,
-    );
+    const before = new UsageTracker(db, new Hub(), () => {}, now);
     const runtime = new Economy({ db, settings, usage: before, notify: () => {}, now }).runtime();
     before.onRateLimit(runtime, {
       type: "rate_limit",
@@ -96,13 +86,7 @@ describe("usage across a restart of the heart", () => {
     });
 
     // A new heart: a new tracker on the same database.
-    const after = new UsageTracker(
-      db,
-      new Hub(),
-      () => {},
-      () => 0,
-      now,
-    );
+    const after = new UsageTracker(db, new Hub(), () => {}, now);
     // The reading is kept; its reset time passed, so its use reads as unknown since then.
     expect(after.get(runtime).session).toMatchObject({
       usedPct: null,
@@ -126,16 +110,12 @@ function clocked(start = NOW) {
     userFile: join(home, "settings.yaml"),
     changelogFile: join(home, "changelog.jsonl"),
   });
+  // Eats alone: self-consumption, on by default, would make every project hungry.
+  settings.update({ selfConsumption: { mode: "off" } });
   let at = start.getTime();
   const now = () => new Date(at);
   const sent: string[] = [];
-  const usage = new UsageTracker(
-    db,
-    new Hub(),
-    (e) => sent.push(e),
-    () => 0,
-    now,
-  );
+  const usage = new UsageTracker(db, new Hub(), (e) => sent.push(e), now);
   const economy = new Economy({ db, settings, usage, notify: (e) => sent.push(e), now });
   const runtime = economy.runtime();
   const read = (resetsAt: string, utilization: number | null, rejected = false) =>
@@ -257,11 +237,9 @@ describe("an eat paused for quota tries one card every quotaRetryMinutes", () =>
     expect(t.economy.hungry("app")).toBe(false);
   });
 
-  it("does not spend the reserve the user kept below 100%", () => {
+  it("resumes instead of trying below 100%: the eat uses the whole window", () => {
     const t = paused(0.95);
-    t.advance(15);
-    t.economy.assess(["app"], 0);
-    expect(t.economy.hungry("app")).toBe(false);
+    expect(t.economy.eatState("app").state).toBe("eating");
   });
 });
 
@@ -292,28 +270,146 @@ describe("windows whose reading expired", () => {
     t.economy.assess(["app"], 0);
     expect(t.economy.eatState("app").state).toBe("eating");
   });
+});
 
-  it("keeps Always Feasting off while the weekly reading has expired", () => {
+describe("eats use the whole window", () => {
+  it("keeps eating at a usage above the old stop threshold, and pauses only at 100%", () => {
     const t = clocked();
-    t.settings.update({ alwaysFeasting: { enabled: true } });
-    t.usage.onRateLimit(t.runtime, {
-      type: "rate_limit",
-      window: "weekly",
-      windowMinutes: 10080,
-      utilization: 0.2,
-      resetsAt: "2026-12-05T14:00:00Z",
-      rejected: false,
-      source: "rate_limit_event",
-    });
+    t.settings.update({ feast: { stopAtUsage: 0.5 } });
+    t.economy.setEat("app", "eating", null);
+    t.read("2026-12-05T17:00:00Z", 0.95);
+    t.economy.assess(["app"], 0);
+    expect(t.economy.eatState("app").state).toBe("eating");
+    t.read("2026-12-05T17:00:00Z", 1);
+    t.economy.assess(["app"], 0);
+    expect(t.economy.eatState("app")).toEqual({ state: "paused", reason: "usage" });
+  });
+});
+
+describe("self-consumption", () => {
+  const low = Card.parse({
+    ...newCard("APP-1"),
+    project: "app",
+    risk: "low",
+    status: "ready",
+    createdAt: "2026-12-05T00:00:00Z",
+  });
+  const high = Card.parse({
+    ...newCard("APP-2"),
+    project: "app",
+    risk: "high",
+    status: "ready",
+    createdAt: "2026-12-05T00:00:00Z",
+  });
+
+  /** A clocked economy with self-consumption on, taking only low-risk cards. */
+  function selfConsuming() {
+    const t = clocked();
+    t.settings.update({ selfConsumption: { mode: "on", eligibleRisks: ["low"] } });
+    return t;
+  }
+
+  const takes = (t: ReturnType<typeof clocked>) => t.economy.hungry("app") && t.economy.eligible("app")(low);
+
+  it("takes eligible-risk cards while session and weekly usage are unknown", () => {
+    const t = selfConsuming();
+    t.economy.assess(["app"], 0);
+    expect(takes(t)).toBe(true);
+    expect(t.economy.eligible("app")(high)).toBe(false);
+  });
+
+  it("takes eligible-risk cards while session and weekly usage are known and low", () => {
+    const t = selfConsuming();
+    t.read("2026-12-05T17:00:00Z", 0.1);
+    t.usage.onRateLimit(t.runtime, weekly(0.1, "2026-12-09T00:00:00Z"));
+    t.economy.assess(["app"], 0);
+    expect(takes(t)).toBe(true);
+  });
+
+  it("takes eligible-risk cards while session and weekly usage are high: no reserve holds them back", () => {
+    const t = selfConsuming();
+    t.settings.update({ feast: { stopAtUsage: 0.5 } });
+    t.read("2026-12-05T17:00:00Z", 0.97);
+    t.usage.onRateLimit(t.runtime, weekly(0.99, "2026-12-09T00:00:00Z"));
+    t.economy.assess(["app"], 0);
+    expect(takes(t)).toBe(true);
+  });
+
+  it("takes eligible-risk cards while session and weekly readings are stale", () => {
+    const t = selfConsuming();
+    t.usage.onRateLimit(t.runtime, weekly(0.95, "2026-12-05T14:00:00Z"));
+    t.read("2026-12-05T14:00:00Z", 0.95);
     t.advance(60);
-    t.read("2026-12-05T18:00:00Z", 0.3);
+    expect(t.usage.get(t.runtime).weekly.unknownSince).not.toBeNull();
+    expect(t.usage.get(t.runtime).session.unknownSince).not.toBeNull();
+    t.economy.assess(["app"], 0);
+    expect(takes(t)).toBe(true);
+  });
+
+  it("takes nothing by itself when off", () => {
+    const t = clocked();
+    t.economy.assess(["app"], 0);
+    expect(t.economy.hungry("app")).toBe(false);
+  });
+
+  it("notifies only when it starts or stops dispatching", () => {
+    const t = clocked();
+    t.economy.assess(["app"], 0);
+    t.economy.assess(["app"], 0);
+    t.settings.update({ selfConsumption: { mode: "on" } });
+    t.economy.assess(["app"], 0);
+    t.read("2026-12-05T17:00:00Z", 0.99);
+    t.economy.assess(["app"], 0);
+    t.settings.update({ selfConsumption: { mode: "off" } });
+    t.economy.assess(["app"], 0);
+    t.economy.assess(["app"], 0);
+    expect(t.sent.filter((e) => e.startsWith("feasting."))).toEqual([
+      "feasting.started",
+      "feasting.finished",
+    ]);
+  });
+
+  it("shows its mode on the Feast view, and why nothing starts", () => {
+    const t = clocked();
+    const agents: { running: number; allowed: number; limitedBy: string | null } = {
+      running: 0,
+      allowed: 4,
+      limitedBy: null,
+    };
     const plan = t.economy.assess(["app"], 0);
-    expect(plan.shouldRun).toBe(false);
-    expect(plan.reason).toBe(
-      "weekly usage unknown since 2026-12-05T14:00:00.000Z: cannot keep the weekly reserve safely",
+    const view = (startable: boolean, a = agents) =>
+      t.economy.view(
+        t.economy.states(["app"], () => startable),
+        () => [],
+        a,
+        plan,
+      ).selfConsumption;
+    expect(view(true)).toEqual({
+      mode: "off",
+      reason: "self-consumption is off: cards start only through eat and bite",
+    });
+    t.settings.update({ selfConsumption: { mode: "on", eligibleRisks: ["low", "medium"] } });
+    expect(view(true)).toEqual({ mode: "on", reason: null });
+    expect(view(false)).toEqual({ mode: "on", reason: "no ready card of an eligible risk (low, medium)" });
+    expect(view(false, { running: 1, allowed: 4, limitedBy: null }).reason).toBeNull();
+    expect(view(true, { running: 0, allowed: 0, limitedBy: "memory" }).reason).toBe(
+      "no agent slot free: memory",
     );
   });
 });
+
+/** A weekly reading of the session runtime. */
+function weekly(utilization: number, resetsAt: string) {
+  return {
+    type: "rate_limit" as const,
+    window: "weekly" as const,
+    windowMinutes: 10080,
+    utilization,
+    resetsAt,
+    rejected: false,
+    source: "rate_limit_event" as const,
+  };
+}
 
 /** A tracker on a moving clock that records each notification and how much boros consumed (HEART-35). */
 function announcing(db = new Db(":memory:"), start = NOW) {
@@ -326,7 +422,6 @@ function announcing(db = new Db(":memory:"), start = NOW) {
       db,
       new Hub(),
       (event, title, body) => notes.push({ event, title, body }),
-      () => 0,
       now,
       () => "",
       random,
@@ -492,7 +587,7 @@ describe("an eat-locked project (FIX-232)", () => {
     expect(t.sent).not.toContain("eat.resumed");
   });
 
-  it("takes no agent slot from Feast, a quota try or Always Feasting", () => {
+  it("takes no agent slot from Feast, a quota try or self-consumption", () => {
     const t = locked();
     t.read("2026-12-05T17:00:00Z", 1, true);
     t.economy.setEat("app", "paused", "usage");
@@ -500,8 +595,7 @@ describe("an eat-locked project (FIX-232)", () => {
     t.advance(15);
     t.economy.assess(["app"], 0);
     expect(t.economy.hungry("app")).toBe(false);
-    // Always Feasting running for every project (its plan is tested on its own).
-    Object.assign(t.economy, { feastingActive: true });
+    t.settings.update({ selfConsumption: { mode: "on" } });
     expect(t.economy.hungry("app")).toBe(false);
     expect(t.economy.hungry("web")).toBe(true);
     expect(

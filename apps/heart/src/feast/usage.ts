@@ -103,7 +103,6 @@ export class UsageTracker {
     private readonly db: Db,
     private readonly hub: Hub,
     private readonly notify: (event: EventName, title: string, body: string) => void,
-    private readonly weeklyReserve: () => number,
     private readonly now: () => Date = () => new Date(),
     /** The plan the user says each runtime is on (Settings); a change clears the runtime's readings. */
     private readonly plan: (runtime: RuntimeId) => string = () => "",
@@ -609,22 +608,9 @@ export class UsageTracker {
         }
       }
     }
-    const weekly = u.weekly.usedPct;
-    const reserve = (1 - this.weeklyReserve()) * 100;
-    if (weekly !== null && u.weekly.resetsAt && weekly >= reserve) {
-      const key = `usage.${runtime}.${u.weekly.resetsAt}.reserve`;
-      if (!this.db.kvGet(key)) {
-        this.db.kvSet(key, "1");
-        this.notify(
-          "usage.weekly_reserve",
-          `${runtime}: weekly reserve reached`,
-          `${Math.round(weekly)}% of the week used. Automatic work pauses until it resets.`,
-        );
-      }
-    }
   }
 
-  /** Samples of window-percent consumed per agent-hour, from finished card runs (for Always Feasting). */
+  /** Samples of window-percent consumed per agent-hour, from finished card runs. */
   burnSamples(limit = 30): number[] {
     return this.db
       .all<{ s: number }>(

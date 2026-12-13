@@ -1216,11 +1216,6 @@ export function createApp(d: AppDeps) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }
   });
-  app.post("/api/feast/today", async (c) => {
-    const { on } = z.object({ on: z.boolean() }).parse(await c.req.json());
-    h.setTodayWeAreFeasting(on);
-    return c.json(await h.tick());
-  });
 
   releaseRoutes(app, { heart: h, elevated });
   activityRoutes(app, {

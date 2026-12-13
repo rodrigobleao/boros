@@ -20,7 +20,7 @@ function recoveringHeart() {
     authDisabled: true,
   });
   const feast = async () => (await (await app.request("/api/feast")).json()) as FeastState;
-  return { env, feast };
+  return { env, feast, app };
 }
 
 describe("GET /api/feast right after a restart", () => {
@@ -55,5 +55,27 @@ describe("GET /api/feast right after a restart", () => {
       applyAt: "2026-12-11T14:15:00.000Z",
       merges: 0,
     });
+  });
+});
+
+describe("self-consumption on the Feast", () => {
+  it("shows the self-consumption mode and why nothing starts", async () => {
+    const { env, feast } = recoveringHeart();
+    expect((await feast()).selfConsumption).toEqual({
+      mode: "off",
+      reason: "self-consumption is off: cards start only through eat and bite",
+    });
+    env.settings.update({ selfConsumption: { mode: "on" } });
+    expect((await feast()).selfConsumption.mode).toBe("on");
+  });
+
+  it("no longer serves /api/feast/today", async () => {
+    const { app } = recoveringHeart();
+    const res = await app.request("/api/feast/today", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ on: true }),
+    });
+    expect(res.status).toBe(404);
   });
 });

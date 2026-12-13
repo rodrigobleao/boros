@@ -3,10 +3,22 @@ import type { Db } from "../db/database";
 import { effectiveRisk } from "../scheduler/risk";
 import type { SettingsStore } from "../settings/store";
 import { actualShares, nextProject, type ProjectFeastState } from "./allocate";
-import { type AlwaysFeastingPlan, planAlwaysFeasting } from "./always";
 import { type QuotaWindow, type UsageTracker, windowLabel } from "./usage";
 
 export type EatState = "eating" | "paused" | "idle";
+
+/** A window this full refuses work: eats pause here, never earlier (the whole window is used, boros#1202). */
+const FULL = 100;
+
+const SELF_CONSUMPTION_OFF = "self-consumption is off: cards start only through eat and bite";
+
+/** Whether self-consumption dispatches this tick, and why not when it does not. */
+export interface SelfConsumptionPlan {
+  shouldRun: boolean;
+  /** Always null: self-consumption has no planned start (the tick still records the field). */
+  startAt: Date | null;
+  reason: string;
+}
 
 /** Why an eat-locked project's eat stays off (FIX-232): what to lift, and where. */
 export function eatLockedReason(project: string): string {
@@ -14,14 +26,13 @@ export function eatLockedReason(project: string): string {
 }
 
 /**
- * The token economy: when to eat and when to stop, Always Feasting, and which project gets the next agent slot.
+ * The token economy: when to eat and when to stop, self-consumption, and which project gets the next agent slot.
  * Pure policy over the usage the runtimes report; it never starts or stops an agent itself — the heart does.
  * It works on any runtime that reports a session window (vendor-neutral `UsageSnapshot`).
  */
 export class Economy {
-  private feastingActive = false;
-  /** Always Feasting start time and when it was computed (recomputed every `recomputeMinutes`). */
-  private feastingStart: { at: number; startAt: Date } | null = null;
+  /** Whether self-consumption dispatched at the last tick; null before the first. */
+  private dispatching: boolean | null = null;
   /** Eats paused for quota: when each may next try one card, in case the provider reset the window early. */
   private probeDue = new Map<string, number>();
   /** Eats paused for quota that may dispatch one card in this tick. */
@@ -85,14 +96,6 @@ export class Economy {
     );
   }
 
-  todayWeAreFeasting(): boolean {
-    return this.d.db.kvGet("feast.today") === this.d.now().toISOString().slice(0, 10);
-  }
-
-  setTodayWeAreFeasting(on: boolean): void {
-    this.d.db.kvSet("feast.today", on ? this.d.now().toISOString().slice(0, 10) : "");
-  }
-
   /** Cost each project spent in the current session window (the unit of the Feast shares). */
   windowCost(project: string): number {
     const u = this.snapshot().session;
@@ -111,16 +114,22 @@ export class Economy {
 
   // ---------- the decisions of one tick ----------
 
+  /** Is self-consumption on (`selfConsumption.mode`)? */
+  selfConsuming(): boolean {
+    return this.d.settings.get().selfConsumption.mode === "on";
+  }
+
   /**
-   * Stop at the threshold and resume after the reset (decision 28); then the Always Feasting plan (decision 29).
-   * `busy` tells which projects run a card: an eat paused for quota tries one card every `quotaRetryMinutes` only
-   * while none of its cards runs (a running card paused for quota already tries again by itself).
+   * Pause eats on a full window and resume them after its reset (decision 28, using the whole window, boros#1202);
+   * then whether self-consumption dispatches. `busy` tells which projects run a card: an eat paused for quota tries
+   * one card every `quotaRetryMinutes` only while none of its cards runs (a running card paused for quota already
+   * tries again by itself).
    */
   assess(
     projects: string[],
-    runningAgents: number,
+    _runningAgents = 0,
     busy: (project: string) => boolean = () => false,
-  ): AlwaysFeastingPlan {
+  ): SelfConsumptionPlan {
     const s = this.d.settings.get();
     const u = this.snapshot();
     // Readings come only from running agents: once the window's reset has passed, or the reading is older than the
@@ -134,7 +143,7 @@ export class Economy {
 
     for (const p of projects) {
       const e = this.eatState(p);
-      if (e.state === "eating" && used !== null && used >= s.feast.stopAtUsage * 100) {
+      if (e.state === "eating" && used !== null && used >= FULL) {
         this.setEat(p, "paused", "usage");
         this.d.notify(
           "eat.paused",
@@ -147,7 +156,7 @@ export class Economy {
         e.reason === "usage" &&
         s.feast.autoResume &&
         !this.locked(p) &&
-        (reset || (used !== null && used < s.feast.stopAtUsage * 100))
+        (reset || (used !== null && used < FULL))
       ) {
         this.setEat(p, "eating", null);
         this.d.notify("eat.resumed", `Eat resumed for ${p}`, `The ${label} window reset`, "/feast");
@@ -155,52 +164,25 @@ export class Economy {
     }
     this.planProbes(projects, used, busy);
 
-    const af = s.alwaysFeasting;
-    const lastActivity = this.d.db.kvGet("activity.last");
-    const nowMs = this.d.now().getTime();
-    const fresh =
-      this.feastingStart && nowMs - this.feastingStart.at < af.recomputeMinutes * 60_000
-        ? this.feastingStart.startAt
-        : undefined;
-    // Always Feasting spends what is left of the week too: once the weekly reading expired it cannot know the
-    // reserve is safe, so it does not run (the conservative default). A runtime that never reports a weekly window
-    // is planned on its session window alone, as before.
-    const weeklyExpired = u.weekly.unknownSince ?? null;
-    const plan: AlwaysFeastingPlan =
-      af.enabled && weeklyExpired !== null
-        ? {
-            shouldRun: false,
-            startAt: null,
-            expectedLeftoverPct: null,
-            reason: `weekly usage unknown since ${weeklyExpired}: cannot keep the weekly reserve safely`,
-          }
-        : planAlwaysFeasting({
-            now: this.d.now(),
-            fixedStartAt: fresh,
-            enabled: af.enabled,
-            todayWeAreFeasting: this.todayWeAreFeasting(),
-            lastUserActivity: lastActivity ? new Date(lastActivity) : null,
-            windowUsedPct: used,
-            windowResetsAt: u.session.resetsAt ? new Date(u.session.resetsAt) : null,
-            weeklyUsedPct: u.weekly.usedPct,
-            burnSamples: this.d.usage.burnSamples(),
-            expectedAgents: Math.max(1, s.scheduler.maxAgents - runningAgents),
-            safetyMarginMinutes: af.safetyMarginMinutes,
-            idleMinutes: af.idleMinutes,
-            minSamples: af.minSamples,
-            coldStartHours: af.coldStartHours,
-            weeklyReserve: af.weeklyReserve,
-            stopAtUsage: s.feast.stopAtUsage,
-          });
-    if (!fresh) this.feastingStart = plan.startAt ? { at: nowMs, startAt: plan.startAt } : null;
-    if (plan.shouldRun !== this.feastingActive) {
-      this.feastingActive = plan.shouldRun;
-      this.d.notify(
-        plan.shouldRun ? "feasting.started" : "feasting.finished",
-        plan.shouldRun ? "Always Feasting started" : "Always Feasting stopped",
-        plan.reason,
-        "/feast",
-      );
+    // Self-consumption keeps no reserve of either window: known, unknown, stale or high usage never holds it back.
+    const dispatching = this.selfConsuming();
+    const plan: SelfConsumptionPlan = {
+      shouldRun: dispatching,
+      startAt: null,
+      reason: dispatching ? "dispatching" : SELF_CONSUMPTION_OFF,
+    };
+    if (dispatching !== this.dispatching) {
+      // The first tick only learns the state: a restart is not a start or a stop.
+      if (this.dispatching !== null)
+        this.d.notify(
+          dispatching ? "feasting.started" : "feasting.finished",
+          dispatching ? "Self-consumption started" : "Self-consumption stopped",
+          dispatching
+            ? `Starting ${s.selfConsumption.eligibleRisks.join(", ") || "no"}-risk cards by itself`
+            : SELF_CONSUMPTION_OFF,
+          "/feast",
+        );
+      this.dispatching = dispatching;
     }
     return plan;
   }
@@ -208,7 +190,7 @@ export class Economy {
   /**
    * An eat paused for quota tries one card every `quotaRetryMinutes`: a provider may reset a window early, and only a
    * running agent reads the new window (principle 5). It tries only while the provider refuses work or its usage is
-   * unknown: below 100% the pause is the user's own stop threshold, and a card would spend the reserve they kept.
+   * unknown: below 100% the window has room, and the eat resumes by itself at the next tick.
    */
   private planProbes(projects: string[], used: number | null, busy: (project: string) => boolean): void {
     const s = this.d.settings.get().feast;
@@ -265,29 +247,34 @@ export class Economy {
   }
 
   /**
-   * May this project take agent slots now (eating, Always Feasting is on, or a paused eat tries one card)? Never an
-   * eat-locked project's (FIX-232): an eat left on when the lock was set ends at the tick's finish.
+   * May this project take agent slots now (eating, self-consumption is on, or a paused eat tries one card)? Never an
+   * eat-locked project's (FIX-232): an eat left on when the lock was set ends at the tick's finish. Self-consumption
+   * reads no usage: whether the windows are known, unknown, stale or high, it keeps no reserve of them.
    */
   hungry(project: string): boolean {
     if (this.locked(project)) return false;
-    return this.eatState(project).state === "eating" || this.feastingActive || this.probes.has(project);
+    return this.eatState(project).state === "eating" || this.selfConsuming() || this.probes.has(project);
   }
 
   /**
    * Has the window Feast plans around room for an eat paused for quota, as `assess` reads it: its reset passed (or its
-   * reading expired), or its use is below the stop threshold.
+   * reading expired), or it is not full.
    */
   quotaRoom(): boolean {
     const u = this.snapshot().session;
     const reset =
       (u.resetsAt !== null && new Date(u.resetsAt).getTime() <= this.d.now().getTime()) ||
       (u.unknownSince ?? null) !== null;
-    return reset || (u.usedPct !== null && u.usedPct < this.d.settings.get().feast.stopAtUsage * 100);
+    return reset || (u.usedPct !== null && u.usedPct < FULL);
   }
 
-  /** Which cards a project may start: everything while eating; only eligible risks under Always Feasting. */
+  /**
+   * Which cards a project may start: everything while eating; only eligible risks under self-consumption. Whether
+   * self-consumption is on is {@link hungry}'s to say: this filter is also read for cards a bite or a reservation
+   * weighs, with the mode off.
+   */
   eligible(project: string): (c: Card) => boolean {
-    const risks = this.d.settings.get().alwaysFeasting.eligibleRisks;
+    const risks = this.d.settings.get().selfConsumption.eligibleRisks;
     return (c) =>
       !this.locked(project) &&
       (this.eatState(project).state === "eating" ||
@@ -329,7 +316,8 @@ export class Economy {
     states: ProjectFeastState[],
     running: (project: string) => string[],
     agents: { running: number; allowed: number; limitedBy: string | null },
-    plan: { startAt: Date | null; reason: string },
+    /** The tick's self-consumption plan; the view reads the mode and the board itself. */
+    _plan: { reason: string },
     update: FeastUpdate | null = null,
   ): FeastState {
     const actual = actualShares(states);
@@ -347,12 +335,28 @@ export class Economy {
       agentsAllowed: agents.allowed,
       limitedBy: agents.limitedBy,
       update,
-      alwaysFeasting: {
-        enabled: s.alwaysFeasting.enabled,
-        todayWeAreFeasting: this.todayWeAreFeasting(),
-        nextStartAt: plan.startAt?.toISOString() ?? null,
-        reason: plan.reason,
+      selfConsumption: {
+        mode: s.selfConsumption.mode,
+        reason: this.idleReason(states, agents),
       },
     };
+  }
+
+  /**
+   * Why self-consumption starts nothing now, or null while it does (a card runs or one can start): it is off, every
+   * project is eat-locked, no agent slot is free, or no ready card has an eligible risk.
+   */
+  private idleReason(
+    states: ProjectFeastState[],
+    agents: { running: number; allowed: number; limitedBy: string | null },
+  ): string | null {
+    const s = this.d.settings.get().selfConsumption;
+    if (s.mode === "off") return SELF_CONSUMPTION_OFF;
+    const startable = states.some((x) => x.hasStartable);
+    if (agents.running > 0 || (startable && agents.allowed > 0)) return null;
+    if (states.length > 0 && states.every((x) => this.locked(x.project)))
+      return "every project is eat-locked";
+    if (startable) return `no agent slot free${agents.limitedBy ? `: ${agents.limitedBy}` : ""}`;
+    return `no ready card of an eligible risk (${s.eligibleRisks.join(", ") || "none"})`;
   }
 }

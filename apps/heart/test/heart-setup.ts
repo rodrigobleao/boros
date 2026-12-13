@@ -137,6 +137,9 @@ export function setup(
     // Tests start sessions far faster than real work: the start limiter (HEART-167) never holds them unless a test
     // sets its own limits.
     sessions: { startsPerMinute: 1000, maxConcurrent: 1000 },
+    // Cards start through eat and bite, as each test says: self-consumption, on by default, would start every
+    // Ready card by itself (boros#1202).
+    selfConsumption: { mode: "off" },
   });
   const fake = new FakeAdapter(script);
   const backend = new MemoryBackend();

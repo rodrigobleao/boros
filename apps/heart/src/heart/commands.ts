@@ -547,14 +547,4 @@ export class HeartCommands {
     if (lines.length === 0) return "No projects yet. Say what you want to build, or use hatch / coil.";
     return [...lines, ...(machine ? [machine] : []), this.diskStatus()].join("\n");
   }
-
-  // ---------- the loop: the economy decides, the heart starts agents ----------
-
-  todayWeAreFeasting(this: Heart): boolean {
-    return this.economy.todayWeAreFeasting();
-  }
-
-  setTodayWeAreFeasting(this: Heart, on: boolean): void {
-    this.economy.setTodayWeAreFeasting(on);
-  }
 }
