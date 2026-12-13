@@ -57,6 +57,21 @@ describe("splitting a card over the scope cap (FIX-1152)", () => {
     expect(t.backend.cards.get("app/FIX-4")).toMatchObject({ title: "Three", dependsOn: ["FIX-3"] });
   });
 
+  it("gives the pieces real ids when the session numbers them with placeholder ids", async () => {
+    const t = heartWith([
+      { id: "FIX-?", title: "One", acceptance: ["one"], writeScope: files(0, 2) },
+      { id: "FIX-?1", title: "Two", acceptance: ["two"], writeScope: files(2, 4) },
+      { id: "new-1", title: "Three", acceptance: ["three"], writeScope: files(4, 6) },
+    ]);
+    const card = await t.put({ id: "web#3", type: "fix", writeScope: files(0, 6) });
+
+    const r = await t.heart.replan(t.project, card, "too wide");
+
+    expect(r.ok).toBe(true);
+    const ids = r.ok ? r.pieces.map((p) => p.id) : [];
+    expect(ids).toEqual(["web#3", "FIX-1", "FIX-2"]);
+  });
+
   it("does not start a card whose split failed, and tells the head once", async () => {
     const t = heartWith();
     await t.put({ id: "APP-1", writeScope: files(0, 4) });
