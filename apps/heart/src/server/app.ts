@@ -50,6 +50,7 @@ import { cardAttempts } from "../supervision/cards";
 import { cardTimeline } from "../timeline/read-model";
 import { maskSecrets } from "../transcripts/mask";
 import { catalogueModelFor, modelQuotaCosts, PHASES, QUOTA_RATE_DAYS } from "../usage/ledger";
+import { activityRoutes } from "./activity-routes";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
 import { releaseRoutes } from "./release";
@@ -1170,6 +1171,11 @@ export function createApp(d: AppDeps) {
   });
 
   releaseRoutes(app, { heart: h, elevated });
+  activityRoutes(app, {
+    db: () => h.d.db,
+    hasProject: (slug) => h.projects.list().some((p) => p.slug === slug),
+    incidents: () => h.incidents,
+  });
   safetyRoutes(app, {
     safety: () => h.safety,
     hasProject: (slug) => h.projects.list().some((p) => p.slug === slug),

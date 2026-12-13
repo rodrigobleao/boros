@@ -14,8 +14,9 @@ import { api } from "../lib/api";
 import { autogrow } from "../lib/autogrow";
 import { introCardId } from "../lib/card-intro";
 import { ChatDrafts } from "../lib/chat-draft";
-import { groupTools } from "../lib/chat-groups";
+import { groupChat } from "../lib/chat-groups";
 import { CHAT_MODE_HELP, chatModeOf, hasChatMode, otherMode, switchChatMode } from "../lib/chat-mode";
+import { ChatQueue } from "../lib/chat-queue";
 import { awaitingReply } from "../lib/chat-view";
 import { chatTitle, pendingFor } from "../lib/chats";
 import {
@@ -37,7 +38,7 @@ import { CardIntro } from "./CardIntro";
 import { CardLinks } from "./CardLink";
 import { CommandChip, optionId, SlashMenu } from "./chat/ComposerCommand";
 import { CopyStatus } from "./chat/CopyButton";
-import { LocalMessage, StoredMessage, TypingBubble } from "./chat/Messages";
+import { HeartLines, LocalMessage, QueuedMessages, StoredMessage, TypingBubble } from "./chat/Messages";
 import { ToolGroup } from "./chat/ToolGroup";
 import { useChatTimeline } from "./chat/useChatTimeline";
 import { useStickyScroll } from "./chat/useStickyScroll";
@@ -56,6 +57,17 @@ const COMMAND_HELP: Record<Command, string> = {
   hatch: "Start a new project",
   coil: "Adopt an existing repository",
 };
+
+// What the open chat sends with: set on each render, so a queued message goes through that chat's outbox.
+const sender: { current: ((sessionId: string, text: string) => void) | null } = { current: null };
+
+/** Messages written while the head works; outside the chat component, so they survive looking at another tab. */
+const chatQueue = new ChatQueue({
+  send: (sessionId, text) => sender.current?.(sessionId, text),
+  interrupt: async (sessionId) => {
+    await api("POST", `/api/sessions/${sessionId}/interrupt`);
+  },
+});
 
 // Outside the chat component, so what was typed is still there after looking at another tab.
 const drafts = new ChatDrafts();
@@ -347,6 +359,16 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
   const confirm: string[] = heart.data?.settings.commands.confirm ?? [];
 
   const chat = useChatTimeline(session?.id, messages.data);
+  sender.current = (id, text) => {
+    if (id === session?.id) chat.send(text);
+  };
+  const readQueue = () => chatQueue.of(session?.id);
+  const queued = useSyncExternalStore(chatQueue.subscribe, readQueue, readQueue);
+  const working = session?.state === "running";
+  // The head's turn ended: what the user wrote meanwhile goes out.
+  useEffect(() => {
+    if (session && !working && queued.length > 0) chatQueue.flush(session.id);
+  }, [session, working, queued]);
   const typing = awaitingReply(session?.state, chat.items);
   const cardId = project ? introCardId(session) : null;
   // The card sits above the messages: the chat opens at its end only once both are there.
@@ -367,6 +389,8 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
 
   // A chat left with the slash menu open comes back with it closed.
   useEffect(() => () => setComposer((c) => (c.menu === null ? c : { ...c, menu: null })), [setComposer]);
+
+  const onQueueError = (e: unknown) => setNotice(e instanceof Error ? e.message : String(e));
 
   const confirmed = (command: Command) =>
     !confirm.includes(command) || window.confirm(`${command}: ${COMMAND_HELP[command]}?`);
@@ -418,7 +442,7 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
     if (composer.armed && !confirmed(composer.armed)) return;
     const sent = composer;
     if (out.kind === "message") {
-      chat.send(out.text);
+      if (session) chatQueue.submit(session.id, out.text, working);
       setComposer((c) => settle(c, sent));
     } else if (await request("bite", out.arg)) {
       // A failed bite stays in the composer, to be sent again.
@@ -470,8 +494,9 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
                     : "Ask about your projects, or start one with hatch or coil."}
                 </p>
               )}
-              {groupTools(chat.items).map((row) => {
+              {groupChat(chat.items).map((row) => {
                 if (row.kind === "tools") return <ToolGroup key={row.key} calls={row.calls} />;
+                if (row.kind === "heart") return <HeartLines key={row.key} lines={row.lines} />;
                 const { item } = row;
                 return item.kind === "stored" ? (
                   <StoredMessage key={row.key} message={item.message} ended={ended} />
@@ -484,6 +509,13 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
                 );
               })}
               {typing && <TypingBubble />}
+              {session && (
+                <QueuedMessages
+                  queued={queued}
+                  onSendNow={() => void chatQueue.interruptAndFlush(session.id).catch(onQueueError)}
+                  onRemove={(id) => chatQueue.remove(session.id, id)}
+                />
+              )}
             </div>
           </div>
         </div>

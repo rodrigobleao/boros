@@ -18,7 +18,9 @@ import { parseInboxSearch } from "./lib/inbox";
 import { Live } from "./lib/live";
 import { parseBoardSearch } from "./lib/notification";
 import { type CardStorage, forgetCards, persistCards } from "./lib/query-persist";
+import { ActivityPage } from "./routes/activity";
 import { FeastPage } from "./routes/feast";
+import { IncidentsPage } from "./routes/incidents";
 import {
   ApprovalsPage,
   BoardPage,
@@ -70,6 +72,16 @@ const headChat = createRoute({
   component: HeadChatPage,
 });
 const trail = createRoute({ getParentRoute: () => shell, path: "/p/$project/trail", component: TrailPage });
+const activity = createRoute({
+  getParentRoute: () => shell,
+  path: "/p/$project/activity",
+  component: ActivityPage,
+});
+const incidentsRoute = createRoute({
+  getParentRoute: () => shell,
+  path: "/p/$project/incidents",
+  component: IncidentsPage,
+});
 const digest = createRoute({
   getParentRoute: () => shell,
   path: "/p/$project/digest",
@@ -126,6 +138,8 @@ const routeTree = rootRoute.addChildren([
     headChat,
     fang,
     trail,
+    activity,
+    incidentsRoute,
     digest,
     runSummary,
     board,

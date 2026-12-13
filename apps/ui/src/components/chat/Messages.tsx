@@ -1,6 +1,7 @@
 import type { ChatMessage } from "@boros/shared";
 import clsx from "clsx";
 import type { ReactNode } from "react";
+import { heartGroupLabel } from "../../lib/chat-groups";
 import { type OutboxEntry, sendMark } from "../../lib/chat-outbox";
 import { stripQuestionsBlocks } from "../../lib/questions";
 import { CardText } from "../CardLink";
@@ -119,5 +120,52 @@ export function TypingBubble() {
       <span aria-hidden="true">.</span>
       <span aria-hidden="true">.</span>
     </div>
+  );
+}
+
+/** The heart's lines in a head chat, collapsed to one row: they are listed in Activity. */
+export function HeartLines({ lines }: { lines: ChatMessage[] }) {
+  return (
+    <details className="w-full rounded-lg bg-accent-soft px-3 py-2 text-sm">
+      <summary className="cursor-pointer text-muted">{heartGroupLabel(lines.length)}</summary>
+      <ul className="mt-2 flex flex-col gap-1">
+        {lines.map((m) => (
+          <li key={m.id} className="whitespace-pre-wrap">
+            <CardText text={m.text} />
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** Messages written while the head works: they go out when its turn ends, or now. */
+export function QueuedMessages({
+  queued,
+  onSendNow,
+  onRemove,
+}: {
+  queued: readonly { id: string; text: string }[];
+  onSendNow: () => void;
+  onRemove: (id: string) => void;
+}) {
+  if (queued.length === 0) return null;
+  return (
+    <section aria-label="Queued messages" className="flex flex-col items-end gap-1">
+      {queued.map((m) => (
+        <div key={m.id} className={`${BUBBLE} border border-dashed border-accent bg-surface text-sm`}>
+          <p className="whitespace-pre-wrap">{m.text}</p>
+          <div className="mt-1 flex justify-end gap-3 text-xs text-muted">
+            <span>Waiting for the turn to end</span>
+            <button type="button" onClick={onSendNow} className="hover:text-hover">
+              Send now
+            </button>
+            <button type="button" onClick={() => onRemove(m.id)} className="hover:text-hover">
+              Remove
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }
