@@ -16,6 +16,7 @@ import { acts, inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
 import { memoryFor } from "../memory/inject";
 import { projectContext } from "../project/context";
+import { budgetHold } from "../scheduler/budget-policy";
 import { unproducedContracts } from "../scheduler/preflight";
 import { type QueuePicture, queuePicture, queuePictureLines } from "../scheduler/queue-holders";
 import { planBatch } from "../scheduler/select";
@@ -133,6 +134,8 @@ export class HeartHeads {
     if (wake) return `quota: paused for the ${wake.window} window until ${wake.wakeAt}`;
     const main = this.mainHold(project, card);
     if (main) return main;
+    const budget = budgetHold(card, this.budgetOf(project));
+    if (budget) return budget;
     if (this.connectivity.isOffline()) return "offline: nothing new starts until the connection is back";
     const reserve = this.connectivity.readReserve(this.d.settings.get().github.readReserve);
     if (reserve) return `GitHub's read budget is low: nothing new starts until ${reserve.toISOString()}`;

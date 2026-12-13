@@ -1,4 +1,5 @@
 import { type Card, type CardPriority, cardPriority } from "@boros/shared";
+import { type BudgetPolicy, budgetFirst, budgetHold } from "./budget-policy";
 import {
   type ConcurrencyRules,
   conflictWith,
@@ -40,6 +41,11 @@ export interface SchedulingInput {
    * the files its text says it moves, splits or deletes.
    */
   restructures?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * The error budget policy in force (boros#1199): while an SLO is burned, fix cards go first and feature cards wait
+   * (they compete for nothing and are never picked) until it recovers. Absent: no policy.
+   */
+  budget?: BudgetPolicy;
 }
 
 /** A reservation held longer than this is released, with a log line (FIX-110). */
@@ -202,14 +208,17 @@ function fixFirst(card: Card): number {
 }
 
 /**
- * Selection order (ADR 0070, superseding ADR 0052's ordering): priority level (critical → high → normal → low) →
+ * Selection order (ADR 0070, superseding ADR 0052's ordering): under a burned error budget (`budget`, boros#1199), a
+ * fix before any other card; then priority level (critical → high → normal → low) →
  * rank (ranked before unranked, lower first) → among critical cards, a fix first → critical path (cards it unblocks)
  * → lowest version → oldest. planBatch still lets a card that waited for its files more than AGED_ROUNDS go ahead
  * (FIX-99).
  */
-export function orderReady(ready: Card[], all: Card[]): Card[] {
+export function orderReady(ready: Card[], all: Card[], budget?: BudgetPolicy): Card[] {
   const weight = new Map(ready.map((c) => [c.id, unblockCount(c, all)]));
   return [...ready].sort((a, b) => {
+    const first = budgetFirst(a, budget) - budgetFirst(b, budget);
+    if (first !== 0) return first;
     const level = LEVEL[cardPriority(a)] - LEVEL[cardPriority(b)];
     if (level !== 0) return level;
     const ra = rankKey(a);
@@ -229,7 +238,7 @@ export function orderReady(ready: Card[], all: Card[]): Card[] {
 export function readyQueue(input: SchedulingInput): Card[] {
   const byId = new Map(input.cards.map((c) => [c.id, c]));
   const ready = input.cards.filter((c) => isReady(c, byId, input.frozenContracts, input.queued));
-  return orderReady(ready, input.cards);
+  return orderReady(ready, input.cards, input.budget);
 }
 
 /**
@@ -302,6 +311,9 @@ export type Want = (c: Card) => boolean;
  * starts one given card passes the project's filter and that card as `want`, so it respects the reservations of the
  * cards ahead of it.
  *
+ * Under a burned error budget (`input.budget`, boros#1199), a feature card does not compete: it waits until the SLOs
+ * recover, while fix cards go first.
+ *
  * The lease of a card competing in this plan (a Ready card whose start is still in flight, or a lease kept over a
  * restart) is no writer for the other leased cards (FIX-190): such cards go first, in order, and each one holds its
  * files against them only once it could take them next to the cards ahead of it, so two waiting cards with leases on a
@@ -322,7 +334,8 @@ export function planBatch(
   const blockedBy = new Map<string, string[]>();
   const reserved = new Map<string, Reservation>();
   const held: Reservation[] = [];
-  const ordered = selectionOrder(input, filter);
+  // A feature held by the error budget competes for nothing: it reserves no file and is never picked (boros#1199).
+  const ordered = selectionOrder(input, (c) => filter(c) && budgetHold(c, input.budget) === null);
   const competing = new Set(ordered.map((c) => c.id));
   const leasedHere = new Set(input.leased.filter((h) => competing.has(h.id)).map((h) => h.id));
   const byId = new Map(ordered.map((c) => [c.id, c]));

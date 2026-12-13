@@ -24,6 +24,11 @@ running heart at most `release.maxLagMinutes` (60) behind the newest release; th
 `board.maxStaleSeconds` (60) behind GitHub; no Ready card waiting more than `ready.maxWaitMinutes` (2) with quota while
 boros eats; a blocked card remedied within `blocked.remedyMinutes` (15). Each `target` is the share of good outcomes
 asked for; the rest is the SLO's error budget, and an SLO whose bad outcomes exceed it is burned.
+While any SLO is burned, the error budget policy (`apps/heart/src/scheduler/budget-policy.ts`, boros#1199) changes the
+boros project's scheduling: its fix cards go ahead of every other card, whatever their priority, and its feature cards
+wait until every SLO recovers (other types still start, after the fixes). `inspect_scheduler` says why a feature waits
+(`error budget burned (SLO …)`). The heart recomputes the SLOs in the background at most every five minutes; other
+projects are never affected, and the kill switch and circuit breakers stay separate.
 
 `scheduler.maxAgents` caps the cards that eat starts; `boros bite <project> <card>` starts a card beside that cap
 (never past a reserved or overlapping write scope, which it reports instead). Each fang runs its own checks, so on an
