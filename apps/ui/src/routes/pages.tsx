@@ -39,7 +39,7 @@ import { historyChats } from "../lib/chats";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { startLickAll } from "../lib/interview-queue";
 import { notificationPath } from "../lib/notification";
-import { useCurrentProject } from "../lib/project";
+import { useCardRef, useCurrentProject } from "../lib/project";
 import { runOfUrl } from "../lib/run-summary";
 
 function useHead(project: string | null) {
@@ -255,6 +255,7 @@ export function BoardPage() {
   const attempts = useCardAttempts(project);
   const optimistic = useOptimisticBoard();
   const view = useBoardView(optimistic.board, project, cards.data);
+  const shown = useCardRef(project);
   const bite = (id: string) => void biteCard(optimistic, project, id);
   const approve = (id: string) => void approveMerge(optimistic, project, id);
   const [selected, setSelected] = useState<{
@@ -268,7 +269,9 @@ export function BoardPage() {
   const navigate = useNavigate();
   const wanted = selected?.project === project ? selected.id : linked;
   // Looked up on every render, so the modal follows the board's updates.
-  const open = view.cards.find((c) => c.id === wanted);
+  // `wanted` may be an old link's id (HEART-12), `#12` or `repo#12`: any reference the card answers to.
+  const found = wanted ? resolveCardRef(view.cards, wanted) : null;
+  const open = found?.ok ? found.card : undefined;
   // Not while loading, nor while the last card's cancellation still waits for the heart. Cards kept from the last
   // visit are not loading: they show while the heart is asked (FIX-59).
   const loading = cards.data === undefined;
@@ -302,8 +305,8 @@ export function BoardPage() {
       {lickNote && <p className="mb-3 text-muted">{lickNote}</p>}
       {view.removing.map((id) => (
         <p key={id} className="mb-3 flex items-center gap-2 text-muted">
-          <Loader label={`Waiting for the heart on ${id}`} />
-          Cancelling {id}
+          <Loader label={`Waiting for the heart on ${shown(id)}`} />
+          Cancelling {shown(id)}
         </p>
       ))}
       <LickAll.Provider value={{ start: lickAll, busy: licking }}>
@@ -369,6 +372,7 @@ export function CardItem({
   onBite: () => void;
   onApprove: () => void;
 }) {
+  const shown = useCardRef(project);
   return (
     <article
       aria-busy={pending}
@@ -378,7 +382,7 @@ export function CardItem({
       <button
         type="button"
         onClick={onOpen}
-        aria-label={`Details of ${card.id}: ${card.title}`}
+        aria-label={`Details of ${shown(card.id)}: ${card.title}`}
         aria-haspopup="dialog"
         className="absolute inset-0 cursor-pointer rounded-xl"
       />
@@ -389,7 +393,20 @@ export function CardItem({
           </span>
         )}
         <p className="min-w-0 flex-1 text-muted">
-          {card.id} · {card.type}
+          {/* Above the covering button: the reference opens the card's issue (boros#265). */}
+          {card.issue?.url ? (
+            <a
+              href={card.issue.url}
+              target="_blank"
+              rel="noreferrer"
+              className="relative text-link underline hover:text-hover transition-colors"
+            >
+              {shown(card.id)}
+            </a>
+          ) : (
+            shown(card.id)
+          )}{" "}
+          · {card.type}
         </p>
         {/* Above the covering button, so the tooltips show; a tap on the chips still opens the details. */}
         {card.issue?.url && (
@@ -416,7 +433,7 @@ export function CardItem({
           <button
             type="button"
             onClick={onEdit}
-            aria-label={`Edit ${card.id}: ${card.title}`}
+            aria-label={`Edit ${shown(card.id)}: ${card.title}`}
             aria-haspopup="dialog"
             className="relative cursor-pointer rounded-lg p-1 text-muted hover:text-hover transition-colors"
           >
@@ -434,11 +451,11 @@ export function CardItem({
             </svg>
           </button>
         )}
-        {pending && <Loader label={`Waiting for the heart on ${card.id}`} />}
+        {pending && <Loader label={`Waiting for the heart on ${shown(card.id)}`} />}
       </div>
       <p className="mt-1 font-semibold">
         {card.title}{" "}
-        {reasonNote(card) && <InfoTip text={reasonNote(card) ?? ""} label={`Why ${card.id} stopped`} />}
+        {reasonNote(card) && <InfoTip text={reasonNote(card) ?? ""} label={`Why ${shown(card.id)} stopped`} />}
       </p>
       {(attempt || (card.attemptStartedAt && inProgress(card))) && (
         <p className="mt-1 flex items-center gap-2">
@@ -510,6 +527,12 @@ export function InboxPage() {
       <Outlet />
     </>
   );
+}
+
+/** An old card link, `/cards/<project>/<card>` (any reference): the board with that card open. */
+export function CardRedirect() {
+  const { project, card } = useParams({ from: "/shell/cards/$project/$card" });
+  return <Navigate to="/p/$project/board" params={{ project }} search={{ card }} replace />;
 }
 
 /** A run's summary at its own address (a link to it); closing it goes to the project's chat. */

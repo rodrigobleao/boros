@@ -1,4 +1,11 @@
-import { type Card, type CardCost, type CardDetails, cardPriority, type ServerMessage } from "@boros/shared";
+import {
+  type Card,
+  type CardCost,
+  type CardDetails,
+  cardPriority,
+  displayCardRef,
+  type ServerMessage,
+} from "@boros/shared";
 import { COLUMN_LABEL } from "./backlog";
 import { cardCostLines } from "./usage";
 
@@ -29,13 +36,13 @@ function field(label: string, values: Array<string | undefined>, empty = NONE): 
 }
 
 /** Every field of a card, as the details modal lists them. */
-export function cardSections(card: Card): Section[] {
+export function cardSections(card: Card, singleRepo = false): Section[] {
   const lane = card.status === "backlog" ? LANE[card.backlog ?? "near-term"] : undefined;
   return [
     {
       title: "Card",
       fields: [
-        field("ID", [card.id]),
+        field("ID", [displayCardRef(card.id, singleRepo)]),
         field("Title", [card.title]),
         field("Type", [card.type]),
         field("Repository", [card.repo]),

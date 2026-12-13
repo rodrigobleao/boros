@@ -85,6 +85,12 @@ const board = createRoute({
   validateSearch: parseBoardSearch,
   component: BoardPage,
 });
+// An old card link: the board with the card open, whichever way the link names it (boros#265).
+const cardLink = createRoute({
+  getParentRoute: () => shell,
+  path: "/cards/$project/$card",
+  component: CardRedirect,
+});
 const feast = createRoute({ getParentRoute: () => shell, path: "/feast", component: FeastPage });
 const usage = createRoute({ getParentRoute: () => shell, path: "/usage", component: UsagePage });
 const settings = createRoute({ getParentRoute: () => shell, path: "/settings", component: SettingsPage });
@@ -122,6 +128,7 @@ const routeTree = rootRoute.addChildren([
     digest,
     runSummary,
     board,
+    cardLink,
     feast,
     usage,
     settings,
