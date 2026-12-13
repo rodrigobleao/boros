@@ -865,6 +865,12 @@ export function createApp(d: AppDeps) {
     return c.json(h.digest.flow(slug));
   });
 
+  // boros's SLOs (boros#1200): the report the error budget policy reads (boros#1199), for the UI.
+  app.get("/api/slo", async (c) => {
+    const report = await h.sloReport();
+    return report ? c.json(report) : c.json({ error: "the SLO report could not be computed yet" }, 503);
+  });
+
   // Run summaries (UI-35): what an eat or a lick all did, shown once when it ends.
   const RunId = z.coerce.number().int().positive();
   app.get("/api/runs/unseen", (c) => c.json(h.runs.unseen()));
