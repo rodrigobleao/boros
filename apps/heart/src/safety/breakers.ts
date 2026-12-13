@@ -62,7 +62,7 @@ const CLOSED: Stored = {
 };
 
 /** The title the diagnosis gives the FIX card it files for a test failing on several cards (breaker-diagnosis.ts). */
-const TEST_FIX_TITLE = "Breaker: a test fails on several cards: ";
+export const TEST_FIX_TITLE = "Breaker: a test fails on several cards: ";
 
 /** A red run the CI classifier called a code failure, of failures not all known flaky (FIX-248). */
 export interface CodeFailure {

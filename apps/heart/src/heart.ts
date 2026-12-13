@@ -870,7 +870,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
         this.rescue.isActive() ||
         this.adopt.isActive() ||
         this.lessons.isBusy(),
-      // A card in review or merging is never checkpointed (FIX-75): the restart waits for it.
+      // A review round under way or a merge is never checkpointed (FIX-75, FIX-256): the restart waits for it.
       unsafe: () => this.restartBlockers().length > 0,
       blockers: () => this.restartBlockers(),
       // The drain waits only for the agent turns under way (HEART-118), never for cards to finish: between turns
