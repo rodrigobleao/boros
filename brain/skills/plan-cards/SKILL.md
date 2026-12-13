@@ -46,11 +46,15 @@ description: Use to close an interview (feature spec, architecture decision, bug
    never only in its criteria.
 2. Before sending cards, check them against every unfinished card in the status file, not only the new ones (see
    "Hidden dependencies"). Then show the list as a short table (id, title, repo, type, risk, depends on).
-3. In the same message, request creation with one `create_cards` action (see your instructions for the exact format).
-   The batch runs at once; the user audits it in the project's digest and may undo any card of it (ADR 0026). Never
-   ask for approval in plain text. The cards exist only once you read a result saying so.
-   A request written as a spec (ADR 0036) uses one `create_spec` instead: the heart derives one card per phase,
-   with the phases' `dependsOn` from the spec's order, and none starts before the spec's docs pull request merges.
+3. In the same message, close a feature, bug or decision interview with one `create_spec` action (ADR 0036; see your
+   instructions for the exact format), one spec per repository touched: `spec.md` (prioritized user stories with
+   Given/When/Then scenarios), `plan.md`, `tasks.md` grouped by phase with the exact file paths each task writes, and
+   `contracts/` when a contract changes. The heart derives one card per phase, with the phases' `dependsOn` from the
+   spec's order, and none starts before the spec's docs pull request merges. The spec replaces the cards' write
+   scopes and criteria: the rules above (narrow scopes, docs in the scope, dependencies, scope cap) apply to each
+   phase's tasks. Use one `create_cards` action only for backlog cards and work that has no spec (a prey proposal, a
+   replan). Both run at once; the user audits them in the project's digest and may undo them (ADR 0026). Never ask
+   for approval in plain text. The cards exist only once you read a result saying so.
 4. Tell the user the suggested order and that `bite` / `eat` will execute them.
 
 ## Hidden dependencies
