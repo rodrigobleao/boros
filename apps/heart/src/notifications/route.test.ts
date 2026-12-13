@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { SettingsSchema } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
-import { periodAt, pushes, route } from "./route";
+import { incidentLevel, periodAt, pushes, route } from "./route";
 
 const settings = SettingsSchema.parse(
   YAML.parse(readFileSync(join(import.meta.dirname, "../../../../brain/defaults.yaml"), "utf8")),
@@ -44,5 +44,24 @@ describe("route", () => {
 
   it("never pushes a passive event in any period", () => {
     for (const period of ["work", "awake", "sleep"] as const) expect(pushes("passive", period)).toBe(false);
+  });
+});
+
+describe("incident routing (HEART-183)", () => {
+  it("pushes only a critical incident, in every period", () => {
+    expect(incidentLevel("critical")).toBe("time_sensitive");
+    expect(incidentLevel("warning")).toBe("passive");
+    expect(incidentLevel("info")).toBe("passive");
+    expect(route("heart.problem", at(4, 3), n, incidentLevel("critical")).push).toBe(true); // sleep
+    expect(route("heart.problem", at(3, 10), n, incidentLevel("warning")).push).toBe(false); // work
+  });
+
+  it("routes with the level given for one notification over the event's configured level", () => {
+    expect(route("card.finished", at(3, 10), n, "active")).toEqual({
+      period: "work",
+      level: "active",
+      push: true,
+    });
+    expect(route("card.finished", at(3, 10), n)).toEqual({ period: "work", level: "passive", push: false });
   });
 });

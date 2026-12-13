@@ -5,6 +5,7 @@ import {
   type OpenSignal,
   SIGNAL_SEVERITIES,
   type SignalEvidence,
+  type SignalSeverity,
 } from "@boros/shared";
 import { z } from "zod";
 import type { Db } from "../db/database";
@@ -19,7 +20,10 @@ export interface IncidentsDeps {
   quietMinutes: () => number;
 }
 
-/** A state change of an incident, as recorded in the event log. */
+/**
+ * A state change of an incident, as recorded in the event log. `from` equal to `to` is the incident getting worse: its
+ * severity rose while its state stayed (HEART-183).
+ */
 export interface IncidentChange {
   incident: Incident;
   from: IncidentState | null;
@@ -65,6 +69,9 @@ const MOVES: Record<"mitigating" | "mitigated", readonly IncidentState[]> = {
  * problem that never went away again, which is the same occurrence (no count). An incident whose signal no registry of
  * this process holds, and that was not quiet before the restart, is never taken as quiet: it waits for its detector
  * to raise the problem again and clear it.
+ *
+ * A repeat that only raises the count records nothing; a severity that rises is recorded as a change from the state
+ * to itself, so the incident's notifications follow it getting worse (HEART-183, ADR 0089).
  */
 export class Incidents {
   constructor(private readonly d: IncidentsDeps) {}
@@ -100,10 +107,12 @@ export class Incidents {
           state,
           found.id,
         );
-        if (state !== found.state) changes.push(this.changed(found.id, found.state, state));
+        if (state !== found.state || worse(signal.severity, found.severity))
+          changes.push(this.changed(found.id, found.state, state));
       }
       for (const signal of open) {
         if (raised.has(id(signal))) continue;
+        const found = this.openOf(signal.detector, signal.key);
         this.d.db.run(
           `UPDATE incidents SET severity = ?, summary = ?, evidence = ?, last_seen_at = ?, quiet_since = NULL
              WHERE detector = ? AND dedup_key = ? AND state <> 'resolved'`,
@@ -114,6 +123,8 @@ export class Incidents {
           signal.detector,
           signal.key,
         );
+        if (found && worse(signal.severity, found.severity))
+          changes.push(this.changed(found.id, found.state, found.state));
       }
       // The registry cleared these signals because their quiet check held: their incidents' quiet time starts.
       for (const signal of pass.cleared)
@@ -210,6 +221,11 @@ export class Incidents {
     });
     return { incident, from, to };
   }
+}
+
+/** Whether a severity is worse than another: a change of the incident even when its state stays (HEART-183). */
+function worse(now: SignalSeverity, before: SignalSeverity): boolean {
+  return SIGNAL_SEVERITIES.indexOf(now) > SIGNAL_SEVERITIES.indexOf(before);
 }
 
 function id(s: { detector: string; key: string }): string {

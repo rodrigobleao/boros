@@ -206,6 +206,8 @@ describe("a project's circuit breaker", () => {
     expect(t.notes()).toEqual([
       "Circuit breaker opened",
       "Circuit breaker half-open",
+      // The half-open breaker's warning incident is not pushed: its notification is a digest note (HEART-183).
+      "Incident (warning): app's circuit breaker is half-open: code failures on 3 cards within 60 minutes (X-1, X-2, X-3)",
       "Circuit breaker closed",
     ]);
   });

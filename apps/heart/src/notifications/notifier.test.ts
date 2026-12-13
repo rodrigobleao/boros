@@ -200,3 +200,26 @@ describe("the inbox", () => {
     expect(n.get("nope")).toBeNull();
   });
 });
+
+describe("a level for one notification (HEART-183)", () => {
+  beforeEach(() => {
+    sent.reply = [];
+    sent.payloads = [];
+  });
+
+  it("stores and pushes by the level given over the event's configured one", async () => {
+    const { n } = setup();
+    // heart.problem is time_sensitive by default: a passive one is stored, never pushed.
+    await n.emit("heart.problem", "Incident (warning): x", "warning", "/p/app/board", { level: "passive" });
+    expect(sent.payloads).toEqual([]);
+    expect(n.list()[0]).toMatchObject({ event: "heart.problem", level: "passive", pushed: 0 });
+    await n.emit("card.finished", "Incident (critical): y", "critical", "/p/app/board", {
+      level: "time_sensitive",
+    });
+    expect(sent.payloads).toHaveLength(1);
+    expect(n.list().find((r) => r.title === "Incident (critical): y")).toMatchObject({
+      level: "time_sensitive",
+      pushed: 1,
+    });
+  });
+});

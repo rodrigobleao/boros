@@ -4,6 +4,7 @@ import {
   type Period,
   type ScheduleRule,
   type Settings,
+  type SignalSeverity,
   WEEKDAYS,
   type Weekday,
 } from "@boros/shared";
@@ -54,8 +55,24 @@ export function pushes(level: NotificationLevel, period: Period): boolean {
   return level === "active" && period !== "sleep";
 }
 
-export function route(event: EventName, at: Date, n: Settings["notifications"]): Routing {
+/**
+ * Route one notification. `level` overrides the event's configured level for this notification alone (incident
+ * notifications take theirs from the incident's severity: `incidentLevel`).
+ */
+export function route(
+  event: EventName,
+  at: Date,
+  n: Settings["notifications"],
+  level: NotificationLevel = n.events[event],
+): Routing {
   const period = periodAt(at, n.schedule, n.defaultPeriod);
-  const level = n.events[event];
   return { period, level, push: pushes(level, period) };
+}
+
+/**
+ * How loud an incident's notification is (HEART-183, ADR 0089): a critical incident holds work, so it pushes in every
+ * period; any other is passive, never pushed, and reaches the user through the project's digest instead.
+ */
+export function incidentLevel(severity: SignalSeverity): NotificationLevel {
+  return severity === "critical" ? "time_sensitive" : "passive";
 }
