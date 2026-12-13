@@ -55,7 +55,7 @@ when it is no longer true.
 - A card's status reaches the cache only through Heart.setCardStatus (which records its event): never change a status with backend.updateCard or backend.setStatus alone (HEART-137)
 - Record new system events through heart.systemEvents (events/system.ts), which never throws; card events that must commit with their change use heart.events.append inside the transaction (HEART-138)
 - Heart migrations are one file each under apps/heart/src/db/migrations/ and must also be imported and appended in apps/heart/src/db/migrations.ts: a card adding one needs that registry in its write scope (HEART-45)
-- Only Heart.setCardStatus appends card.status_changed events: a card moved or closed on GitHub leaves none, so readers of the event log must fall back to the cached card status (HEART-69)
+- Heart.setCardStatus and cacheCard (recordStatusChange, HEART-165) append card.status_changed events: a card moved on GitHub gets one once the cache sees it, but one the cache has not seen yet, or from before HEART-165, has none, so readers of the event log must still fall back to the cached card status (HEART-69)
 - src/metrics/api.test.ts builds a DigestService whose settings() throws: a new settings read on DigestService.view/sync must come from its own optional dep, wired in heart.ts (HEART-80)
 - A card's events keep its old AREA-N id after ADR 0035 moves its stored state to repo#number: a read of the events table by card must also include the card_aliases entries (HEART-69)
 - Never change an existing test helper's signature or body (e.g. setup() in digest.test.ts) for a new test: boros rejects CI fixes that touch default-branch test lines; add a local helper inside the new describe block instead (HEART-80)

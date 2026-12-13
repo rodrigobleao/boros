@@ -249,7 +249,7 @@ that only grows, and features that react to it read the log instead of being cal
 current-state tables stay the source of truth: nothing is rebuilt by replaying.
 
 - **Vocabulary** (`packages/shared/src/events.ts`): the closed list of kinds, actors and the data of each. Card events
-  (created, status changed, merged) and system events (heart start and stop, eat state, quota, connectivity, holds,
+  (created, status changed, merged, phase changed) and system events (heart start and stop, eat state, quota, connectivity, holds,
   commands, user messages and notifications by reference). No free text, personal data or tokens.
 - **Writer** (`events/log.ts`): `EventLog.append` is the only one. Inside a `Db.tx`, the event commits or rolls back
   with its change. Card events are kept with the card; system events are pruned after 90 days by the janitor, which first appends them
@@ -273,6 +273,17 @@ output, cache read, cache write) and API-equivalent cost from `llm_calls`, summe
 sessions within the phase's interval (`timeline/tokens.ts`); any call of unknown cost makes the phase's cost null. A
 card whose events do not cover its sessions (it ran before status changes were logged) gets best-effort phases from
 those sessions and their calls, marked `backfilled` (`timeline/backfill.ts`).
+
+`timeline/record.ts` (HEART-165) holds the recorder of a card's phases as `card.phase_changed` events: `CardPhases` opens
+and closes a `started` and an `ended` event per stretch, for `fang` (an implementation turn), `review` (a chew
+session), `fix` (the fang addressing review findings), `ci` (a wait for checks), `merge` and `quota` (a pause until the
+runtime's quota resets). Each event carries the attempt (from `attempts/`), the session, its runtime and model. A wait
+inside a phase (CI, quota) ends it and starts it again after (`pause`), so no stretch of time is two phases and waiting
+never inflates working time, and `closeOpen` ends the phases a restart or a quota park left open. The card runner's
+calls to it are a separate piece of work (HEART-186); until it lands nothing writes phase events.
+
+A status change the card cache sees that boros did not make itself (a move on GitHub, a reconcile) appends its own
+`card.status_changed` event (`recordStatusChange`), ending one status interval and starting the next at the same time.
 
 ### Detector registry
 
