@@ -32,6 +32,7 @@ import { createCardTarget, starterText } from "../lib/board-empty";
 import { useBoardView, useOptimisticBoard } from "../lib/board-react";
 import { isEditable } from "../lib/card-edit";
 import { positionTag, reasonNote } from "../lib/card-face";
+import { waitingView } from "../lib/card-waiting";
 import { historyChats } from "../lib/chats";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { startLickAll } from "../lib/interview-queue";
@@ -432,6 +433,9 @@ export function CardItem({
           {attempt && <AttemptChip view={attempt} />}
           {card.attemptStartedAt && inProgress(card) && <ElapsedTimer startedAt={card.attemptStartedAt} />}
         </p>
+      )}
+      {waitingView(card, Date.now()) && (
+        <p className="mt-1 text-muted">{waitingView(card, Date.now())?.text}</p>
       )}
       {card.dependsOn.length > 0 && <p className="mt-1 text-muted">After {card.dependsOn.join(", ")}</p>}
       {/* Queued by the heart (FIX-205): why it waits; it starts by itself. */}

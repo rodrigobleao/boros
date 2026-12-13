@@ -218,6 +218,17 @@ describe("a card on the board", () => {
   });
 });
 
+describe("a card's waiting state on the board", () => {
+  it("shows the reason and the time waited, and nothing for a moving card", () => {
+    const since = new Date(Date.now() - 25 * 60_000 - 5_000).toISOString();
+    const html = renderItem(
+      fullCard({ status: "review", waiting: { reason: "a.test fails on 2 cards", since, fixedBy: "FIX-9" } }),
+    );
+    expect(html).toContain("Waiting 25 min: a.test fails on 2 cards; FIX-9 fixes it");
+    expect(renderItem(fullCard({ status: "review" }))).not.toContain("Waiting");
+  });
+});
+
 describe("the elapsed timer", () => {
   it("shows 1 h 05 for an attempt started 65 minutes ago on the injected clock", async () => {
     const { ElapsedTimer } = await import("./CardReason");
