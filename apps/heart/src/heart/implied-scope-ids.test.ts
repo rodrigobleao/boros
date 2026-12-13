@@ -48,9 +48,15 @@ describe("card creation replaces id placeholders everywhere, write scope include
     expect(reader).toBeDefined();
     const w = writer?.id ?? "";
     const r = reader?.id ?? "";
-    expect(writer?.writeScope).toEqual(["src/notes.ts", `notes/${w}.md`]);
+    // The sibling test is implied (boros#1103).
+    expect(writer?.writeScope).toEqual(["src/notes.ts", `notes/${w}.md`, "src/notes.test.ts"]);
     expect(writer?.acceptance).toEqual([`${w} writes notes/${w}.md`]);
-    expect(reader?.writeScope).toEqual(["src/reader.ts", `notes/${w}.md`, `notes/${r}.md`]);
+    expect(reader?.writeScope).toEqual([
+      "src/reader.ts",
+      `notes/${w}.md`,
+      `notes/${r}.md`,
+      "src/reader.test.ts",
+    ]);
     expect(reader?.dependsOn).toEqual([w]);
   });
 
@@ -96,12 +102,12 @@ describe("card creation replaces id placeholders everywhere, write scope include
     expect(second).not.toBe("");
     expect(t.backend.cards.get("app/APP-1")).toMatchObject({
       acceptance: ["APP-1 works"],
-      writeScope: ["src/a.ts", "src/APP-1.md"],
+      writeScope: ["src/a.ts", "src/APP-1.md", "src/a.test.ts"],
     });
     expect(t.backend.cards.get(`app/${second}`)).toMatchObject({
       title: "Piece B after APP-1",
       acceptance: [`${second} works`],
-      writeScope: ["src/b.ts", `src/${second}.md`],
+      writeScope: ["src/b.ts", `src/${second}.md`, "src/b.test.ts"],
     });
   });
 

@@ -13,7 +13,9 @@ description: Use to close an interview (feature spec, architecture decision, bug
 - Write scopes as narrow as possible; cards that can run in parallel never overlap. Cards whose write scopes overlap
   must have a dependency between them (direct or through other cards); never rely on the scheduler's queue order.
 - A Ready card's write scope holds at most `scheduler.scopeCap` entries (20 by default): the heart refuses
-  `create_cards` and `promote_card` for a wider card. Split wider work into cards under the cap, chained by
+  `create_cards` and `promote_card` for a wider card. The files a scope implies (`scheduler.impliedScope`: changelog
+  fragment, migrations registry, ADR number, sibling tests, wiring of a new heart or runner module) are added by the
+  heart and never counted. Split wider work into cards under the cap, chained by
   `dependsOn`. Before a card starts, a folder glob (`dir/**`) counts as the files it matches on the default branch.
   Name the files a card changes rather than a folder: `<dir>/**` holds every file of that folder and makes the card
   wait for any card on it, so boros narrows a Ready card's folder glob that other Ready or running cards also write

@@ -214,8 +214,11 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   Implied write scope (FIX-229, `scheduler/implied-scope.ts`): the rules of `scheduler.impliedScope` name the files
   every card of a kind needs (a changelog fragment for `brain/`, the migrations registry, any free number for an ADR
   path, sibling tests, the wiring files of a new heart or runner module). The cap check can leave implied entries out
-  (`explicitEntries`, passed to `scope-cap.ts` as `countable`); `create_cards`, `promote_card` and the replan do not
-  apply the rules yet (FIX-258, FIX-259), so today they still count every entry. The wiring files are
+  (`explicitEntries`, passed to `scope-cap.ts` as `countable`). `create_cards`, `promote_card` and the replan apply the
+  rules (`impliedScopeOf` in `heart/card-changes.ts`, boros#1103): each Ready card's write scope gets what its
+  entries imply, the onlyNew rules reading the repository's tracked files, and a split piece gets only what the split
+  card's scope covers (`withPieceImplied`; its own changelog fragment counts as the card's). None of them, nor the
+  check before a card starts, counts an implied entry toward the cap. The wiring files are
   `scheduler.mergeablePaths`, so implied files make no card wait.
   Backlog cards are promoted by the scheduler itself (ADR 0073, `scheduler/promotion.ts`): each tick of an eating
   project promotes the backlog cards Ready cards depend on (transitively; cancelled or done ones never, a cycle is told

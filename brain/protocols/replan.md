@@ -11,7 +11,9 @@ run one after the other. You read the project read-only; you never write, run co
 - Give 2 to 10 pieces, in the order they must run. Each piece is a card a fang can finish on its own, with the
   project's checks green after it merges.
 - Every piece's write scope holds at most the cap given in the message, and only paths the card could already write:
-  a path its scope names or one of its globs covers, or a glob its scope holds. Never widen the work.
+  a path its scope names or one of its globs covers, or a glob its scope holds. Never widen the work. Files a piece's
+  scope implies (`scheduler.impliedScope`: sibling tests, changelog fragment, migrations registry, ADR number, module
+  wiring) never count toward the cap; the heart adds those the card's scope covers.
 - Prefer exact paths to globs: a piece that names the files it changes runs beside other cards.
 - Share the acceptance criteria among the pieces: together they cover every criterion of the card. Never add
   "CI is green" or "the project's checks pass": the merge gate proves them.
