@@ -10,6 +10,7 @@ import {
   DoorType,
   EditCardRequest,
   InterviewQuestions,
+  ModelOverride,
   OPERATOR_ACTION_SCHEMAS,
   type QuestionGroup,
   Reference,
@@ -411,8 +412,14 @@ export const CardChanges = z
     lane: EditCardRequest.shape.lane,
     /** The card's version, its issue's milestone (HEART-156): which release it belongs to. */
     version: CardVersion.optional(),
+    /** The model the card's fang runs on (UI-52): a pin, or null to remove it. Given alone, on a backlog or Ready card. */
+    modelOverride: ModelOverride.nullable().optional(),
   })
   .refine((c) => Object.keys(c).length > 0, "give at least one change")
+  .refine(
+    (c) => c.modelOverride === undefined || Object.keys(c).length === 1,
+    "give modelOverride alone, without other changes",
+  )
   .refine(
     (c) => c.description === undefined || c.descriptionAppend === undefined,
     "give description or descriptionAppend, not both",

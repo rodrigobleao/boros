@@ -526,6 +526,41 @@ describe("model catalogue and card model override routes (UI-51)", () => {
     expect(await (await send("GET")).json()).toEqual({ inUse: "default" });
   });
 
+  it("pins and unpins a model for the CLI's token-authenticated route", async () => {
+    const t = heartSetup({ respond: () => report("done", { lessons: [] }) });
+    await t.backend.createCard(
+      t.heart.projects.get("app"),
+      Card.parse({
+        ...newCard("APP-1"),
+        writeScope: ["src/**"],
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-01T00:00:00Z",
+      }),
+    );
+    const token = "a".repeat(64);
+    const { app } = createApp({
+      heart: t.heart,
+      settings: t.settings,
+      passkeys: {} as never,
+      uiDist: join(t.root, "no-ui"),
+      settingsRepo: t.paths.settingsRepo,
+      cliToken: token,
+    });
+    const post = (model: unknown) =>
+      app.request("/api/cli/model", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ project: "app", card: "APP-1", model }),
+      });
+    const pin = { runtime: "fake", model: "fake" };
+    expect((await post(pin)).status).toBe(200);
+    expect(t.backend.cards.get("app/APP-1")?.modelOverride).toEqual(pin);
+    expect((await post(null)).status).toBe(200);
+    expect(t.backend.cards.get("app/APP-1")?.modelOverride).toBeUndefined();
+    expect((await post({ runtime: "fake", model: "nope" })).status).toBe(400);
+  });
+
   it("refuses a model the runtime does not offer", async () => {
     const { send } = await modelSetup();
     expect((await send("PUT", { runtime: "fake", model: "nope" })).status).toBe(400);

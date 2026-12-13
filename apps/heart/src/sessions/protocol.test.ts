@@ -254,6 +254,22 @@ describe("update_card's descriptionAppend", () => {
   });
 });
 
+describe("update_card's modelOverride", () => {
+  const update = (changes: Record<string, unknown>) =>
+    parseActions(
+      `\`\`\`boros-action\n${JSON.stringify({ action: "update_card", card: "WEB-1", reason: "x", changes })}\n\`\`\``,
+    );
+
+  it("takes a pin or null to remove it", () => {
+    expect(update({ modelOverride: { runtime: "claude", model: "m" } }).errors).toEqual([]);
+    expect(update({ modelOverride: null }).errors).toEqual([]);
+  });
+
+  it("is refused together with other changes", () => {
+    expect(update({ modelOverride: null, title: "t" }).errors.join()).toContain("alone");
+  });
+});
+
 describe("actions that depend on a failed one", () => {
   const failed = { changes: ["APP-77"], names: ["APP-77", "APP-31"] };
   const cancel = (card: string, reason: string) => ({ action: "cancel_card", card, reason }) as const;
