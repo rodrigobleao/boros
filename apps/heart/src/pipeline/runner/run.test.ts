@@ -1,6 +1,6 @@
 import { Card, EVENT_DATA } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, newCard, report, setup, stopHeart } from "../../../test/heart-setup";
+import { approve, newCard, report, setup, stopHeart, until } from "../../../test/heart-setup";
 
 afterEach(stopHeart);
 
@@ -191,5 +191,90 @@ describe("the phases of a run (HEART-165)", () => {
     );
     expect(rows.length).toBeGreaterThan(0);
     expect(new Set(rows.map((r) => r.at))).toEqual(new Set([at.toISOString()]));
+  });
+
+  type Row = { phase: string; state: string; actor: string };
+  const phaseRows = (env: ReturnType<typeof setup>): Row[] =>
+    env.heart.d.db
+      .all<{ actor: string; data: string }>(
+        "SELECT actor, data FROM events WHERE card = 'APP-1' AND kind = 'card.phase_changed' ORDER BY seq",
+      )
+      .map((r) => ({ actor: r.actor, ...EVENT_DATA["card.phase_changed"].parse(JSON.parse(r.data)) }));
+  const seq = (rows: Row[]) => rows.map((r) => `${r.phase}:${r.state}`);
+
+  it("records the fix after a review that asks for changes, and the CI wait before the merge", async () => {
+    let reviews = 0;
+    const finding = {
+      severity: "blocking",
+      file: "src/phase.ts",
+      line: 1,
+      summary: "wrong",
+      evidence: "1: x",
+    };
+    const changes = `\`\`\`boros-verdict\n${JSON.stringify({ verdict: "changes", findings: [finding] })}\n\`\`\``;
+    const verified = `\`\`\`boros-verification\n${JSON.stringify({ findings: [{ finding: 1, confirmed: true, why: "seen" }] })}\n\`\`\``;
+    const env = setup({
+      respond: (opts) => {
+        if (opts.level !== "investigator") return report("done", { lessons: [] });
+        if (opts.instructions.includes("You are the boros review verifier")) return verified;
+        return reviews++ === 0 ? changes : approve;
+      },
+      writes: { "src/phase.ts": "export const phase = 1;\n" },
+    });
+    const card = { ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-08T00:00:00Z" };
+    await env.backend.createCard(env.heart.projects.get("app"), Card.parse(card));
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+
+    const names = seq(phaseRows(env));
+    expect(names).toContain("fix:started");
+    expect(names.indexOf("fix:started")).toBeLessThan(names.indexOf("fix:ended"));
+    expect(names.indexOf("review:ended")).toBeLessThan(names.indexOf("fix:started"));
+    expect(names).toContain("ci:started");
+    expect(names).toContain("ci:ended");
+    expect(names.indexOf("fix:ended")).toBeLessThan(names.indexOf("ci:started"));
+  });
+
+  it("records a quota refusal as a pause and goes on with the phase it interrupted", async () => {
+    const clock = { at: Date.now() };
+    let left = 1;
+    const env = setup(
+      {
+        respond: (opts) => (opts.level === "investigator" ? approve : report("done", { lessons: [] })),
+        quota: (opts) =>
+          opts.level === "executor" && left-- > 0
+            ? { resetsAt: new Date(clock.at - 1_000).toISOString() }
+            : undefined,
+        writes: { "src/phase.ts": "export const phase = 1;\n" },
+      },
+      undefined,
+      { now: () => new Date(clock.at) },
+    );
+    env.settings.update({ feast: { quotaRetryMinutes: 0.001 } });
+    const card = { ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-08T00:00:00Z" };
+    await env.backend.createCard(env.heart.projects.get("app"), Card.parse(card));
+    await env.heart.command("app", "bite", "APP-1");
+    await until(
+      () =>
+        env.heart.wakeups.get("app", "APP-1")?.consumedAt === null ||
+        env.backend.cards.get("app/APP-1")?.status === "done",
+    );
+    clock.at += 4 * 60_000;
+    await env.heart.tick();
+    await env.heart.idle();
+
+    const names = seq(phaseRows(env));
+    expect(names).toContain("quota:started");
+    expect(names).toContain("quota:ended");
+    expect(names.filter((n) => n === "quota:started")).toHaveLength(
+      names.filter((n) => n === "quota:ended").length,
+    );
+    // The fang's phase is open again after the pause, and every phase closes by the end.
+    expect(names.filter((n) => n === "fang:started").length).toBeGreaterThan(0);
+    for (const phase of new Set(names.map((n) => n.split(":")[0])))
+      expect(names.filter((n) => n === `${phase}:started`)).toHaveLength(
+        names.filter((n) => n === `${phase}:ended`).length,
+      );
+    expect(names.indexOf("quota:started")).toBeLessThan(names.indexOf("quota:ended"));
   });
 });
