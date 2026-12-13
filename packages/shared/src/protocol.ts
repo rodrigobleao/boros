@@ -988,42 +988,6 @@ export const FlowMetrics = z.object({
 });
 export type FlowMetrics = z.infer<typeof FlowMetrics>;
 
-// ---------- SLOs (boros#1200) ----------
-
-/** boros's five SLOs (apps/heart/src/slo), in the order they are reported. */
-export const SloIdSchema = z.enum(["decisions", "release", "board", "ready", "blocked"]);
-export type SloIdName = z.infer<typeof SloIdSchema>;
-
-/** One SLO measured over its window: the share of good outcomes against its target, and its error budget. */
-export const SloResultView = z.object({
-  id: SloIdSchema,
-  /** Share of good outcomes the SLO asks for, 0..1. */
-  target: z.number().min(0).max(1),
-  /** Share of good outcomes measured, 0..1 (1 when nothing was counted). */
-  value: z.number().min(0).max(1),
-  /** Outcomes counted in the window, and how many were bad. */
-  total: z.number().int().nonnegative(),
-  bad: z.number().int().nonnegative(),
-  /** Share of the error budget left, 0..1. */
-  budgetLeft: z.number().min(0).max(1),
-  /** The bad outcomes exceed what the target allows. */
-  burned: z.boolean(),
-  /** The window, as ISO 8601 instants. */
-  window: z.object({ from: z.string(), to: z.string() }),
-});
-export type SloResultView = z.infer<typeof SloResultView>;
-
-/**
- * GET /api/slo, and the boros project's digest: boros's SLOs over their window (7 days by default) and whether any is
- * burned (the error budget policy, boros#1199).
- */
-export const SloReportView = z.object({
-  at: z.string(),
-  slos: z.array(SloResultView),
-  burned: z.boolean(),
-});
-export type SloReportView = z.infer<typeof SloReportView>;
-
 /** Where a card stands in the merge queue (FIX-57). `approval`: a high-risk card waiting for the user's approval. */
 export const QueueState = z.enum(["approval", "queued", "testing", "merging"]);
 export type QueueState = z.infer<typeof QueueState>;
