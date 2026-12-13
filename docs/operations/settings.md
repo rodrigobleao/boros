@@ -168,5 +168,9 @@ time and its source.
   reset: it is not stored as a reading (nothing pauses on it), and a minute later everything waiting on that window
   tries again; a second refusal after that pauses as usual. Work paused for quota tries again every `feast.quotaRetryMinutes` (15) whatever the reset
   time says, and continues as soon as a try is accepted.
+  A card blocked with cause `quota_loop` (refused again within a minute of each of its last three resumes) is
+  retried by itself: it goes back to Ready on its branch when the window resets (plus a minute), or after
+  `feast.quotaRetryMinutes` when no reset ahead is known. A retry refused again waits for the next reset the same way,
+  so it is retried at most once per reset, and the Waiting on a human detector leaves it alone while that retry is pending.
 - A review the runtime refused for quota waits like the card's fang and is then run again; a review that failed for
   any other runtime error is run again too. Neither is ever sent to the fang as review findings.
