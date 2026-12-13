@@ -109,8 +109,10 @@ export class HeartLifecycle {
     void this.recover()
       // Once, on the first boot with FIX-107: every planned card's write scope follows the code as it is now. In the
       // background: reading the history may take minutes, and neither the boot nor the tick waits for it (FIX-117).
-      .then(() => {
+      .then((resumed) => {
         void this.refreshScopesOnce();
+        // A restart a heart action asked for is told in the chat that asked (HEART-157).
+        this.inBackground(this.announceRestart(resumed), "telling the chat that asked for the restart");
       })
       .then(() => this.readQuotas(true))
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))

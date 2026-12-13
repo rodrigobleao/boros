@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BOROS_SLUG, type EventName, type Project } from "@boros/shared";
+import { BOROS_SLUG, type EventName, type HeartUpdateResult, type Project } from "@boros/shared";
 import { execa } from "execa";
 import { z } from "zod";
 import { Git } from "../git";
@@ -309,6 +309,12 @@ export class Updater {
   /** The commit of the release last proven in the staging checkout: it is not installed and loaded again. */
   private proven: string | null = null;
   private readonly stored: UrgencyStore;
+  /** update_heart asked for an update now (HEART-157): what is due skips the batch window. */
+  private asked = false;
+  /** Why the last update did not apply, as told to the user; read by updateNow. */
+  private lastWhy: string | null = null;
+  /** The version the last restart onto new code goes to. */
+  private restartingTo: string | null = null;
 
   constructor(private readonly d: UpdaterDeps) {
     this.stored = new UrgencyStore(d);
@@ -532,6 +538,78 @@ export class Updater {
   }
 
   /**
+   * update_heart (HEART-157): look for the newest release (or, on main, the newest commit) now, fetching its tags at
+   * once, and apply it without waiting for the batch window, on the same path as a self-update: it still waits for
+   * work a restart cannot checkpoint, and a release that does not install or load is refused and leaves the heart on
+   * the version it runs. Says which: restarting onto a version, already current, waiting for work, or failed and why.
+   */
+  async updateNow(): Promise<HeartUpdateResult> {
+    if (this.restarting || this.relaunching)
+      return { outcome: "waiting", release: this.restartingTo, why: "a restart is already under way" };
+    this.asked = true;
+    // A fresh look now, whatever the clock says: the look's interval, the tags' fetch and a retry's wait are skipped.
+    this.lastCheck = Number.NEGATIVE_INFINITY;
+    this.lastFetch = Number.NEGATIVE_INFINITY;
+    this.releaseAfter = 0;
+    this.migrateAfter = 0;
+    this.lastWhy = null;
+    // A heart that follows main (no release, no agent to move) looks at origin's main as after a merge: the periodic
+    // look only notices a checkout something else moved.
+    if (!this.onRelease() && !(this.d.releaseDir && this.d.service)) {
+      this.pending = true;
+      this.recheck = true;
+      if (this.batchSince === null) this.batchSince = this.now();
+    }
+    try {
+      const outcome = await this.maybeUpdate();
+      const running = this.bootTag ?? this.bootCommit?.slice(0, 7) ?? null;
+      switch (outcome) {
+        case "restarting":
+          return { outcome, release: this.restartingTo, why: null };
+        case "failed":
+          return { outcome, release: running, why: this.lastWhy ?? "the update failed" };
+        case "waiting":
+          return { outcome, release: running, why: this.waitingWhy() };
+        case "batched":
+          return { outcome: "waiting", release: running, why: "the update is collecting changes" };
+        default:
+          // "idle" while another update is under way, else nothing newer than what runs.
+          return this.updating
+            ? { outcome: "waiting", release: running, why: "an update is already under way" }
+            : {
+                outcome: "current",
+                release: running,
+                why: `the heart already runs the newest version (${running ?? "unknown"})`,
+              };
+      }
+    } finally {
+      this.asked = false;
+    }
+  }
+
+  /** What a waiting update waits for, in words. */
+  private waitingWhy(): string {
+    const work = this.blocking();
+    return work.length > 0
+      ? `it waits for work a restart cannot checkpoint: ${work.join(", ")}; it applies once that ends`
+      : "it waits for agent turns under way to end; it applies once they do";
+  }
+
+  /**
+   * restart_heart (HEART-157): restart the heart on the code it runs, through its service controller. Nothing new
+   * starts in this process any more; the sessions run on in the supervisor and the next heart reattaches them.
+   */
+  restartNow(): void {
+    this.restarting = true;
+    this.d.restart();
+  }
+
+  /** Whether a restart was asked for: this process only waits for it. */
+  isRestarting(): boolean {
+    return this.restarting || this.relaunching;
+  }
+
+  /**
    * Called on every tick. After a merge into boros it pulls the new commit; and every `checkEveryMs` it also
    * notices when the checkout moved on its default branch by any other means (a merge with `gh`, a `git pull`),
    * so the running heart never stays behind its own code. Updates only once nothing would be interrupted.
@@ -569,6 +647,8 @@ export class Updater {
       // a rescue) must apply at the next safe point (ADR 0042).
       if (this.release !== null && !this.urgent) this.urgent = `it is the release ${this.release}`;
     }
+    // Asked for now (update_heart): what is due skips the batch window.
+    if (this.asked && !this.urgent) this.urgent = "an operator asked for it";
     if (this.drainSince === null) {
       // The batch window: cards keep starting while changes collect, unless one of them cannot wait.
       if (this.recheck) {
@@ -862,6 +942,7 @@ export class Updater {
     this.clearBlocked();
     this.restarting = true;
     this.relaunching = true;
+    this.restartingTo = tag;
     this.relaunch(service);
     return "restarting";
   }
@@ -1042,6 +1123,7 @@ export class Updater {
       why: o.why,
       at: new Date(this.now()),
     });
+    this.lastWhy = `${o.why}. boros keeps running ${o.fromName}; ${o.toName} is not retried.`;
     const taken =
       this.refusals?.({ from: o.from, to: o.to, name: o.toName, step: o.why, log: o.output }) ?? false;
     if (taken) return "failed";
@@ -1143,6 +1225,7 @@ export class Updater {
   }
 
   private fail(why: string): "failed" {
+    this.lastWhy = why;
     this.d.notify("heart.problem", "boros did not update itself", keepEnding(why, 300));
     return "failed";
   }
@@ -1227,6 +1310,7 @@ export class Updater {
     this.d.notify("card.handoff", "boros is updating itself", `Restarting on ${toName}.${this.waitNote()}`);
     this.clearBlocked();
     this.restarting = true;
+    this.restartingTo = toName;
     this.d.restart();
     return "restarting";
   }

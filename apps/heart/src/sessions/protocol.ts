@@ -10,6 +10,7 @@ import {
   CreateSpecHeadAction,
   DoorType,
   EditCardRequest,
+  HEART_ACTION_SCHEMAS,
   InterviewQuestions,
   ModelOverride,
   OPERATOR_ACTION_SCHEMAS,
@@ -604,6 +605,11 @@ export const HeadAction = z.discriminatedUnion("action", [
    * skip and requeue. Each runs at once on the same command path as the CLI and the UI, and is audited in the digest.
    */
   ...OPERATOR_ACTION_SCHEMAS,
+  /**
+   * Heart actions (HEART-157): restart_heart, update_heart, run_doctor and set_setting act on the heart itself, at
+   * once and without Face ID; each is audited in the digest with its reason.
+   */
+  ...HEART_ACTION_SCHEMAS,
 ]);
 export type HeadAction = z.infer<typeof HeadAction>;
 

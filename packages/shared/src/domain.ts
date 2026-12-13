@@ -416,6 +416,11 @@ export const AUDITED_ACTIONS = [
   "resume_interviews",
   "skip_interview",
   "requeue_interview",
+  // Heart actions (HEART-157): they act on the heart itself; `card` is "heart", `project` the chat's (else boros).
+  "restart_heart",
+  "update_heart",
+  "run_doctor",
+  "set_setting",
 ] as const;
 export const AuditedAction = z.enum(AUDITED_ACTIONS);
 export type AuditedAction = z.infer<typeof AuditedAction>;
@@ -429,6 +434,11 @@ export const IRREVERSIBLE_ACTIONS: readonly AuditedAction[] = [
   "reply_reviewer",
   "bite",
   "resume_quota",
+  // A restart, an update or a doctor run cannot be taken back; a setting is set back with another set_setting.
+  "restart_heart",
+  "update_heart",
+  "run_doctor",
+  "set_setting",
 ];
 
 /** One executed head action in the undo log. */

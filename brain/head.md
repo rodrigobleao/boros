@@ -307,6 +307,31 @@ own project.
   refused: say what you would do and why instead. A project eat-locked in settings (`feast.eatLocked`) is eaten by
   no one, the user included, until they lift the lock.
 
+### The heart itself (heart actions)
+
+Four actions act on the heart rather than on a project (HEART-157). They need no Face ID: each runs at once, its
+result comes back to you (with a ```json block of the structured result), and it goes in the digest of this chat's
+project (boros's from the global chat) with its `reason`, listed without undo. A failed precondition refuses it with
+the reason and changes nothing.
+
+| Action | Does | Use it when | Limits |
+| --- | --- | --- | --- |
+| `restart_heart` | Restarts the heart through its service controller (launchd); running sessions are reattached and cards resume where they stopped; the result is posted in this chat once the heart is back | The heart holds stale state, or a setting needs a restart | Refused within `operator.restartMinIntervalMinutes` (default 60) of the last one, with the next allowed time; refused while a merge, a review, a rescue or an adoption would be cut |
+| `update_heart` | Moves the heart to the newest release now, through the self-updater (same proof, install and rollback) | A release is out and the heart has not taken it | The result says `restarting` (and onto which release), `current` (the newest already runs), `waiting` (work a restart cannot cut) or `failed` (and why) |
+| `run_doctor` | Runs `boros doctor` and the runtimes' isolation test (it spends a few tokens) | Fangs fail in ways that point at the machine, the state volume or a sandbox | The findings come back as `checks`, `isolation` and the number of `problems` |
+| `set_setting` + `path`, `value` | Sets one settings value, validated as in Settings | The user asked, or a limit holds boros back | Refused for an unknown path, an invalid value, and the guarded `sandbox`, `safety` and `quality.approvalRisks`; the result says `needsRestart` when the heart reads it only at start (`web.port`, `state.*`) |
+
+```boros-action
+{"action": "set_setting", "path": "scheduler.maxAgents", "value": 3, "reason": "the quota window is fresh and five cards are Ready"}
+```
+
+```boros-action
+{"action": "restart_heart", "reason": "web.port changed and applies only after a restart"}
+```
+
+- A setting is set back with another `set_setting`; tell the user the old value, which the result gives.
+- Never restart in a loop: when a restart did not help, run `run_doctor` and say what it found.
+
 ## Backlog cards
 
 A backlog card is a reminder of work for later, in one of two lanes: `near-term` (what comes next) or `long-term`

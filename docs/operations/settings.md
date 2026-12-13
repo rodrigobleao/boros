@@ -11,6 +11,13 @@ kept for the code that still reads it whole.
 A change made in **Settings** applies at once. A hand edit of `boros-settings/settings.yaml` is read only when the
 heart starts: restart the heart (or let the next self-update do it) for it to apply.
 
+A head or the operator changes one value with `set_setting` (HEART-157), validated like a change in **Settings** and
+written to the same file and change log; the digest lists it with its reason and the old and new values. Its result
+says whether the value needs a restart: `web.port` and the `state` section are read only when the heart starts. The
+`sandbox` and `safety` sections and `quality.approvalRisks` guard boros against its own agents, so `set_setting`
+refuses them: only you change them. `operator.restartMinIntervalMinutes` (default 60) is how long after a
+`restart_heart` another one is refused.
+
 `scheduler.maxAgents` caps the cards that eat starts; `boros bite <project> <card>` starts a card beside that cap
 (never past a reserved or overlapping write scope, which it reports instead). Each fang runs its own checks, so on an
 8 GB machine every card above the cap costs about a gigabyte of memory and fills swap quickly: bite a few cards past

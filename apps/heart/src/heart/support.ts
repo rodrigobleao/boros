@@ -4,6 +4,8 @@ import {
   type CardStatus,
   type Command,
   commandLine,
+  type DoctorResult,
+  type HeartAction,
   type OperatorAction,
   type RuntimeId,
 } from "@boros/shared";
@@ -54,6 +56,11 @@ export interface HeartDeps {
   github?: () => Promise<import("../github/github").GitHub>;
   /** Runtimes that passed `boros doctor`'s isolation test. */
   isolated?: (runtime: RuntimeId) => boolean;
+  /**
+   * Runs `boros doctor` and the runtimes' isolation test for run_doctor (HEART-157). Absent, the heart runs the real
+   * checks (tests replace them: the isolation test spends tokens).
+   */
+  doctor?: () => Promise<DoctorResult>;
   signals?: () => LoadSignals;
   now?: () => Date;
   /** Clone URL of a GitHub repository (tests point it to local folders). */
@@ -367,6 +374,25 @@ export function describeAction(action: HeadAction): string {
     case "skip_interview":
     case "requeue_interview":
       return describeOperatorAction(action);
+    case "restart_heart":
+    case "update_heart":
+    case "run_doctor":
+    case "set_setting":
+      return describeHeartAction(action);
+  }
+}
+
+/** A heart action (HEART-157) in one line, with its reason: the undo log keeps it as the entry's summary. */
+export function describeHeartAction(action: HeartAction): string {
+  switch (action.action) {
+    case "restart_heart":
+      return `Restart the heart: ${action.reason}`;
+    case "update_heart":
+      return `Update the heart to the newest release: ${action.reason}`;
+    case "run_doctor":
+      return `Run boros doctor and the isolation test: ${action.reason}`;
+    case "set_setting":
+      return `Set ${action.path} to ${JSON.stringify(action.value)}: ${action.reason}`;
   }
 }
 

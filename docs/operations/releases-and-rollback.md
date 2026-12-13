@@ -4,7 +4,11 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
 `~/Dev/boros` stays on `main` for development, and merging into `main` does not restart the heart (ADR 0042).
 
 `boros upgrade` moves the heart to the newest release by hand (never one that was refused or rolled back) and leaves
-`~/Dev/boros` as it is; `boros status` prints the release line.
+`~/Dev/boros` as it is; `boros status` prints the release line. A head or the operator does the same with
+`update_heart` (HEART-157): the self-updater looks for the newest release at once (fetching its tags), skips the batch
+window and applies it on its usual path (proof in the staging checkout, then the restart), still waiting for work a
+restart cannot cut. Its result says `restarting` and onto which release, `current` when the newest already runs,
+`waiting`, or `failed` and why; after the restart the new heart tells the chat that asked which version it runs.
 
 **What the heart runs.** `boros status` asks the running heart (`GET /api/health`) which build it booted on and
 from which checkout: a release tag from the release checkout, or `main at <commit>` from the development checkout,
