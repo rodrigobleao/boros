@@ -32,6 +32,7 @@ import { PriorityChip } from "../components/PriorityChip";
 import { QueueList } from "../components/QueueList";
 import { RiskChip } from "../components/RiskChip";
 import { RunSummaryModal } from "../components/RunSummary";
+import { SloPanel } from "../components/SloPanel";
 import { SweepSection } from "../components/Sweep";
 import { api, confirmWithPasskey, enablePush, registerPasskey } from "../lib/api";
 import { type AttemptView, cardAttemptView } from "../lib/attempt-state";
@@ -48,6 +49,7 @@ import { startLickAll } from "../lib/interview-queue";
 import { notificationPath } from "../lib/notification";
 import { useCardRef, useCurrentProject } from "../lib/project";
 import { runOfUrl } from "../lib/run-summary";
+import { showSlo } from "../lib/slo";
 
 function useHead(project: string | null) {
   return useQuery({
@@ -133,6 +135,7 @@ export function NewProjectPage() {
   return (
     <div className="flex h-full flex-col">
       <SetupChecklist />
+      {showSlo(null) && <SloPanel className="mx-4 mt-3" />}
       <div className="min-h-0 flex-1">
         <Chat session={live ?? head.data} project={null} commands />
       </div>
@@ -153,15 +156,26 @@ export function ProjectChatPage() {
     () => void navigate({ to: "/p/$project", params: { project }, search: {}, replace: true }),
     [navigate, project],
   );
+  const chat = (
+    <Chat
+      session={live ?? head.data}
+      project={project}
+      commands
+      starter={starterText(search)}
+      onStarted={started}
+    />
+  );
   return (
     <>
-      <Chat
-        session={live ?? head.data}
-        project={project}
-        commands
-        starter={starterText(search)}
-        onStarted={started}
-      />
+      {showSlo(project) ? (
+        // boros's SLOs (boros#1201) above its own chat, collapsed to their headline.
+        <div className="flex h-full flex-col">
+          <SloPanel className="mx-4 mt-3" />
+          <div className="min-h-0 flex-1">{chat}</div>
+        </div>
+      ) : (
+        chat
+      )}
       {writingIn !== project && <HomeDigest key={project} project={project} />}
     </>
   );
@@ -172,6 +186,11 @@ export function DigestPage() {
   return (
     <>
       <DigestBody key={project} project={project} />
+      {showSlo(project) && (
+        <div className="mx-auto mb-6 max-w-3xl px-4">
+          <SloPanel open />
+        </div>
+      )}
       <SweepSection key={`sweep-${project}`} project={project} />
     </>
   );

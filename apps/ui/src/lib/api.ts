@@ -1,3 +1,4 @@
+import { SloReportView } from "@boros/shared";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 
 export class ApiError extends Error {
@@ -83,4 +84,17 @@ export async function enablePush(): Promise<boolean> {
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
   await raw("POST", "/api/push/subscribe", sub.toJSON());
   return true;
+}
+
+/**
+ * boros's SLOs over their window (GET /api/slo, boros#1200), checked against the shared schema; null while the heart
+ * has not computed them yet (503).
+ */
+export async function fetchSloReport(): Promise<SloReportView | null> {
+  try {
+    return SloReportView.parse(await raw<unknown>("GET", "/api/slo"));
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 503) return null;
+    throw e;
+  }
 }
