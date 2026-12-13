@@ -13,6 +13,7 @@ import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import { loadPrey } from "../prey/prey";
+import { worktreeFolder } from "../provisioning/worktrees";
 import { effectiveRisk } from "../scheduler/risk";
 import { parseScope } from "../scheduler/scope";
 import type { CardRunner } from "./runner";
@@ -116,7 +117,7 @@ export class AdoptService {
 
     this.running++;
     const git = new Git(repo.path);
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     this.d.db.run(
       "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
       project.slug,

@@ -11,6 +11,7 @@ import { Git } from "../../git";
 import { SCOPE_DENIALS } from "../../judge/denials";
 import type { JudgeQuestion } from "../../judge/judge";
 import { LESSONS_FILE } from "../../project/lessons";
+import { worktreeFolder } from "../../provisioning/worktrees";
 import type { Scope } from "../../scheduler/scope";
 import type { FangReport } from "../../sessions/protocol";
 import { readSplit, siblingOwner } from "../replan";
@@ -364,7 +365,7 @@ export class RunnerScope {
 
   /** Which of the paths are accepted ADRs on the card's default branch. */
   async acceptedAdrs(this: CardRunner, project: Project, card: Card, paths: unknown[]): Promise<Set<string>> {
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     const records = paths
       .filter((p): p is string => typeof p === "string")
       .map((p) => p.trim().replace(/^\.\//, ""))

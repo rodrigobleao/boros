@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { branchName, type Card, type Project } from "@boros/shared";
 import { brokenWorktree, Git, keptRef, restedWorktree, setWorktreeAside } from "../../git";
+import { worktreeFolder } from "../../provisioning/worktrees";
 import type { FangReport } from "../../sessions/protocol";
 import {
   abortRebase,
@@ -102,7 +103,7 @@ export class RunnerBranches {
    * thrown: the next run finds the uncommitted work in the worktree.
    */
   async checkpoint(this: CardRunner, project: Project, card: Card, reason: CheckpointReason): Promise<void> {
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     // Its agents resume after the restart, told why it happened.
     this.resumable.setReason(project.slug, card.id, checkpointReasonText(reason));
     const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
@@ -193,7 +194,7 @@ export class RunnerBranches {
    * killed too while reopening it (`interrupted:`). A run that ends removes its worktree or rests it.
    */
   interrupted(this: CardRunner, project: string, cardId: string): boolean {
-    const worktree = join(this.d.worktreesDir, project, cardId);
+    const worktree = join(this.d.worktreesDir, project, worktreeFolder(cardId));
     if (existsSync(worktree) && !restedWorktree(worktree)) return true;
     if (this.checkpoints.has(project, cardId)) return true;
     return Boolean(this.d.db.kvGet(`interrupted:${project}/${cardId}`));

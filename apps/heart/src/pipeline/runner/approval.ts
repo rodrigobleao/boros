@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { Card, Project } from "@boros/shared";
 import { Git } from "../../git";
 import { type CiFailure, ciBrief, ciComment, readCiFailure } from "../../github/ci-log";
+import { worktreeFolder } from "../../provisioning/worktrees";
 import { effectiveRisk } from "../../scheduler/risk";
 import { parseScope } from "../../scheduler/scope";
 import { type FangReport, parseFangReport } from "../../sessions/protocol";
@@ -53,7 +54,7 @@ export class RunnerApproval {
    */
   async resumeApproval(this: CardRunner, project: Project, card: Card): Promise<Outcome> {
     const key = `${project.slug}/${card.id}`;
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     let git: Git | null = null;
     let merged = false;
     try {
