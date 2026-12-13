@@ -37,6 +37,7 @@ import { migration as m36 } from "./migrations/0036-incidents-one-open";
 import { migration as m37 } from "./migrations/0037-card-stops-history";
 import { migration as m38 } from "./migrations/0038-llm-calls-role-backfill";
 import { migration as m39 } from "./migrations/0039-haiku-cost";
+import { migration as m40 } from "./migrations/0040-ci-job-timing";
 import type { Migration } from "./migrations/migration";
 
 export type { Migration } from "./migrations/migration";
@@ -87,4 +88,5 @@ export const MIGRATIONS: Migration[] = [
   m37,
   m38,
   m39,
+  m40,
 ].sort((a, b) => a.version - b.version);

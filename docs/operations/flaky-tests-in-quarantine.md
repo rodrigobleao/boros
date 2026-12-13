@@ -2,7 +2,8 @@
 
 Every CI run of a card's pull request the heart reads is kept in the state database (`ci_runs`), with the tests the
 failed jobs name (from GitHub's annotations, or from the job's log): also a run the card then waits on or runs again
-(FIX-139). A test that failed and then passed on the same commit is flaky, on evidence only, and is **quarantined**:
+(FIX-139), and when each job started and finished as GitHub reports it (`started_at`, `completed_at`, null when it
+did not say; HEART-185), so a job's duration and the median of its successful runs can be read. A test that failed and then passed on the same commit is flaky, on evidence only, and is **quarantined**:
 
 - It stays in quarantine for `quality.flakyQuarantineDays` (default 14; 0 turns quarantine off), kept in the
   `ci_quarantine` table.
