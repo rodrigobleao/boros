@@ -570,6 +570,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
     });
     this.sweep = new SweepLedger(d.db, this.now);
     this.recovery = new RecoveryStore(d.db, this.now);
+    this.recovery.quotaRetryMinutes = () => this.d.settings.get().feast.quotaRetryMinutes;
     this.autopilot = new Autopilot({
       db: d.db,
       now: this.now,
