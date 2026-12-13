@@ -33,6 +33,13 @@ describe("buildMemorySection", () => {
     expect(text.length).toBeLessThanOrEqual(MEMORY_LIMIT);
   });
 
+  it("never writes more than the limit, scope labels included", () => {
+    const many = Array.from({ length: 60 }, (_, n) =>
+      item(`item-${n}`, `2026-12-01T00:00:${String(n).padStart(2, "0")}Z`, "y".repeat(200)),
+    );
+    expect(buildMemorySection(many).text.length).toBeLessThanOrEqual(MEMORY_LIMIT);
+  });
+
   it("is empty with no items", () => {
     expect(buildMemorySection([]).text).toBe("");
   });
@@ -42,7 +49,7 @@ describe("Instructions memory", () => {
   const project = { slug: "app", name: "App", repos: [] } as never;
   const i = new Instructions("/nonexistent");
   const memory = "## Memory\nM";
-  it("puts memory in head, global and judge instructions", () => {
+  it("puts memory in head and global instructions", () => {
     expect(
       i.head(
         project,
@@ -56,7 +63,6 @@ describe("Instructions memory", () => {
       ),
     ).toContain(memory);
     expect(i.global([], memory)).toContain(memory);
-    expect(i.judge("facts", memory)).toContain(memory);
   });
   it("leaves fang, research, chew, verify and rescue without memory", () => {
     for (const text of [

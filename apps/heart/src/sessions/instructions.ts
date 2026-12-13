@@ -71,13 +71,8 @@ export class Instructions {
    * The judge: answers a fang's or an interview's questions instead of the user. It gets the project's facts here and
    * the question in its message; never a fang's transcript.
    */
-  judge(projectFacts: string, memory = ""): string {
-    return [
-      this.read("constitution.md"),
-      this.read("protocols/judge.md"),
-      `## Project\n${projectFacts}`,
-      memory,
-    ]
+  judge(projectFacts: string): string {
+    return [this.read("constitution.md"), this.read("protocols/judge.md"), `## Project\n${projectFacts}`]
       .filter(Boolean)
       .join("\n\n---\n\n");
   }

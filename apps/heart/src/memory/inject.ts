@@ -13,6 +13,8 @@ export interface MemorySection {
   left: string[];
 }
 
+const indexLine = (i: MemoryItem): string => `- [${i.name}](${i.scope}) — ${i.description}`;
+
 const render = (item: MemoryItem): string =>
   `### ${item.name} (${item.scope}, ${item.type})\n${item.description}\n\n${item.body}`;
 
@@ -27,7 +29,7 @@ export function buildMemorySection(items: MemoryItem[], limit = MEMORY_LIMIT): M
   const left: string[] = [];
   let used = header.length;
   for (const item of sorted) {
-    const cost = render(item).length + `- [${item.name}] — ${item.description}\n`.length + 2;
+    const cost = render(item).length + indexLine(item).length + 4;
     if (used + cost > limit) {
       left.push(`${item.scope}/${item.name}`);
       continue;
@@ -36,7 +38,7 @@ export function buildMemorySection(items: MemoryItem[], limit = MEMORY_LIMIT): M
     kept.push(item);
   }
   if (kept.length === 0) return { text: "", left };
-  const index = kept.map((i) => `- [${i.name}](${i.scope}) — ${i.description}`).join("\n");
+  const index = kept.map(indexLine).join("\n");
   return { text: `${header}\n\n${index}\n\n${kept.map(render).join("\n\n")}`, left };
 }
 

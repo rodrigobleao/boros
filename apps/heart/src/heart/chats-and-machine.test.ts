@@ -14,6 +14,7 @@ import {
 } from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
 import { Heart } from "../heart";
+import { memoryStore } from "../memory/actions";
 import { cwdFolderName } from "../pipeline/runner";
 
 afterEach(stopHeart);
@@ -175,6 +176,22 @@ describe("several head chats per project (ADR 0027)", () => {
     const fresh = next.createChat("app");
     await next.chat(fresh.id, "hello");
     expect(instructions.at(-1)).toContain("Answer in one line.");
+  });
+
+  it("gives the judge the global and the project memory items", async () => {
+    const t = setup({ respond: () => "ok" });
+    const store = memoryStore(t.heart);
+    store.write("global", { name: "g-item", description: "d", type: "preference", body: "global text" });
+    store.write({ project: "app" }, { name: "p-item", description: "d", type: "rule", body: "project text" });
+    await t.heart.judge.judge({
+      project: t.heart.projects.get("app"),
+      card: null,
+      risk: null,
+      questions: [{ id: "q1", text: "Which folder?", options: ["a", "b"] }],
+    });
+    const judge = t.fake.sessions.find((s) => s.instructions.includes("You are the boros judge"));
+    expect(judge?.instructions).toContain("global text");
+    expect(judge?.instructions).toContain("project text");
   });
 
   it("opens a card's chat titled with the card, and the same chat again", async () => {
