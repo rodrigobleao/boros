@@ -266,7 +266,8 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
   to the analysis archive (`~/.boros/archive`, HEART-162).
 - **Named consumers** (`events/consumers.ts`): each reads in `seq` order from its own cursor in `event_consumers`, at
   least once, so handlers are idempotent; a failing one is retried and reported without holding the others. A new
-  feature that reacts to events registers one on `heart.eventConsumers`; none is registered yet.
+  feature that reacts to events registers one on `heart.eventConsumers`, as `card-story` does (the card story, below) and the problem watch
+  (`heart.problem` notifications).
 - **Readers.** `GET /api/projects/:slug/events` and `GET /api/cards/:project/:id/events` page by `seq`
   (`?after=<seq>&limit=<1..500>`, answering `{events, next, more}`). The live socket's `events.subscribe`
   (`{project, after}`) sends a project's events past `after`, then each new one (`events/stream.ts`); a client that
