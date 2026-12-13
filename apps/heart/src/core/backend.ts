@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Card, CardStatus, Project, RepoRef } from "@boros/shared";
+import { type Card, type CardStatus, issueNumberOf, type Project, type RepoRef } from "@boros/shared";
 import { type CiInspection, inspectionFrom } from "../ci/classify";
 import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
 import type { ReadOptions } from "../github/cards";
@@ -97,9 +97,10 @@ export interface CardsBackend {
   closePullRequests(project: Project, card: Card, comment: string): Promise<number[]>;
 }
 
-/** A branch of this card: `<type>/<ID>-<slug>`, `fix/RESCUE-1-rescue`, `chore/ADOPT-1-catalog`. */
+/** A branch of this card: `<type>/<number>-<slug>` for an issue card (ADR 0035), `<type>/<ID>-<slug>` for an old id. */
 export function isCardBranch(branch: string, cardId: string): boolean {
-  return new RegExp(`^[^/]+/${cardId.replace(/[^A-Za-z0-9-]/g, "")}-`).test(branch);
+  const key = String(issueNumberOf(cardId) ?? cardId).replace(/[^A-Za-z0-9-]/g, "");
+  return new RegExp(`^[^/]+/${key}-`).test(branch);
 }
 
 function repoOf(project: Project, card: Card): string {
