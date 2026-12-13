@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { readSpec } from "./reader";
-import { type SpecWriting, writeSpec } from "./writer";
+import { numberAfter, type SpecWriting, writeSpec } from "./writer";
 
 const NOW = new Date("2026-12-11T10:00:00Z");
 
@@ -166,6 +166,17 @@ describe("validation by the spec reader", () => {
 });
 
 describe("spec folder", () => {
+  it("uses the number the caller gives", () => {
+    expect(written(writeSpec(repoWithSpecs("001-login"), payload(), NOW, "009")).dir).toBe(
+      "specs/009-photo-albums",
+    );
+  });
+
+  it("numbers past both the folders and the numbers already taken", () => {
+    expect(numberAfter(["001-login", "003-search", "notes"], [5])).toBe("006");
+    expect(numberAfter([], [])).toBe("001");
+  });
+
   it("is specs/001-<name> in a repository without specs", () => {
     expect(written(writeSpec(repoWithSpecs(), payload(), NOW)).dir).toBe("specs/001-photo-albums");
   });

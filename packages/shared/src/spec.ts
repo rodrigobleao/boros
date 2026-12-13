@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { Reference } from "./domain";
+import { CardType, Reference } from "./domain";
+import { Risk } from "./settings";
 
 /**
  * A head's request to write a spec in the Spec Kit format (ADR 0036) into a project's repository. The heart renders
@@ -94,3 +95,31 @@ export const CreateSpecAction = z.object({
   research: Text.optional(),
 });
 export type CreateSpecAction = z.infer<typeof CreateSpecAction>;
+
+/** One spec of a head's create_spec: the spec of one repository, which the project's only one when `repo` is absent. */
+export const RepositorySpec = CreateSpecAction.omit({ action: true }).extend({
+  repo: z.string().trim().min(1).optional(),
+});
+export type RepositorySpec = z.infer<typeof RepositorySpec>;
+
+/**
+ * A head's create_spec (ADR 0036): one spec per repository the request changes. The heart checks each with the spec
+ * reader, commits it to `specs/<NNN>-<name>/` through a docs pull request per repository, and creates one card per
+ * phase of its tasks.md, with this version, type and risk.
+ */
+export const CreateSpecHeadAction = z.object({
+  action: z.literal("create_spec"),
+  /** The phase cards' version (milestone). */
+  version: z.string().trim().min(1).max(60),
+  type: CardType.default("feat"),
+  risk: Risk.default("medium"),
+  specs: z
+    .array(RepositorySpec)
+    .min(1)
+    .max(10)
+    .refine(
+      (specs) => new Set(specs.map((s) => s.repo ?? "")).size === specs.length,
+      "one spec per repository",
+    ),
+});
+export type CreateSpecHeadAction = z.infer<typeof CreateSpecHeadAction>;
