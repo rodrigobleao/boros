@@ -37,7 +37,7 @@ function setup() {
         actor: r.actor,
         ...EVENT_DATA["card.phase_changed"].parse(JSON.parse(r.data)),
       }));
-  return { clock, events, phases, status, phaseEvents, errors };
+  return { db, clock, events, phases, status, phaseEvents, errors };
 }
 
 const move = (t: ReturnType<typeof setup>, minute: number, was: CardStatus | null, now: CardStatus) => {
@@ -122,6 +122,29 @@ describe("runner phases", () => {
       model: "opus",
       at: "2026-01-01T01:30:00.000Z",
     });
+  });
+
+  it("keeps an interval open across a restart and closes it on the next recorded event", () => {
+    const t = setup();
+    t.clock.minute = 5;
+    expect(move(t, 5, "ready", "in_progress")).toBe(true);
+    t.phases.open("app", "APP-1", "fang", { session: "s1", model: "opus" });
+    // A restart: a new recorder over the same log has no memory of what was open.
+    const restarted = new CardPhases(
+      t.db,
+      t.events,
+      () => 2,
+      (e) => t.errors.push(e),
+    );
+    t.clock.minute = 30;
+    expect(restarted.closeOpen("app", "APP-1")).toBe(1);
+    expect(move(t, 30, "in_progress", "review")).toBe(true);
+    expect(t.phaseEvents().map((e) => `${e.at.slice(14, 16)} ${e.phase} ${e.state}`)).toEqual([
+      "05 fang started",
+      "30 fang ended",
+    ]);
+    expect(t.phaseEvents().at(-1)).toMatchObject({ session: "s1", model: "opus", attempt: 2 });
+    expect(t.status().map((e) => `${e.from}>${e.to}`)).toEqual(["ready>in_progress", "in_progress>review"]);
   });
 
   it("never throws when the log refuses an event", () => {
