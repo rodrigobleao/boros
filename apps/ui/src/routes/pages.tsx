@@ -33,6 +33,7 @@ import { createCardTarget, starterText } from "../lib/board-empty";
 import { useBoardView, useOptimisticBoard } from "../lib/board-react";
 import { isEditable } from "../lib/card-edit";
 import { positionTag, reasonNote } from "../lib/card-face";
+import { showsLogs } from "../lib/card-history";
 import { waitingView } from "../lib/card-waiting";
 import { historyChats } from "../lib/chats";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
@@ -256,7 +257,12 @@ export function BoardPage() {
   const view = useBoardView(optimistic.board, project, cards.data);
   const bite = (id: string) => void biteCard(optimistic, project, id);
   const approve = (id: string) => void approveMerge(optimistic, project, id);
-  const [selected, setSelected] = useState<{ project: string; id: string; edit: boolean } | null>(null);
+  const [selected, setSelected] = useState<{
+    project: string;
+    id: string;
+    edit: boolean;
+    logs?: boolean;
+  } | null>(null);
   // A link may name the card to open (a notification's).
   const { card: linked } = useSearch({ from: "/shell/p/$project/board" });
   const navigate = useNavigate();
@@ -315,6 +321,7 @@ export function BoardPage() {
               attempt={cardAttemptView(attempts.data, c.id)}
               onOpen={() => setSelected({ project, id: c.id, edit: false })}
               onEdit={() => setSelected({ project, id: c.id, edit: true })}
+              onLogs={() => setSelected({ project, id: c.id, edit: false, logs: true })}
               onBite={() => bite(c.id)}
               onApprove={() => approve(c.id)}
             />
@@ -327,6 +334,7 @@ export function BoardPage() {
           project={project}
           card={open}
           startEditing={selected?.edit}
+          logs={selected?.logs}
           onClose={close}
           onBite={() => bite(open.id)}
           onApprove={() => approve(open.id)}
@@ -345,6 +353,7 @@ export function CardItem({
   attempt,
   onOpen,
   onEdit,
+  onLogs,
   onBite,
   onApprove,
 }: {
@@ -356,6 +365,7 @@ export function CardItem({
   attempt: AttemptView | null;
   onOpen: () => void;
   onEdit: () => void;
+  onLogs?: () => void;
   onBite: () => void;
   onApprove: () => void;
 }) {
@@ -453,6 +463,7 @@ export function CardItem({
         card={{ ...card, issue: undefined }}
         onBite={onBite}
         onApprove={onApprove}
+        onLogs={showsLogs(card) ? onLogs : undefined}
       />
     </article>
   );
