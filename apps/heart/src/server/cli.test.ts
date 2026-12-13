@@ -1,13 +1,19 @@
 import { readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Card } from "@boros/shared";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { tempDir } from "../../test/temp";
-import type { Heart } from "../heart";
+import { MemoryBackend } from "../core/backend";
+import { Db } from "../db/database";
+import { Heart } from "../heart";
 import { page } from "../inspector/page";
 import { inspectorToolNames, inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
+import { borosPaths } from "../paths";
+import { FakeAdapter } from "../runtimes/fake";
+import { SettingsStore } from "../settings/store";
 import { createApp } from "./app";
 import { ensureCliToken } from "./cli-token";
 
@@ -236,24 +242,141 @@ describe("POST /api/cli/inspect", () => {
     expect(next.startsWith("x")).toBe(true);
   });
 
-  it("requires the CLI token, refuses a proxied request and masks secrets in the output", async () => {
+  it("requires the CLI token, refuses a proxied request", async () => {
     const t = setup();
     const none = await t.app.request("/api/cli/inspect", { method: "POST", body: "{}" });
     expect(none.status).toBe(401);
     const proxied = await t.call("/api/cli/inspect", {}, { "x-forwarded-for": "1.2.3.4" });
     expect(proxied.status).toBe(401);
-    const r = await t.call("/api/cli/inspect", { tool: "fake_long", args: { n: 3 } });
-    const out = ((await r.json()) as { output: string }).output;
-    expect(out).not.toContain("sk-ant-api03-aaaa");
+  });
+});
+
+describe("POST /api/cli/inspect on a real heart", () => {
+  const TOKEN_IN_MESSAGE = `ghp_${"a1B2".repeat(9)}`;
+
+  async function realSetup() {
+    const root = tempDir("cli-inspect");
+    const paths = borosPaths({
+      BOROS_HOME: join(root, "home"),
+      BOROS_DEV_ROOT: join(root, "Dev"),
+      BOROS_SETTINGS_DIR: join(root, "Dev/boros-settings"),
+      BOROS_REPO_DIR: join(import.meta.dirname, "../../../.."),
+      BOROS_PREY_DIR: join(import.meta.dirname, "../../test/fixtures/prey"),
+      BOROS_CONFIG: join(root, "config.yaml"),
+    });
+    const settings = new SettingsStore({
+      defaultsFile: join(import.meta.dirname, "../../../../brain/defaults.yaml"),
+      userFile: join(paths.settingsRepo, "settings.yaml"),
+      changelogFile: join(paths.settingsRepo, "changelog.jsonl"),
+    });
+    const db = new Db(":memory:");
+    const backend = new MemoryBackend();
+    const project = { slug: "app", name: "App", repos: [{ name: "web", path: "web", github: "o/web" }] };
+    const heart = new Heart({
+      paths,
+      db,
+      settings,
+      backend,
+      adapters: { fake: new FakeAdapter() },
+      update: { restart: () => {}, checkEveryMs: Number.POSITIVE_INFINITY },
+      agentTempDirs: [],
+      now: () => new Date("2026-12-09T12:00:00Z"),
+      signals: () => ({ cpu: 0, memory: 0, rateLimitedRecently: false, mergeQueue: 0 }),
+    });
+    const card = Card.parse({
+      id: "APP-1",
+      title: "Card APP-1",
+      project: "app",
+      repo: "web",
+      type: "feat",
+      risk: "low",
+      status: "ready",
+      version: "v1",
+      priorityCritical: false,
+      skills: [],
+      dependsOn: [],
+      consumes: [],
+      produces: [],
+      references: [],
+      writeScope: ["src/**"],
+      tokenBudget: 1000,
+      acceptance: ["it works"],
+      createdAt: "2026-12-01T00:00:00Z",
+    });
+    await backend.createCard(project, card);
+    db.run(
+      "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "app",
+      "APP-1",
+      "ready",
+      "low",
+      JSON.stringify(card),
+      "2026-12-08T10:00:00.000Z",
+    );
+    db.run(
+      `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, cost_usd, started_at)
+       VALUES ('s-fang-1', 'app', 'fang', 'ended', 't', 'APP-1', 'fake', 'standard', 'fang', 0.5, '2026-12-08T10:00:00Z')`,
+    );
+    db.run(
+      "INSERT INTO messages (id, session_id, role, text, at) VALUES ('m1', 's-fang-1', 'assistant', ?, '2026-12-08T10:00:03Z')",
+      `I used the token ${TOKEN_IN_MESSAGE} to push`,
+    );
+    const { app } = createApp({
+      heart,
+      settings,
+      passkeys: { valid: () => false, elevated: () => false } as never,
+      uiDist: join(tmpdir(), "no-ui"),
+      settingsRepo: tmpdir(),
+      cliToken: TOKEN,
+    });
+    const call = (body: unknown) =>
+      app.request("/api/cli/inspect", {
+        method: "POST",
+        headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    return { heart, db, backend, project, call };
+  }
+
+  const dump = (db: Db) =>
+    JSON.stringify(
+      db
+        .all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .map((t) => [t.name, db.all(`SELECT * FROM "${t.name}" ORDER BY rowid`)]),
+    );
+
+  it("masks a token planted in a session message", async () => {
+    const t = await realSetup();
+    try {
+      const r = await t.call({ tool: "inspect_session_messages", args: { sessionId: "s-fang-1" } });
+      expect(r.status).toBe(200);
+      const { output } = (await r.json()) as { output: string };
+      expect(output).toContain("I used the token");
+      expect(output).toContain("[REDACTED GITHUB TOKEN]");
+      expect(output).not.toContain(TOKEN_IN_MESSAGE);
+    } finally {
+      await t.heart.stop();
+    }
   });
 
-  it("changes no state", async () => {
-    const t = setup();
-    await t.call("/api/cli/inspect", { tool: "fake_long", args: { n: 3 } });
-    expect(t.said).toEqual([]);
-    expect(t.heart.chat).not.toHaveBeenCalled();
-    expect(t.heart.command).not.toHaveBeenCalled();
-    expect(t.heart.retryCard).not.toHaveBeenCalled();
+  it("leaves the database and the card backend unchanged", async () => {
+    const t = await realSetup();
+    try {
+      const before = { db: dump(t.db), cards: JSON.stringify(await t.backend.listCards(t.project)) };
+      for (const body of [
+        {},
+        { tool: "inspect_cards", args: { project: "app" } },
+        { tool: "inspect_card", args: { id: "APP-1" } },
+        { tool: "inspect_session_messages", args: { sessionId: "s-fang-1" } },
+        { tool: "inspect_notifications", args: { since: "2026-12-01T00:00:00Z" } },
+      ]) {
+        expect((await t.call(body)).status).toBe(200);
+      }
+      expect(dump(t.db)).toBe(before.db);
+      expect(JSON.stringify(await t.backend.listCards(t.project))).toBe(before.cards);
+    } finally {
+      await t.heart.stop();
+    }
   });
 });
 
