@@ -149,6 +149,31 @@ describe("cardTimeline", () => {
     expect(phases[0]?.costUsd).toBe(1);
   });
 
+  it("shows the interview of a card as a phase with the head's runtime, model and tokens", () => {
+    const t = setup();
+    t.session("h1", 1, 9, "head");
+    t.call("h1", 2, 1, 7);
+    t.call("h1", 4, 0.5, 3);
+    t.move(10, "backlog", "ready");
+    const phases = t.read().attempts.flatMap((a) => a.phases);
+    expect(phases[0]).toMatchObject({
+      status: "backlog",
+      kind: "working",
+      runtime: "claude",
+      model: "opus",
+      sessions: ["h1"],
+      tokens: { input: 10, output: 4, cacheRead: 6, cacheWrite: 8 },
+      costUsd: 1.5,
+      backfilled: false,
+    });
+  });
+
+  it("leaves out a head session that spent no tokens", () => {
+    const t = setup();
+    t.session("h1", 1, 9, "head");
+    expect(t.read().attempts).toEqual([]);
+  });
+
   it("is empty for a card that never ran", () => {
     expect(setup().read().attempts).toEqual([]);
   });

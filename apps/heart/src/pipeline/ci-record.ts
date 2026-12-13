@@ -13,6 +13,32 @@ export interface CiRunRecord {
   job: string;
   conclusion: string;
   failedTests: string[];
+  /** When the job started and finished, as GitHub reported it; null when it did not say. */
+  startedAt: string | null;
+  completedAt: string | null;
+  /** How long the job ran, in milliseconds; null when either time is missing. */
+  durationMs: number | null;
+}
+
+/** A check run to store. */
+export interface CiRunInput {
+  runId: number;
+  job: string;
+  sha: string;
+  conclusion: string;
+  failedTests: string[];
+  startedAt?: string | null;
+  completedAt?: string | null;
+}
+
+/** How many of a job's latest successful runs its median duration is read from. */
+const MEDIAN_RUNS = 50;
+
+/** The milliseconds between two ISO times; null when either is missing or unreadable, or the end is before the start. */
+export function durationMs(startedAt: string | null, completedAt: string | null): number | null {
+  if (!startedAt || !completedAt) return null;
+  const ms = Date.parse(completedAt) - Date.parse(startedAt);
+  return Number.isFinite(ms) && ms >= 0 ? ms : null;
 }
 
 /** A conclusion that fails the pull request. */
@@ -28,6 +54,8 @@ interface Row {
   job: string;
   conclusion: string;
   failed_tests: string;
+  started_at: string | null;
+  completed_at: string | null;
 }
 
 const Tests = z.array(z.string());
@@ -83,13 +111,7 @@ export class CiRecord {
    * Store finished check runs (a run already stored is updated). A success of a job that failed before on the same
    * commit marks that job, and the tests its failure named, flaky. Returns the jobs newly marked flaky.
    */
-  record(
-    project: string,
-    repo: string,
-    card: string,
-    branch: string,
-    runs: Array<{ runId: number; job: string; sha: string; conclusion: string; failedTests: string[] }>,
-  ): string[] {
+  record(project: string, repo: string, card: string, branch: string, runs: CiRunInput[]): string[] {
     return this.recordRuns(project, repo, card, branch, runs).jobs;
   }
 
@@ -102,7 +124,7 @@ export class CiRecord {
     repo: string,
     card: string,
     branch: string,
-    runs: Array<{ runId: number; job: string; sha: string; conclusion: string; failedTests: string[] }>,
+    runs: CiRunInput[],
   ): { jobs: string[]; tests: Array<{ test: string; job: string; sha: string }> } {
     const at = this.now().toISOString();
     const jobs: string[] = [];
@@ -117,9 +139,11 @@ export class CiRecord {
       // A run read again without test names (its log expired, or read from GitHub's annotations first) keeps the
       // names it was recorded with.
       this.db.run(
-        `INSERT INTO ci_runs (project, repo, run_id, card_id, branch, sha, job, conclusion, failed_tests, recorded_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO ci_runs (project, repo, run_id, card_id, branch, sha, job, conclusion, failed_tests, recorded_at, started_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(project, repo, run_id) DO UPDATE SET conclusion = excluded.conclusion,
+           started_at = COALESCE(excluded.started_at, ci_runs.started_at),
+           completed_at = COALESCE(excluded.completed_at, ci_runs.completed_at),
            failed_tests = CASE WHEN excluded.failed_tests = '[]' THEN ci_runs.failed_tests ELSE excluded.failed_tests END,
            recorded_at = excluded.recorded_at`,
         project,
@@ -132,6 +156,8 @@ export class CiRecord {
         r.conclusion,
         JSON.stringify(r.failedTests.slice(0, MAX_TESTS)),
         at,
+        r.startedAt ?? null,
+        r.completedAt ?? null,
       );
       if (r.conclusion !== "success" || before?.conclusion === "success") continue;
       const flaky = this.markIfFlaky(project, repo, r.job, r.sha, at);
@@ -224,11 +250,37 @@ export class CiRecord {
   runs(project: string, card: string): CiRunRecord[] {
     return this.db
       .all<Row>(
-        "SELECT run_id, card_id, branch, sha, job, conclusion, failed_tests FROM ci_runs WHERE project = ? AND card_id = ? ORDER BY recorded_at, run_id",
+        "SELECT run_id, card_id, branch, sha, job, conclusion, failed_tests, started_at, completed_at FROM ci_runs WHERE project = ? AND card_id = ? ORDER BY recorded_at, run_id",
         project,
         card,
       )
       .map(toRecord);
+  }
+
+  /**
+   * The median duration, in milliseconds, of a job's latest successful runs that recorded both times; null when
+   * there are none.
+   */
+  medianDurationMs(project: string, repo: string, job: string): number | null {
+    const durations = this.db
+      .all<{ started_at: string; completed_at: string }>(
+        `SELECT started_at, completed_at FROM ci_runs
+         WHERE project = ? AND repo = ? AND job = ? AND conclusion = 'success'
+           AND started_at IS NOT NULL AND completed_at IS NOT NULL
+         ORDER BY recorded_at DESC LIMIT ?`,
+        project,
+        repo,
+        job,
+        MEDIAN_RUNS,
+      )
+      .map((r) => durationMs(r.started_at, r.completed_at))
+      .filter((d): d is number => d !== null)
+      .sort((a, b) => a - b);
+    if (durations.length === 0) return null;
+    const mid = Math.floor(durations.length / 2);
+    return durations.length % 2 === 1
+      ? (durations[mid] as number)
+      : ((durations[mid - 1] as number) + (durations[mid] as number)) / 2;
   }
 
   /** Whether a job of a repository is known flaky. */
@@ -260,7 +312,7 @@ export class CiRecord {
   private markIfFlaky(project: string, repo: string, job: string, sha: string, at: string): string[] | null {
     const failures = this.db
       .all<Row>(
-        "SELECT run_id, card_id, branch, sha, job, conclusion, failed_tests FROM ci_runs WHERE project = ? AND repo = ? AND job = ? AND sha = ?",
+        "SELECT run_id, card_id, branch, sha, job, conclusion, failed_tests, started_at, completed_at FROM ci_runs WHERE project = ? AND repo = ? AND job = ? AND sha = ?",
         project,
         repo,
         job,
@@ -303,6 +355,9 @@ function toRecord(row: Row): CiRunRecord {
     job: row.job,
     conclusion: row.conclusion,
     failedTests,
+    startedAt: row.started_at,
+    completedAt: row.completed_at,
+    durationMs: durationMs(row.started_at, row.completed_at),
   };
 }
 

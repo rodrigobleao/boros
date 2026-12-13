@@ -39,8 +39,44 @@ const refreshers = new WeakMap<Heart, ScopeRefresher>();
 const passes = new WeakMap<Heart, Map<string, Promise<unknown>>>();
 /** Each heart's replans under way, by project/card (HEART-114): the card does not start meanwhile. */
 const replans = new WeakMap<Heart, Map<string, Promise<ReplanResult>>>();
-/** The kv key of a card whose replan failed for its current write scope: it starts as it is. */
-const replanFailedKey = (project: string, card: string): string => `replan-failed:${project}/${card}`;
+/** The kv key of a card whose replan failed for its current write scope: it does not start with that scope. */
+const REPLAN_FAILED = "replan-failed:";
+const replanFailedKey = (project: string, card: string): string => `${REPLAN_FAILED}${project}/${card}`;
+/**
+ * Each heart's cards held because their split failed (FIX-1152), by project/card: the write scopes (as JSON) they may
+ * not start with. Read from the kv keys once, so the scheduler checks a card without a statement.
+ */
+const splitHolds = new WeakMap<Heart, Map<string, Set<string>>>();
+
+function splitHoldsOf(heart: Heart): Map<string, Set<string>> {
+  let map = splitHolds.get(heart);
+  if (!map) {
+    map = new Map();
+    // A range on the primary key: every key starting with `replan-failed:` (`;` follows `:`).
+    const rows = heart.d.db.all<{ key: string; value: string }>(
+      "SELECT key, value FROM kv WHERE key >= ? AND key < ?",
+      REPLAN_FAILED,
+      "replan-failed;",
+    );
+    for (const { key, value } of rows) map.set(key.slice(REPLAN_FAILED.length), new Set([value]));
+    splitHolds.set(heart, map);
+  }
+  return map;
+}
+
+/** Hold a card whose split failed for these write scopes: it starts again once its scope changes. */
+function holdSplit(
+  heart: Heart,
+  project: string,
+  card: string,
+  scopes: ReadonlyArray<readonly string[]>,
+): void {
+  const holds = splitHoldsOf(heart);
+  const key = `${project}/${card}`;
+  const held = holds.get(key) ?? new Set<string>();
+  for (const scope of scopes) held.add(JSON.stringify(scope));
+  holds.set(key, held);
+}
 
 function replansOf(heart: Heart): Map<string, Promise<ReplanResult>> {
   let map = replans.get(heart);
@@ -150,6 +186,10 @@ export class HeartCardChanges {
         },
         setStatus: (project, card, status) => this.setCardStatus(project, card, status),
         judge: (ask) => this.judge.judge(ask),
+        // Folder narrowings go to the cheap scope role, a few at a time (FIX-234).
+        narrow: (ask) => this.judge.narrow(ask),
+        narrowLimit: () => this.d.settings.get().scheduler.scopeNarrowings,
+        settled: () => this.wake(),
         recordJudged: (project, card, question, answer) =>
           this.decisions.recordJudged(project, card, question, answer),
         note: (project, text) => this.noteForHead(project, text),
@@ -174,8 +214,9 @@ export class HeartCardChanges {
     statuses: ReadonlySet<CardStatus> = READY_ONLY,
   ): Promise<Card[]> {
     const open = cards.filter((c) => !HEART_CARD.test(c.id) && !this.running.has(`${project.slug}/${c.id}`));
+    // A pass over every card asks no model to narrow a folder (FIX-234): only a card about to start is (freshScope).
     const refreshed = await this.scopeRefresher()
-      .refreshAll(project, open, statuses, writersOf(cards))
+      .refreshAll(project, open, statuses, writersOf(cards), { ask: false })
       .catch((e: unknown) => {
         this.problem(e, `refreshing the write scopes of ${project.slug}`);
         return open;
@@ -253,7 +294,8 @@ export class HeartCardChanges {
     }
     // A card above the cap is split before it starts (HEART-114), while it still counts as running: the eat stays
     // busy, and the first piece starts at once with its own scope (its lease follows through cacheCard). The next
-    // pieces wait on dependsOn. A card whose split failed starts as it is (principle 1).
+    // pieces wait on dependsOn. A card whose split failed never starts above the cap (FIX-1152): it is held
+    // (splitHeld) until its write scope changes, and the head is told once.
     const cap = this.d.settings.get().scheduler.scopeCap;
     const failed = this.d.db.kvGet(replanFailedKey(project.slug, card.id));
     // A folder glob counts as the files it matches (HEART-160), but a piece of a split, whose entries the replan
@@ -264,19 +306,24 @@ export class HeartCardChanges {
           const path = project.repos.find((r) => r.name === repo)?.path;
           return path ? this.repoFiles.files(path) : null;
         });
-    if (overCap(narrowed.writeScope, cap, files) && failed !== JSON.stringify(narrowed.writeScope)) {
-      const why = capReason(narrowed, cap, files);
-      this.noteForHead(project.slug, `${card.id} waits: ${why}. A replan session splits it.`);
-      const r = await this.replan(project, narrowed, why);
-      if (r.ok && r.pieces[0]) return r.pieces[0];
-      this.d.db.kvSet(replanFailedKey(project.slug, card.id), JSON.stringify(narrowed.writeScope));
-      this.noteForHead(
-        project.slug,
-        `${card.id} could not be split (${r.ok ? "no piece" : r.reason}): it starts as it is.`,
-      );
-      return narrowed;
-    }
-    return narrowed;
+    if (!overCap(narrowed.writeScope, cap, files)) return narrowed;
+    const hold = (): null => {
+      holdSplit(this, project.slug, card.id, [card.writeScope, narrowed.writeScope]);
+      this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
+      return null;
+    };
+    // Its split already failed for this scope: held, and the head was told then.
+    if (failed === JSON.stringify(narrowed.writeScope)) return hold();
+    const why = capReason(narrowed, cap, files);
+    this.noteForHead(project.slug, `${card.id} waits: ${why}. A replan session splits it.`);
+    const r = await this.replan(project, narrowed, why);
+    if (r.ok && r.pieces[0]) return r.pieces[0];
+    this.d.db.kvSet(replanFailedKey(project.slug, card.id), JSON.stringify(narrowed.writeScope));
+    this.noteForHead(
+      project.slug,
+      `${card.id} could not be split (${r.ok ? "no piece" : r.reason}): it does not start while its write scope is above scheduler.scopeCap. Split it with update_card or narrow its write scope.`,
+    );
+    return hold();
   }
 
   /**
@@ -338,6 +385,14 @@ export class HeartCardChanges {
       .finally(() => running.delete(key));
     running.set(key, run);
     return run;
+  }
+
+  /**
+   * Whether a Ready card is held because its split failed for its current write scope (FIX-1152): it does not start
+   * above the cap. A changed scope (split by the head, or narrowed) frees it.
+   */
+  splitHeld(this: Heart, project: string, card: Pick<Card, "id" | "writeScope">): boolean {
+    return splitHoldsOf(this).get(`${project}/${card.id}`)?.has(JSON.stringify(card.writeScope)) ?? false;
   }
 
   /** Whether the judge is deciding a card's write scope, or a replan splits it: it does not start meanwhile. */
@@ -694,9 +749,10 @@ export class HeartCardChanges {
 
   // ---------- edits by the user ----------
 
-  /** The user edits a card nobody is working on: a backlog or Ready one. */
-  async editCard(this: Heart, projectSlug: string, cardId: string, changes: EditCardRequest): Promise<void> {
+  /** The user edits a card nobody is working on: a backlog or Ready one, named by its id or any reference (boros#891). */
+  async editCard(this: Heart, projectSlug: string, ref: string, changes: EditCardRequest): Promise<void> {
     const project = this.projects.get(projectSlug);
+    const cardId = await this.cardRefId(project.slug, ref);
     const key = `${project.slug}/${cardId}`;
     if (this.editing.has(key)) throw new Error(`another edit of ${cardId} is being saved: try again`);
     this.editing.add(key);
@@ -857,16 +913,11 @@ export class HeartCardChanges {
   }
 
   /**
-   * A card by id, read from the backend. GitHub's issue list has once left out a card that existed: before saying a
-   * card is missing, read the list once more.
+   * A card by id or by any card reference (`#12`, `repo#12`, an old `AREA-N` id; boros#891), read from the backend
+   * (cardOf: a missing card is read once more, an ambiguous `#12` is refused with the reason).
    */
   async findCard(this: Heart, project: Project, id: string): Promise<Card> {
-    const first = (await this.cards(project)).find((c) => c.id === id);
-    if (first) return first;
-    const again = (await this.cards(project)).find((c) => c.id === id);
-    if (!again) throw new Error(`${project.slug} has no card ${id}`);
-    this.d.log?.warn(`${project.slug}: the card list left out ${id}; it was there on a second read`);
-    return again;
+    return this.cardOf(project, id);
   }
 
   async unfinishedCard(this: Heart, project: Project, id: string): Promise<Card> {

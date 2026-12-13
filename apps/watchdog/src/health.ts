@@ -8,6 +8,8 @@ export const HEALTH_TIMEOUT_MS = 10_000;
 export type HealthFacts = Pick<HealthReport, "uptimeSeconds" | "lastTickAt" | "runningCards"> & {
   version: string;
   update: HealthReport["update"];
+  /** The heart's write probe of its state database; parseHealth reads a report without one as writable. */
+  database?: HealthReport["database"];
 };
 
 export type HealthResult = { ok: true; facts: HealthFacts } | { ok: false; error: string };
@@ -25,7 +27,7 @@ const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isN
 export function parseHealth(raw: unknown): HealthResult {
   if (!isObject(raw)) return { ok: false, error: "the health response is not a JSON object" };
   if (raw.contract !== 1) return { ok: false, error: `unknown health contract ${String(raw.contract)}` };
-  const { heart, update, uptimeSeconds, lastTickAt, runningCards } = raw;
+  const { heart, update, uptimeSeconds, lastTickAt, runningCards, database } = raw;
   if (typeof uptimeSeconds !== "number" || uptimeSeconds < 0)
     return { ok: false, error: "the health response has no valid uptimeSeconds" };
   if (lastTickAt !== null && !isTime(lastTickAt))
@@ -43,6 +45,7 @@ export function parseHealth(raw: unknown): HealthResult {
       lastTickAt,
       runningCards: typeof runningCards === "number" ? runningCards : 0,
       update: { state: update.state, drainDeadline },
+      database: databaseProbe(database),
     },
   };
 }
@@ -84,4 +87,10 @@ export function httpHealthClient(o: HttpHealthClientOptions): HealthClient {
       };
     }
   };
+}
+
+/** The database probe of a report: only an explicit `writable: false` reads as not writable. */
+function databaseProbe(raw: unknown): HealthReport["database"] {
+  if (!isObject(raw) || raw.writable !== false) return { writable: true, error: null };
+  return { writable: false, error: typeof raw.error === "string" ? raw.error : null };
 }

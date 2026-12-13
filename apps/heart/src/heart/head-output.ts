@@ -2,7 +2,7 @@ import { commandLine, type RunCommandAction } from "@boros/shared";
 import type { Heart } from "../heart";
 import { type HeadAction, parseQuestions } from "../sessions/protocol";
 import { replacing } from "./actions";
-import { type HeadBlock, inRunOrder, type PendingAction, readActions } from "./support";
+import { AUTONOMOUS_ROUNDS, type HeadBlock, inRunOrder, type PendingAction, readActions } from "./support";
 
 /** Each action of a message once (FIX-132): a block the head wrote twice in it is the same action. */
 function distinct(blocks: HeadBlock[]): HeadBlock[] {
@@ -42,7 +42,9 @@ export class HeartHeadOutput {
       sessionId !== undefined && this.sessions.chatMode(sessionId) === "autonomous" ? sessionId : null;
     // Persisted before the first one runs: each gets a result, also across a restart (FIX-104).
     const batch =
-      blocks.length > 0 ? this.openBatch(projectSlug, sessionId, inRunOrder(blocks), reporting) : null;
+      blocks.length > 0
+        ? this.openBatch(projectSlug, sessionId, inRunOrder(blocks), reporting, this.userAskedIn(sessionId))
+        : null;
     // A card this message cancels is being replaced: a new card of it never joins it (HEART-109).
     const done = replacing(
       this,
@@ -77,7 +79,11 @@ export class HeartHeadOutput {
     // A judged round already brings the failures to the head with its answers.
     else if (autonomous && retry?.kind === "retry")
       await this.retryActions(autonomous, failures, retry, round);
-    else if (results.length > 0 && headId) await this.reportCommands(headId, results, round);
+    else if (
+      headId &&
+      (results.length > 0 || (failures.length > 0 && !autonomous && !reporting && round < AUTONOMOUS_ROUNDS))
+    )
+      await this.reportCommands(headId, results, round, failures);
     if (batch && results.length > 0) this.settleBatch(batch);
   }
 
@@ -106,15 +112,34 @@ export class HeartHeadOutput {
   }
 
   /** Give a head the results of the commands it ran in a new turn, so it tells the user what really happened. */
-  async reportCommands(this: Heart, sessionId: string, results: string[], round: number): Promise<void> {
+  async reportCommands(
+    this: Heart,
+    sessionId: string,
+    results: string[],
+    round: number,
+    failures: string[] = [],
+  ): Promise<void> {
     const info = this.sessions.get(sessionId);
     if (!info || info.state === "ended" || info.chat?.archivedAt) return;
+    const told =
+      results.length > 0
+        ? `Result of the command(s) you ran:\n${results.map((r) => `- ${r}`).join("\n")}`
+        : "";
+    // A batch that ended with a failed or not-run action stalls until the head hears it and sends it again (FIX-242).
+    const failed =
+      failures.length > 0
+        ? `${told ? "\n\n" : ""}Your last action(s) failed or did not run:\n${failures.map((f) => `- ${f}`).join("\n")}\n\nFix the cause and send what is still needed again, or tell the user why you cannot.`
+        : "";
+    // The turn's facts carried the failures already; they stay for the user's next message too, so the head
+    // still hears them there if this turn's answer did not take them in (FIX-242).
     await this.headTurn(
       info,
-      `Result of the command(s) you ran:\n${results.map((r) => `- ${r}`).join("\n")}\n\nTell the user what happened; when nothing started, say so.`,
+      `${told}${failed}${results.length > 0 ? "\n\nTell the user what happened; when nothing started, say so." : ""}`,
       "heart",
-      { round, reporting: true },
+      results.length > 0 ? { round, reporting: true } : { round: round + 1 },
     );
+    if (failures.length > 0)
+      this.headNotes.set(info.id, [...(this.headNotes.get(info.id) ?? []), ...failures]);
   }
 
   /** Send an interview's head its failed actions' errors in a new turn, so it can fix them and send them again. */
@@ -216,13 +241,16 @@ export class HeartHeadOutput {
     action: HeadAction,
     origin?: string,
     assigned = new Map<string, string>(),
+    /** Whether the user asked for it (FIX-232), as its batch recorded; without, read from the chat's last turn. */
+    asked?: boolean,
   ): Promise<void> {
     // One batch at a time per project, so the issues of two chats are not interleaved.
-    if (action.action === "create_cards")
-      return this.serialized(`create:${action.project ?? projectSlug ?? ""}`, () =>
-        this.executeNow(projectSlug, action, origin, assigned),
+    if (action.action === "create_cards" || action.action === "create_spec")
+      return this.serialized(
+        `create:${(action.action === "create_cards" ? action.project : undefined) ?? projectSlug ?? ""}`,
+        () => this.executeNow(projectSlug, action, origin, assigned, asked),
       );
-    return this.executeNow(projectSlug, action, origin, assigned);
+    return this.executeNow(projectSlug, action, origin, assigned, asked);
   }
 
   async serialized<T>(this: Heart, key: string, fn: () => Promise<T>): Promise<T> {

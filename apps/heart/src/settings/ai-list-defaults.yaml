@@ -40,21 +40,22 @@ ais:
     capabilities: *claude
     roles: [head, interview, planning, chew, judge]
     riskCeiling: high
-  - id: claude-sonnet
-    runtime: claude
-    model: sonnet
-    family: anthropic
-    authKind: subscription
-    capabilities: *claude
-    roles: [fang, handoff]
-    riskCeiling: high
+  # Before claude-sonnet: the scope role (FIX-234) tries haiku first.
   - id: claude-haiku
     runtime: claude
     model: haiku
     family: anthropic
     authKind: subscription
     capabilities: *claude
-    roles: [mechanical]
+    roles: [mechanical, scope]
+    riskCeiling: high
+  - id: claude-sonnet
+    runtime: claude
+    model: sonnet
+    family: anthropic
+    authKind: subscription
+    capabilities: *claude
+    roles: [fang, handoff, scope]
     riskCeiling: high
   # OpenCode over ACP, off while the acp runtime is disabled. `default` keeps OpenCode's own model; when you name one
   # (provider/model, e.g. anthropic/claude-sonnet-4-5), set family to its maker so reviews still cross families.

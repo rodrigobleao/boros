@@ -1,6 +1,12 @@
+import { displayCardRef, isSingleRepo } from "@boros/shared";
+import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
-import { useEffect } from "react";
-import { useHeart } from "./hooks";
+import { useContext, useEffect } from "react";
+import { api } from "./api";
+import { type HeartState, useHeart } from "./hooks";
+
+/** Stands in when there is no QueryClient; it never fetches. */
+const FALLBACK = new QueryClient();
 
 const KEY = "boros.project";
 
@@ -17,4 +23,27 @@ export function useCurrentProject(): string | undefined {
     if (params.project) localStorage.setItem(KEY, params.project);
   }, [params.project]);
   return params.project ?? (stored && slugs.includes(stored) ? stored : slugs[0]);
+}
+
+/** Whether the project's cards read `#12` (it has one repository). */
+export function useSingleRepo(project: string | undefined): boolean {
+  // Without a QueryClient (a component rendered on its own) the project's repositories are unknown: `repo#12`.
+  const client = useContext(QueryClientContext);
+  const heart = useQuery(
+    {
+      queryKey: ["state"],
+      queryFn: () => api<HeartState>("GET", "/api/state"),
+      refetchInterval: 30_000,
+      enabled: client !== undefined,
+    },
+    client ?? FALLBACK,
+  );
+  const found = heart.data?.projects.find((p) => p.slug === project);
+  return found ? isSingleRepo(found) : false;
+}
+
+/** A card's id as the project shows it: `#12` when the project has one repository, `repo#12` otherwise. */
+export function useCardRef(project: string | undefined): (id: string) => string {
+  const single = useSingleRepo(project);
+  return (id) => displayCardRef(id, single);
 }

@@ -345,6 +345,7 @@ function announcing(db = new Db(":memory:"), start = NOW) {
       project: "app",
       cardId: "APP-1",
       phase: "implement",
+      role: "fang",
     },
     {
       inputTokens: 1,

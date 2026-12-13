@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { SessionKind } from "@boros/shared";
+import type { Role, SessionKind } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { setup, stopHeart, until } from "../../test/heart-setup";
+import { SPEND_ALARM_TITLE, SPEND_ESCALATED_TITLE } from "./spend-alarm";
 
 afterEach(() => stopHeart());
 
@@ -10,7 +11,7 @@ const MINUTE = 60_000;
 /** The evening of the burst: a quota reset released 25 judge sessions at once (FIX-234). */
 const T0 = Date.parse("2026-12-10T22:30:00Z");
 const RESETS_AT = "2026-12-11T02:00:00.000Z";
-const TITLE = "Spend alarm: new sessions that are not fangs are paused";
+const TITLE = SPEND_ALARM_TITLE;
 
 /** A heart on an injected clock, with helpers to record sessions' spend and the session window's readings. */
 function alarmSetup() {
@@ -56,14 +57,26 @@ function alarmSetup() {
     clock += ms;
   };
   const alarms = () => t.heart.notifier.list().filter((n) => n.title === TITLE);
-  const startJudge = (title: string) =>
+  const startJudge = (title: string) => startSession("judge", "judge", null, title);
+  /** Mark cards under way: running in this heart, each holding its lease. */
+  const underWay = (...cards: string[]) => {
+    for (const card of cards) {
+      t.heart.running.set(`app/${card}`, Promise.resolve());
+      t.db.run(
+        "INSERT INTO leases (project, card_id, scopes, started_at) VALUES ('app', ?, '[]', ?)",
+        card,
+        new Date(clock).toISOString(),
+      );
+    }
+  };
+  const startSession = (kind: SessionKind, role: Role, card: string | null, title: string) =>
     t.heart.sessions.start({
       project: "app",
-      kind: "judge",
-      role: "judge",
+      kind,
+      role,
       risk: "low",
       title,
-      cardId: null,
+      cardId: card,
       cwd: t.heart.d.paths.home,
       level: "investigator",
       instructions: "",
@@ -71,7 +84,7 @@ function alarmSetup() {
       skillDirs: [],
       allowWebSearch: false,
     });
-  return { t, spend, window, advance, alarms, startJudge };
+  return { t, spend, window, advance, alarms, startJudge, startSession, underWay };
 }
 
 describe("spend-rate alarm (HEART-168)", () => {
@@ -172,5 +185,99 @@ describe("spend-rate alarm (HEART-168)", () => {
     expect(file).toContain("Spend rate of sessions that are not fangs:");
     expect(file).toContain("top role judge $20 in the last hour");
     expect(file).toContain("Paused by the spend alarm since 2026-12-10T22:30:00.000Z");
+  });
+});
+
+describe("spend-rate alarm lets cards under way finish (FIX-255)", () => {
+  /** 2026-12-12 14:53: five cards under way, their reviews spending about $15 an hour. */
+  const T1 = Date.parse("2026-12-12T14:53:00Z");
+
+  it("today's numbers, 20 chew sessions over 5 running cards for about $15 in an hour, do not pause reviews", async () => {
+    const a = alarmSetup();
+    const h = a.t.heart;
+    a.advance(T1 - T0 - 60 * MINUTE);
+    a.underWay("APP-1", "APP-2", "APP-3", "APP-4", "APP-5");
+    for (let i = 0; i < 20; i++) {
+      a.spend("chew", "chew", `APP-${(i % 5) + 1}`, 0.76);
+      a.advance(3 * MINUTE);
+      await h.tick();
+    }
+    expect(a.alarms()).toEqual([]);
+    expect(h.sessions.limiter.paused()).toBeNull();
+    const review = a.startSession("chew", "chew", "APP-1", "Review APP-1");
+    expect(h.sessions.limiter.waiting(review.id)).toBe(false);
+  });
+
+  it("the 22:30 burst still pauses background sessions, while the reviews and judge answers of cards under way start", async () => {
+    const a = alarmSetup();
+    const h = a.t.heart;
+    a.t.settings.update({ roles: { scope: [{ runtime: "fake", tier: "reasoning" }] } });
+    a.underWay("APP-1", "APP-2", "APP-3", "APP-4", "APP-5");
+    a.window(0.3);
+    await h.tick();
+    for (let i = 1; i <= 25; i++) a.spend("judge", "judge", `APP-${i + 100}`, 1.2);
+    a.advance(MINUTE);
+    a.window(0.48);
+    await h.tick();
+    expect(a.alarms()).toHaveLength(1);
+    expect(h.sessions.limiter.paused()).not.toBeNull();
+    const review = a.startSession("chew", "chew", "APP-1", "Review APP-1");
+    const verify = a.startSession("chew", "chew", "APP-2", "Verify the review of APP-2");
+    const answer = a.startSession("judge", "judge", "APP-3", "Judge APP-3");
+    const scope = a.startSession("judge", "scope", "APP-4", "Narrow APP-4's write scope");
+    const research = a.startSession("research", "planning", "APP-5", "Research APP-5");
+    const idle = a.startSession("judge", "judge", "APP-200", "Judge APP-200");
+    const loose = a.startJudge("Judge interview");
+    for (const s of [review, verify, answer]) expect(h.sessions.limiter.waiting(s.id)).toBe(false);
+    for (const s of [scope, research, idle, loose]) expect(h.sessions.limiter.waiting(s.id)).toBe(true);
+    // Fangs still start, and the pause lifts by itself.
+    expect(h.sessions.limiter.tryNow("fang")).toBe(true);
+    for (let i = 0; i < 30; i++) {
+      a.advance(MINUTE);
+      await h.tick();
+    }
+    expect(h.sessions.limiter.paused()).toBeNull();
+    for (const s of [scope, research, idle, loose]) expect(h.sessions.limiter.waiting(s.id)).toBe(false);
+  });
+
+  it("the notification says what it paused and the projected effect", async () => {
+    const a = alarmSetup();
+    const h = a.t.heart;
+    a.underWay("APP-1", "APP-2");
+    a.spend("research", "planning", "APP-9", 12);
+    a.spend("judge", "judge", "APP-9", 35);
+    a.spend("chew", "chew", "APP-1", 5);
+    await h.tick();
+    const [alarm] = a.alarms();
+    expect(alarm?.body).toContain("scope questions, research, other background work");
+    expect(alarm?.body).toContain("The 2 cards under way go on with reviews and fixes");
+    // The background spend of the last hour: research $12 and the judge for a card not under way $35, not the review.
+    expect(alarm?.body).toContain("Effect: holds ~$47/h");
+  });
+
+  it("holds new card starts too when spend keeps rising during the pause, never a card's later fang", async () => {
+    const a = alarmSetup();
+    const h = a.t.heart;
+    a.spend("research", "planning", "APP-1", 20);
+    await h.tick();
+    expect(a.alarms()).toHaveLength(1);
+    // Before it escalates, a new card's fang starts.
+    expect(h.sessions.limiter.waiting(a.startSession("fang", "fang", "APP-7", "APP-7").id)).toBe(false);
+    a.advance(MINUTE);
+    a.spend("research", "planning", "APP-2", 16);
+    await h.tick();
+    const escalated = h.notifier.list().filter((n) => n.title === SPEND_ESCALATED_TITLE);
+    expect(escalated).toHaveLength(1);
+    expect(escalated[0]?.body).toContain("Ready cards do not start");
+    const fresh = a.startSession("fang", "fang", "APP-8", "APP-8");
+    const again = a.startSession("fang", "fang", "APP-7", "APP-7");
+    expect(h.sessions.limiter.waiting(fresh.id)).toBe(true);
+    expect(h.sessions.limiter.waiting(again.id)).toBe(false);
+    expect(h.sessions.limiter.view().pause?.holding).toContain("new card starts");
+    for (let i = 0; i < 31; i++) {
+      a.advance(MINUTE);
+      await h.tick();
+    }
+    expect(h.sessions.limiter.waiting(fresh.id)).toBe(false);
   });
 });

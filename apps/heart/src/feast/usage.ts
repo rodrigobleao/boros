@@ -22,6 +22,14 @@ export interface QuotaRefusal {
 const RESET_DRIFT_MS = 5 * 60_000;
 
 /**
+ * A refusal this soon after boros announced a window's reset is the provider lagging behind its own reset, not a used-up
+ * window (FIX-253): it is retried after RETRY_AFTER_RESET_MS before anything pauses on it.
+ */
+export const RIGHT_AFTER_RESET_MS = 15 * 60_000;
+/** How long after such a refusal the work waiting on the window tries again. */
+export const RETRY_AFTER_RESET_MS = 60_000;
+
+/**
  * How far a window's use may fall between two readings of the same window before boros takes it as a change of plan
  * or limits: within one window use only grows, but a rolling window may give back a little.
  */
@@ -82,6 +90,10 @@ export class UsageTracker {
   private lastReadAt = new Map<RuntimeId, number>();
   private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow) => void> = [];
   private changeListeners: Array<(runtime: RuntimeId, why: string) => void> = [];
+  /** When each window's reset was last announced (runtime/window -> ms), and whether a refusal was retried since. */
+  private announced = new Map<string, { at: number; retried: boolean }>();
+  /** Refusals right after a reset, by runtime/window: when the work waiting on the window tries again (ms). */
+  private retries = new Map<string, number>();
   /** Learned window capacity and the cost boros consumed, from the usage ledger (HEART-53). */
   readonly capacity: WindowCapacity;
   /** The usage.reset titles, without repeating the last ones (HEART-35). */
@@ -284,6 +296,9 @@ export class UsageTracker {
       this.lastRejectedAt = this.now().getTime();
       this.refusals++;
       this.lastRefusal = { runtime, window: e.window, resetsAt: e.resetsAt };
+      // Right after a reset the refusal is not a reading of the new window: nothing pauses on it, and the work waiting
+      // on the window tries again shortly (FIX-253).
+      if (this.retryAfterReset(runtime, e.window)) return;
     }
     const stored = this.raw(runtime)?.[e.window] ?? EMPTY;
     if (e.rejected) this.recordCapacity(runtime, e, stored);
@@ -311,6 +326,21 @@ export class UsageTracker {
   }
 
   /**
+   * Whether a refusal of this window comes right after its reset was announced, the first since: then the work waiting
+   * on it tries again after RETRY_AFTER_RESET_MS (the tick tells the reset listeners again, see `checkResets`). A
+   * second refusal is a real one.
+   */
+  private retryAfterReset(runtime: RuntimeId, window: QuotaWindow): boolean {
+    const key = `${runtime}/${window}`;
+    const reset = this.announced.get(key);
+    const now = this.now().getTime();
+    if (!reset || reset.retried || now - reset.at > RIGHT_AFTER_RESET_MS) return false;
+    reset.retried = true;
+    this.retries.set(key, now + RETRY_AFTER_RESET_MS);
+    return true;
+  }
+
+  /**
    * A refusal says the window is used up: the cost boros consumed on the runtime since the window started is a sample
    * of its capacity. A window refused again (a retry) counts once.
    */
@@ -333,6 +363,13 @@ export class UsageTracker {
    */
   checkResets(): void {
     const now = this.now().getTime();
+    // A refusal that came right after a reset: once its short delay passed, what waits on the window tries again.
+    for (const [key, at] of this.retries) {
+      if (at > now) continue;
+      this.retries.delete(key);
+      const [runtime, window] = key.split("/") as [RuntimeId, QuotaWindow];
+      for (const listener of this.resetListeners) listener(runtime, window);
+    }
     const runtimes = new Set<RuntimeId>(this.latest.keys());
     for (const r of this.db.all<{ runtime: RuntimeId }>("SELECT DISTINCT runtime FROM usage")) {
       runtimes.add(r.runtime);
@@ -468,6 +505,7 @@ export class UsageTracker {
   private announceReset(runtime: RuntimeId, window: QuotaWindow, u: UsageSnapshot): void {
     const label = window === "weekly" ? "weekly" : windowLabel(u.session.minutes);
     this.notify("usage.reset", this.phrases.next(window), resetBody(runtime, label));
+    this.announced.set(`${runtime}/${window}`, { at: this.now().getTime(), retried: false });
     for (const listener of this.resetListeners) listener(runtime, window);
   }
 

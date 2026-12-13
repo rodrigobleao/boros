@@ -5,7 +5,13 @@ import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { adoptRelease } from "./adopt";
 import { deployGuard, MAX_BOOT_ATTEMPTS } from "./deploy-guard";
-import { blockedReleases, blockRelease, newestRelease, prepareRelease } from "./release-checkout";
+import {
+  blockedReleases,
+  blockRelease,
+  newestRelease,
+  prepareRelease,
+  RELEASE_STAGING_DIR,
+} from "./release-checkout";
 import { releaseStatus } from "./release-status";
 import { type LaunchdService, pointPlistAt } from "./service";
 import { DEPLOY_FILE, type DeployRecord, RELEASE_TRIES, Updater } from "./updater";
@@ -226,7 +232,15 @@ describe("a heart running releases", { timeout: 60_000 }, () => {
     expect(await t.u.maybeUpdate()).toBe("restarting");
     expect(git(w.release, "rev-parse", "HEAD")).toBe(v10);
     expect(v9).not.toBe(v10);
-    expect(t.steps).toEqual([`install ${w.release}`, `smoke ${w.release}`, `build ${w.release}`, "restart"]);
+    // Installed and proven in the staging checkout first (HEART-159), then installed and built where it runs.
+    const staging = join(w.home, RELEASE_STAGING_DIR);
+    expect(t.steps).toEqual([
+      `install ${staging}`,
+      `smoke ${staging}`,
+      `install ${w.release}`,
+      `build ${w.release}`,
+      "restart",
+    ]);
     expect(deploy(w)).toMatchObject({
       from: w.v2,
       to: v10,

@@ -1,13 +1,14 @@
-import type { EventName, SafetyState, Settings } from "@boros/shared";
+import type { Card, EventName, Project, SafetyState, Settings } from "@boros/shared";
+import { type CiVerdict, onlyKnownFlaky } from "../ci/classify";
 import type { BlockCause } from "../pipeline/recovery";
-import { type BreakerEvent, Breakers } from "./breakers";
+import { type BreakerEvent, type BreakerSettings, Breakers, type HeldCard } from "./breakers";
 import { addRemoteGate, type RemoteGate } from "./gate";
 import { KillSwitch, type KvStore } from "./kill-switch";
 
 export interface SafetyDeps {
   kv: KvStore;
   now: () => Date;
-  settings: () => Settings["safety"];
+  settings: () => Omit<Settings["safety"], "breakers"> & { breakers: BreakerSettings };
   /** Registered projects' slugs. */
   projects: () => string[];
   /** Cards running now. */
@@ -23,6 +24,13 @@ export interface SafetyDeps {
   notify: (event: EventName, title: string, body: string, url?: string) => void;
   /** The safety state changed: wake the scheduler and tell the clients. */
   changed: () => void;
+  /** Whether a test of a repository is known flaky or quarantined (FIX-139); absent: none is. */
+  knownFlaky?: (project: string, repo: string, test: string) => boolean;
+}
+
+/** What reads a card's CI verdict: the runner's CI gate (FIX-97). */
+export interface VerdictReader {
+  inspectCard(project: Project, card: Card, branch: string): Promise<CiVerdict>;
 }
 
 /**
@@ -67,22 +75,82 @@ export class Safety implements RemoteGate {
     return breaker ? `circuit breaker: ${breaker}` : null;
   }
 
+  /**
+   * Why this Ready card of the project may not start now (kill switch, breaker), or null (FIX-249): a diagnosed open
+   * breaker holds only the cards whose write scope can touch the failing area; half-open, only its one try starts.
+   * `ready`: the project's Ready cards, among which the try is chosen.
+   */
+  cardHold(project: string, card: HeldCard, ready: readonly HeldCard[]): string | null {
+    const killed = this.kill.covers(project);
+    if (killed) return killed;
+    const breaker = this.breakers.holdCard(project, card, ready);
+    return breaker ? `circuit breaker: ${breaker}` : null;
+  }
+
   /** Whether the project's eat waits rather than ending: its cards are only held, not finished. */
   holdsEat(project: string): boolean {
     return this.kill.covers(project) !== null || this.breakers.isOpen(project);
   }
 
-  /** A card of the project starts now. */
-  started(project: string, card: string): void {
-    this.breakers.started(project, card);
+  /** A card of the project starts now; `ready`: the project's Ready cards, for the half-open try (FIX-249). */
+  started(project: string, card: string, held?: HeldCard, ready: readonly HeldCard[] = []): void {
+    this.breakers.started(project, card, held, ready);
   }
 
+  /** CI finished on a card's branch: green ends the card's own failures; red counts only through verdict(). */
   ci(project: string, card: string, state: string): void {
-    this.breakers.ci(project, card, state);
+    if (state === "success") this.breakers.passed(project, card);
   }
 
-  blocked(project: string, card: string, cause: BlockCause, stoppedAt: string): void {
-    this.breakers.blocked(project, card, cause, stoppedAt);
+  /**
+   * The classifier's verdict on a card's red CI (FIX-248): only a code failure counts, and not one made only of known
+   * flaky or quarantined tests. Cancelled or superseded runs and infrastructure are `infrastructure`, never counted.
+   */
+  verdict(
+    project: string,
+    card: Pick<Card, "id" | "repo"> & Partial<Pick<Card, "writeScope">>,
+    verdict: CiVerdict,
+  ): void {
+    if (verdict.kind === "success") {
+      this.breakers.passed(project, card.id);
+      return;
+    }
+    if (verdict.kind !== "code") return;
+    const known = this.d.knownFlaky;
+    if (known && onlyKnownFlaky(verdict, (test) => known(project, card.repo, test))) return;
+    this.breakers.codeFailure(project, card.id, {
+      tests: verdict.named === "jobs" ? [] : verdict.failing,
+      repo: card.repo,
+      ...(card.writeScope ? { scope: card.writeScope } : {}),
+    });
+  }
+
+  /** The project's main is red: its breaker opens (FIX-248), its critical fix being the half-open try. */
+  mainRed(project: string, why: string): void {
+    this.breakers.mainRed(project, why);
+  }
+
+  /**
+   * The same CI gate, telling this safety each verdict it reads: every red CI a card's run judges is classified there
+   * once, so the breaker counts on the same verdict the runner acts on, without reading GitHub again.
+   */
+  countingVerdicts<G extends VerdictReader>(gate: G): G {
+    const inspectCard = async (project: Project, card: Card, branch: string): Promise<CiVerdict> => {
+      const v = await gate.inspectCard(project, card, branch);
+      this.verdict(project.slug, card, v);
+      return v;
+    };
+    return new Proxy(gate, {
+      get(target, prop) {
+        if (prop === "inspectCard") return inspectCard;
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }
+
+  blocked(project: string, card: string, cause: BlockCause): void {
+    this.breakers.blocked(project, card, cause);
   }
 
   merged(project: string, card: string): void {
@@ -166,10 +234,19 @@ export class Safety implements RemoteGate {
         title: "Circuit breaker opened",
         detail: `${e.cause}. No new card starts until ${e.halfOpenAt}, when one card tries; running cards go on.`,
       });
+      const diagnosing = this.breakers.dueDiagnosis(e.project) ? " boros diagnoses it now." : "";
       this.d.notify(
         "breaker.opened",
         `${e.project}: circuit breaker opened`,
-        `${e.cause}. No new card starts until ${e.halfOpenAt}.`,
+        `${e.cause}. No new card starts until ${e.halfOpenAt}.${diagnosing}`,
+        `/p/${e.project}`,
+      );
+    } else if (e.kind === "diagnosed") {
+      // The diagnosis and its action come first: a notification body is cut at 300 characters.
+      this.d.notify(
+        "breaker.opened",
+        `${e.project}: circuit breaker diagnosed`,
+        `${e.diagnosis.summary}. ${e.diagnosis.action}.`,
         `/p/${e.project}`,
       );
     } else if (e.kind === "half_open")

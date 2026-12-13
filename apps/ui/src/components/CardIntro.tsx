@@ -1,26 +1,31 @@
-import type { Card } from "@boros/shared";
+import { type Card, displayCardRef } from "@boros/shared";
 import clsx from "clsx";
 import { useId, useState } from "react";
 import { useBoardView, useOptimisticBoard } from "../lib/board-react";
 import { isLongIntro } from "../lib/card-intro";
 import { useCards } from "../lib/hooks";
+import { useSingleRepo } from "../lib/project";
 import { Markdown } from "./chat/Markdown";
 
 export function CardIntroBlock({
   card,
   expanded,
   onToggle,
+  singleRepo = false,
 }: {
   card: Card;
   expanded: boolean;
   onToggle: () => void;
+  /** The project has one repository: the card reads `#12` rather than `repo#12`. */
+  singleRepo?: boolean;
 }) {
+  const shown = displayCardRef(card.id, singleRepo);
   const bodyId = useId();
   const long = isLongIntro(card);
   return (
-    <section aria-label={`Card ${card.id}`} className="rounded-xl border border-border bg-surface px-4 py-3">
+    <section aria-label={`Card ${shown}`} className="rounded-xl border border-border bg-surface px-4 py-3">
       <h2 className="font-semibold break-words">
-        {card.id} · {card.title}
+        {shown} · {card.title}
       </h2>
       <p className="text-sm text-muted">
         {card.type} · {card.risk} risk
@@ -70,7 +75,15 @@ export function CardIntro({ project, cardId }: { project: string; cardId: string
   const optimistic = useOptimisticBoard();
   const view = useBoardView(optimistic.board, project, cards.data);
   const [expanded, setExpanded] = useState(false);
+  const single = useSingleRepo(project);
   const card = view.cards.find((c) => c.id === cardId);
   if (!card) return null;
-  return <CardIntroBlock card={card} expanded={expanded} onToggle={() => setExpanded((e) => !e)} />;
+  return (
+    <CardIntroBlock
+      card={card}
+      expanded={expanded}
+      onToggle={() => setExpanded((e) => !e)}
+      singleRepo={single}
+    />
+  );
 }

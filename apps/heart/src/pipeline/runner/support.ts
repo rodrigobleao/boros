@@ -1,10 +1,20 @@
-import type { Card, CardStatus, Decision, EventName, Project, RuntimeId, WriteRequest } from "@boros/shared";
+import {
+  type Card,
+  type CardStatus,
+  closesCardIssue,
+  type Decision,
+  type EventName,
+  type Project,
+  type RuntimeId,
+  type WriteRequest,
+} from "@boros/shared";
 import { z } from "zod";
 import type { CiHealth } from "../../ci/health";
 import type { CardsBackend } from "../../core/backend";
 import type { Db } from "../../db/database";
 import { assumptionLines } from "../../decisions/format";
 import type { DecisionService } from "../../decisions/service";
+import type { EventLog } from "../../events/log";
 import type { QuotaWindow } from "../../feast/usage";
 import type { QuotaWakeups } from "../../feast/wakeups";
 import { Git } from "../../git";
@@ -176,6 +186,8 @@ export const NO_CHECKS_POLLS = 6;
 
 export interface RunnerDeps {
   db: Db;
+  /** The event log the card timeline's phases are appended to (HEART-165): the heart's, so its listeners and clock apply. */
+  events: EventLog;
   backend: CardsBackend;
   sessions: SessionManager;
   settings: SettingsStore;
@@ -483,15 +495,16 @@ export async function lessonDiffs(wt: Git, cardId: string, base: string): Promis
 }
 
 export function prBody(
+  project: Project,
   card: Card,
   report: FangReport,
   references: Array<{ github: string; sha: string }>,
   assumptions: Decision[],
 ): string {
   const lessons = report.lessons.filter((l) => l.scope === "project");
+  const closes = closesCardIssue(project, card);
   return [
-    `Closes #${card.issue?.number ?? "?"}`,
-    "",
+    ...(closes ? [closes, ""] : []),
     report.summary,
     "",
     "### Decisions",

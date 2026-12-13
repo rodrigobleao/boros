@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { execa } from "execa";
+import { archiveIn } from "../archive/archive";
 import { Passkeys } from "../auth/passkeys";
 import { ConfigError, configFile } from "../config/config";
 import { GitHubBackend } from "../core/backend";
@@ -41,6 +42,7 @@ import { moveLogPath } from "../update/move-log";
 import { releaseStatus } from "../update/release-status";
 import { type LaunchdService, relaunchDetached } from "../update/service";
 import { readWaitStatus, waitingMessage, waitStatusFile } from "../volume/wait";
+import { ARCHIVE_USAGE, runArchive } from "./archive";
 import {
   CONTROL_USAGE,
   type ControlDeps,
@@ -57,10 +59,14 @@ import { type IsolatedRuntime, runIsolationTest } from "./isolation";
 import { KEY_USAGE, readHidden, runKeyCommand } from "./keys";
 import { MOVE_USAGE, move, parseMoveArgs, type ServiceController } from "./move";
 import {
+  formatStateBackups,
   formatWatchdogStatus,
   installWatchdog,
+  listStateBackups,
   readWatchdogStatus,
   requestWatchdogRestart,
+  requestWatchdogRestore,
+  requestWatchdogRollback,
   WATCHDOG_BUNDLER,
   WATCHDOG_USAGE,
 } from "./watchdog";
@@ -410,7 +416,7 @@ async function setUpWatchdog(paths: BorosPaths): Promise<boolean> {
   return result.ok;
 }
 
-/** `boros watchdog status|restart|install`: works without the heart. */
+/** `boros watchdog status|restart|rollback|backups|restore <name>|install`: works without the heart. */
 async function watchdog(paths: BorosPaths, args: string[]): Promise<number> {
   switch (args[0]) {
     case "status":
@@ -419,6 +425,33 @@ async function watchdog(paths: BorosPaths, args: string[]): Promise<number> {
     case "restart": {
       const r = await requestWatchdogRestart({
         home: paths.home,
+        now: () => new Date(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      });
+      r.ok ? ok(r.text) : fail(r.text);
+      return r.ok ? 0 : 1;
+    }
+    case "rollback": {
+      const r = await requestWatchdogRollback({
+        home: paths.home,
+        now: () => new Date(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      });
+      r.ok ? ok(r.text) : fail(r.text);
+      return r.ok ? 0 : 1;
+    }
+    case "backups":
+      say(formatStateBackups(paths.home, listStateBackups(paths.home)));
+      return 0;
+    case "restore": {
+      const name = args[1];
+      if (!name) {
+        say(`usage: ${WATCHDOG_USAGE}`);
+        return 1;
+      }
+      const r = await requestWatchdogRestore({
+        home: paths.home,
+        name,
         now: () => new Date(),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       });
@@ -600,6 +633,10 @@ async function main() {
     case "watchdog":
       process.exitCode = await watchdog(paths, rest);
       return;
+    case "archive":
+      // The installed heart's own archive, read from its files (HEART-162).
+      process.exitCode = await runArchive(rest, { dir: archiveIn(controlTarget(paths).home), say });
+      return;
     default: {
       const request = controlRequest([cmd ?? "", ...rest]);
       const waiting = () => readWaitStatus(waitStatusFile());
@@ -635,6 +672,7 @@ async function main() {
         say(`       ${KEY_USAGE}`);
         say(`       ${RELEASE_USAGE}`);
         say(`       ${WATCHDOG_USAGE}`);
+        say(`       ${ARCHIVE_USAGE.replaceAll("\n", "\n       ")}`);
         say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);
         return;
       }

@@ -12,6 +12,7 @@ import { Git } from "../../git";
 import { SCOPE_DENIALS } from "../../judge/denials";
 import type { JudgeQuestion } from "../../judge/judge";
 import { LESSONS_FILE } from "../../project/lessons";
+import { worktreeFolder } from "../../provisioning/worktrees";
 import type { Scope } from "../../scheduler/scope";
 import type { FangReport } from "../../sessions/protocol";
 import { readSplit, siblingOwner } from "../replan";
@@ -74,7 +75,6 @@ export function waitingOn(waiters: Map<string, string[]>, card: string): Set<str
   return found;
 }
 
-/** Widening a card's write scope while its fang runs. */
 /** The kv key of the files a card's branch was seen to move or delete (HEART-169). */
 export function restructuresKey(project: string, card: string): string {
   return `restructures:${project}/${card}`;
@@ -110,6 +110,7 @@ export function movedOrDeleted(nameStatus: string): string[] {
   return [...out];
 }
 
+/** Widening a card's write scope while its fang runs. */
 export class RunnerScope {
   /**
    * Record the files the card's branch moves or deletes against `base` (HEART-169): the scheduler holds them for this
@@ -433,7 +434,7 @@ export class RunnerScope {
 
   /** Which of the paths are accepted ADRs on the card's default branch. */
   async acceptedAdrs(this: CardRunner, project: Project, card: Card, paths: unknown[]): Promise<Set<string>> {
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     const records = paths
       .filter((p): p is string => typeof p === "string")
       .map((p) => p.trim().replace(/^\.\//, ""))

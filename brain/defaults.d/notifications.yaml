@@ -1,0 +1,46 @@
+defaultPeriod: sleep
+schedule:
+  - { days: [mon, tue, wed, thu, fri], from: "09:00", to: "18:00", period: work }
+  - { days: [mon, tue, wed, thu, fri], from: "08:00", to: "09:00", period: awake }
+  - { days: [mon, tue, wed, thu, fri], from: "18:00", to: "23:00", period: awake }
+  - { days: [sat, sun], from: "08:00", to: "23:00", period: awake }
+# passive never pushes; active pushes in work and awake time; time_sensitive pushes in every period (ADR 0026).
+events:
+  head.question: active
+  card.needs_decision: active
+  card.research_request: passive
+  card.high_risk_approval: time_sensitive
+  card.one_way_door: time_sensitive
+  card.blocked: active
+  card.started: passive
+  card.pr_opened: passive
+  card.review_changes: passive
+  card.finished: passive
+  card.budget_alert: passive
+  card.handoff: passive
+  eat.started: passive
+  eat.paused: passive
+  eat.resumed: passive
+  eat.finished: passive
+  lick.finished: passive
+  feasting.started: passive
+  feasting.finished: passive
+  usage.50: passive
+  usage.75: passive
+  usage.90: active
+  usage.weekly_reserve: active
+  usage.reset: active
+  version.ready_to_shed: passive
+  brain.update_available: passive
+  heart.problem: time_sensitive
+  machine.problem: active
+  disk.low: time_sensitive
+  disk.cleaned: active
+  main.red: time_sensitive
+  digest.ready: active
+  breaker.opened: active
+# Each project's daily digest (local HH:MM); null sends it when the sleep period ends.
+digestAt: null
+# Days an open routine digest item (merged card, action, note) stays in the inbox before it expires by itself;
+# failures, parked cards and decisions never expire.
+routineExpiryDays: 7

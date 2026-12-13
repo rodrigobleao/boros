@@ -87,6 +87,11 @@ export interface AcpAdapterOptions {
 export class AcpAdapter implements RuntimeAdapter {
   readonly id = "acp" as const;
 
+  /** The agent lists its models only once a session starts: "default" keeps its own choice. */
+  catalogue() {
+    return { supportsEffort: false, models: [{ id: "default", label: "Agent default" }] };
+  }
+
   constructor(private readonly opts: AcpAdapterOptions) {}
 
   async status(): Promise<RuntimeStatus> {

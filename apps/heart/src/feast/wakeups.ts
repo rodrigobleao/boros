@@ -10,6 +10,8 @@ export const SHORT_RUN_MS = 60_000;
 export const LOOP_CAP = 3;
 /** A resumed turn refused with no tokens within this long was refused at once: backoff, never a loop. */
 export const AT_ONCE_MS = 5_000;
+/** How long after a window's reset work paused on it is tried again. */
+export const QUOTA_MARGIN_MS = 60_000;
 const BACKOFF_BASE_MS = 60_000;
 const BACKOFF_CAP_MS = 30 * 60_000;
 const JITTER_MS = 60_000;

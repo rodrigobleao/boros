@@ -14,7 +14,9 @@ type RedVerdict = Extract<CiVerdict, { startedAt: string | null }>;
 export class RunnerCiGate {
   /**
    * Wait for CI to finish and judge a red result. CI that ran before the project's CI recovered runs again, and so
-   * does cancelled CI (most often no runner picked the job), up to CI_RUNS runs in all. Infrastructure, and a code
+   * does cancelled CI (most often no runner picked the job), up to CI_RUNS runs in all and, when the CI health can
+   * tell, once per card and commit (FIX-254). A job that ran until its timeout is the code's failure and ends as
+   * `failure` at once: its fang gets the job, the limit and the end of its log. Infrastructure, and a code
    * failure the CI health calls systemic, end as `cancelled` with the card marked as waiting for the incident
    * (ciWaits), when the card is a running card's run; everything else is the check state, as before.
    */
@@ -24,7 +26,8 @@ export class RunnerCiGate {
     card: Card,
     branch: string,
   ): Promise<"success" | "failure" | "cancelled" | "none"> {
-    const deadline = Date.now() + (this.d.checksTimeoutMs ?? 60 * 60_000);
+    const now = (): number => (this.d.now?.() ?? new Date()).getTime();
+    const deadline = now() + (this.d.checksTimeoutMs ?? 60 * 60_000);
     const poll = this.d.checksPollMs ?? 20_000;
     const key = `${project.slug}/${card.id}`;
     let runs = 1;
@@ -49,14 +52,25 @@ export class RunnerCiGate {
           v !== null && recovered !== null && v.startedAt !== null && Date.parse(v.startedAt) < recovered;
         // Only a running card waits for an incident; a red main's failures are main's own incident (FIX-110).
         const mayWait = this.active.has(key) && !(this.d.mainHealth?.known(project, card) ?? false);
-        const waits = () => mayWait && v !== null && this.d.ciHealth?.report(project, card, v) === "wait";
+        // One report per verdict: it counts the occurrence and, for cancelled CI, spends the one re-run.
+        let reaction: ReturnType<NonNullable<typeof this.d.ciHealth>["report"]> | undefined;
+        const react = () => {
+          if (v !== null && reaction === undefined) reaction = this.d.ciHealth?.report(project, card, v);
+          return reaction;
+        };
+        const waits = () => mayWait && react() === "wait";
         if (stale && runs < CI_RUNS) await again();
+        else if (v?.kind === "code" && v.timeouts && v.timeouts.length > 0) return "failure";
         else if (v?.kind === "infrastructure") {
           if (waits()) {
             this.ciWaits.add(key);
             return "cancelled";
           }
-          if (runs < CI_RUNS) await again();
+          // Cancelled CI runs again once per card and commit; the second cancellation is the fang's (FIX-254).
+          if (v.cancelled && v.sha) {
+            if (react() === "rerun" && runs < CI_RUNS) await again();
+            else return "failure";
+          } else if (runs < CI_RUNS) await again();
           else return "cancelled";
         } else if (v?.kind === "code" && waits()) {
           this.ciWaits.add(key);
@@ -64,7 +78,7 @@ export class RunnerCiGate {
         } else if (state === "cancelled" && runs < CI_RUNS) await again();
         else return state;
       }
-      if (Date.now() > deadline) return "failure";
+      if (now() > deadline) return "failure";
       await new Promise((r) => setTimeout(r, poll));
     }
   }

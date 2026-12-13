@@ -1,17 +1,32 @@
+import { homedir } from "node:os";
 import {
+  BOROS_SLUG,
   Card,
   cardPriority,
+  type DoctorResult,
+  displayCardRefs,
   EditCardRequest,
+  type HeartAction,
+  type HeartUpdateResult,
+  isIssueCardId,
+  lockedSetting,
+  needsRestart,
   type Project,
+  type SettingResult,
   type Settings,
   type UndoEntry,
   withPriorityChange,
 } from "@boros/shared";
+import { z } from "zod";
+import { expectedHomeId, heartDoctor, homeChecks, stateVolumeChecks } from "../cli/doctor";
+import { plistPath } from "../cli/install";
+import { type IsolatedRuntime, runIsolationTest } from "../cli/isolation";
 import { undoAction } from "../digest/undo";
 import { Git } from "../git";
 import type { Heart } from "../heart";
 import { type Candidate, type Match, ProblemMatcher } from "../pipeline/duplicates";
 import { PREY_SLUG } from "../projects";
+import { replicaChecks, replicaDir } from "../replica/replica";
 import { effectiveRisk } from "../scheduler/risk";
 import { refuseOverCap } from "../scheduler/scope-cap";
 import {
@@ -20,7 +35,61 @@ import {
   type ReadyNewCard,
   resolveCardRefs,
 } from "../sessions/protocol";
-import { auditNote, BACKLOG_CHANGES, describeAction, describeNewCard } from "./support";
+import { singleRepoProject } from "./heads";
+import { auditNote, BACKLOG_CHANGES, describeAction, describeHeartAction, describeNewCard } from "./support";
+
+/** When the last restart_heart was asked for (ISO time), kept across the restart it asks for (HEART-157). */
+export const LAST_RESTART_KEY = "operator.lastRestart";
+/** The restart a heart action asked for, told in the chat that asked once the next heart is up (HEART-157). */
+export const HEART_RESTART_KEY = "operator.pendingRestart";
+
+/** What the restarted heart tells the chat that asked for its restart. */
+export const PendingRestart = z.object({
+  kind: z.enum(["restart", "update"]),
+  project: z.string().nullable(),
+  chat: z.string().nullable(),
+  undo: z.string(),
+  at: z.string(),
+  /** The version the update restarts on; null for a plain restart. */
+  release: z.string().nullable().default(null),
+});
+export type PendingRestart = z.infer<typeof PendingRestart>;
+
+/** How long a restart_heart waits before restarting, so its result reaches the head's turn first. */
+export const RESTART_DELAY_MS = 1_000;
+
+/** A heart action's result as the head reads it: one line, then the structured result as JSON. */
+function withResult(line: string, result: unknown): string {
+  return `${line}\n\n\`\`\`json\n${JSON.stringify(result, null, 2)}\n\`\`\``;
+}
+
+/** The value at a dotted path of the settings; undefined when there is none. */
+function settingAt(settings: Settings, path: string): unknown {
+  let value: unknown = settings;
+  for (const part of path.split(".")) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+    value = (value as Record<string, unknown>)[part];
+  }
+  return value;
+}
+
+/**
+ * A new card naming other new cards by their issue references (boros#850): `ids` maps each provisional id the heart
+ * gave a card of the action to its issue reference, in dependencies and in the title, description and criteria.
+ */
+export function withFinalRefs(card: Card, ids: ReadonlyMap<string, string>): Card {
+  if (ids.size === 0) return card;
+  const names = [...ids.keys()].map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const mention = new RegExp(`(?<![\\w#-])(?:${names.join("|")})(?![\\w#-])`, "g");
+  const prose = (text: string): string => text.replace(mention, (id) => ids.get(id) ?? id);
+  return {
+    ...card,
+    title: prose(card.title),
+    ...(card.description !== undefined ? { description: prose(card.description) } : {}),
+    acceptance: card.acceptance.map(prose),
+    dependsOn: card.dependsOn.map((d) => ids.get(d) ?? d),
+  };
+}
 
 /** The card's description with `text` added after a blank line, under the same rules as a replaced one. */
 function appendedDescription(card: Card, text: string): string {
@@ -56,9 +125,10 @@ export function holdsChanges(
   card: Card,
   changes: Extract<CardAction, { action: "update_card" }>["changes"],
 ): boolean {
-  const { lane, descriptionAppend, ...rest } = changes;
+  const { lane, descriptionAppend, modelOverride, ...rest } = changes;
   const fields: Record<string, unknown> = card;
   return (
+    (modelOverride === undefined || sameValue(card.modelOverride ?? null, modelOverride)) &&
     (lane === undefined || card.backlog === lane) &&
     // An append already ran when the description ends with it: running it again would repeat the text.
     (descriptionAppend === undefined ||
@@ -121,8 +191,16 @@ export class HeartActions {
     sent: HeadAction,
     origin: string | undefined,
     assigned: Map<string, string>,
+    /** Whether the user asked for it (FIX-232), as its batch recorded; without, read from the chat's last turn. */
+    asked?: boolean,
   ): Promise<void> {
-    const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
+    // Cards read `#12` in a single-repo project's chats (boros#848).
+    const note = (project: string | null, text: string): void =>
+      this.noteForHead(
+        project,
+        project ? displayCardRefs(text, singleRepoProject(this, project)) : text,
+        origin,
+      );
     // A dependsOn naming `#12`, `repo#12` or an old id: every step below sees the card's own id (HEART-141).
     const action = await this.resolveActionCards(projectSlug, sent);
     if (
@@ -157,9 +235,23 @@ export class HeartActions {
       case "skip_interview":
       case "requeue_interview": {
         // eat, bask and resume_quota run only when the user asked in this chat, never on an automatic turn (FIX-232).
-        const result = await this.operate(projectSlug, action, "head", true, this.userAskedIn(origin));
+        const result = await this.operate(
+          projectSlug,
+          action,
+          "head",
+          true,
+          asked ?? this.userAskedIn(origin),
+        );
         if (!result.ok) throw new Error(`${action.action} refused: ${result.refused}`);
         note(projectSlug, `${result.changes}${auditNote(result.undo ? [result.undo] : [])}`);
+        return;
+      }
+      // Heart actions (HEART-157): on the heart itself, audited; a failed precondition refuses them and changes nothing.
+      case "restart_heart":
+      case "update_heart":
+      case "run_doctor":
+      case "set_setting": {
+        note(projectSlug, await this.heartAction(projectSlug, action, origin));
         return;
       }
       case "create_cards": {
@@ -285,6 +377,18 @@ export class HeartActions {
       case "update_card": {
         const project = this.ownProject(projectSlug);
         const card = await this.unfinishedCard(project, action.card);
+        if (action.changes.modelOverride !== undefined) {
+          // The same pin the UI sets (UI-51): validated against the catalogue, saved with the card, audited and undone
+          // like any other change of it.
+          const pin = action.changes.modelOverride;
+          await this.setModelOverride(project.slug, card.id, pin);
+          const entry = this.audit(project.slug, card.id, "update_card", describeAction(action), card);
+          note(
+            projectSlug,
+            `${card.id} ${pin ? `is pinned to ${pin.model} on ${pin.runtime}${pin.effort ? ` (${pin.effort})` : ""}` : "has no model pin now: the routing matrix decides"}.${auditNote([entry.id])}`,
+          );
+          return;
+        }
         const { lane, descriptionAppend, priority, rank, priorityCritical, ...rest } = action.changes;
         if (card.status === "backlog") {
           const refused = Object.keys(action.changes).filter((f) => !BACKLOG_CHANGES.has(f));
@@ -377,6 +481,53 @@ export class HeartActions {
           .catch((e) => note(projectSlug, `Adoption failed: ${e instanceof Error ? e.message : String(e)}`))
           .finally(() => this.adoptions.delete(run));
         this.adoptions.add(run);
+        return;
+      }
+      case "create_spec": {
+        const project = this.ownProject(projectSlug);
+        // Checked by the reader first: an invalid spec is refused with its errors, and nothing is written.
+        const created = await this.specDocs.create(project, action);
+        const audited = created.flatMap((spec) =>
+          spec.phases.map(
+            (c) =>
+              this.audit(
+                project.slug,
+                c.id,
+                "create_cards",
+                `${c.id} ${c.title} (${spec.dir}, phase ${c.spec?.phase ?? "?"})`,
+                null,
+              ).id,
+          ),
+        );
+        note(
+          projectSlug,
+          `${created
+            .map(
+              (spec) =>
+                `Spec ${spec.dir} in ${spec.repo}: docs pull request card ${spec.docs.id}; phase cards ${spec.phases.map((c) => `${c.id} (${c.spec?.phase ?? "?"})`).join(", ")}, which start once it merges.`,
+            )
+            .join(" ")}${auditNote(audited)}`,
+        );
+        for (const spec of created) {
+          const run: Promise<void> = spec.run
+            .then((r) => {
+              const how = {
+                merged: `merged (${r.pr}); its phase cards can start`,
+                review_changes: `the review asked for changes (${r.pr}); ${r.card} is blocked`,
+                ci_failed: `CI failed (${r.pr}); ${r.card} is blocked`,
+                conflict: `the branch conflicts with the default branch (${r.pr}); ${r.card} is blocked`,
+              }[r.outcome];
+              note(projectSlug, `${r.card}: the spec ${r.dir} — ${how}.`);
+            })
+            .catch((e) =>
+              note(
+                projectSlug,
+                `${spec.docs.id}: the docs pull request of ${spec.dir} failed: ${e instanceof Error ? e.message : String(e)}`,
+              ),
+            )
+            .finally(() => this.adoptions.delete(run));
+          this.adoptions.add(run);
+        }
         return;
       }
       case "start_rescue": {
@@ -528,9 +679,17 @@ export class HeartActions {
       }
       const created: string[] = [];
       const audited: string[] = [];
+      // Each card is its new issue (boros#850): the heart's id is only a handle until the issue exists, and the cards
+      // created after it name it by its issue reference.
+      const final = new Map<string, string>();
+      const made: Card[] = [];
       for (const [i, c] of cards.entries()) {
-        const card = this.newCard(target, c);
-        const withRisk = { ...card, risk: effectiveRisk(card, target, this.d.settings.get()) };
+        const card = withFinalRefs(this.newCard(target, c), final);
+        const withRisk: Card = {
+          ...card,
+          risk: effectiveRisk(card, target, this.d.settings.get()),
+          issueIdentity: true,
+        };
         const saved = await this.backend.createCard(project, withRisk).catch((e) => {
           // The failed card may have left an issue behind, so its id stays reserved; the rest are free.
           this.cardIds.release(target, ids.slice(i + 1));
@@ -539,13 +698,15 @@ export class HeartActions {
             cause: e,
           });
         });
+        if (saved.id !== c.id) final.set(c.id, saved.id);
+        made.push(saved);
         const asked = sent[i] ?? saved.id;
         assigned.set(asked, saved.id);
         const related = matches.get(asked)?.related;
         if (related) await this.relateCard(project, saved, related);
         const tags = [
           asked !== saved.id ? `you sent ${asked}` : "",
-          saved.issue ? `#${saved.issue.number}` : "",
+          saved.issue && !isIssueCardId(saved.id) ? `#${saved.issue.number}` : "",
           saved.backlog ? `backlog ${saved.backlog}` : "",
           related ? `related: ${related.ref}` : "",
         ]
@@ -555,20 +716,49 @@ export class HeartActions {
         if (saved.status === "ready")
           audited.push(this.audit(target, saved.id, "create_cards", describeNewCard(c), null).id);
       }
+      await this.pointAtNewCards(project, made, final, created);
       const where = target !== projectSlug ? ` in ${target}` : "";
-      const made =
+      const summary =
         created.length > 0
           ? `Created ${created.length} card(s)${where}: ${created.join(", ")}`
           : `Created no card${where}`;
       const same = joined.length > 0 ? `; already tracked, so ${joined.join(", ")}` : "";
-      note(projectSlug, `${made}${same}${auditNote(audited)}`);
+      note(projectSlug, `${summary}${same}${auditNote(audited)}`);
     });
   }
 
   /**
+   * The cards of one create_cards that name a card created after them (in a dependency or in prose) still hold its
+   * provisional id: each is rewritten to name it by its issue reference (boros#850). `created` lists what the action
+   * made, for the head when a rewrite fails.
+   */
+  async pointAtNewCards(
+    this: Heart,
+    project: Project,
+    made: Card[],
+    final: ReadonlyMap<string, string>,
+    created: string[],
+  ): Promise<void> {
+    for (const card of made) {
+      const fixed = withFinalRefs(card, final);
+      if (JSON.stringify(fixed) === JSON.stringify(card)) continue;
+      try {
+        await this.backend.updateCard(project, fixed);
+      } catch (e) {
+        throw new Error(
+          `naming the new cards by their issues in ${card.id}: ${e instanceof Error ? e.message : String(e)}. Created: ${created.join(", ")}.`,
+          { cause: e },
+        );
+      }
+      this.cacheCard(project.slug, fixed);
+    }
+  }
+
+  /**
    * set_priority (HEART-136): the priority and rank of several backlog or Ready cards, each issue rewritten, in one
-   * undo entry. An unknown, finished or running card refuses the whole action before anything changes; a write that
-   * fails puts back the cards already written. Resolves with the note for the head.
+   * undo entry. An unknown, finished or running card is skipped and listed with its status (FIX-242); only when
+   * none can change does the action fail. A write that fails puts back the cards already written. Resolves with
+   * the note for the head.
    */
   async setPriorities(
     this: Heart,
@@ -593,14 +783,14 @@ export class HeartActions {
           updated: withPriorityChange(card, { priority: want.priority, rank: want.rank }),
         });
     }
-    if (refused.size > 0)
-      throw new Error(
-        `set_priority changed nothing: ${[...refused].map(([why, ids]) => `${why}: ${ids.join(", ")}`).join("; ")}`,
-      );
+    const skippedText = [...refused].map(([why, ids]) => `${why}: ${ids.join(", ")}`).join("; ");
+    if (wanted.length === 0 && refused.size > 0)
+      throw new Error(`set_priority changed nothing: ${skippedText}`);
+    const skipped = refused.size > 0 ? ` Skipped, not in the backlog or Ready (${skippedText}).` : "";
     const changing = wanted.filter(({ card, updated }) => !samePriority(card, updated));
     const listed = (cards: Card[]): string => cards.map((c) => `${c.id} ${priorityText(c)}`).join(", ");
     if (changing.length === 0)
-      return `${listed(wanted.map((w) => w.card))} already hold these priorities: set_priority had nothing left to do.`;
+      return `${listed(wanted.map((w) => w.card))} already hold these priorities: set_priority had nothing left to do.${skipped}`;
     // Each write starts from the card as cached right now and changes only its priority and rank (FIX-131): the
     // scheduler may start or change a listed card while earlier issues are written, and a copy read before those
     // writes would put back its old status.
@@ -655,7 +845,7 @@ export class HeartActions {
       describeAction(action),
       changing.map((c) => c.card),
     );
-    return `Set the priority of ${listed(saved)}.${auditNote([entry.id])}`;
+    return `Set the priority of ${listed(saved)}.${skipped}${auditNote([entry.id])}`;
   }
 
   /** A card action a head ran without waiting goes in the undo log and the project's digest (ADR 0026). */
@@ -743,6 +933,196 @@ export class HeartActions {
       return { commit: found.out, branch: name };
     const stale = fetched && !fetched.ok ? ` (fetching origin failed: ${fetched.out})` : "";
     throw new Error(`commit ${sha} is not on the default branch ${name} of ${repo.name}${stale}`);
+  }
+
+  // ---------- heart actions (HEART-157) ----------
+
+  /**
+   * Run a heart action for a head or the operator, without Face ID: restart the heart, update it, run doctor or change
+   * a setting. A failed precondition throws with the reason before anything changes; otherwise the action is written
+   * to the undo log (under the chat's project, else boros's) with its reason. Resolves with the result for the head.
+   */
+  async heartAction(
+    this: Heart,
+    chatProject: string | null,
+    action: HeartAction,
+    origin: string | undefined,
+  ): Promise<string> {
+    const project = chatProject ?? BOROS_SLUG;
+    const audit = (summary: string): UndoEntry => this.audit(project, "heart", action.action, summary, null);
+    const refuse = (why: string): never => {
+      throw new Error(`${action.action} refused: ${why}`);
+    };
+    switch (action.action) {
+      case "restart_heart": {
+        const now = this.now();
+        const minutes = this.d.settings.get().operator.restartMinIntervalMinutes;
+        const last = this.d.db.kvGet(LAST_RESTART_KEY);
+        const lastAt = last ? Date.parse(last) : Number.NaN;
+        if (minutes > 0 && Number.isFinite(lastAt)) {
+          const next = new Date(lastAt + minutes * 60_000);
+          if (next.getTime() > now.getTime())
+            refuse(
+              `the heart was restarted at ${new Date(lastAt).toISOString()}; the next restart is allowed at ${next.toISOString()} (operator.restartMinIntervalMinutes is ${minutes})`,
+            );
+        }
+        if (this.updater.isRestarting()) refuse("a restart is already under way");
+        const blockers = this.restartBlockers();
+        if (blockers.length > 0)
+          refuse(`a restart now would cut ${blockers.join(", ")}: ask again once it ends`);
+        const entry = audit(describeHeartAction(action));
+        this.d.db.kvSet(LAST_RESTART_KEY, now.toISOString());
+        this.rememberRestart({
+          kind: "restart",
+          project: chatProject,
+          chat: origin ?? null,
+          undo: entry.id,
+          at: now.toISOString(),
+          release: null,
+        });
+        this.inBackground(this.restartHeart(), "restart_heart");
+        const sessions = this.d.supervisor
+          ? "running sessions keep running in the supervisor and the next heart reattaches them"
+          : "running cards are checkpointed first and resume after it";
+        return `Restarting the heart through its service controller in a moment: ${sessions}. The result is posted here once it is back.${auditNote([entry.id])}`;
+      }
+      case "update_heart": {
+        if (this.updater.isRestarting()) refuse("a restart is already under way");
+        // Recorded first: an update that applies restarts the heart before updateNow returns.
+        const entry = audit(describeHeartAction(action));
+        const pending: PendingRestart = {
+          kind: "update",
+          project: chatProject,
+          chat: origin ?? null,
+          undo: entry.id,
+          at: this.now().toISOString(),
+          release: null,
+        };
+        this.rememberRestart(pending);
+        let result: HeartUpdateResult;
+        try {
+          result = await this.updater.updateNow();
+        } catch (e) {
+          result = { outcome: "failed", release: null, why: e instanceof Error ? e.message : String(e) };
+        }
+        if (result.outcome === "restarting") this.rememberRestart({ ...pending, release: result.release });
+        else this.d.db.kvSet(HEART_RESTART_KEY, "");
+        const line = {
+          restarting: `Updating the heart to ${result.release ?? "the newest version"}: it restarts now; the result is posted here once it is back.`,
+          current: `The heart already runs the newest version${result.release ? ` (${result.release})` : ""}: nothing to update.`,
+          waiting: `The update is not applied yet: ${result.why ?? ""}.`,
+          failed: `The update failed: ${result.why ?? "no reason recorded"}. The heart keeps running ${result.release ?? "its version"}.`,
+        }[result.outcome];
+        return withResult(`${line}${auditNote([entry.id])}`, result);
+      }
+      case "run_doctor": {
+        const result = await (this.d.doctor ?? (() => this.runDoctor()))();
+        const fails = result.checks.filter((c) => c.status === "fail").length;
+        const warns = result.checks.filter((c) => c.status === "warn").length;
+        const isolated = result.isolation
+          .map((r) => `${r.runtime} ${r.passed ? "passed" : "FAILED"}`)
+          .join(", ");
+        const line = `Doctor: ${result.problems === 0 ? "no problem" : `${result.problems} problem(s)`} (${fails} failed check(s), ${warns} warning(s)); isolation test: ${isolated || "no runtime"}.`;
+        const entry = audit(`${describeHeartAction(action)}\n${line}`);
+        return withResult(`${line}${auditNote([entry.id])}`, result);
+      }
+      case "set_setting": {
+        const { path, value } = action;
+        if (value === undefined) refuse("it needs a value");
+        if (lockedSetting(path))
+          refuse(`${path} guards boros against its own agents: only the user changes it, in Settings`);
+        const store = this.d.settings;
+        const from = settingAt(store.get(), path);
+        const patch = path.split(".").reduceRight<unknown>((acc, part) => ({ [part]: acc }), value);
+        let next: Settings;
+        try {
+          next = store.preview(patch);
+        } catch (e) {
+          return refuse(
+            `${path} cannot be ${JSON.stringify(value)}: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+        const to = settingAt(next, path);
+        // The schema drops a key it does not know: the value would not be set.
+        if (to === undefined) refuse(`${path} is not a setting`);
+        const result: SettingResult = { path, from: from ?? null, to, needsRestart: needsRestart(path) };
+        if (JSON.stringify(from) === JSON.stringify(to))
+          return withResult(`${path} is already ${JSON.stringify(to)}: set_setting had nothing left to do.`, {
+            ...result,
+            needsRestart: false,
+          });
+        store.update(patch);
+        const line = `Set ${path} from ${JSON.stringify(from)} to ${JSON.stringify(to)}.${result.needsRestart ? " It applies after a restart: the heart reads it only when it starts (restart_heart)." : " It applies at once."}`;
+        const entry = audit(`${describeHeartAction(action)}\n${line}`);
+        return withResult(`${line}${auditNote([entry.id])}`, result);
+      }
+    }
+  }
+
+  /** Keep what a restart asked for a heart action must tell once the next heart is up. */
+  rememberRestart(this: Heart, pending: PendingRestart): void {
+    this.d.db.kvSet(HEART_RESTART_KEY, JSON.stringify(pending));
+  }
+
+  /**
+   * restart_heart's restart, after a moment for its result to reach the head: without a supervisor the sessions run in
+   * this process, so running cards are checkpointed first; with one they keep running and are reattached.
+   */
+  async restartHeart(this: Heart): Promise<void> {
+    await new Promise((r) => setTimeout(r, RESTART_DELAY_MS));
+    if (!this.d.supervisor) await this.checkpointRunning();
+    this.d.log?.warn("restart_heart: restarting the heart");
+    this.updater.restartNow();
+  }
+
+  /**
+   * Once a heart is up after a restart a heart action asked for: tell the chat that asked how it went. `resumed` lists
+   * the cards the restart interrupted, resumed by the recovery.
+   */
+  async announceRestart(this: Heart, resumed: string[]): Promise<void> {
+    const raw = this.d.db.kvGet(HEART_RESTART_KEY);
+    if (!raw) return;
+    this.d.db.kvSet(HEART_RESTART_KEY, "");
+    let pending: PendingRestart;
+    try {
+      pending = PendingRestart.parse(JSON.parse(raw));
+    } catch (e) {
+      this.problem(e, "reading the restart a heart action asked for");
+      return;
+    }
+    const { version } = await this.build;
+    const sessions = this.d.supervisor
+      ? "Running sessions were reattached"
+      : "Sessions ran in the heart's process and ended with it";
+    const cards = resumed.length > 0 ? `; ${resumed.length} card(s) resume where they stopped` : "";
+    const what =
+      pending.kind === "update"
+        ? `The heart restarted after update_heart (${pending.undo}) and runs ${version}${pending.release && pending.release !== version ? `, not ${pending.release}: the update was rolled back` : ""}.`
+        : `The heart restarted as restart_heart asked (${pending.undo}) and runs ${version}.`;
+    this.noteForHead(pending.project, `${what} ${sessions}${cards}.`, pending.chat ?? undefined);
+  }
+
+  /** run_doctor's real checks: doctor's, and the isolation test of every enabled runtime (it spends a few tokens). */
+  async runDoctor(this: Heart): Promise<DoctorResult> {
+    const settings = this.d.settings.get();
+    const home = homedir();
+    const runtimes: IsolatedRuntime[] = [
+      "claude",
+      ...(settings.runtimes.codex.enabled ? (["codex"] as const) : []),
+      ...(settings.runtimes.acp.enabled ? (["acp"] as const) : []),
+    ];
+    return heartDoctor({
+      checks: () => [
+        ...homeChecks(process.env, plistPath(home)),
+        ...stateVolumeChecks(this.d.paths.home, { expectedId: expectedHomeId(process.env, plistPath(home)) }),
+        ...replicaChecks(this.d.paths.db, replicaDir(settings.state.replicaDir), {
+          intervalSeconds: settings.state.replicaSeconds,
+          snapshotDays: settings.state.snapshotDays,
+        }),
+      ],
+      runtimes,
+      isolation: (runtime) => runIsolationTest(runtime, this.d.paths, this.d.settings),
+    });
   }
 
   // ---------- digest and undo (ADR 0026) ----------

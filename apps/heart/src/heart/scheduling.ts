@@ -15,16 +15,19 @@ import { mergeHistory } from "../pipeline/card-stops";
 import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
 import { readRestructures } from "../pipeline/runner/scope";
 import { type Combined, testCombined } from "../queue/combined";
+import { diagnoseBreakers } from "../safety/breaker-diagnosis-heart";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
+import { dependencyIds, dependencyResolver } from "../scheduler/dependencies";
 import { freeDiskGb } from "../scheduler/environment";
 import type { RunSample } from "../scheduler/estimate";
 import { isCriticalFix, pickPreemptable } from "../scheduler/express";
 import { memoryInUse } from "../scheduler/machine";
 import { decideParallelism, diskLimit, type LoadSignals } from "../scheduler/parallel";
-import { unproducedContracts } from "../scheduler/preflight";
+import { specHoldReason, unproducedContracts } from "../scheduler/preflight";
 import { type Promotion, planPromotions } from "../scheduler/promotion";
 import { type QueueLine, queueEntries } from "../scheduler/ready-queue";
 import { parseScope, type Scope } from "../scheduler/scope";
+import { capReason, overCap } from "../scheduler/scope-cap";
 import {
   type BatchPlan,
   frozenContracts,
@@ -36,7 +39,7 @@ import {
   type Want,
 } from "../scheduler/select";
 import { HeadAction } from "../sessions/protocol";
-import { ADOPT, HEART_CARD, LESSONS, RESCUE } from "./support";
+import { isHeartCard } from "./support";
 import { tickSteps } from "./tick-step";
 
 /** Block causes whose retry only runs CI again: they wait while a CI incident pauses the project (FIX-97). */
@@ -83,12 +86,12 @@ function retriesOf(heart: Heart): { preparing: Set<string>; ended: number } {
  * Automatic backlog promotions per heart (HEART-148): the projects promoting now (ticks overlap) and what was already
  * told about cycles and refused promotions, so each is said once.
  */
-const promotionRuns = new WeakMap<Heart, { busy: Set<string>; told: Set<string> }>();
+const promotionRuns = new WeakMap<Heart, { busy: Set<string>; told: Set<string>; splitting: Set<string> }>();
 
-function promotionsOf(heart: Heart): { busy: Set<string>; told: Set<string> } {
+function promotionsOf(heart: Heart): { busy: Set<string>; told: Set<string>; splitting: Set<string> } {
   const known = promotionRuns.get(heart);
   if (known) return known;
-  const runs = { busy: new Set<string>(), told: new Set<string>() };
+  const runs = { busy: new Set<string>(), told: new Set<string>(), splitting: new Set<string>() };
   promotionRuns.set(heart, runs);
   return runs;
 }
@@ -202,7 +205,7 @@ export class HeartScheduling {
 
   /** The queue of a project's cards already read (rattle reads them itself). */
   queueOf(this: Heart, slug: string, cards: Card[]): QueueLine[] {
-    return queueEntries(this.schedulingInput(this.asPlanned(slug, cards)), (c) => !HEART_CARD.test(c.id));
+    return queueEntries(this.schedulingInput(this.asPlanned(slug, cards)), (c) => !isHeartCard(c));
   }
 
   /**
@@ -255,12 +258,17 @@ export class HeartScheduling {
    * move the shared-file limit when due (FIX-87).
    */
   mergeOutcome(this: Heart, project: string, card: string): void {
+    this.recordCardMerged(project, card);
     // The merge may have added a migration.
     this.repoFiles.invalidate();
     // Main moved: the next tick reads its CI again (FIX-110).
     for (const key of [...this.mainCheckedAt.keys()])
       if (key.startsWith(`${project}/`)) this.mainCheckedAt.delete(key);
-    const conflict = (this.recovery.get(project, card)?.attempts.conflict ?? 0) > 0;
+    // Conflict rework: a stop for a conflict, or conflicts resolved within a run (early integration, the merge lock,
+    // FIX-238), which never stop the card.
+    const history = mergeHistory(this.d.db, project, card);
+    const conflict =
+      (this.recovery.get(project, card)?.attempts.conflict ?? 0) > 0 || history.conflictFiles.length > 0;
     const s = this.d.settings.get().scheduler;
     const change = this.conflictFeedback.recordMerge(
       project,
@@ -268,7 +276,7 @@ export class HeartScheduling {
       conflict,
       s.sharedFileConcurrency,
       s.maxConflictShare,
-      mergeHistory(this.d.db, project, card),
+      history,
     );
     if (!change) return;
     this.digest.recordNote(project, {
@@ -277,6 +285,31 @@ export class HeartScheduling {
       detail: change.detail,
     });
     this.hub.publish({ type: "digest.updated", project }, project);
+  }
+
+  /**
+   * Append the one `card.merged` event of a merged card, with the number of its pull request (HEART-185). A merge
+   * recorded twice for the same pull request (a restart replaying it) appends nothing more; a card whose pull request
+   * is unknown records none.
+   */
+  recordCardMerged(this: Heart, project: string, card: string): void {
+    const saved = this.d.db.kvGet(`pr:${project}/${card}`);
+    let number: unknown;
+    try {
+      number = saved ? (JSON.parse(saved) as { number?: unknown }).number : undefined;
+    } catch {
+      // A value written by hand: the merge stays unrecorded, never a failed card.
+      return;
+    }
+    if (typeof number !== "number" || !Number.isInteger(number) || number <= 0) return;
+    const known = this.d.db.get<{ n: number }>(
+      "SELECT 1 AS n FROM events WHERE project = ? AND card = ? AND kind = 'card.merged' AND json_extract(data, '$.pr') = ?",
+      project,
+      card,
+      number,
+    );
+    if (known) return;
+    this.events.append({ kind: "card.merged", project, card, actor: "heart", data: { pr: number } });
   }
 
   /**
@@ -295,14 +328,27 @@ export class HeartScheduling {
     const unproduced = unproducedContracts(cards);
     const now = this.now();
     const resuming = new Set(this.resumeList());
+    const ready = new Map<string, Card[]>();
+    const readyIn = (project: string): Card[] => {
+      const known = ready.get(project);
+      if (known) return known;
+      const list = cards.filter((c) => c.project === project && c.status === "ready");
+      ready.set(project, list);
+      return list;
+    };
     return (c) =>
-      !HEART_CARD.test(c.id) &&
-      // A kill switch holds every card; an open circuit breaker every new one (HEART-36).
-      this.safetyHold(c.project, resuming.has(`${c.project}/${c.id}`)) === null &&
+      !isHeartCard(c) &&
+      // A kill switch holds every card; an open circuit breaker every new one that can touch its failing area
+      // (HEART-36, FIX-249).
+      this.safetyHoldCard(c, resuming.has(`${c.project}/${c.id}`), readyIn(c.project)) === null &&
       !unproduced.has(c.id) &&
+      // A spec-backed card waits for its spec on the default branch (ADR 0036).
+      this.specHold(c) === null &&
       !this.editing.has(`${c.project}/${c.id}`) &&
       // The judge decides its refreshed write scope first (FIX-107).
       !this.scopePending(c.project, c.id) &&
+      // Its split failed: it never starts above scheduler.scopeCap (FIX-1152).
+      !this.splitHeld(c.project, c) &&
       // Paused for quota: it stays in Ready, held until its stored wake-up is due (HEART-23).
       !this.wakeups.holding(c.project, c.id, now) &&
       // Main is red: only the incident's fix starts (FIX-110).
@@ -318,6 +364,37 @@ export class HeartScheduling {
     const killed = this.safety.killReason(project);
     if (killed) return killed;
     return resuming ? null : this.safety.startHold(project);
+  }
+
+  /**
+   * Why this card may not start now for the kill switch or the circuit breaker, or null (FIX-249): an open breaker
+   * diagnosed holds only the cards whose write scope can touch its failing area, and half-open lets only its one try
+   * start, chosen among the project's `ready` cards. A card a restart interrupted resumes through an open breaker.
+   */
+  safetyHoldCard(this: Heart, card: Card, resuming: boolean, ready: readonly Card[]): string | null {
+    const killed = this.safety.killReason(card.project);
+    if (killed) return killed;
+    return resuming ? null : this.safety.cardHold(card.project, card, ready);
+  }
+
+  /**
+   * Why a spec-backed card may not start yet: its spec folder is not on its repository's default branch, or that is not
+   * known yet (ADR 0036). Null for any other card, and once the spec is there. Never waits: an unknown answer starts a
+   * check in the background, which wakes the loop when it settles.
+   */
+  specHold(this: Heart, card: Card): string | null {
+    if (!card.spec) return null;
+    const repo = this.projects
+      .list()
+      .find((p) => p.slug === card.project)
+      ?.repos.find((r) => r.name === card.repo);
+    if (!repo) return specHoldReason(card, "missing");
+    return specHoldReason(card, this.specGate.presence(repo.path, card.spec.dir));
+  }
+
+  /** The project's Ready cards as the heart last stored them: the candidates for a half-open breaker's one try. */
+  readyCached(this: Heart, project: string): Card[] {
+    return this.cachedCards(project).filter((c) => c.status === "ready");
   }
 
   /** Why a card cannot take its files now because they are reserved for an aged card ahead of it, or null (FIX-99). */
@@ -495,8 +572,11 @@ export class HeartScheduling {
     const key = `${project.slug}/${picked.id}`;
     if (this.running.has(key) || this.editing.has(key)) return;
     // Every way a card starts passes here: a kill switch or an open breaker refuses it (HEART-36).
-    if (this.safetyHold(project.slug, picked.status !== "ready") !== null) return;
-    if (picked.status === "ready") this.safety.started(project.slug, picked.id);
+    const ready = picked.status === "ready" ? this.readyCached(project.slug) : [];
+    if (this.safetyHoldCard(picked, picked.status !== "ready", ready) !== null) return;
+    // Nor does a spec-backed card before its spec is on the default branch, whichever path picked it (ADR 0036).
+    if (picked.status === "ready" && this.specHold(picked) !== null) return;
+    if (picked.status === "ready") this.safety.started(project.slug, picked.id, picked, ready);
     // Started, by whatever path: it no longer waits in the bite queue (FIX-69).
     this.biteQueue.drop(project.slug, picked.id);
     if (express) this.express = key;
@@ -921,7 +1001,12 @@ export class HeartScheduling {
       const eligible = this.economy.eligible(slug);
       const unproduced = unproducedContracts(cards);
       return (c: Card) =>
-        !HEART_CARD.test(c.id) && !unproduced.has(c.id) && !this.scopePending(c.project, c.id) && eligible(c);
+        !isHeartCard(c) &&
+        !unproduced.has(c.id) &&
+        this.specHold(c) === null &&
+        !this.scopePending(c.project, c.id) &&
+        !this.splitHeld(c.project, c) &&
+        eligible(c);
     };
     const startable = states
       .filter((x) => x.eating)
@@ -955,6 +1040,7 @@ export class HeartScheduling {
     this.diskLow = diskLow;
 
     // A self-update is due: nothing new starts, so the running work drains and the heart restarts on the new code.
+    this.updater.limitWait(s.scheduler.updateMaxWaitMinutes * 60_000);
     const holding = offline || reserve !== null || this.updater.holding();
     // Free slots still take eating projects' cards expected to end before the drain's deadline and writing no file a
     // running card writes (backfill, FIX-75).
@@ -964,12 +1050,17 @@ export class HeartScheduling {
       drain === null || (!this.overlapsRunning(c) && this.fitsBefore(c, drain.deadline, memo));
     // A red main's fix starts before anything else, whatever the slots and the write-scope rules (FIX-110).
     if (!holding && !diskLow) this.startMainFixes(projects, cardsBy);
-    // Cards a restart interrupted take the free slots before anything new starts.
+    // Cards a restart interrupted take the free slots before anything new starts. A full merge queue does not hold
+    // them: its entries are often those very cards, which only resuming lets merge (FIX-247).
     at("resume interrupted cards");
-    const resumed = holding ? 0 : await this.resumeRecovered(projects, cardsBy, decision.allowed - active);
+    const resumeSlots = holding
+      ? 0
+      : decideParallelism(active, this.resumeList().length, signals, s.scheduler, { resuming: true })
+          .allowed - active;
+    const resumed = holding ? 0 : resumeSlots - (await this.resumeRecovered(projects, cardsBy, resumeSlots));
     // Then the cards bites deferred, in their order, ahead of the eat's next pick (FIX-69).
     at("start queued bites");
-    const free = holding ? 0 : await this.startQueued(projects, cardsBy, resumed);
+    const free = holding ? 0 : await this.startQueued(projects, cardsBy, decision.allowed - active - resumed);
     at("start cards");
     let slots = drain
       ? Math.max(0, decision.allowed - active)
@@ -1029,6 +1120,8 @@ export class HeartScheduling {
     // The detector registry (HEART-129): cards in progress, in review or merging with no progress event climb the
     // supervision ladder (FIX-189, offline it waits); Ready cards, quota available and nothing running in an eating
     // project start one or file the bug (FIX-189); open breakers; then the system-level signals of the event log.
+    // An open breaker whose diagnosis is due reads main and acts, in the background (FIX-249).
+    diagnoseBreakers(this, projects);
     at("detectors");
     const resumesBefore = this.resumeList().length;
     const pass = this.detect({
@@ -1048,7 +1141,7 @@ export class HeartScheduling {
       await this.resumeRecovered(
         projects,
         cardsBy,
-        decideParallelism(busy, resumes, signals, s.scheduler).allowed - busy,
+        decideParallelism(busy, resumes, signals, s.scheduler, { resuming: true }).allowed - busy,
       );
     }
 
@@ -1064,14 +1157,31 @@ export class HeartScheduling {
       retries.ended !== retriesEnded ||
       [...retries.preparing].some((key) => key.startsWith(`${p}/`)) ||
       (cardsBy.get(p) ?? []).some((c) => c.status === "blocked" && this.recovery.pending(p, c.id));
+    // And one with a Ready phase card whose dependencies are done but whose spec the clone does not show yet (ADR 0036):
+    // the gate checks again, and nothing else would start it once it is there.
+    const specPendingIn = (p: string) => {
+      const cards = cardsBy.get(p) ?? [];
+      const resolve = dependencyResolver(cards);
+      return cards.some(
+        (c) =>
+          c.status === "ready" &&
+          this.specHold(c) !== null &&
+          dependencyIds(resolve, c).every((id) => cards.find((d) => d.id === id)?.status === "done"),
+      );
+    };
     this.economy.finish(
       slugs,
       (p) =>
-        this.runningIn(p).length > 0 || this.safety.holdsEat(p) || scopePendingIn(p) || retryPendingIn(p),
+        this.runningIn(p).length > 0 ||
+        this.safety.holdsEat(p) ||
+        scopePendingIn(p) ||
+        retryPendingIn(p) ||
+        specPendingIn(p),
       states,
     );
     at("interviews");
     this.continuePausedInterviews();
+    this.continuePausedHeads();
     // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
     if (!holding) await this.interviews.pumpAll();
     at("digest");
@@ -1114,8 +1224,32 @@ export class HeartScheduling {
     runs.busy.add(project.slug);
     let promoted = false;
     try {
+      const cap = this.d.settings.get().scheduler.scopeCap;
       for (const p of plan.promotions) {
         const c = p.card;
+        // A card above the cap cannot be promoted as it is (FIX-225): a replan session splits it into chained pieces
+        // under the cap, in the background (it never holds up the tick, FIX-97). The next tick promotes the first
+        // piece, the others, Ready, follow it by dependsOn. A failed split is told once and not tried again while the
+        // card's scope is the same.
+        if (overCap(c.writeScope, cap)) {
+          const key = `${project.slug}/split/${c.id}/${JSON.stringify(c.writeScope)}`;
+          if (runs.told.has(key) || runs.splitting.has(key)) continue;
+          runs.splitting.add(key);
+          void this.replan(project, c, capReason(c, cap))
+            .then((r) => {
+              if (!r.ok || !r.pieces[0]) {
+                runs.told.add(key);
+                const text = `${c.id} cannot be promoted by boros (${promotionReason(p)}): its write scope is above scheduler.scopeCap and the split failed (${r.ok ? "no piece" : r.reason}). Split it with update_card or promote_card.`;
+                this.d.log?.warn(`${project.slug}: ${text}`);
+                this.noteForHead(project.slug, text);
+              }
+            })
+            .finally(() => {
+              runs.splitting.delete(key);
+              this.wake();
+            });
+          continue;
+        }
         const action = HeadAction.safeParse({
           action: "promote_card",
           card: c.id,
@@ -1225,6 +1359,14 @@ export class HeartScheduling {
     return this.lastTickAt !== null && this.now().getTime() - this.lastTickAt.getTime() > 2 * this.tickMs;
   }
 
+  /** Whether a lease's card is one the heart runs itself, by its id or any alias it has had (ADR 0035). */
+  leaseOfHeartCard(this: Heart, project: string, id: string): boolean {
+    if (isHeartCard({ id })) return true;
+    return this.d.db
+      .all<{ alias: string }>("SELECT alias FROM card_aliases WHERE project = ? AND id = ?", project, id)
+      .some((row) => isHeartCard({ id, alias: row.alias }));
+  }
+
   /**
    * Release the leases no work of this process holds: not a running card's (or one awaiting approval), nor an
    * adoption's, a lessons card's or a rescue's, which hold their own. Returns the keys released.
@@ -1235,8 +1377,7 @@ export class HeartScheduling {
       "SELECT project, card_id FROM leases",
     )) {
       const key = `${l.project}/${l.card_id}`;
-      if (this.running.has(key) || ADOPT.test(l.card_id) || LESSONS.test(l.card_id) || RESCUE.test(l.card_id))
-        continue;
+      if (this.running.has(key) || this.leaseOfHeartCard(l.project, l.card_id)) continue;
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", l.project, l.card_id);
       released.push(key);
     }

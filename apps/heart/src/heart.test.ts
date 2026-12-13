@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card } from "@boros/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   approve,
   chatSays,
@@ -57,6 +57,26 @@ describe("heart end to end (fake agents, real git)", () => {
     const chew = env.fake.sessions.find((o) => o.level === "investigator");
     expect(fang?.instructions).toContain(`- APP-1 Card APP-1: done, merged into main as ${sha}`);
     expect(chew?.instructions).toContain(`- APP-1 Card APP-1: done, merged into main as ${sha}`);
+  });
+
+  it("names a new card's branch and pull request after its issue (ADR 0035)", async () => {
+    const env = setup({
+      respond: (o) => (o.level === "investigator" ? approve : report("done")),
+      writes: { "src/reset.ts": "reset\n" },
+    });
+    const card = { ...newCard("web#1", { title: "Password reset" }), project: "app", status: "ready" };
+    await env.backend.createCard(
+      env.heart.projects.get("app"),
+      Card.parse({ ...card, createdAt: "2026-12-05" }),
+    );
+    // The in-memory backend declares only three parameters: the title and body are read from the call itself.
+    const opened = vi.spyOn(env.backend, "openPullRequest");
+    await env.heart.command("app", "bite", "web#1");
+    await env.heart.idle();
+    expect(env.backend.prs[0]?.branch).toBe("feat/1-password-reset");
+    const [, , , , title, body] = (opened.mock.calls[0] ?? []) as unknown[];
+    expect(title).toBe("feat: Password reset");
+    expect(String(body).split("\n")[0]).toBe("Closes #1");
   });
 
   it("creates cards from a head action, bites one, reviews, merges and digests", async () => {
@@ -1273,12 +1293,21 @@ describe("boros's own releases (HEART-64)", () => {
     return { ...env, origin, commit, prs, releases, clock, add, status, settled };
   }
 
-  it("cuts a patch release at once when a FIX card merges into boros", async () => {
+  it("cuts a patch release for a FIX card merged into boros once its batch window closes (FIX-230)", async () => {
     // Long before the daily release time.
     const t = releasing(new Date(2026, 11, 9, 8, 0));
     await t.add("FIX-1", "fix");
     await t.heart.command("boros", "bite", "FIX-1");
     await until(() => t.status("FIX-1") === "done");
+    await t.heart.idle();
+    await t.heart.tick();
+    await t.settled();
+    expect(t.prs).toEqual([]);
+    expect(t.heart.releases?.patchBatch()?.merges).toBe(1);
+
+    // release.patchBatchMinutes (60 by default) later, the batch goes out.
+    t.clock.now = new Date(2026, 11, 9, 9, 0);
+    await t.heart.tick();
     await until(() => t.releases.size > 0 || t.prs.length > 0);
     await t.settled();
     expect(t.prs.map((p) => p.title)).toEqual(["chore(release): v0.1.0"]);

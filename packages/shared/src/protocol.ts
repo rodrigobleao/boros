@@ -8,10 +8,11 @@ import {
   CardRank,
   type CardStatus,
   DigestItem,
+  ModelOverride,
   Project,
 } from "./domain";
 import type { LoggedEvent } from "./events";
-import { type EventName, type NotificationLevel, Risk, Role, RuntimeId, Tier } from "./settings";
+import { Effort, type EventName, type NotificationLevel, Risk, Role, RuntimeId, Tier } from "./settings";
 
 export const COMMANDS = [
   "bite",
@@ -154,6 +155,80 @@ export const OperatorResult = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(false), refused: z.string() }),
 ]);
 export type OperatorResult = z.infer<typeof OperatorResult>;
+
+/** A settings value's dotted path, as the Settings page and `changelog.jsonl` name it (`scheduler.maxAgents`). */
+const SettingPath = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z0-9_-]+)+$/, "a dotted settings path such as scheduler.maxAgents");
+
+/**
+ * Heart actions (HEART-157): what a head or the operator may do to the heart itself, without Face ID. Each one is
+ * refused with its reason when a precondition fails (and then changes nothing), and is written to the undo log with
+ * its reason (listed without undo: a restart, an update and a doctor run cannot be taken back, and a setting is set
+ * back with another set_setting). The digest shows them under boros's own project.
+ */
+export const HEART_ACTION_SCHEMAS = [
+  /**
+   * Restart the heart through its service controller (launchd): running sessions are reattached, the result is
+   * posted to the chat that asked. Refused within `operator.restartMinIntervalMinutes` of the last one.
+   */
+  z.strictObject({ action: z.literal("restart_heart"), reason: OperatorReason }),
+  /** Move the heart to the newest release now, through the self-updater; the result says which release, or why not. */
+  z.strictObject({ action: z.literal("update_heart"), reason: OperatorReason }),
+  /** Run `boros doctor` and the runtimes' isolation test (`--isolation`); their findings come back as the result. */
+  z.strictObject({ action: z.literal("run_doctor"), reason: OperatorReason }),
+  /** Change one settings value, validated like a change in Settings; the result says whether it needs a restart. */
+  z.strictObject({
+    action: z.literal("set_setting"),
+    path: SettingPath,
+    /** The new value, as JSON: a number, a string, a boolean, a list or an object. */
+    value: z.unknown(),
+    reason: OperatorReason,
+  }),
+] as const;
+
+export const HeartAction = z.discriminatedUnion("action", HEART_ACTION_SCHEMAS);
+export type HeartAction = z.infer<typeof HeartAction>;
+export const HEART_ACTIONS = HEART_ACTION_SCHEMAS.map((s) => s.shape.action.value);
+
+/** Whether a head action is a heart action. */
+export function isHeartAction(action: { action: string }): action is HeartAction {
+  return (HEART_ACTIONS as readonly string[]).includes(action.action);
+}
+
+/** What update_heart did: moved to `release` (restarting), found it already running, waits for work, or failed. */
+export const HeartUpdateResult = z.object({
+  outcome: z.enum(["restarting", "current", "waiting", "failed"]),
+  /** The version the heart restarts on (`restarting`), or the one it keeps running when known. */
+  release: z.string().nullable(),
+  /** Why it did not move, in words; null when it restarts. */
+  why: z.string().nullable(),
+});
+export type HeartUpdateResult = z.infer<typeof HeartUpdateResult>;
+
+/** One finding of `boros doctor`. */
+export const DoctorFinding = z.object({ status: z.enum(["ok", "warn", "fail"]), text: z.string() });
+export type DoctorFinding = z.infer<typeof DoctorFinding>;
+
+/** What run_doctor found: doctor's checks, each runtime's isolation test, and how many problems (fails) in all. */
+export const DoctorResult = z.object({
+  checks: z.array(DoctorFinding),
+  isolation: z.array(
+    z.object({ runtime: z.string(), passed: z.boolean(), reasons: z.array(z.string()), log: z.string() }),
+  ),
+  problems: z.number().int().min(0),
+});
+export type DoctorResult = z.infer<typeof DoctorResult>;
+
+/** What set_setting changed: the value before and after, and whether it applies only after a restart. */
+export const SettingResult = z.object({
+  path: z.string(),
+  from: z.unknown(),
+  to: z.unknown(),
+  needsRestart: z.boolean(),
+});
+export type SettingResult = z.infer<typeof SettingResult>;
 
 export const SESSION_KINDS = ["head", "global", "fang", "chew", "rescue", "research", "judge"] as const;
 export const SessionKind = z.enum(SESSION_KINDS);
@@ -478,6 +553,35 @@ export const UsageQuotaUtilization = z.object({
 });
 export type UsageQuotaUtilization = z.infer<typeof UsageQuotaUtilization>;
 
+/** How long one card worked and waited in a period (from its timeline phases, clipped to the period). */
+export const UsageCardTime = z.object({
+  project: z.string(),
+  card: z.string(),
+  /** The card's type; "unknown" when the cache no longer holds the card. */
+  type: z.string(),
+  workingMs: z.number(),
+  waitingMs: z.number(),
+  totalMs: z.number(),
+  /** Waiting time over total time; null when the card has no time in the period. */
+  waitingShare: z.number().nullable(),
+  /** A phase of the card is still open: it counts up to now. */
+  running: z.boolean(),
+});
+export type UsageCardTime = z.infer<typeof UsageCardTime>;
+
+/** The median duration of one phase (a card status) for one card type, over the phases that finished in the period. */
+export const UsagePhaseMedian = z.object({
+  type: z.string(),
+  phase: z.string(),
+  /** Null without a finished sample: never zero. */
+  medianMs: z.number().nullable(),
+  /** Finished phases the median rests on. */
+  n: z.number(),
+  /** How many of those were rebuilt best effort (backfilled), not read from events. */
+  backfilled: z.number(),
+});
+export type UsagePhaseMedian = z.infer<typeof UsagePhaseMedian>;
+
 /** GET /api/usage: the usage ledger and the quota readings over a period. Everything unknown is null, never zero. */
 export const UsageMetrics = z.object({
   range: UsageRange,
@@ -506,6 +610,10 @@ export const UsageMetrics = z.object({
   cacheHitRatio: z.number().nullable(),
   throughput: z.object({ merged: z.number(), perDay: z.number() }),
   leadTime: z.object({ medianMs: z.number().nullable(), samples: z.number() }),
+  /** Cards with a phase in the period, longest total time first. */
+  cardTime: z.array(UsageCardTime),
+  /** Median time per phase and card type. */
+  phaseMedians: z.array(UsagePhaseMedian),
 });
 export type UsageMetrics = z.infer<typeof UsageMetrics>;
 
@@ -565,6 +673,53 @@ export const EditCardRequest = z
     "give priority or priorityCritical, not both",
   );
 export type EditCardRequest = z.infer<typeof EditCardRequest>;
+
+/** One AI (a runtime) in the model catalogue the heart serves (UI-51): its models, and the efforts it takes. */
+export const ModelCatalogueAi = z.object({
+  runtime: RuntimeId,
+  models: z.array(z.object({ id: z.string(), label: z.string() })),
+  /** The effort levels a card may pin on this AI; empty when it takes none. */
+  efforts: z.array(Effort),
+});
+export type ModelCatalogueAi = z.infer<typeof ModelCatalogueAi>;
+
+/** `GET /api/models`: every enabled AI with its models, grouped by AI. */
+export const ModelCatalogueResponse = z.object({ ais: z.array(ModelCatalogueAi) });
+export type ModelCatalogueResponse = z.infer<typeof ModelCatalogueResponse>;
+
+/** `GET /api/cards/:project/:id/model`: the entry in use for a card, or `default` when it has no override. */
+export const CardModelResponse = z.object({
+  inUse: z.union([z.literal("default"), ModelOverride]),
+});
+export type CardModelResponse = z.infer<typeof CardModelResponse>;
+
+/**
+ * One catalogue model's API-equivalent cost per 1k tokens (UI-45): the vendor-neutral stand-in for how fast it uses a
+ * plan's quota windows, whatever the plan's limits are.
+ */
+export const ModelQuotaRate = z.object({
+  runtime: RuntimeId,
+  model: z.string(),
+  /** Measured from the usage ledger (`llm_calls`) over the response's `days`; null without a priced call of it. */
+  ledgerUsdPer1k: z.number().nonnegative().nullable(),
+  /** From the price table's list prices for a typical token mix; null when the table does not list the model. */
+  estimateUsdPer1k: z.number().nonnegative().nullable(),
+});
+export type ModelQuotaRate = z.infer<typeof ModelQuotaRate>;
+
+/** `GET /api/cards/:project/:id/model/costs`: each catalogue model's rate, and the card's default to compare with. */
+export const CardModelCostsResponse = z.object({
+  /** The catalogue model the card runs on without an override (the matrix's fang pick for its risk); null if none. */
+  reference: z.object({ runtime: RuntimeId, model: z.string() }).nullable(),
+  /** How many days of the ledger the measured rates cover. */
+  days: z.number().int().positive(),
+  models: z.array(ModelQuotaRate),
+});
+export type CardModelCostsResponse = z.infer<typeof CardModelCostsResponse>;
+
+/** `PUT /api/cards/:project/:id/model`: pin a model for the card (`DELETE` removes the pin). */
+export const SetModelOverrideRequest = ModelOverride;
+export type SetModelOverrideRequest = z.infer<typeof SetModelOverrideRequest>;
 
 /** Client -> heart */
 export const ClientMessage = z.discriminatedUnion("type", [

@@ -966,3 +966,47 @@ describe("bugs found mid-run (report_bug)", () => {
     await t.heart.idle();
   });
 });
+
+describe("a card with a model override (UI-50)", () => {
+  async function pinnedCard() {
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "investigator") return approve;
+        return report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    await t.backend.createCard(
+      t.heart.projects.get("app"),
+      Card.parse({
+        ...newCard("APP-1"),
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-01T00:00:00Z",
+        tokenBudget: 777_000,
+        modelOverride: { runtime: "fake", model: "pinned-model", effort: "max" },
+      }),
+    );
+    return t;
+  }
+  const fangModels = (t: Awaited<ReturnType<typeof pinnedCard>>) =>
+    t.fake.sessions.filter((s) => s.level === "executor").map((s) => ({ model: s.model, effort: s.effort }));
+
+  it("starts the fang on the override's model and effort when the card is bitten", async () => {
+    const t = await pinnedCard();
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+    expect(fangModels(t)[0]).toEqual({ model: "pinned-model", effort: "max" });
+    expect(t.fake.sessions.filter((s) => s.level === "investigator").map((s) => s.model)).not.toContain(
+      "pinned-model",
+    );
+    expect(t.backend.cards.get("app/APP-1")?.tokenBudget).toBe(777_000);
+  });
+
+  it("starts the fang on the override's model and effort when the project eats", async () => {
+    const t = await pinnedCard();
+    await t.heart.command("app", "eat");
+    await t.heart.idle();
+    expect(fangModels(t)[0]).toEqual({ model: "pinned-model", effort: "max" });
+  });
+});

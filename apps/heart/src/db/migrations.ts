@@ -35,6 +35,10 @@ import { migration as m34 } from "./migrations/0034-digest-hygiene-routine";
 import { migration as m35 } from "./migrations/0035-card-attempts";
 import { migration as m36 } from "./migrations/0036-incidents-one-open";
 import { migration as m37 } from "./migrations/0037-card-stops-history";
+import { migration as m38 } from "./migrations/0038-llm-calls-role-backfill";
+import { migration as m39 } from "./migrations/0039-haiku-cost";
+import { migration as m40 } from "./migrations/0040-ci-job-timing";
+import { migration as m41 } from "./migrations/0041-session-prompt-parts";
 import type { Migration } from "./migrations/migration";
 
 export type { Migration } from "./migrations/migration";
@@ -83,4 +87,8 @@ export const MIGRATIONS: Migration[] = [
   m35,
   m36,
   m37,
+  m38,
+  m39,
+  m40,
+  m41,
 ].sort((a, b) => a.version - b.version);

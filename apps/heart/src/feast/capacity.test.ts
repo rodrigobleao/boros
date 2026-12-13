@@ -35,6 +35,7 @@ function setup(db = new Db(":memory:")) {
       project: "app",
       cardId: "APP-1",
       phase: "implement" as const,
+      role: "fang" as const,
     };
     const call: LlmCall = {
       inputTokens: 1,

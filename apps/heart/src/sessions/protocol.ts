@@ -7,9 +7,12 @@ import {
   CardRank,
   type ChatMessage,
   Confidence,
+  CreateSpecHeadAction,
   DoorType,
   EditCardRequest,
+  HEART_ACTION_SCHEMAS,
   InterviewQuestions,
+  ModelOverride,
   OPERATOR_ACTION_SCHEMAS,
   type QuestionGroup,
   Reference,
@@ -48,8 +51,9 @@ function lastBlock(text: string, fence: string): unknown | null {
 
 /**
  * A lesson learned while working on a card (decision: two levels). "project" lessons are kept by the heart and
- * added to the project's `.claude/rules/lessons.md` by a periodic lessons pull request (FIX-64), never by the
- * card's own PR; "general" lessons become a proposal for the boros prey, tagged with the stacks they apply to.
+ * added to the project's `.claude/rules/lessons/<area>.md` (or `general.md`) by a periodic lessons pull request
+ * (FIX-64, HEART-178), never by the card's own PR; "general" lessons become a proposal for the boros prey, tagged
+ * with the stacks they apply to.
  * A plain string is a project lesson.
  */
 export const Lesson = z.union([
@@ -410,8 +414,14 @@ export const CardChanges = z
     lane: EditCardRequest.shape.lane,
     /** The card's version, its issue's milestone (HEART-156): which release it belongs to. */
     version: CardVersion.optional(),
+    /** The model the card's fang runs on (UI-52): a pin, or null to remove it. Given alone, on a backlog or Ready card. */
+    modelOverride: ModelOverride.nullable().optional(),
   })
   .refine((c) => Object.keys(c).length > 0, "give at least one change")
+  .refine(
+    (c) => c.modelOverride === undefined || Object.keys(c).length === 1,
+    "give modelOverride alone, without other changes",
+  )
   .refine(
     (c) => c.description === undefined || c.descriptionAppend === undefined,
     "give description or descriptionAppend, not both",
@@ -466,6 +476,11 @@ export const HeadAction = z.discriminatedUnion("action", [
     project: z.string().optional(),
     cards: z.array(NewCard).min(1),
   }),
+  /**
+   * Write a request as a Spec Kit spec, one per repository it changes (ADR 0036): each is committed through a docs
+   * pull request, and one card per phase of its tasks.md is created at once, waiting for that pull request.
+   */
+  CreateSpecHeadAction,
   /** Clone a repository at a commit (read-only) so the head can study it for strike or milk. */
   z.object({
     action: z.literal("fetch_reference"),
@@ -590,6 +605,11 @@ export const HeadAction = z.discriminatedUnion("action", [
    * skip and requeue. Each runs at once on the same command path as the CLI and the UI, and is audited in the digest.
    */
   ...OPERATOR_ACTION_SCHEMAS,
+  /**
+   * Heart actions (HEART-157): restart_heart, update_heart, run_doctor and set_setting act on the heart itself, at
+   * once and without Face ID; each is audited in the digest with its reason.
+   */
+  ...HEART_ACTION_SCHEMAS,
 ]);
 export type HeadAction = z.infer<typeof HeadAction>;
 
@@ -673,12 +693,15 @@ export function actionCards(action: HeadAction): ActionCards {
         : action.action !== "run_command" && "card" in action
           ? [action.card]
           : [];
+  // A cancel's reason only explains it: a card it mentions there is not one the cancel depends on (FIX-242).
+  if (action.action === "cancel_card") return { changes, names: [action.card] };
   return { changes, names: namedCards(strings(action).join("\n")) };
 }
 
 /**
  * Whether an action of a message must not run because an earlier one failed: it names a card the failed one was to
- * create or change, or it cancels a card the failed one names (what that card holds may not have moved yet).
+ * create or change, or it cancels a card the failed one names (what that card holds may not have moved yet). A card
+ * named only in a cancel's reason is no dependency.
  */
 export function dependsOnFailed(action: HeadAction, cards: ActionCards, failed: ActionCards): boolean {
   if (failed.changes.some((id) => cards.names.includes(id))) return true;

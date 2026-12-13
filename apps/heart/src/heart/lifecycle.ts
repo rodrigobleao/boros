@@ -6,15 +6,25 @@ import { Git } from "../git";
 import type { Heart } from "../heart";
 import { type CheckpointReason, checkpointReasonText } from "../pipeline/resume";
 import { CRASH_REASON } from "../pipeline/runner/resume";
+import { worktreeFolder } from "../provisioning/worktrees";
 import { healthReport } from "../server/health";
 import type { Reattached } from "../sessions/manager";
 import { parseFangReport } from "../sessions/protocol";
 import { outboxRoundTrip, probeBoot, requestRollback } from "../update/boot-probe";
 import { BURST_WINDOW_MS, ProblemBurst } from "../update/boot-probe-burst";
 import { moveRestartsSessions } from "../update/supervisor-change";
-import { clearDeploy, deployRecord, HEALTHY_AFTER_MS } from "../update/updater";
+import { clearDeploy, deployRecord, HEALTHY_AFTER_MS, recordBlocked } from "../update/updater";
 import { heldProblemWatch } from "./problems";
-import { ADOPT, DRAIN_TURN_MS, JANITOR_EVERY_MS, LESSONS, RESCUE, RESUME_KEY } from "./support";
+import { checkReleaseLag } from "./release-lag";
+import { afterRollback, watchCulprits } from "./self-update-culprit";
+import {
+  DRAIN_TURN_MS,
+  isAdoptCard,
+  isLessonsCard,
+  isRescueCard,
+  JANITOR_EVERY_MS,
+  RESUME_KEY,
+} from "./support";
 import { tickSteps } from "./tick-step";
 
 /** Set per project once the one-off scope refresh of FIX-107 ran. */
@@ -30,6 +40,10 @@ const PLANNED: ReadonlySet<CardStatus> = new Set<CardStatus>(["backlog", "ready"
 
 /** The event consumer that watches heart.problem after a self-update (HEART-154). */
 const PROBLEM_CONSUMER = "boot-probe.problems";
+/** How often the heart looks whether it lags behind the newest release (HEART-159). */
+const RELEASE_LAG_CHECK_MS = 5 * 60_000;
+/** Each started heart's release lag timer. */
+const releaseLagTimers = new WeakMap<Heart, NodeJS.Timeout>();
 /** Hearts whose problems are watched already: a consumer is registered once. */
 const watchedProblems = new WeakSet<Heart>();
 
@@ -83,6 +97,9 @@ export class HeartLifecycle {
     this.updater.watchConnection(() => this.connectivity.isOffline());
     // The stuck-update alert names the tick step in progress (FIX-240).
     this.updater.watchTicks(() => tickSteps(this).describe());
+    // Broken releases are traced to their card: jobs a restart cut short go on, and the updater hands over the
+    // releases it refuses (HEART-96).
+    watchCulprits(this);
     // The move to the release checkout keeps the sessions of a supervisor the new heart can speak to (FIX-135).
     const supervisor = this.d.supervisor;
     if (supervisor)
@@ -92,8 +109,10 @@ export class HeartLifecycle {
     void this.recover()
       // Once, on the first boot with FIX-107: every planned card's write scope follows the code as it is now. In the
       // background: reading the history may take minutes, and neither the boot nor the tick waits for it (FIX-117).
-      .then(() => {
+      .then((resumed) => {
         void this.refreshScopesOnce();
+        // A restart a heart action asked for is told in the chat that asked (HEART-157).
+        this.inBackground(this.announceRestart(resumed), "telling the chat that asked for the restart");
       })
       .then(() => this.readQuotas(true))
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
@@ -105,6 +124,11 @@ export class HeartLifecycle {
       .catch((e) => this.problem(e));
     this.timer = setInterval(() => this.wake(), tickMs);
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
+    // A heart left behind the newest release for an hour outside a drain opens one incident for that tag (HEART-159).
+    clearInterval(releaseLagTimers.get(this));
+    const lagTimer = setInterval(() => void checkReleaseLag(this), RELEASE_LAG_CHECK_MS);
+    lagTimer.unref?.();
+    releaseLagTimers.set(this, lagTimer);
   }
 
   recordStarted(this: Heart, version: string): void {
@@ -159,6 +183,27 @@ export class HeartLifecycle {
         this.problem(e, `refreshing the write scopes of ${project.slug} once`);
       }
     }
+  }
+
+  /**
+   * The folder of a card's worktree, found under its id or any old id it had (ADR 0035), or null when none exists.
+   */
+  keptWorktree(this: Heart, project: Project, card: Card): string | null {
+    const ids = new Set<string>([card.id]);
+    if (card.alias) ids.add(card.alias);
+    const moved = this.cardAliases.idOf(project.slug, card.id);
+    if (moved) ids.add(moved);
+    for (const row of this.d.db.all<{ alias: string }>(
+      "SELECT alias FROM card_aliases WHERE project = ? AND id = ?",
+      project.slug,
+      card.id,
+    ))
+      ids.add(row.alias);
+    for (const id of ids) {
+      const path = join(this.d.paths.worktrees, project.slug, worktreeFolder(id));
+      if (existsSync(path)) return path;
+    }
+    return null;
   }
 
   /** One janitor sweep (principle 9); its failures are reported, never thrown. */
@@ -253,23 +298,26 @@ export class HeartLifecycle {
       if (
         // Approved and merging when it stopped: the approval was recorded, so it merges without asking again.
         (card.status === "awaiting_approval" || card.status === "merging") &&
-        !ADOPT.test(card.id) &&
-        !LESSONS.test(card.id) &&
-        !RESCUE.test(card.id) &&
+        !isAdoptCard(card) &&
+        !isLessonsCard(card) &&
+        !isRescueCard(card) &&
         this.runner.canResumeApproval(project.slug, card.id)
       ) {
         // Nothing of it was running: its work is pushed and its pull request waits for the user's approval.
         this.resumeApproval(project, card);
         continue;
       }
-      if (ADOPT.test(card.id) || LESSONS.test(card.id)) {
+      if (isAdoptCard(card) || isLessonsCard(card)) {
         // Cheap to do again: the head can ask for the same adoption, and the lessons are still waiting.
         await this.setCardStatus(project, card, "cancelled");
         continue;
       }
-      if (RESCUE.test(card.id)) {
+      if (isRescueCard(card)) {
         // A rescue is a conversation: it cannot resume by itself. Its work is kept on its branch.
-        await new Git(join(this.d.paths.worktrees, project.slug, card.id))
+        await new Git(
+          this.keptWorktree(project, card) ??
+            join(this.d.paths.worktrees, project.slug, worktreeFolder(card.id)),
+        )
           .commitAll(`wip(${card.id}): kept at restart`)
           .catch(() => false);
         await this.setCardStatus(project, card, "cancelled");
@@ -401,7 +449,7 @@ export class HeartLifecycle {
     const checkpoint = this.runner.checkpoints.get(project.slug, card.id);
     const why = checkpoint ? checkpointReasonText(checkpoint.reason) : CRASH_REASON;
     // Without its worktree (it never got that far, or it was lost) it continues on its branch, never over it.
-    const worktree = existsSync(join(this.d.paths.worktrees, project.slug, card.id));
+    const worktree = this.keptWorktree(project, card) !== null;
     const waiting = checkpoint?.question
       ? "It still waits for your answer; the answer resumes its agent session."
       : worktree
@@ -441,6 +489,8 @@ export class HeartLifecycle {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (this.janitorTimer) clearInterval(this.janitorTimer);
+    clearInterval(releaseLagTimers.get(this));
+    releaseLagTimers.delete(this);
     this.status.stop();
     this.eventConsumers.stop();
     // Approval requests still waiting to be told: the next process asks again as their cards wait again.
@@ -471,7 +521,21 @@ export class HeartLifecycle {
           seconds: Math.max(0, Math.floor((this.now().getTime() - step.since) / 1000)),
         }
       : null;
-    return { ...report, tick };
+    // The version boros refused while it keeps running an older one (HEART-159).
+    const blocked = this.updater.blockedUpdate();
+    const update = {
+      ...report.update,
+      blocked: blocked
+        ? {
+            name: blocked.name,
+            commit: blocked.commit,
+            running: blocked.running,
+            why: blocked.why,
+            since: blocked.since,
+          }
+        : null,
+    };
+    return { ...report, update, tick };
   }
 
   /**
@@ -515,7 +579,8 @@ export class HeartLifecycle {
    * After a self-update: the boot is healthy only once every project passed its round trip and the heart ran a full
    * tick (the boot probe), and no burst of identical heart.problem came within the burst window (HEART-154). Then the
    * update is reported and the doctor runs. A failed probe or a burst rolls back through the deploy guard, with one
-   * notification from the rolled-back heart. A rollback by the deploy guard is reported at once.
+   * notification from the rolled-back heart. A rollback by the deploy guard is reported at once, or, when this heart has
+   * boros's own project, traced to its culprit card, reverted and told by the culprit's incident (HEART-96).
    */
   afterBoot(
     this: Heart,
@@ -526,10 +591,28 @@ export class HeartLifecycle {
     if (!record) return;
     const rolled = record as typeof record & { rolledBack?: boolean; reason?: string };
     if (rolled.rolledBack) {
-      this.d.db.kvSet("update.blocked", record.to);
       clearDeploy(this.d.paths.home);
       const name = record.toTag ?? record.to.slice(0, 7);
       const why = typeof rolled.reason === "string" ? rolled.reason : "did not stay up";
+      recordBlocked((k, v) => this.d.db.kvSet(k, v), {
+        commit: record.to,
+        name,
+        running: record.fromTag ?? record.from.slice(0, 7),
+        why: `rolled back: ${why}`,
+        at: this.now(),
+      });
+      // Traced to the card that broke it, which is reverted and runs again: its incident tells the user (HEART-96).
+      if (
+        afterRollback(this, {
+          kind: "rolled_back",
+          from: record.from,
+          to: record.to,
+          name,
+          step: why.split("\n")[0]?.slice(0, 300) ?? why,
+          log: why,
+        })
+      )
+        return;
       this.notify(
         "heart.problem",
         "boros rolled back an update",

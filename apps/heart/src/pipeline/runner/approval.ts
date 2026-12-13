@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { Card, Project } from "@boros/shared";
 import { Git } from "../../git";
 import { type CiFailure, ciBrief, ciComment, readCiFailure } from "../../github/ci-log";
+import { worktreeFolder } from "../../provisioning/worktrees";
 import { effectiveRisk } from "../../scheduler/risk";
 import { parseScope } from "../../scheduler/scope";
 import { type FangReport, parseFangReport } from "../../sessions/protocol";
@@ -53,7 +54,7 @@ export class RunnerApproval {
    */
   async resumeApproval(this: CardRunner, project: Project, card: Card): Promise<Outcome> {
     const key = `${project.slug}/${card.id}`;
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     let git: Git | null = null;
     let merged = false;
     try {
@@ -265,8 +266,8 @@ export class RunnerApproval {
     const paused = () => this.d.ciHealth?.paused(project.slug, card.id) ?? false;
     const healing = async () => {
       await this.holdForCi(project, card, branch, m.fang, paused);
-      return await this.mergeHealing(
-        this.d.mainHealth?.known(project, card) || paused() ? { ...m, fix: undefined } : m,
+      return await this.inPhase(project, card, "merge", m.fang, () =>
+        this.mergeHealing(this.d.mainHealth?.known(project, card) || paused() ? { ...m, fix: undefined } : m),
       );
     };
     let told = false;

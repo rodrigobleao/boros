@@ -75,7 +75,6 @@ describe("what follows a stop", () => {
     ["conflict", 3],
     ["out_of_scope", 3],
     ["review_exhausted", 0],
-    ["quota_loop", 0],
     ["budget_exhausted", 0],
     ["stalled", 3],
     ["attempt_cap", 0],

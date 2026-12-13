@@ -41,7 +41,7 @@ looks for it:
 | Procedures | `.claude/skills/<name>/SKILL.md` |
 | Decisions | `docs/adr/` (or the project's existing decision log) |
 | Contracts | In the code that owns them (OpenAPI, schemas, shared types) |
-| Lessons learned | `.claude/rules/lessons.md`, added by a periodic lessons PR (`LESSONS-N`) |
+| Lessons learned | `.claude/rules/lessons/<area>.md` (loaded for the area's `paths:`) and `general.md` (always), added by a periodic lessons PR (`LESSONS-N`, ADR 0085) |
 | Card reports and handoffs | Comments on the card's GitHub issue |
 | Related repositories | A section in each repository's `AGENTS.md` |
 
@@ -83,7 +83,9 @@ run outside it, in the session supervisor (`apps/supervisor`, ADR 0058): a proce
 to over `supervisor.sock` in the state folder. It journals each session's output until the heart has stored it, so a
 heart that restarts attaches to its sessions again and loses none of their output; if the supervisor itself dies, its
 sessions are marked lost. Heads, the judge and rescue run there too: their inspector tools stay in the heart, which
-answers the calls the supervisor relays to it (a call waiting during a restart is answered by the next heart).
+answers the calls the supervisor relays to it (a call waiting during a restart is answered by the next heart). A
+head's action tools (`boros_<action>`, ADR 0077) are relayed the same way: each call runs in the heart as a persisted
+one-action batch, like a fenced `boros-action` block, and answers in the head's turn.
 
 - **Server** (`server/app.ts`): REST for the UI, one WebSocket for live updates and event streams, static PWA. Binds to `127.0.0.1`;
   `tailscale serve` is the only way in from other devices. When the app reconnects it refetches everything it holds,
@@ -100,12 +102,24 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   exists at once, its messages wait, and its runtime starts when its turn comes: fangs, reviews and rescues first, then
   chats and interviews, then scope questions and research. A fail-over or a resume in place keeps its admission. So a
   quota reset or a restart releases queued work gradually; `inspect_scheduler` and the status file show the queue.
+  When Ready cards wait and none runs, `GET /api/state` carries the reason per project (`idleReasons`, from
+  `heart/idle-reason.ts`: offline, a self-update draining, the AI quota window used up, or the eat stopped) and the
+  header shows it right of the logo (UI-49); the UI never recomputes it.
   The limiter also holds the spend-rate alarm's pause (HEART-168): the `spend-rate` detector
   (`detectors/spend-rate.ts`, read by `heart/spend-alarm.ts` from `llm_calls` joined to `sessions` and the stored
   quota readings) fires when sessions that are not fangs raise the session window more than `spend.alarm.windowPct`
-  points within `spend.alarm.minutes`, or a role of theirs spends more than `spend.alarm.roleUsdPerHour` in an hour.
-  It sends one `time_sensitive` heart.problem, pauses new sessions that are not fangs or chats for
-  `spend.alarm.coolMinutes` (unless `spend.alarm.keep`) and wakes the head with the facts.
+  points within `spend.alarm.minutes`, or a role of theirs spends more than `spend.alarm.roleUsdPerHour` in an hour
+  for each card under way (a lease row; FIX-255). It sends one `time_sensitive` heart.problem saying what it paused
+  and the background spend per hour that holds, pauses background sessions for `spend.alarm.coolMinutes` (unless
+  `spend.alarm.keep`) and wakes the head with the facts. The pause (`StartPause.holds`) never holds what a card under
+  way needs to finish (its reviews, verifications, rescues, judge answers), fangs or chats; it holds scope questions,
+  research and sessions for no card or a card not under way. Spend still rising during the pause escalates it once:
+  new card starts (a card's first fang) wait too.
+  Each session's fixed prompt is measured at its start (HEART-179, `sessions/prompt-size.ts`): the approximate tokens
+  of every part boros controls go to `session_prompts` and `session_prompt_parts`, never pruned, and the first
+  `llm_calls` row's input tokens join them once the session's first call is recorded. The `prompt-growth` detector
+  (`detectors/prompt-growth.ts`) reads them every ten minutes and sends one heart.problem per role whose recent
+  sessions average more than `detectors.promptGrowth.pct` over the days before.
 - **Supervision** (`supervision/`, HEART-107, HEART-122, HEART-123): a heartbeat per agent attempt of fangs, chews,
   judges, rescues and interviews. `attempt.ts` hears the session's events and samples its agent's and tool's processes
   (`processes.ts`, a pid told apart from a reused one by its start time) and classifies the attempt into an **attempt
@@ -131,10 +145,16 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   dependency's branch is integrated at its merge instead.
 - **Lessons** (`project/lessons.ts`): card branches carry no lessons. The heart keeps each repository's project
   lessons in `state.db`, deduplicated. When 10 wait, or the oldest has waited a day, and the economy allows the
-  project to start a card, it appends them to `.claude/rules/lessons.md` on a branch of its own, as a `LESSONS-N`
-  card (concurrent appends merge as a union). It merges like any card: chew review, approval where its risk needs
-  one, green CI, merge queue. If it does not merge, the card is cancelled and the lessons wait at least a day for
-  another; a lesson refused 3 times (by the review, or by cancelling the card) is dropped.
+  project to start a card, it writes them on a branch of its own, as a `LESSONS-N` card, into the lesson files by
+  area (`project/lesson-areas.ts`, ADR 0085): `.claude/rules/lessons/<area>.md`, whose `paths:` frontmatter makes
+  Claude Code load it only for files under those paths, or the always-loaded `general.md`. The area rules are the
+  `lessons` setting (per project: areas with `paths` and `words`, and `general` words); a branch still holding the
+  old single `.claude/rules/lessons.md` has it moved into the area files and deleted. When the default branch moved
+  meanwhile, the branch is written again on it rather than rebased. It merges like any card: chew review, approval
+  where its risk needs one, green CI, merge queue. If it does not merge, the card is cancelled and the lessons wait
+  at least a day for another; a lesson refused 3 times (by the review, or by cancelling the card) is dropped. After a
+  merge, each lesson file that got `lessons.consolidateAfter` lines since its last consolidation, or holds more than
+  `lessons.maxLines`, gets a consolidation card of its own (`DOCS-N`, scoped to that file), unless one is open.
 - **Economy** (`feast/economy.ts`): pure policy over reported quota — eat stop and resume, Always Feasting, fair
   share of agent slots. It never starts an agent; the heart loop does.
 - **Provisioning** (`provisioning/`): creating repositories (hatch), registering existing ones (coil), reference
@@ -144,7 +164,8 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   critical → high → normal → low → rank, ranked before unranked and lower first → among critical cards a fix first →
   critical path → lowest version → oldest; ADR 0070, superseding ADR 0052's ordering; the express slot stays for
   critical fixes), the queue in that order (`GET /api/projects/:slug/queue`, the next five in rattle), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
-  `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs and `scheduler.mergeablePaths` never block; any other
+  `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs, boros's heart module registry
+  (`heart/registry-modules.ts`, built in, HEART-176) and `scheduler.mergeablePaths` never block; any other
   shared file takes up to `scheduler.sharedFileConcurrency` cards, and the conflict is resolved when the later card
   merges. Migrations, `scheduler.exclusivePaths`, a code symbol two cards' plans both name and refactors still lock. A
   file a card moves, splits or deletes (its title, description or criteria say so, or its branch's diff shows it
@@ -165,22 +186,26 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   Write scopes follow the code (FIX-107, `scheduler/scope-refresh*.ts`) and stay narrow (HEART-114): a merge that
   splits a file into several in one folder adds `<dir>/**` to the scopes that held it, never the list of its
   successors, and the refresh narrows it at once to the successors the card's text names (its title, description or
-  criteria, by path or file name). A card that names none keeps `<dir>/**` provisionally; when it starts, the judge
-  narrows it (its reason is posted, recorded as the card's decision and audited). A scope an earlier refresh expanded
-  with every successor of a split file is narrowed the same way, once per card. The same path narrows contested folders
-  (HEART-160, scope hygiene): a Ready card's folder glob (`dir/**`) over a folder that other Ready or running cards
-  write is narrowed, in the refresh pass, to the tracked files its text names, or else by the judge in the background;
-  meanwhile the card is not startable, so it holds no reservation. Folders of migrations and of files a merge resolves
-  (changelogs, lockfiles) stay whole, and each folder glob is narrowed once (kv `scope-contested:<project>/<card>`): a
-  folder the judge keeps is never asked about again. Each change goes in the undo log and
-  the card's lease follows its scope. A Ready card holds at most `scheduler.scopeCap` scope entries
-  (`scheduler/scope-cap.ts`), a folder glob counting as the files it matches on the default branch when the heart
+  criteria, by path or file name). A card that names none keeps `<dir>/**` provisionally; when it starts, it is
+  narrowed by rule when its text points at exactly one of the files (its file name, its own changelog fragment, an ADR
+  it cites; `scheduler/scope-narrow-rule.ts`), or else by a model of the cheap `scope` routing role, which reads only
+  the card and each file's first lines, with no tools, inspector or project checkout (FIX-234), or by the judge when
+  that model gives no answer; its reason is posted, recorded as the card's decision and audited. A scope an earlier
+  refresh expanded with every successor of a split file is narrowed the same way, once per card. The same path narrows contested folders (HEART-160, scope hygiene): a Ready
+  card's folder glob (`dir/**`) over a folder that other Ready or running cards write is narrowed, in the refresh pass,
+  to the tracked files its text names; the tick's pass over every card asks no model (FIX-234). The rule, then the
+  `scope` model, narrow it only when the scheduler picks the card to start, at most `scheduler.scopeNarrowings`
+  (default 2) models at a time, with as many waiting their turn; meanwhile the card is not startable, so it holds no
+  reservation. Folders of migrations and of files a merge resolves (changelogs, lockfiles) stay whole, and each folder
+  glob is narrowed once (kv `scope-contested:<project>/<card>`): a folder the model keeps is never asked about again.
+  Each change goes in the undo log and the card's lease follows its scope. A Ready card holds at most
+  `scheduler.scopeCap` scope entries (`scheduler/scope-cap.ts`), a folder glob counting as the files it matches on the default branch when the heart
   checks a card before it starts (a piece of a split counts its entries, as the replan checked them):
   `create_cards` and `promote_card` refuse a card above it, naming the cap and the count,
   and a Ready card above it that the scheduler would start is split first by a replan session
   (`pipeline/replan.ts`, `brain/protocols/replan.md`): the card's issue keeps the first piece, the next pieces are new
   cards chained by `dependsOn`, the last one produces what the card produced and the card's dependents depend on it,
-  so the pieces start in order. The split runs while the card counts as running, so the eat goes on and the first piece starts right after it. A split that fails twice lets the card start as it is. `replanCard` is the only
+  so the pieces start in order. The split runs while the card counts as running, so the eat goes on and the first piece starts right after it. A split that fails twice (the session's one retry) never lets the card start above the cap (FIX-1152): it stays Ready but held (`splitHeld`, kv `replan-failed:<project>/<card>`) until its write scope changes, and the head is told once. New pieces take `AREA-?` placeholders, the area of the card's old id or alias or else its type, and `CardIds.assign` never gives an id `card_ids` already holds. `replanCard` is the only
   replan routine; other callers (the autopilot, nightly grooming) use the heart's `replan` hook. Each piece's sibling
   pieces and their write scopes are kept (kv `split-of:<project>/<card>`, FIX-222): a piece's fang brief lists them and
   says to leave their files alone, and files a piece's branch changed that a sibling owns (an earlier run did the whole
@@ -190,7 +215,19 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   project promotes the backlog cards Ready cards depend on (transitively; cancelled or done ones never, a cycle is told
   once) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
   milestone's near-term backlog, one wave at a time. Each runs through the head's `promote_card` (scope cap, risk,
-  undo log) with a comment naming why.
+  undo log) with a comment naming why. A backlog card above `scheduler.scopeCap` is first split by the replan session
+  into chained pieces under the cap, in the background (FIX-225): its first piece is promoted, the others follow by `dependsOn`, and a
+  failed split is told to the head once, never retried while the scope is the same.
+- **Specs written by heads** (`pipeline/spec-docs.ts`, `specs/writer.ts`, ADR 0036): a head's `create_spec` holds
+  one spec per repository. Each is rendered and checked with the spec reader first; any error refuses the whole
+  action back to the chat, with the reader's errors, before anything is written. Each valid spec takes the next free
+  `specs/<NNN>-<name>` number on the repository's default branch (past numbers of docs pull requests still open), is
+  committed on its own branch and merged through a docs pull request recorded as a `SPEC-N` card: one review, green
+  CI, the merge lock, no tap (ADR 0026); a failure blocks that card, whose retry continues on the same branch. One
+  spec-backed card per phase is created at once, each naming its spec folder and phase; its `dependsOn` holds the
+  phases the reader orders before it and the `SPEC-N` card, so no phase starts before its spec is merged. A feature,
+  bug or decision interview closes with `create_spec`; a fang reads its spec folder and works only on its phase's
+  tasks, never ticking `tasks.md` checkboxes.
 - **Dependency references** (`heart/card-refs.ts`, `scheduler/dependencies.ts`, `resolveCardRef` in
   `packages/shared`, ADR 0035): `dependsOn` names a card by `#12`, `repo#12` or its old `AREA-N` id. The heart stores
   the card's own id when a head action writes it, reads a stored reference as the card it names when it caches the
@@ -199,20 +236,34 @@ answers the calls the supervisor relays to it (a call waiting during a restart i
   `promote_card`, `reply_fang`, `reply_reviewer`) is resolved the same way before the action runs (HEART-152,
   HEART-156). An unknown reference, or
   a bare `#12` that two repositories of the project have, is rejected with the reason, which the head is told.
+  The CLI and the server's card endpoints resolve the card they name the same way (`cardOf`/`cardRefId`, boros#891):
+  `findCard`, `editCard` and `bite` take any reference, and the routes resolve one before calling a method that takes
+  an id (card details and history, chat, model, decisions, interviews, `boros reply`); an unknown or ambiguous one
+  answers an error with the reason, which `boros` prints. The event and usage reads keep the id as written (a card's
+  events outlive it), and approvals are by id.
+  A head's batch does not stall on one failure (FIX-242): `set_priority` changes the backlog or Ready cards it can and
+  lists the skipped ones with their status; a `cancel_card` depends on a failed action only through its own card, not
+  through a card its reason mentions; a batch that ends with a failed or not-run action gives the head one
+  heart-initiated turn with the failures; and a head chat message refused for quota is stored (kv `head-quota:<session>`)
+  and sent again by the tick after the window resets (`HeartQuota.pauseHead`, `continuePausedHeads`). Only the head's
+  answer to that message ends the pause: a turn of the heart's meanwhile never replaces it, a further message of the
+  user waits with it, and a lick all interview that gave up gets no failure turn (`interview.actionRetries` bounds it).
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's
   digest: an inbox of provisional decisions, actions to undo, failures, parked cards and merges, sent once a day
   when there is something new, with its open and veto rates (ADR 0026).
-- **Settings** (`settings/`): defaults from `brain/defaults.yaml` merged with your overrides; validated, with a
-  change log; invariants such as "every role has an enabled runtime" and "shares sum to 100".
+- **Settings** (`settings/`): defaults from `brain/defaults.d/` (one file per section, ADR 0080) merged with your
+  overrides; validated, with a change log; invariants such as "every role has an enabled runtime" and "shares sum to 100".
 - **Heart loop** (`heart.ts`, its methods by subject in `heart/`): every few seconds — asks the economy what may
   run, picks ready cards with the scheduler and starts them; sends each project's digest when it is due.
 
 `heart.ts` and `pipeline/runner.ts` only hold their class's state and wiring: each method lives in a mixin module of
 its subject (`heart/scheduling.ts`, `pipeline/runner/scope.ts`…), so cards on different subjects get write scopes
-that do not overlap and run at once. [module-map.md](module-map.md) lists every module and what moved there
-(HEART-106).
+that do not overlap and run at once. A heart module registers itself (`heart/registry.ts`, HEART-176): a new one
+adds only its file and one import line in `heart/registry-modules.ts`, which the scheduler lets cards share, so cards
+adding different modules never wait for each other. [module-map.md](module-map.md) lists every module and what moved
+there (HEART-106).
 
 ### Event log
 
@@ -221,13 +272,15 @@ that only grows, and features that react to it read the log instead of being cal
 current-state tables stay the source of truth: nothing is rebuilt by replaying.
 
 - **Vocabulary** (`packages/shared/src/events.ts`): the closed list of kinds, actors and the data of each. Card events
-  (created, status changed, merged) and system events (heart start and stop, eat state, quota, connectivity, holds,
+  (created, status changed, merged, phase changed) and system events (heart start and stop, eat state, quota, connectivity, holds,
   commands, user messages and notifications by reference). No free text, personal data or tokens.
 - **Writer** (`events/log.ts`): `EventLog.append` is the only one. Inside a `Db.tx`, the event commits or rolls back
-  with its change. Card events are kept with the card; system events are pruned after 90 days by the janitor.
+  with its change. Card events are kept with the card; system events are pruned after 90 days by the janitor, which first appends them
+  to the analysis archive (`~/.boros/archive`, HEART-162).
 - **Named consumers** (`events/consumers.ts`): each reads in `seq` order from its own cursor in `event_consumers`, at
   least once, so handlers are idempotent; a failing one is retried and reported without holding the others. A new
-  feature that reacts to events registers one on `heart.eventConsumers`; none is registered yet.
+  feature that reacts to events registers one on `heart.eventConsumers`, as `card-story` does (the card story, below) and the problem watch
+  (`heart.problem` notifications).
 - **Readers.** `GET /api/projects/:slug/events` and `GET /api/cards/:project/:id/events` page by `seq`
   (`?after=<seq>&limit=<1..500>`, answering `{events, next, more}`). The live socket's `events.subscribe`
   (`{project, after}`) sends a project's events past `after`, then each new one (`events/stream.ts`); a client that
@@ -244,6 +297,32 @@ output, cache read, cache write) and API-equivalent cost from `llm_calls`, summe
 sessions within the phase's interval (`timeline/tokens.ts`); any call of unknown cost makes the phase's cost null. A
 card whose events do not cover its sessions (it ran before status changes were logged) gets best-effort phases from
 those sessions and their calls, marked `backfilled` (`timeline/backfill.ts`).
+
+`timeline/record.ts` (HEART-165) holds the recorder of a card's phases as `card.phase_changed` events: `CardPhases` opens
+and closes a `started` and an `ended` event per stretch, for `fang` (an implementation turn), `review` (a chew
+session), `fix` (the fang addressing review findings), `ci` (a wait for checks), `merge` and `quota` (a pause until the
+runtime's quota resets). Each event carries the attempt (from `attempts/`), the session, its runtime and model. A wait
+inside a phase (CI, quota) ends it and starts it again after (`pause`), so no stretch of time is two phases and waiting
+never inflates working time, and `closeOpen` ends the phases a restart or a quota park left open. The card runner
+calls it (`pipeline/runner/`): each fang turn, chew review, wait for CI, merge and quota pause is recorded through the
+heart's event log, and a run's start ends the phases a stopped heart left open.
+
+A card's interview (lick) is a `working` phase of status `backlog` per card-chat head session that spent tokens, with the
+head's runtime, model and tokens summed from the ledger by session. `GET /api/cards/:project/:id/timeline` answers the
+`CardTimeline` (404 naming the project or the card when unknown); the log is the only store, so an open phase survives a
+restart and ends with the next recorded event.
+
+### Card story
+
+A card's whole story has one read model (ADR 0088): `GET /api/cards/:project/:id/story` answers the `CardStory` of
+`packages/shared/src/card-story.ts` (404 naming the project or the card when unknown) with the attempts, phases, status
+changes, stops with how each ended (`card_stops`), review findings in full (`review_findings`), the merge outcome
+(`merge_outcomes`) and the follow-ups. The `card-story` consumer of the event log (`card-story/projection.ts`) rebuilds
+a card's story at each of its events and keeps it in `kv`; its cursor in `event_consumers` carries it over a restart,
+and `CardStories.rebuild` regenerates every story from the log.
+
+A status change the card cache sees that boros did not make itself (a move on GitHub, a reconcile) appends its own
+`card.status_changed` event (`recordStatusChange`), ending one status interval and starting the next at the same time.
 
 ### Detector registry
 
@@ -277,8 +356,9 @@ reads take only what was appended since) and, for the heart's own checks, the ti
   from a settings getter, so a change applies without a restart), with a test fed with recorded events that fires it
   and one that shows it stays quiet on healthy input (`detectors/events.test.ts` records them through the real event
   log). Register it in `heartDetectors` (`detectors/index.ts`) and widen `lookbackMinutes` if it reads further back.
-  New thresholds go in `SettingsSchema.detectors` with a default and in `brain/defaults.yaml`. Its imports stay
-  within what `detectors/tick.test.ts` allows.
+  New thresholds go in the detectors section (`packages/shared/src/settings/detectors.ts`) with a default in
+  `brain/defaults.d/detectors.yaml`, mirrored in `brain/defaults.yaml`. Its imports stay within what
+  `detectors/tick.test.ts` allows.
 
 ### Incidents
 
@@ -297,6 +377,21 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   and that was not quiet before the restart, is never taken as quiet: it waits for its detector to raise and clear it.
 - States are `open`, `mitigating`, `mitigated` and `resolved` (`INCIDENT_STATES`); `Incidents.mark` moves one to
   `mitigating` or `mitigated`. Every state change is an `incident.changed` event, appended in the same transaction.
+- `IncidentFollowUp` (HEART-158, `incidents/follow-up.ts`) keeps one GitHub issue per incident (`IncidentIssues`,
+  `incidents/issues.ts`), titled `[<severity>] <title>`: a rise of the count gets at most one comment an hour, a state
+  change a comment, and resolving closes the issue. When the incident needs a fix, `fixCard` writes the FIX card's
+  block onto that same issue, so the problem never has a second issue; a fix card owns the issue from then on (it is
+  not closed on resolve). Without GitHub, incidents have no issue and the FIX card is created as usual. The heart's
+  wiring of it comes with HEART-184.
+
+### boros's own agents
+
+Agents boros runs for itself, apart from a card's fang (the operator, nightly grooming, analysis sessions, the learning
+loop, the watchdog's repair agent), share one shape (ADR 0087): a **runbook** in `brain/runbooks/`, a **trigger**
+(incident, schedule or user), a **budget** (a settings section with `enabled` and caps per period and per run), a
+**routing role**, **actions as tools** that run in the same turn (ADR 0077), **audit** (audited actions, undo, the
+run's events) and **gating** (reversible acts run at once; shadow mode before a new agent acts; what ADR 0026 gates
+stays gated). The ADR maps HEART-130, HEART-33, HEART-83, HEART-132 and HEART-92 onto it.
 
 ### Roles and runtimes
 
@@ -307,8 +402,21 @@ first link of the cell's chain that is on an enabled runtime, has what the role 
 installed and not resting; every link it skips carries the rule that skipped it, shown in the Settings cell, in "Who
 takes this?" (`POST /api/routing/explain`) and in the session's log. An AI may set an `effort` (low, medium, high,
 xhigh, max); it reaches runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort`
-option) and the others ignore it. Every row of `llm_calls` records the model and effort the session asked for
-(`request_model`, `request_effort`) and the routing role of the session (`role`; NULL on older rows). The last call of
+option) and the others ignore it. A card may pin its fang's model (`modelOverride`: runtime, model, optional effort,
+UI-41): the fang starts on it instead of the matrix's pick, at bite and eat alike; reviews and the judge keep their own
+routing, and the card's `tokenBudget` is unchanged. The pin is set or removed from the UI (`PUT`/`DELETE
+/api/cards/:project/:id/model`), by a head (`update_card` with `modelOverride`, an object or `null`, audited and undone
+like its other changes) and by `boros model <project> <card> <runtime/model[:effort]|default>`
+(`POST /api/cli/model`); all end in `Heart.setModelOverride`, which accepts only backlog and Ready cards and a model
+the runtime's catalogue offers. Each entry of the Bite dropdown shows its relative quota cost against the card's default
+(the matrix's configured fang pick for its risk), e.g. "about 2x the window use of Opus 5.5" (UI-45):
+`GET /api/cards/:project/:id/model/costs` gives every catalogue model's API-equivalent cost per 1k tokens measured from
+`llm_calls` over 30 days (`UsageLedger.modelRates`, by the model that answered) and an estimate from the price table's
+list prices for a typical token mix (`estimatedUsdPer1kTokens`), and the UI compares the ledger's rates when both models
+have one, else the estimates, labelled `estimate:`. Cost per token is the vendor-neutral stand-in for window use: no
+vendor's limits are read, and choosing a model never changes the card's `tokenBudget`. When the pinned runtime is off, not installed, not isolated or the
+model rests, the matrix decides and the session's log says why. Every row of `llm_calls` records the model and effort the session asked for
+(`request_model`, `request_effort`) and the routing role of the session (`role`, never empty: the ledger refuses a call without one, and migration 38 filled the rows written before it from `sessions.role`, or from the session's kind). The last call of
 a turn that failed for availability also records why (`unavailable`).
 
 `usage-metrics/performance.ts` measures each (model, role) over 30 days, shown per link in the matrix and returned by
@@ -344,7 +452,8 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 
 ## A card from start to merge
 
-1. The head finishes the interview and emits a `create_cards` action. The heart creates the issues at once and records
+1. The head finishes the interview and emits a `create_spec` action (one spec per repository; `create_cards` stays for
+   backlog cards and work with no spec). The heart creates the issues at once and records
    each Ready card in the undo log; you audit them in the project's digest and may undo them
    ([ADR 0026](adr/0026-audit-instead-of-approval.md)).
 2. `bite`, `eat` or Feast picks a ready card and takes a **lease** on its write scope.
@@ -378,7 +487,7 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    (`sweep.docPatterns`) that mention the identifiers the card's text names join its write scope, and after each of
    its turns those that mention what its diff changes (setting keys, declared names, flags, environment variables,
    as they are or as they were on the default branch). The issue records it as "scope widened for docs". Protected
-   paths, `.claude/rules/lessons.md`, changelogs, fixtures and docs past `scheduler.scopeCap` are not added, and an
+   paths, the lesson files (`.claude/rules/lessons.md`, `.claude/rules/lessons/**`), changelogs, fixtures and docs past `scheduler.scopeCap` are not added, and an
    identifier more than 8 docs mention is ignored. An accepted ADR is never added, nor granted to a widening request:
    a new ADR that supersedes it joins the scope instead. The reviewer's brief lists the docs to check against the
    diff, and a finding the fang reports about one of them gets no follow-up card: the fang is told to fix it here.
@@ -435,6 +544,11 @@ promoted item becomes a FIX card. A failed item goes back to the ledger. Fixed i
 and a cancelled card returns its items. An item that failed `sweep.judgeAfterFailures` (2) sweeps goes to the judge,
 which sweeps it again, promotes it or drops it. A sweep card whose items all ended without a fix is cancelled with
 its checklist.
+A card's pull request opens as soon as the fang's criteria map holds (every criterion has a test found in the tree,
+HEART-115). The heart's quick checks (lint and typecheck of the touched packages) then run beside the first review
+round and CI, never before them (HEART-170). A failing quick check reaches the fang as a finding of that round, and runs
+again in the next one. The merge still waits for green CI.
+
 The digest shows the open ledger (HEART-126) with two actions per item: promote it to a FIX card, or drop it as
 obsolete with a reason. Both are undo log entries (`promote_sweep_item`, `drop_sweep_item`); undoing one sends the
 item back to the ledger, cancelling the promoted card first. The digest also shows findings per card merged in the
@@ -487,7 +601,8 @@ is cleared when the card's run ends.
   are feasting** is on), keeps a 20% weekly reserve, and only takes low and medium risk cards. The start time is
   recomputed every 10 minutes.
 - Parallelism is the number of independent ready cards, reduced on CPU or memory pressure, recent rate limits or a
-  long merge queue, with a safety ceiling of 6.
+  long merge queue, with a safety ceiling of 6. A long merge queue holds only new cards: cards a restart interrupted
+  resume through it (they are often the queue's own entries, and only resuming them drains it).
 
 ## Security
 
@@ -515,6 +630,7 @@ into projects.
 | --- | --- |
 | `~/.boros/state.db` | Sessions, messages, cards cache, runs and cost, usage, notifications, passkeys, leases, merge queue, decision ledger, undo log, digest, pending lessons, event log, card stops and merge history (`card_stops`, `card_rebases`, `merge_outcomes`: never pruned; `card_recovery` holds only each card's last stop, HEART-163) |
 | `~/.boros/transcripts/` | Masked full transcripts (30 days) |
+| `~/.boros/archive/` | The analysis archive: monthly JSONL of sessions (row, messages, transcript) and system events past their retention; never deleted (HEART-162) |
 | `~/.boros/worktrees/` | One worktree per running card |
 | `~/.boros/references/` | Read-only checkouts of reference implementations, one per `repo@sha` |
 | `~/.boros/mounts/` | boros's control skills mounted into heads |
@@ -527,4 +643,6 @@ into projects.
 
 - A new runtime implements `RuntimeAdapter` (`runtimes/types.ts`) and maps its sandbox from `SandboxPolicy`.
 - The card store is behind `CardsBackend` (`core/backend.ts`): GitHub in production, in-memory in tests.
-- Everything tunable is a setting with a default in `brain/defaults.yaml` and a schema in `packages/shared`.
+- Everything tunable is a setting of a section, with its schema in `packages/shared/src/settings/<section>.ts` and its
+  default in `brain/defaults.d/<section>.yaml` (ADR 0080); `brain/defaults.yaml` is the same defaults in one file,
+  kept for the code that still reads it whole.

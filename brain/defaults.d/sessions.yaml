@@ -1,0 +1,6 @@
+# The session start limiter (HEART-167): every new agent session is admitted through it, so a quota reset or a
+# restart releases queued work gradually. At most startsPerMinute sessions start in any minute, and at most
+# maxConcurrent sessions that are not fangs work at once (a chat counts only during its turns); fangs keep
+# scheduler.maxAgents. Extra starts wait in a queue, fangs, reviews and rescues first, never dropped.
+startsPerMinute: 6
+maxConcurrent: 4

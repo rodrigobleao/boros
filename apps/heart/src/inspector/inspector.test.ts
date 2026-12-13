@@ -239,6 +239,74 @@ describe("inspector tools", () => {
     expect(filtered).toContain("tool Bash");
   });
 
+  it("shows a card's history with two attempts, a long review finding and a block, in full", async () => {
+    const { heart, db } = setup();
+    seed(db);
+    const move = (from: CardStatus | null, to: CardStatus) =>
+      heart.events.append({
+        kind: "card.status_changed",
+        project: "app",
+        card: "APP-1",
+        actor: "heart",
+        data: { from, to },
+      });
+    move(null, "ready");
+    move("ready", "in_progress");
+    move("in_progress", "blocked");
+    const longReason = `the merge was refused: ${"conflict in a.ts; ".repeat(60)}end-of-reason`;
+    db.run(
+      `INSERT INTO card_stops (project, card_id, cause, reason, attempt, stopped_at, plan, due_at)
+       VALUES ('app', 'APP-1', 'crash', ?, 1, '2026-12-08T11:00:00.000Z', 'retry', '2026-12-08T12:00:00.000Z')`,
+      longReason,
+    );
+    const longFinding = `${"The retry loop never stops. ".repeat(40)}end-of-finding`;
+    db.run(
+      `INSERT INTO review_findings (project, card, pr, id, state, file, line, summary, rule, evidence, why, opened_round, updated_round)
+       VALUES ('app', 'APP-1', 7, 3, 'open', 'a.ts', '3', ?, 'r1', 'the proof', NULL, 1, 2)`,
+      longFinding,
+    );
+    db.kvSet("finding-of:app/APP-2", "APP-1");
+    const out = await tool(heart.inspectorTools("app"), "inspect_card_history").handler({ id: "APP-1" });
+    // The two fang sessions of the seed are two attempts; the status events add the attempt that blocked.
+    expect(out).toMatch(/running started=2026-12-08T12:00:00Z .* sessions=s-fang-2/);
+    expect(out).toMatch(/running started=2026-12-08T10:00:00Z .* sessions=s-fang-1/);
+    expect(out).toMatch(/blocked started=2026-12-09T12:00:00.000Z/);
+    expect(out).toContain("Phases (");
+    expect(out).toMatch(/ready -> in_progress cause=heart/);
+    expect(out).toMatch(/in_progress -> blocked cause=heart/);
+    expect(out).toContain("cause=crash");
+    expect(out).toContain(longReason);
+    expect(out).toContain(longFinding);
+    expect(out).toContain("PR #7 F3 [open] a.ts:3");
+    expect(out).toContain("card APP-2");
+    expect(await tool(heart.inspectorTools("app"), "inspect_card_history").handler({ id: "APP-404" })).toBe(
+      "No history for card APP-404 in project app.",
+    );
+    expect(
+      await tool(heart.inspectorTools("app"), "inspect_card_history").handler({
+        id: "OTH-1",
+        project: "other",
+      }),
+    ).toMatch(/cannot inspect project "other"/);
+  });
+
+  it("pages and masks a card's history", async () => {
+    const { heart, db } = setup();
+    seed(db);
+    db.run(
+      `INSERT INTO card_stops (project, card_id, cause, reason, attempt, stopped_at, plan)
+       VALUES ('app', 'APP-1', 'crash', ?, 1, '2026-12-08T11:00:00.000Z', 'digest')`,
+      `token ${TOKEN} ${"x".repeat(PAGE_CHARS * 2)}`,
+    );
+    const history = tool(heart.inspectorTools("app"), "inspect_card_history");
+    const first = await history.handler({ id: "APP-1" });
+    expect(first).not.toContain(TOKEN);
+    expect(first).toContain("[REDACTED GITHUB TOKEN]");
+    expect(first).toMatch(/Call again with the same input and cursor "\d+"/);
+    const cursor = /cursor "(\d+)"/.exec(first)?.[1];
+    expect(await history.handler({ id: "APP-1", cursor })).toContain("x");
+  });
+
   it("lists a card's sessions with kind, runtime, model, state, times and tokens", async () => {
     const { heart, db } = setup();
     seed(db);
@@ -249,6 +317,30 @@ describe("inspector tools", () => {
       /^s-fang-1 kind=fang runtime=fake model=fake-model state=ended started=2026-12-08T10:00:00Z ended=- tokens=1200 /,
     );
     expect(lines[2]).toMatch(/^s-chew-1 kind=chew /);
+  });
+
+  it("shows the average fixed prefix per role, the first call's input tokens and the top parts", async () => {
+    const { heart } = setup();
+    const sizes = heart.sessions.promptSizes;
+    sizes.record({ id: "p1", project: "app", kind: "chew", role: "chew" }, [
+      { kind: "boros", part: "You are a boros chew", tokens: 2000 },
+      { kind: "rules", part: "AGENTS.md", tokens: 6000 },
+      { kind: "tools", part: "inspector tool definitions", tokens: 1000 },
+    ]);
+    sizes.firstCall("p1", 15_000);
+    sizes.record({ id: "p2", project: "other", kind: "fang", role: "fang" }, [
+      { kind: "rules", part: "AGENTS.md", tokens: 500 },
+    ]);
+    const out = await tool(heart.inspectorTools("app"), "inspect_prompt_sizes").handler({});
+    expect(out).toBe(
+      [
+        "Fixed prompt by role, last 7 day(s):",
+        "- chew: ~9000 tokens over 1 session(s), first call 15000 input tokens; top: AGENTS.md (rules) ~6000, You are a boros chew (boros) ~2000, inspector tool definitions (tools) ~1000",
+      ].join("\n"),
+    );
+    expect(await tool(heart.inspectorTools(null), "inspect_prompt_sizes").handler({})).toContain(
+      "- fang: ~500 tokens",
+    );
   });
 
   it("lists notifications and digest entries since a time, newest first, by event or card", async () => {
@@ -313,7 +405,9 @@ describe("inspector tools", () => {
       inspect_cards: [{}, { status: CardStatus.options[0] }, { updatedSince: "2026-01-01T00:00:00Z" }],
       inspect_card: [{ id: "APP-1" }, { id: "APP-99" }],
       inspect_session_messages: [{ sessionId: "s-fang-1" }, { sessionId: "nope" }],
+      inspect_card_history: [{ id: "APP-1" }, { id: "APP-99" }],
       inspect_card_sessions: [{ cardId: "APP-1" }],
+      inspect_prompt_sizes: [{}, { project: "app", days: 30 }],
       inspect_notifications: [{ since: "2026-01-01T00:00:00Z" }, { since: "2026-01-01", card: "APP-1" }],
       inspect_scheduler: [{}],
       inspect_interviews: [{}],
@@ -323,6 +417,7 @@ describe("inspector tools", () => {
       inspect_machine: [{}],
       inspect_heart: [{}],
       inspect_logs: [{}, { log: "error", lines: 5, contains: "x" }],
+      inspect_ci: [{ target: "card", card: "APP-1" }, { target: "pr", pr: 7 }, { target: "default" }],
     };
     expect(Object.keys(inputs).sort()).toEqual(inspectorToolNames().sort());
     // The machine is faked: these tools would otherwise read this Mac's disk, git checkout and heart logs.

@@ -1,16 +1,50 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Card, CardStatus, EventName, Project, Risk, Settings } from "@boros/shared";
+import {
+  type Card,
+  type CardStatus,
+  closesCardIssue,
+  type EventName,
+  type Project,
+  type Risk,
+  type Settings,
+} from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import type { CardRunner } from "../pipeline/runner";
+import { worktreeFolder } from "../provisioning/worktrees";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { parseScope } from "../scheduler/scope";
+import {
+  type AreaRules,
+  foldLegacy,
+  isLessonFile,
+  LESSONS_DIR,
+  lessonItems,
+  lessonKey,
+  oneLine,
+  type PlacedLesson,
+  placeItems,
+  projectAreas,
+} from "./lesson-areas";
+import { coveringLine } from "./lesson-dedupe";
 
-/** Project lessons live in a standard Claude Code rules file, so they work with or without boros. */
+/**
+ * The single rules file project lessons lived in before they were split by area (HEART-178, ADR 0085). Lessons now
+ * live in `.claude/rules/lessons/` (lesson-areas.ts), standard Claude Code rules files, so they work with or without
+ * boros; a lessons pull request moves whatever this file still holds into them and deletes it.
+ */
 export const LESSONS_FILE = ".claude/rules/lessons.md";
+
+/** The acceptance criteria of a lessons card: only what a test or the reviewer can check, never "CI is green" (FIX-239). */
+export const LESSONS_ACCEPTANCE: readonly string[] = [
+  "The pending lessons are in the lesson files of their areas.",
+];
+
+/** What a lessons card may write: the area files, and the legacy single file it empties. */
+export const LESSONS_WRITE_SCOPE: readonly string[] = [`${LESSONS_DIR}/**`, LESSONS_FILE];
 
 const HEADER = `# Lessons learned
 
@@ -78,35 +112,54 @@ export interface PendingLesson {
   card: string;
 }
 
-/** A lesson as one line: it becomes one item of a list. */
-const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
-
-/** What makes two lessons the same: their words, whatever the case, spacing, final period or card. */
-const lessonKey = (text: string): string =>
-  oneLine(text)
-    .replace(/ \([A-Z][A-Z0-9]*-\d+\)$/, "")
-    .replace(/[.\s]+$/, "")
-    .toLowerCase();
-
-/** The lessons that the file's content (null: no file yet) does not hold, each once. */
-export function freshLessons(content: string | null, lessons: PendingLesson[]): PendingLesson[] {
-  const known = new Set(
-    (content ?? "")
-      .split("\n")
-      .filter((l) => l.startsWith("- "))
-      .map((l) => lessonKey(l.slice(2))),
-  );
-  return lessons.filter((lesson) => {
-    const key = lessonKey(lesson.text);
-    if (!key || known.has(key)) return false;
-    known.add(key);
-    return true;
-  });
+/** A lesson that was not added because a line of the file (or an earlier lesson of the batch) already covers it. */
+export interface CoveredLesson extends PendingLesson {
+  line: string;
 }
 
-/** Append a card's lessons to the rules file in a worktree. Returns false when there was nothing new. */
-export function appendLessons(worktree: string, cardId: string, lessons: string[]): boolean {
-  const file = join(worktree, LESSONS_FILE);
+/**
+ * The lessons that the file's content (null: no file yet) does not hold, each once, and those left out because a line
+ * covers them: the same words, or word overlap of at least 0.6 (lesson-dedupe.ts).
+ */
+export function splitLessons(
+  content: string | null,
+  lessons: PendingLesson[],
+): { fresh: PendingLesson[]; covered: CoveredLesson[] } {
+  const lines = lessonItems(content);
+  const known = new Set(lines.map(lessonKey));
+  const fresh: PendingLesson[] = [];
+  const covered: CoveredLesson[] = [];
+  for (const lesson of lessons) {
+    const key = lessonKey(lesson.text);
+    if (!key || known.has(key)) continue;
+    known.add(key);
+    const line = coveringLine(lesson.text, lines);
+    if (line !== undefined) {
+      covered.push({ ...lesson, line });
+      continue;
+    }
+    fresh.push(lesson);
+    lines.push(lesson.text);
+  }
+  return { fresh, covered };
+}
+
+/** The lessons that the file's content (null: no file yet) does not hold or nearly hold, each once. */
+export function freshLessons(content: string | null, lessons: PendingLesson[]): PendingLesson[] {
+  return splitLessons(content, lessons).fresh;
+}
+
+/**
+ * Append a card's lessons to one rules file in a worktree (the legacy single file unless another is named). Returns
+ * false when there was nothing new.
+ */
+export function appendLessons(
+  worktree: string,
+  cardId: string,
+  lessons: string[],
+  path = LESSONS_FILE,
+): boolean {
+  const file = join(worktree, path);
   const content = existsSync(file) ? readFileSync(file, "utf8") : null;
   const fresh = freshLessons(
     content,
@@ -210,11 +263,29 @@ export class LessonStore {
     return dropped;
   }
 
+  /** Lines a merged lessons pull request added to one lesson file. */
+  added(project: string, repo: string, file: string, lines: number): void {
+    if (lines > 0)
+      this.db.kvSet(addedKey(project, repo, file), String(this.addedSince(project, repo, file) + lines));
+  }
+
+  /** Lines added to a lesson file since its last consolidation card. */
+  addedSince(project: string, repo: string, file: string): number {
+    return Number(this.db.kvGet(addedKey(project, repo, file)) ?? 0) || 0;
+  }
+
+  /** A consolidation card of the file was created: count from zero. */
+  consolidated(project: string, repo: string, file: string): void {
+    this.db.run("DELETE FROM kv WHERE key = ?", addedKey(project, repo, file));
+  }
+
   private remove(project: string, repo: string, key: string): void {
     this.db.run("DELETE FROM lessons WHERE project = ? AND repo = ? AND key = ?", project, repo, key);
   }
 }
 
+const addedKey = (project: string, repo: string, file: string): string =>
+  `lessons.added:${project}/${repo}:${file}`;
 const failedKey = (project: string, repo: string): string => `lessons.failed:${project}/${repo}`;
 
 export interface LessonsDeps {
@@ -232,6 +303,8 @@ export interface LessonsDeps {
   approvalRisks: () => Risk[];
   /** The scope settings: the project's own protected patterns make a card high risk. */
   scope: () => Settings["scope"];
+  /** Where lessons go: the area rules, and when an area file is consolidated. */
+  lessons: () => Settings["lessons"];
   notify: (event: EventName, title: string, body: string, url?: string) => void;
   mergeLock: <T>(fn: () => Promise<T>) => Promise<T>;
   merged: (project: Project) => void;
@@ -240,6 +313,110 @@ export interface LessonsDeps {
 }
 
 type Repo = Project["repos"][number];
+
+/** A lesson file's consolidation card: the file, and the cap it must get under when it passed it. */
+interface Consolidation {
+  file: string;
+  maxLines: number | null;
+}
+
+/** The title of a lesson file's consolidation card: one open card per file. */
+export const consolidationTitle = (file: string): string => `Consolidate the lessons learned in ${file}`;
+
+/** What writing a batch of lessons into a worktree did. */
+interface Layout {
+  /** Where each new lesson went. */
+  placed: PlacedLesson[];
+  /** Lessons moved out of the legacy single file, and those dropped as repeats. */
+  moved: PlacedLesson[];
+  dropped: string[];
+  /** Every lesson file of the worktree afterwards, by repository path. */
+  files: Map<string, string>;
+}
+
+/** The lesson files of a worktree, by repository path. */
+function readLessonFiles(worktree: string): Map<string, string> {
+  const files = new Map<string, string>();
+  const dir = join(worktree, LESSONS_DIR);
+  if (!existsSync(dir)) return files;
+  for (const name of readdirSync(dir).sort())
+    if (name.endsWith(".md")) files.set(`${LESSONS_DIR}/${name}`, readFileSync(join(dir, name), "utf8"));
+  return files;
+}
+
+/**
+ * Write lessons into a worktree's lesson files by area. Lessons the legacy single file still holds are moved into
+ * them first, and the legacy file is deleted, so a branch made on an older layout never brings it back.
+ */
+export function writeLessons(worktree: string, lessons: PendingLesson[], rules: AreaRules): Layout {
+  const files = readLessonFiles(worktree);
+  const before = new Map(files);
+  const legacy = join(worktree, LESSONS_FILE);
+  const folded = existsSync(legacy) ? foldLegacy(readFileSync(legacy, "utf8"), files, rules) : null;
+  if (folded) rmSync(legacy);
+  const placed = placeItems(
+    files,
+    lessons.map((l) => `${oneLine(l.text)} (${l.card})`),
+    rules,
+  );
+  mkdirSync(join(worktree, LESSONS_DIR), { recursive: true });
+  for (const [file, content] of files)
+    if (before.get(file) !== content) writeFileSync(join(worktree, file), content);
+  return { placed, moved: folded?.moved ?? [], dropped: folded?.dropped ?? [], files };
+}
+
+/** Every lesson a branch already holds, in its lesson files and the legacy single file, as one list. */
+async function knownLessons(git: Git, ref: string): Promise<string> {
+  const listed = await git.tryRun("ls-tree", "--name-only", `${ref}:${LESSONS_DIR}`);
+  const paths = [
+    LESSONS_FILE,
+    ...(listed.ok
+      ? listed.out
+          .split("\n")
+          .filter(Boolean)
+          .map((n) => `${LESSONS_DIR}/${n}`)
+      : []),
+  ].filter((p) => p === LESSONS_FILE || isLessonFile(p));
+  const items: string[] = [];
+  for (const path of paths) {
+    const file = await git.tryRun("show", `${ref}:${path}`);
+    if (file.ok) items.push(...lessonItems(file.out));
+  }
+  return items.map((i) => `- ${i}`).join("\n");
+}
+
+const countBy = (placed: PlacedLesson[]): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const p of placed) counts.set(p.file, (counts.get(p.file) ?? 0) + 1);
+  return counts;
+};
+
+/** The pull request's account of a layout: the lessons by file, what moved out of the legacy file, and what not. */
+function describeLayout(layout: Layout, covered: CoveredLesson[]): string[] {
+  const byFile = new Map<string, string[]>();
+  for (const p of layout.placed) byFile.set(p.file, [...(byFile.get(p.file) ?? []), p.item]);
+  return [
+    "Lessons added, by area file:",
+    ...[...byFile].flatMap(([file, items]) => ["", `\`${file}\`:`, "", ...items.map((i) => `- ${i}`)]),
+    ...(layout.moved.length > 0 || layout.dropped.length > 0
+      ? [
+          "",
+          `\`${LESSONS_FILE}\` is deleted: its ${layout.moved.length} lessons moved into the area files.`,
+          ...(layout.dropped.length > 0
+            ? ["", "Dropped as repeats of a lesson already kept:", "", ...layout.dropped.map((d) => `- ${d}`)]
+            : []),
+        ]
+      : []),
+    ...(covered.length > 0
+      ? [
+          "",
+          "Not added, a line of the files already covers them:",
+          "",
+          ...covered.map((c) => `- ${c.text} (${c.card}) — covered by: ${c.line}`),
+        ]
+      : []),
+  ];
+}
 
 /**
  * The periodic lessons pull request: the waiting lessons of a repository, appended by the heart to its rules file on
@@ -293,14 +470,14 @@ export class LessonsService {
 
   private async publish(project: Project, repo: Repo, opened: (card: string) => void): Promise<void> {
     const lessons = this.d.store.pending(project.slug, repo.name);
+    const rules = projectAreas(this.d.lessons(), project.slug);
     const git = new Git(repo.path);
     const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
     if (hasRemote) await git.tryRun("fetch", "origin");
     const defaultBranch = await git.defaultBranch();
     const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
-    const file = await git.tryRun("show", `${base}:${LESSONS_FILE}`);
-    const content = file.ok ? file.out : null;
-    const fresh = freshLessons(content, lessons);
+    const baseSha = (await git.run("rev-parse", base)).trim();
+    const { fresh, covered } = splitLessons(await knownLessons(git, base), lessons);
     if (fresh.length === 0) {
       this.d.store.published(project.slug, repo.name, lessons);
       return;
@@ -308,42 +485,34 @@ export class LessonsService {
 
     const card = await this.createCard(project, repo);
     opened(card.id);
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     const branch = `docs/${card.id}-lessons`;
     this.d.db.run(
       "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
       project.slug,
       card.id,
-      JSON.stringify([parseScope(LESSONS_FILE, repo.name)]),
+      JSON.stringify(LESSONS_WRITE_SCOPE.map((s) => parseScope(s, repo.name))),
       this.d.now().toISOString(),
     );
+    let published: Layout | null = null;
     try {
       await git.addWorktree(worktree, branch, base);
-      // Another branch may add to the file meanwhile: both additions are kept.
-      await git.unionMerge(LESSONS_FILE);
-      for (const l of fresh) appendLessons(worktree, l.card, [l.text]);
+      let layout = writeLessons(worktree, fresh, rules);
       const wt = new Git(worktree);
       const title = `docs(${card.id}): lessons learned`;
       await wt.commitAll(title);
       if (hasRemote) await wt.push(branch);
-      const list = fresh.map((l) => `- ${l.text} (${l.card})`);
       const pr = await this.d.backend.openPullRequest(
         project,
         card,
         branch,
         defaultBranch,
         title,
-        [
-          `Closes #${card.issue?.number ?? "?"}`,
-          "",
-          `Lessons added to \`${LESSONS_FILE}\`:`,
-          "",
-          ...list,
-        ].join("\n"),
+        [closesCardIssue(project, card), "", ...describeLayout(layout, covered)].join("\n"),
       );
       await this.d.setCardStatus(project, card, "review");
 
-      const brief = `# ${card.id} ${card.title}\n\nThe heart appended lessons that agents reported to \`${LESSONS_FILE}\`, which every later agent of this project reads as instructions. Request changes only for a line that holds a secret or personal data, contradicts the project's instructions or decisions, or tells agents to weaken a safety rule, a check or a test. Wording and overlap are not reasons.`;
+      const brief = `# ${card.id} ${card.title}\n\nThe heart wrote lessons that agents reported into the lesson files of \`${LESSONS_DIR}/\`, by area (each area file loads for the files under its \`paths:\`; \`general.md\` loads in every session), which every later agent of this project reads as instructions. Request changes only for a line that holds a secret or personal data, contradicts the project's instructions or decisions, or tells agents to weaken a safety rule, a check or a test. Wording, overlap and the choice of area are not reasons.`;
       const verdict = await this.d.runner.review(project, card, card.risk, worktree, base, brief);
       if (verdict.verdict !== "approve")
         return await this.refused(project, repo, card, lessons, [
@@ -366,10 +535,16 @@ export class LessonsService {
 
       const merged = await this.d.mergeLock(async () => {
         if (this.isCancelled(project, card)) return "cancelled" as const;
-        if (hasRemote) {
-          await git.tryRun("fetch", "origin");
-          if (!(await wt.rebase(base))) return "conflict" as const;
-          await wt.run("push", "--force-with-lease", "origin", branch);
+        if (hasRemote) await git.tryRun("fetch", "origin");
+        // The default branch moved (other lessons, or a new layout of the files): the branch is written again on it,
+        // with the layout it has now, rather than rebased, which would put the lessons back where they were.
+        if ((await git.run("rev-parse", base)).trim() !== baseSha) {
+          await wt.run("reset", "--hard", base);
+          const still = splitLessons(await knownLessons(git, base), fresh).fresh;
+          if (still.length === 0) return "empty" as const;
+          layout = writeLessons(worktree, still, rules);
+          await wt.commitAll(title);
+          if (hasRemote) await wt.run("push", "--force-with-lease", "origin", branch);
         }
         // Only green (or absent) CI merges: a cancelled run proved nothing.
         const checks = await this.d.runner.waitForChecks(project, card, branch);
@@ -380,18 +555,20 @@ export class LessonsService {
       });
       if (merged === "cancelled")
         return await this.refused(project, repo, card, lessons, ["The card was cancelled."]);
+      if (merged === "empty") {
+        this.d.store.published(project.slug, repo.name, lessons);
+        return await this.close(project, card, "The default branch already holds these lessons.");
+      }
       if (merged !== "merged") {
         this.d.store.failed(project.slug, repo.name);
-        return await this.close(
-          project,
-          card,
-          merged === "conflict" ? "The branch conflicts with the default branch." : "CI did not pass.",
-        );
+        return await this.close(project, card, "CI did not pass.");
       }
       this.d.store.published(project.slug, repo.name, lessons);
+      for (const [file, n] of countBy(layout.placed)) this.d.store.added(project.slug, repo.name, file, n);
       await this.d.setCardStatus(project, card, "done");
       this.d.notify("card.finished", `${card.id} merged`, card.title, `/p/${project.slug}`);
       this.d.merged(project);
+      published = layout;
     } catch (e) {
       await this.close(project, card, `It failed: ${e instanceof Error ? e.message : String(e)}`).catch(
         (closing: unknown) => this.d.problem(closing, `closing ${card.id}`),
@@ -402,38 +579,82 @@ export class LessonsService {
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       await git.removeWorktree(worktree);
     }
+    // After the merge is recorded: a failure here must not turn a merged lessons card into a failed one.
+    if (published)
+      await this.consolidateIfDue(project, repo, published.files).catch((e: unknown) =>
+        this.d.problem(e, `consolidation card of ${project.slug}/${repo.name}`),
+      );
   }
 
-  /** The card a lessons pull request is recorded as, with the risk boros enforces for it. */
-  private draft(project: Project, repo: Repo, id: string): Card {
+  /**
+   * Each lesson file gets its own consolidation card, once `consolidateAfter` lines were added to it since its last
+   * one, or once it holds more than `maxLines` lessons. A file waits while its consolidation card is open, and every
+   * file waits while another lessons pull request of the repository is open (the counts are kept).
+   */
+  private async consolidateIfDue(project: Project, repo: Repo, files: Map<string, string>): Promise<void> {
+    const { consolidateAfter, maxLines } = this.d.lessons();
+    const own = `${project.slug}/${repo.name}`;
+    // This pull request is still registered while it finishes: any other entry of the repository is open.
+    if ([...this.publishing.keys()].some((k) => k !== own)) return;
+    const open = new Set(
+      (await this.d.cards(project))
+        .filter((c) => c.status !== "done" && c.status !== "cancelled")
+        .map((c) => c.title),
+    );
+    for (const [file, content] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+      const added = this.d.store.addedSince(project.slug, repo.name, file);
+      const size = lessonItems(content).length;
+      if (added < consolidateAfter && size <= maxLines) continue;
+      if (open.has(consolidationTitle(file))) continue;
+      await this.createCard(project, repo, { file, maxLines: size > maxLines ? maxLines : null });
+      this.d.store.consolidated(project.slug, repo.name, file);
+    }
+  }
+
+  /** The card a lessons pull request (or a lesson file's consolidation) is recorded as, with the risk boros enforces. */
+  private draft(project: Project, repo: Repo, id: string, consolidation: Consolidation | null = null): Card {
     const card: Card = {
       id,
-      title: "Add the lessons learned to the project's rules",
+      title: consolidation
+        ? consolidationTitle(consolidation.file)
+        : "Add the lessons learned to the project's rules",
       project: project.slug,
       repo: repo.name,
       type: "docs",
       risk: "low",
-      status: "in_progress",
+      status: consolidation ? "ready" : "in_progress",
       version: "lessons",
       priorityCritical: false,
       skills: [],
       dependsOn: [],
       consumes: [],
       produces: [],
-      writeScope: [LESSONS_FILE],
+      writeScope: consolidation ? [consolidation.file] : [...LESSONS_WRITE_SCOPE],
       tokenBudget: 1,
-      acceptance: ["The pending lessons are in the rules file.", "CI is green."],
+      acceptance: consolidation
+        ? [
+            `Lines of \`${consolidation.file}\` that say the same are merged into one, and lines that are no longer true are removed.`,
+            ...(consolidation.maxLines === null
+              ? []
+              : [`\`${consolidation.file}\` holds at most ${consolidation.maxLines} lessons.`]),
+          ]
+        : [...LESSONS_ACCEPTANCE],
       references: [],
       createdAt: this.d.now().toISOString(),
     };
     return { ...card, risk: effectiveRisk(card, project.slug, { scope: this.d.scope() }) };
   }
 
-  private async createCard(project: Project, repo: Repo): Promise<Card> {
+  private async createCard(
+    project: Project,
+    repo: Repo,
+    consolidation: Consolidation | null = null,
+  ): Promise<Card> {
     const existing = (await this.d.cards(project)).map((c) => c.id);
-    const [id = ""] = this.d.cardIds.assign(project.slug, existing, ["LESSONS-?"]);
+    // A consolidation is an ordinary card a fang carries out: a LESSONS id is never started by the scheduler.
+    const [id = ""] = this.d.cardIds.assign(project.slug, existing, [consolidation ? "DOCS-?" : "LESSONS-?"]);
     try {
-      return await this.d.backend.createCard(project, this.draft(project, repo, id));
+      return await this.d.backend.createCard(project, this.draft(project, repo, id, consolidation));
     } catch (e) {
       this.d.cardIds.release(project.slug, [id]);
       throw e;

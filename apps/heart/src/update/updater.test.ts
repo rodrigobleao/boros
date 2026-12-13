@@ -1,10 +1,19 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { deployGuard, MAX_BOOT_ATTEMPTS } from "./deploy-guard";
-import { DEPLOY_FILE, keepEnding, pnpmInstall, stepResult, Updater } from "./updater";
+import {
+  BACKUPS_DIR,
+  backupBeforeUpdate,
+  DEPLOY_FILE,
+  keepEnding,
+  pnpmInstall,
+  stepResult,
+  Updater,
+} from "./updater";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
@@ -610,6 +619,81 @@ describe("batched self-updates (FIX-75)", () => {
   });
 });
 
+describe("the state database backup before an update (HEART-180)", () => {
+  /** A WAL state database in `home`, kept open like the heart keeps it, with `rows` rows. */
+  function stateDb(home: string, rows: number): DatabaseSync {
+    const db = new DatabaseSync(join(home, "state.db"));
+    db.exec("PRAGMA journal_mode = WAL; CREATE TABLE cards (id TEXT PRIMARY KEY)");
+    const insert = db.prepare("INSERT INTO cards (id) VALUES (?)");
+    for (let i = 0; i < rows; i++) insert.run(`APP-${i}`);
+    return db;
+  }
+  const backups = (home: string) => readdirSync(join(home, BACKUPS_DIR)).sort();
+  const count = (file: string) => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      return (db.prepare("SELECT count(*) AS n FROM cards").get() as { n: number }).n;
+    } finally {
+      db.close();
+    }
+  };
+
+  it("writes a consistent backup of the state database to the backups folder before restarting onto the update", async () => {
+    const c = checkout();
+    const db = stateDb(c.home, 5);
+    try {
+      const t = updater(c);
+      t.u.merged(boros(c.repo));
+      expect(await t.u.maybeUpdate()).toBe("restarting");
+      const files = backups(c.home);
+      expect(files).toHaveLength(1);
+      expect(files[0]).toMatch(/^state\.pre-update\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.db$/);
+      // Rows still in the WAL of the open connection are in the copy.
+      expect(count(join(c.home, BACKUPS_DIR, files[0] as string))).toBe(5);
+      expect(t.notes.filter((n) => n.includes("backup"))).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps the last 3 pre-update backups and leaves the daily ones alone", () => {
+    const home = tempDir("backup");
+    const db = stateDb(home, 1);
+    try {
+      mkdirSync(join(home, BACKUPS_DIR));
+      const daily = "state.daily.2026-01-01T00-00-00-000Z.db";
+      writeFileSync(join(home, BACKUPS_DIR, daily), "");
+      const made = [1, 2, 3, 4, 5].map((h) =>
+        backupBeforeUpdate({ home, now: new Date(Date.UTC(2026, 11, 12, h)) }),
+      );
+      expect(backups(home)).toEqual(
+        [daily, ...made.slice(2).map((f) => (f as string).split("/").pop() as string)].sort(),
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  it("does not back up when there is no state database yet", () => {
+    const home = tempDir("backup");
+    expect(backupBeforeUpdate({ home, now: new Date() })).toBeNull();
+    expect(existsSync(join(home, BACKUPS_DIR))).toBe(false);
+  });
+
+  it("still updates when the backup fails, and says so", async () => {
+    const c = checkout();
+    writeFileSync(join(c.home, "state.db"), "not a database");
+    const t = updater(c);
+    t.u.merged(boros(c.repo));
+    expect(await t.u.maybeUpdate()).toBe("restarting");
+    expect(t.restarts()).toBe(1);
+    expect(t.notes.some((n) => n.startsWith("boros updates without a fresh backup: cannot back up"))).toBe(
+      true,
+    );
+    expect(readdirSync(join(c.home, BACKUPS_DIR))).toEqual([]);
+  });
+});
+
 describe("keepEnding", () => {
   it("keeps a short note whole", () => {
     expect(keepEnding("tries again in an hour.", 300)).toBe("tries again in an hour.");
@@ -662,6 +746,8 @@ describe("a review that outlives the drain deadline (FIX-160)", () => {
       build: async () => ({ ok: true, output: "" }),
       checkEveryMs: Number.POSITIVE_INFINITY,
     });
+    // These pin the window below the limit of FIX-256, which has its own tests.
+    u.limitWait(1_000_000 * MINUTE);
     u.merged(boros(c.repo), "FIX-9 is a critical fix");
     return { u, s, notes };
   }
@@ -719,6 +805,89 @@ describe("a review that outlives the drain deadline (FIX-160)", () => {
     t.s.reviews = [];
     expect(await t.u.maybeUpdate()).toBe("restarting");
     expect(t.notes.at(-1)).not.toContain("It waited");
+  });
+});
+
+describe("a pending update while cards keep entering review (FIX-256)", () => {
+  const MINUTE = 60_000;
+
+  /** Every new card that starts reaches review 20 minutes later and stays there 25 minutes; the clock is injected. */
+  function churning(c: ReturnType<typeof checkout>) {
+    const s = {
+      now: 0,
+      reviews: [] as Array<{ id: string; from: number; to: number }>,
+      restarts: 0,
+      gate: [] as Array<number | null>,
+    };
+    let next = 0;
+    const live = () => s.reviews.filter((r) => r.from <= s.now && s.now < r.to);
+    const u = new Updater({
+      repoDir: c.repo,
+      home: c.home,
+      busy: () => live().length > 0,
+      unsafe: () => live().length > 0,
+      blockers: () => live().map((r) => r.id),
+      parkTurns: (maxMs) => s.gate.push(maxMs),
+      checkpoint: async () => {},
+      replacesSupervisor: async () => false,
+      drainMs: () => 10 * MINUTE,
+      now: () => s.now,
+      notify: () => {},
+      kvGet: () => null,
+      kvSet: () => {},
+      restart: () => {
+        s.restarts++;
+      },
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      checkEveryMs: Number.POSITIVE_INFINITY,
+    });
+    u.merged(boros(c.repo), "FIX-9 is a critical fix");
+    /** One tick: the heart starts a card while the update does not hold, and the update gets its look. */
+    const tick = async () => {
+      if (!u.holding()) {
+        s.reviews.push({ id: `boros/BOR-${next++}`, from: s.now + 20 * MINUTE, to: s.now + 45 * MINUTE });
+      }
+      return u.maybeUpdate();
+    };
+    return { u, s, tick };
+  }
+
+  it("applies a due update within scheduler.updateMaxWaitMinutes although a card is always in review", async () => {
+    const t = churning(checkout());
+    t.u.limitWait(60 * MINUTE);
+    let outcome = "";
+    for (; t.s.now <= 120 * MINUTE && !t.s.restarts; t.s.now += 5 * MINUTE) outcome = await t.tick();
+    expect(outcome).toBe("restarting");
+    // The last card started before the limit has left review at most 45 minutes after it.
+    expect(t.s.now - 5 * MINUTE).toBeLessThanOrEqual(60 * MINUTE + 45 * MINUTE);
+  });
+
+  it("holds new cards past the limit and keeps the turn gate closed, so no review round starts", async () => {
+    const t = churning(checkout());
+    t.u.limitWait(60 * MINUTE);
+    t.s.reviews.push({ id: "boros/BOR-X", from: 0, to: 1000 * MINUTE });
+    await t.tick();
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+    await t.u.maybeUpdate();
+    t.s.gate.length = 0;
+    t.s.now = 60 * MINUTE;
+    expect(t.u.holding()).toBe(true);
+    expect(await t.u.maybeUpdate()).toBe("waiting");
+    expect(t.s.gate.at(-1)).toBeGreaterThan(0);
+  });
+
+  it("waits no longer than the drain deadline when the limit is shorter", async () => {
+    const t = churning(checkout());
+    t.u.limitWait(1 * MINUTE);
+    t.s.reviews.push({ id: "boros/BOR-X", from: 0, to: 1000 * MINUTE });
+    await t.tick();
+    t.s.now = 10 * MINUTE - 1;
+    expect(t.u.holding()).toBe(true);
+    t.s.now = 10 * MINUTE;
+    expect(t.u.holding()).toBe(true);
   });
 });
 
@@ -794,6 +963,19 @@ describe("a due update the tick never reaches (FIX-119)", () => {
     expect(t.u.holding()).toBe(true);
     t.s.now = MINUTE;
     expect(t.u.holding()).toBe(false);
+  });
+
+  it("names a release step running too long (FIX-246)", () => {
+    const t = stalled(checkout());
+    t.u.watchReleases(() => 'Release step "merging release pull request #7" runs for 25 min.');
+    t.u.holding();
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+    expect(t.notes).toHaveLength(1);
+    expect(t.notes[0]?.title).toBe("boros's update is stuck");
+    expect(t.notes[0]?.body.slice(0, 300)).toContain(
+      'Release step "merging release pull request #7" runs for 25 min.',
+    );
   });
 });
 

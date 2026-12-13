@@ -22,6 +22,8 @@ export interface StartOptions {
   /** Resume a previous runtime session (same model) instead of starting fresh. */
   resume?: string;
   allowWebSearch: boolean;
+  /** A session that must use no tool at all (it reads only what its prompt quotes): the runtime enforces it. */
+  noTools?: boolean;
   /**
    * boros's read-only inspector tools (ADR 0049), given to heads, the judge and rescue. A runtime that cannot expose
    * in-process tools yet ignores them.
@@ -130,8 +132,22 @@ export interface QuotaReading {
   weekly: QuotaWindowReading | null;
 }
 
+/** A model a runtime offers, for choosing one by hand (UI-41). */
+export interface RuntimeModel {
+  id: string;
+  label: string;
+}
+
+/** What an adapter offers for choosing a model: its models and whether it takes an effort level. */
+export interface ModelCatalogue {
+  models: RuntimeModel[];
+  supportsEffort: boolean;
+}
+
 export interface RuntimeAdapter {
   id: RuntimeId;
+  /** The models this runtime offers and whether it supports effort levels; absent = the runtime lists none. */
+  catalogue?(): ModelCatalogue;
   status(): Promise<RuntimeStatus>;
   start(opts: StartOptions): AgentSession;
   /**

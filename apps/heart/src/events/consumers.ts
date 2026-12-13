@@ -52,6 +52,19 @@ export class EventConsumers {
     this.pump(consumer);
   }
 
+  /** Whether a consumer of this name is registered. */
+  has(name: string): boolean {
+    return this.consumers.has(name);
+  }
+
+  /** Sends a registered consumer back to the oldest event, to rebuild what it projects; it reads again at once. */
+  rewind(name: string): void {
+    const consumer = this.consumers.get(name);
+    if (!consumer) throw new Error(`event consumer "${name}" is not registered`);
+    this.advance(name, 0);
+    this.pump(consumer);
+  }
+
   /** The last `seq` the consumer is done with; 0 before its first. */
   cursor(name: string): number {
     const row = this.d.db.get<{ seq: number }>("SELECT seq FROM event_consumers WHERE name = ?", name);

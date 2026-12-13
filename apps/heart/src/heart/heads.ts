@@ -4,13 +4,15 @@ import {
   type Card,
   type ChatMode,
   DEFAULT_CHAT_TITLE,
+  isSingleRepo,
   type RuntimeId,
   type SessionInfo,
+  type SessionKind,
   type Tier,
 } from "@boros/shared";
-import { hasOrigin } from "../git";
+import { Git, hasOrigin } from "../git";
 import type { Heart } from "../heart";
-import { inspectorTools } from "../inspector/registry";
+import { acts, inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
 import { projectContext } from "../project/context";
 import { unproducedContracts } from "../scheduler/preflight";
@@ -20,6 +22,7 @@ import { cardChatTitle, titleFromMessage } from "../sessions/chats";
 import { typedCommand } from "../sessions/protocol";
 import { transcriptFile } from "../status/board";
 import { maskSecrets } from "../transcripts/mask";
+import { actionTools } from "./action-tools";
 import { headCheckouts } from "./head-checkout";
 import { BOROS_HEAD_TITLE, HEART_CARD } from "./support";
 
@@ -31,6 +34,17 @@ export class HeartHeads {
    */
   inspectorTools(this: Heart, project: string | null): InspectorTool[] {
     return inspectorTools(this.inspectorContext(project));
+  }
+
+  /** Every tool a session gets: the inspector's reads and, for a head, the actions it may run (HEART-133). */
+  sessionTools(
+    this: Heart,
+    project: string | null,
+    session: { id: string; kind: SessionKind },
+  ): InspectorTool[] {
+    const reads = this.inspectorTools(project);
+    if (!acts(session.kind)) return reads;
+    return [...reads, ...actionTools((action) => this.toolAction(project, session.id, action))];
   }
 
   /** What the inspector tools of a session of this project read: the heart's own reads and services. */
@@ -78,6 +92,20 @@ export class HeartHeads {
         if (!found) throw new Error(`project ${slug} is not registered`);
         return this.d.backend.checks(found, card, branch);
       },
+      ciJobs: async (slug, target) => {
+        const found = this.projects.list().find((p) => p.slug === slug);
+        if (!found) throw new Error(`project ${slug} is not registered`);
+        if (target.kind === "branch") {
+          const read = this.d.backend.failedJobs?.bind(this.d.backend);
+          if (!read) throw new Error("this backend cannot read CI logs");
+          return read(found, target.card, target.branch);
+        }
+        const repo = found.repos.find((r) => r.name === (target.repo ?? found.repos[0]?.name));
+        if (!repo) throw new Error(`project ${slug} has no repository ${target.repo ?? ""}`);
+        const read = this.d.backend.refFailedJobs?.bind(this.d.backend);
+        if (!read) throw new Error("this backend cannot read CI logs");
+        return read(found, repo.name, await new Git(repo.path).defaultBranch());
+      },
       paths: this.d.paths,
       now: this.now,
       build: () => this.build,
@@ -94,7 +122,11 @@ export class HeartHeads {
     if (this.running.has(key)) return "it is starting now";
     if (this.editing.has(key)) return "it is being edited";
     if (this.scopePending(project, card.id)) return "the judge is deciding its refreshed write scope";
-    const safety = this.safetyHold(project, this.resumeList().includes(key));
+    const spec = this.specHold(card);
+    if (spec) return spec;
+    if (this.splitHeld(project, card))
+      return "its write scope is above scheduler.scopeCap and its split failed: split it with update_card";
+    const safety = this.safetyHoldCard(card, this.resumeList().includes(key), this.readyCached(project));
     if (safety) return safety;
     const wake = this.wakeups.holding(project, card.id, this.now());
     if (wake) return `quota: paused for the ${wake.window} window until ${wake.wakeAt}`;
@@ -120,7 +152,12 @@ export class HeartHeads {
     const plan = planBatch(
       input,
       maxAgents,
-      (c) => !HEART_CARD.test(c.id) && !unproduced.has(c.id) && !this.scopePending(slug, c.id),
+      (c) =>
+        !HEART_CARD.test(c.id) &&
+        !unproduced.has(c.id) &&
+        this.specHold(c) === null &&
+        !this.scopePending(slug, c.id) &&
+        !this.splitHeld(slug, c),
     );
     return queuePicture(plan, input, {
       used: this.runningIn(slug).length,
@@ -317,7 +354,10 @@ export class HeartHeads {
     if (raced) return { session: raced, created: false };
     const id = randomUUID();
     this.sessions.chats.register(id, projectSlug, "card", cardId);
-    const spawned = this.spawnProjectHead(projectSlug, { id, title: cardChatTitle(card) });
+    const spawned = this.spawnProjectHead(projectSlug, {
+      id,
+      title: cardChatTitle(card, isSingleRepo(project)),
+    });
     // Set before the opening message, so the head's first questions already follow it.
     const session = mode ? this.sessions.setChatMode(id, mode) : spawned;
     if (message)
@@ -430,7 +470,7 @@ export class HeartHeads {
   /** Where a project's status files are, for the head's instructions. */
   statusFacts(this: Heart, projectSlug: string): string {
     const dir = this.status.dir(projectSlug);
-    return `Card status (ADR 0012), refreshed by the heart on every card or session event and masked: ${join(dir, "cards.md")} (every unfinished card: status, question, last error, tokens, changed files, report); ${join(dir, transcriptFile("<CARD>"))} (last entries of each active card); ${join(dir, "chats.md")} (the project's open chats and the card or subject each is shaping: another chat may be working on the same card).`;
+    return `Card status (ADR 0012), refreshed by the heart on every card or session event and masked: ${join(dir, "cards.md")} (every unfinished card: status, question, last error, tokens, changed files, report); ${join(dir, transcriptFile("<CARD>"))} (last entries of each active card, the file cards.md names: the card's id with "-" for "#"); ${join(dir, "chats.md")} (the project's open chats and the card or subject each is shaping: another chat may be working on the same card).`;
   }
 
   /**
@@ -468,7 +508,9 @@ export class HeartHeads {
     ];
     this.headNotes.delete(info.id);
     if (current) this.headNotes.delete(orphan);
-    const stuck = info.project ? this.status.summary(info.project) : "";
+    const stuck = info.project
+      ? this.status.summary(info.project, singleRepoProject(this, info.project))
+      : "";
     const offline = this.connectivity.statusLine();
     const running = this.unfinishedActions(info.project, info.id, current);
     const stale = headCheckouts(this).take(info.id);
@@ -565,4 +607,13 @@ export class HeartHeads {
       "A running card switches model through a handoff: pause it (bask), then resume with another model.",
     );
   }
+}
+
+/**
+ * Whether the registered project `slug` has one repository, so its cards read `#12` (boros#848); false for a project
+ * no longer registered.
+ */
+export function singleRepoProject(heart: Pick<Heart, "projects">, slug: string): boolean {
+  const project = heart.projects.list().find((p) => p.slug === slug);
+  return project ? isSingleRepo(project) : false;
 }

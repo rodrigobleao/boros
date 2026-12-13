@@ -29,6 +29,27 @@ describe("boros control commands", () => {
     });
   });
 
+  it("sends a card named by #<number>, repo#<number> or an old id as written, and a bare number as #<number>", () => {
+    expect(controlRequest(["retry", "boros", "#12"])?.body).toEqual({ project: "boros", card: "#12" });
+    expect(controlRequest(["retry", "boros", "12"])?.body).toEqual({ project: "boros", card: "#12" });
+    expect(controlRequest(["reply", "boros", "web#12", "go"])?.body).toEqual({
+      project: "boros",
+      card: "web#12",
+      text: "go",
+    });
+    expect(controlRequest(["model", "boros", "WEB-3", "default"])?.body).toEqual({
+      project: "boros",
+      card: "WEB-3",
+      model: null,
+    });
+    expect(controlRequest(["bite", "boros", "12"])?.body).toEqual({
+      project: "boros",
+      command: "bite",
+      arg: "#12",
+    });
+    expect(controlRequest(["decisions", "boros", "12"])?.body).toEqual({ project: "boros", card: "#12" });
+  });
+
   it("turns kill and revive into the global or a project's kill switch", () => {
     expect(controlRequest(["kill"])).toEqual({ path: "/api/cli/kill", body: {} });
     expect(controlRequest(["kill", "boros"])).toEqual({ path: "/api/cli/kill", body: { project: "boros" } });
@@ -83,6 +104,27 @@ describe("boros control commands", () => {
       path: "/api/cli/retry",
       body: { project: "boros", card: "FIX-3" },
     });
+  });
+
+  it("pins a card's model, with an optional effort, or removes the pin", () => {
+    expect(controlRequest(["model", "boros", "UI-1", "claude/claude-opus-5-5:high"])).toEqual({
+      path: "/api/cli/model",
+      body: {
+        project: "boros",
+        card: "UI-1",
+        model: { runtime: "claude", model: "claude-opus-5-5", effort: "high" },
+      },
+    });
+    expect(controlRequest(["model", "boros", "UI-1", "codex/gpt-x"])).toEqual({
+      path: "/api/cli/model",
+      body: { project: "boros", card: "UI-1", model: { runtime: "codex", model: "gpt-x" } },
+    });
+    expect(controlRequest(["model", "boros", "UI-1", "default"])).toEqual({
+      path: "/api/cli/model",
+      body: { project: "boros", card: "UI-1", model: null },
+    });
+    expect(controlRequest(["model", "boros", "UI-1", "nonsense"])).toBeNull();
+    expect(controlRequest(["model", "boros", "UI-1"])).toBeNull();
   });
 
   it("reads a project's digest and acts on its items", () => {
@@ -250,6 +292,110 @@ describe("runControl", () => {
       waiting: () => status,
     });
     expect(r).toEqual({ ok: false, text: "unknown project" });
+  });
+});
+
+describe("say, reply and retry while the heart restarts", () => {
+  const refusedError = () =>
+    new TypeError("fetch failed", { cause: Object.assign(new Error("connect"), { code: "ECONNREFUSED" }) });
+
+  /** A clock that only moves when the command sleeps, and a send that fails `downFor` times before it answers. */
+  function restarting(downFor: number, error: () => unknown = refusedError) {
+    let at = 0;
+    const sent = { count: 0 };
+    return {
+      sent,
+      deps: {
+        waiting: () => null,
+        progress: () => {},
+        now: () => new Date(at),
+        sleep: async (ms: number) => {
+          at += ms;
+        },
+        logs: () => "/Users/me/Library/Logs/boros-heart.log and /Users/me/Library/Logs/boros-heart.err.log",
+        send: async () => {
+          sent.count++;
+          if (sent.count <= downFor) throw error();
+          return "the head's answer";
+        },
+      },
+    };
+  }
+
+  it.each(["say", "reply", "retry"])(
+    "%s waits for a heart that refuses connections, then prints its answer",
+    async (command) => {
+      const r = restarting(5);
+      const progress = vi.fn();
+      expect(await runControl(command, { ...r.deps, progress })).toEqual({
+        ok: true,
+        text: "the head's answer",
+      });
+      expect(r.sent.count).toBe(6);
+      expect(progress).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("waits for a heart that answers 503 while it updates", async () => {
+    const fetch = vi
+      .fn<(url: string, init: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ reply: "done" }));
+    const r = restarting(0);
+    const out = await runControl("say", {
+      ...r.deps,
+      send: () => sendControl({ token: "t", port: 1, fetch }, { path: "/api/cli/say", body: {} }),
+    });
+    expect(out).toEqual({ ok: true, text: "done" });
+  });
+
+  it("say, reply and retry fail with a clear message and the heart's logs when it never comes back", async () => {
+    for (const command of ["say", "reply", "retry"]) {
+      const r = restarting(Number.POSITIVE_INFINITY);
+      const out = await runControl(command, { ...r.deps, restartWaitMs: 60_000 });
+      expect(out.ok).toBe(false);
+      expect(out.text).toContain("the heart did not answer for 60 s");
+      expect(out.text).toContain("fetch failed");
+      expect(out.text).toContain("/Users/me/Library/Logs/boros-heart.err.log");
+      expect(r.sent.count).toBe(31);
+    }
+  });
+
+  it("tells on stderr that it waits for the heart when no progress is given", async () => {
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const { progress: _quiet, ...deps } = restarting(2).deps;
+      expect(await runControl("say", deps)).toEqual({ ok: true, text: "the head's answer" });
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(String(write.mock.calls[0]?.[0])).toContain("the heart is not answering (restarting?)");
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it("never sends again a request cut off after it was sent", async () => {
+    const reset = () =>
+      new TypeError("fetch failed", { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) });
+    const r = restarting(1, reset);
+    expect(await runControl("retry", r.deps)).toEqual({ ok: false, text: "fetch failed" });
+    expect(r.sent.count).toBe(1);
+  });
+
+  it("does not wait on other commands", async () => {
+    const r = restarting(1);
+    expect(await runControl("eat", r.deps)).toEqual({ ok: false, text: "fetch failed" });
+    expect(r.sent.count).toBe(1);
+  });
+
+  it("fails say instead of printing an empty answer", async () => {
+    const fetch = vi.fn(async () => Response.json({ reply: "" }));
+    const out = await runControl("say", {
+      waiting: () => null,
+      send: () => sendControl({ token: "t", port: 1, fetch }, { path: "/api/cli/say", body: {} }),
+    });
+    expect(out.ok).toBe(false);
+    expect(out.text).toContain("the head gave no answer");
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
 

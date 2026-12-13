@@ -6,6 +6,7 @@ import {
   CardAttempts,
   type CardStatus,
   CommandReply,
+  ModelCatalogueResponse,
   type SessionInfo,
   withCardPriority,
 } from "@boros/shared";
@@ -467,5 +468,101 @@ describe("a bite answers started, refused or deferred (FIX-69)", () => {
     expect(of("APP-3")?.startQueue).toBeUndefined();
     expect(of("APP-3")?.doneAt).toEqual(expect.any(String));
     expect(of("APP-1")?.doneAt).toBeUndefined();
+  });
+});
+
+describe("model catalogue and card model override routes (UI-51)", () => {
+  afterEach(stopHeart);
+
+  async function modelSetup() {
+    const t = heartSetup({ respond: () => report("done", { lessons: [] }) });
+    await t.backend.createCard(
+      t.heart.projects.get("app"),
+      Card.parse({
+        ...newCard("APP-1"),
+        writeScope: ["src/**"],
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-01T00:00:00Z",
+      }),
+    );
+    const { app } = createApp({
+      heart: t.heart,
+      settings: t.settings,
+      passkeys: {} as never,
+      uiDist: join(t.root, "no-ui"),
+      settingsRepo: t.paths.settingsRepo,
+      authDisabled: true,
+    });
+    const send = (method: string, body?: unknown) =>
+      app.request("/api/cards/app/APP-1/model", {
+        method,
+        headers: { "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    return { t, app, send };
+  }
+
+  it("serves every enabled AI with its models grouped by AI", async () => {
+    const { app } = await modelSetup();
+    const body = ModelCatalogueResponse.parse(await (await app.request("/api/models")).json());
+    expect(body.ais.map((a) => a.runtime)).toContain("fake");
+    expect(body.ais.find((a) => a.runtime === "fake")?.models).toEqual([{ id: "fake", label: "Fake model" }]);
+  });
+
+  it("answers default for a card without an override", async () => {
+    const { send } = await modelSetup();
+    expect(await (await send("GET")).json()).toEqual({ inUse: "default" });
+  });
+
+  it("sets an override that persists with the card, then removes it", async () => {
+    const { t, send } = await modelSetup();
+    const pin = { runtime: "fake", model: "fake", effort: "high" };
+    expect((await send("PUT", pin)).status).toBe(200);
+    expect(t.backend.cards.get("app/APP-1")?.modelOverride).toEqual(pin);
+    expect(await (await send("GET")).json()).toEqual({ inUse: pin });
+    expect((await send("DELETE")).status).toBe(200);
+    expect(t.backend.cards.get("app/APP-1")?.modelOverride).toBeUndefined();
+    expect(await (await send("GET")).json()).toEqual({ inUse: "default" });
+  });
+
+  it("pins and unpins a model for the CLI's token-authenticated route", async () => {
+    const t = heartSetup({ respond: () => report("done", { lessons: [] }) });
+    await t.backend.createCard(
+      t.heart.projects.get("app"),
+      Card.parse({
+        ...newCard("APP-1"),
+        writeScope: ["src/**"],
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-01T00:00:00Z",
+      }),
+    );
+    const token = "a".repeat(64);
+    const { app } = createApp({
+      heart: t.heart,
+      settings: t.settings,
+      passkeys: {} as never,
+      uiDist: join(t.root, "no-ui"),
+      settingsRepo: t.paths.settingsRepo,
+      cliToken: token,
+    });
+    const post = (model: unknown) =>
+      app.request("/api/cli/model", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ project: "app", card: "APP-1", model }),
+      });
+    const pin = { runtime: "fake", model: "fake" };
+    expect((await post(pin)).status).toBe(200);
+    expect(t.backend.cards.get("app/APP-1")?.modelOverride).toEqual(pin);
+    expect((await post(null)).status).toBe(200);
+    expect(t.backend.cards.get("app/APP-1")?.modelOverride).toBeUndefined();
+    expect((await post({ runtime: "fake", model: "nope" })).status).toBe(400);
+  });
+
+  it("refuses a model the runtime does not offer", async () => {
+    const { send } = await modelSetup();
+    expect((await send("PUT", { runtime: "fake", model: "nope" })).status).toBe(400);
   });
 });

@@ -87,13 +87,13 @@ describe("a fang proves its work before the pull request", () => {
     }
   });
 
-  it("is told of a failing check in its session, and no review starts before it passes", async () => {
+  it("is told of a failing check in its session, as a finding of the review that ran beside it", async () => {
     const t = proofSetup([COMPLETE], [false]);
     await t.run();
     expect(t.heard[1]).toContain("`lint` of the root package fails");
     expect(t.heard[1]).toContain("unused variable");
     expect(t.checks).toEqual(["run lint", "run lint"]);
-    expect(t.chewed()).toBe(1);
+    expect(t.bodies).toHaveLength(1);
     expect(t.status()).toBe("done");
   });
 

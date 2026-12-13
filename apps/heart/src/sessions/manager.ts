@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
   AttemptState,
@@ -7,6 +7,7 @@ import type {
   ChatMessage,
   ChatMode,
   Effort,
+  ModelOverride,
   Risk,
   Role,
   RuntimeId,
@@ -15,7 +16,9 @@ import type {
   SessionState,
   Tier,
 } from "@boros/shared";
+import { EXECUTOR_ROLES, supportsEffort, TIERS } from "@boros/shared";
 import { z } from "zod";
+import { Archive, archiveIn, type Filed } from "../archive/archive";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import { inspects } from "../inspector/registry";
@@ -47,8 +50,12 @@ import { type CallContext, type CallOutcome, type Phase, UsageLedger } from "../
 import { type ModelPerformance, modelPerformance } from "../usage-metrics";
 import { availabilityCause, Cooldowns, type Unavailable } from "./availability";
 import { ChatStore } from "./chats";
+import { PromptSizes, promptParts } from "./prompt-size";
 import { withQuestions } from "./protocol";
 import { DeferredAgent, StartLimiter } from "./start-limiter";
+
+/** The id under which a card's pinned model rests after an availability failure. */
+const pinId = (pin: ModelOverride) => `pin:${pin.runtime}:${pin.model}`;
 
 export interface StartSession {
   project: string | null;
@@ -68,11 +75,21 @@ export interface StartSession {
   /** Folders this session must not read on top of the usual ones (an eval case's source repository, ADR 0034). */
   hiddenDirs?: string[];
   override?: { runtime: RuntimeId; tier: Tier };
+  /**
+   * The model the user pinned for the card (UI-50): the session starts on it instead of the routing matrix's pick.
+   * When its runtime is off or not installed here, or the AI is resting, the matrix decides and the session's log says so.
+   */
+  modelOverride?: ModelOverride;
   /** A review: prefer an AI of another family than this one, the author's, when its row alternates (ADR 0056). */
   avoidFamily?: string | null;
   resume?: string;
   /** Start again an existing session (a head chat after a restart or a model switch): same id, same history. */
   id?: string;
+  /**
+   * False: none of boros's inspector tools, even for a kind that has them (a scope narrowing answers from what its
+   * question quotes, FIX-234).
+   */
+  inspector?: false;
 }
 
 export interface TurnResult {
@@ -118,6 +135,9 @@ export interface FailOver {
   until: Date;
 }
 
+/** Who started a turn: the user's own message, or the heart (a detector, a command's report, an interview). */
+export type TurnSource = "user" | "heart";
+
 interface Live {
   info: SessionInfo;
   agent: AgentSession;
@@ -126,6 +146,8 @@ interface Live {
   waiters: Array<(r: TurnResult) => void>;
   buffer: string;
   tokens: number;
+  /** Whether the session's first model call was seen in this process (its input tokens are kept once, HEART-179). */
+  firstCallSeen?: boolean;
   /** Loop detection: the last tool call and how many times in a row it repeated. */
   lastTool: string;
   repeats: number;
@@ -187,10 +209,37 @@ export interface Reattached {
   turn: Promise<TurnResult> | null;
 }
 
+/** Sessions archived and pruned at once (HEART-162). */
+const PRUNE_BATCH = 200;
+
+/** The id a transcript line's message carries, or "" for a line that is not one. */
+function messageId(line: string): string {
+  try {
+    const parsed: unknown = JSON.parse(line);
+    return typeof parsed === "object" && parsed !== null && "id" in parsed && typeof parsed.id === "string"
+      ? parsed.id
+      : "";
+  } catch {
+    // Not JSON (a line cut short): kept as it is in the archive.
+    return "";
+  }
+}
+
 const supervisedKey = (id: string) => `supervised:${id}`;
 const lostKey = (id: string) => `session-lost:${id}`;
 
 /** What a session's work is, unless the heart says otherwise. A head's chat about a card is its interview. */
+/** The role a session of a kind plays when its stored row has none. */
+const ROLE_OF: Record<SessionKind, Role> = {
+  head: "head",
+  global: "head",
+  fang: "fang",
+  chew: "chew",
+  rescue: "rescue",
+  research: "planning",
+  judge: "judge",
+};
+
 const PHASE_OF: Record<SessionKind, Phase> = {
   head: "plan",
   global: "plan",
@@ -213,6 +262,10 @@ export class SessionManager {
   private live = new Map<string, Live>();
   /** Sessions whose runtime refused to resume before anything was sent to them: their next send says so. */
   private refused = new Set<string>();
+  /** Who started each turn in progress, by the waiter of its result (HEART-133). */
+  private turnStarters = new WeakMap<(r: TurnResult) => void, TurnSource>();
+  /** Who started the turn of each session that last gave its result. */
+  private turnsEnded = new Map<string, TurnSource>();
   /** The project's head chats (ADR 0027). */
   readonly chats: ChatStore;
   /** Every model call of every session, with its cost. */
@@ -221,6 +274,10 @@ export class SessionManager {
   readonly cooldowns: Cooldowns;
   /** Admits every new session (HEART-167): `sessions.startsPerMinute` and `sessions.maxConcurrent`. */
   readonly limiter: StartLimiter;
+  /** Where transcripts and messages past the retention go before they are deleted (HEART-162). */
+  readonly archive: Archive;
+  /** The size of each session's fixed prompt, part by part (HEART-179). */
+  readonly promptSizes: PromptSizes;
 
   constructor(
     private readonly deps: {
@@ -241,10 +298,10 @@ export class SessionManager {
       /** Problems of the heart itself (a price table the provider disagrees with). */
       problem?: (error: Error) => void;
       /**
-       * The read-only inspector tools for a session of this project (ADR 0049); only heads, the judge and rescue get
-       * them.
+       * The inspector tools for a session of this project (ADR 0049); only heads, the judge and rescue get them. Heads
+       * also get action tools (HEART-133), bound to the session.
        */
-      inspector?: (project: string | null) => InspectorTool[];
+      inspector?: (project: string | null, session: { id: string; kind: SessionKind }) => InspectorTool[];
       /** The heart's API-key proxy (HEART-57): sessions on `apiKey` AIs get its URL and a token of their own. */
       apiKeys?: ApiKeyGate;
       /**
@@ -255,6 +312,11 @@ export class SessionManager {
       lost?: (info: SessionInfo, why: string) => void;
       /** Supervises the turns of fangs, chews and judges (HEART-122). Absent, turns are not supervised. */
       supervision?: SessionSupervision;
+      /**
+       * Where transcripts and messages past the retention go before they are deleted (HEART-162). Default: the
+       * archive of the state folder, on when `archive.enabled`, reporting failures as problems.
+       */
+      archive?: Archive;
       now?: () => Date;
     },
   ) {
@@ -262,7 +324,16 @@ export class SessionManager {
       for (const live of [...this.live.values()])
         if (live.supervised) this.markLost(live.info.id, "the session supervisor stopped");
     });
+    this.archive =
+      deps.archive ??
+      new Archive({
+        dir: archiveIn(dirname(deps.transcriptsDir)),
+        enabled: () => deps.settings.get().archive.enabled,
+        report: (e) => (deps.problem ? deps.problem(e) : deps.warn?.(e.message)),
+        now: deps.now,
+      });
     this.chats = new ChatStore(deps.db, () => this.now());
+    this.promptSizes = new PromptSizes(deps.db, () => this.clock());
     this.cooldowns = new Cooldowns(deps.db, () => this.clock());
     this.ledger = new UsageLedger({
       db: deps.db,
@@ -328,6 +399,53 @@ export class SessionManager {
     });
   }
 
+  /**
+   * The card's pinned model (UI-50) as a session starts on it: usable when its runtime is on, installed here and (for
+   * an executor) isolated, and no catalogue AI of that model rests. Otherwise a note says why the matrix decides.
+   */
+  private pinnedModel(spec: StartSession): {
+    usable: boolean;
+    chosen: ResolvedRole;
+    note: string | null;
+  } | null {
+    const pin = spec.modelOverride;
+    if (!pin) return null;
+    const settings = this.deps.settings.get();
+    const config = settings.runtimes[pin.runtime];
+    const effort = pin.effort && supportsEffort(pin.runtime) ? pin.effort : null;
+    // The pinned model rests under its own id, so a failure of it sends the work to the matrix (failOver).
+    const ai = pinId(pin);
+    const chosen: ResolvedRole = {
+      ai,
+      family:
+        settings.ais.find((e) => e.runtime === pin.runtime && e.model === pin.model)?.family ?? pin.runtime,
+      runtime: pin.runtime,
+      tier: TIERS.find((t) => config.tiers[t] === pin.model) ?? "standard",
+      model: pin.model,
+      effort,
+      sameFamily: false,
+    };
+    let why: string | null = null;
+    if (!config.enabled) why = `the ${pin.runtime} runtime is off`;
+    else if (!this.deps.adapters[pin.runtime]) why = `${pin.runtime} is not installed on this Mac`;
+    else if (EXECUTOR_ROLES.includes(spec.role) && !(this.deps.isolated ?? (() => true))(pin.runtime))
+      why = `${pin.runtime} has not passed the isolation test`;
+    else if (
+      this.cooldowns.cooling(ai) ||
+      settings.ais.some(
+        (e) => e.runtime === pin.runtime && e.model === pin.model && this.cooldowns.cooling(e.id),
+      )
+    )
+      why = `${pin.model} rests after an availability failure`;
+    return {
+      usable: why === null,
+      chosen,
+      note: why
+        ? `The card pins \`${pin.model}\` on ${pin.runtime}, which cannot take it (${why}): the routing matrix decides.`
+        : null,
+    };
+  }
+
   /** The AI of the matrix for a session: the first usable link of its chain that is not resting. */
   private routeFor(spec: StartSession): ResolvedRole {
     return toResolved(this.deps.settings.get(), this.cellFor(spec));
@@ -339,6 +457,9 @@ export class SessionManager {
     until: Date,
     cause: AvailabilityCause,
   ): void {
+    // A model pinned by a card is not in the catalogue: it rests under its own id.
+    this.cooldowns.rest(route.ai, until);
+    this.deps.db.kvSet(`${REST_CAUSE}${route.ai}`, cause);
     for (const e of this.deps.settings.get().ais)
       if (e.id === route.ai || (e.runtime === route.runtime && e.model === route.model)) {
         this.cooldowns.rest(e.id, until);
@@ -409,9 +530,10 @@ export class SessionManager {
   /** `readmit`: the same session again (a fail-over, a resume in place), which keeps its admission. */
   private open(spec: StartSession, readmit: boolean): SessionInfo {
     const settings = this.deps.settings.get();
-    const cell = spec.override ? null : this.cellFor(spec);
+    const pinned = spec.override ? null : this.pinnedModel(spec);
+    const cell = spec.override || pinned?.usable ? null : this.cellFor(spec);
     if (cell) this.restUninstalled(cell);
-    const route = cell ? toResolved(settings, cell) : null;
+    const route = cell ? toResolved(settings, cell) : pinned?.usable ? pinned.chosen : null;
     // A switch to another runtime or tier picks that tier's model at the runtime's default effort.
     const chosen = spec.override
       ? {
@@ -470,7 +592,9 @@ export class SessionManager {
       sandbox,
       ...(spec.resume ? { resume: spec.resume } : {}),
       allowWebSearch: spec.allowWebSearch,
-      ...(inspects(spec.kind) && this.deps.inspector ? { inspector: this.deps.inspector(spec.project) } : {}),
+      ...(inspects(spec.kind) && spec.inspector !== false && this.deps.inspector
+        ? { inspector: this.deps.inspector(spec.project, { id: info.id, kind: spec.kind }) }
+        : {}),
     };
     // Inspector tools still run in the heart's process: the supervisor relays the agent's calls to the attached heart.
     const supervisor = this.deps.supervisor;
@@ -515,7 +639,9 @@ export class SessionManager {
     if (route) this.keepRoute(info.id, route);
     this.refused.delete(info.id);
     this.live.set(info.id, live);
-    const note = cell ? this.routingNote(cell) : null;
+    const note =
+      [pinned?.note ?? null, cell ? this.routingNote(cell) : null].filter((n) => n !== null).join(" ") ||
+      null;
     const previous = spec.id ? this.load(spec.id) : undefined;
     if (previous) {
       // The same session again: its history stays, its cost and start carry on.
@@ -548,6 +674,7 @@ export class SessionManager {
         info.startedAt,
       );
     }
+    if (!readmit && !previous) this.measurePrompt(info, spec, options.inspector ?? []);
     // A supervised session the supervisor runs: kept once its runtime starts, so a restart attaches to it again.
     const supervise = () => {
       if (!live.supervised) return;
@@ -580,6 +707,29 @@ export class SessionManager {
     }
     void this.pump(live);
     return info;
+  }
+
+  /**
+   * Record the approximate size of each part of the session's fixed prompt the heart controls (HEART-179). Measuring
+   * never stops a session: a failure is reported and the session goes on.
+   */
+  private measurePrompt(info: SessionInfo, spec: StartSession, tools: InspectorTool[]): void {
+    try {
+      const parts = promptParts({
+        instructions: spec.instructions,
+        cwd: spec.cwd,
+        skillDirs: spec.skillDirs,
+        tools,
+      });
+      this.promptSizes.record(
+        { id: info.id, project: info.project, kind: info.kind, role: info.role },
+        parts,
+      );
+    } catch (e) {
+      this.deps.warn?.(
+        `could not measure the prompt of session ${info.id}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
   }
 
   /**
@@ -675,8 +825,8 @@ export class SessionManager {
       info,
       agent: supervisor.attach(
         info.id,
-        inspects(saved.spec.kind) && this.deps.inspector
-          ? this.deps.inspector(saved.spec.project)
+        inspects(saved.spec.kind) && saved.spec.inspector !== false && this.deps.inspector
+          ? this.deps.inspector(saved.spec.project, { id: info.id, kind: saved.spec.kind })
           : undefined,
       ),
       spec: saved.spec,
@@ -915,12 +1065,12 @@ export class SessionManager {
     from: "user" | "heart" = "user",
     facts?: string,
   ): Promise<TurnResult> {
-    const turn = this.sendOnce(sessionId, text, from, facts);
+    const turn = this.sendOnce(sessionId, text, from, facts, from);
     const supervision = this.deps.supervision;
     const live = this.live.get(sessionId);
     if (!supervision || !live || !isSupervised(live.info.kind, this.chats.get(sessionId)?.info.kind))
       return turn;
-    const host = this.hostFor(sessionId, facts ? `${facts}\n\n---\n\n${text}` : text);
+    const host = this.hostFor(sessionId, facts ? `${facts}\n\n---\n\n${text}` : text, from);
     // Time in the start limiter's queue is not the agent's: its supervision begins once its runtime starts.
     const admission = live.admission;
     if (admission) return admission.then(() => supervision.turn(host, turn));
@@ -941,13 +1091,14 @@ export class SessionManager {
   }
 
   /** What the session supervision drives a turn of this session with (HEART-122). */
-  private hostFor(sessionId: string, prompt: string): TurnHost {
+  private hostFor(sessionId: string, prompt: string, source: TurnSource): TurnHost {
     // Kept for a resume after the runtime's stream ended, which drops the session from the live ones.
     let known = this.live.get(sessionId);
     return {
       sessionId,
       prompt,
-      send: (text) => this.sendOnce(sessionId, text, "heart"),
+      // The supervision's own message goes on with the turn: it is still the turn of whoever started it.
+      send: (text) => this.sendOnce(sessionId, text, "heart", undefined, source),
       interrupt: () => this.interrupt(sessionId),
       resume: () => {
         const resumed = this.resumeInPlace(sessionId, known);
@@ -1035,12 +1186,24 @@ export class SessionManager {
     return result;
   }
 
-  /** One turn of the session, unsupervised. */
+  /**
+   * Who started a turn of the session (HEART-133): the turn in progress (`running`, what a tool called in it belongs
+   * to) or the one that last gave its result (`ended`, what its reply belongs to). Recorded when the turn is sent, so
+   * no message kept in the chat meanwhile changes it; null when this process saw no such turn start.
+   */
+  turnSource(sessionId: string, which: "running" | "ended"): TurnSource | null {
+    if (which === "ended") return this.turnsEnded.get(sessionId) ?? null;
+    const waiter = this.live.get(sessionId)?.waiters[0];
+    return (waiter && this.turnStarters.get(waiter)) ?? null;
+  }
+
+  /** One turn of the session, unsupervised. `source`: who started the turn this message belongs to. */
   private sendOnce(
     sessionId: string,
     text: string,
     from: "user" | "heart" = "user",
     facts?: string,
+    source: TurnSource = from,
   ): Promise<TurnResult> {
     // Nothing reaches a runtime that refused to resume the session: the caller starts a fresh one.
     if (this.refused.delete(sessionId))
@@ -1053,7 +1216,10 @@ export class SessionManager {
     this.deps.apiKeys?.takeRejected(sessionId);
     live.idle = false;
     this.setState(live, "running");
-    const done = new Promise<TurnResult>((resolve) => live.waiters.push(resolve));
+    const done = new Promise<TurnResult>((resolve) => {
+      this.turnStarters.set(resolve, source);
+      live.waiters.push(resolve);
+    });
     const message = facts ? `${facts}\n\n---\n\n${text}` : text;
     const check = live.keyCheck;
     if (!check) live.agent.send(message);
@@ -1124,6 +1290,7 @@ export class SessionManager {
   }
 
   private forget(sessionId: string): void {
+    this.turnsEnded.delete(sessionId);
     this.deps.db.run("DELETE FROM kv WHERE key = ?", supervisedKey(sessionId));
   }
 
@@ -1162,26 +1329,74 @@ export class SessionManager {
 
   /**
    * Delete transcripts older than the retention (decision 47), files and stored messages; returns the files removed.
-   * Card reports live on the issues. The janitor runs it every hour.
+   * With the archive on (HEART-162), each session's messages and transcript are appended to it first, and what it
+   * could not take is not deleted. Card reports live on the issues. The janitor runs it every hour.
    */
   pruneTranscripts(): string[] {
     const days = this.deps.settings.get().transcripts.retentionDays;
     const cutoff = (this.deps.now ?? (() => new Date()))().getTime() - days * 86_400_000;
-    const removed: string[] = [];
+    const files = new Map<string, string>();
     if (existsSync(this.deps.transcriptsDir))
       for (const f of readdirSync(this.deps.transcriptsDir)) {
         const p = join(this.deps.transcriptsDir, f);
-        if ((statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? cutoff) < cutoff) {
-          rmSync(p, { force: true });
-          removed.push(p);
-        }
+        if ((statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? cutoff) < cutoff)
+          files.set(f.replace(/\.jsonl$/, ""), p);
       }
     const cutoffIso = new Date(cutoff).toISOString();
-    this.deps.db.run(
-      "DELETE FROM messages WHERE session_id IN (SELECT id FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?)",
-      cutoffIso,
+    if (!this.archive.enabled()) {
+      for (const p of files.values()) rmSync(p, { force: true });
+      this.deps.db.run(
+        "DELETE FROM messages WHERE session_id IN (SELECT id FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ?)",
+        cutoffIso,
+      );
+      return [...files.values()];
+    }
+    const ended = new Map(
+      this.deps.db
+        .all<Record<string, unknown>>(
+          "SELECT * FROM sessions WHERE ended_at IS NOT NULL AND ended_at < ? AND EXISTS (SELECT 1 FROM messages WHERE session_id = sessions.id)",
+          cutoffIso,
+        )
+        .map((row) => [String(row.id), row]),
     );
+    const ids = [...new Set([...ended.keys(), ...files.keys()])];
+    const removed: string[] = [];
+    for (let i = 0; i < ids.length; i += PRUNE_BATCH) {
+      const batch = ids.slice(i, i + PRUNE_BATCH);
+      const records = batch.map((id) => this.archived(id, ended.get(id) ?? null, files.get(id)));
+      // Nothing the archive could not take is deleted; the next sweep tries again.
+      if (!this.archive.append(records)) break;
+      for (const id of batch) {
+        const file = files.get(id);
+        if (file) {
+          rmSync(file, { force: true });
+          removed.push(file);
+        }
+        if (ended.has(id)) this.deps.db.run("DELETE FROM messages WHERE session_id = ?", id);
+      }
+    }
     return removed;
+  }
+
+  /** One session's archive record: its row, its stored messages when it ended past the retention, its transcript. */
+  private archived(id: string, endedRow: Record<string, unknown> | null, file: string | undefined): Filed {
+    const session =
+      endedRow ??
+      this.deps.db.get<Record<string, unknown>>("SELECT * FROM sessions WHERE id = ?", id) ??
+      null;
+    const messages = endedRow
+      ? this.deps.db.all<{ id: string; role: string; text: string; at: string }>(
+          "SELECT id, role, text, at FROM messages WHERE session_id = ? ORDER BY at",
+          id,
+        )
+      : [];
+    const stored = new Set(messages.map((m) => m.id));
+    const transcript = file
+      ? readFileSync(file, "utf8")
+          .split("\n")
+          .filter((line) => line.trim() !== "" && !stored.has(messageId(line)))
+      : [];
+    return { type: "session", id, session, messages, transcript };
   }
 
   /**
@@ -1249,6 +1464,10 @@ export class SessionManager {
           this.account(live, () => {
             live.calls.push(this.ledger.record(this.callContext(live), e.call));
           });
+          if (!live.firstCallSeen) {
+            live.firstCallSeen = true;
+            this.account(live, () => this.promptSizes.firstCall(live.info.id, e.call.inputTokens));
+          }
           break;
         case "rate_limit":
           this.deps.usage.onRateLimit(live.info.runtime, e);
@@ -1367,7 +1586,8 @@ export class SessionManager {
       project,
       cardId: cardId ?? chatCard,
       phase: live.phase ?? (chatCard ? "interview" : PHASE_OF[kind]),
-      role: live.info.role,
+      // A row of a session stored without a role (older heart) still gets one, from its kind.
+      role: live.info.role || ROLE_OF[kind],
     };
   }
 
@@ -1417,6 +1637,9 @@ export class SessionManager {
   private resolve(live: Live, r: TurnResult): void {
     if (r.isError) this.markUnavailable(live);
     const w = live.waiters.shift();
+    const source = w && this.turnStarters.get(w);
+    if (source) this.turnsEnded.set(live.info.id, source);
+    else this.turnsEnded.delete(live.info.id);
     if (w)
       w({
         ...r,

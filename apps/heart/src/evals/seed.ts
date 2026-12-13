@@ -54,7 +54,8 @@ export interface SeedResult {
 export async function seedSuite(source: CaseSource): Promise<SeedResult> {
   const cards = await source.backend.listCards(source.project);
   const suite = await openSuite(source.evalsDir);
-  const present = new Set(suite.cases.map((c) => c.id));
+  // A card held as `problem-<card>` already counts once: seeding it again as `<card>` would count its task twice.
+  const present = new Set(suite.cases.map((c) => c.id.replace(/^problem-/, "")));
   const skipped: SeedResult["skipped"] = [];
   const skip = (e: unknown) => {
     if (!(e instanceof ExtractError)) throw e;

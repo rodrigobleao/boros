@@ -1,0 +1,8 @@
+maxQuestionsPerRound: 5
+# How many backlog interviews `lick all` keeps open at once: more when the judge answers (autonomous).
+maxParallel:
+  autonomous: 5
+  manual: 3
+# A failed action in an autonomous interview goes back to its head with the error this many times in a row; then
+# the interview leaves its slot and the digest says why.
+actionRetries: 2

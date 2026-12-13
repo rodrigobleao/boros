@@ -1,10 +1,18 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { Card, CardStatus, EventName, Project } from "@boros/shared";
+import {
+  type Card,
+  type CardStatus,
+  closesCardIssue,
+  type EventName,
+  type Project,
+  pullRequestTitle,
+} from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { Git, keptRef } from "../git";
+import { worktreeFolder } from "../provisioning/worktrees";
 import { parseScope } from "../scheduler/scope";
 import type { Instructions } from "../sessions/instructions";
 import type { SessionManager } from "../sessions/manager";
@@ -105,7 +113,7 @@ export class RescueService {
     const defaultBranch = await git.defaultBranch();
     const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
     const branch = `fix/${card.id}-rescue`;
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     await git.addWorktree(worktree, branch, base);
     // The whole repository may change: no card of it starts while the rescue is open.
     this.d.db.run(
@@ -171,8 +179,14 @@ export class RescueService {
           r.card,
           r.branch,
           r.defaultBranch,
-          `fix(${r.card.id}): ${r.card.title}`,
-          `Closes #${r.card.issue?.number ?? "?"}\n\nRescue session started and shipped by the user (ADR 0014).\n\nChanged: ${changed.join(", ")}`,
+          pullRequestTitle({ type: "fix", title: r.card.title }),
+          [
+            closesCardIssue(project, r.card),
+            "Rescue session started and shipped by the user (ADR 0014).",
+            `Changed: ${changed.join(", ")}`,
+          ]
+            .filter((x) => x !== null)
+            .join("\n\n"),
         );
       }
       this.d.tell(r.project, r.sessionId, `Shipping: pull request ${r.pr.url}. The review is running.`);

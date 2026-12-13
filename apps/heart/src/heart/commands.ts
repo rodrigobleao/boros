@@ -1,10 +1,13 @@
-import type {
-  BiteAnswer,
-  CardStatus,
-  FeastState,
-  OperatorAction,
-  OperatorResult,
-  Project,
+import {
+  type BiteAnswer,
+  type Card,
+  type CardStatus,
+  type FeastState,
+  isAmbiguousCardRef,
+  type OperatorAction,
+  type OperatorResult,
+  type Project,
+  type Resolution,
 } from "@boros/shared";
 import type { Refuse } from "../events/system";
 import { eatLockedReason } from "../feast/economy";
@@ -214,15 +217,28 @@ export class HeartCommands {
 
   /**
    * Did the user ask for what the head does now in this chat (FIX-232)? True when the head's turn being acted on
-   * answers a message of the user's: the last message before the head's latest reply is the user's. A turn the
-   * heart started (a detector's wake-up, a command's report, an interview) answers a message of the heart's.
+   * answers a message of the user's. A turn the heart started (a detector's wake-up, a command's report, an
+   * interview) answers a message of the heart's.
+   *
+   * Who started a turn is what the session manager recorded when it was sent (HEART-133), never a guess from the
+   * chat: an action tool runs before the head's reply is kept, and the heart's own notes (a failed, refused or
+   * skipped action) land in the chat between the actions of one turn. `turn` says which turn is acted on: the one
+   * that `ended` (its reply's blocks) or the one `running` (a tool called in it). A batch asks once, when it opens,
+   * and keeps the answer for all its actions, also across a restart.
    */
-  userAskedIn(this: Heart, sessionId: string | undefined): boolean {
+  userAskedIn(this: Heart, sessionId: string | undefined, turn: "ended" | "running" = "ended"): boolean {
     if (!sessionId) return false;
+    const ended = this.sessions.turnSource(sessionId, "ended");
+    if (turn === "running") {
+      // No turn of this process to go by (boros restarted under it): the eat state stays as the user left it.
+      return (this.sessions.turnSource(sessionId, "running") ?? ended) === "user";
+    }
+    if (ended) return ended === "user";
+    // A reply of before a restart: the message before the head's latest reply, its tool calls aside.
     const messages = this.sessions.messages(sessionId);
     let i = messages.length - 1;
     while (i >= 0 && messages[i]?.role !== "assistant") i--;
-    while (i >= 0 && messages[i]?.role === "assistant") i--;
+    while (i >= 0 && (messages[i]?.role === "assistant" || messages[i]?.role === "tool")) i--;
     return i >= 0 && messages[i]?.role === "user";
   }
 
@@ -342,14 +358,21 @@ export class HeartCommands {
     const cards = await this.cards(project);
     // With main red, its fix is the next card (FIX-110).
     const fix = cards.find((c) => c.status === "ready" && this.mainFixes(project.slug).includes(c.id));
-    const target = arg
-      ? cards.find((c) => c.id === arg.replace(/^#/, ""))
-      : (fix ?? this.pick(cards, () => true));
-    if (!target && arg)
+    // The card may be named by its id, `#12`, `repo#12` or an old `AREA-N` id (boros#891); `#APP-1` still works.
+    const exact = arg ? cards.find((c) => c.id === arg.replace(/^#/, "")) : undefined;
+    const named: Resolution<Card> | null = exact
+      ? { ok: true, card: exact }
+      : arg
+        ? this.cardByRef(project.slug, cards, arg)
+        : null;
+    if (named && !named.ok)
       return refused(
         null,
-        `${arg} is not a card of ${project.slug}. Check the id on the board or with rattle, then bite it again.`,
+        arg && isAmbiguousCardRef(cards, arg)
+          ? `${named.reason}, then bite it again.`
+          : `${arg} is not a card of ${project.slug}. Check the id on the board or with rattle, then bite it again.`,
       );
+    const target = named ? named.card : (fix ?? this.pick(cards, () => true));
     if (!target) {
       const safety = this.safetyHold(project.slug, false);
       if (safety) return refused(null, `No card can start: ${safety}.`);
@@ -413,8 +436,9 @@ export class HeartCommands {
       );
     if (this.editing.has(`${project.slug}/${id}`))
       return deferred(`${id} is being edited: it starts once the edit is saved.`, "once its edit is saved");
-    // An open circuit breaker holds new cards until its half-open try (HEART-36).
-    const safety = this.safetyHold(project.slug, false);
+    // An open circuit breaker holds the cards it concerns until its half-open try (HEART-36); the card-level hold
+    // lets through the cards its scoped hold and its own fix card do not cover (FIX-249, FIX-265, FIX-266).
+    const safety = this.safetyHoldCard(target, false, this.readyCached(project.slug));
     if (safety)
       return deferred(
         `${id} cannot start: ${safety}. It starts once the breaker lets cards through again (or close it: POST /api/safety/breakers/${project.slug}/close).`,

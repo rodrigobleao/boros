@@ -136,7 +136,23 @@ export class RunnerParking {
    * refused again within a minute LOOP_CAP times in a row return "loop"; a reset more than a day away parks the card
    * (throws QuotaParked). Only the first pause of a refusal is notified.
    */
-  async waitForQuota(
+  waitForQuota(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    quota: { window: "session" | "weekly"; resetsAt: string | null },
+    refused: { first: boolean; turnMs: number; tokens: number },
+  ): Promise<"resumed" | "cancelled" | "loop"> {
+    // The pause is a phase of its own (HEART-165); whatever phase is open ends for it and starts again after.
+    return this.inPhase(project, card, "quota", sessionId, () =>
+      this.holdForQuota(project, card, sessionId, worktree, quota, refused),
+    );
+  }
+
+  /** The wait of `waitForQuota`. */
+  async holdForQuota(
     this: CardRunner,
     project: Project,
     card: Card,

@@ -40,8 +40,7 @@ const waitedKey = (project: string, card: string): string => `waited:${project}/
 export class RunnerFindings {
   /**
    * What is still missing before the pull request (HEART-115): criteria the report's map does not cover with a test in
-   * the tree, and lint or typecheck of a touched package failing in the heart's own run. The commit being proved is
-   * HEAD: anything the checks write is thrown away.
+   * the tree. The heart's own lint and typecheck run later, beside the review (HEART-170): see `quickCheck`.
    */
   async proveWork(
     this: CardRunner,
@@ -49,33 +48,47 @@ export class RunnerFindings {
     card: Card,
     sessionId: string,
     worktree: string,
-    changed: string[],
     report: FangReport,
-  ): Promise<{ missing: string[]; failures: string[]; entries: ProofEntry[] }> {
-    const git = new Git(worktree);
+  ): Promise<{ missing: string[]; entries: ProofEntry[] }> {
     const map =
       report.criteria === undefined
         ? { entries: [], problems: [] }
-        : await checkCriteria(git, card.acceptance, report.criteria);
-    const exec = this.d.lockfileExec ?? sandboxedCheckExec(this.d.settings.get(), worktree);
-    const checks = await quickChecks(worktree, changed, exec);
-    if ((await git.run("status", "--porcelain")) !== "") {
-      await git.run("checkout", "--", ".");
-      await git.run("clean", "-fdq");
-    }
+        : await checkCriteria(new Git(worktree), card.acceptance, report.criteria);
     if (report.criteria === undefined)
       this.d.tell(
         project.slug,
         sessionId,
         "Warning: the report has no `criteria` map, so no test is checked against the acceptance criteria.",
       );
+    return { missing: map.problems, entries: map.entries };
+  }
+
+  /**
+   * Run lint and typecheck of the packages `changed` touches, on the commit at HEAD (HEART-115). It runs while the
+   * pull request is open and under review (HEART-170), so it never delays them. Resolves with the failures; anything
+   * the checks write is thrown away.
+   */
+  async quickCheck(
+    this: CardRunner,
+    project: Project,
+    sessionId: string,
+    worktree: string,
+    changed: string[],
+  ): Promise<string[]> {
+    const git = new Git(worktree);
+    const exec = this.d.lockfileExec ?? sandboxedCheckExec(this.d.settings.get(), worktree);
+    const checks = await quickChecks(worktree, changed, exec);
+    if ((await git.run("status", "--porcelain")) !== "") {
+      await git.run("checkout", "--", ".");
+      await git.run("clean", "-fdq");
+    }
     if (checks.skipped.length > 0)
       this.d.tell(
         project.slug,
         sessionId,
-        `Warning: not checked by boros before the pull request (CI still is): ${checks.skipped.join("; ")}`,
+        `Warning: not checked by boros (CI still is): ${checks.skipped.join("; ")}`,
       );
-    return { missing: map.problems, failures: checks.failures, entries: map.entries };
+    return checks.failures;
   }
 
   /**

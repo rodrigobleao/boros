@@ -1,4 +1,6 @@
-# boros defaults — the single source of every tunable value.
+# boros defaults — every tunable value. The source is brain/defaults.d, one file per settings section (ADR 0080):
+# edit a value there and mirror it here. This file is the sections assembled, kept for the code and tests that still
+# read it whole; defaults-loader.test.ts fails while the two differ.
 # Your changes go to boros-settings/settings.yaml (edited from the Settings page) and override these.
 # Safety rules are intentionally NOT here: merges one at a time, the Constitution, write scopes.
 
@@ -112,10 +114,11 @@ routing:
       medium: null
       high: [claude-sonnet]
       alternateFamily: false
-    # Low- and medium-risk reviews stay on opus; high-risk reviews go to Codex first once it is enabled.
+    # Reviews, and the verifier of their blocking findings, follow the card's risk (HEART-171): low-risk ones go to
+    # the cheaper sonnet, medium-risk ones stay on opus, high-risk ones go to Codex first once it is enabled.
     chew:
       default: [claude-opus, codex, opencode]
-      low: null
+      low: [claude-sonnet, codex, opencode]
       medium: null
       high: [codex, claude-opus]
       alternateFamily: true
@@ -137,12 +140,19 @@ routing:
     # (HEART-112): it gets every review's findings, then a normal review decides. Never a fourth round.
     rescue:
       { default: [claude-fable, claude-opus], low: null, medium: null, high: null, alternateFamily: false }
+    # Narrowing a card's folder write scope to the files it needs, from their first lines and the card's text
+    # (FIX-234): a cheap model, with no tools.
+    scope:
+      { default: [claude-haiku, claude-sonnet], low: null, medium: null, high: null, alternateFamily: false }
 
 feast:
   stopAtUsage: 0.9
   autoResume: true
   # While work is paused for quota, try again this often: a provider may reset a window early.
   quotaRetryMinutes: 15
+  # A quota refusal whose reset clock time passed less than this many minutes ago is read as resetting now:
+  # the work tries again shortly, never a day later (FIX-253).
+  quotaResetGraceMinutes: 15
   shares: {}
   # Eat-locked project slugs: nothing turns their eat on until the slug is removed from this list (FIX-232).
   eatLocked: []
@@ -174,19 +184,28 @@ scheduler:
   # per window while cards keep starting. A critical fix, a rescue or a change to the update or recovery code applies
   # at the next safe point. 0 applies at once.
   updateBatchMinutes: 45
+  # A due self-update waits this long for a card in review or a merge while new cards keep starting; past it no new
+  # card or review round starts until the update applies, and reviews under way are checkpointed between rounds.
+  updateMaxWaitMinutes: 60
   # Optimistic concurrency: up to this many cards may write the same file at once; conflicts are resolved when the
   # later card merges (1: any overlap waits). Lockfiles and changelogs never block; migrations always do.
   sharedFileConcurrency: 2
   # More conflict rework than this share of the last 20 merges lowers the limit above by one; under half of it, it
   # goes back.
   maxConflictShare: 0.3
-  # Globs whose overlaps never block, besides lockfiles and changelogs.
-  mergeablePaths: []
+  # Globs whose overlaps never block, besides lockfiles and changelogs; `<repo>:<glob>` applies to that repository
+  # only. boros's settings registries only list sections, one file each (ADR 0080): cards adding sections share them.
+  mergeablePaths:
+    - boros:packages/shared/src/settings.ts
+    - boros:brain/defaults.yaml
   # Globs two cards never write at once, besides migrations.
   exclusivePaths: []
   # The most entries a Ready card's write scope may hold: create_cards and promote_card refuse a card above it, and a
   # Ready card above it is split by a replan session into chained cards under it before it starts.
   scopeCap: 20
+  # How many scope narrowings (a Ready card's folder write scope narrowed to the files it needs, by the scope role)
+  # run at once. Only cards about to start are narrowed; the others wait their turn.
+  scopeNarrowings: 2
   # Delivery waves (ADR 0066): when the lowest milestone with open work has fewer open cards than this, boros promotes
   # the next milestone's near-term backlog cards to Ready by itself. 0 never promotes a wave.
   wavePromoteAt: 3
@@ -269,6 +288,11 @@ transcripts:
   retentionDays: 30
   maskSecrets: true
 
+# What the retention above (and the event log's for system events) removes is first appended to a monthly file in
+# ~/.boros/archive, kept for analysis: the janitor never deletes it. Off, the retention deletes them as before.
+archive:
+  enabled: true
+
 # What boros may keep on disk (principle 9). Every hour the janitor removes leftovers (temp folders of ended
 # sessions, worktrees of done or cancelled cards, old transcripts) and rotates heart logs; over the budget it deletes
 # the oldest removable items first.
@@ -342,12 +366,17 @@ github:
 
 # boros's own releases (ADR 0042, numbering ADR 0061), numbered MAJOR.STABLE.DAILY: once a day after dailyAt (local
 # HH:MM) when main is green and has feat, fix, perf or breaking commits since the last vX.Y.Z tag, bumping the third
-# number; a rescue or a FIX card merged into boros is released at once the same way. A daily the heart ran
+# number. A fix or perf commit, or one touching apps/heart, on main since the last tag (merged by a card or not) makes a
+# patch release due: it waits patchBatchMinutes, then goes out once for every merge in the window; a rescue, a critical
+# card or a change to apps/heart/src/update/** or recovery releases at once (ADR 0078). A daily the heart ran
 # stableAfterHours without a rollback, a rescue, a failed boot or a red main becomes the next stable release (the
 # second number, same commit). Major changes only on the user's command.
 release:
   dailyAt: "18:00"
   stableAfterHours: 96
+  patchBatchMinutes: 60
+  # A release step (git, GitHub, the merge lock) running longer is abandoned and retried on the next tick.
+  stepTimeoutMinutes: 20
 
 # The eval suite of golden cases (ADR 0034): a private git repository no agent session can read or write.
 evals:
@@ -357,17 +386,25 @@ evals:
   # The project's checks, run by `sh -c` in an attempt's worktree before and after the hidden tests are copied in.
   checks: pnpm install --frozen-lockfile && pnpm check
 
-# The kill switch and the circuit breakers (HEART-36): a project's breaker opens after this many consecutive red CI
-# runs, cards blocked by exhausted review rounds, or cards blocked for ci_failed, review_exhausted or crash. While open,
-# no new card of the project starts; after the cool-down exactly one card starts (half-open): its merge closes the
-# breaker, its failure reopens it with double the cool-down, up to maxCoolDownMinutes.
+# The kill switch and the circuit breakers (HEART-36): only a systemic signal opens a project's breaker (FIX-248):
+# code failures (as the CI classifier calls them, not only known-flaky tests) on codeFailureCards distinct cards within
+# windowMinutes, the same failing test on sameFailureCards cards, or a red main. A card's repeated failures count
+# once; cancelled, superseded and infrastructure runs never count. While open, no new card of the project starts;
+# after the cool-down exactly one card starts (half-open): its merge closes the breaker, its failure reopens it with
+# double the cool-down, up to maxCoolDownMinutes. A red main opens it half-open at once: its critical fix is the try.
+# An open breaker is diagnosed (FIX-249): main read at its current commit decides the action, and a diagnosis main
+# cannot answer yet (CI pending, not run, unread) is tried again after diagnosisRetryMinutes. Once diagnosed, with
+# scopedHold on, only Ready cards whose write scope can touch the failing area are held, and the half-open try is the
+# smallest low-risk Ready card that touches it.
 safety:
   breakers:
-    redCiRuns: 3
-    reviewExhaustedCards: 2
-    blockedCards: 3
+    codeFailureCards: 3
+    sameFailureCards: 2
+    windowMinutes: 60
     coolDownMinutes: 30
     maxCoolDownMinutes: 240
+    scopedHold: true
+    diagnosisRetryMinutes: 10
 
 # The sweep ledger (HEART-108): a fang's small findings (documentation drift, cleanups) are recorded in the ledger
 # instead of becoming FIX cards. A bug, or a finding that blocks anything, always becomes a card. A finding in a
@@ -429,6 +466,13 @@ detectors:
   # this long with no automatic retry, quota pause or update pending: boros wakes the project's head (HEART-155).
   waitingOnHuman:
     minutes: 15
+  # A role's fixed prompt prefix (the parts boros controls: its instruction pieces, the project's rule files, skill
+  # listings, inspector tools) averaging more than pct percent over its average of the days before, counted over its
+  # sessions of the last recentHours: one heart.problem (HEART-179).
+  promptGrowth:
+    pct: 20
+    days: 7
+    recentHours: 24
 
 # Incidents (HEART-98): one open problem is one incident, opened from a detector's signal and deduplicated by its
 # key; a later occurrence raises its count. It is resolved only once its detector has stayed quiet for quietMinutes.
@@ -444,9 +488,10 @@ sessions:
   maxConcurrent: 4
 
 # The spend-rate alarm (HEART-168): when sessions that are not fangs raise the session (5-hour) window more than
-# windowPct points within `minutes`, or one of their roles spends more than roleUsdPerHour USD in an hour, boros raises
-# one time-sensitive heart.problem, pauses new sessions that are not fangs or chats (running ones finish) and wakes the
-# head. The window's level alone never fires it. The pause lifts by itself after coolMinutes, unless keep is true.
+# windowPct points within `minutes`, or one of their roles spends more than roleUsdPerHour USD in an hour for each card
+# under way (at least one; FIX-255), boros raises one time-sensitive heart.problem, pauses background sessions (scope
+# questions, research, sessions for no card or a card not under way; never what a card under way needs to finish) and
+# wakes the head. Spend still rising during the pause holds new card starts too. The window's level alone never fires it. The pause lifts by itself after coolMinutes, unless keep is true.
 spend:
   alarm:
     windowPct: 10
@@ -501,6 +546,216 @@ scope:
       - apps/heart/src/merge/**
       - apps/heart/src/pipeline/scope*.ts
       - packages/shared/src/settings.ts
+      - packages/shared/src/settings/**
+      - brain/defaults.d/**
       - apps/heart/src/update/**
       # The kill switch and the circuit breakers (HEART-36)
       - apps/heart/src/safety/**
+
+# Where a project's lessons go (HEART-178, ADR 0085). The lessons pull request writes each lesson into the area file
+# whose rule it matches best, `.claude/rules/lessons/<area>.md` with the area's `paths:` frontmatter (Claude Code loads
+# it only while an agent works on files under them), or into the always-loaded `general.md` when it names one of the
+# `general` words or matches no area. A lesson scores 2 for each path it names under an area's paths and 1 for each of
+# the area's words it holds; a tie goes to the first area. An area file gets a consolidation card once
+# consolidateAfter lessons were added to it since its last one, or once it holds more than maxLines lessons.
+lessons:
+  consolidateAfter: 10
+  maxLines: 80
+  # The rules of a project that has none of its own under `projects`.
+  defaults:
+    general: []
+    areas:
+      tests:
+        paths:
+          - "**/*.test.*"
+          - "**/*.spec.*"
+          - "**/test/**"
+          - "**/tests/**"
+        words:
+          - test
+          - tests
+          - fixture
+          - fixtures
+      ci:
+        paths:
+          - ".github/**"
+        words:
+          - CI
+          - workflow
+          - GitHub Actions
+  # A project's own rules, by project slug: they replace `defaults` for that project.
+  projects:
+    boros:
+      general:
+        - pnpm
+        - npx
+        - biome
+        - the sandbox
+        - agent sandbox
+        - fang sandbox
+        - fang's sandbox
+        - node_modules
+        - mktemp
+        - zsh
+        - wip commit
+        - boros restart
+        - boros restarts
+        - git diff
+        - git status
+        - git log
+        - uptime
+        - curl
+      areas:
+        heart-tests:
+          paths:
+            - apps/heart/src/**/*.test.ts
+            - apps/heart/test/**
+          words:
+            - heart.test.ts
+            - heart test
+            - heart tests
+            - heart-setup
+            - heart-setup.ts
+            - FakeScript
+            - FakeAdapter
+            - FakeIssues
+            - fake runtime
+            - fake head
+            - fake fang
+            - fake judge
+            - fake reviewers
+            - fake investigators
+            - until()
+            - setup()
+            - injected clock
+            - crash suite
+            - crash tests
+            - e2e
+            - MemoryBackend
+        scheduler:
+          paths:
+            - apps/heart/src/scheduler/**
+            - apps/heart/src/heart/scheduling.ts
+          words:
+            - scheduler
+            - planBatch
+            - pick()
+            - pickBatch
+            - lease
+            - leases
+            - sharedFileConcurrency
+            - decideParallelism
+            - tick
+            - bite
+            - eat
+            - freshScope
+        runner:
+          paths:
+            - apps/heart/src/pipeline/**
+          words:
+            - CardRunner
+            - runner
+            - retry
+            - retried
+            - rebase
+            - merge lock
+            - mergeLock
+            - review round
+            - reviewRound
+            - waitForChecks
+        sessions:
+          paths:
+            - apps/heart/src/sessions/**
+            - apps/heart/src/supervision/**
+            - apps/heart/src/runtimes/**
+          words:
+            - SessionManager
+            - session
+            - sessions
+            - supervisor
+            - supervision
+            - adapter
+            - runtime
+            - quota
+            - head
+            - heads
+            - judge
+            - inspector
+        github:
+          paths:
+            - apps/heart/src/github/**
+            - apps/heart/src/reconcile/**
+            - apps/heart/src/ci/**
+            - apps/heart/src/core/backend.ts
+            - .github/**
+          words:
+            - GitHub
+            - GitHubBackend
+            - CachedBackend
+            - CardsBackend
+            - CI
+        heart:
+          paths:
+            - apps/heart/src/**
+          words:
+            - Heart
+            - heart.ts
+            - recover()
+            - Updater
+            - janitor
+            - HeadAction
+            - head action
+            - mixin
+            - release
+            - digest
+            - event log
+            - events
+        ui:
+          paths:
+            - apps/ui/**
+          words:
+            - apps/ui
+            - UI
+            - DOM
+        settings:
+          paths:
+            - packages/shared/src/settings.ts
+            - packages/shared/src/settings/**
+            - brain/defaults.yaml
+            - brain/defaults.d/**
+            - apps/heart/src/settings/**
+          words:
+            - settings
+            - SettingsSchema
+            - defaults.yaml
+        shared:
+          paths:
+            - packages/shared/**
+          words:
+            - packages/shared
+            - CARD_STATUSES
+            - AUDITED_ACTIONS
+            - EventName
+        db:
+          paths:
+            - apps/heart/src/db/**
+          words:
+            - migration
+            - migrations
+        watchdog:
+          paths:
+            - apps/watchdog/**
+          words:
+            - watchdog
+        docs:
+          paths:
+            - docs/**
+            - brain/**
+          words:
+            - ADR
+            - changelog
+
+# Heart actions (HEART-157): a head or the operator restarts the heart, updates it, runs doctor or changes a setting.
+# A restart_heart within restartMinIntervalMinutes of the last one is refused with the next allowed time (0: never).
+operator:
+  restartMinIntervalMinutes: 60

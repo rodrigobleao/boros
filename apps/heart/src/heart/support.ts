@@ -4,6 +4,8 @@ import {
   type CardStatus,
   type Command,
   commandLine,
+  type DoctorResult,
+  type HeartAction,
   type OperatorAction,
   type RuntimeId,
 } from "@boros/shared";
@@ -54,6 +56,11 @@ export interface HeartDeps {
   github?: () => Promise<import("../github/github").GitHub>;
   /** Runtimes that passed `boros doctor`'s isolation test. */
   isolated?: (runtime: RuntimeId) => boolean;
+  /**
+   * Runs `boros doctor` and the runtimes' isolation test for run_doctor (HEART-157). Absent, the heart runs the real
+   * checks (tests replace them: the isolation test spends tokens).
+   */
+  doctor?: () => Promise<DoctorResult>;
   signals?: () => LoadSignals;
   now?: () => Date;
   /** Clone URL of a GitHub repository (tests point it to local folders). */
@@ -356,6 +363,8 @@ export function describeAction(action: HeadAction): string {
     }
     case "fetch_reference":
       return `Fetch ${action.github}@${action.ref}`;
+    case "create_spec":
+      return `Write the spec "${action.specs[0]?.title ?? ""}" in ${action.specs.map((s) => s.repo ?? "the project's repository").join(", ")}: one docs pull request per repository and one card per phase`;
     case "eat":
     case "bask":
     case "resume_quota":
@@ -365,6 +374,25 @@ export function describeAction(action: HeadAction): string {
     case "skip_interview":
     case "requeue_interview":
       return describeOperatorAction(action);
+    case "restart_heart":
+    case "update_heart":
+    case "run_doctor":
+    case "set_setting":
+      return describeHeartAction(action);
+  }
+}
+
+/** A heart action (HEART-157) in one line, with its reason: the undo log keeps it as the entry's summary. */
+export function describeHeartAction(action: HeartAction): string {
+  switch (action.action) {
+    case "restart_heart":
+      return `Restart the heart: ${action.reason}`;
+    case "update_heart":
+      return `Update the heart to the newest release: ${action.reason}`;
+    case "run_doctor":
+      return `Run boros doctor and the isolation test: ${action.reason}`;
+    case "set_setting":
+      return `Set ${action.path} to ${JSON.stringify(action.value)}: ${action.reason}`;
   }
 }
 
@@ -420,6 +448,19 @@ export const ADOPT = /^ADOPT-\d+$/;
 export const LESSONS = /^LESSONS-\d+$/;
 /** Cards the heart runs itself, never a fang. */
 export const HEART_CARD = /^(RESCUE|ADOPT|LESSONS)-\d+$/;
+
+/** A card by the ids it has had: its id, and the old id that is its alias once the card is read by issue reference. */
+type CardIds = { id: string; alias?: string | undefined };
+
+/** Whether the card's id or its alias matches (ADR 0035: `RESCUE-3` becomes the alias of `boros#12`). */
+function idMatches(re: RegExp, card: CardIds): boolean {
+  return re.test(card.id) || (card.alias !== undefined && re.test(card.alias));
+}
+export const isRescueCard = (card: CardIds): boolean => idMatches(RESCUE, card);
+export const isAdoptCard = (card: CardIds): boolean => idMatches(ADOPT, card);
+export const isLessonsCard = (card: CardIds): boolean => idMatches(LESSONS, card);
+/** A card the heart runs itself, by its id or its alias. */
+export const isHeartCard = (card: CardIds): boolean => idMatches(HEART_CARD, card);
 
 /** Statuses of a card that reaches its end without anyone acting: it may track a blocking bug. */
 export const RUNS_BY_ITSELF: ReadonlySet<CardStatus> = new Set<CardStatus>([

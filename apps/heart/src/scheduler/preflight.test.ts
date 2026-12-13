@@ -1,6 +1,6 @@
 import type { Card } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { describePreflight, preflight } from "./preflight";
+import { describePreflight, preflight, specHoldReason } from "./preflight";
 
 function card(p: Partial<Card> & { id: string }): Card {
   return {
@@ -98,5 +98,29 @@ describe("preflight", () => {
       card({ id: "A-3", dependsOn: ["A-2"], writeScope: ["src/auth/reset/**"] }),
     ]);
     expect(result.warnings).toEqual([]);
+  });
+});
+
+describe("specHoldReason", () => {
+  const spec = { dir: "specs/001-albums", phase: "US1" };
+
+  it("holds a spec-backed card whose spec is not on the default branch", () => {
+    expect(specHoldReason(card({ id: "APP-1", spec }), "missing")).toBe(
+      "its spec specs/001-albums is not on web's default branch yet: it starts once the spec's docs pull request merges",
+    );
+  });
+
+  it("holds a spec-backed card while it is not known whether its spec is there", () => {
+    expect(specHoldReason(card({ id: "APP-1", spec }), "unknown")).toBe(
+      "boros is checking whether its spec specs/001-albums is on web's default branch",
+    );
+  });
+
+  it("lets a spec-backed card start once its spec is on the default branch", () => {
+    expect(specHoldReason(card({ id: "APP-1", spec }), "merged")).toBeNull();
+  });
+
+  it("never holds a card without a spec", () => {
+    expect(specHoldReason(card({ id: "APP-1" }), "missing")).toBeNull();
   });
 });

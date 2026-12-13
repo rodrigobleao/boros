@@ -1,6 +1,7 @@
 import type { Card, FeastUpdate, Project } from "@boros/shared";
 import { clock } from "../connectivity/connectivity";
 import type { Heart } from "../heart";
+import { reviewsAtGate } from "../pipeline/runner/reviewing";
 import type { RunSample } from "../scheduler/estimate";
 import { anyOverlap, parseScope, type Scope } from "../scheduler/scope";
 
@@ -9,9 +10,15 @@ import { anyOverlap, parseScope, type Scope } from "../scheduler/scope";
  * meanwhile. The drain waits only for agent turns under way, never for cards to end (HEART-118).
  */
 export class HeartUpdateDrain {
-  /** Running cards in review: a restart cannot checkpoint them, so it waits for them. */
+  /**
+   * Running cards in review: a restart cannot checkpoint them, so it waits for them. Not those waiting at the turn
+   * gate between rounds: nothing of theirs runs, so they are checkpointed and resume after the restart (FIX-256,
+   * ADR 0084).
+   */
   inReview(this: Heart): string[] {
+    const waiting = reviewsAtGate(this.runner);
     return this.busyCards().filter((key) => {
+      if (waiting.has(key)) return false;
       const slash = key.indexOf("/");
       return this.cachedCard(key.slice(0, slash), key.slice(slash + 1))?.status === "review";
     });
@@ -67,8 +74,12 @@ export class HeartUpdateDrain {
     const drain = this.updater.drain();
     if (drain) return { state: "draining", applyAt: new Date(drain.deadline).toISOString(), merges: 0 };
     const batch = this.updater.batch();
-    if (!batch || this.updater.holding()) return null;
-    return { state: "batched", applyAt: new Date(batch.applyAt).toISOString(), merges: batch.merges };
+    if (this.updater.holding()) return null;
+    if (batch)
+      return { state: "batched", applyAt: new Date(batch.applyAt).toISOString(), merges: batch.merges };
+    // A heart running releases updates with the next release: a batched patch release is when it applies (FIX-230).
+    const patch = this.releases?.patchBatch();
+    return patch ? { state: "batched", applyAt: patch.applyAt.toISOString(), merges: patch.merges } : null;
   }
 
   /** A pending self-update: its batch window, or its drain; "" when none is due. */
@@ -79,7 +90,19 @@ export class HeartUpdateDrain {
     const waits = this.updater.waitingPastDeadline();
     if (waits)
       return `Update pending: it waits for ${waits.join(", ")}, past the drain deadline; new cards and interviews start meanwhile.`;
-    if (!this.updater.holding()) return "";
+    if (!this.updater.holding()) {
+      const patch = this.releases?.patchBatch();
+      if (patch)
+        return `patch release batched: goes out at ${clock(patch.applyAt)} (${patch.merges} merge${patch.merges === 1 ? "" : "s"}); cards keep starting meanwhile.`;
+      // A version boros refused stays a state of the update until a newer one runs (HEART-159).
+      const blocked = this.updater.blockedUpdate();
+      if (!blocked) return "";
+      const why = blocked.why ? ` (${blocked.why})` : "";
+      const running = blocked.running
+        ? ` boros keeps running ${blocked.running}`
+        : " boros keeps running its version";
+      return `Update blocked: ${blocked.name} was refused${why};${running} until a newer version installs and loads.`;
+    }
     const running = this.busyCards().length;
     const drain = this.updater.drain();
     if (running === 0 || !drain)

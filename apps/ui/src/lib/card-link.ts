@@ -18,7 +18,9 @@ export type LinkedInline =
  */
 const SKIP =
   /^[ \t]*(```|~~~)[\s\S]*?(?:^[ \t]*\1|(?![\s\S]))|(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\2(?!`)|https?:\/\/\S+/gm;
-const CARD_ID = /(?<![\p{L}\p{N}_/.-])[A-Z][A-Z0-9]*-\d+(?![\p{L}\p{N}_]|[-./][\p{L}\p{N}_])/gu;
+// An old `AREA-N` id, `repo#12`, or a bare `#12` (how a single-repo project's cards read).
+const CARD_ID =
+  /(?<![\p{L}\p{N}_/.#-])(?:[A-Z][A-Z0-9]*-\d+|[a-z0-9][a-z0-9-]*#\d+|#\d+)(?![\p{L}\p{N}_]|[-./][\p{L}\p{N}_])/gu;
 
 export function splitCardIds(text: string, exists: (id: string) => boolean): CardSegment[] {
   const skipped = [...text.matchAll(SKIP)].map((m) => [m.index, m.index + m[0].length] as const);
@@ -43,6 +45,9 @@ export function linkCardIds(nodes: Inline[], exists: (id: string) => boolean): L
     return [node];
   });
 }
+
+/** A card's id as the project shows it: `#12` in a single-repo project, `repo#12` otherwise; an old id as is. */
+export { displayCardRef as shownCardRef } from "@boros/shared";
 
 /** Where the board shows the card: what the link opens in a new tab. */
 export function cardHref(project: string, id: string): string {

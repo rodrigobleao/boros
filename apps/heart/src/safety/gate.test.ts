@@ -42,9 +42,9 @@ function newSafety(kv = new Map<string, string>()) {
     now: () => new Date("2026-12-10T10:00:00Z"),
     settings: () => ({
       breakers: {
-        redCiRuns: 3,
-        reviewExhaustedCards: 2,
-        blockedCards: 3,
+        codeFailureCards: 3,
+        sameFailureCards: 2,
+        windowMinutes: 60,
         coolDownMinutes: 30,
         maxCoolDownMinutes: 240,
       },

@@ -7,19 +7,27 @@ import {
   type CardDetails,
   type CardHistory,
   type CardMigration,
+  type CardModelResponse,
   type CardStatus,
+  Effort,
   type HistoryAttempt,
   isLegacyCardId,
+  type ModelCatalogueResponse,
+  type ModelOverride,
   normalizeCardPriority,
   type Project,
+  RUNTIMES,
 } from "@boros/shared";
 import { cardHistory } from "../attempts/history";
 import { Git } from "../git";
 import type { Heart } from "../heart";
 import { blockedWhy } from "../pipeline/recovery";
+import { worktreeFolder } from "../provisioning/worktrees";
 import type { CardVersions } from "../reconcile/cached-backend";
 import { parseScope } from "../scheduler/scope";
+import { recordStatusChange } from "../timeline/record";
 import { maskSecrets } from "../transcripts/mask";
+import { cardWaiting } from "./card-waiting";
 import { LESSONS, listedKey } from "./support";
 
 /** The card cache and card status changes: what the tick reads and every write goes through. */
@@ -99,6 +107,12 @@ export class HeartCards {
     const doneAt = this.doneTimes(project.slug);
     const ran = this.cardsThatRan(project.slug);
     const attempts = this.latestAttempts(project.slug);
+    const lastMessages = this.lastMessageTimes(project.slug);
+    const diagnosis = this.safety.breakers.diagnosis(project.slug);
+    const breaker =
+      diagnosis && (diagnosis.kind === "same_test" || diagnosis.kind === "main_red")
+        ? { ...diagnosis, cards: this.safety.breakers.counted(project.slug) }
+        : null;
     return cards.map((c) => {
       const place = c.status === "ready" ? places.get(c.id) : undefined;
       const done = c.status === "done" || c.status === "cancelled" ? doneAt.get(c.id) : undefined;
@@ -108,8 +122,19 @@ export class HeartCards {
           ? this.attemptNote(project.slug, c, attempt)
           : null;
       const running = c.status === "in_progress" || c.status === "review";
+      const lastAt = lastMessages.get(c.id) ?? attempt?.startedAt;
+      const waiting = running
+        ? cardWaiting({
+            card: c,
+            now: this.now().getTime(),
+            progressAt: lastAt ? Date.parse(lastAt) : null,
+            wait: this.cardWait(project.slug, c),
+            breaker,
+          })
+        : null;
       return {
         ...c,
+        ...(waiting ? { waiting } : {}),
         ...(place ? { startQueue: place } : {}),
         ...(hold && c.status === "ready" ? { startHold: hold } : {}),
         ...(done ? { doneAt: done } : {}),
@@ -165,6 +190,16 @@ export class HeartCards {
         { n: r.n, startedAt: r.started_at, open: r.ended_at === null, reason: r.reason },
       ]),
     );
+  }
+
+  /** When each card's sessions last said something, in one read (UI-54). */
+  lastMessageTimes(this: Heart, project: string): Map<string, string> {
+    const rows = this.d.db.all<{ card_id: string; at: string }>(
+      `SELECT s.card_id, MAX(m.at) AS at FROM sessions s JOIN messages m ON m.session_id = s.id
+       WHERE s.project = ? AND s.card_id IS NOT NULL GROUP BY s.card_id`,
+      project,
+    );
+    return new Map(rows.map((r) => [r.card_id, r.at]));
   }
 
   /** The last attempt's error, or why a blocked card is blocked; null when there is nothing to say. */
@@ -388,6 +423,79 @@ export class HeartCards {
       .map((r) => r.status);
   }
 
+  /** Every enabled AI with the models it offers (UI-51), grouped by AI; a runtime not installed here is left out. */
+  modelCatalogue(this: Heart): ModelCatalogueResponse {
+    const settings = this.d.settings.get();
+    const ais: ModelCatalogueResponse["ais"] = [];
+    for (const runtime of RUNTIMES) {
+      if (!settings.runtimes[runtime]?.enabled) continue;
+      const catalogue = this.d.adapters[runtime]?.catalogue?.();
+      if (!catalogue) continue;
+      ais.push({
+        runtime,
+        models: catalogue.models,
+        efforts: catalogue.supportsEffort ? [...Effort.options] : [],
+      });
+    }
+    return { ais };
+  }
+
+  /** The entry a card runs on: its pinned model, or `default` when the routing matrix decides. */
+  async cardModel(this: Heart, projectSlug: string, cardId: string): Promise<CardModelResponse> {
+    const project = this.projects.get(projectSlug);
+    const card = (await this.cards(project)).find((c) => c.id === cardId);
+    if (!card) throw new Error(`${project.slug} has no card ${cardId}`);
+    return { inUse: card.modelOverride ?? "default" };
+  }
+
+  /** Pin a model on a card, or remove its pin with `null`; the change is saved with the card. */
+  async setModelOverride(
+    this: Heart,
+    projectSlug: string,
+    cardId: string,
+    override: ModelOverride | null,
+  ): Promise<CardModelResponse> {
+    const project = this.projects.get(projectSlug);
+    const key = `${project.slug}/${cardId}`;
+    if (this.editing.has(key)) throw new Error(`another edit of ${cardId} is being saved: try again`);
+    this.editing.add(key);
+    try {
+      const card = (await this.cards(project)).find((c) => c.id === cardId);
+      if (!card) throw new Error(`${project.slug} has no card ${cardId}`);
+      if (card.status !== "backlog" && card.status !== "ready")
+        throw new Error(`${cardId} is ${card.status}: only backlog and Ready cards can change model`);
+      if (this.running.has(key)) throw new Error(`${cardId} is running: its model can no longer change`);
+      if (override) {
+        const entry = this.modelCatalogue().ais.find((a) => a.runtime === override.runtime);
+        if (!entry) throw new Error(`${override.runtime} is not enabled or not installed here`);
+        if (!entry.models.some((m) => m.id === override.model))
+          throw new Error(`${override.runtime} offers no model ${override.model}`);
+        if (override.effort && entry.efforts.length === 0)
+          throw new Error(`${override.runtime} takes no effort level`);
+      }
+      const { modelOverride: _old, ...rest } = card;
+      const updated: Card = override ? { ...rest, modelOverride: override } : rest;
+      await this.backend.updateCard(project, updated);
+      this.cacheCard(project.slug, updated);
+      await this.backend
+        .comment(
+          project,
+          updated,
+          override
+            ? `model pinned by the user: ${override.model} on ${override.runtime}`
+            : "model pin removed by the user",
+        )
+        .catch((e) => this.problem(e, `commenting on ${cardId}'s model`));
+      this.hub.publish(
+        { type: "card.updated", project: project.slug, cardId, status: updated.status },
+        project.slug,
+      );
+      return { inUse: override ?? "default" };
+    } finally {
+      this.editing.delete(key);
+    }
+  }
+
   /** A card and its live state, or null when there is no such project or card. */
   async cardDetails(this: Heart, projectSlug: string, cardId: string): Promise<CardDetails | null> {
     const project = this.projects.list().find((p) => p.slug === projectSlug);
@@ -418,6 +526,9 @@ export class HeartCards {
       this.writeCachedCard(project, c);
       this.syncLease(project, c);
       withIt?.();
+      // A status the card changed to without boros's own move (on GitHub, by a reconcile) ends one interval and starts
+      // the next at once (HEART-165); a change already logged by the caller records nothing.
+      recordStatusChange(this.events, project, c.id, was, c.status);
       this.d.db.raw.exec("RELEASE cache_card");
     } catch (e) {
       this.d.db.raw.exec("ROLLBACK TO cache_card; RELEASE cache_card");
@@ -545,10 +656,12 @@ export class HeartCards {
       card.id,
     ))
       ids.add(row.alias);
-    const found = [...ids].find((id) => existsSync(join(this.d.paths.worktrees, project.slug, id)));
+    const found = [...ids].find((id) =>
+      existsSync(join(this.d.paths.worktrees, project.slug, worktreeFolder(id))),
+    );
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo || found === undefined) return;
-    const worktree = join(this.d.paths.worktrees, project.slug, found);
+    const worktree = join(this.d.paths.worktrees, project.slug, worktreeFolder(found));
     try {
       // The branch the card's run recorded; without one (a rescue), the worktree's own branch names the work.
       const branch =

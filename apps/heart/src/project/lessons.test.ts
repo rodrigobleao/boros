@@ -1,6 +1,33 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { lessonsSection, type Settings } from "@boros/shared";
 import { describe, expect, it } from "vitest";
+import { git } from "../../test/heart-setup";
+import { tempDir } from "../../test/temp";
+import { type CardsBackend, MemoryBackend } from "../core/backend";
+import { CardIds } from "../db/card-ids";
 import { Db } from "../db/database";
-import { freshLessons, LessonStore, onlyHeartLessons } from "./lessons";
+import { GENERAL_LESSONS_FILE } from "./lesson-areas";
+import {
+  consolidationTitle,
+  freshLessons,
+  LESSONS_FILE,
+  LessonStore,
+  LessonsService,
+  onlyHeartLessons,
+  splitLessons,
+} from "./lessons";
+
+/** Lesson settings with one area, `db`, for lessons that name the database; 10 added lines or 20 lessons consolidate. */
+const LESSONS = lessonsSection.parse({
+  consolidateAfter: 10,
+  maxLines: 20,
+  defaults: { general: ["pnpm"], areas: { db: { paths: ["src/db/**"], words: ["db"] } } },
+  projects: {},
+});
+const LESSONS_CONSOLIDATE_AFTER = LESSONS.consolidateAfter;
+const DB_FILE = ".claude/rules/lessons/db.md";
 
 const HOUR = 60 * 60_000;
 
@@ -24,6 +51,8 @@ function store() {
 
 const DUE = [{ project: "app", repo: "web" }];
 
+const spawnGit = (cwd: string, args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8" });
+
 describe("deduplication of lessons", () => {
   it("keeps a lesson once, whatever its case, spacing and final period", () => {
     const s = store();
@@ -43,9 +72,9 @@ describe("deduplication of lessons", () => {
     const content = "# Lessons learned\n\n- Run the db first (APP-9)\n";
     const fresh = freshLessons(content, [
       { text: "run the db first.", card: "APP-1" },
-      { text: "run the db", card: "APP-1" },
+      { text: "run the formatter", card: "APP-1" },
     ]);
-    expect(fresh).toEqual([{ text: "run the db", card: "APP-1" }]);
+    expect(fresh).toEqual([{ text: "run the formatter", card: "APP-1" }]);
   });
 });
 
@@ -161,5 +190,307 @@ describe("onlyHeartLessons", () => {
     expect(
       onlyHeartLessons(diff("+- remember Y (APP-1)"), twice, file("# Lessons", "- remember Y (APP-1)")),
     ).toBe(true);
+  });
+});
+
+describe("near-duplicate lessons", () => {
+  const known = "# Lessons\n\n- Run the db container before the integration tests start (APP-1)\n";
+
+  it("drops a lesson whose words overlap a line by at least 0.6 and names the line", () => {
+    const { fresh, covered } = splitLessons(known, [
+      { text: "Run the db container before the integration tests", card: "APP-2" },
+      { text: "Never call tick from a listener", card: "APP-2" },
+    ]);
+    expect(fresh.map((l) => l.text)).toEqual(["Never call tick from a listener"]);
+    expect(covered).toEqual([
+      {
+        text: "Run the db container before the integration tests",
+        card: "APP-2",
+        line: "Run the db container before the integration tests start (APP-1)",
+      },
+    ]);
+  });
+
+  it("keeps a lesson that shares few words with every line", () => {
+    const lesson = { text: "Run the formatter before committing", card: "APP-2" };
+    expect(freshLessons(known, [lesson])).toEqual([lesson]);
+  });
+
+  it("drops a near-duplicate of an earlier lesson of the same batch", () => {
+    const a = { text: "Always mock the clock in scheduler tests", card: "APP-2" };
+    const b = { text: "Always mock the clock in the scheduler tests", card: "APP-3" };
+    expect(freshLessons(null, [a, b])).toEqual([a]);
+  });
+});
+
+describe("the lessons service", () => {
+  function service({ legacy = false }: { legacy?: boolean } = {}) {
+    const repo = tempDir("lessons-svc");
+    git(repo, "init", "-b", "main");
+    git(repo, "config", "user.email", "t@t");
+    git(repo, "config", "user.name", "t");
+    mkdirSync(join(repo, ".claude/rules/lessons"), { recursive: true });
+    const seed = "# Lessons\n\n- Run the db container before the integration tests start (APP-1)\n";
+    writeFileSync(join(repo, legacy ? LESSONS_FILE : DB_FILE), seed);
+    git(repo, "add", ".");
+    git(repo, "commit", "-m", "seed");
+    const project = { slug: "app", name: "App", repos: [{ name: "web", path: repo }] } as never;
+    const db = new Db(":memory:");
+    let clock = Date.parse("2026-12-05T00:00:00Z");
+    const store = new LessonStore(db, () => new Date(clock));
+    const age = () => {
+      clock += 3 * 24 * 3_600_000;
+    };
+    const backend = new MemoryBackend();
+    const statuses = new Map<string, string>();
+    const problems: unknown[] = [];
+    const service = new LessonsService({
+      db,
+      store,
+      backend,
+      cardIds: new CardIds(db),
+      runner: {
+        review: async () => ({ verdict: "approve", findings: [] }),
+        waitForChecks: async () => "none",
+        awaitApproval: async () => undefined,
+        awaitingApproval: () => false,
+        merging: new Set<string>(),
+      } as never,
+      worktreesDir: tempDir("lessons-wt"),
+      projects: () => [project],
+      cards: async () => [...backend.cards.values()],
+      setCardStatus: async (_p, card, status) => {
+        statuses.set(card.id, status);
+      },
+      cardStatus: (_p, id) => (statuses.get(id) as never) ?? null,
+      approvalRisks: () => [],
+      scope: () => ({ projects: {} }) as unknown as Settings["scope"],
+      lessons: () => LESSONS,
+      notify: () => {},
+      mergeLock: (fn) => fn(),
+      merged: () => {},
+      problem: (e) => {
+        problems.push(e);
+      },
+      now: () => new Date("2026-12-08T00:00:00Z"),
+    });
+    const publish = async () => {
+      service.publishDue(() => true);
+      await Promise.all(service.running());
+    };
+    const lessonCards = () => [...backend.cards.values()].filter((c) => /^(LESSONS|DOCS)-/.test(c.id));
+    /** A lesson file as the lessons card's branch left it (null: not there). */
+    const onBranch = (file: string, card = "LESSONS-1"): string | null => {
+      const shown = spawnGit(repo, ["show", `docs/${card}-lessons:${file}`]);
+      return shown.status === 0 ? shown.stdout : null;
+    };
+    /** Open the pull requests' bodies to the test. */
+    const bodies: string[] = [];
+    const open = backend.openPullRequest.bind(backend);
+    Object.assign(backend, {
+      openPullRequest: async (...args: Parameters<CardsBackend["openPullRequest"]>) => {
+        bodies.push(String(args[5]));
+        return open(args[0], args[1], args[2]);
+      },
+    });
+    return { repo, store, backend, service, publish, lessonCards, age, statuses, problems, onBranch, bodies };
+  }
+
+  it("lists a lesson a line already covers in the pull request, without adding it", async () => {
+    const s = service();
+    const opened = s.bodies;
+    s.store.add("app", "web", "APP-2", [
+      "Run the db container before the integration tests",
+      ...Array.from(
+        { length: LESSONS_CONSOLIDATE_AFTER - 1 },
+        (_, i) => `distinct rule number${i} about topic${i} only`,
+      ),
+    ]);
+    await s.publish();
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toContain(
+      "Run the db container before the integration tests (APP-2) — covered by: Run the db container before the integration tests start (APP-1)",
+    );
+    expect(opened[0]).not.toContain("- Run the db container before the integration tests (APP-2)\n");
+  });
+
+  it("creates one consolidation card for the area file that got 10 added lines", async () => {
+    const s = service();
+    s.store.add(
+      "app",
+      "web",
+      "APP-2",
+      Array.from(
+        { length: LESSONS_CONSOLIDATE_AFTER },
+        (_, i) => `distinct rule number${i} about topic${i} only`,
+      ),
+    );
+    await s.publish();
+    const cards = s.lessonCards();
+    expect(cards.map((c) => c.title)).toEqual([
+      "Add the lessons learned to the project's rules",
+      consolidationTitle(GENERAL_LESSONS_FILE),
+    ]);
+    expect(cards[1]?.writeScope).toEqual([GENERAL_LESSONS_FILE]);
+    expect(s.store.addedSince("app", "web", GENERAL_LESSONS_FILE)).toBe(0);
+  });
+
+  it("creates the consolidation card with an id the scheduler can start, in Ready", async () => {
+    const s = service();
+    s.store.add(
+      "app",
+      "web",
+      "APP-2",
+      Array.from(
+        { length: LESSONS_CONSOLIDATE_AFTER },
+        (_, i) => `distinct rule number${i} about topic${i} only`,
+      ),
+    );
+    await s.publish();
+    const card = s.lessonCards().find((c) => c.title.startsWith("Consolidate"));
+    expect(card?.status).toBe("ready");
+    expect(card?.id).not.toMatch(/^(RESCUE|ADOPT|LESSONS)-/);
+  });
+
+  it("keeps the merged lessons card done when the consolidation card cannot be created", async () => {
+    const s = service();
+    s.store.add(
+      "app",
+      "web",
+      "APP-2",
+      Array.from(
+        { length: LESSONS_CONSOLIDATE_AFTER },
+        (_, i) => `distinct rule number${i} about topic${i} only`,
+      ),
+    );
+    const create = s.backend.createCard.bind(s.backend);
+    Object.assign(s.backend, {
+      createCard: async (...args: Parameters<typeof create>) => {
+        if (args[1].title.startsWith("Consolidate")) throw new Error("github down");
+        return create(...args);
+      },
+    });
+    s.problems.length = 0;
+    await s.publish();
+    expect(s.statuses.get("LESSONS-1")).toBe("done");
+    expect(s.problems.map(String).join()).toContain("github down");
+  });
+
+  it("does not create a consolidation card with fewer than 10 added lines", async () => {
+    const s = service();
+    s.store.add("app", "web", "APP-2", ["distinct rule one about topic one only"]);
+    s.store.added("app", "web", GENERAL_LESSONS_FILE, LESSONS_CONSOLIDATE_AFTER - 2);
+    s.age();
+    await s.publish();
+    expect(s.lessonCards().map((c) => c.title)).toEqual(["Add the lessons learned to the project's rules"]);
+    expect(s.store.addedSince("app", "web", GENERAL_LESSONS_FILE)).toBe(LESSONS_CONSOLIDATE_AFTER - 1);
+  });
+
+  it("keeps the count while another lessons pull request of the repository is open", async () => {
+    const s = service();
+    s.store.add("app", "web", "APP-2", ["distinct rule one about topic one only"]);
+    s.store.added("app", "web", GENERAL_LESSONS_FILE, LESSONS_CONSOLIDATE_AFTER);
+    s.age();
+    (s.service as unknown as { publishing: Map<string, unknown> }).publishing.set("app/other", {
+      run: Promise.resolve(),
+      card: null,
+    });
+    await s.publish();
+    expect(s.lessonCards()).toHaveLength(1);
+    expect(s.store.addedSince("app", "web", GENERAL_LESSONS_FILE)).toBe(LESSONS_CONSOLIDATE_AFTER + 1);
+  });
+
+  it("writes each lesson into the file of its area, or the general file, with the area's paths", async () => {
+    const s = service();
+    s.store.add("app", "web", "APP-2", ["Never share a db handle across workers", "Run pnpm install first"]);
+    s.age();
+    await s.publish();
+    expect(s.statuses.get("LESSONS-1")).toBe("done");
+    const db = s.onBranch(DB_FILE) ?? "";
+    expect(db).toContain("- Never share a db handle across workers (APP-2)");
+    const general = s.onBranch(GENERAL_LESSONS_FILE) ?? "";
+    expect(general).toContain("- Run pnpm install first (APP-2)");
+    expect(general).not.toMatch(/^---/);
+    expect(s.onBranch(LESSONS_FILE)).toBeNull();
+    expect(s.bodies[0]).toContain(`\`${DB_FILE}\`:\n\n- Never share a db handle across workers (APP-2)`);
+  });
+
+  it("starts a new area file with the area's paths frontmatter", async () => {
+    const s = service();
+    git(s.repo, "rm", "-q", DB_FILE);
+    git(s.repo, "commit", "-qm", "no area file");
+    s.store.add("app", "web", "APP-2", ["Never share a db handle across workers"]);
+    s.age();
+    await s.publish();
+    expect(s.onBranch(DB_FILE)).toMatch(/^---\npaths:\n {2}- "src\/db\/\*\*"\n---\n/);
+  });
+
+  it("moves the legacy file's lessons into the area files and deletes it", async () => {
+    const s = service({ legacy: true });
+    s.store.add("app", "web", "APP-2", ["Run pnpm install first"]);
+    s.age();
+    await s.publish();
+    expect(s.onBranch(LESSONS_FILE)).toBeNull();
+    expect(s.onBranch(DB_FILE)).toContain(
+      "- Run the db container before the integration tests start (APP-1)",
+    );
+    expect(s.bodies[0]).toContain(`\`${LESSONS_FILE}\` is deleted: its 1 lessons moved into the area files.`);
+  });
+
+  it("writes the branch again on the new layout when the default branch moved, never recreating the legacy file", async () => {
+    const s = service({ legacy: true });
+    // The layout changes on the default branch while the lessons card waits for its review.
+    const review = async () => {
+      const files = join(s.repo, ".claude/rules/lessons");
+      mkdirSync(files, { recursive: true });
+      writeFileSync(join(files, "db.md"), readFileSync(join(s.repo, LESSONS_FILE), "utf8"));
+      git(s.repo, "rm", "-q", LESSONS_FILE);
+      git(s.repo, "add", "-A");
+      git(s.repo, "commit", "-qm", "lessons by area");
+      return { verdict: "approve" as const, findings: [] };
+    };
+    Object.assign((s.service as unknown as { d: { runner: object } }).d.runner, { review });
+    s.store.add("app", "web", "APP-2", ["Never share a db handle across workers", "Run pnpm install first"]);
+    s.age();
+    await s.publish();
+    expect(s.statuses.get("LESSONS-1")).toBe("done");
+    expect(
+      git(s.repo, "diff", "--name-status", "main", "docs/LESSONS-1-lessons").trim().split("\n").sort(),
+    ).toEqual([`A\t${GENERAL_LESSONS_FILE}`, `M\t${DB_FILE}`]);
+    expect(s.onBranch(LESSONS_FILE)).toBeNull();
+    expect((s.onBranch(DB_FILE) ?? "").match(/Run the db container/g)).toHaveLength(1);
+  });
+
+  it("creates a consolidation card for an area file past the size cap, however few lines were added", async () => {
+    const s = service();
+    writeFileSync(
+      join(s.repo, DB_FILE),
+      `# Lessons\n\n${Array.from({ length: LESSONS.maxLines }, (_, i) => `- db rule ${i} on table${i} (APP-1)`).join("\n")}\n`,
+    );
+    git(s.repo, "commit", "-qam", "a full area");
+    s.store.add("app", "web", "APP-2", ["Never share a db handle across workers"]);
+    s.age();
+    await s.publish();
+    const consolidation = s.lessonCards().find((c) => c.title === consolidationTitle(DB_FILE));
+    expect(consolidation?.writeScope).toEqual([DB_FILE]);
+    expect(consolidation?.status).toBe("ready");
+    expect(consolidation?.acceptance).toContain(`\`${DB_FILE}\` holds at most ${LESSONS.maxLines} lessons.`);
+    expect(s.lessonCards().filter((c) => c.title.startsWith("Consolidate"))).toHaveLength(1);
+  });
+
+  it("creates no second consolidation card for a file whose card is still open", async () => {
+    const s = service();
+    writeFileSync(
+      join(s.repo, DB_FILE),
+      `# Lessons\n\n${Array.from({ length: LESSONS.maxLines + 1 }, (_, i) => `- db rule ${i} on table${i} (APP-1)`).join("\n")}\n`,
+    );
+    git(s.repo, "commit", "-qam", "a full area");
+    s.store.add("app", "web", "APP-2", ["Never share a db handle across workers"]);
+    s.age();
+    await s.publish();
+    s.store.add("app", "web", "APP-3", ["Close every db cursor you open"]);
+    s.age();
+    await s.publish();
+    expect(s.lessonCards().filter((c) => c.title === consolidationTitle(DB_FILE))).toHaveLength(1);
   });
 });

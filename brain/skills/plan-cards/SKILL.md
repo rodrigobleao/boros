@@ -19,7 +19,8 @@ description: Use to close an interview (feature spec, architecture decision, bug
   wait for any card on it, so boros narrows a Ready card's folder glob that other Ready or running cards also write
   to concrete files (by the card's text, or by the judge) before it may start.
 - A card that changes a setting or a behaviour updates the docs that describe it, in the same pull request: put the
-  docs that mention the changed identifiers in its write scope (search for them), never `.claude/rules/lessons.md`.
+  docs that mention the changed identifiers in its write scope (search for them), never the lesson files
+  (`.claude/rules/lessons/**`).
   Do not plan a separate docs card for it.
 - An accepted ADR is never edited: a change that contradicts one carries a new ADR that supersedes it.
 - Order inside a version: contracts and data → walking skeleton (thinnest end-to-end flow with CI) → features →
@@ -27,13 +28,16 @@ description: Use to close an interview (feature spec, architecture decision, bug
 - An ADR records a decision. A new ADR's number in a card is provisional: the merge assigns the final one (ADR 0065).
   Name it in the write scope as `docs/adr/*-what.md`, and in other cards by its title until it merges.
 - Versions: `v0` walking skeleton, `v1` MVP, then increments.
-- Ids: the heart assigns them. Write placeholders, `<AREA>-?<label>` (`WEB-?1`), also in `dependsOn` between new
-  cards, and take the final ids from the action's result. In `dependsOn`, name an existing card by `#12`, `repo#12`
+- Ids: a card is its GitHub issue and the heart assigns its number. The `id` of a new card is only a batch
+  placeholder (written `NEW-?1`, `NEW-?2`, unique in the message), also used in `dependsOn` between new cards; take the
+  final references (`#12`) from the action's result. In `dependsOn`, name an existing card by `#12`, `repo#12`
   or its old `AREA-N` id; write `repo#12` when two repositories of the project have an issue 12, or the heart rejects
   the bare `#12` as ambiguous. The `card` of `update_card` and `promote_card` takes the same references.
 - `priority`: `critical`, `high`, `normal` (the default, leave it out) or `low`, and an optional `rank` (1 first)
   among cards of the same level: the scheduler starts Ready cards by level, then rank (ADR 0070). Keep `critical` for
   what is truly urgent (a critical bug, an outage).
+- Acceptance criteria: never write "CI is green" or "the project's checks pass"; the merge gate proves them and no
+  test can cover them.
 - `skills`: names of the project's own skills (`.claude/skills/`) the card should use, if any.
 - `references`: only for ported implementations (strike), each `{github, sha, paths}`.
 
@@ -43,9 +47,15 @@ description: Use to close an interview (feature spec, architecture decision, bug
    never only in its criteria.
 2. Before sending cards, check them against every unfinished card in the status file, not only the new ones (see
    "Hidden dependencies"). Then show the list as a short table (id, title, repo, type, risk, depends on).
-3. In the same message, request creation with one `create_cards` action (see your instructions for the exact format).
-   The batch runs at once; the user audits it in the project's digest and may undo any card of it (ADR 0026). Never
-   ask for approval in plain text. The cards exist only once you read a result saying so.
+3. In the same message, close a feature, bug or decision interview with one `create_spec` action (ADR 0036; see your
+   instructions for the exact format), one spec per repository touched: `spec.md` (prioritized user stories with
+   Given/When/Then scenarios), `plan.md`, `tasks.md` grouped by phase with the exact file paths each task writes, and
+   `contracts/` when a contract changes. The heart derives one card per phase, with the phases' `dependsOn` from the
+   spec's order, and none starts before the spec's docs pull request merges. The spec replaces the cards' write
+   scopes and criteria: the rules above (narrow scopes, docs in the scope, dependencies, scope cap) apply to each
+   phase's tasks. Use one `create_cards` action only for backlog cards and work that has no spec (a prey proposal, a
+   replan). Both run at once; the user audits them in the project's digest and may undo them (ADR 0026). Never ask
+   for approval in plain text. The cards exist only once you read a result saying so.
 4. Tell the user the suggested order and that `bite` / `eat` will execute them.
 
 ## Hidden dependencies

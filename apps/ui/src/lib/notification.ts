@@ -1,4 +1,4 @@
-import type { Card, InboxNotification } from "@boros/shared";
+import { type Card, displayCardRef, type InboxNotification } from "@boros/shared";
 
 /** A place a notification leads to. */
 export type NotificationLink =
@@ -9,7 +9,7 @@ export type NotificationLink =
 
 export type NotificationAction = NotificationLink | { to: "retry"; project: string; card: string };
 
-const CARD_ID = /\b[A-Z][A-Z0-9]+-\d+\b/;
+const CARD_ID = /(?<![\w/#-])(?:[A-Z][A-Z0-9]+-\d+|[a-z0-9][a-z0-9-]*#\d+|#\d+)(?![\w#])/;
 
 const fangOf = (url: string | null): string | undefined => url?.match(/^\/p\/[^/]+\/fang\/([^/?#]+)/)?.[1];
 
@@ -24,7 +24,8 @@ export function notificationCard(n: Pick<InboxNotification, "title" | "url">): s
  */
 export function notificationActions(
   n: Pick<InboxNotification, "kind" | "title" | "url" | "project">,
-  cards: ReadonlyArray<Pick<Card, "id" | "status">> = [],
+  cards: ReadonlyArray<Pick<Card, "id" | "status"> & { alias?: string | undefined }> = [],
+  singleRepo = false,
 ): NotificationAction[] {
   const { project } = n;
   if (!project) {
@@ -33,13 +34,24 @@ export function notificationActions(
   }
   if (n.kind === "digest") return [{ to: "digest", label: "Open the digest", project }];
   const session = fangOf(n.url);
-  const card = cards.find((c) => c.id === notificationCard(n));
+  const named = notificationCard(n);
+  const card = named
+    ? cards.find(
+        (c) => c.id === named || c.alias === named || (named.startsWith("#") && c.id.endsWith(named)),
+      )
+    : undefined;
   const actions: NotificationAction[] = [
     session
       ? { to: "fang", label: "Open chat", project, session }
       : { to: "chat", label: "Open chat", project },
   ];
-  if (card) actions.push({ to: "card", label: `Open card ${card.id}`, project, card: card.id });
+  if (card)
+    actions.push({
+      to: "card",
+      label: `Open card ${displayCardRef(card.id, singleRepo)}`,
+      project,
+      card: card.id,
+    });
   if (card?.status === "blocked") actions.push({ to: "retry", project, card: card.id });
   return actions;
 }

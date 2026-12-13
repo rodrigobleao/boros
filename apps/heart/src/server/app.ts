@@ -19,6 +19,7 @@ import {
   RuntimeId,
   type ServerMessage,
   SetChatModeRequest,
+  SetModelOverrideRequest,
   StartInterviewsRequest,
   SwapDecisionRequest,
   Tier,
@@ -32,18 +33,23 @@ import { type Context, Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { Passkeys } from "../auth/passkeys";
+import { buildStory, watchCardStories } from "../card-story/projection";
 import { decisionLines } from "../decisions/format";
 import { digestText } from "../digest/digest";
 import { followEvents } from "../events/stream";
+import { windowLabel } from "../feast/usage";
 import type { Heart } from "../heart";
+import { idleReason } from "../heart/idle-reason";
 import type { UserTap } from "../metrics/flow";
+import { resolveCell } from "../routing/resolve";
 import type { RuntimeStatus } from "../runtimes/types";
 import { safetyRoutes } from "../safety/routes";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { cardAttempts } from "../supervision/cards";
+import { cardTimeline } from "../timeline/read-model";
 import { maskSecrets } from "../transcripts/mask";
-import { PHASES } from "../usage/ledger";
+import { catalogueModelFor, modelQuotaCosts, PHASES, QUOTA_RATE_DAYS } from "../usage/ledger";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
 import { releaseRoutes } from "./release";
@@ -269,7 +275,32 @@ export function createApp(d: AppDeps) {
   app.get("/api/health", async (c) => c.json(await h.health()));
 
   app.get("/api/state", async (c) => {
+    // Why nothing runs although a card is Ready, from the heart's own scheduler state, per project (UI-49).
+    const idleReasons = Object.fromEntries(
+      h.projects.list().map((p) => {
+        const cards = h.cardStatuses(p.slug);
+        // Only a project with a Ready card needs the scheduler's state read.
+        if (!cards.includes("ready")) return [p.slug, null];
+        const window = h.economy.snapshot().session;
+        return [
+          p.slug,
+          idleReason({
+            cards,
+            running: h.sessions.list(p.slug).some((s) => s.kind === "fang" && s.state === "running"),
+            offline: h.connectivity.isOffline(),
+            updating: h.updater.holding(),
+            eat: { ...h.economy.eatState(p.slug), hungry: h.economy.hungry(p.slug) },
+            window: {
+              label: windowLabel(window.minutes),
+              usedPct: window.usedPct,
+              resetsAt: window.resetsAt,
+            },
+          }),
+        ];
+      }),
+    );
     return c.json({
+      idleReasons,
       brainVersion: h.brainVersion(),
       projects: h.projects.list().map((p) => ({
         ...p,
@@ -365,7 +396,9 @@ export function createApp(d: AppDeps) {
       .safeParse(await c.req.json().catch(() => ({})));
     if (!body.success) return c.json({ error: "message must not be empty" }, 400);
     try {
-      return c.json(await h.openCardChat(c.req.param("slug"), c.req.param("id"), body.data.message));
+      const slug = c.req.param("slug");
+      const card = await h.cardRefId(slug, c.req.param("id"));
+      return c.json(await h.openCardChat(slug, card, body.data.message));
     } catch (e) {
       return chatFailed(c, e);
     }
@@ -399,12 +432,13 @@ export function createApp(d: AppDeps) {
       return chatFailed(c, e);
     }
   });
-  app.post("/api/projects/:slug/interviews/:card/:verb", (c) => {
+  app.post("/api/projects/:slug/interviews/:card/:verb", async (c) => {
     const verb = c.req.param("verb");
     if (verb !== "skip" && verb !== "drop") return c.json({ error: "skip or drop" }, 404);
     try {
-      if (verb === "skip") h.interviews.skip(c.req.param("slug"), c.req.param("card"));
-      else h.interviews.drop(c.req.param("slug"), c.req.param("card"));
+      const card = await h.cardRefId(c.req.param("slug"), c.req.param("card"));
+      if (verb === "skip") h.interviews.skip(c.req.param("slug"), card);
+      else h.interviews.drop(c.req.param("slug"), card);
       return c.json(h.interviews.view(c.req.param("slug")));
     } catch (e) {
       return chatFailed(c, e);
@@ -518,15 +552,43 @@ export function createApp(d: AppDeps) {
     const body = z
       .object({ project: z.string().min(1), card: z.string().min(1), text: z.string().min(1).max(20_000) })
       .parse(await c.req.json());
+    let card: string;
+    try {
+      card = await h.cardRefId(body.project, body.card);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
+    }
     const fang = h.sessions
       .list(body.project)
-      .find(
-        (s) => (s.kind === "fang" || s.kind === "rescue") && s.cardId === body.card && s.state !== "ended",
-      );
-    if (!fang) return c.json({ error: `${body.card} has no open fang chat` }, 404);
+      .find((s) => (s.kind === "fang" || s.kind === "rescue") && s.cardId === card && s.state !== "ended");
+    if (!fang) return c.json({ error: `${card} has no open fang chat` }, 404);
     try {
       await h.chat(fang.id, body.text);
       return c.json({ ok: true });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
+  // Pins a card's model, or removes the pin with `model: null` (UI-52): what the UI's routes do, for the CLI.
+  app.post("/api/cli/model", async (c) => {
+    const body = z
+      .object({
+        project: z.string().min(1),
+        card: z.string().min(1),
+        model: SetModelOverrideRequest.nullable(),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "model needs a project, a card and a model (or null)" }, 400);
+    try {
+      const { project, model } = body.data;
+      const card = await h.cardRefId(project, body.data.card);
+      const done = await h.setModelOverride(project, card, model);
+      return c.json({
+        reply:
+          done.inUse === "default"
+            ? `${card} has no model pin: the routing matrix decides.`
+            : `${card} is pinned to ${done.inUse.model} on ${done.inUse.runtime}${done.inUse.effort ? ` (${done.inUse.effort})` : ""}.`,
+      });
     } catch (e) {
       return cliFailed(c, e);
     }
@@ -552,7 +614,9 @@ export function createApp(d: AppDeps) {
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "usage: boros decisions <project> [card]" }, 400);
     try {
-      return c.json({ reply: decisionLines(h.decisions.list(body.data.project, body.data.card)) });
+      const { project } = body.data;
+      const card = body.data.card === undefined ? undefined : await h.cardRefId(project, body.data.card);
+      return c.json({ reply: decisionLines(h.decisions.list(project, card)) });
     } catch (e) {
       return cliFailed(c, e);
     }
@@ -741,9 +805,11 @@ export function createApp(d: AppDeps) {
   });
 
   // Decision ledger in the app: accepting and swapping are card actions, a tap is enough.
-  app.get("/api/projects/:slug/decisions", (c) => {
+  app.get("/api/projects/:slug/decisions", async (c) => {
     try {
-      return c.json(h.decisions.list(c.req.param("slug"), c.req.query("card") || undefined));
+      const slug = c.req.param("slug");
+      const ref = c.req.query("card");
+      return c.json(h.decisions.list(slug, ref ? await h.cardRefId(slug, ref) : undefined));
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
     }
@@ -766,8 +832,21 @@ export function createApp(d: AppDeps) {
     }
   });
 
+  /**
+   * The id of the card a request names by its id, `#12`, `repo#12` or an old `AREA-N` id (boros#891), or a 404 that
+   * says why it names none (unknown, or a bare `#12` two repositories have).
+   */
+  const cardIdOr404 = async (c: Context, project: string, ref: string): Promise<string | Response> => {
+    try {
+      return await h.cardRefId(project, ref);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
+    }
+  };
   app.get("/api/cards/:project/:id", async (c) => {
-    const { project, id } = c.req.param();
+    const { project, id: ref } = c.req.param();
+    const id = await cardIdOr404(c, project, ref);
+    if (typeof id !== "string") return id;
     const details = await h.cardDetails(project, id);
     return details ? c.json(details) : c.json({ error: `${project} has no card ${id}` }, 404);
   });
@@ -777,8 +856,38 @@ export function createApp(d: AppDeps) {
     const { project, id } = c.req.param();
     const found = h.projects.list().find((p) => p.slug === project);
     if (!found) return c.json({ error: `there is no project ${project}, so no card ${id}` }, 404);
-    const history = await h.cardHistory(found, id);
+    const card = await cardIdOr404(c, project, id);
+    if (typeof card !== "string") return card;
+    const history = await h.cardHistory(found, card);
     return history ? c.json(history) : c.json({ error: `${project} has no card ${id}` }, 404);
+  });
+
+  // A card's timeline (ADR 0072): its phases by attempt, derived when read; the CardTimeline schema.
+  app.get("/api/cards/:project/:id/timeline", async (c) => {
+    const { project, id } = c.req.param();
+    const found = h.projects.list().find((p) => p.slug === project);
+    if (!found) return c.json({ error: `there is no project ${project}, so no card ${id}` }, 404);
+    const card = await cardIdOr404(c, project, id);
+    if (typeof card !== "string") return card;
+    if (!h.cachedCard(project, card)) await h.boardCards(found);
+    if (!h.cachedCard(project, card)) return c.json({ error: `${project} has no card ${id}` }, 404);
+    return c.json(cardTimeline(h.d.db, project, card));
+  });
+
+  // A card's story (ADR 0088): the one read model of its attempts, phases, stops, findings, merge and follow-ups,
+  // projected from the event log by a consumer; the CardStory schema.
+  app.get("/api/cards/:project/:id/story", async (c) => {
+    const { project, id } = c.req.param();
+    const found = h.projects.list().find((p) => p.slug === project);
+    if (!found) return c.json({ error: `there is no project ${project}, so no card ${id}` }, 404);
+    const card = await cardIdOr404(c, project, id);
+    if (typeof card !== "string") return card;
+    if (!h.cachedCard(project, card)) await h.boardCards(found);
+    if (!h.cachedCard(project, card)) return c.json({ error: `${project} has no card ${id}` }, 404);
+    // Registered on first use: it reads from its cursor, so it catches up on every event stored before.
+    const stories = watchCardStories(h.eventConsumers, h.d.db);
+    await h.eventConsumers.idle();
+    return c.json(stories.read(project, card) ?? buildStory(h.d.db, project, card, new Date(), 0));
   });
 
   // The event log (ADR 0072), paged by seq. A card's events outlive it, so the card itself is not looked up.
@@ -849,6 +958,70 @@ export function createApp(d: AppDeps) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }
     return c.json({ ok: true });
+  });
+  // Model catalogue and a card's model override (UI-51).
+  app.get("/api/models", (c) => c.json(h.modelCatalogue()));
+  app.get("/api/cards/:project/:id/model", async (c) => {
+    const { project, id } = c.req.param();
+    try {
+      return c.json(await h.cardModel(project, await h.cardRefId(project, id)));
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
+    }
+  });
+  // Each model's relative quota cost for the Bite dropdown (UI-45): measured or estimated cost per 1k tokens, and the
+  // model the card runs on without an override (the matrix's configured fang pick for its risk) to compare with.
+  app.get("/api/cards/:project/:id/model/costs", async (c) => {
+    const { project, id } = c.req.param();
+    let details: Awaited<ReturnType<typeof h.cardDetails>>;
+    try {
+      details = await h.cardDetails(project, id);
+    } catch (e) {
+      return c.json(
+        { error: `cannot read ${project}/${id}: ${e instanceof Error ? e.message : String(e)}` },
+        500,
+      );
+    }
+    if (!details) return c.json({ error: `${project} has no card ${id}` }, 404);
+    const settings = d.settings.get();
+    const ais = h.modelCatalogue().ais;
+    const ledger = h.sessions.ledger;
+    const pick = settings.ais.find((e) => e.id === resolveCell(settings, "fang", details.card.risk).pick);
+    const model = pick
+      ? catalogueModelFor(
+          ais.find((a) => a.runtime === pick.runtime),
+          pick.model,
+          (requested) => ledger.answeredAs(pick.runtime, requested, QUOTA_RATE_DAYS),
+        )
+      : null;
+    const reference = pick && model ? { runtime: pick.runtime, model } : null;
+    return c.json(modelQuotaCosts(ais, ledger.modelRates(QUOTA_RATE_DAYS), reference));
+  });
+  app.put("/api/cards/:project/:id/model", async (c) => {
+    const { project, id } = c.req.param();
+    const body = SetModelOverrideRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "give runtime, model and optionally effort" }, 400);
+    try {
+      return c.json(await h.setModelOverride(project, await h.cardRefId(project, id), body.data));
+    } catch (e) {
+      return c.json(
+        { error: `cannot set the model of ${project}/${id}: ${e instanceof Error ? e.message : String(e)}` },
+        400,
+      );
+    }
+  });
+  app.delete("/api/cards/:project/:id/model", async (c) => {
+    const { project, id } = c.req.param();
+    try {
+      return c.json(await h.setModelOverride(project, await h.cardRefId(project, id), null));
+    } catch (e) {
+      return c.json(
+        {
+          error: `cannot remove the model of ${project}/${id}: ${e instanceof Error ? e.message : String(e)}`,
+        },
+        400,
+      );
+    }
   });
   // Editing a card that is not running is a card action too: a tap is enough.
   app.post("/api/cards/:project/:id/edit", async (c) => {

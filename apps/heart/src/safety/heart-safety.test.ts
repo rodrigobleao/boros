@@ -165,19 +165,21 @@ describe("the global kill switch", () => {
 });
 
 describe("a project's circuit breaker", () => {
-  it("opens on red CI runs: running cards merge, no new card starts, then one half-open card closes it", async () => {
+  it("opens on code failures on 3 cards: running cards merge, no new card starts, then one half-open card closes it", async () => {
     let clock = Date.now();
     let reds = 0;
     const t = safetySetup({
       now: () => new Date(clock),
       fang: (o) => {
-        // While APP-1 runs, three other cards' CI comes back red.
-        const card = t.backend.cards.get("app/APP-1");
-        if (o.cwd.endsWith("APP-1") && reds === 0 && card)
+        // While APP-1 runs, three other cards' CI comes back red with a code failure (FIX-248).
+        if (o.cwd.endsWith("APP-1") && reds === 0)
           for (const id of ["X-1", "X-2", "X-3"]) {
             reds++;
-            t.backend.checkStates.push("failure");
-            void t.heart.backend.checks(t.heart.projects.get("app"), { ...card, id }, id);
+            t.heart.safety.verdict(
+              "app",
+              { id, repo: "app" },
+              { kind: "code", failing: [`src/${id}.test.ts > works`], signature: id, startedAt: null },
+            );
           }
         return report("done", { lessons: [] });
       },
@@ -190,7 +192,7 @@ describe("a project's circuit breaker", () => {
     await until(() => t.status("APP-1") === "done");
     expect(t.heart.safety.breakers.view("app").state).toBe("open");
     const opened = t.heart.notifier.list().find((n) => n.event === "breaker.opened");
-    expect(opened?.body).toContain("3 consecutive red CI runs");
+    expect(opened?.body).toContain("code failures on 3 cards");
     expect(t.settings.get().notifications.events["breaker.opened"]).toBe("active");
 
     expect(await t.heart.command("app", "bite", "APP-2")).toMatch(/cannot start: circuit breaker/);
@@ -208,11 +210,11 @@ describe("a project's circuit breaker", () => {
     ]);
   });
 
-  it("opens on 2 cards blocked by exhausted review rounds, and closes by hand", async () => {
+  it("does not open on cards blocked by exhausted review rounds (FIX-248)", async () => {
     const t = safetySetup();
-    await t.say({ action: "create_cards", cards: [newCard("APP-1"), newCard("APP-2")] });
+    await t.say({ action: "create_cards", cards: [newCard("APP-1"), newCard("APP-2"), newCard("APP-3")] });
     const project = t.heart.projects.get("app");
-    for (const id of ["APP-1", "APP-2"]) {
+    for (const id of ["APP-1", "APP-2", "APP-3"]) {
       t.heart.recovery.record("app", id, "review_exhausted", "review rounds ran out", {
         kind: "digest",
         why: "x",
@@ -221,12 +223,7 @@ describe("a project's circuit breaker", () => {
       if (!card) throw new Error(`no ${id}`);
       await t.heart.setCardStatus(project, card, "blocked");
     }
-    expect(t.heart.safety.breakers.view("app")).toMatchObject({
-      state: "open",
-      cause: expect.stringContaining("2 consecutive cards blocked by exhausted review rounds"),
-    });
-    t.heart.safety.closeBreaker("app");
     expect(t.heart.safety.breakers.view("app").state).toBe("closed");
-    expect(t.notes()).toEqual(["Circuit breaker opened", "Circuit breaker closed"]);
+    expect(t.notes()).toEqual([]);
   });
 });

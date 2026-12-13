@@ -1,0 +1,3 @@
+replicaDir: ~/Library/Application Support/boros/replica
+replicaSeconds: 5
+snapshotDays: 7

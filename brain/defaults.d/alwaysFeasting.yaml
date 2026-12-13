@@ -1,0 +1,8 @@
+enabled: true
+safetyMarginMinutes: 60
+idleMinutes: 60
+recomputeMinutes: 10
+minSamples: 10
+coldStartHours: 3
+weeklyReserve: 0.2
+eligibleRisks: [low, medium]

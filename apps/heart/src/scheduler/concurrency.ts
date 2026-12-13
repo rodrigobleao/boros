@@ -31,13 +31,24 @@ export const NEVER_LOCK_PATHS = [
 ];
 
 /**
+ * boros's own module registries (HEART-176, after ADR 0080): each new module adds one import line, so cards that add
+ * different modules share the file and the later one resolves the one-line conflict at merge, like a changelog's.
+ * Built in, like the lockfiles, so a settings file's own `scheduler.mergeablePaths` never drops them.
+ */
+export const BOROS_REGISTRY_PATHS = ["boros:apps/heart/src/heart/registry-modules.ts"];
+
+/**
  * Paths two cards never write at once, whatever the settings say: database migrations are ordered by nature. Adding a
  * migration is the exception (see touchesExclusive): only existing ones lock.
  */
 export const ALWAYS_EXCLUSIVE_PATHS = ["**/migrations/**", "**/migrations.*"];
 
 export interface ConcurrencyRules {
-  /** Globs whose overlaps never block (the built-in lockfiles and changelogs, plus scheduler.mergeablePaths). */
+  /**
+   * Globs whose overlaps never block (the built-in lockfiles, changelogs and boros's module registries, plus
+   * scheduler.mergeablePaths);
+   * `<repo>:<glob>` applies to that repository only.
+   */
   mergeable: string[];
   /** Globs two cards never write at once (migrations, plus scheduler.exclusivePaths). */
   exclusive: string[];
@@ -57,7 +68,7 @@ export function concurrencyRules(
   exclusiveFiles?: ReadonlyMap<string, readonly string[]>,
 ): ConcurrencyRules {
   return {
-    mergeable: [...NEVER_LOCK_PATHS, ...s.mergeablePaths],
+    mergeable: [...NEVER_LOCK_PATHS, ...BOROS_REGISTRY_PATHS, ...s.mergeablePaths],
     exclusive: exclusiveGlobs(s),
     shared: Math.max(1, shared),
     ...(exclusiveFiles ? { exclusiveFiles } : {}),
@@ -98,7 +109,19 @@ export function within(scope: Scope, globs: string[]): boolean {
   const exact = prefix.join("/") === scope.glob.replace(/^\.\//, "").replace(/\/+$/, "");
   const probe = exact ? prefix.join("/") : [...prefix, "__boros_probe__"].join("/");
   if (probe === "") return false;
-  return globs.some((g) => matcher(g)(probe));
+  return globs.some((g) => {
+    const glob = globIn(g, scope.repo);
+    return glob !== null && matcher(glob)(probe);
+  });
+}
+
+/**
+ * The glob a rule entry applies in a repository: a plain glob applies in every repository, `<repo>:<glob>` (the
+ * write-scope syntax) only in that one (HEART-175); null when it does not apply there.
+ */
+function globIn(entry: string, repo: string): string | null {
+  const s = parseScope(entry, repo);
+  return s.repo === repo ? s.glob : null;
 }
 
 /**

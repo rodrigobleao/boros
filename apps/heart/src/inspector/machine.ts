@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { archiveIn } from "../archive/archive";
 import { CATEGORIES, type Category, formatBytes } from "../janitor/footprint";
 import { localProbe } from "./probe";
 import { defineTool, type InspectorContext } from "./types";
@@ -39,6 +40,12 @@ const inspectMachine = defineTool({
       );
       const where = folders(ctx);
       for (const c of CATEGORIES) lines.push(`- ${c}: ${formatBytes(f.bytes[c])} (${where[c]})`);
+      // The archive is never deleted, so the janitor keeps it outside the total and the budget (HEART-162).
+      if (f.archive !== undefined) {
+        lines.push(
+          `- archive: ${formatBytes(f.archive)} (${archiveIn(home)}), kept outside the total and the budget`,
+        );
+      }
     }
     lines.push(
       `CPU load: ${pct(signals.cpu)} (new cards wait from ${pct(settings.scheduler.cpuLimit)}).`,

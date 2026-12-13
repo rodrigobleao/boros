@@ -122,7 +122,6 @@ export class SweepService {
           (i) =>
             `${itemLine(i)}: ${i.detail} Fixed in one commit naming \`${itemRef(i.id)}\`, or reported obsolete or promoted with its reason.`,
         ),
-        "The project's checks pass.",
       ],
       description: [
         `A sweep card (HEART-125) for the sweep ledger's items in \`${area}\`, created because ${due.why}.`,
@@ -240,7 +239,7 @@ export class SweepService {
       produces: [],
       writeScope: [item.path],
       tokenBudget: 100_000,
-      acceptance: [item.detail, `Only ${item.path} changes.`, "The project's checks pass."],
+      acceptance: [item.detail, `Only ${item.path} changes.`],
       references: [],
       createdAt: this.d.now().toISOString(),
     };

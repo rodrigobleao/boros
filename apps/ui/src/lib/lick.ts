@@ -1,4 +1,4 @@
-import { type Card, OpenCardChatResponse } from "@boros/shared";
+import { type Card, displayCardRef, OpenCardChatResponse } from "@boros/shared";
 
 export interface LickDeps {
   request: (method: string, path: string, body?: unknown) => Promise<unknown>;
@@ -32,8 +32,20 @@ async function openCardChat(
 }
 
 /** Interview the user about a backlog card in the card's own chat. */
-export function lickCard(project: string, card: Pick<Card, "id" | "title">, deps: LickDeps): Promise<void> {
-  return openCardChat(project, card.id, `lick ${card.id}: ${card.title}`, false, deps);
+export function lickCard(
+  project: string,
+  card: Pick<Card, "id" | "title">,
+  deps: LickDeps,
+  singleRepo = false,
+): Promise<void> {
+  // The message names the card as the project shows it: `#12`, or `repo#12`.
+  return openCardChat(
+    project,
+    card.id,
+    `lick ${displayCardRef(card.id, singleRepo)}: ${card.title}`,
+    false,
+    deps,
+  );
 }
 
 /** Ask the card's chat for the changes the edit form does not make: acceptance criteria, write scope, dependencies. */

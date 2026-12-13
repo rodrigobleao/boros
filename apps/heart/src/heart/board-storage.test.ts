@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
-import { GitHubBackend } from "../core/backend";
+import { GitHubBackend, MemoryBackend } from "../core/backend";
 import { cardToIssue } from "../github/cards";
 import { FakeIssues } from "../github/fake-issues";
 import { GitHub } from "../github/github";
@@ -300,5 +300,24 @@ describe("cards created with an AREA-N id, read by their issue reference (HEART-
     expect(issue.title).toBe("APP-1 Card APP-1");
     expect(issue.body).toContain("id: APP-1");
     expect(t.heart.cachedCard("app", "web#1")?.status).toBe("blocked");
+  });
+});
+
+describe("a card's model override (UI-41)", () => {
+  it("is kept by the in-memory backend and absent on a card without one", async () => {
+    const backend = new MemoryBackend();
+    const project = { slug: "app" } as Parameters<MemoryBackend["listCards"]>[0];
+    const modelOverride = { runtime: "claude" as const, model: "claude-opus-5-5", effort: "high" as const };
+    await backend.createCard(
+      project,
+      Card.parse({ ...newCard("APP-1"), project: "app", status: "ready", createdAt: "x", modelOverride }),
+    );
+    await backend.createCard(
+      project,
+      Card.parse({ ...newCard("APP-2"), project: "app", status: "ready", createdAt: "x" }),
+    );
+    const cards = await backend.listCards(project);
+    expect(cards.find((c) => c.id === "APP-1")?.modelOverride).toEqual(modelOverride);
+    expect(cards.find((c) => c.id === "APP-2")?.modelOverride).toBeUndefined();
   });
 });

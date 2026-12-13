@@ -10,6 +10,12 @@ export const STATUS_FILE = "status.json";
 /** `boros watchdog restart` creates this file in the watchdog's folder; the watchdog takes it on its next poll. */
 export const RESTART_REQUEST_FILE = "restart-request";
 
+/**
+ * `boros watchdog restore <name>` writes the backup's file name into this file in the watchdog's folder; the watchdog
+ * takes it on its next poll.
+ */
+export const RESTORE_REQUEST_FILE = "restore-request";
+
 /** How many ladder steps the status keeps. */
 export const STEPS_KEPT = 20;
 
@@ -19,7 +25,15 @@ export type StepKind =
   | "gave-up"
   | "healthy-again"
   | "restart-requested"
-  | "crash";
+  | "crash"
+  | "rollback"
+  | "rollback-refused"
+  | "database-restored"
+  | "database-restore-failed"
+  | "database-intact"
+  | "restore-refused"
+  | "repair-started"
+  | "repair-refused";
 
 export interface Step {
   at: string;
@@ -50,6 +64,43 @@ export interface WatchdogStatus {
   ladder: { rung: Rung; since: string; reason: "unhealthy" | "requested" };
   /** When the heart's current process started (now minus its uptime), to notice restarts. */
   heartStartedAt: string | null;
+  /**
+   * The heart version the watchdog sees, since when (null when it was already running before the watchdog knew it,
+   * so its deploy time is unknown) and the version it saw before (rollback.ts).
+   */
+  release: ReleaseSeen | null;
+  /** The unhealthy stretch the ladder is climbing for, from its first restart until the heart is healthy again. */
+  incident: IncidentSeen | null;
+  /** The repair agent running now (repair.ts), so a restarted watchdog can stop and finish it. */
+  repair: RepairSeen | null;
+}
+
+export interface IncidentSeen {
+  /** When the ladder left idle for it. */
+  since: string;
+  /** When a repair agent was started for it: never a second one for the same incident. */
+  repairedAt: string | null;
+}
+
+export interface RepairSeen {
+  /** The incident file the agent's report is appended to. */
+  incidentFile: string;
+  /** The boros checkout's origin, read before the agent ran: the only URL its branch is pushed to. */
+  origin: string;
+  startedAt: string;
+  /** The folder holding its working copy (`worktree`) and its temporary folder (`tmp`). */
+  dir: string;
+  branch: string;
+  /** The commit of main the branch starts from. */
+  base: string;
+  /** The agent's process (group) id, once started. */
+  pid: number | null;
+}
+
+export interface ReleaseSeen {
+  version: string;
+  since: string | null;
+  previous: string | null;
 }
 
 export function emptyStatus(now: Date): WatchdogStatus {
@@ -61,6 +112,9 @@ export function emptyStatus(now: Date): WatchdogStatus {
     crashes: 0,
     ladder: { rung: "idle", since: now.toISOString(), reason: "unhealthy" },
     heartStartedAt: null,
+    release: null,
+    incident: null,
+    repair: null,
   };
 }
 
@@ -77,11 +131,48 @@ export function loadStatus(dir: string, now: Date): WatchdogStatus {
       crashes: typeof r.crashes === "number" ? r.crashes : 0,
       lastReading: r.lastReading ?? null,
       heartStartedAt: typeof r.heartStartedAt === "string" ? r.heartStartedAt : null,
+      release: releaseSeen(r.release),
+      incident: incidentSeen(r.incident),
+      repair: repairSeen(r.repair),
     };
   } catch {
     // No status yet, or a damaged one: start a fresh count.
     return fresh;
   }
+}
+
+function releaseSeen(raw: unknown): ReleaseSeen | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.version !== "string") return null;
+  return {
+    version: r.version,
+    since: typeof r.since === "string" ? r.since : null,
+    previous: typeof r.previous === "string" ? r.previous : null,
+  };
+}
+
+function incidentSeen(raw: unknown): IncidentSeen | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.since !== "string") return null;
+  return { since: r.since, repairedAt: typeof r.repairedAt === "string" ? r.repairedAt : null };
+}
+
+function repairSeen(raw: unknown): RepairSeen | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const { incidentFile, origin, startedAt, dir, branch, base, pid } = r;
+  if (
+    typeof incidentFile !== "string" ||
+    typeof origin !== "string" ||
+    typeof startedAt !== "string" ||
+    typeof dir !== "string" ||
+    typeof branch !== "string" ||
+    typeof base !== "string"
+  )
+    return null;
+  return { incidentFile, origin, startedAt, dir, branch, base, pid: typeof pid === "number" ? pid : null };
 }
 
 /** Written atomically: the CLI may read it at any time. */
@@ -99,4 +190,17 @@ export function takeRestartRequest(dir: string): boolean {
   if (!existsSync(file)) return false;
   rmSync(file, { force: true });
   return true;
+}
+
+/** The backup name `boros watchdog restore` asked for, and the request removed; null when there is none. */
+export function takeRestoreRequest(dir: string): string | null {
+  const file = join(dir, RESTORE_REQUEST_FILE);
+  if (!existsSync(file)) return null;
+  let name: string;
+  try {
+    name = readFileSync(file, "utf8").trim();
+  } finally {
+    rmSync(file, { force: true });
+  }
+  return name;
 }

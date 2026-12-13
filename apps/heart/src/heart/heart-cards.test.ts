@@ -15,11 +15,14 @@ import {
 } from "../../test/heart-setup";
 import { Git } from "../git";
 import { createApp } from "../server/app";
+import { HeadAction } from "../sessions/protocol";
 
 afterEach(stopHeart);
 
 describe("the lessons pull request", () => {
   const LESSONS = ".claude/rules/lessons.md";
+  /** The always-loaded lesson file: the defaults' area rules for project `app` place no test lesson in an area. */
+  const GENERAL = ".claude/rules/lessons/general.md";
   const BRANCH = "docs/LESSONS-1-lessons";
   const many = (n: number) => Array.from({ length: n }, (_, i) => `lesson ${i}`);
   const changes = '```boros-verdict\n{"verdict":"changes","findings":["a line holds a secret"]}\n```';
@@ -83,8 +86,8 @@ describe("the lessons pull request", () => {
     await t.eat();
     expect(t.status()).toBe("done");
     expect(t.backend.prs.at(-1)).toMatchObject({ card: "LESSONS-1", branch: BRANCH, merged: true });
-    expect(git(t.code, "diff", "--name-only", `main...${BRANCH}`).trim()).toBe(LESSONS);
-    const file = git(t.code, "show", `${BRANCH}:${LESSONS}`);
+    expect(git(t.code, "diff", "--name-only", `main...${BRANCH}`).trim()).toBe(GENERAL);
+    const file = git(t.code, "show", `${BRANCH}:${GENERAL}`);
     expect(file).toContain("- lesson 0 (APP-1)");
     expect(file).toContain("- lesson 9 (APP-1)");
     expect(t.fake.sessions.some((o) => o.instructions.includes("# LESSONS-1"))).toBe(true);
@@ -102,10 +105,10 @@ describe("the lessons pull request", () => {
     t.later(1);
     await t.eat();
     expect(t.status()).toBe("done");
-    expect(git(t.code, "show", `${BRANCH}:${LESSONS}`)).toContain("- remember Y (APP-1)");
+    expect(git(t.code, "show", `${BRANCH}:${GENERAL}`)).toContain("- remember Y (APP-1)");
   });
 
-  it("is not made for lessons the file already holds", async () => {
+  it("is not made for lessons the legacy file already holds", async () => {
     const t = await learned(["remember Y"]);
     mkdirSync(join(t.code, ".claude/rules"), { recursive: true });
     writeFileSync(join(t.code, LESSONS), "# Lessons learned\n\n- Remember Y. (APP-9)\n");
@@ -114,6 +117,27 @@ describe("the lessons pull request", () => {
     t.later(24);
     await t.eat();
     expect(t.lessonCards()).toHaveLength(0);
+  });
+
+  it("is not made for lessons an area file already holds", async () => {
+    const t = await learned(["remember Y"]);
+    mkdirSync(join(t.code, ".claude/rules/lessons"), { recursive: true });
+    writeFileSync(join(t.code, GENERAL), "# Lessons learned\n\n- Remember Y. (APP-9)\n");
+    git(t.code, "add", "-A");
+    git(t.code, "commit", "-qm", "lessons");
+    t.later(24);
+    await t.eat();
+    expect(t.lessonCards()).toHaveLength(0);
+  });
+
+  it("writes a lesson into the file of the area the settings' rules give it", async () => {
+    const t = await learned(["Seed the fixture before each run"]);
+    t.later(24);
+    await t.eat();
+    expect(t.status()).toBe("done");
+    const tests = ".claude/rules/lessons/tests.md";
+    expect(git(t.code, "diff", "--name-only", `main...${BRANCH}`).trim()).toBe(tests);
+    expect(git(t.code, "show", `${BRANCH}:${tests}`)).toContain("- Seed the fixture before each run (APP-1)");
   });
 
   it("is closed when the review refuses it, and tried again a day later", async () => {
@@ -528,6 +552,65 @@ describe("card ids", () => {
     );
     expect(chatSays(t.heart, t.head.id, "APP-1 depends on APP-?9 (no such card)")).toBe(true);
     expect(t.backend.cards.size).toBe(0);
+  });
+
+  /** Cards become their issues, `web#<number>`, as on GitHub (boros#850). */
+  const issueIds = (env: ReturnType<typeof setup>) => {
+    env.backend.issueIds = true;
+  };
+
+  it("creates each card of create_cards as its issue, web#<number>, never under the id the heart reserved", async () => {
+    const t = await headSays(block({ action: "create_cards", cards: [newCard("APP-?1")] }), issueIds);
+    expect([...t.backend.cards.values()].map((c) => [c.id, c.title, c.alias])).toEqual([
+      ["web#1", "Card web#1", undefined],
+    ]);
+    expect(t.heart.cachedCard("app", "web#1")?.issueIdentity).toBeUndefined();
+  });
+
+  it("resolves placeholders to the issue references, in dependsOn too, and gives the head those references", async () => {
+    const t = await headSays(
+      block({
+        action: "create_cards",
+        cards: [
+          // The first card names one created after it: it is pointed at that card's issue once it exists.
+          newCard("APP-?1", { dependsOn: ["APP-?2"], acceptance: ["Works with APP-?2"] }),
+          newCard("APP-?2"),
+          newCard("APP-?3", { dependsOn: ["APP-?1"], acceptance: ["Works once APP-?1 is merged"] }),
+        ],
+      }),
+      issueIds,
+    );
+    const card = (id: string) => t.backend.cards.get(`app/${id}`);
+    expect(card("web#1")).toMatchObject({ dependsOn: ["web#2"], acceptance: ["Works with web#2"] });
+    expect(card("web#3")).toMatchObject({
+      dependsOn: ["web#1"],
+      acceptance: ["Works once web#1 is merged"],
+    });
+    expect(t.heart.cachedCard("app", "web#1")?.dependsOn).toEqual(["web#2"]);
+    // The head reads them as `#n` in its single-repo project (boros#848).
+    expect(await t.nextTurn()).toMatch(
+      /Created 3 card\(s\): #1 \(you sent APP-\?1\), #2 \(you sent APP-\?2\), #3 \(you sent APP-\?3\)/,
+    );
+  });
+
+  it("never gives one identity to two cards: two concurrent batches with the same placeholder create two cards", async () => {
+    const t = setup({ respond: () => "ok" });
+    issueIds(t);
+    const head = t.heart.head("app");
+    const create = (title: string) =>
+      t.heart.toolAction(
+        "app",
+        head.id,
+        HeadAction.parse({
+          action: "create_cards",
+          cards: [{ ...newCard("APP-?1"), title, writeScope: [`src/${title}/**`] }],
+        }),
+      );
+    const [one, two] = await Promise.all([create("one"), create("two")]);
+    const made = [...t.backend.cards.values()];
+    expect(made.map((c) => c.id).sort()).toEqual(["web#1", "web#2"]);
+    expect(made.map((c) => c.title).sort()).toEqual(["one", "two"]);
+    expect([one, two].map((r) => /APP-\?1 → (web#\d+)/.exec(r)?.[1]).sort()).toEqual(["web#1", "web#2"]);
   });
 });
 
@@ -1023,5 +1106,74 @@ describe("a card's run history (HEART-146)", () => {
       status: 404,
       body: { error: "app has no card APP-9" },
     });
+  });
+});
+
+describe("spec-backed cards wait for their spec (ADR 0036)", () => {
+  const DIR = "specs/001-albums";
+
+  it("does not start a phase card before its spec is on the default branch, and starts it once it is", async () => {
+    let now = new Date("2026-12-13T12:00:00Z");
+    const t = setup(
+      {
+        respond: (opts) => {
+          if (opts.level === "planner") return "ok";
+          if (opts.level === "investigator") return approve;
+          mkdirSync(join(opts.cwd, "src"), { recursive: true });
+          writeFileSync(join(opts.cwd, "src/albums.ts"), "albums\n");
+          return report("done");
+        },
+      },
+      undefined,
+      { now: () => now },
+    );
+    const project = t.heart.projects.get("app");
+    await t.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1"),
+        project: "app",
+        status: "ready",
+        createdAt: now.toISOString(),
+        spec: { dir: DIR, phase: "US1" },
+      }),
+    );
+    const card = () => t.backend.cards.get("app/APP-1");
+    const executors = () => t.fake.sessions.filter((o) => o.level === "executor");
+
+    await t.heart.command("app", "eat");
+    await t.heart.idle();
+    await t.heart.specGate.idle();
+    await t.heart.tick();
+    await t.heart.idle();
+    expect(executors()).toHaveLength(0);
+    expect(card()?.status).toBe("ready");
+    expect(t.heart.cardHold("app", card() as Card)).toBe(
+      `its spec ${DIR} is not on web's default branch yet: it starts once the spec's docs pull request merges`,
+    );
+    // A bite cannot start it either.
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+    expect(executors()).toHaveLength(0);
+
+    // The docs pull request merges: the spec is on main.
+    mkdirSync(join(t.code, DIR), { recursive: true });
+    writeFileSync(join(t.code, DIR, "spec.md"), "# Albums\n");
+    git(t.code, "add", "-A");
+    git(t.code, "commit", "-qm", "docs: add the spec");
+    now = new Date(now.getTime() + 61_000);
+    expect(t.heart.specHold(card() as Card)).not.toBeNull();
+    await t.heart.specGate.idle();
+    expect(t.heart.specHold(card() as Card)).toBeNull();
+    // The project kept eating while the card waited for its spec: the next tick starts it.
+    await t.heart.tick();
+    await until(() => card()?.status === "done");
+    expect(executors()).toHaveLength(1);
+  });
+
+  it("starts a card without a spec as before", async () => {
+    const t = setup({ respond: () => report("done") });
+    const plain = Card.parse({ ...newCard("APP-2"), project: "app", status: "ready", createdAt: "x" });
+    expect(t.heart.specHold(plain)).toBeNull();
   });
 });

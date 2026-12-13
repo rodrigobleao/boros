@@ -11,6 +11,7 @@ import {
   renderSection,
   stableSection,
 } from "./changelog";
+import { StepDeadlines, StepTimeout } from "./deadline";
 import type { CheckState, ReleaseHost } from "./host";
 import {
   type Commit,
@@ -19,6 +20,7 @@ import {
   isStable,
   latestTag,
   nextVersion,
+  parseCommit,
   parseTag,
   RELEASE_SUBJECT,
   releasable,
@@ -71,6 +73,21 @@ export interface ReleaseDeps {
   mainRed?: () => boolean;
   /** A promotion or a major release, for the digest; a promotion can be undone from there. */
   record?: (event: ReleaseEvent) => void;
+  /** How long a due patch release collects merges before it goes out (ms; 0: at once). */
+  patchBatchMs?: () => number;
+  /** How often main is looked at for commits that make a patch release due (ms). */
+  scanMs?: number;
+  /**
+   * How long one step of a release (a git or GitHub call, the wait for the merge lock) may take before the release is
+   * abandoned and tried again on the next tick (minutes, `release.stepTimeoutMinutes`; FIX-246).
+   */
+  stepTimeoutMinutes?: () => number;
+}
+
+/** A patch release waiting for its batch window to close (FIX-230): when it goes out, and for how many merges. */
+export interface PatchBatch {
+  applyAt: Date;
+  merges: number;
 }
 
 /** What the digest records about releases (HEART-110). */
@@ -96,11 +113,45 @@ const KEY_RETRY = "release:retry-at";
 const KEY_PENDING = "release:pending";
 const KEY_MAJOR = "release:major-due";
 const KEY_WINDOW = "release:window";
+const KEY_BATCH = "release:patch-batch";
+/** The release step last abandoned past its deadline, until a release goes through again (FIX-246). */
+const KEY_ABANDONED = "release:abandoned";
+const DEFAULT_STEP_TIMEOUT_MINUTES = 20;
 const DEFAULT_STABLE_AFTER_HOURS = 96;
 
 const CHECKS_POLL_MS = 30_000;
 const CHECKS_TIMEOUT_MS = 2 * 60 * 60_000;
 const RETRY_MS = 10 * 60_000;
+const PATCH_BATCH_MS = 60 * 60_000;
+const SCAN_MS = 5 * 60_000;
+
+/**
+ * Paths whose change cannot wait for the batch window (ADR 0078): the code that applies updates and the code that
+ * recovers cards, as for a self-update (FIX-128).
+ */
+const URGENT_PATHS = ["apps/heart/src/update/", "apps/heart/src/pipeline/recovery"];
+
+/**
+ * The unreleased commits on main that make a patch release due, each with the time the heart first saw it (ISO):
+ * the batch window opens at the oldest one.
+ */
+const Batch = z.object({ seen: z.record(z.string(), z.string()) });
+type Batch = z.infer<typeof Batch>;
+
+/** A commit on main with the files it changed. */
+type MainCommit = Commit & { files: string[] };
+
+/** Whether a commit makes a patch release due: a fix or perf, or a change to the heart (FIX-230). */
+export function patchWorthy(c: Pick<MainCommit, "subject" | "body" | "files">): boolean {
+  if (RELEASE_SUBJECT.test(c.subject)) return false;
+  const type = parseCommit(c)?.type;
+  return type === "fix" || type === "perf" || c.files.some((f) => f.startsWith("apps/heart/"));
+}
+
+/** Whether a commit changes the update or recovery code, which is released at once (ADR 0078). */
+export function urgentChange(files: string[]): boolean {
+  return files.some((f) => URGENT_PATHS.some((p) => f.startsWith(p)));
+}
 
 /** A release whose pull request is open: kept so a restart continues it. */
 const Pending = z.object({
@@ -122,6 +173,8 @@ const Pending = z.object({
 });
 type Pending = z.infer<typeof Pending>;
 
+const Abandoned = z.object({ step: z.string(), minutes: z.number(), at: z.string() });
+
 export type ReleaseOutcome =
   | { kind: "released"; tag: string }
   | { kind: "promoted"; tag: string; from: string }
@@ -137,8 +190,10 @@ function minutes(hhmm: string): number {
 }
 
 /**
- * boros's own releases (ADR 0042, numbering ADR 0061): once a day after `release.dailyAt`, and at once as a patch
- * release when a rescue or a FIX card merges. A release starts only from a main commit whose checks are all green and
+ * boros's own releases (ADR 0042, numbering ADR 0061): once a day after `release.dailyAt`, and as a patch release when
+ * main has a fix, perf or heart commit since the last tag, merged by a card or not: it waits `release.patchBatchMinutes`
+ * and goes out once for every merge in the window, or at once after a rescue, a critical card or a change to the update
+ * or recovery code (ADR 0078). A release starts only from a main commit whose checks are all green and
  * with a feat, fix or perf since the last `vX.Y.Z` tag. Versions are MAJOR.STABLE.DAILY: a daily or patch release
  * bumps the third number whatever its commits; a daily the heart ran `release.stableAfterHours` without a strike (a
  * rollback, a rescue, a failed boot, a red main) is promoted to the next STABLE on the same commit; only the user's
@@ -148,10 +203,21 @@ function minutes(hhmm: string): number {
  */
 export class ReleaseService {
   private running: Promise<void> | null = null;
+  /** Which run `running` is: a run abandoned past a step's deadline must not touch the state of the next. */
+  private runId = 0;
+  private readonly deadlines: StepDeadlines;
   /** The release tag this heart booted on; undefined until read. */
   private runningTag: string | null | undefined;
+  /** When main was last looked at for commits that make a patch release due (ms); 0: not yet. */
+  private lastScan = 0;
+  /** A card merged into boros: main is looked at on the next tick. */
+  private scanRequested = false;
 
   constructor(private readonly d: ReleaseDeps) {
+    this.deadlines = new StepDeadlines(
+      () => d.now().getTime(),
+      () => (d.stepTimeoutMinutes?.() ?? DEFAULT_STEP_TIMEOUT_MINUTES) * 60_000,
+    );
     void (d.running?.() ?? Promise.resolve(null))
       .then((tag) => {
         this.runningTag = tag;
@@ -227,11 +293,80 @@ export class ReleaseService {
     return this.d.now().getTime() - new Date(w.since).getTime() >= hours * 3_600_000;
   }
 
-  /** A rescue or a FIX card merged into boros: a patch release is due at once. */
+  /**
+   * A merge that cannot wait for the batch window (a rescue, a critical card, a change to the update or recovery
+   * code): a patch release is due at once (ADR 0078).
+   */
   patchDue(): void {
     if (!this.d.kvGet(KEY_PATCH)) this.d.kvSet(KEY_PATCH, this.d.now().toISOString());
     // A patch does not wait for a retry pause meant for the daily release.
     this.d.kvSet(KEY_RETRY, "");
+  }
+
+  /**
+   * A card merged into boros: main is looked at on the next tick, and a fix, perf or heart change in it joins the
+   * patch release's batch (FIX-230).
+   */
+  merged(): void {
+    this.scanRequested = true;
+  }
+
+  /** The patch release waiting for its batch window, or null when none waits (none due, or due at once). */
+  patchBatch(): PatchBatch | null {
+    if (this.d.kvGet(KEY_PATCH)) return null;
+    const batch = this.batch();
+    const times = batch ? Object.values(batch.seen).map((t) => new Date(t).getTime()) : [];
+    if (times.length === 0) return null;
+    const batchMs = this.d.patchBatchMs?.() ?? PATCH_BATCH_MS;
+    return { applyAt: new Date(Math.min(...times) + batchMs), merges: times.length };
+  }
+
+  private batch(): Batch | null {
+    const raw = this.d.kvGet(KEY_BATCH);
+    if (!raw) return null;
+    try {
+      const parsed = Batch.safeParse(JSON.parse(raw));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      // An unreadable batch is rebuilt by the next look at main.
+      return null;
+    }
+  }
+
+  private batchDue(): boolean {
+    const batch = this.patchBatch();
+    return batch !== null && this.d.now().getTime() >= batch.applyAt.getTime();
+  }
+
+  private scanDue(): boolean {
+    return this.scanRequested || this.d.now().getTime() - this.lastScan >= (this.d.scanMs ?? SCAN_MS);
+  }
+
+  /**
+   * Look at main for commits since the last release that make a patch release due, whether a card merged them or
+   * not: each joins the batch, and one that changes the update or recovery code makes it due at once.
+   */
+  private async scan(target: ReleaseTarget): Promise<void> {
+    this.scanRequested = false;
+    this.lastScan = this.d.now().getTime();
+    const git = new Git(target.path);
+    await this.at("fetching main and tags", () => git.run("fetch", "origin", "--tags"));
+    const branch = await this.at("reading the default branch", () => git.defaultBranch());
+    const head = await this.at("reading main", () => git.run("rev-parse", `origin/${branch}`));
+    const tagList = await this.at("listing tags", () => git.run("tag", "--list", "v*", "--merged", head));
+    const last = latestTag(tagList ? tagList.split("\n") : []);
+    const worthy = (await this.commits(git, last ? `${last.tag}..${head}` : head)).filter(patchWorthy);
+    const before = this.batch()?.seen ?? {};
+    const now = this.d.now().toISOString();
+    const seen: Record<string, string> = {};
+    let urgent = false;
+    for (const c of worthy) {
+      const known = before[c.sha];
+      seen[c.sha] = known ?? now;
+      if (!known && urgentChange(c.files)) urgent = true;
+    }
+    this.d.kvSet(KEY_BATCH, worthy.length > 0 ? JSON.stringify({ seen }) : "");
+    if (urgent) this.patchDue();
   }
 
   /** Whether a release is being prepared, waited for or published. */
@@ -244,9 +379,12 @@ export class ReleaseService {
     return this.running ?? Promise.resolve();
   }
 
-  /** Whether a release is due now: a major or a patch, or the day's release once its time has passed. */
+  /**
+   * Whether a release is due now: a major, a patch due at once or whose batch window closed, or the day's release
+   * once its time has passed.
+   */
   due(): boolean {
-    return !!this.d.kvGet(KEY_MAJOR) || !!this.d.kvGet(KEY_PATCH) || this.dailyDue();
+    return !!this.d.kvGet(KEY_MAJOR) || !!this.d.kvGet(KEY_PATCH) || this.batchDue() || this.dailyDue();
   }
 
   private dailyDue(): boolean {
@@ -261,35 +399,100 @@ export class ReleaseService {
 
   /** Called on each tick: starts a due release, or continues one under way, in the background. */
   maybeRelease(): void {
-    if (this.running) return;
+    if (this.running) {
+      // A step that never answers would keep this release, and every later one, under way until a restart.
+      if (!this.deadlines.overdue()) return;
+      this.abandon();
+    }
     const target = this.d.target();
     if (!target) return;
     const window = this.observe();
     const retryAt = Number(this.d.kvGet(KEY_RETRY) || 0);
     if (this.d.now().getTime() < retryAt) return;
-    const release = this.pending() !== null || this.due();
-    if (!release && !this.promotable(window)) return;
-    const step = async (): Promise<ReleaseOutcome> => {
+    const scan = this.scanDue();
+    if (!scan && this.pending() === null && !this.due() && !this.promotable(window)) return;
+    // null: nothing was tried, so nothing is retried later.
+    const step = async (): Promise<ReleaseOutcome | null> => {
+      if (scan) await this.scan(target);
+      const release = this.pending() !== null || this.due();
       if (release) {
         const outcome = await this.run();
         // A due daily with nothing to release must not starve the promotion of the release running.
         if (outcome.kind !== "nothing") return outcome;
+        return this.promotable(window) ? this.promote(target, window) : outcome;
       }
-      return this.promotable(window) ? this.promote(target, window) : { kind: "nothing" };
+      return this.promotable(window) ? this.promote(target, window) : null;
     };
+    const id = ++this.runId;
     this.running = step()
       .then((outcome) => {
+        if (id !== this.runId) return;
         // A superseded release is prepared again on the next tick, from the new main.
-        if (outcome.kind !== "released" && outcome.kind !== "superseded" && outcome.kind !== "promoted")
+        if (
+          outcome !== null &&
+          outcome.kind !== "released" &&
+          outcome.kind !== "superseded" &&
+          outcome.kind !== "promoted"
+        )
           this.retryLater();
       })
       .catch((e: unknown) => {
+        // Abandoned on the tick: that tick recorded it and started the next run.
+        if (id !== this.runId) return;
+        if (e instanceof StepTimeout) return this.recordAbandoned(e);
         this.retryLater();
         this.d.problem(e, "release");
       })
       .finally(() => {
-        this.running = null;
+        if (id === this.runId) this.running = null;
       });
+  }
+
+  /** The run under way is given up past a step's deadline: its steps stop, and the release is tried again now. */
+  private abandon(): void {
+    const timeout = this.deadlines.abandon();
+    this.runId++;
+    this.running = null;
+    if (timeout) this.recordAbandoned(timeout);
+  }
+
+  private recordAbandoned(e: StepTimeout): void {
+    const minutes = Math.floor(e.ranMs / 60_000);
+    this.d.kvSet(
+      KEY_ABANDONED,
+      JSON.stringify({ step: e.step, minutes, at: this.d.now().toISOString() } satisfies z.infer<
+        typeof Abandoned
+      >),
+    );
+    // Retried on the next tick: a hung call is no reason to wait (a pending pull request is looked at again).
+    this.d.kvSet(KEY_RETRY, "");
+    this.d.notify(
+      "heart.problem",
+      "A release step ran too long",
+      `The release step "${e.step}" ran ${minutes} min, past its deadline: boros abandoned it and tries the release again on the next tick.`,
+    );
+  }
+
+  /**
+   * One sentence on a release step running too long, for the stuck-update alert: the step under way for a minute or
+   * more, else the last step abandoned since a release last went through; "" when neither.
+   */
+  stepNote(): string {
+    const current = this.running ? this.deadlines.current() : null;
+    const ran = current ? this.d.now().getTime() - current.since : 0;
+    if (current && ran >= 60_000)
+      return `Release step "${current.step}" runs for ${Math.floor(ran / 60_000)} min.`;
+    const raw = this.d.kvGet(KEY_ABANDONED);
+    if (!raw) return "";
+    const parsed = Abandoned.safeParse(JSON.parse(raw));
+    return parsed.success
+      ? `Release step "${parsed.data.step}" ran ${parsed.data.minutes} min and was abandoned.`
+      : "";
+  }
+
+  /** Runs one await of a release under the step deadline. */
+  private at<T>(step: string, work: () => Promise<T>): Promise<T> {
+    return this.deadlines.step(step, work);
   }
 
   private retryLater(): void {
@@ -316,29 +519,36 @@ export class ReleaseService {
   private async prepare(target: ReleaseTarget): Promise<Pending | ReleaseOutcome> {
     const startedAt = this.d.now().toISOString();
     const git = new Git(target.path);
-    await git.run("fetch", "origin", "--tags");
-    const branch = await git.defaultBranch();
+    await this.at("fetching main and tags", () => git.run("fetch", "origin", "--tags"));
+    const branch = await this.at("reading the default branch", () => git.defaultBranch());
     const base = `origin/${branch}`;
-    const head = await git.run("rev-parse", base);
-    const state = await this.d.host.checks(target.github, head);
+    const head = await this.at("reading main", () => git.run("rev-parse", base));
+    const state = await this.at("reading main's CI", () => this.d.host.checks(target.github, head));
     if (state !== "success") return { kind: "not_green", state };
 
-    const tagList = await git.run("tag", "--list", "v*", "--merged", head);
+    const tagList = await this.at("listing tags", () => git.run("tag", "--list", "v*", "--merged", head));
     const last = latestTag(tagList ? tagList.split("\n") : []);
     const commits = await this.commits(git, last ? `${last.tag}..${head}` : head);
     // Only the user's command makes a major; what the commits contain never decides the number (HEART-110).
     const kind = this.d.kvGet(KEY_MAJOR) ? "major" : "daily";
-    if (kind === "daily" && !releasable(commits)) {
+    if (kind === "daily" && !releasable(commits) && !commits.some(patchWorthy)) {
       // Nothing to release: a patch request is answered; the daily release looks again later.
       this.d.kvSet(KEY_PATCH, "");
+      this.d.kvSet(KEY_BATCH, "");
       return { kind: "nothing" };
     }
     const tag = `v${formatVersion(nextVersion(last?.version ?? null, kind))}`;
     const date = startedAt.slice(0, 10);
     const tags = tagList ? tagList.split("\n") : [];
     const section = renderSection(tag.slice(1), date, commits);
-    const brainNow = await git.tryRun("show", `${head}:${BRAIN_CHANGELOG_FILE}`);
-    const brainBefore = last ? await git.tryRun("show", `${last.tag}:${BRAIN_CHANGELOG_FILE}`) : null;
+    const brainNow = await this.at("reading the brain changelog", () =>
+      git.tryRun("show", `${head}:${BRAIN_CHANGELOG_FILE}`),
+    );
+    const brainBefore = last
+      ? await this.at("reading the brain changelog", () =>
+          git.tryRun("show", `${last.tag}:${BRAIN_CHANGELOG_FILE}`),
+        )
+      : null;
     const fragments = await this.brainFragments(git, last?.tag ?? null, head);
     const brain = brainEntries(
       brainBefore?.ok ? brainBefore.out : null,
@@ -349,7 +559,7 @@ export class ReleaseService {
 
     const releaseBranch = `chore/release-${tag}`;
     const worktree = join(this.d.worktreesDir, target.project, `release-${tag}`);
-    await git.addWorktree(worktree, releaseBranch, head);
+    await this.at("making the release worktree", () => git.addWorktree(worktree, releaseBranch, head));
     try {
       const wt = new Git(worktree);
       const file = join(worktree, CHANGELOG_FILE);
@@ -367,19 +577,15 @@ export class ReleaseService {
           ),
         );
       writeFileSync(file, insertSection(current, section));
-      await wt.commitAll(`chore(release): ${tag}`);
+      await this.at("committing the changelog", () => wt.commitAll(`chore(release): ${tag}`));
       // An earlier attempt may have left the branch on the remote: it is replaced, never merged into.
-      await wt.push(releaseBranch, { rewritten: true });
+      await this.at("pushing the release branch", () => wt.push(releaseBranch, { rewritten: true }));
     } finally {
-      await git.removeWorktree(worktree);
+      await this.at("removing the release worktree", () => git.removeWorktree(worktree));
     }
     const body = `${section}\nboros merges this pull request after green CI, then tags its merge commit ${tag} and publishes the GitHub release.\n`;
-    const pr = await this.d.host.openPullRequest(
-      target.github,
-      releaseBranch,
-      branch,
-      `chore(release): ${tag}`,
-      body,
+    const pr = await this.at("opening the release pull request", () =>
+      this.d.host.openPullRequest(target.github, releaseBranch, branch, `chore(release): ${tag}`, body),
     );
     const pending: Pending = {
       tag,
@@ -402,7 +608,9 @@ export class ReleaseService {
    */
   private async brainFragments(git: Git, previous: string | null, head: string): Promise<string[]> {
     const blobs = async (ref: string): Promise<Map<string, string>> => {
-      const listed = await git.tryRun("ls-tree", ref, `${BRAIN_FRAGMENTS_DIR}/`);
+      const listed = await this.at("listing brain fragments", () =>
+        git.tryRun("ls-tree", ref, `${BRAIN_FRAGMENTS_DIR}/`),
+      );
       const out = new Map<string, string>();
       if (!listed.ok) return out;
       for (const line of listed.out.split("\n")) {
@@ -416,22 +624,28 @@ export class ReleaseService {
     const fragments: string[] = [];
     for (const [path, blob] of [...now].sort(([a], [b]) => a.localeCompare(b))) {
       if (before.get(path) === blob) continue;
-      const shown = await git.tryRun("cat-file", "blob", blob);
+      const shown = await this.at("reading a brain fragment", () => git.tryRun("cat-file", "blob", blob));
       if (shown.ok) fragments.push(shown.out);
     }
     return fragments;
   }
 
-  /** Commits in `range`, oldest first. */
-  private async commits(git: Git, range: string): Promise<Commit[]> {
-    const out = await git.run("log", "--reverse", "--format=%H%x1f%s%x1f%b%x1e", range);
+  /** Commits in `range`, oldest first, with the files each changed. */
+  private async commits(git: Git, range: string): Promise<MainCommit[]> {
+    const out = await this.at("listing commits", () =>
+      git.run("log", "--reverse", "--name-only", "--format=%x1e%H%x1f%s%x1f%b%x1d", range),
+    );
     return out
       .split("\x1e")
-      .map((r) => r.trim())
-      .filter((r) => r.length > 0)
+      .filter((r) => r.trim().length > 0)
       .map((r) => {
-        const [sha = "", subject = "", body = ""] = r.split("\x1f");
-        return { sha, subject, body };
+        const [header = "", names = ""] = r.split("\x1d");
+        const [sha = "", subject = "", body = ""] = header.split("\x1f");
+        const files = names
+          .split("\n")
+          .map((f) => f.trim())
+          .filter((f) => f.length > 0);
+        return { sha: sha.trim(), subject: subject.trim(), body: body.trim(), files };
       })
       .filter((c) => !RELEASE_SUBJECT.test(c.subject));
   }
@@ -439,7 +653,10 @@ export class ReleaseService {
   /** Merge the release pull request after green CI, then tag its merge commit and publish the release. */
   private async finish(target: ReleaseTarget, p: Pending): Promise<ReleaseOutcome> {
     const repo = target.github;
-    const state = await this.d.host.pullRequestState(repo, p.pr);
+    const epoch = this.deadlines.epoch;
+    const state = await this.at(`reading release pull request #${p.pr}`, () =>
+      this.d.host.pullRequestState(repo, p.pr),
+    );
     if (state === "closed")
       return this.fail(target, p, `pull request #${p.pr} was closed without merging`, false);
     if (state === "open") {
@@ -453,15 +670,24 @@ export class ReleaseService {
         );
       const title = `chore(release): ${p.tag} (#${p.pr})`;
       // Under the merge lock, so no card merges between the look at main and the merge.
-      const merge = async (): Promise<"merged" | "superseded"> => {
+      const merge = async (): Promise<"merged" | "superseded" | "abandoned"> => {
+        // The lock came after this run was abandoned past a deadline: the run under way now decides.
+        if (this.deadlines.epoch !== epoch) return "abandoned";
+        // An earlier, abandoned run's merge may have gone through after all: it is tagged, never superseded.
+        const now = await this.at(`reading release pull request #${p.pr}`, () =>
+          this.d.host.pullRequestState(repo, p.pr),
+        );
+        if (now === "merged") return "merged";
         if (!(await this.mainUnmoved(target, p))) return "superseded";
-        await this.d.host.merge(repo, p.pr, title);
+        await this.at(`merging release pull request #${p.pr}`, () => this.d.host.merge(repo, p.pr, title));
         return "merged";
       };
+      const lock = this.d.mergeLock;
       try {
-        const merged = await (this.d.mergeLock ? this.d.mergeLock(merge) : merge());
+        const merged = await this.at("waiting for the merge lock", () => (lock ? lock(merge) : merge()));
         if (merged === "superseded") return this.supersede(target, p);
       } catch (e) {
+        if (e instanceof StepTimeout) throw e;
         return this.fail(
           target,
           p,
@@ -470,16 +696,21 @@ export class ReleaseService {
         );
       }
     }
-    const sha = await this.d.host.mergeCommit(repo, p.pr);
-    if (!(await this.d.host.tagCommit(repo, p.tag))) await this.d.host.createTag(repo, p.tag, sha);
+    const sha = await this.at("reading the merge commit", () => this.d.host.mergeCommit(repo, p.pr));
+    if (!(await this.at(`reading tag ${p.tag}`, () => this.d.host.tagCommit(repo, p.tag))))
+      await this.at(`tagging ${p.tag}`, () => this.d.host.createTag(repo, p.tag, sha));
     const version = parseTag(p.tag);
-    if (!(await this.d.host.hasRelease(repo, p.tag)))
-      await this.d.host.createRelease(repo, p.tag, p.notes, { stable: version ? isStable(version) : false });
+    if (!(await this.at(`reading release ${p.tag}`, () => this.d.host.hasRelease(repo, p.tag))))
+      await this.at(`publishing release ${p.tag}`, () =>
+        this.d.host.createRelease(repo, p.tag, p.notes, { stable: version ? isStable(version) : false }),
+      );
 
     this.d.kvSet(KEY_LAST, this.d.now().toISOString());
     const patch = this.d.kvGet(KEY_PATCH);
     // A patch asked for while this release was prepared waits for the next one.
     if (patch && patch <= p.startedAt) this.d.kvSet(KEY_PATCH, "");
+    // What this release shipped leaves the batch on the next look at main; what merged after it stays.
+    this.scanRequested = true;
     if (p.kind === "major") {
       this.d.kvSet(KEY_MAJOR, "");
       this.d.record?.({
@@ -490,6 +721,7 @@ export class ReleaseService {
     }
     this.d.kvSet(KEY_PENDING, "");
     this.d.kvSet(KEY_RETRY, "");
+    this.d.kvSet(KEY_ABANDONED, "");
     return { kind: "released", tag: p.tag };
   }
 
@@ -500,8 +732,8 @@ export class ReleaseService {
    */
   private async promote(target: ReleaseTarget, w: Window): Promise<ReleaseOutcome> {
     const git = new Git(target.path);
-    await git.run("fetch", "origin", "--tags");
-    const tags = (await git.run("tag", "--list", "v*")).split("\n");
+    await this.at("fetching tags", () => git.run("fetch", "origin", "--tags"));
+    const tags = (await this.at("listing tags", () => git.run("tag", "--list", "v*"))).split("\n");
     const newest = latestTag(tags);
     const from = parseTag(w.tag);
     if (!from || newest?.tag !== w.tag) {
@@ -511,9 +743,11 @@ export class ReleaseService {
     const stable = nextVersion(from, "stable");
     const tag = `v${formatVersion(stable)}`;
     const sha =
-      (await this.d.host.tagCommit(target.github, w.tag)) ??
-      (await git.run("rev-parse", `${w.tag}^{commit}`));
-    const changelog = await git.tryRun("show", `${w.tag}:${CHANGELOG_FILE}`);
+      (await this.at(`reading tag ${w.tag}`, () => this.d.host.tagCommit(target.github, w.tag))) ??
+      (await this.at(`reading tag ${w.tag}`, () => git.run("rev-parse", `${w.tag}^{commit}`)));
+    const changelog = await this.at("reading the changelog", () =>
+      git.tryRun("show", `${w.tag}:${CHANGELOG_FILE}`),
+    );
     const section = stableSection(
       changelog.ok ? changelog.out : "",
       formatVersion(stable),
@@ -523,10 +757,12 @@ export class ReleaseService {
     );
     const hours = this.d.stableAfterHours?.() ?? DEFAULT_STABLE_AFTER_HOURS;
     const notes = `${section.trim()}\n\nPromotes ${w.tag} (the same commit), which ran ${hours} hours healthy.\n`;
-    if (!(await this.d.host.tagCommit(target.github, tag)))
-      await this.d.host.createTag(target.github, tag, sha);
-    if (!(await this.d.host.hasRelease(target.github, tag)))
-      await this.d.host.createRelease(target.github, tag, notes, { stable: true });
+    if (!(await this.at(`reading tag ${tag}`, () => this.d.host.tagCommit(target.github, tag))))
+      await this.at(`tagging ${tag}`, () => this.d.host.createTag(target.github, tag, sha));
+    if (!(await this.at(`reading release ${tag}`, () => this.d.host.hasRelease(target.github, tag))))
+      await this.at(`publishing release ${tag}`, () =>
+        this.d.host.createRelease(target.github, tag, notes, { stable: true }),
+      );
     this.setWindow({ ...w, done: true });
     this.d.record?.({
       kind: "promoted",
@@ -568,27 +804,34 @@ export class ReleaseService {
   private async mainUnmoved(target: ReleaseTarget, p: Pending): Promise<boolean> {
     if (!p.base || !p.baseBranch) return false;
     const git = new Git(target.path);
-    await git.run("fetch", "origin", p.baseBranch);
-    return (await git.run("rev-parse", `origin/${p.baseBranch}`)) === p.base;
+    const branch = p.baseBranch;
+    await this.at("fetching main", () => git.run("fetch", "origin", branch));
+    return (await this.at("reading main", () => git.run("rev-parse", `origin/${branch}`))) === p.base;
   }
 
   /** main moved under the release pull request: it is closed, and the release prepared again from the new main. */
   private async supersede(target: ReleaseTarget, p: Pending): Promise<ReleaseOutcome> {
-    await this.d.host
-      .closePullRequest(
+    await this.at(`closing release pull request #${p.pr}`, () =>
+      this.d.host.closePullRequest(
         target.github,
         p.pr,
         `### boros did not release ${p.tag} from this pull request\n\nmain moved while its CI ran: boros prepares the release again from the new main, so every merged change is in its changelog and version.`,
-      )
-      .catch((e: unknown) => this.d.problem(e, `closing release pull request #${p.pr}`));
+      ),
+    ).catch((e: unknown) => this.closeFailed(e, p));
     this.d.kvSet(KEY_PENDING, "");
     return { kind: "superseded", tag: p.tag };
+  }
+
+  /** A pull request that could not be closed is reported; an abandoned run stops there. */
+  private closeFailed(e: unknown, p: Pending): void {
+    if (e instanceof StepTimeout) throw e;
+    this.d.problem(e, `closing release pull request #${p.pr}`);
   }
 
   private async waitForChecks(repo: string, ref: string): Promise<CheckState | "timeout"> {
     const deadline = this.d.now().getTime() + (this.d.checksTimeoutMs ?? CHECKS_TIMEOUT_MS);
     for (;;) {
-      const state = await this.d.host.checks(repo, ref);
+      const state = await this.at(`reading CI of ${ref}`, () => this.d.host.checks(repo, ref));
       // No check yet: CI has not registered the pull request's runs.
       if (state !== "pending" && state !== "none") return state;
       if (this.d.now().getTime() >= deadline) return "timeout";
@@ -604,13 +847,13 @@ export class ReleaseService {
     close: boolean,
   ): Promise<ReleaseOutcome> {
     if (close)
-      await this.d.host
-        .closePullRequest(
+      await this.at(`closing release pull request #${p.pr}`, () =>
+        this.d.host.closePullRequest(
           target.github,
           p.pr,
           `### boros did not release ${p.tag}\n\nThe release pull request ${why}. Nothing was tagged; boros tries again later.`,
-        )
-        .catch((e: unknown) => this.d.problem(e, `closing release pull request #${p.pr}`));
+        ),
+      ).catch((e: unknown) => this.closeFailed(e, p));
     this.d.kvSet(KEY_PENDING, "");
     this.d.notify(
       "heart.problem",

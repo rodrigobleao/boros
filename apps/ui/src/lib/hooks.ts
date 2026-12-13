@@ -2,6 +2,7 @@ import {
   type Card,
   type ChatMessage,
   type FeastState,
+  type IdleReason,
   type InterviewQueueView,
   type ProjectInfo,
   type SessionInfo,
@@ -60,6 +61,8 @@ export interface HeartState {
   pendingActions: PendingAction[];
   /** lick all interviews waiting for a question only the user can answer (ADR 0030). */
   interviewsWaiting?: number;
+  /** Why nothing runs in each project although a card is Ready; null when nothing is idle (UI-49). */
+  idleReasons?: Record<string, IdleReason | null>;
   leases: Array<{ project: string; card: string; scopes: string[] }>;
   settings: { commands: Settings["commands"]; runtimes: Settings["runtimes"] };
 }

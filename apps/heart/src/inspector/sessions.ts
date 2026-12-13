@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { prefixByRole, prefixLines } from "../sessions/prompt-size";
 import { canSee, projectsOf } from "./scope";
 import { defineTool } from "./types";
 
@@ -88,4 +89,27 @@ const inspectCardSessions = defineTool({
   },
 });
 
-export const sessionTools = [inspectSessionMessages, inspectCardSessions];
+const inspectPromptSizes = defineTool({
+  name: "inspect_prompt_sizes",
+  description:
+    "Show each role's average fixed prompt prefix over the last days (approximate tokens of what boros controls: its instruction pieces, the project's rule files, skill listings, inspector tools), the first call's real input tokens, and the heaviest parts.",
+  input: {
+    project: z
+      .string()
+      .max(80)
+      .optional()
+      .describe("The project's slug; a project's own session may leave it out."),
+    days: z.number().int().min(1).max(90).optional().describe("How many days back (default 7)."),
+  },
+  run(ctx, input) {
+    const reach = projectsOf(ctx, input.project);
+    if (typeof reach === "string") return reach;
+    const days = input.days ?? 7;
+    const since = new Date(ctx.now().getTime() - days * 86_400_000);
+    const roles = prefixByRole(ctx.db, since, reach.project);
+    if (roles.length === 0) return `No session measured in the last ${days} day(s).`;
+    return [`Fixed prompt by role, last ${days} day(s):`, ...prefixLines(roles)].join("\n");
+  },
+});
+
+export const sessionTools = [inspectSessionMessages, inspectCardSessions, inspectPromptSizes];

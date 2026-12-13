@@ -259,6 +259,44 @@ describe("StartLimiter > spend alarm pause (HEART-168)", () => {
   });
 });
 
+describe("StartLimiter > selective pause (FIX-255)", () => {
+  const MINUTE = 60_000;
+  /** A pause that holds only the starts `held` names, as the spend alarm sets it. */
+  const pauseOnly = (t: ReturnType<typeof limiter>, held: Set<string>) => {
+    const now = Date.parse("2026-12-10T22:30:00Z");
+    t.l.pause({
+      since: new Date(now).toISOString(),
+      until: new Date(now + 30 * MINUTE).toISOString(),
+      reason: "Spend alarm.",
+      kept: () => false,
+      mayHold: (kind) => kind !== "head" && kind !== "global",
+      holds: (s) => held.has(s.id),
+      holding: () => "background sessions",
+    });
+  };
+
+  it("starts at once the sessions the pause does not hold, of any kind, and holds only those it names", () => {
+    const t = limiter({ startsPerMinute: 100, maxConcurrent: 100 });
+    pauseOnly(t, new Set(["judge-scope", "fang-new"]));
+    t.start("chew-review", "chew");
+    t.start("judge-scope", "judge");
+    t.start("judge-answer", "judge");
+    t.start("fang-new", "fang");
+    t.start("fang-running", "fang");
+    expect(t.started).toEqual(["chew-review", "judge-answer", "fang-running"]);
+    expect(t.l.view().queue.map((q) => q.id)).toEqual(["fang-new", "judge-scope"]);
+    t.advance(30 * MINUTE);
+    expect(t.started).toEqual(["chew-review", "judge-answer", "fang-running", "fang-new", "judge-scope"]);
+  });
+
+  it("names what it holds in its lines", () => {
+    const t = limiter({ startsPerMinute: 100, maxConcurrent: 100 });
+    pauseOnly(t, new Set());
+    const lines = startLimiterLines(t.l.view(), new Date("2026-12-10T22:30:00Z")).join("\n");
+    expect(lines).toContain("since 2026-12-10T22:30:00.000Z: background sessions wait until");
+  });
+});
+
 describe("SessionManager > start limiter", () => {
   it("defaults to 6 starts per minute and 4 sessions that are not fangs at once", () => {
     const home = tempDir("start-limiter");

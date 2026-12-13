@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { tempDir } from "../../../test/temp";
 import type { Migration } from "../../db/migrations/migration";
 import { Git } from "../../git";
-import { bringUpToDate } from "./merging";
+import { bringUpToDate, resolutionChanges } from "./merging";
 
 /** A repository laid out like boros's: a registry next to a folder of numbered migrations. */
 function repo() {
@@ -168,6 +168,59 @@ describe("migrations numbered at merge (FIX-108)", () => {
     r.git("checkout", "-q", "main");
     r.commit({ "db/note.md": "main\n" }, "main");
     r.git("checkout", "-q", "a");
-    expect(await bringUpToDate(new Git(r.dir), r.dir, "main", "a")).toEqual({ ok: false, why: "conflict" });
+    expect(await bringUpToDate(new Git(r.dir), r.dir, "main", "a")).toEqual({
+      ok: false,
+      why: "conflict",
+      conflicts: ["db/note.md"],
+    });
+    expect(r.git("status", "--porcelain")).toBe("");
+  });
+
+  it("merges a branch whose plain rebase conflicts once squashed into one commit (FIX-238)", async () => {
+    const r = repo();
+    r.git("checkout", "-q", "-b", "a", "main");
+    r.commit({ "db/note.md": "draft\n" }, "a: draft");
+    r.git("rm", "-q", "db/note.md");
+    r.commit({ "db/card.md": "card\n" }, "a: drop the draft");
+    r.git("checkout", "-q", "main");
+    r.commit({ "db/note.md": "main\n" }, "main");
+    r.git("checkout", "-q", "a");
+    expect(await bringUpToDate(new Git(r.dir), r.dir, "main", "feat(A-1): card")).toEqual({
+      ok: true,
+      renumbered: [],
+    });
+    expect(r.git("rev-list", "--count", "main..HEAD")).toBe("1");
+    expect(r.git("log", "-1", "--format=%s")).toBe("feat(A-1): card");
+    expect(r.git("show", "HEAD:db/note.md")).toBe("main");
+    expect(r.git("show", "HEAD:db/card.md")).toBe("card");
+  });
+});
+
+describe("the files a conflict resolution changed (FIX-238)", () => {
+  /** A card and main that both rewrite db/note.md; the card also adds db/card.md. */
+  function conflicting() {
+    const r = repo();
+    r.git("checkout", "-q", "-b", "a", "main");
+    r.commit({ "db/note.md": "card\n", "db/card.md": "card\n" }, "a");
+    r.git("checkout", "-q", "main");
+    r.commit({ "db/note.md": "main\n", "db/other.md": "other\n" }, "main");
+    const card = r.git("rev-parse", "a");
+    r.git("checkout", "-q", "--detach", "main");
+    return { r, card };
+  }
+
+  it("is empty when the resolution changes only the conflicted files", async () => {
+    const { r, card } = conflicting();
+    r.commit({ "db/note.md": "main\ncard\n", "db/card.md": "card\n" }, "resolved");
+    expect(await resolutionChanges(new Git(r.dir), card, "main")).toEqual([]);
+  });
+
+  it("names the files the resolution changed beyond the conflicts", async () => {
+    const { r, card } = conflicting();
+    r.commit(
+      { "db/note.md": "main\ncard\n", "db/card.md": "card\n", "db/other.md": "rewritten\n" },
+      "resolved",
+    );
+    expect(await resolutionChanges(new Git(r.dir), card, "main")).toEqual(["db/other.md"]);
   });
 });

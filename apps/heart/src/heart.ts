@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { BOROS_SLUG } from "@boros/shared";
+import { Archive, archiveIn } from "./archive/archive";
 import { Autopilot } from "./autopilot/autopilot";
 import { approvalOf, approvalQuestion, proposeRemedy } from "./autopilot/remedy";
 import { CiHealth } from "./ci/health";
@@ -21,25 +22,9 @@ import type { UsageTracker } from "./feast/usage";
 import { QuotaWakeups } from "./feast/wakeups";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
-import { HeartActions } from "./heart/actions";
-import { HeartAutopilot } from "./heart/autopilot";
-import { HeartCardChanges } from "./heart/card-changes";
-import { HeartCardRefs } from "./heart/card-refs";
-import { HeartCards } from "./heart/cards";
-import { HeartCommands } from "./heart/commands";
-import { HeartDigest } from "./heart/digest";
-import { HeartHeadBatches } from "./heart/head-batches";
-import { HeartHeadOutput } from "./heart/head-output";
-import { HeartHeads } from "./heart/heads";
-import { HeartIncidents } from "./heart/incidents";
-import { HeartInterviews } from "./heart/interviews";
-import { HeartLifecycle } from "./heart/lifecycle";
-import { HeartMainHealth } from "./heart/main-health";
 import { mixins } from "./heart/mixins";
-import { HeartProblems } from "./heart/problems";
-import { HeartQuota } from "./heart/quota";
-import { HeartReleases } from "./heart/releases";
-import { HeartScheduling } from "./heart/scheduling";
+import { type HeartMethods, heartModules, initHeartModules } from "./heart/registry";
+import "./heart/registry-modules";
 import { SpendAlarm, wakeHeadWith } from "./heart/spend-alarm";
 import {
   defaultAgentTempDirs,
@@ -48,8 +33,6 @@ import {
   type PendingHeadAction,
   type ResearchRun,
 } from "./heart/support";
-import { HeartUpdateDrain } from "./heart/update-drain";
-import { HeartWaitingOnHuman } from "./heart/waiting-on-human";
 import { Incidents } from "./incidents";
 import { InterviewQueue } from "./interviews/queue";
 import { Janitor } from "./janitor/janitor";
@@ -59,9 +42,11 @@ import { Notifier } from "./notifications/notifier";
 import { processPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { ciFixProtocol } from "./pipeline/ci-fix";
+import { CiRecord } from "./pipeline/ci-record";
 import { conflictProtocol, RecoveryStore } from "./pipeline/recovery";
 import { RescueService } from "./pipeline/rescue";
 import { CardRunner } from "./pipeline/runner";
+import { SpecDocsService } from "./pipeline/spec-docs";
 import { PreyService } from "./prey/service";
 import { projectContext } from "./project/context";
 import { LessonStore, LessonsService } from "./project/lessons";
@@ -82,12 +67,14 @@ import { BiteQueue } from "./scheduler/bite-queue";
 import { ConflictFeedback } from "./scheduler/feedback";
 import { RepoFiles } from "./scheduler/repo-files";
 import { parseScope } from "./scheduler/scope";
+import { SpecGate, specOnDefaultBranch } from "./scheduler/spec-gate";
 import { ScopeWaits } from "./scheduler/waits";
 import { MemoryKeyStore } from "./secrets/keys";
 import { KeyProxy } from "./secrets/proxy";
 import { type Build, readBuild } from "./server/health";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
+import { prefixLines } from "./sessions/prompt-size";
 import { StatusBoard } from "./status/board";
 import { DbStepJournal } from "./supervision/journal";
 import { PsProcessTable } from "./supervision/processes";
@@ -101,6 +88,7 @@ import { replacesSupervisor } from "./update/supervisor-change";
 import { Updater } from "./update/updater";
 import { recordReady, UsageMetricsReader } from "./usage-metrics";
 
+export type { HeartMethods } from "./heart/registry";
 export type { HeartCommand, HeartDeps, HeartLog, PendingAction } from "./heart/support";
 
 /** What the heart takes besides HeartDeps: the API-key proxy (HEART-57), listening, with the Keychain behind it. */
@@ -110,57 +98,14 @@ export interface HeartSecrets {
 }
 export { describeAction } from "./heart/support";
 
-/** Every method of the heart, by subject. */
-export interface HeartMethods
-  extends HeartLifecycle,
-    HeartCards,
-    HeartScheduling,
-    HeartUpdateDrain,
-    HeartCommands,
-    HeartHeads,
-    HeartInterviews,
-    HeartHeadOutput,
-    HeartHeadBatches,
-    HeartActions,
-    HeartCardChanges,
-    HeartCardRefs,
-    HeartDigest,
-    HeartQuota,
-    HeartProblems,
-    HeartMainHealth,
-    HeartReleases,
-    HeartAutopilot,
-    HeartWaitingOnHuman,
-    HeartIncidents {}
-
 /**
  * The heart: composition root and control loop. Owns the heads, the scheduler tick, the Feast, Always Feasting,
  * commands and the privileged actions heads may request.
  *
- * Its methods live in `heart/`, one module per subject (HEART-106): add code to the subject's module, never here.
+ * Its methods live in `heart/`, one module per subject (HEART-106), and each module registers itself
+ * (`heart/registry.ts`, HEART-176): add code to the subject's module or a new one, never here.
  */
-export class Heart extends mixins<HeartMethods>(
-  HeartLifecycle,
-  HeartCards,
-  HeartScheduling,
-  HeartUpdateDrain,
-  HeartCommands,
-  HeartHeads,
-  HeartInterviews,
-  HeartHeadOutput,
-  HeartHeadBatches,
-  HeartActions,
-  HeartCardChanges,
-  HeartCardRefs,
-  HeartDigest,
-  HeartQuota,
-  HeartProblems,
-  HeartMainHealth,
-  HeartReleases,
-  HeartAutopilot,
-  HeartWaitingOnHuman,
-  HeartIncidents,
-) {
+export class Heart extends mixins<HeartMethods>(...heartModules()) {
   readonly hub = new Hub();
   /** The append-only event log and its named consumers (ADR 0072). */
   readonly events: EventLog;
@@ -276,6 +221,10 @@ export class Heart extends mixins<HeartMethods>(
   readonly status: StatusBoard;
   readonly rescue: RescueService;
   readonly adopt: AdoptService;
+  /** The docs pull requests of the specs heads write (ADR 0036). */
+  readonly specDocs: SpecDocsService;
+  /** Whether each spec-backed card's spec is on its repository's default branch: none starts before (ADR 0036). */
+  readonly specGate: SpecGate;
   readonly cardIds: CardIds;
   /** Old `AREA-N` ids of cards read under their issue reference, and the state moved to it (ADR 0035). */
   readonly cardAliases: CardAliases;
@@ -379,7 +328,7 @@ export class Heart extends mixins<HeartMethods>(
           this.wake();
         },
         checked: (project, card, state) => {
-          // Red and green CI runs move the project's circuit breaker (HEART-36).
+          // A green CI ends a card's own failures in its project's circuit breaker; red counts by its verdict (FIX-248).
           this.safety.ci(project.slug, card.id, state);
           this.wake();
         },
@@ -387,7 +336,14 @@ export class Heart extends mixins<HeartMethods>(
       this.connectivity,
     );
     this.projects = new Projects(d.paths.projectsFile);
-    this.events = new EventLog(d.db, { now: this.now });
+    // One analysis archive (HEART-162) for what the retention removes: old system events and old sessions.
+    const archive = new Archive({
+      dir: archiveIn(d.paths.home),
+      enabled: () => d.settings.get().archive.enabled,
+      report: (e) => this.problem(e, "archive"),
+      now: this.now,
+    });
+    this.events = new EventLog(d.db, { now: this.now, archive });
     this.eventConsumers = new EventConsumers({
       db: d.db,
       log: this.events,
@@ -422,16 +378,29 @@ export class Heart extends mixins<HeartMethods>(
       },
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       changed: () => this.wake(),
+      // A red run of only known-flaky or quarantined tests never moves a breaker (FIX-248).
+      knownFlaky: (project, repo, test) => {
+        const record = new CiRecord(d.db, this.now);
+        return (
+          record.isFlakyTest(project, repo, test) || record.isQuarantined(project, repo, test, this.now())
+        );
+      },
     });
     // The kill switch survives a restart: its gate holds from the first write on (HEART-36). Held weakly, it goes
     // with the heart.
     this.safety.gateRemoteWrites();
-    // Blocked cards move their project's circuit breaker; a half-open try back in Ready lets another try.
+    // A blocked half-open try opens its project's circuit breaker again; a half-open try back in Ready lets another
+    // try. A red main opens the breaker (FIX-248): main.red is told once per incident, whatever restarts come between.
     this.hub.subscribe("*", (msg) => {
+      if (msg.type === "notification" && msg.event === "main.red") {
+        const project = msg.url?.match(/^\/p\/([^/?#]+)/)?.[1];
+        if (project) this.safety.mainRed(project, msg.title);
+        return;
+      }
       if (msg.type !== "card.updated") return;
       if (msg.status === "blocked") {
         const stop = this.recovery.get(msg.project, msg.cardId);
-        if (stop) this.safety.blocked(msg.project, msg.cardId, stop.cause, stop.stoppedAt);
+        if (stop) this.safety.blocked(msg.project, msg.cardId, stop.cause);
       } else if (msg.status === "ready" || msg.status === "cancelled" || msg.status === "backlog")
         this.safety.left(msg.project, msg.cardId);
     });
@@ -481,13 +450,14 @@ export class Heart extends mixins<HeartMethods>(
       settings: d.settings,
       adapters: d.adapters,
       transcriptsDir: d.paths.transcripts,
+      archive,
       usage: this.usage,
       isolated: d.isolated ?? (() => true),
       brainVersion: this.instructions.version(),
       tempRoot: tempIn(d.paths.home),
       warn: (m) => this.d.log?.warn(m),
       problem: (e) => this.problem(e, "usage ledger"),
-      inspector: (project) => this.inspectorTools(project),
+      inspector: (project, session) => this.sessionTools(project, session),
       apiKeys: this.apiKeys,
       supervisor: d.supervisor,
       // Fangs, chews and judges (HEART-122), rescues and interviews (HEART-123) are supervised, on the real clock: a
@@ -607,6 +577,7 @@ export class Heart extends mixins<HeartMethods>(
     });
     this.sweep = new SweepLedger(d.db, this.now);
     this.recovery = new RecoveryStore(d.db, this.now);
+    this.recovery.quotaRetryMinutes = () => this.d.settings.get().feast.quotaRetryMinutes;
     this.autopilot = new Autopilot({
       db: d.db,
       now: this.now,
@@ -697,6 +668,14 @@ export class Heart extends mixins<HeartMethods>(
           wake: (project, brief) => wakeHeadWith(this, project, brief),
           log: (m) => d.log?.warn(m),
         }).deps(),
+        // A role's fixed prompt growing past its 7-day average (HEART-179).
+        promptGrowth: {
+          limits: () => d.settings.get().detectors.promptGrowth,
+          growth: (limits) => this.sessions.promptSizes.growth(limits),
+          raised: () => this.sessions.promptSizes.raised(),
+          setRaised: (roles) => this.sessions.promptSizes.setRaised(roles),
+          problem: (title, body) => this.notify("heart.problem", title, body),
+        },
       },
       () => d.settings.get().detectors,
       (e, where) => this.problem(e, where),
@@ -743,6 +722,7 @@ export class Heart extends mixins<HeartMethods>(
       ciPaused: (slug, card) => this.ciHealth.paused(slug, card),
     });
     this.runner = new CardRunner({
+      events: this.events,
       queue: this.queue,
       approvalNotices: this.approvalNotices,
       connectivity: this.connectivity,
@@ -763,9 +743,12 @@ export class Heart extends mixins<HeartMethods>(
         this.prey.recordMerge(p.slug, c.id, repoPath, firstPass);
         this.mergeOutcome(p.slug, c.id);
         this.safety.merged(p.slug, c.id);
-        // A FIX card or a critical card of any type merged into boros is released at once (ADR 0042, FIX-128).
-        if (p.slug === BOROS_SLUG && (c.id.startsWith("FIX-") || c.priorityCritical))
-          this.releases?.patchDue();
+        // Main is looked at for a patch release (FIX-230): a fix, perf or heart change waits for the batch window,
+        // a critical card of any type is released at once (ADR 0078, FIX-128).
+        if (p.slug === BOROS_SLUG) {
+          this.releases?.merged();
+          if (c.priorityCritical) this.releases?.patchDue();
+        }
       },
       notify: (e, t, b, u) => this.notify(this.fangEvent(e, u), t, b, u),
       budgetExtended: (project, card, detail) => {
@@ -803,7 +786,8 @@ export class Heart extends mixins<HeartMethods>(
         known: (project, card) => this.mainKnownRedFor(project, card),
         green: (project, card) => this.mainGreenFor(project, card),
       },
-      ciHealth: this.ciHealth,
+      // Every red CI verdict the runner reads also reaches the circuit breakers (FIX-248).
+      ciHealth: this.safety.countingVerdicts(this.ciHealth),
       // Read from the backend itself: nothing of it is cached.
       ...(d.backend.failedJobs ? { failedJobs: d.backend.failedJobs.bind(d.backend) } : {}),
       ...(d.lockfileExec ? { lockfileExec: d.lockfileExec } : {}),
@@ -863,6 +847,27 @@ export class Heart extends mixins<HeartMethods>(
       now: this.now,
       scope: () => d.settings.get().scope,
     });
+    this.specGate = new SpecGate({
+      check: specOnDefaultBranch,
+      settled: () => this.tickSoon(),
+      now: () => this.now().getTime(),
+      problem: (e, where) => this.problem(e, where),
+    });
+    this.specDocs = new SpecDocsService({
+      cardIds: this.cardIds,
+      db: d.db,
+      backend: this.backend,
+      runner: this.runner,
+      worktreesDir: d.paths.worktrees,
+      cards: (p) => this.cards(p),
+      setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
+      notify: (e, t, b, u) => this.notify(e, t, b, u),
+      mergeLock: (fn) => this.mergeLock(fn),
+      merged: (project) => this.updater.merged(project),
+      now: this.now,
+      scope: () => d.settings.get().scope,
+      problem: (e, where) => this.problem(e, where),
+    });
     this.lessons = new LessonsService({
       db: d.db,
       store: lessons,
@@ -876,6 +881,7 @@ export class Heart extends mixins<HeartMethods>(
       cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
       approvalRisks: () => d.settings.get().quality.approvalRisks,
       scope: () => d.settings.get().scope,
+      lessons: () => d.settings.get().lessons,
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       mergeLock: (fn) => this.mergeLock(fn),
       merged: (project) => this.updater.merged(project),
@@ -891,8 +897,9 @@ export class Heart extends mixins<HeartMethods>(
         this.busyCards().length > 0 ||
         this.rescue.isActive() ||
         this.adopt.isActive() ||
+        this.specDocs.isActive() ||
         this.lessons.isBusy(),
-      // A card in review or merging is never checkpointed (FIX-75): the restart waits for it.
+      // A review round under way or a merge is never checkpointed (FIX-75, FIX-256): the restart waits for it.
       unsafe: () => this.restartBlockers().length > 0,
       blockers: () => this.restartBlockers(),
       // The drain waits only for the agent turns under way (HEART-118), never for cards to finish: between turns
@@ -945,6 +952,8 @@ export class Heart extends mixins<HeartMethods>(
           worktreesDir: d.paths.worktrees,
           dailyAt: () => d.settings.get().release.dailyAt,
           stableAfterHours: () => d.settings.get().release.stableAfterHours,
+          patchBatchMs: () => d.settings.get().release.patchBatchMinutes * 60_000,
+          stepTimeoutMinutes: () => d.settings.get().release.stepTimeoutMinutes,
           running: () => this.runningRelease(),
           blocked: () => blockedReleases(d.paths.home),
           bootFailed: (tag) => failedBoots(d.paths.home).includes(tag),
@@ -961,6 +970,9 @@ export class Heart extends mixins<HeartMethods>(
           ...(d.release?.retryMs !== undefined ? { retryMs: d.release.retryMs } : {}),
         })
       : null;
+    // The stuck-update alert names a release step running too long (FIX-246).
+    const releases = this.releases;
+    if (releases) this.updater.watchReleases(() => releases.stepNote());
     this.status = new StatusBoard({
       db: d.db,
       sessions: this.sessions,
@@ -976,6 +988,7 @@ export class Heart extends mixins<HeartMethods>(
         })),
       machine: () => this.machineStatus(),
       queue: (project) => this.queueStatusLines(project),
+      promptSizes: (project) => prefixLines(this.sessions.promptSizes.byRole(7, project)),
       now: this.now,
     });
     // A provider reading from a later window (an early reset): everything paused on it resumes (principle 5).
@@ -999,6 +1012,8 @@ export class Heart extends mixins<HeartMethods>(
     });
     // What the boot left to say about releases, once the heart is built.
     void Promise.resolve().then(() => this.releaseNotices());
+    // Each module's own wiring (HEART-176), once every field above is set.
+    initHeartModules(this);
   }
 
   now = (): Date => (this.d.now ?? (() => new Date()))();

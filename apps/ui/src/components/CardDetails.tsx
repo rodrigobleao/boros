@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { type AttemptView, cardAttemptView } from "../lib/attempt-state";
+import { modelChip } from "../lib/bite-model";
 import { retryBlocked, saveEdit } from "../lib/board-actions";
 import { useOptimisticBoard } from "../lib/board-react";
 import {
@@ -24,10 +25,15 @@ import {
   PRIORITY_LABEL,
   PRIORITY_OPTIONS,
 } from "../lib/card-edit";
+import { type CardTab, startTab } from "../lib/card-history";
 import { cardChatLinks } from "../lib/chats";
 import { DIALOG_BODY, DIALOG_COLUMN, WIDE_DIALOG } from "../lib/dialog-layout";
 import { useLive } from "../lib/hooks";
 import { askHeadToEdit, lickCard } from "../lib/lick";
+import { useCardRef, useSingleRepo } from "../lib/project";
+import { BiteSplit, ModelChip } from "./BiteSplit";
+import { CardHistory } from "./CardHistory";
+import { CardTimeline } from "./CardTimeline";
 import { RiskChip } from "./RiskChip";
 
 const PRIMARY =
@@ -88,6 +94,7 @@ export function CardActions({
   onBite,
   onApprove,
   onEdit,
+  onLogs,
   onLeave,
 }: {
   project: string;
@@ -96,21 +103,29 @@ export function CardActions({
   onApprove: () => void;
   /** Given by the modal: shows 'Edit' on the cards that can be edited. */
   onEdit?: () => void;
+  /** Given by the board for a card that ran: shows 'Logs', which opens the History tab. */
+  onLogs?: () => void;
   /** Called when an action takes the user to a chat, so a modal over a chat gets out of the way. */
   onLeave?: () => void;
 }) {
   const navigate = useNavigate();
   const optimistic = useOptimisticBoard();
   const pending = useIsPending(project, card.id);
+  const single = useSingleRepo(project);
   const lick = useMutation({
     mutationFn: () =>
-      lickCard(project, card, {
-        request: api,
-        openChat: () => {
-          onLeave?.();
-          return navigate({ to: "/p/$project", params: { project } });
+      lickCard(
+        project,
+        card,
+        {
+          request: api,
+          openChat: () => {
+            onLeave?.();
+            return navigate({ to: "/p/$project", params: { project } });
+          },
         },
-      }),
+        single,
+      ),
   });
   return (
     <>
@@ -131,9 +146,14 @@ export function CardActions({
               );
             case "bite":
               return (
-                <button key={action} type="button" disabled={pending} onClick={onBite} className={PRIMARY}>
-                  Bite this
-                </button>
+                <BiteSplit
+                  key={action}
+                  project={project}
+                  cardId={card.id}
+                  pending={pending}
+                  onBite={onBite}
+                  className={PRIMARY}
+                />
               );
             case "approve":
               return (
@@ -180,6 +200,11 @@ export function CardActions({
         {onEdit && isEditable(card) && (
           <button type="button" disabled={pending} onClick={onEdit} className={SECONDARY}>
             Edit
+          </button>
+        )}
+        {onLogs && (
+          <button type="button" onClick={onLogs} aria-haspopup="dialog" className={SECONDARY}>
+            Logs
           </button>
         )}
       </div>
@@ -397,6 +422,7 @@ export function CardDetailsModal({
   project,
   card,
   startEditing = false,
+  logs = false,
   onClose,
   onLeave,
   onBite,
@@ -405,6 +431,8 @@ export function CardDetailsModal({
   project: string;
   card: Card;
   startEditing?: boolean;
+  /** Opens on the History tab. */
+  logs?: boolean;
   onClose: () => void;
   onLeave?: () => void;
   onBite: () => void;
@@ -418,11 +446,14 @@ export function CardDetailsModal({
   const pending = useIsPending(project, card.id);
   // The card as it was when editing started; null while viewing.
   const [editing, setEditing] = useState<Card | null>(() => (startEditing && isEditable(card) ? card : null));
+  const [tab, setTab] = useState<CardTab>(() => startTab(logs));
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog?.open) dialog?.showModal();
     return () => dialog?.close();
   }, []);
+  const shown = useCardRef(project);
+  const singleRepo = useSingleRepo(project);
   const titleId = `card-${card.id}-title`;
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard closes a modal dialog with Esc (onClose)
@@ -441,9 +472,9 @@ export function CardDetailsModal({
       <div className={DIALOG_COLUMN}>
         <header className="flex items-start gap-3 border-b border-border p-4">
           <h2 id={titleId} className="min-w-0 flex-1 text-lg font-semibold break-words">
-            {card.id} · {card.title}
+            {shown(card.id)} · {card.title}
           </h2>
-          {pending && <Loader label={`Waiting for the heart on ${card.id}`} />}
+          {pending && <Loader label={`Waiting for the heart on ${shown(card.id)}`} />}
           <button
             type="button"
             onClick={onClose}
@@ -465,47 +496,76 @@ export function CardDetailsModal({
             />
           ) : (
             <>
-              <section className="mb-4">
-                <h3 className="mb-2 font-semibold">Live state</h3>
-                {attempt && (
-                  <p className="mb-2">
-                    <span className="text-muted">Agent: </span>
-                    <AttemptChip view={attempt} />
-                  </p>
-                )}
-                {details.isPending && (
-                  <p role="status" className="text-muted">
-                    Loading…
-                  </p>
-                )}
-                {details.error && (
-                  <p role="alert" className="mb-2 text-danger">
-                    Could not load the live state: {details.error.message}
-                  </p>
-                )}
-                {details.data && <Fields fields={liveFields(details.data, cost.data)} />}
-                {details.data && (
-                  <nav aria-label="Card sessions" className="mt-2 flex flex-wrap gap-3">
-                    {cardChatLinks(details.data).map((l) => (
-                      <Link
-                        key={l.label}
-                        to={l.to}
-                        params={{ project, session: l.session }}
-                        onClick={onClose}
-                        className="text-link underline hover:text-hover"
-                      >
-                        {l.label}
-                      </Link>
-                    ))}
-                  </nav>
-                )}
-              </section>
-              {cardSections(card).map((s) => (
-                <section key={s.title} className="mb-4 last:mb-0">
-                  <h3 className="mb-2 font-semibold">{s.title}</h3>
-                  <Fields fields={s.fields} />
-                </section>
-              ))}
+              <div role="tablist" aria-label="Card views" className="mb-3 flex gap-2">
+                {(["details", "history", "timeline"] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === t}
+                    onClick={() => setTab(t)}
+                    className={clsx(
+                      "rounded-lg border px-3 py-1 capitalize transition-colors hover:text-hover hover:border-hover",
+                      tab === t ? "border-accent text-text" : "border-border text-muted",
+                    )}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              {tab === "history" && <CardHistory project={project} id={card.id} />}
+              {tab === "timeline" && <CardTimeline project={project} id={card.id} />}
+              {tab === "details" && (
+                <>
+                  <section className="mb-4">
+                    <h3 className="mb-2 font-semibold">Live state</h3>
+                    {attempt && (
+                      <p className="mb-2">
+                        <span className="text-muted">Agent: </span>
+                        <AttemptChip view={attempt} />
+                      </p>
+                    )}
+                    {modelChip(card) && (
+                      <p className="mb-2">
+                        <span className="text-muted">Model: </span>
+                        <ModelChip card={card} />
+                      </p>
+                    )}
+                    {details.isPending && (
+                      <p role="status" className="text-muted">
+                        Loading…
+                      </p>
+                    )}
+                    {details.error && (
+                      <p role="alert" className="mb-2 text-danger">
+                        Could not load the live state: {details.error.message}
+                      </p>
+                    )}
+                    {details.data && <Fields fields={liveFields(details.data, cost.data)} />}
+                    {details.data && (
+                      <nav aria-label="Card sessions" className="mt-2 flex flex-wrap gap-3">
+                        {cardChatLinks(details.data).map((l) => (
+                          <Link
+                            key={l.label}
+                            to={l.to}
+                            params={{ project, session: l.session }}
+                            onClick={onClose}
+                            className="text-link underline hover:text-hover"
+                          >
+                            {l.label}
+                          </Link>
+                        ))}
+                      </nav>
+                    )}
+                  </section>
+                  {cardSections(card, singleRepo).map((s) => (
+                    <section key={s.title} className="mb-4 last:mb-0">
+                      <h3 className="mb-2 font-semibold">{s.title}</h3>
+                      <Fields fields={s.fields} />
+                    </section>
+                  ))}
+                </>
+              )}
             </>
           )}
         </div>

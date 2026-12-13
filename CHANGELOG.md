@@ -6,6 +6,204 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.47] - 2026-12-13
+
+### Added
+
+- Bite split button with model dropdown in the UI (boros#1076)
+- Card timeline: record runner phases and quota pauses (boros#1124)
+- Resolve card references in the CLI and server endpoints (boros#891)
+- Bite override, part 2: relative quota cost per model in the dropdown (boros#587)
+- Card timeline: endpoint, heart wiring and heart tests (boros#955)
+- Branches and pull requests named by issue number (boros#845)
+- One read model per card: a single projection of the event log behind one endpoint (boros#987)
+- Show cards as #number in status files, chats, digest and UI (boros#848)
+- One thread per card: where it came from, every phase and attempt, and its logs (boros#217)
+- Heart handles create_spec: docs pull request per repository and one card per phase (boros#869)
+- Head operator actions, part 3: restart and update the heart, run doctor, change a setting (boros#923)
+- Usage screen: working vs waiting time per card and median time per phase (boros#310)
+- Phase cards wait until their spec is on the default branch (boros#870)
+- Heads, interview and fangs work from Spec Kit specs (boros#241)
+- Inspector: full card history tool (attempts, phases, review findings, block reasons) (boros#327)
+- Create new cards identified by their GitHub issue number (boros#850)
+- Head rules and protocols use issue references instead of AREA-N ids (boros#263)
+- Show cards as #123 or repo#123 in the UI (boros#265)
+
+### Fixed
+
+- A card's run crashes when its branch is still checked out in the card's worktree under an older folder name (boros#1151)
+- isCardBranch does not match issue-numbered branches (boros#1155)
+- Splitting a card over the scope cap fails with a UNIQUE constraint on card_ids (boros#1152)
+- the lessons pull request still builds its Closes line by hand (`Closes #?` without an issue, wrong form for an issue in (boros#1157)
+- Worktree folder names contain '#', which breaks Vitest in every such worktree (boros#1148)
+- A replan split fails validation when a piece's id is neither repo#number nor AREA-N (boros#1163)
+
+## [0.4.46] - 2026-12-13
+
+### Added
+
+- Head action and CLI to set or remove a card's model override (boros#1075)
+- Self-update safety net, part 2: alarm when the heart falls behind the newest release, and failed installs never touch the running release (boros#925)
+
+## [0.4.45] - 2026-12-13
+
+### Added
+
+- Record each CI job's start, end and duration, and write card.merged on every merge (HEART-185)
+- Card timeline: record status intervals from the card cache (HEART-165)
+- Each session records the size of its fixed prompt, part by part (HEART-179)
+- Lick all on the board asks for confirmation (UI-56)
+- Chat inputs grow with the text up to three lines (UI-55)
+- Incidents, part 2a: one GitHub issue per incident, its count and hourly comments, and the FIX card on the same issue (HEART-158)
+
+### Fixed
+
+- A half-open circuit breaker waits forever on a trial card that cannot pass, and holds the card that fixes it (FIX-265)
+- A card filed by the circuit breaker names the failing test's path without its package folder (FIX-264)
+- Biting a card the breaker lets through still answers that the breaker holds it (FIX-266)
+- No permission level without file tools for tool-less sessions (FIX-267)
+
+## [0.4.44] - 2026-12-13
+
+### Added
+
+- The board shows when a card in progress or review is not moving, and what it waits for (UI-54)
+- Lessons load by area instead of all in every session (HEART-178)
+
+### Fixed
+
+- Breaker: a test fails on several cards: src/heart/quota-reset-boundary.test.ts > a quota refusal at the moment the window resets (FIX-253) > retries a refusal right after a usage.reset a minute later, (FIX-263)
+- Turn on reading cards by issue reference (FIX-211)
+- A head's batch stalls on one failure: set_priority is all-or-nothing, unrelated actions are chained to it, and nobody re-sends (FIX-242)
+- Quota reset notifications show the quoted work's source: drop it from every phrase (FIX-262)
+- A pending self-update never applies while some card is always in review (FIX-256)
+- A card blocked for quota_loop is never retried by itself: someone must retry it after the window resets (FIX-261)
+- The heart's recheck of a card runs on a half-installed node_modules and sends 'Cannot find module' to the fang as a code failure (FIX-260)
+
+## [0.4.43] - 2026-12-12
+
+### Added
+
+- Heart API: model catalogue, in-use entry and override routes (UI-51)
+- Watchdog: sandboxed repair agent as the last rung of the ladder (HEART-92)
+- An open circuit breaker diagnoses and acts: grouped failures, main compared, scoped hold and a half-open trial that proves the fix (FIX-249)
+- Registry files stop holding the queue, part 2: heart modules register themselves instead of being wired in heart.ts (HEART-176)
+
+### Fixed
+
+- A CI job that hits its timeout is read as cancelled and re-run forever instead of going to the fang as the card's failure (FIX-254)
+- Spec-backed cards get no spec source in production (FIX-221)
+- The spend-rate alarm pauses the reviews of cards under way, so nothing can merge (FIX-255)
+- The price table is 5x off for claude-haiku-5-5 (FIX-257)
+
+## [0.4.42] - 2026-12-12
+
+### Added
+
+- CLI: boros watchdog backups and boros watchdog restore <name> (HEART-182)
+- Card modelOverride field and runtime model catalogue (UI-41)
+- The circuit breaker opens on false red CI: count only code failures, once per card, and open only on a systemic signal (FIX-248)
+- Fang runs with the card's model override (UI-50)
+- Self-update safety net, part 1: revert a bad release's culprit card and run it again (HEART-96)
+
+### Fixed
+
+- A quota refusal at the moment the window resets is read as resetting tomorrow, and pauses boros for a day (FIX-253)
+
+## [0.4.41] - 2026-12-12
+
+### Fixed
+
+- Heart-card checks in scheduling and card changes still test only the card id (FIX-251)
+
+## [0.4.40] - 2026-12-12
+
+### Added
+
+- Updater: back up the state database before applying an update (HEART-180)
+- Registry files stop holding the queue, part 1: settings schema and defaults assembled from one file per section (HEART-175)
+- Watchdog: restore a corrupt state database from the newest good backup (HEART-181)
+
+### Fixed
+
+- Agent sandboxes can read the state database backups (FIX-252)
+
+## [0.4.39] - 2026-12-12
+
+### Added
+
+- Watchdog: consistent state DB backups with daily schedule and retention (HEART-91)
+
+### Fixed
+
+- A real CI failure taken for a flaky job is re-run on every push and never reaches the fang, and the card waits in review with no next step (FIX-250)
+- Card-id leftovers of the identity migration: kind regexes, related-cards check, worktree lookups and retry URL encoding (FIX-210)
+
+## [0.4.38] - 2026-12-12
+
+### Added
+
+- One archive for analysis data that boros deletes today: transcripts, messages and system events (HEART-162)
+- Watchdog, part 1: crash-loop rollback (HEART-90)
+- Watchdog, part 3: missing data volume and the disk floor (HEART-173)
+
+### Fixed
+
+- Flaky test: src/heart/update-drain.test.ts > the drain of a self-update (FIX-75) > starts Ready cards again once a revie (FIX-245)
+
+## [0.4.37] - 2026-12-12
+
+### Added
+
+- CI logs for agents: inspect_ci and the failed job's log in the CI-fix brief (HEART-131)
+- Digest page: pinned decisions first, weekly summary of old provisional decisions with batch accept, expired items marked (UI-34)
+
+### Fixed
+
+- A conflict found in the merge lock stops the card instead of being resolved in its live run (FIX-238)
+
+## [0.4.36] - 2026-12-12
+
+### Added
+
+- Open the pull request right after the criteria map holds, so CI, quick checks and review run at the same time (HEART-170)
+- Lessons stay lean: a duplicate check when a lesson is written, and a consolidation card when they pile up (HEART-174)
+- Head and operator actions run as tools in the same turn, with their result (HEART-133)
+- The header says why nothing is running when In progress is empty (UI-49)
+
+### Fixed
+
+- A full merge queue keeps the cards in it from resuming after a restart: no card starts until a person raises the limit (FIX-247)
+- A patch release is due from main itself, batched by release.patchBatchMinutes (FIX-230)
+- 'CI is green' / 'the checks pass' as an acceptance criterion causes no_changes stops (FIX-239)
+- Automatic promotion refuses a backlog dependency above the scope cap, so its dependent waits forever (FIX-225)
+- llm_calls rows without a role (FIX-231)
+- Eat-locked projects: boros resume reports a resumed eat, and the kill switch release throws (FIX-235)
+- update-drain test races on the restart commit in CI (FIX-244)
+- A release step that hangs blocks every later release until the heart restarts (FIX-246)
+
+## [0.4.35] - 2026-12-12
+
+### Added
+
+- Review costs half of the fangs: route low-risk review and the verifier to a cheaper AI (HEART-171)
+
+### Fixed
+
+- boros say, reply and retry wait for a restarting heart instead of answering empty (FIX-228)
+
+## [0.4.34] - 2026-12-12
+
+### Fixed
+
+- Scope narrowing opens one Opus judge per Ready card at once: 25 sessions, 6M tokens in 2 minutes after a quota reset (FIX-234)
+
+## [0.4.33] - 2026-12-12
+
+### Fixed
+
+- Any agent text that quotes Claude's quota refusal pauses boros as if the quota were used up (FIX-243)
+
 ## [0.4.32] - 2026-12-12
 
 ### Added

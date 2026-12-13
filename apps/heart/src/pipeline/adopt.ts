@@ -1,10 +1,19 @@
 import { join } from "node:path";
-import type { Card, CardStatus, EventName, Project, Settings } from "@boros/shared";
+import {
+  type Card,
+  type CardStatus,
+  closesCardIssue,
+  type EventName,
+  type Project,
+  pullRequestTitle,
+  type Settings,
+} from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import { loadPrey } from "../prey/prey";
+import { worktreeFolder } from "../provisioning/worktrees";
 import { effectiveRisk } from "../scheduler/risk";
 import { parseScope } from "../scheduler/scope";
 import type { CardRunner } from "./runner";
@@ -108,7 +117,7 @@ export class AdoptService {
 
     this.running++;
     const git = new Git(repo.path);
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     this.d.db.run(
       "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
       project.slug,
@@ -164,16 +173,18 @@ export class AdoptService {
 
       const wt = new Git(worktree);
       if (hasRemote) await wt.push(branch);
-      const title = `chore(${card.id}): adopt ${adopted.join(", ")} from the boros prey`;
+      const summary = `adopt ${adopted.join(", ")} from the boros prey`;
+      // The squash commit keeps the card's id in its subject: merged cards are found by `(<ID>):` (ADR 0035).
+      const title = `chore(${card.id}): ${summary}`;
+      const closes = closesCardIssue(project, card);
       const pr = await this.d.backend.openPullRequest(
         project,
         card,
         branch,
         defaultBranch,
-        title,
+        pullRequestTitle({ type: "chore", title: summary }),
         [
-          `Closes #${card.issue?.number ?? "?"}`,
-          "",
+          ...(closes ? [closes, ""] : []),
           "Files copied by the heart, identical to the prey's current versions (ADR 0016).",
           "",
           ...adopted.map((t) => `- ${t}`),

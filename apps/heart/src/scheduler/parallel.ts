@@ -26,12 +26,17 @@ export interface ParallelDecision {
  * Adaptive parallelism (decision 21). Logical safety (independent cards) decides how many *could* run;
  * the machine, the provider and the merge queue decide how many *should*. Never more than the safety ceiling.
  * Pressure never kills running agents: it only stops new ones from starting (allowed may equal running).
+ *
+ * With `resuming`, the decision is for cards a restart interrupted, which is running work rather than new work: a full
+ * merge queue does not hold them, since the queue's entries are often those very cards, and only resuming them lets
+ * the queue drain (FIX-247). Every other limit still holds.
  */
 export function decideParallelism(
   running: number,
   startable: number,
   s: LoadSignals,
   l: ParallelLimits,
+  opts: { resuming?: boolean } = {},
 ): ParallelDecision {
   const logical = Math.min(l.maxAgents, running + startable);
   const reasons: string[] = [];
@@ -49,7 +54,7 @@ export function decideParallelism(
     allowed = Math.min(allowed, Math.max(1, Math.floor(running / 2)));
     reasons.push("provider rate limit");
   }
-  if (s.mergeQueue >= l.maxMergeQueue) {
+  if (!opts.resuming && s.mergeQueue >= l.maxMergeQueue) {
     allowed = Math.min(allowed, running);
     reasons.push(`merge queue ${s.mergeQueue}`);
   }

@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Settings } from "@boros/shared";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { brain, git } from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
 import { Git } from "../git";
@@ -42,6 +42,24 @@ describe("the criteria map", () => {
   it("names a criterion the map misses", async () => {
     const r = await check(["one", "two"], [{ criterion: 1, untested: "docs" }]);
     expect(r.problems).toEqual([`Criterion 2 is not in the map: "two"`]);
+  });
+
+  it("counts 'CI is green' and 'the checks pass' as proven by the merge gate", async () => {
+    const r = await check(
+      ["rejects old tokens", "CI is green.", "The project's checks pass.", "the checks pass"],
+      [{ criterion: 1, file: "src/a.test.ts", test: "auth > rejects an 'old' token" }],
+    );
+    expect(r.problems).toEqual([]);
+  });
+
+  it("still requires a test for a compound criterion that adds behaviour to 'CI is green'", async () => {
+    const r = await check(["CI is green and the login page rejects expired tokens"], []);
+    expect(r.problems).toHaveLength(1);
+  });
+
+  it("still requires a test for a criterion that only mentions the checks", async () => {
+    const r = await check(["Lint passes for the checks module and reports every rule"], []);
+    expect(r.problems).toHaveLength(1);
   });
 
   it("names a test absent from the tree, and a file outside it", async () => {
@@ -93,11 +111,55 @@ describe("the quick re-run", () => {
     expect(r.failures).toEqual(["`typecheck` of apps/web fails:\nTS2322"]);
   });
 
-  const settings: Settings = new SettingsStore({
-    defaultsFile: join(brain, "defaults.yaml"),
-    userFile: join(tempDir("proof-settings"), "settings.yaml"),
-    changelogFile: join(tempDir("proof-log"), "changelog.jsonl"),
-  }).get();
+  describe("a half-installed node_modules", () => {
+    const dir = () => repo(files);
+    const pkgs = "error TS2307: Cannot find module 'vitest' or its corresponding type declarations.";
+    const rel = "error TS2307: Cannot find module './gone' or its corresponding type declarations.";
+    const typecheck = (out: string) => async (_c: string, args: string[]) =>
+      args[1] === "typecheck" ? { ok: false, out } : { ok: true, out: "" };
+
+    it("does not hand TS2307 for package specifiers to the fang as a code failure", async () => {
+      const r = await quickChecks(dir(), ["apps/web/src/a.ts"], typecheck(`a.ts(1,1): ${pkgs}`));
+      expect(r.failures).toEqual([]);
+      expect(r.skipped[0]).toContain("install --frozen-lockfile --force");
+    });
+
+    it("still fails a relative import of the card's own code", async () => {
+      const r = await quickChecks(
+        dir(),
+        ["apps/web/src/a.ts"],
+        typecheck(`a.ts(1,1): ${rel}\na.ts(2,1): ${pkgs}`),
+      );
+      expect(r.failures).toHaveLength(1);
+      expect(r.skipped).toEqual([]);
+    });
+
+    it("repairs once and does not repeat the repair when the recheck fails the same way", async () => {
+      let repairs = 0;
+      const r = await quickChecks(
+        dir(),
+        ["apps/web/src/a.ts", "apps/web/src/b.ts"],
+        typecheck(pkgs),
+        async () => {
+          repairs++;
+          return true;
+        },
+      );
+      expect(repairs).toBe(1);
+      expect(r.failures).toEqual([]);
+      expect(r.skipped).toHaveLength(1);
+    });
+  });
+
+  // Built in a hook: folders made while the file is collected are left behind by a filtered run.
+  let settings: Settings;
+  beforeAll(() => {
+    settings = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(tempDir("proof-settings"), "settings.yaml"),
+      changelogFile: join(tempDir("proof-log"), "changelog.jsonl"),
+    }).get();
+  });
 
   /** A stand-in for sandbox-exec: it drops `-p <profile>` and runs the command. */
   function fakeSandbox(): string {

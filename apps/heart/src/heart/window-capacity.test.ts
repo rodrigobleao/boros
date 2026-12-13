@@ -74,6 +74,7 @@ describe("reset at a stored resetsAt (HEART-53)", () => {
         project: "app",
         cardId: "APP-1",
         phase: "implement",
+        role: "fang",
       },
       {
         inputTokens: 1,

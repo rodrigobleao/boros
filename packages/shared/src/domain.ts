@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { ISSUE_CARD_ID, issueNumberOf, LEGACY_CARD_ID } from "./card-ref";
-import { type EventName, NotificationLevel, Risk } from "./settings";
+import { closesLine, ISSUE_CARD_ID, issueNumberOf, issueRepoOf, LEGACY_CARD_ID } from "./card-ref";
+import { Effort, type EventName, NotificationLevel, Risk, RuntimeId } from "./settings";
 import type { SignalEvidence, SignalSeverity } from "./signals";
 
 export const RepoRef = z.object({
@@ -18,6 +18,11 @@ export const Project = z.object({
 });
 export type Project = z.infer<typeof Project>;
 
+/** Whether a project has one repository: its cards are then shown as `#12` rather than `repo#12` (boros#848). */
+export function isSingleRepo(project: Pick<Project, "repos">): boolean {
+  return project.repos.length === 1;
+}
+
 export const ProjectRegistry = z.object({ projects: z.array(Project) });
 export type ProjectRegistry = z.infer<typeof ProjectRegistry>;
 
@@ -32,6 +37,15 @@ export const Reference = z.object({
   paths: z.array(z.string()).min(1),
 });
 export type Reference = z.infer<typeof Reference>;
+
+/** A model the user chose for one card, over what the routing matrix would pick (UI-41). */
+export const ModelOverride = z.object({
+  runtime: RuntimeId,
+  model: z.string().min(1),
+  /** Only for a runtime that supports effort levels. */
+  effort: Effort.optional(),
+});
+export type ModelOverride = z.infer<typeof ModelOverride>;
 
 export const CARD_STATUSES = [
   "backlog",
@@ -91,6 +105,12 @@ export const Card = z.object({
   id: z.string().refine((id) => ISSUE_CARD_ID.test(id) || LEGACY_CARD_ID.test(id), "repo#number or AREA-N"),
   /** The `AREA-N` id the card had before ADR 0035: it still names the card. */
   alias: z.string().regex(LEGACY_CARD_ID).optional(),
+  /**
+   * Set only on a card being created whose `id` is a provisional handle (boros#850): the backend keeps no other id for
+   * it, so its identity is its new issue, `<repo>#<number>`, with no old id in the issue's title or body. Backends
+   * never return it.
+   */
+  issueIdentity: z.literal(true).optional(),
   title: z.string(),
   project: z.string(),
   repo: z.string(),
@@ -125,6 +145,8 @@ export const Card = z.object({
   createdAt: z.string(),
   /** Reference implementations the card ports (strike): read-only checkouts pinned to a commit. */
   references: z.array(Reference).default([]),
+  /** The model the user pinned for this card; absent = the routing matrix decides. */
+  modelOverride: ModelOverride.optional(),
   /**
    * Set on spec-backed cards (ADR 0036): their write scope, dependencies and acceptance come from the spec merged on
    * the default branch, and their issue holds no `boros-card` block.
@@ -149,6 +171,11 @@ export const Card = z.object({
   attemptStartedAt: z.string().optional(),
   /** Board only, never stored (UI-47): why the Ready cards are not starting now, from the heart's scheduler decision. */
   startHold: z.string().optional(),
+  /**
+   * Board only, never stored (UI-54): set on a card in progress or in review that has not moved for a while: why, since
+   * when (its last progress), and the card that fixes the cause when there is one.
+   */
+  waiting: z.object({ reason: z.string(), since: z.string(), fixedBy: z.string().optional() }).optional(),
 });
 export type Card = z.infer<typeof Card>;
 
@@ -249,6 +276,33 @@ export function branchName(card: Pick<Card, "type" | "id" | "title">): string {
     .slice(0, 48)
     .replace(/-$/, "");
   return `${card.type}/${issueNumberOf(card.id) ?? card.id}-${slug}`;
+}
+
+/**
+ * A card's pull request title (ADR 0035): a Conventional Commits title without the card's id, `<type>: <summary>`.
+ * The summary is the card's title unless given.
+ */
+export function pullRequestTitle(card: Pick<Card, "type" | "title">, summary: string = card.title): string {
+  return `${card.type}: ${summary}`;
+}
+
+/**
+ * The `Closes` line of a card's pull request (ADR 0035): `Closes #<number>` when its issue lives in the repository the
+ * pull request is opened in, `Closes owner/repo#<number>` otherwise; null when the card has no issue number.
+ */
+export function closesCardIssue(
+  project: Pick<Project, "repos">,
+  card: Pick<Card, "id" | "repo" | "issue">,
+): string | null {
+  const number = card.issue?.number ?? issueNumberOf(card.id);
+  if (number === null) return null;
+  const github = (name: string | null) => project.repos.find((r) => r.name === name)?.github ?? null;
+  const target = github(card.repo);
+  if (!target) return `Closes #${number}`;
+  const fromUrl =
+    /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/\d+/.exec(card.issue?.url ?? "")?.[1] ?? null;
+  const issueRepo = github(issueRepoOf(card.id)) ?? fromUrl ?? target;
+  return closesLine(issueRepo, target, number);
 }
 
 /** boros itself and its prey are registered projects like any other, with stricter risk rules. */
@@ -368,6 +422,11 @@ export const AUDITED_ACTIONS = [
   "resume_interviews",
   "skip_interview",
   "requeue_interview",
+  // Heart actions (HEART-157): they act on the heart itself; `card` is "heart", `project` the chat's (else boros).
+  "restart_heart",
+  "update_heart",
+  "run_doctor",
+  "set_setting",
 ] as const;
 export const AuditedAction = z.enum(AUDITED_ACTIONS);
 export type AuditedAction = z.infer<typeof AuditedAction>;
@@ -381,6 +440,11 @@ export const IRREVERSIBLE_ACTIONS: readonly AuditedAction[] = [
   "reply_reviewer",
   "bite",
   "resume_quota",
+  // A restart, an update or a doctor run cannot be taken back; a setting is set back with another set_setting.
+  "restart_heart",
+  "update_heart",
+  "run_doctor",
+  "set_setting",
 ];
 
 /** One executed head action in the undo log. */
@@ -521,6 +585,8 @@ export const Digest = z.object({
     .object({ count: z.number().int().positive(), items: z.array(z.number().int().positive()) })
     .nullable()
     .optional(),
+  /** The project has one repository: its card ids read `#12` in the digest's text (boros#848); absent: `repo#12`. */
+  singleRepo: z.boolean().optional(),
 });
 export type Digest = z.infer<typeof Digest>;
 
@@ -656,4 +722,15 @@ export interface Incident {
   /** Since when its detector has been quiet; null while the problem is seen. */
   quietSince: string | null;
   resolvedAt: string | null;
+}
+
+/** Why nothing runs although a card is Ready, as the heart's scheduler decides it (UI-49). */
+export const IDLE_REASON_KINDS = ["quota", "update", "offline", "eat_stopped"] as const;
+export type IdleReasonKind = (typeof IDLE_REASON_KINDS)[number];
+
+/** `label` is the short text of the header; `detail` is its tooltip. */
+export interface IdleReason {
+  kind: IdleReasonKind;
+  label: string;
+  detail: string;
 }

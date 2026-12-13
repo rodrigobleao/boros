@@ -1,6 +1,7 @@
 import type { Digest, DigestItem } from "@boros/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
+  acceptOldProvisional,
   acknowledgeAll,
   actOnItem,
   auditCount,
@@ -9,6 +10,7 @@ import {
   digestSections,
   markDigestOpened,
   mergedLine,
+  oldProvisionalLine,
   ratesLine,
   showDigestOnHome,
 } from "./digest";
@@ -158,5 +160,55 @@ describe("the digest page", () => {
       ["Actions to undo", [4]],
     ]);
     expect(page.routineCount).toBe(2);
+  });
+});
+
+describe("digest hygiene", () => {
+  const withOld = (items: DigestItem[], oldProvisional: Digest["oldProvisional"]): Digest => ({
+    ...digest(items),
+    oldProvisional,
+  });
+
+  it("lists pinned decisions first under their heading, before failures and parked cards", () => {
+    const d = digest([
+      item(1, { kind: "failure" }),
+      item(2, { kind: "parked" }),
+      item(3, { pinned: true }),
+      item(4),
+    ]);
+    expect(digestSections(d).map((s) => [s.heading, s.items.map((i) => i.id)])).toEqual([
+      ["Pinned decisions", [3]],
+      ["Decisions to audit", [4]],
+      ["Failures", [1]],
+      ["Parked", [2]],
+    ]);
+    const page = digestPageSections(d);
+    expect(page.pinned?.items.map((i) => i.id)).toEqual([3]);
+    expect(page.exceptions.flatMap((s) => s.items.map((i) => i.id))).toEqual([1, 2]);
+  });
+
+  it("counts only open items, not expired ones", () => {
+    expect(auditCount(digest([item(1), item(2, { expired: true })]))).toBe(1);
+  });
+
+  it("words the summary line of old provisional decisions, or none", () => {
+    expect(oldProvisionalLine(withOld([item(1)], { count: 3, items: [1, 2, 3] }))).toBe(
+      "3 provisional decisions older than a week",
+    );
+    expect(oldProvisionalLine(withOld([], null))).toBeNull();
+  });
+
+  it("accepts all old provisional decisions in one request after a confirmation", async () => {
+    const f = fakes();
+    const d = withOld([item(1), item(2)], { count: 2, items: [1, 2] });
+    expect(await acceptOldProvisional("app", d, f)).toBe(true);
+    expect(f.request).toHaveBeenCalledWith("POST", "/api/projects/app/digest/accept", { items: [1, 2] });
+  });
+
+  it("sends nothing when the user cancels the batch accept", async () => {
+    const f = fakes({ confirmed: false });
+    const d = withOld([item(1)], { count: 1, items: [1] });
+    expect(await acceptOldProvisional("app", d, f)).toBe(false);
+    expect(f.request).not.toHaveBeenCalled();
   });
 });

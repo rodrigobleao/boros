@@ -1,4 +1,4 @@
-import type { CardStatus, ConnectivityState, SessionInfo } from "@boros/shared";
+import { type CardStatus, type ConnectivityState, displayCardRefs, type SessionInfo } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useRouter } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -23,7 +23,7 @@ import {
   useSessions,
 } from "../lib/hooks";
 import { keepsScroll } from "../lib/inbox";
-import { useCurrentProject } from "../lib/project";
+import { useCurrentProject, useSingleRepo } from "../lib/project";
 import { agentState } from "../lib/status";
 import { updateLine } from "../lib/update";
 import { usageShort, usageText } from "../lib/usage";
@@ -32,6 +32,7 @@ import { ChatList } from "./ChatList";
 import { DigestNavLink } from "./DigestViews";
 import { MigrationBanner } from "./MigrationBanner";
 import { ProjectSwitcher } from "./ProjectTabs";
+import { RunStatus } from "./RunStatus";
 
 /** A self-update of boros waiting to apply (FIX-75): batched merges or a drain; nothing when none is due. */
 function UpdateBanner() {
@@ -136,13 +137,14 @@ function SessionLink({
   reviewerRunning: boolean;
 }) {
   const state = agentState(s, card, reviewerRunning);
+  const single = useSingleRepo(project);
   return (
     <Link
       to="/p/$project/fang/$session"
       params={{ project, session: s.id }}
       className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-highlight [&.active]:bg-selected hover:text-hover transition-colors"
     >
-      <span className="truncate">{s.title}</span>
+      <span className="truncate">{displayCardRefs(s.title, single)}</span>
       <span className={clsx("shrink-0 text-xs", state.className)}>{state.label}</span>
     </Link>
   );
@@ -262,6 +264,7 @@ export function Shell() {
         <span className="hidden md:block">
           <Ring active={running} />
         </span>
+        <RunStatus project={project} />
         <ProjectSwitcher current={project} />
         <div className="ml-auto flex items-center gap-2">
           {approvals > 0 && (

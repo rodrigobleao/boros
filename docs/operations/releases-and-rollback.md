@@ -4,18 +4,27 @@ The heart runs the newest `vX.Y.Z` tag from its own checkout, `~/.boros/release`
 `~/Dev/boros` stays on `main` for development, and merging into `main` does not restart the heart (ADR 0042).
 
 `boros upgrade` moves the heart to the newest release by hand (never one that was refused or rolled back) and leaves
-`~/Dev/boros` as it is; `boros status` prints the release line.
+`~/Dev/boros` as it is; `boros status` prints the release line. A head or the operator does the same with
+`update_heart` (HEART-157): the self-updater looks for the newest release at once (fetching its tags), skips the batch
+window and applies it on its usual path (proof in the staging checkout, then the restart), still waiting for work a
+restart cannot cut. Its result says `restarting` and onto which release, `current` when the newest already runs,
+`waiting`, or `failed` and why; after the restart the new heart tells the chat that asked which version it runs.
 
 **What the heart runs.** `boros status` asks the running heart (`GET /api/health`) which build it booted on and
 from which checkout: a release tag from the release checkout, or `main at <commit>` from the development checkout,
 with the newest release and any refused one. When the heart does not answer, the line says it is a guess made from
 the checkouts.
 
-**A release** is cut by boros itself, once a day and at once (a patch release) when a rescue merges, or a `FIX` card or
-a `priority:critical` card of any type merges into boros:
+**A release** is cut by boros itself, once a day, and as a **patch release** when boros's `main` has a `fix` or `perf`
+commit, or one touching `apps/heart/`, since the last tag, whether a card merged it or not (ADR 0078). The heart looks
+at `main` after every card merge into boros and every few minutes. A due patch release waits
+`release.patchBatchMinutes` (default 60) from the first such commit it saw, then goes out once for every merge in the
+window; the board and `boros status` show `patch release batched: goes out at HH:MM (N merges)`. A rescue, a
+`priority:critical` card of any type, or a change to `apps/heart/src/update/**` or `apps/heart/src/pipeline/recovery.ts`
+releases at once instead. Commits already released, or only `chore`/`docs` commits, make none due. Every release:
 
 1. It starts only from a `main` commit whose checks are all green.
-2. It needs a `feat`, `fix` or `perf` commit (breaking or not) since the last tag; the version is
+2. It needs a `feat`, `fix` or `perf` commit (breaking or not), or a change to `apps/heart/`, since the last tag; the version is
    **MAJOR.STABLE.DAILY** (below).
 3. A `chore(release)` pull request updates `CHANGELOG.md` (Keep a Changelog) and merges after green CI. It runs
    `pnpm changelog release <x.y.z>`, which turns the fragments in `brain/changelog.d/` into the brain's version
@@ -35,6 +44,16 @@ protocol, and the notification says why. Every step is logged with its time in `
 folder: preparation, the plist switch, `bootout`, each `bootstrap` try, the first boot and the heart serving again. A
 long gap shows there. The reload retries `bootstrap` until the agent is loaded (a macOS notification after 5
 failures), and the old heart exits by itself only if the reload has not stopped it after a minute.
+
+**A release step that hangs (FIX-246).** Every git or GitHub call of a release, and its wait for the merge lock, has
+a deadline: `release.stepTimeoutMinutes` (default 20). A step past it is abandoned: its calls stop (a merge-lock holder
+lets the lock go, so cards merge again), a `heart.problem` names the step, and the release is tried again on the next
+tick. A release pull request that merged meanwhile (its merge went through without an answer, or someone merged it) is
+then tagged once, never twice. Until a release goes through again, the "boros's update is stuck" alert also names the
+abandoned step, or a release step under way for a minute or more.
+
+To restart the heart without the watchdog (it is not installed, or you want it now):
+`launchctl kickstart -k gui/$(id -u)/dev.boros.heart`. Running cards resume after the restart (ADR 0031).
 
 **Release numbers: MAJOR.STABLE.DAILY (ADR 0061).**
 
@@ -59,17 +78,23 @@ per window and eat keeps starting cards meanwhile. Once the window closes, a hea
 one that replaces the supervisor drains (ADR 0058). The board and the head show `update batched: applies at HH:MM
 (N merges)`. A `priority:critical` card of any type, a rescue, or a change to `apps/heart/src/update/**` or
 `apps/heart/src/pipeline/recovery.ts` applies at the next safe point instead, also when the heart restarts before the
-update applied (FIX-128). A heart running releases is not batched: a new tag (already a batch, or a patch release for a
-`FIX` card, a critical card or a rescue) applies at the next safe point. During the drain before a supervisor update:
+update applied (FIX-128). A heart running releases is not batched: a new tag (already a batch, or a patch release, itself
+batched by `release.patchBatchMinutes` unless urgent) applies at the next safe point. During the drain before a supervisor update:
 
 - the restart waits for running cards expected to end before the deadline (from their start and the p80 duration of
   the project's past runs of the same type and risk, falling back to the same type, the whole project, then 60
   minutes); the others are checkpointed at once;
-- a card in review or merging is never checkpointed: the restart waits for it, even past the deadline;
+- a card merging, or in the middle of a review round, is never checkpointed: the restart waits for it, even past the
+  deadline. A card in review that waits at the turn gate between rounds runs nothing, so it is checkpointed like any
+  other and resumes after the restart (ADR 0084);
 - that wait holds new cards for at most `scheduler.updateDrainMinutes`: past the deadline Ready cards start again
   while the update stays pending (the same for a heart-only update, and while a rescue or an adoption runs). When what
   it waited for ends, the update applies as usual and its notification says how long it waited and for what. If other
   cards reached review meanwhile, new starts are held again for one more window (at least a minute);
+- that goes on at most `scheduler.updateMaxWaitMinutes` (default 60, FIX-256) from the moment the update was due: past
+  it no new card and no new review round or fix turn starts until the update applies: the turn gate stays closed, so
+  a card in review stops at it after its round, is checkpointed, and resumes after the restart. Cards entering
+  review one after another can no longer keep boros on old code;
 - free slots take small Ready cards whose p80 fits before the deadline, never one whose write scope overlaps a running
   card's; each says `backfill: fits before the update at HH:MM` on its issue;
 - after the restart, the checkpointed cards start again on the first tick, whether or not the project is eating.
@@ -79,15 +104,39 @@ update applied (FIX-128). A heart running releases is not batched: a new tag (al
 **A rollback** returns to the previous tag by itself: a release that does not load is never started, and one that
 does not become healthy after the restart is undone by the boot guard (ADR 0014). A release that fails to install,
 load or build is tried again an hour later and blocked only after three failed tries (ADR 0059); one the boot guard
-undid is not tried again. Blocked tags are listed in `~/.boros/release-blocked.json`. To correct a release that runs
-but misbehaves, merge a `FIX` card or ship a rescue: it is released at once.
+undid is not tried again. Blocked tags are listed in `~/.boros/release-blocked.json`. A newer release is first
+installed and load-checked in a staging checkout, `~/.boros/release-next` (HEART-159): one that fails to install or
+load never touches `~/.boros/release`, the checkout the heart runs from. Only a proven release is checked out there,
+its UI built and the heart restarted. A version boros refused or rolled back (kv `update.blocked`) is a state of the
+update until a newer version runs: `boros status` says `Update blocked: <tag> was refused (<why>); boros keeps running
+<tag> …`, and `/api/health` has it as `update.blocked` (name, commit, running, why, since). A heart that still runs
+an older release than the newest tag (blocked or not) more than an hour after it appeared, with no drain under way,
+opens one incident for that tag (`release-lag`) and alerts once, in Needs you. The incident gets its one issue on
+boros's repository (HEART-158's incident issues), and that issue becomes the incident's FIX card: no second issue is
+opened for the problem, and a FIX card a restart cut short is filed at the next check. The incident goes quiet once the
+heart runs the tag or a newer one. To correct a release that runs
+but misbehaves, ship a rescue or merge a `priority:critical` card: it is released at once. A plain `FIX` card is
+released with the next patch batch, `release.patchBatchMinutes` (default 60) after the first unreleased fix (ADR 0078).
+
+**The culprit card is reverted (HEART-96, ADR 0082).** A release that was rolled back, or refused for good because it
+did not install, load or build, is traced to the cards merged between it and the release that ran before (their
+`type(<ID>): …` squash commits). With exactly one, boros reverts that squash commit on `main` (a `Revert "…"` pull
+request that merges once CI is green, with no review round), reopens the card as blocked with cause
+`broke_self_update` (its stop comment holds the failing step, the load check's output and the revert link) and, once
+the revert merged, runs it again from scratch from the new `main` with the failure as its brief. With several cards,
+or none, nothing is reverted and the incident lists them. A card that broke two releases is not run again
+automatically: the digest lists it. Each broken release is one incident (`self-update.culprit`, resolved by itself
+once quiet), one passive notification and a note in boros's digest, replacing the rolled-back heart's notice or the
+updater's refusal (the updater hands the refused release over with its output); nothing waits for you. A revert that
+conflicts or whose CI is red is not merged, and its incident says the change stays on `main`.
 
 **Proving a new release** (ADR 0076): after a self-update the boot counts as healthy only once every project listed its
 cards from GitHub, wrote and read back a harmless value (an outbox entry, removed in the same transaction) and the
 heart ran one full tick, and no burst of identical `heart.problem` came in the first 5 minutes (5 of the same). A
 probe that fails three times while the network is up, or a burst, checkpoints the running cards and restarts the heart;
 the boot guard then rolls back exactly as for a release that did not stay up, and the rolled-back heart sends one
-`heart.problem` naming the reason. During an outage the probe waits for the connection. `boros updated itself` comes
+`heart.problem` naming the reason (or, in boros's own project, the culprit's notice above). During an outage the
+probe waits for the connection. `boros updated itself` comes
 after those 5 minutes.
 
 **GitHub contract suite:** `.github/workflows/github-contract.yml` runs `pnpm test:contract` daily (or by hand): the

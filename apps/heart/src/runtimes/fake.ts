@@ -65,6 +65,8 @@ export interface FakeScript {
   quotaWait?: (opts: StartOptions, text: string, turn: number) => number | undefined;
   /** What the read-only quota reader returns (a function may throw to fail); absent = the fake has no reader. */
   quotaReading?: QuotaReading | (() => QuotaReading);
+  /** The clock the session window's readings are timed on (default: the real one), for tests on an injected clock. */
+  clock?: () => number;
   costPerTurn?: number;
   /** How much of the session window each answered turn uses, as a fraction (default 0.01). */
   utilizationPerTurn?: number;
@@ -92,6 +94,10 @@ interface FakeRuntimeSession {
  */
 export class FakeAdapter implements RuntimeAdapter {
   readonly id = "fake" as const;
+
+  catalogue() {
+    return { supportsEffort: true, models: [{ id: "fake", label: "Fake model" }] };
+  }
   /** The session window's use, a fraction 0..1. */
   utilization = 0.1;
   sessions: StartOptions[] = [];
@@ -151,7 +157,7 @@ export class FakeAdapter implements RuntimeAdapter {
             window: "session",
             windowMinutes: 300,
             utilization: 1,
-            resetsAt: new Date(Date.now() + waitMs).toISOString(),
+            resetsAt: new Date((this.script.clock?.() ?? Date.now()) + waitMs).toISOString(),
             rejected: false,
             source: "fake",
           });
@@ -302,7 +308,7 @@ export class FakeAdapter implements RuntimeAdapter {
       window: "session",
       windowMinutes: 300,
       utilization: this.utilization,
-      resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
+      resetsAt: new Date((this.script.clock?.() ?? Date.now()) + 3_600_000).toISOString(),
       rejected: false,
       source: "fake",
     });

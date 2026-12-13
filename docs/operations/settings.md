@@ -4,8 +4,19 @@ Every value is in **Settings** in the app. Only the values you change are stored
 committed automatically a few minutes after the last change. To go back to a default, use **Reset** next to the
 value. The change log is at the bottom of the page and in `changelog.jsonl`.
 
+The defaults boros ships are one file per section in `brain/defaults.d/<section>.yaml`, with the section's schema in
+`packages/shared/src/settings/<section>.ts` (ADR 0080); `brain/defaults.yaml` is the same values assembled in one file,
+kept for the code that still reads it whole.
+
 A change made in **Settings** applies at once. A hand edit of `boros-settings/settings.yaml` is read only when the
 heart starts: restart the heart (or let the next self-update do it) for it to apply.
+
+A head or the operator changes one value with `set_setting` (HEART-157), validated like a change in **Settings** and
+written to the same file and change log; the digest lists it with its reason and the old and new values. Its result
+says whether the value needs a restart: `web.port` and the `state` section are read only when the heart starts. The
+`sandbox` and `safety` sections and `quality.approvalRisks` guard boros against its own agents, so `set_setting`
+refuses them: only you change them. `operator.restartMinIntervalMinutes` (default 60) is how long after a
+`restart_heart` another one is refused.
 
 `scheduler.maxAgents` caps the cards that eat starts; `boros bite <project> <card>` starts a card beside that cap
 (never past a reserved or overlapping write scope, which it reports instead). Each fang runs its own checks, so on an
@@ -20,14 +31,34 @@ chats and interviews, then scope questions and research. After a quota reset or 
 work a few sessions a minute instead of all at once. `inspect_scheduler` and the project's status file show the
 sessions waiting to start.
 
+`archive.enabled` (default true) keeps what the retention removes (old sessions' messages and transcripts, old
+system events) in the monthly files of `~/.boros/archive` before deleting it; off, it is deleted as before
+([disk](disk.md)).
+
+`release.stepTimeoutMinutes` (default 20) is how long one step of boros's own release (a git or GitHub call, the
+wait for the merge lock) may take: past it the release is abandoned, notified and tried again on the next tick
+([releases and rollback](releases-and-rollback.md)).
+
 A spend-rate alarm watches what sessions that are not fangs spend (HEART-168): when they raise the session (5-hour)
 window more than `spend.alarm.windowPct` points (default 10) within `spend.alarm.minutes` (default 15), or one of their
-roles spends more than `spend.alarm.roleUsdPerHour` USD (default 15) in an hour, boros sends one time-sensitive
-heart.problem naming the top roles with their cards and session counts, pauses new sessions that are not fangs or chats
-(running ones finish; fangs and the chats still start) and wakes the head with the facts. The window's level alone
-never fires it, and the spend that fired it never fires it again. The pause lifts by itself after
+roles spends more than `spend.alarm.roleUsdPerHour` USD (default 15) in an hour for each card under way (at least
+one; FIX-255, so five cards' reviews are normal traffic), boros sends one time-sensitive heart.problem saying what it
+paused, the background spend per hour that holds, and the top roles with their cards and session counts. It pauses
+only background work: scope questions, research, and sessions for no card or a card not under way. What a card under
+way needs to finish still starts (its reviews, verifications, rescues and judge answers; CI fixes and conflicts are
+its fang's own turns), and so do fangs and the chats. If spend keeps rising during the pause (what was spent since the
+alarm is over the limits again), new card starts wait too (a card's first fang; cards under way go on), with a second
+notification. The window's level alone never fires it, and the spend that fired it never fires it again. The pause lifts by itself after
 `spend.alarm.coolMinutes` (default 30); `spend.alarm.keep: true` keeps it until it is turned off again.
-`inspect_scheduler` and the project's status file show the current spend rate and the pause.
+`inspect_scheduler` and the project's status file show the current spend rate and the pause. The header also says why nothing runs while a card is Ready (quota window used up, offline, update draining, eat stopped), from `GET /api/state`'s `idleReasons`.
+
+Each session records the size of its fixed prompt at its start (HEART-179): the approximate tokens of every part boros
+controls (its instruction pieces, the project's rule files loaded in every session, the skill and plugin listings, the
+inspector tool definitions) and, once known, the real input tokens of its first model call. `inspect_prompt_sizes` and
+the project's status file show each role's average over the last 7 days with its heaviest parts. When a role's
+sessions of the last `detectors.promptGrowth.recentHours` (default 24) average more than `detectors.promptGrowth.pct`
+percent (default 20) over its sessions of the `detectors.promptGrowth.days` before (default 7, at least three
+sessions), boros sends one heart.problem for that role; it is sent again only after the growth stopped holding.
 
 An eating project promotes backlog cards by itself (ADR 0073): a backlog card a Ready card depends on, and the next
 milestone's near-term backlog once the lowest milestone with open work has fewer open cards than
@@ -43,6 +74,12 @@ Saving asks for Face ID and warns when a role is left with no usable AI. **Who t
 for a card (`project/CARD-1`) or a risk. Settings files of the AI list or the older roles matrix still load: they are
 converted to the matrix with the same picks.
 
+A review costs about as much as the fang it reviews, so the default matrix routes it by the card's risk (HEART-171):
+a low-risk card's review goes to the cheaper `claude-sonnet`, a medium-risk one to `claude-opus` and a high-risk one to
+Codex first (once enabled), then `claude-opus`. The verifier, which checks a review's blocking findings, plays the
+review role at the same risk and starts only when the review raised a blocking finding; a review without one starts
+no verifier session.
+
 ## Cards that share files
 
 Two Ready cards whose write scopes overlap may run at once: the later one to merge resolves the conflict in its
@@ -57,8 +94,12 @@ each other's files only one waits.
   it alone until it merges, and other cards that write it wait for it, with that reason. boros knows it from the
   card's title, description or criteria (a sentence with move, split, delete or rename naming a file of its write
   scope) or from its branch (`git diff --name-status` shows the file renamed or deleted).
-- `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles and changelogs (`CHANGELOG.md`,
-  `changelog.d/`, `.changeset/`).
+- `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles, changelogs (`CHANGELOG.md`,
+  `changelog.d/`, `.changeset/`) and boros's heart module registry, `boros:apps/heart/src/heart/registry-modules.ts`
+  (HEART-176: built in, one import line per module, so two cards that add different heart modules never wait; the
+  setting cannot remove it). `<repo>:<glob>` applies in that repository only. boros's defaults list its two
+  settings registries, `boros:packages/shared/src/settings.ts` and `boros:brain/defaults.yaml` (ADR 0080): each
+  settings section has its own schema and defaults files, so two cards that add different sections never wait.
 - `scheduler.exclusivePaths`: globs two cards never write at once, besides existing migrations (`migrations/`,
   `migrations.*`). Adding a numbered migration never waits (ADR 0057): a scope naming a file that does not exist yet
   (`db/migrations/0020-what.ts`, or `db/migrations/*-what.ts` for whichever number is free) and the registry next to
@@ -75,15 +116,16 @@ each other's files only one waits.
 
 `rattle` lists each Ready card that waits for a file (`- waits: …`) with why and how many rounds it waited, and the
 digest's "Did not run" says the same. A card that waited more than 2 rounds goes ahead of later cards that would take
-the same file, and its whole write scope (except lockfiles, changelogs and `scheduler.mergeablePaths`) is reserved for
-it until it starts: no later card takes any of those files, so cards that keep taking its other files cannot starve
-it (FIX-99). The reservation holds only while the aged card could start once the files it waits for are free: it is
-next for all its files and waits only for running cards. An aged card that waits behind another aged card's
-reservation holds nothing, and smaller cards take its other files meanwhile (HEART-160); it reserves again once it is
-next. The cards held back say so: `src/heart.ts is reserved for HEART-106 until FIX-23 ends`. Every path that
-starts a card respects reservations: eat, Self-consumption, a resumed card, an urgent or critical fix, and
-`bite <id>`, which answers with the reservation instead of starting the card. Cards that touch no reserved file keep
-filling free slots, and two aged cards on the same files start in their priority order.
+the same file, and its whole write scope (except the files whose overlaps never block: lockfiles, changelogs,
+boros's heart module registry and `scheduler.mergeablePaths`) is reserved for it until it starts: no later card takes
+any of those files, so cards that keep taking its other files cannot starve it (FIX-99). The reservation holds only
+while the aged card could start once the files it waits for are free: it is next for all its files and waits only
+for running cards. An aged card that waits behind another aged card's reservation holds nothing, and smaller cards
+take its other files meanwhile (HEART-160); it reserves again once it is next. The cards held back say so:
+`src/heart.ts is reserved for HEART-106 until FIX-23 ends`. Every path that starts a card respects reservations: eat,
+Self-consumption, a resumed card, an urgent or critical fix, and `bite <id>`, which answers with the reservation
+instead of starting the card. Cards that touch no reserved file keep filling free slots, and two aged cards on the
+same files start in their priority order.
 
 To see where the queue is stuck, `boros status <project>` (rattle), the project's status file (`cards.md`, under
 `## Queue`) and the inspector's `inspect_scheduler` show the agent slots the project uses against
@@ -109,11 +151,18 @@ each project is refreshed once (kv `scope-refresh.once:<project>`); a backlog ca
 instead of asked about, since it is planned again when promoted.
 
 A Ready card's folder glob (`dir/**`) over a folder that other Ready or running cards write is narrowed by the same
-refresh (HEART-160): to the folder's tracked files the card's text names, or else by the judge, and the card does not
-start (so it reserves nothing) until the judge has decided. Folders of migrations, changelogs and lockfiles stay
-whole; each folder glob is narrowed once, and a folder the judge keeps stays. Before a card starts, a folder glob
-counts toward `scheduler.scopeCap` as the files it matches on the default branch, so a card whose folders hold more
-files than the cap is split by a replan session first.
+refresh (HEART-160): to the folder's tracked files the card's text names; else, by rule, to the one file its text
+points at (its file name, with spaces for its dashes, the card's own changelog fragment or file, or an ADR the card
+cites by number; FIX-234); else by a model of the `scope` routing role (claude-haiku, then claude-sonnet, by
+default), which reads only the card and each file's first lines, with no tools, inspector or project rules; a
+question it leaves unanswered goes to the judge. The card
+does not start (so it reserves nothing) until the folder is narrowed. The tick's pass over every card asks no model:
+a model is asked only for a card the scheduler picks to start, at most `scheduler.scopeNarrowings` (default 2) at a
+time with as many waiting their turn; a card picked while those are taken is held out of planning until one ends.
+Folders of migrations, changelogs and lockfiles stay whole; each folder glob is narrowed once, and a folder the model
+keeps stays. Before a card starts, a folder glob counts toward `scheduler.scopeCap` as the files it matches on the
+default branch, so a card whose folders hold more files than the cap is split by a replan session first. A card
+whose split fails does not start above the cap: it waits, and the head is told once, until its write scope changes.
 
 A refresh changes only the write scope of the card as boros knows it when it saves, never its status: a card that
 was closed (done or cancelled) while the refresh read git or waited for the judge is left untouched, issue and board
@@ -131,3 +180,17 @@ time and its source.
 - `runtimes.<runtime>.plan`: your subscription plan, e.g. `max-20x`. Change it when you switch plans: boros
   clears that runtime's readings and notes "plan or limits changed" in every project's digest. boros does the same
   when the runtime's use drops without a reset, or when it accepts work while its window is stored as used up.
+- A refusal for quota names when the window resets. Claude names only a clock time ("resets 1:30pm"), so boros reads
+  it as the reset happening now when that time passed less than `feast.quotaResetGraceMinutes` (15) ago, or lies
+  within a window's length of the last reset the runtime reported: the work tries again a minute later, never the
+  next day. Otherwise it is the next time the clock time comes round, if that is within one window's length; a reset
+  further away is unknown. A refusal within 15 minutes of a `usage.reset` is the provider lagging behind its own
+  reset: it is not stored as a reading (nothing pauses on it), and a minute later everything waiting on that window
+  tries again; a second refusal after that pauses as usual. Work paused for quota tries again every `feast.quotaRetryMinutes` (15) whatever the reset
+  time says, and continues as soon as a try is accepted.
+  A card blocked with cause `quota_loop` (refused again within a minute of each of its last three resumes) is
+  retried by itself: it goes back to Ready on its branch when the window resets (plus a minute), or after
+  `feast.quotaRetryMinutes` when no reset ahead is known. A retry refused again waits for the next reset the same way,
+  so it is retried at most once per reset, and the Waiting on a human detector leaves it alone while that retry is pending.
+- A review the runtime refused for quota waits like the card's fang and is then run again; a review that failed for
+  any other runtime error is run again too. Neither is ever sent to the fang as review findings.

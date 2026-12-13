@@ -2,7 +2,17 @@ import { USAGE_RANGES, type UsageCostGroup, type UsageMetrics, type UsageRange }
 import clsx from "clsx";
 import { useState } from "react";
 import { useUsageMetrics } from "../lib/hooks";
-import { costText, durationText, parseRange, pctText, RANGE_LABEL, ratioText, whenText } from "../lib/usage";
+import {
+  cardTimeRows,
+  costText,
+  durationText,
+  parseRange,
+  pctText,
+  phaseMedianRows,
+  RANGE_LABEL,
+  ratioText,
+  whenText,
+} from "../lib/usage";
 
 const RANGE_KEY = "boros.usage.range";
 
@@ -150,6 +160,67 @@ function Metrics({ m }: { m: UsageMetrics }) {
           <Groups title="By model" groups={m.costPerCard.byModel} />
           <Groups title="By role / phase" groups={m.costPerCard.byPhase} />
         </div>
+      </Section>
+
+      <Section title="Where cards spend their time">
+        {m.cardTime.length === 0 ? (
+          <p className="text-muted">No card had a phase in this period: no data.</p>
+        ) : (
+          <table className="w-full text-left tabular-nums">
+            <thead className="text-sm text-muted">
+              <tr>
+                <th className="font-normal">Card</th>
+                <th className="font-normal">Type</th>
+                <th className="font-normal">Working</th>
+                <th className="font-normal">Waiting</th>
+                <th className="font-normal">Total</th>
+                <th className="font-normal">Waiting share</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cardTimeRows(m.cardTime).map((r) => (
+                <tr key={r.key}>
+                  <td>
+                    {r.card}
+                    {r.running && <span className="ml-2 text-sm text-muted">running</span>}
+                  </td>
+                  <td>{r.type}</td>
+                  <td>{r.working}</td>
+                  <td>{r.waiting}</td>
+                  <td>{r.total}</td>
+                  <td>{r.share}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <h3 className="mt-4 mb-1 font-semibold">Median time per phase and card type</h3>
+        {m.phaseMedians.length === 0 ? (
+          <p className="text-muted">No phase in this period: no data.</p>
+        ) : (
+          <table className="w-full text-left tabular-nums">
+            <thead className="text-sm text-muted">
+              <tr>
+                <th className="font-normal">Card type</th>
+                <th className="font-normal">Phase</th>
+                <th className="font-normal">Median</th>
+                <th className="font-normal">n</th>
+                <th className="font-normal">Backfilled</th>
+              </tr>
+            </thead>
+            <tbody>
+              {phaseMedianRows(m.phaseMedians).map((r) => (
+                <tr key={r.key}>
+                  <td>{r.type}</td>
+                  <td>{r.phase}</td>
+                  <td>{r.median}</td>
+                  <td>{r.n}</td>
+                  <td>{r.backfilled}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </Section>
 
       <Section title="Flow">

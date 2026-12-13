@@ -6,7 +6,7 @@ import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
 import { GitHub } from "../github/github";
 import { CiRecord } from "../pipeline/ci-record";
-import { type CiInspection, classify, inspectionFrom } from "./classify";
+import { type CiInspection, type CiVerdict, classify, inspectionFrom } from "./classify";
 import { CiHealth, PROBE_EVERY_MS, SYSTEMIC_WINDOW_MS } from "./health";
 
 const fixtures = join(import.meta.dirname, "../../test/fixtures/ci");
@@ -307,5 +307,38 @@ describe("CI health", () => {
     await t.health.probe([project]);
     await t.health.probe([project]);
     expect(calls).toBe(1);
+  });
+});
+
+describe("re-running cancelled CI (FIX-254)", () => {
+  const cancelled = (sha: string): CiVerdict => ({
+    kind: "infrastructure",
+    cause: "no_runner",
+    detail: "cancelled",
+    action: "",
+    signature: "infra:no_runner",
+    startedAt: null,
+    cancelled: true,
+    sha,
+  });
+
+  it("re-runs the first cancellation of a commit and sends the second one of the same commit to the fang", () => {
+    const t = setup();
+    expect(t.health.report(project, card("APP-1"), cancelled("a"))).toBe("rerun");
+    expect(t.health.report(project, card("APP-1"), cancelled("a"))).toBe("fail");
+  });
+
+  it("does not repeat a re-run on each new commit of the same card", () => {
+    const t = setup();
+    const reactions = ["a", "b", "c", "d"].map((sha) =>
+      t.health.report(project, card("APP-1"), cancelled(sha)),
+    );
+    expect(reactions).toEqual(["rerun", "rerun", "fail", "fail"]);
+  });
+
+  it("gives another card its own re-run of the same commit", () => {
+    const t = setup();
+    t.health.report(project, card("APP-1"), cancelled("a"));
+    expect(t.health.report(project, card("APP-2"), cancelled("a"))).toBe("rerun");
   });
 });

@@ -11,7 +11,9 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import type { CardStatus } from "@boros/shared";
+import { archiveIn } from "../archive/archive";
 import { cwdFolderName } from "../pipeline/runner";
+import { cardIdOfFolder, worktreeKey } from "../provisioning/worktrees";
 import { type Category, diskUsage, type Footprint, formatBytes, measure } from "./footprint";
 
 /** The folders boros owns, by what they hold. */
@@ -31,6 +33,11 @@ export interface JanitorDirs {
   heartLogs?: string;
   /** Where agent runtimes keep their temporary folders (/tmp/claude-<uid>). */
   agentTemp: string[];
+  /**
+   * The analysis archive (HEART-162), default `archive` in the state folder: measured, never deleted, whatever the
+   * budget.
+   */
+  archive?: string;
   /**
    * Temporary folders boros shares with everything else (default: this process's own): only old boros test folders
    * are removed from them.
@@ -202,7 +209,19 @@ export class Janitor {
         logs: this.logDirs(),
       },
       this.d.now(),
+      this.archiveDir(),
     );
+  }
+
+  private archiveDir(): string {
+    return this.d.dirs.archive ?? archiveIn(this.d.dirs.home);
+  }
+
+  /** Whether `path` is the archive or lies inside it: the janitor never deletes it (HEART-162). */
+  private archived(path: string): boolean {
+    const p = resolve(path);
+    const archive = resolve(this.archiveDir());
+    return p === archive || p.startsWith(`${archive}${sep}`) || archive.startsWith(`${p}${sep}`);
   }
 
   /** The folders holding logs: boros's own and the heart's output. */
@@ -224,6 +243,10 @@ export class Janitor {
   }
 
   private remove(path: string): boolean {
+    if (this.archived(path)) {
+      this.d.warn?.(`janitor: refused to remove ${path}, which holds the archive`);
+      return false;
+    }
     if (!this.owned(path)) {
       this.d.warn?.(`janitor: refused to remove ${path}, outside boros's folders`);
       return false;
@@ -242,7 +265,7 @@ export class Janitor {
     const roots = [...new Set([resolve(this.d.dirs.worktrees), real(this.d.dirs.worktrees)])];
     const running = new Set<string>();
     for (const key of this.d.runningCards())
-      for (const root of roots) running.add(cwdFolderName(join(root, key)));
+      for (const root of roots) running.add(cwdFolderName(join(root, worktreeKey(key))));
     return { prefixes: roots.map((r) => `${cwdFolderName(r)}-`), running };
   }
 
@@ -306,10 +329,11 @@ export class Janitor {
     const out: Removal[] = [];
     for (const project of children(this.d.dirs.worktrees))
       for (const card of children(join(this.d.dirs.worktrees, project))) {
-        const status = this.d.cardStatus(project, card);
-        if (!status || !DONE.has(status) || running.has(`${project}/${card}`)) continue;
+        const id = this.d.cardStatus(project, card) ? card : cardIdOfFolder(card);
+        const status = this.d.cardStatus(project, id);
+        if (!status || !DONE.has(status) || running.has(`${project}/${id}`)) continue;
         // Never the worktree of a card with a stored checkpoint, whatever its status says (HEART-22).
-        if (this.d.checkpointed?.().has(`${project}/${card}`)) continue;
+        if (this.d.checkpointed?.().has(`${project}/${id}`)) continue;
         const path = join(this.d.dirs.worktrees, project, card);
         // A link is not a worktree boros made: what it points at may lie anywhere.
         if (!this.owned(path) || !lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) continue;

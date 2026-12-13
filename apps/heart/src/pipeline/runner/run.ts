@@ -1,6 +1,6 @@
 import { realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Card, Project } from "@boros/shared";
+import { type Card, type Project, pullRequestTitle } from "@boros/shared";
 import { z } from "zod";
 import { stopOutcome } from "../../attempts/record";
 import { isBudgetRefusal } from "../../connectivity/connectivity";
@@ -8,12 +8,13 @@ import { fangDocs } from "../../docscope/messages";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
 import { LESSONS_FILE } from "../../project/lessons";
+import { worktreeFolder } from "../../provisioning/worktrees";
 import { effectiveRisk, needsApproval } from "../../scheduler/risk";
 import { parseScope } from "../../scheduler/scope";
 import type { StartSession } from "../../sessions/manager";
 import { type FangReport, parseVerification } from "../../sessions/protocol";
 import type { Commit, ItemResult } from "../../sweep/outcome";
-import { proofMessage, proofSection } from "../proof";
+import { proofMessage, proofSection, provenByMergeGate } from "../proof";
 import { type BlockCause, stopComment } from "../recovery";
 import { readSplit, splitBrief } from "../replan";
 import { answeredAfterRestart, lastReport, resumedPrompt, resumeSeed, seededPrompt } from "../resume";
@@ -43,17 +44,21 @@ const AlreadyDone = z.array(
   z.object({ criterion: z.number().int().min(1), evidence: z.string().trim().min(1).max(2_000) }),
 );
 
-/** The evidence of each acceptance criterion, in order; null unless the claim covers every one of them. */
+/** The evidence of each acceptance criterion, in order; null unless the claim covers every one the merge gate does not prove (FIX-239). */
 function claimedEvidence(acceptance: string[], claim: unknown): string[] | null {
   const read = AlreadyDone.safeParse(claim);
   if (!read.success || acceptance.length === 0) return null;
-  const evidence = acceptance.map((_, i) =>
-    read.data
-      .filter((e) => e.criterion === i + 1)
-      .map((e) => e.evidence)
-      .join(" "),
+  const evidence = acceptance.map((criterion, i) =>
+    provenByMergeGate(criterion)
+      ? ""
+      : read.data
+          .filter((e) => e.criterion === i + 1)
+          .map((e) => e.evidence)
+          .join(" "),
   );
-  return evidence.every((e) => e !== "") ? evidence : null;
+  const claimed = acceptance.every((criterion, i) => provenByMergeGate(criterion) || evidence[i] !== "");
+  const real = acceptance.some((criterion) => !provenByMergeGate(criterion));
+  return claimed && real ? evidence.map((e) => e || "Proven by the merge gate.") : null;
 }
 
 /** What the verifier is told when it checks such a claim instead of review findings (there is no diff). */
@@ -91,6 +96,8 @@ export class RunnerRun {
     card: Card,
     go: () => Promise<Outcome>,
   ): Promise<Outcome> {
+    // Phases a stopped heart left open end now, before this run opens its own (HEART-165).
+    this.phases.closeOpen(project.slug, card.id);
     this.attempts.begin(project.slug, card.id);
     let result: Outcome | null = null;
     try {
@@ -197,7 +204,7 @@ export class RunnerRun {
       const cards = await this.d.backend.listCards(project).catch(() => [this.current(project, card)]);
       const now = cards.find((c) => c.id === card.id);
       if (now && (now.status === "done" || now.status === "cancelled")) return;
-      const worktree = join(this.d.worktreesDir, project.slug, card.id);
+      const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
       const kept = await this.keepStopped(project, card, worktree, `wip(${card.id}): crashed`).catch(
         () => "",
       );
@@ -226,7 +233,9 @@ export class RunnerRun {
     } catch {
       // No worktrees folder left to resolve: the path as configured is the one sessions ran in.
     }
-    const names = new Set(worktrees.map((w) => cwdFolderName(join(w, project.slug, card.id))));
+    const names = new Set(
+      worktrees.map((w) => cwdFolderName(join(w, project.slug, worktreeFolder(card.id)))),
+    );
     for (const root of this.d.agentTempDirs ?? [])
       for (const name of names) rmSync(join(root, name), { recursive: true, force: true, maxRetries: 3 });
   }
@@ -243,7 +252,7 @@ export class RunnerRun {
     }
     const risk = effectiveRisk(card, project.slug, s);
     const git = new Git(repo.path);
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
     // Pruned: a branch deleted on the remote (its pull request closed) must not count as the card's.
     if (hasRemote) await git.tryRun("fetch", "--prune", "origin");
@@ -309,6 +318,7 @@ export class RunnerRun {
         kind: "fang",
         role: "fang",
         risk,
+        ...(card.modelOverride ? { modelOverride: card.modelOverride } : {}),
         title: `${card.id} ${card.title}`,
         cardId: card.id,
         cwd: worktree,
@@ -539,20 +549,20 @@ export class RunnerRun {
           return await this.stop(project, card, fang.id, worktree, why, "no_changes");
         }
         if (!implementing) break;
-        const proven = await this.proveWork(project, card, fang.id, worktree, changed, report);
+        const proven = await this.proveWork(project, card, fang.id, worktree, report);
         if (this.cancelledWhy(project, card)) return await cancelled();
-        if (proven.missing.length === 0 && proven.failures.length === 0) {
+        if (proven.missing.length === 0) {
           proof = proofSection(card.acceptance, proven.entries);
           break;
         }
-        const message = proofMessage(proven.missing, proven.failures);
+        const message = proofMessage(proven.missing, []);
         if (asked >= s.quality.cardFailureLimit)
           return await this.stop(
             project,
             card,
             fang.id,
             worktree,
-            `The work is still not proven after ${asked} messages to the fang:\n${[...proven.missing, ...proven.failures].join("\n")}`,
+            `The work is still not proven after ${asked} messages to the fang:\n${proven.missing.join("\n")}`,
             "fang_blocked",
           );
         let next = await this.converse(project, card, fang.id, worktree, message);
@@ -603,9 +613,15 @@ export class RunnerRun {
       const pr = await this.pullRequest(project, card, git, start, {
         branch,
         base: defaultBranch,
-        title: `${card.type}(${card.id}): ${card.title}`,
+        title: pullRequestTitle(card),
         body: [
-          prBody(card, report, references, this.d.decisions?.assumptions(project.slug, card.id) ?? []),
+          prBody(
+            project,
+            card,
+            report,
+            references,
+            this.d.decisions?.assumptions(project.slug, card.id) ?? [],
+          ),
           this.sweeps?.checklist(project.slug, card, await branchCommits(wt, work)) ?? "",
           proof,
         ]
@@ -629,6 +645,9 @@ export class RunnerRun {
         push: true,
         integrate: { base, defaultBranch },
         proof,
+        // The heart's lint and typecheck run beside the review, not before the pull request (HEART-170).
+        quickChecks: (checked) => this.quickCheck(project, fang.id, worktree, checked),
+        changed,
       });
       if (reviewed.kind === "stopped") return reviewed.outcome;
       const rounds = reviewed.rounds;
@@ -709,11 +728,19 @@ export class RunnerRun {
     brief: string,
     evidence: string[],
   ): Promise<string | null> {
-    const claims = card.acceptance.map((criterion, i) => ({
-      severity: "blocking" as const,
-      summary: `Criterion ${i + 1} already holds: ${criterion}`,
-      evidence: evidence[i] ?? "",
-    }));
+    // A criterion the merge gate proves ("CI is green") is never put to the verifier (FIX-239).
+    const claims = card.acceptance.flatMap((criterion, i) =>
+      provenByMergeGate(criterion)
+        ? []
+        : [
+            {
+              severity: "blocking" as const,
+              summary: `Criterion ${i + 1} already holds: ${criterion}`,
+              evidence: evidence[i] ?? "",
+            },
+          ],
+    );
+    const numbers = card.acceptance.flatMap((criterion, i) => (provenByMergeGate(criterion) ? [] : [i + 1]));
     const session = this.d.sessions.start({
       project: project.slug,
       kind: "chew",
@@ -740,7 +767,7 @@ export class RunnerRun {
       const rejected = claims.flatMap((_, i) => {
         const answer = answers.findings.find((a) => a.finding === i + 1);
         if (answer?.confirmed) return [];
-        return [`- Criterion ${i + 1}: ${answer?.why || "not confirmed"}`];
+        return [`- Criterion ${numbers[i]}: ${answer?.why || "not confirmed"}`];
       });
       return rejected.length === 0 ? null : rejected.join("\n");
     } finally {
@@ -806,7 +833,7 @@ export class RunnerRun {
   async aborted(this: CardRunner, project: Project, card: Card, sessionId: string | null): Promise<Outcome> {
     const why = this.abortedWhy(project.slug, card.id) ?? "kill switch engaged";
     // Kept on its branch, where its next run continues; the worktree stays too.
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     const kept = await this.keepStopped(
       project,
       card,

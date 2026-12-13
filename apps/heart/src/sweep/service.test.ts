@@ -118,7 +118,7 @@ describe("sweep cards: triggers (HEART-125)", () => {
       version: "v0.2",
       writeScope: ["docs/ops.md"],
     });
-    expect(t.created[0]?.acceptance).toHaveLength(9);
+    expect(t.created[0]?.acceptance).toHaveLength(8);
     expect(t.created[0]?.acceptance[0]).toContain("sweep #1");
     expect(t.ledger.ofCard("app", "SWEEP-1").map((i) => i.status)).toEqual(Array(8).fill("sweeping"));
     expect(t.ledger.open("app")).toEqual([]);
@@ -220,6 +220,21 @@ describe("sweep cards: each item's outcome (HEART-125)", () => {
       status: "promoted",
       outcomeReason: `the whole page is wrong (${fix?.id})`,
     });
+  });
+
+  it("never writes 'the checks pass' as a criterion of the sweep card or a promoted card (sweep #21)", async () => {
+    const t = await sweeping();
+    await t.service.settleReport(
+      project,
+      t.card,
+      { sweep: [{ item: 3, outcome: "promoted", reason: "the whole page is wrong" }] },
+      [],
+    );
+    const fix = t.created.find((c) => c.id.startsWith("FIX-"));
+    expect(fix?.acceptance.length).toBeGreaterThan(0);
+    for (const c of [t.card, ...t.created]) {
+      for (const criterion of c.acceptance) expect(criterion).not.toMatch(/CI is green|checks pass/i);
+    }
   });
 
   it("returns a failed item to the ledger with its reason", async () => {

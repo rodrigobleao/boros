@@ -139,11 +139,11 @@ describe("every head action ends with a result (FIX-104)", () => {
   });
 
   it("keeps the dependency rules for the actions left after a restart", async () => {
-    // The update of a card that does not exist fails; the cancellation that names it is held back.
+    // The update of a card that does not exist fails; the update that makes a card depend on it is held back.
     const t = await board([
       rename("APP-99"),
       cancel("APP-3"),
-      { action: "cancel_card", card: "APP-4", reason: "APP-99 takes it over" },
+      { action: "update_card", card: "APP-4", reason: "after it", changes: { dependsOn: ["APP-99"] } },
       cancel("APP-5"),
     ]);
     const hang = hangOn(t, "APP-3");
@@ -151,7 +151,7 @@ describe("every head action ends with a result (FIX-104)", () => {
     await until(hang.reached);
     hang.release();
     await restart(t);
-    expect(t.states()).toEqual(["failed", "done", "not_run", "done"]);
+    expect(t.states()).toEqual(["failed", "not_run", "done", "done"]);
     expect(t.card("APP-4")?.status).toBe("backlog");
     expect(t.results("APP-4")).toHaveLength(1);
     expect(t.results("APP-4")[0]?.text).toContain("not run: it depends on Action update_card (APP-99)");
@@ -215,5 +215,73 @@ describe("every head action ends with a result (FIX-104)", () => {
     await t.heart.chat(t.head.id, "go");
     t.heart.rejectAction(t.heart.listPendingActions()[0]?.id ?? "");
     expect(t.states()).toEqual(["not_run"]);
+  });
+});
+
+describe("a batch that ends with a failed action (FIX-242)", () => {
+  it("gives the chat's head one turn of its own with the failures", async () => {
+    const t = await board([cancel("APP-99"), cancel("APP-3")]);
+    await t.heart.chat(t.head.id, "go");
+    await t.heart.idle();
+    const turns = t.heard.filter((h) => h.includes("Your last action(s) failed or did not run"));
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toContain("APP-99");
+    expect(t.card("APP-3")?.status).toBe("cancelled");
+  });
+
+  it("gives the head no extra turn when every action worked", async () => {
+    const t = await board([cancel("APP-3")]);
+    await t.heart.chat(t.head.id, "go");
+    await t.heart.idle();
+    expect(t.heard.filter((h) => h.includes("failed or did not run"))).toHaveLength(0);
+  });
+});
+
+describe("a lick all interview whose action keeps failing (FIX-242)", () => {
+  /** A backlog card whose interview promotes it on every turn, while GitHub refuses every promotion. */
+  async function failingInterview() {
+    const heard: string[] = [];
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level !== "planner") return "ok";
+        if (text.includes("failed")) heard.push(text);
+        return block({
+          action: "promote_card",
+          card: "APP-1",
+          fields: { risk: "low", writeScope: ["src/**"], acceptance: ["it works"], tokenBudget: 300000 },
+        });
+      },
+    });
+    env.backend.updateCard = async (_project, card) => {
+      throw new Error(`GitHub refused ${card.id}`);
+    };
+    await env.backend.createCard(env.heart.projects.get("app"), {
+      ...newCard("APP-1"),
+      project: "app",
+      status: "backlog",
+      backlog: "near-term",
+      createdAt: "2026-12-08T00:00:00Z",
+    } as Card);
+    const state = () => env.heart.interviews.view("app")?.entries.map((e) => e.state) ?? [];
+    return { ...env, heard, state };
+  }
+
+  it("gets no failure turn of the heart's once interview.actionRetries is used up", async () => {
+    const t = await failingInterview();
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.state().join() === "waiting");
+    await t.heart.idle();
+    // The two retries of the default, each asked by the interview's own retry turn: nothing after it gave up.
+    expect(t.heard).toHaveLength(2);
+    expect(t.heard.filter((h) => h.includes("failed or did not run"))).toHaveLength(0);
+  });
+
+  it("gets no failure turn at all with interview.actionRetries 0", async () => {
+    const t = await failingInterview();
+    t.settings.update({ interview: { actionRetries: 0 } });
+    await t.heart.command("app", "lick", "all");
+    await until(() => t.state().join() === "waiting");
+    await t.heart.idle();
+    expect(t.heard).toEqual([]);
   });
 });

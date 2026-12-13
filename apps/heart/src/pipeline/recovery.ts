@@ -5,6 +5,7 @@ import type { Card } from "@boros/shared";
 import { z } from "zod";
 import type { Db } from "../db/database";
 import { numberMigrations, type Renumbering, touchedRegistries } from "../db/migration-numbering";
+import { QUOTA_MARGIN_MS } from "../feast/wakeups";
 import { CONFLICT_MARKER, type Git } from "../git";
 import { CardStops } from "./card-stops";
 
@@ -22,6 +23,7 @@ export const BLOCK_CAUSES = [
   "budget_exhausted",
   "stalled",
   "attempt_cap",
+  "broke_self_update",
 ] as const;
 export const BlockCause = z.enum(BLOCK_CAUSES);
 export type BlockCause = z.infer<typeof BlockCause>;
@@ -41,11 +43,14 @@ export const RETRIES: Record<BlockCause, number> = {
   no_changes: 1,
   fang_blocked: 1,
   review_exhausted: 0,
+  // Not counted: a quota_loop retry is due at the window's reset, once per reset (quotaLoopPlan).
   quota_loop: 0,
   budget_exhausted: 0,
   stalled: MAX_ATTEMPTS,
   // A second cap means the card is too big for one attempt: the autopilot's ladder (FIX-61) rewrites or splits it.
   attempt_cap: 0,
+  // Run again once from the new main after its revert; a second broken release leaves it to the digest (HEART-96).
+  broke_self_update: 1,
 };
 
 /** What the retried run does about each cause, for the fang's retry brief. */
@@ -70,6 +75,8 @@ export const REMEDY: Record<BlockCause, string> = {
     "The run made no progress for too long, even after a nudge, so boros stopped it and kept its work on the branch. Check what is there and continue from it; avoid whatever hung (a command that never ends, a watcher, a prompt waiting for input).",
   attempt_cap:
     "The run reached the attempt cap twice, even after a wrap-up: the card is likely too big for one attempt. Finish only what is closest to done, or report blocked with the smaller cards it needs.",
+  broke_self_update:
+    "The card's merged change broke a boros release, which was rolled back, and boros reverted it on the default branch. Your worktree starts from the default branch without it: read the failing step and the load check output below, find why the release failed and implement the card again so that it loads and boots.",
 };
 
 /** The note of a retry given back because main was red when the card stopped (FIX-110). */
@@ -177,8 +184,45 @@ export class RecoveryStore {
     this.stops = new CardStops(db, now);
   }
 
+  /** Minutes before a quota_loop retry whose window reset is unknown (`feast.quotaRetryMinutes`); the heart wires it. */
+  quotaRetryMinutes: () => number = () => 15;
+
+  /**
+   * The next reset of the window a card was paused on, when it is known and still ahead (ADR 0051): read from the last
+   * usage reading of the runtime its quota wake-up names. A reset already past is the provider lagging, so unknown.
+   */
+  private nextReset(project: string, card: string): number | null {
+    const wake = this.db.get<{ runtime: string | null; quota_window: string }>(
+      "SELECT runtime, quota_window FROM quota_wakeups WHERE project = ? AND card_id = ?",
+      project,
+      card,
+    );
+    if (!wake?.runtime) return null;
+    const row = this.db.get<{ session: string | null; weekly: string | null }>(
+      "SELECT session_resets_at AS session, weekly_resets_at AS weekly FROM usage WHERE runtime = ? ORDER BY at DESC, rowid DESC LIMIT 1",
+      wake.runtime,
+    );
+    const at = Date.parse((wake.quota_window === "weekly" ? row?.weekly : row?.session) ?? "");
+    return Number.isFinite(at) && at > this.now().getTime() ? at : null;
+  }
+
+  /**
+   * A card blocked by a quota loop retries by itself, once per reset: when the window resets (plus a margin), or, with
+   * no known reset ahead, after `feast.quotaRetryMinutes`. A retry refused again waits for the next reset the same way.
+   */
+  private quotaLoopPlan(project: string, card: string): RecoveryPlan {
+    const attempt = (this.get(project, card)?.attempts.quota_loop ?? 0) + 1;
+    const reset = this.nextReset(project, card);
+    const dueAt =
+      reset !== null
+        ? reset + QUOTA_MARGIN_MS
+        : this.now().getTime() + Math.max(1, this.quotaRetryMinutes()) * 60_000;
+    return { kind: "retry", attempt, of: attempt, dueAt: new Date(dueAt).toISOString() };
+  }
+
   /** What a stop for `cause` leads to, given the card's earlier attempts. Stores nothing. */
   plan(project: string, card: string, cause: BlockCause): RecoveryPlan {
+    if (cause === "quota_loop") return this.quotaLoopPlan(project, card);
     const cap = RETRIES[cause];
     if (cap === 0) return { kind: "digest", why: `cause ${cause} has no automatic retry` };
     const done = this.get(project, card)?.attempts[cause] ?? 0;

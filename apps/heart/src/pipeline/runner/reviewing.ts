@@ -1,8 +1,10 @@
 import type { Card, Project } from "@boros/shared";
 import { reviewReason } from "../../attempts/record";
+import type { QuotaWindow } from "../../feast/usage";
+import { LOOP_CAP } from "../../feast/wakeups";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
-import type { StartSession } from "../../sessions/manager";
+import type { StartSession, TurnResult } from "../../sessions/manager";
 import {
   type FangReport,
   parseReviewerQuestion,
@@ -33,6 +35,36 @@ import { type ChewReview, errorText, type Outcome, restartHead, withFacts } from
 
 /** How many questions one review may ask before it must give its verdict with what it has (HEART-156). */
 export const MAX_REVIEWER_QUESTIONS = 3;
+
+/** Cards (project/card) waiting at the turn gate between review rounds, per runner (FIX-256). */
+const atGate = new WeakMap<CardRunner, Set<string>>();
+
+/**
+ * The cards of this runner that wait at the turn gate between review rounds: nothing of theirs runs, so a restart
+ * checkpoints them and they resume after it instead of holding the update back (FIX-256).
+ */
+export function reviewsAtGate(runner: CardRunner): ReadonlySet<string> {
+  return atGate.get(runner) ?? new Set();
+}
+
+/** Wait while the turn gate is closed, with the card counted as waiting (see `reviewsAtGate`). */
+export async function atReviewGate(runner: CardRunner, project: Project, card: Card): Promise<void> {
+  const key = `${project.slug}/${card.id}`;
+  const set = atGate.get(runner) ?? new Set<string>();
+  atGate.set(runner, set);
+  set.add(key);
+  try {
+    await runner.atTurnGate();
+  } finally {
+    set.delete(key);
+  }
+}
+
+/** How many times a review that failed for a runtime error (not quota) is sent again before the run fails (FIX-253). */
+export const MAX_REVIEW_ERRORS = 2;
+
+/** A review cut short by the card's cancel while it waited: the round's caller sees the cancel and stops. */
+const CANCELLED_REVIEW: ChewReview = { kind: "unread", text: "The review stopped: the card was cancelled." };
 
 /** How a reviewer is told it may ask instead of judging blind (HEART-156). */
 export const REVIEWER_QUESTION_NOTE =
@@ -80,6 +112,8 @@ export class RunnerReviewing {
       previous ? { ...spec, id: previous.session, resume: previous.runtimeSessionId } : spec,
     );
     this.resumable.remember("chew", project.slug, card.id, chew.id, worktree);
+    // The review is a phase of its own (HEART-165): a quota wait inside it is another, and it ends however it ends.
+    const endReview = this.phases.open(project.slug, card.id, "review", this.phaseWho(chew.id));
     try {
       const ask = `Review the change now. Finish with the boros-verdict block.\n\n${REVIEWER_QUESTION_NOTE}`;
       const reason = this.restarts.get(`${project.slug}/${card.id}`) ?? CRASH_REASON;
@@ -99,11 +133,11 @@ export class RunnerReviewing {
         this.d.sessions.start({ ...spec, id: chew.id });
         turn = await this.sendHeld(project, card, chew.id, ask);
       }
-      // A reviewer that could not review at all hands the review to the next eligible AI (ADR 0031).
-      while (turn.isError && turn.unavailable) {
-        if (!(await this.failOver(project, card, chew.id, turn.unavailable))) break;
-        turn = await this.d.sessions.send(chew.id, ask, "heart");
-      }
+      // A refused or failed review is never the review (FIX-253): it moves to the next AI, waits for the quota, or
+      // runs again, until a turn is accepted.
+      const accepted = await this.reviewAccepted(project, card, chew.id, worktree, turn, ask);
+      if (!accepted) return CANCELLED_REVIEW;
+      turn = accepted;
       const reviewer = this.d.sessions.route(chew.id);
       if (reviewer?.sameFamily) {
         await this.d.backend
@@ -113,25 +147,45 @@ export class RunnerReviewing {
           );
       }
       // A reviewer that asked a question waits for its answer (reply_reviewer, or the user in its tab; HEART-156).
-      for (let asked = 0; !turn.isError; asked++) {
+      for (let asked = 0; ; asked++) {
         const question = parseReviewerQuestion(turn.text);
         if (!question) break;
-        const answer =
-          asked < MAX_REVIEWER_QUESTIONS ? await this.reviewerAnswer(project, card, chew.id, question) : null;
-        if (this.cancelledWhy(project, card)) break;
-        turn = await this.sendHeld(
+        // The wait for an answer is no review time (HEART-165): the review's phase ends and starts again after it.
+        const resume = this.phases.pause(project.slug, card.id);
+        const answer = await (asked < MAX_REVIEWER_QUESTIONS
+          ? this.reviewerAnswer(project, card, chew.id, question)
+          : Promise.resolve(null)
+        ).finally(resume);
+        if (this.cancelledWhy(project, card)) return CANCELLED_REVIEW;
+        const next =
+          answer === null
+            ? NO_REVIEWER_ANSWER
+            : `Answer to your question, from the boros chat:\n\n${answer}\n\nFinish with the boros-verdict block.`;
+        const answered = await this.reviewAccepted(
           project,
           card,
           chew.id,
-          answer === null
-            ? NO_REVIEWER_ANSWER
-            : `Answer to your question, from the boros chat:\n\n${answer}\n\nFinish with the boros-verdict block.`,
+          worktree,
+          await this.sendHeld(project, card, chew.id, next),
+          next,
         );
+        if (!answered) return CANCELLED_REVIEW;
+        turn = answered;
       }
       const review = turn.text;
       let verdict = parseVerdict(review);
       if (!verdict) {
-        turn = await this.sendHeld(project, card, chew.id, "Finish with the boros-verdict block.");
+        const finish = "Finish with the boros-verdict block.";
+        const finished = await this.reviewAccepted(
+          project,
+          card,
+          chew.id,
+          worktree,
+          await this.sendHeld(project, card, chew.id, finish),
+          finish,
+        );
+        if (!finished) return CANCELLED_REVIEW;
+        turn = finished;
         verdict = parseVerdict(turn.text);
       }
       if (verdict) return { kind: "verdict", verdict, diff };
@@ -144,8 +198,61 @@ export class RunnerReviewing {
           : "The reviewer did not produce a verdict.",
       };
     } finally {
+      endReview();
       this.d.sessions.end(chew.id);
       this.resumable.forget("chew", project.slug, card.id);
+    }
+  }
+
+  /**
+   * The reviewer's turn as the runtime accepted it (FIX-253). A turn it refused or failed is never the review, so it
+   * never reaches the fang as findings: an AI that could not review hands the review to the next eligible one
+   * (ADR 0031); a refusal for quota waits like the fang's (until the reset or the next `feast.quotaRetryMinutes` try,
+   * whichever comes first) and the same message goes again; any other runtime error is sent again, up to
+   * MAX_REVIEW_ERRORS times, after which the run fails with that error. Null when the card was cancelled meanwhile.
+   */
+  async reviewAccepted(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    worktree: string,
+    first: TurnResult,
+    text: string,
+  ): Promise<TurnResult | null> {
+    let turn = first;
+    let sentAt = this.clock().getTime();
+    let paused: { window: QuotaWindow; since: Date } | null = null;
+    let failures = 0;
+    for (;;) {
+      if (!turn.isError) {
+        if (paused) {
+          this.d.wakeups?.clear(project.slug, card.id);
+          this.quotaBack(project, sessionId, paused);
+        }
+        return turn;
+      }
+      if (this.cancelledWhy(project, card)) return null;
+      if (turn.unavailable && (await this.failOver(project, card, sessionId, turn.unavailable))) {
+        // The next AI reviews: the same message goes to it.
+      } else if (turn.quota) {
+        const firstPause = paused === null;
+        paused ??= { window: turn.quota.window === "weekly" ? "weekly" : "session", since: this.clock() };
+        const waited = await this.waitForQuota(project, card, sessionId, worktree, turn.quota, {
+          first: firstPause,
+          turnMs: this.clock().getTime() - sentAt,
+          tokens: turn.tokens,
+        });
+        if (waited === "cancelled") return null;
+        if (waited === "loop")
+          throw new Error(
+            `The runtime refused ${card.id}'s review for quota again within a minute of each of its last ${LOOP_CAP} resumes.`,
+          );
+      } else if (++failures > MAX_REVIEW_ERRORS) {
+        throw new Error(`${card.id}'s review failed ${failures} times: ${turn.text.trim().slice(0, 300)}`);
+      }
+      sentAt = this.clock().getTime();
+      turn = await this.sendHeld(project, card, sessionId, text);
     }
   }
 
@@ -234,6 +341,13 @@ export class RunnerReviewing {
       integrate?: { base: string; defaultBranch: string };
       /** The fang's criteria map (HEART-115), added to the reviewer's brief. */
       proof?: string;
+      /**
+       * The heart's lint and typecheck of the touched packages (HEART-170): run beside each review round until a round
+       * finds them passing, with the failures sent to the fang as findings.
+       */
+      quickChecks?: (changed: string[]) => Promise<string[]>;
+      /** The files the card changed, for `quickChecks`. */
+      changed?: string[];
     },
   ): Promise<
     { kind: "approved"; rounds: number; report: FangReport | null } | { kind: "stopped"; outcome: Outcome }
@@ -246,9 +360,11 @@ export class RunnerReviewing {
     // A card retried because its review was exhausted before the rescue round existed goes to it at once (HEART-112).
     const retry = this.retryOf(project.slug, card.id);
     const pickedUp = retry?.cause === "review_exhausted";
+    let checked = r.quickChecks === undefined;
     for (let round = 1; ; round++) {
       if (this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
+      await atReviewGate(this, project, card);
       const ready = await this.integrateRound(r);
       if (ready) return ready;
       // The card may have changed while the fang worked (a widened scope, new criteria): review the current one.
@@ -261,7 +377,15 @@ export class RunnerReviewing {
         r.proof ?? "",
       );
       const widened = await this.scopeSections(project, card, worktree, base);
-      const findings = await this.reviewRound(
+      // Started with the review, never before it: they run at the same time (HEART-170).
+      const checking =
+        !checked && r.quickChecks
+          ? r.quickChecks(r.changed ?? []).catch((e: unknown) => {
+              this.d.tell(project.slug, fang, `Could not run the quick checks: ${errorText(e)}`);
+              return [] as string[];
+            })
+          : null;
+      const reviewed = await this.reviewRound(
         project,
         card,
         risk,
@@ -271,8 +395,21 @@ export class RunnerReviewing {
         r.pr,
         fang,
         round,
-      );
+      ).finally(() => checking);
+      if (this.cancelledWhy(project, card))
+        return stopped(await this.cancelled(project, card, fang, worktree));
+      const failures = checking ? await checking : [];
+      if (checking && failures.length === 0) checked = true;
+      const findings = [
+        ...reviewed,
+        ...failures.map(
+          (f) =>
+            `The heart ran the checks again and they fail (a failure you cannot fix within your write scope: report_bug): ${f}`,
+        ),
+      ];
       if (findings.length === 0) return { kind: "approved", rounds: round, report };
+      // The fix turn is a new turn: with a self-update due it waits here, where a restart can checkpoint it (FIX-256).
+      await atReviewGate(this, project, card);
       asked.push({ round, findings });
       this.attempts.reviewed(project.slug, card.id, reviewReason(round, findings));
       const exhausted = round >= this.d.settings.get().quality.maxReviewRounds;
@@ -311,6 +448,7 @@ export class RunnerReviewing {
           `The review requested changes. Address every finding, then finish with the boros-report block:\n${findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
           await this.relatedFacts(project, card, worktree),
         ),
+        "fix",
       );
       if (!report || this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
@@ -389,6 +527,8 @@ export class RunnerReviewing {
       fang,
       (asked.at(-1)?.round ?? 0) + 1,
     );
+    if (this.cancelledWhy(project, card))
+      return { kind: "stopped", outcome: await this.cancelled(project, card, fang, worktree) };
     if (findings.length === 0) return { kind: "done", approved: true, report: fixed.report };
     const rounds = [...asked, { round: (asked.at(-1)?.round ?? 0) + 1, findings }];
     this.attempts.reviewed(project.slug, card.id, reviewReason(rounds.length, findings));

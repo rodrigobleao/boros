@@ -4,7 +4,7 @@ import type { MouseEvent, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { CardSelection } from "../lib/card-link";
-import { CardAnchor, type CardLinking, CardLinks, CardText, useCardLinking } from "./CardLink";
+import { CardAnchor, type CardLinking, CardLinks, CardRefLink, CardText, useCardLinking } from "./CardLink";
 import { Markdown } from "./chat/Markdown";
 
 // The tests run without a DOM or a router: the page's address and the modal's content stand in.
@@ -71,5 +71,33 @@ describe("card links", () => {
 
     expect(preventDefault).toHaveBeenCalled();
     expect(render(<Probe />, selection)).toContain("modal of HEART-87");
+  });
+});
+
+describe("a card link's text", () => {
+  const link = (show: (id: string) => string): CardLinking => ({
+    project: "app",
+    exists: () => true,
+    idOf: (ref) => ref,
+    show,
+    open: () => {},
+  });
+
+  it("shows the card as #number in a single-repo project and links by its id", () => {
+    const anchor = CardAnchor({ linking: link((id) => id.replace(/^[^#]*/, "")), id: "web#12" });
+    expect(anchor.props.children).toBe("#12");
+    expect(anchor.props.href).toContain(encodeURIComponent("web#12"));
+  });
+});
+
+describe("a card's reference on the board", () => {
+  it("links to the card's issue", () => {
+    const html = renderToStaticMarkup(<CardRefLink reference="#12" url="https://github.com/o/r/issues/12" />);
+    expect(html).toContain('href="https://github.com/o/r/issues/12"');
+    expect(html).toContain(">#12</a>");
+  });
+
+  it("is plain text for a card without an issue", () => {
+    expect(renderToStaticMarkup(<CardRefLink reference="web#12" url={undefined} />)).toBe("web#12");
   });
 });

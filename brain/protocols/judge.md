@@ -9,8 +9,13 @@ later, and a swap becomes a card of its own (ADR 0025).
 
 - The question, its options and the asker's recommendation.
 - The card it belongs to (title, acceptance criteria, write scope), or nothing for an interview question.
-- The project's facts, and its own rules: you run in its checkout, read-only.
+- The project's facts, and its own rules: you run in its checkout, read-only. Its lessons are split by area (ADR
+  0084): `.claude/rules/lessons/general.md` is loaded for you, but an area's file
+  (`.claude/rules/lessons/<area>.md`) loads only for files under its `paths:`, and you read few files. When a question
+  concerns an area, read that area's lesson file before you answer.
 - **Learned preferences**: earlier decisions the user swapped. Weigh them as the user's preferences.
+
+A card is named by its GitHub issue, `#<number>` (`repo#<number>` in a multi-repository project), in your rationale.
 
 You never get the fang's transcript. Judge from the card and the project, not from how the fang got here.
 

@@ -380,6 +380,19 @@ export class Git {
     rmSync(removalRecord(worktree), { force: true });
   }
 
+  /** The worktrees of this repository that have `branch` checked out, as absolute paths. */
+  async worktreesHolding(branch: string): Promise<string[]> {
+    const r = await this.tryRun("worktree", "list", "--porcelain");
+    if (!r.ok) return [];
+    const holders: string[] = [];
+    let path: string | null = null;
+    for (const line of r.out.split("\n")) {
+      if (line.startsWith("worktree ")) path = line.slice("worktree ".length);
+      else if (line === `branch refs/heads/${branch}` && path !== null) holders.push(path);
+    }
+    return holders;
+  }
+
   /** Whether `path` is a worktree of this repository that git can read. */
   async ownsWorktree(path: string): Promise<boolean> {
     if (linkedGitDir(path) === null || brokenWorktree(path)) return false;

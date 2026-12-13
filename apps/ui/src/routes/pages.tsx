@@ -1,8 +1,15 @@
-import type { BacklogLane, Card, InboxNotification, SessionInfo } from "@boros/shared";
+import {
+  type BacklogLane,
+  type Card,
+  type InboxNotification,
+  resolveCardRef,
+  type SessionInfo,
+} from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Link, Navigate, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { ApprovalBatch, useTrain } from "../components/ApprovalBatch";
+import { ModelChip } from "../components/BiteSplit";
 import { BoardBody } from "../components/BoardBody";
 import { LickAll } from "../components/BoardColumns";
 import {
@@ -13,6 +20,7 @@ import {
   Loader,
   useCardAttempts,
 } from "../components/CardDetails";
+import { CardRefLink } from "../components/CardLink";
 import { ElapsedTimer, InfoTip } from "../components/CardReason";
 import { Chat } from "../components/Chat";
 import { DigestBody, HomeDigest } from "../components/DigestViews";
@@ -32,11 +40,13 @@ import { createCardTarget, starterText } from "../lib/board-empty";
 import { useBoardView, useOptimisticBoard } from "../lib/board-react";
 import { isEditable } from "../lib/card-edit";
 import { positionTag, reasonNote } from "../lib/card-face";
+import { showsLogs } from "../lib/card-history";
+import { waitingView } from "../lib/card-waiting";
 import { historyChats } from "../lib/chats";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { startLickAll } from "../lib/interview-queue";
 import { notificationPath } from "../lib/notification";
-import { useCurrentProject } from "../lib/project";
+import { useCardRef, useCurrentProject } from "../lib/project";
 import { runOfUrl } from "../lib/run-summary";
 
 function useHead(project: string | null) {
@@ -252,15 +262,23 @@ export function BoardPage() {
   const attempts = useCardAttempts(project);
   const optimistic = useOptimisticBoard();
   const view = useBoardView(optimistic.board, project, cards.data);
+  const shown = useCardRef(project);
   const bite = (id: string) => void biteCard(optimistic, project, id);
   const approve = (id: string) => void approveMerge(optimistic, project, id);
-  const [selected, setSelected] = useState<{ project: string; id: string; edit: boolean } | null>(null);
+  const [selected, setSelected] = useState<{
+    project: string;
+    id: string;
+    edit: boolean;
+    logs?: boolean;
+  } | null>(null);
   // A link may name the card to open (a notification's).
   const { card: linked } = useSearch({ from: "/shell/p/$project/board" });
   const navigate = useNavigate();
   const wanted = selected?.project === project ? selected.id : linked;
   // Looked up on every render, so the modal follows the board's updates.
-  const open = view.cards.find((c) => c.id === wanted);
+  // `wanted` may be an old link's id (HEART-12), `#12` or `repo#12`: any reference the card answers to.
+  const found = wanted ? resolveCardRef(view.cards, wanted) : null;
+  const open = found?.ok ? found.card : undefined;
   // Not while loading, nor while the last card's cancellation still waits for the heart. Cards kept from the last
   // visit are not loading: they show while the heart is asked (FIX-59).
   const loading = cards.data === undefined;
@@ -294,8 +312,8 @@ export function BoardPage() {
       {lickNote && <p className="mb-3 text-muted">{lickNote}</p>}
       {view.removing.map((id) => (
         <p key={id} className="mb-3 flex items-center gap-2 text-muted">
-          <Loader label={`Waiting for the heart on ${id}`} />
-          Cancelling {id}
+          <Loader label={`Waiting for the heart on ${shown(id)}`} />
+          Cancelling {shown(id)}
         </p>
       ))}
       <LickAll.Provider value={{ start: lickAll, busy: licking }}>
@@ -313,6 +331,7 @@ export function BoardPage() {
               attempt={cardAttemptView(attempts.data, c.id)}
               onOpen={() => setSelected({ project, id: c.id, edit: false })}
               onEdit={() => setSelected({ project, id: c.id, edit: true })}
+              onLogs={() => setSelected({ project, id: c.id, edit: false, logs: true })}
               onBite={() => bite(c.id)}
               onApprove={() => approve(c.id)}
             />
@@ -325,6 +344,7 @@ export function BoardPage() {
           project={project}
           card={open}
           startEditing={selected?.edit}
+          logs={selected?.logs}
           onClose={close}
           onBite={() => bite(open.id)}
           onApprove={() => approve(open.id)}
@@ -343,6 +363,7 @@ export function CardItem({
   attempt,
   onOpen,
   onEdit,
+  onLogs,
   onBite,
   onApprove,
 }: {
@@ -354,9 +375,11 @@ export function CardItem({
   attempt: AttemptView | null;
   onOpen: () => void;
   onEdit: () => void;
+  onLogs?: () => void;
   onBite: () => void;
   onApprove: () => void;
 }) {
+  const shown = useCardRef(project);
   return (
     <article
       aria-busy={pending}
@@ -366,7 +389,7 @@ export function CardItem({
       <button
         type="button"
         onClick={onOpen}
-        aria-label={`Details of ${card.id}: ${card.title}`}
+        aria-label={`Details of ${shown(card.id)}: ${card.title}`}
         aria-haspopup="dialog"
         className="absolute inset-0 cursor-pointer rounded-xl"
       />
@@ -377,7 +400,8 @@ export function CardItem({
           </span>
         )}
         <p className="min-w-0 flex-1 text-muted">
-          {card.id} · {card.type}
+          {/* Above the covering button: the reference opens the card's issue. */}
+          <CardRefLink reference={shown(card.id)} url={card.issue?.url} /> · {card.type}
         </p>
         {/* Above the covering button, so the tooltips show; a tap on the chips still opens the details. */}
         {card.issue?.url && (
@@ -398,12 +422,13 @@ export function CardItem({
         >
           <RiskChip risk={card.risk} />
           <PriorityChip card={card} />
+          <ModelChip card={card} />
         </button>
         {isEditable(card) && !pending && (
           <button
             type="button"
             onClick={onEdit}
-            aria-label={`Edit ${card.id}: ${card.title}`}
+            aria-label={`Edit ${shown(card.id)}: ${card.title}`}
             aria-haspopup="dialog"
             className="relative cursor-pointer rounded-lg p-1 text-muted hover:text-hover transition-colors"
           >
@@ -421,17 +446,22 @@ export function CardItem({
             </svg>
           </button>
         )}
-        {pending && <Loader label={`Waiting for the heart on ${card.id}`} />}
+        {pending && <Loader label={`Waiting for the heart on ${shown(card.id)}`} />}
       </div>
       <p className="mt-1 font-semibold">
         {card.title}{" "}
-        {reasonNote(card) && <InfoTip text={reasonNote(card) ?? ""} label={`Why ${card.id} stopped`} />}
+        {reasonNote(card) && (
+          <InfoTip text={reasonNote(card) ?? ""} label={`Why ${shown(card.id)} stopped`} />
+        )}
       </p>
       {(attempt || (card.attemptStartedAt && inProgress(card))) && (
         <p className="mt-1 flex items-center gap-2">
           {attempt && <AttemptChip view={attempt} />}
           {card.attemptStartedAt && inProgress(card) && <ElapsedTimer startedAt={card.attemptStartedAt} />}
         </p>
+      )}
+      {waitingView(card, Date.now()) && (
+        <p className="mt-1 text-muted">{waitingView(card, Date.now())?.text}</p>
       )}
       {card.dependsOn.length > 0 && <p className="mt-1 text-muted">After {card.dependsOn.join(", ")}</p>}
       {/* Queued by the heart (FIX-205): why it waits; it starts by itself. */}
@@ -447,6 +477,7 @@ export function CardItem({
         card={{ ...card, issue: undefined }}
         onBite={onBite}
         onApprove={onApprove}
+        onLogs={showsLogs(card) ? onLogs : undefined}
       />
     </article>
   );
@@ -493,6 +524,12 @@ export function InboxPage() {
       <Outlet />
     </>
   );
+}
+
+/** An old card link, `/cards/<project>/<card>` (any reference): the board with that card open. */
+export function CardRedirect() {
+  const { project, card } = useParams({ from: "/shell/cards/$project/$card" });
+  return <Navigate to="/p/$project/board" params={{ project }} search={{ card }} replace />;
 }
 
 /** A run's summary at its own address (a link to it); closing it goes to the project's chat. */

@@ -1,0 +1,3 @@
+# Heart actions (HEART-157): a head or the operator restarts the heart, updates it, runs doctor or changes a setting.
+# A restart_heart within restartMinIntervalMinutes of the last one is refused with the next allowed time (0: never).
+restartMinIntervalMinutes: 60
