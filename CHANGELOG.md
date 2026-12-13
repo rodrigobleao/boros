@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.51] - 2026-12-13
+
+### Fixed
+
+- eat-lock test pokes the removed feastingActive field (boros#1234)
+
 ## [0.4.50] - 2026-12-13
 
 ### Added
