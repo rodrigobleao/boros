@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card } from "@boros/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   approve,
   chatSays,
@@ -57,6 +57,26 @@ describe("heart end to end (fake agents, real git)", () => {
     const chew = env.fake.sessions.find((o) => o.level === "investigator");
     expect(fang?.instructions).toContain(`- APP-1 Card APP-1: done, merged into main as ${sha}`);
     expect(chew?.instructions).toContain(`- APP-1 Card APP-1: done, merged into main as ${sha}`);
+  });
+
+  it("names a new card's branch and pull request after its issue (ADR 0035)", async () => {
+    const env = setup({
+      respond: (o) => (o.level === "investigator" ? approve : report("done")),
+      writes: { "src/reset.ts": "reset\n" },
+    });
+    const card = { ...newCard("web#1", { title: "Password reset" }), project: "app", status: "ready" };
+    await env.backend.createCard(
+      env.heart.projects.get("app"),
+      Card.parse({ ...card, createdAt: "2026-12-05" }),
+    );
+    // The in-memory backend declares only three parameters: the title and body are read from the call itself.
+    const opened = vi.spyOn(env.backend, "openPullRequest");
+    await env.heart.command("app", "bite", "web#1");
+    await env.heart.idle();
+    expect(env.backend.prs[0]?.branch).toBe("feat/1-password-reset");
+    const [, , , , title, body] = (opened.mock.calls[0] ?? []) as unknown[];
+    expect(title).toBe("feat: Password reset");
+    expect(String(body).split("\n")[0]).toBe("Closes #1");
   });
 
   it("creates cards from a head action, bites one, reviews, merges and digests", async () => {

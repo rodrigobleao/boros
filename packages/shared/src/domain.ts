@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ISSUE_CARD_ID, issueNumberOf, LEGACY_CARD_ID } from "./card-ref";
+import { closesLine, ISSUE_CARD_ID, issueNumberOf, issueRepoOf, LEGACY_CARD_ID } from "./card-ref";
 import { Effort, type EventName, NotificationLevel, Risk, RuntimeId } from "./settings";
 import type { SignalEvidence, SignalSeverity } from "./signals";
 
@@ -265,6 +265,33 @@ export function branchName(card: Pick<Card, "type" | "id" | "title">): string {
     .slice(0, 48)
     .replace(/-$/, "");
   return `${card.type}/${issueNumberOf(card.id) ?? card.id}-${slug}`;
+}
+
+/**
+ * A card's pull request title (ADR 0035): a Conventional Commits title without the card's id, `<type>: <summary>`.
+ * The summary is the card's title unless given.
+ */
+export function pullRequestTitle(card: Pick<Card, "type" | "title">, summary: string = card.title): string {
+  return `${card.type}: ${summary}`;
+}
+
+/**
+ * The `Closes` line of a card's pull request (ADR 0035): `Closes #<number>` when its issue lives in the repository the
+ * pull request is opened in, `Closes owner/repo#<number>` otherwise; null when the card has no issue number.
+ */
+export function closesCardIssue(
+  project: Pick<Project, "repos">,
+  card: Pick<Card, "id" | "repo" | "issue">,
+): string | null {
+  const number = card.issue?.number ?? issueNumberOf(card.id);
+  if (number === null) return null;
+  const github = (name: string | null) => project.repos.find((r) => r.name === name)?.github ?? null;
+  const target = github(card.repo);
+  if (!target) return `Closes #${number}`;
+  const fromUrl =
+    /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/\d+/.exec(card.issue?.url ?? "")?.[1] ?? null;
+  const issueRepo = github(issueRepoOf(card.id)) ?? fromUrl ?? target;
+  return closesLine(issueRepo, target, number);
 }
 
 /** boros itself and its prey are registered projects like any other, with stricter risk rules. */

@@ -9,7 +9,7 @@ import {
   parseCardRef,
   resolveCardRef,
 } from "./card-ref";
-import { branchName, Card } from "./domain";
+import { branchName, Card, closesCardIssue, pullRequestTitle } from "./domain";
 
 const cards = [{ id: "web#12", alias: "WEB-3" }, { id: "api#12" }, { id: "api#7", alias: "API-1" }];
 
@@ -84,6 +84,27 @@ describe("card references", () => {
       "feat/12-password-reset",
     );
     expect(branchName({ type: "fix", id: "WEB-3", title: "Old" })).toBe("fix/WEB-3-old");
+  });
+
+  it("titles a card's pull request in Conventional Commits form without its id", () => {
+    expect(pullRequestTitle({ type: "feat", title: "Password reset" })).toBe("feat: Password reset");
+  });
+
+  it("closes the card's issue by number, or by owner/repo#n when it lives in another repository", () => {
+    const project = {
+      repos: [
+        { name: "web", path: "/w", github: "acme/web" },
+        { name: "api", path: "/a", github: "acme/api" },
+      ],
+    };
+    const issue = (url: string) => ({ number: 12, url });
+    expect(closesCardIssue(project, { id: "web#12", repo: "web", issue: issue("u") })).toBe("Closes #12");
+    expect(closesCardIssue(project, { id: "api#12", repo: "web", issue: issue("u") })).toBe(
+      "Closes acme/api#12",
+    );
+    const legacy = { id: "WEB-3", repo: "web", issue: issue("https://github.com/acme/api/issues/12") };
+    expect(closesCardIssue(project, legacy)).toBe("Closes acme/api#12");
+    expect(closesCardIssue(project, { id: "WEB-3", repo: "web" })).toBeNull();
   });
 
   it("accepts both identities on a card, and only old ids as aliases", () => {
