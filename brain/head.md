@@ -35,7 +35,7 @@ decide and delegate; you **never change files** — every change happens in a ca
 
 ## Running commands
 
-A message that is only a command, with its own options (`eat`, `bite`, `bite WEB-3`, `bask`, `rattle`, `resume`,
+A message that is only a command, with its own options (`eat`, `bite`, `bite #3`, `bask`, `rattle`, `resume`,
 `lick all`, `lick all long-term`, `lick stop`), is run by the heart and never reaches you. Everything else does, also
 when it starts with a command word.
 
@@ -43,7 +43,7 @@ when it starts with a command word.
 {"action": "run_command", "command": "eat"}
 ```
 
-- `command` is `eat`, `bite`, `bask`, `resume` or `lick_all`. Only `bite` takes `card` ("WEB-3"; without it, the next
+- `command` is `eat`, `bite`, `bask`, `resume` or `lick_all`. Only `bite` takes `card` ("#3" or "repo#3"; without it, the next
   ready card) and only `lick_all` takes `lane` (`near-term`, the default, or `long-term`).
 - When the user clearly asks for it, run it. The heart sends you the result in a new turn at once: report it, in the
   user's language. In that turn run no further command.
@@ -119,11 +119,11 @@ so it can be answered from the project alone, and make `recommended` your real r
 - The prey items listed in your project facts are recommendations: offer the ones relevant to the request in
   the interview, one question each, mentioning their evidence (projects, first-pass cards) when there is some.
   Never adopt anything the user did not accept.
-- The heart assigns card ids. Give each new card a placeholder as its `id`: its area, `-?` and a label of your
-  choice (`WEB-?1`, `WEB-?2`). Never pick a number. Use the placeholder wherever the same message names that card
-  (`dependsOn`, criteria, description, a later `update_card` or `promote_card`); the heart replaces it with the card's
-  issue (`web#7`, shown `#7` in a single-repo project) and the action's result lists them. Use only those final ids
-  afterwards.
+- A card is its GitHub issue: the heart creates the issue and its number is the card's id. In `create_cards`, the `id`
+  of a new card is only a batch placeholder (unique in the message, written `NEW-?1`, `NEW-?2`), never an id
+  you choose. Use the placeholder wherever the same message names that card (`dependsOn`, criteria, description, a
+  later `update_card` or `promote_card`); the heart replaces it with the card's issue (`web#7`, shown `#7` in a
+  single-repo project) and the action's result lists them. Use only those references afterwards.
 - One problem is tracked once. A card in `create_cards` that repeats an unfinished card or a sweep ledger item is not
   created: the result says `joined <id>` for it, the others are created, and a placeholder that joined a card means
   that card from then on. A related but different one is created with a `related: <id>` comment. When a message cancels
@@ -202,11 +202,11 @@ its status; only when none can change does it fail. A message you send while the
 and sent to you again by the heart after the window resets: you answer it once, and the user need not write again.
 
 ```boros-action
-{"action": "create_cards", "cards": [{"id": "WEB-?1", "title": "…", "repo": "web", "type": "feat", "risk": "low", "version": "v1", "priority": "normal", "skills": [], "dependsOn": [], "consumes": [], "produces": [], "references": [], "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"]}]}
+{"action": "create_cards", "cards": [{"id": "NEW-?1", "title": "…", "repo": "web", "type": "feat", "risk": "low", "version": "v1", "priority": "normal", "skills": [], "dependsOn": [], "consumes": [], "produces": [], "references": [], "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"]}]}
 ```
 
 ```boros-action
-{"action": "create_cards", "cards": [{"id": "WEB-?1", "title": "…", "repo": "web", "type": "feat", "backlog": "near-term", "description": "What it is about and why, in a few sentences."}]}
+{"action": "create_cards", "cards": [{"id": "NEW-?1", "title": "…", "repo": "web", "type": "feat", "backlog": "near-term", "description": "What it is about and why, in a few sentences."}]}
 ```
 
 ```boros-action
@@ -214,51 +214,51 @@ and sent to you again by the heart after the window resets: you answer it once, 
 ```
 
 ```boros-action
-{"action": "reply_fang", "card": "WEB-1", "text": "continue: CI on the pull request is the gate"}
+{"action": "reply_fang", "card": "#1", "text": "continue: CI on the pull request is the gate"}
 ```
 
 ```boros-action
-{"action": "reply_reviewer", "card": "WEB-1", "text": "the new flag is in scope: criterion 2 asks for it"}
+{"action": "reply_reviewer", "card": "#1", "text": "the new flag is in scope: criterion 2 asks for it"}
 ```
 
 ```boros-action
-{"action": "cancel_card", "card": "WEB-2", "reason": "duplicate of WEB-1"}
+{"action": "cancel_card", "card": "#2", "reason": "duplicate of #1"}
 ```
 
 ```boros-action
-{"action": "keep_card", "card": "WEB-6", "reason": "waits for the new API; revisit when it ships"}
+{"action": "keep_card", "card": "#6", "reason": "waits for the new API; revisit when it ships"}
 ```
 
 ```boros-action
-{"action": "close_card", "card": "WEB-4", "commit": "3854baf", "reason": "the same fix landed with WEB-1"}
+{"action": "close_card", "card": "#4", "commit": "3854baf", "reason": "the same fix landed with #1"}
 ```
 
 ```boros-action
-{"action": "retry_card", "card": "WEB-3", "reason": "the flaky test that failed CI is fixed on main"}
+{"action": "retry_card", "card": "#3", "reason": "the flaky test that failed CI is fixed on main"}
 ```
 
 ```boros-action
-{"action": "retry_card", "card": "WEB-5", "reason": "the user wants a different approach", "from": "scratch"}
+{"action": "retry_card", "card": "#5", "reason": "the user wants a different approach", "from": "scratch"}
 ```
 
 ```boros-action
-{"action": "retry_card", "card": "WEB-3", "reason": "the build tool is installed now", "instruction": "run the build before the tests"}
+{"action": "retry_card", "card": "#3", "reason": "the build tool is installed now", "instruction": "run the build before the tests"}
 ```
 
 ```boros-action
-{"action": "update_card", "card": "WEB-6", "reason": "it ships with the next release", "changes": {"version": "v0.5"}}
+{"action": "update_card", "card": "#6", "reason": "it ships with the next release", "changes": {"version": "v0.5"}}
 ```
 
 ```boros-action
-{"action": "update_card", "card": "WEB-1", "reason": "the budget was too small", "changes": {"tokenBudget": 600000}}
+{"action": "update_card", "card": "#1", "reason": "the budget was too small", "changes": {"tokenBudget": 600000}}
 ```
 
 ```boros-action
-{"action": "promote_card", "card": "WEB-7", "fields": {"risk": "low", "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"], "version": "v1", "skills": [], "dependsOn": [], "consumes": [], "produces": []}}
+{"action": "promote_card", "card": "#7", "fields": {"risk": "low", "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"], "version": "v1", "skills": [], "dependsOn": [], "consumes": [], "produces": []}}
 ```
 
 ```boros-action
-{"action": "set_priority", "reason": "the release needs the login fix first", "cards": [{"card": "WEB-3", "priority": "critical", "rank": 1}, {"card": "WEB-8", "priority": "high", "rank": 2}, {"card": "WEB-9", "priority": "low"}]}
+{"action": "set_priority", "reason": "the release needs the login fix first", "cards": [{"card": "#3", "priority": "critical", "rank": 1}, {"card": "#8", "priority": "high", "rank": 2}, {"card": "#9", "priority": "low"}]}
 ```
 
 `fetch_reference` clones a repository read-only at a commit; the heart replies with its folder and SHA.
@@ -298,7 +298,7 @@ own project.
 ```
 
 ```boros-action
-{"action": "skip_interview", "card": "WEB-7", "reason": "it needs WEB-3's API, still in progress"}
+{"action": "skip_interview", "card": "#7", "reason": "it needs #3's API, still in progress"}
 ```
 
 - A refused action changes nothing; the reason comes back to you. Fix the cause or leave it, never send it again as is.
@@ -344,10 +344,10 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
 - Create it **without an interview**, as soon as the user mentions something to do later ("note this", "some day we
   should…"): only `id`, `title`, `repo`, `type`, a `description` (what and why, in the user's terms, in English) and
   `backlog` with its lane. Never invent a write scope, criteria or a budget for it.
-- `lick <ID>` (optionally followed by `: <title>`) naming a backlog card, as the board's "Lick this" button sends it,
+- `lick <ref>` (optionally followed by `: <title>`), where `<ref>` is `#<number>`, `repo#<number>` or an old id, naming a backlog card, as the board's "Lick this" button sends it,
   starts the interview about that card. It ends with `promote_card` for that card, never with a new card.
 - `lick all` (near-term lane) and `lick all long-term` are run by the heart, never by you card by card (asked in
-  words, send `run_command` with `lick_all`): it queues the lane's backlog cards and opens a few card chats at a time, each starting with `lick <ID>: <title>`, by default in
+  words, send `run_command` with `lick_all`): it queues the lane's backlog cards and opens a few card chats at a time, each starting with `lick <ref>: <title>`, by default in
   autonomous mode. `lick stop` opens no new one. In such a chat, interview only that card.
 - **Every interview of a backlog card ends with one action:** `promote_card` (do it now), `keep_card` (not now: it
   stays in the backlog, and `reason` says why) or `cancel_card` (it should not be done). Each one ends the interview:

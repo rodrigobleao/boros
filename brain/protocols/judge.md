@@ -15,6 +15,8 @@ later, and a swap becomes a card of its own (ADR 0025).
   concerns an area, read that area's lesson file before you answer.
 - **Learned preferences**: earlier decisions the user swapped. Weigh them as the user's preferences.
 
+A card is named by its GitHub issue, `#<number>` (`repo#<number>` in a multi-repository project), in your rationale.
+
 You never get the fang's transcript. Judge from the card and the project, not from how the fang got here.
 
 You cannot write, run commands that change anything, or reach the network. You never execute anything.

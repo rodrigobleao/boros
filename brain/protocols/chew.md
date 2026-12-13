@@ -66,6 +66,10 @@ and the evidence you see now.
 {"verdict": "changes", "previous": [{"finding": 1, "state": "resolved"}, {"finding": 2, "state": "open"}], "findings": [{"previous": 3, "regressed": true, "severity": "blocking", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped again", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")"}]}
 ```
 
+A card is its GitHub issue: name it `#<number>` (`repo#<number>` in a multi-repository project) in your review. Its pull
+request has a Conventional title without a card id and `Closes #<number>` in its body; a title carrying an `AREA-N` id
+or a body without the closing line is a nit.
+
 Your findings are posted as one review on the pull request, on their lines: give `line` as a line the change shows.
 
 **Evidence rule.** A blocking finding sends the card back to its fang only when it has `evidence` or a `rule`, and
