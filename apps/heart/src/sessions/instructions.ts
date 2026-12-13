@@ -31,10 +31,11 @@ export class Instructions {
    * The project chat. The project's own rules (CLAUDE.md, AGENTS.md, .claude/) are loaded natively by the
    * runtime from the repository; boros only adds its own rules and what it knows about the project.
    */
-  head(project: Project, settings: Settings, context: string): string {
+  head(project: Project, settings: Settings, context: string, memory = ""): string {
     return [
       this.read("constitution.md"),
       this.read("head.md"),
+      memory,
       `## Current settings\n${this.settingsSummary(settings)}`,
       `## Project: ${project.name} (${project.slug})\n${context}`,
     ]
@@ -42,12 +43,15 @@ export class Instructions {
       .join("\n\n---\n\n");
   }
 
-  global(projects: Project[]): string {
+  global(projects: Project[], memory = ""): string {
     return [
       this.read("constitution.md"),
       this.read("global.md"),
+      memory,
       `## Projects\n${projects.map((p) => `- ${p.slug}: ${p.name} (${p.repos.map((r) => r.github).join(", ")})`).join("\n") || "(none yet)"}`,
-    ].join("\n\n---\n\n");
+    ]
+      .filter(Boolean)
+      .join("\n\n---\n\n");
   }
 
   fang(brief: string): string {
@@ -67,8 +71,13 @@ export class Instructions {
    * The judge: answers a fang's or an interview's questions instead of the user. It gets the project's facts here and
    * the question in its message; never a fang's transcript.
    */
-  judge(projectFacts: string): string {
-    return [this.read("constitution.md"), this.read("protocols/judge.md"), `## Project\n${projectFacts}`]
+  judge(projectFacts: string, memory = ""): string {
+    return [
+      this.read("constitution.md"),
+      this.read("protocols/judge.md"),
+      `## Project\n${projectFacts}`,
+      memory,
+    ]
       .filter(Boolean)
       .join("\n\n---\n\n");
   }
