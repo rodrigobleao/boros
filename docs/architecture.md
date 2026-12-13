@@ -293,6 +293,11 @@ never inflates working time, and `closeOpen` ends the phases a restart or a quot
 calls it (`pipeline/runner/`): each fang turn, chew review, wait for CI, merge and quota pause is recorded through the
 heart's event log, and a run's start ends the phases a stopped heart left open.
 
+A card's interview (lick) is a `working` phase of status `backlog` per card-chat head session that spent tokens, with the
+head's runtime, model and tokens summed from the ledger by session. `GET /api/cards/:project/:id/timeline` answers the
+`CardTimeline` (404 naming the project or the card when unknown); the log is the only store, so an open phase survives a
+restart and ends with the next recorded event.
+
 A status change the card cache sees that boros did not make itself (a move on GitHub, a reconcile) appends its own
 `card.status_changed` event (`recordStatusChange`), ending one status interval and starting the next at the same time.
 

@@ -46,6 +46,7 @@ import { safetyRoutes } from "../safety/routes";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { cardAttempts } from "../supervision/cards";
+import { cardTimeline } from "../timeline/read-model";
 import { maskSecrets } from "../transcripts/mask";
 import { catalogueModelFor, modelQuotaCosts, PHASES, QUOTA_RATE_DAYS } from "../usage/ledger";
 import { bearerMatches } from "./cli-token";
@@ -858,6 +859,18 @@ export function createApp(d: AppDeps) {
     if (typeof card !== "string") return card;
     const history = await h.cardHistory(found, card);
     return history ? c.json(history) : c.json({ error: `${project} has no card ${id}` }, 404);
+  });
+
+  // A card's timeline (ADR 0072): its phases by attempt, derived when read; the CardTimeline schema.
+  app.get("/api/cards/:project/:id/timeline", async (c) => {
+    const { project, id } = c.req.param();
+    const found = h.projects.list().find((p) => p.slug === project);
+    if (!found) return c.json({ error: `there is no project ${project}, so no card ${id}` }, 404);
+    const card = await cardIdOr404(c, project, id);
+    if (typeof card !== "string") return card;
+    if (!h.cachedCard(project, card)) await h.boardCards(found);
+    if (!h.cachedCard(project, card)) return c.json({ error: `${project} has no card ${id}` }, 404);
+    return c.json(cardTimeline(h.d.db, project, card));
   });
 
   // The event log (ADR 0072), paged by seq. A card's events outlive it, so the card itself is not looked up.
