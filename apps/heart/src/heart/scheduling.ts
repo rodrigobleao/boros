@@ -1,6 +1,7 @@
 import { cpus, loadavg, tmpdir } from "node:os";
 import {
   type ApproveBatchRequest,
+  BOROS_SLUG,
   type Card,
   type CardStatus,
   type FeastState,
@@ -16,6 +17,7 @@ import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
 import { readRestructures } from "../pipeline/runner/scope";
 import { type Combined, testCombined } from "../queue/combined";
 import { diagnoseBreakers } from "../safety/breaker-diagnosis-heart";
+import { type BudgetPolicy, budgetHold, budgetPolicy } from "../scheduler/budget-policy";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
 import { dependencyIds, dependencyResolver } from "../scheduler/dependencies";
 import { freeDiskGb } from "../scheduler/environment";
@@ -171,6 +173,7 @@ export class HeartScheduling {
       exclusiveFiles,
     );
     const now = this.now().getTime();
+    const budget = this.budgetOf(slug);
     const released = new Set(
       [...this.reservedSince]
         .filter(([key, since]) => key.startsWith(`${slug}/`) && now - since > RESERVATION_MAX_MS)
@@ -186,6 +189,7 @@ export class HeartScheduling {
       waitsOn: this.runningWaits(),
       // Files cards' branches were seen to move or delete: each card holds them alone until it merges (HEART-169).
       restructures: readRestructures(this.d.db, slug),
+      ...(budget ? { budget } : {}),
       queued: new Set(
         this.queue
           .view(slug)
@@ -193,6 +197,14 @@ export class HeartScheduling {
           .map((e) => e.card),
       ),
     };
+  }
+
+  /**
+   * The error budget policy in force for a project (boros#1199): while one of boros's SLOs is burned, the boros
+   * project's fix cards go first and its feature cards wait. Other projects are never read.
+   */
+  budgetOf(this: Heart, slug: string): BudgetPolicy | undefined {
+    return slug === BOROS_SLUG ? budgetPolicy(slug, this.errorBudget.current()) : undefined;
   }
 
   /**
@@ -353,6 +365,8 @@ export class HeartScheduling {
       !this.wakeups.holding(c.project, c.id, now) &&
       // Main is red: only the incident's fix starts (FIX-110).
       this.mainHold(c.project, c) === null &&
+      // A burned error budget holds the boros project's features until its SLOs recover (boros#1199).
+      budgetHold(c, this.budgetOf(c.project)) === null &&
       filter(c);
   }
 

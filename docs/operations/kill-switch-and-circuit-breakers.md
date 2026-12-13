@@ -61,3 +61,8 @@ project's digest. `GET /api/safety` returns the global and per-project kill swit
 - `POST /api/safety/breakers/<project>/close` closes it by hand.
 - An open or half-open breaker is also a signal of the [detector registry](../architecture.md#detector-registry): the
   heart's log names it once when it opens and once when it closes.
+
+The error budget policy is separate from both (boros#1199): it reads boros's SLOs, not CI or failures, and only
+reorders and holds the boros project's cards (fixes first, features wait while an SLO is burned; see
+[settings](settings.md)). The scheduler inspector's `cardHold` names it after the kill switch, the breaker and a red
+main.

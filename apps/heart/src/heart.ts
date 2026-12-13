@@ -65,6 +65,7 @@ import { RunLog } from "./runs/runs";
 import { gatedReleaseHost } from "./safety/release-gate";
 import { Safety } from "./safety/safety";
 import { BiteQueue } from "./scheduler/bite-queue";
+import { ErrorBudget } from "./scheduler/budget-policy";
 import { ConflictFeedback } from "./scheduler/feedback";
 import { RepoFiles } from "./scheduler/repo-files";
 import { parseScope } from "./scheduler/scope";
@@ -76,6 +77,8 @@ import { type Build, readBuild } from "./server/health";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
 import { prefixLines } from "./sessions/prompt-size";
+import { computeSlos } from "./slo/slo";
+import { parseTagDates, sloInputs } from "./slo/sources";
 import { StatusBoard } from "./status/board";
 import { DbStepJournal } from "./supervision/journal";
 import { PsProcessTable } from "./supervision/processes";
@@ -266,6 +269,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   lastTickAt: Date | null = null;
   /** The kill switch and each project's circuit breaker (HEART-36); the global kill switch gates remote writes. */
   readonly safety: Safety;
+  /** boros's SLO report for the error budget policy (boros#1199): fix cards first, features wait while one is burned. */
+  readonly errorBudget: ErrorBudget;
   /** The version and commit this process booted on: read at once, as the checkout may move later. */
   readonly build: Promise<Build>;
   /**
@@ -390,6 +395,23 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
     // The kill switch survives a restart: its gate holds from the first write on (HEART-36). Held weakly, it goes
     // with the heart.
     this.safety.gateRemoteWrites();
+    // The SLOs (boros#372) behind the error budget policy (boros#1199): read without waiting, refreshed in the background.
+    this.errorBudget = new ErrorBudget({
+      now: this.now,
+      warn: (m) => d.log?.warn(m),
+      report: async () => {
+        const t = d.settings.get().slo;
+        const tags = await new Git(d.paths.release).tryRun(
+          "for-each-ref",
+          "--format=%(refname:short) %(creatordate:iso-strict)",
+          "refs/tags",
+        );
+        if (!tags.ok) d.log?.warn(`error budget: could not read the release tags: ${tags.out}`);
+        const releases = tags.ok ? parseTagDates(tags.out) : [];
+        const deps = { db: d.db, now: this.now, projects: () => this.projects.list().map((p) => p.slug) };
+        return computeSlos(sloInputs({ ...deps, releases: () => releases }, t), t);
+      },
+    });
     // A blocked half-open try opens its project's circuit breaker again; a half-open try back in Ready lets another
     // try. A red main opens the breaker (FIX-248): main.red is told once per incident, whatever restarts come between.
     this.hub.subscribe("*", (msg) => {
