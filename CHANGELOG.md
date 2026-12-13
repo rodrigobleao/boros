@@ -6,6 +6,37 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.47] - 2026-12-13
+
+### Added
+
+- Bite split button with model dropdown in the UI (boros#1076)
+- Card timeline: record runner phases and quota pauses (boros#1124)
+- Resolve card references in the CLI and server endpoints (boros#891)
+- Bite override, part 2: relative quota cost per model in the dropdown (boros#587)
+- Card timeline: endpoint, heart wiring and heart tests (boros#955)
+- Branches and pull requests named by issue number (boros#845)
+- One read model per card: a single projection of the event log behind one endpoint (boros#987)
+- Show cards as #number in status files, chats, digest and UI (boros#848)
+- One thread per card: where it came from, every phase and attempt, and its logs (boros#217)
+- Heart handles create_spec: docs pull request per repository and one card per phase (boros#869)
+- Head operator actions, part 3: restart and update the heart, run doctor, change a setting (boros#923)
+- Usage screen: working vs waiting time per card and median time per phase (boros#310)
+- Phase cards wait until their spec is on the default branch (boros#870)
+- Heads, interview and fangs work from Spec Kit specs (boros#241)
+- Inspector: full card history tool (attempts, phases, review findings, block reasons) (boros#327)
+- Create new cards identified by their GitHub issue number (boros#850)
+- Head rules and protocols use issue references instead of AREA-N ids (boros#263)
+
+### Fixed
+
+- A card's run crashes when its branch is still checked out in the card's worktree under an older folder name (boros#1151)
+- isCardBranch does not match issue-numbered branches (boros#1155)
+- Splitting a card over the scope cap fails with a UNIQUE constraint on card_ids (boros#1152)
+- the lessons pull request still builds its Closes line by hand (`Closes #?` without an issue, wrong form for an issue in (boros#1157)
+- Worktree folder names contain '#', which breaks Vitest in every such worktree (boros#1148)
+- A replan split fails validation when a piece's id is neither repo#number nor AREA-N (boros#1163)
+
 ## [0.4.46] - 2026-12-13
 
 ### Added
