@@ -22,6 +22,7 @@ import { cardHistory } from "../attempts/history";
 import { Git } from "../git";
 import type { Heart } from "../heart";
 import { blockedWhy } from "../pipeline/recovery";
+import { worktreeFolder } from "../provisioning/worktrees";
 import type { CardVersions } from "../reconcile/cached-backend";
 import { parseScope } from "../scheduler/scope";
 import { recordStatusChange } from "../timeline/record";
@@ -655,10 +656,12 @@ export class HeartCards {
       card.id,
     ))
       ids.add(row.alias);
-    const found = [...ids].find((id) => existsSync(join(this.d.paths.worktrees, project.slug, id)));
+    const found = [...ids].find((id) =>
+      existsSync(join(this.d.paths.worktrees, project.slug, worktreeFolder(id))),
+    );
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo || found === undefined) return;
-    const worktree = join(this.d.paths.worktrees, project.slug, found);
+    const worktree = join(this.d.paths.worktrees, project.slug, worktreeFolder(found));
     try {
       // The branch the card's run recorded; without one (a rescue), the worktree's own branch names the work.
       const branch =

@@ -14,6 +14,7 @@ import {
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import type { CardRunner } from "../pipeline/runner";
+import { worktreeFolder } from "../provisioning/worktrees";
 import { producedContracts, unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import type { SessionManager } from "../sessions/manager";
 import { parseFangReport } from "../sessions/protocol";
@@ -352,7 +353,7 @@ export class StatusBoard {
 
   /** Files the fang changed, committed or not; null when the card has no worktree. */
   private async changedFiles(project: string, cardId: string): Promise<string[] | null> {
-    const worktree = join(this.d.worktreesDir, project, cardId);
+    const worktree = join(this.d.worktreesDir, project, worktreeFolder(cardId));
     if (!existsSync(worktree)) return null;
     const git = new Git(worktree);
     const files = new Set<string>();
