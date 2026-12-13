@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { createContext, type ReactElement, type ReactNode, useContext } from "react";
 import { visibleColumns } from "../lib/backlog";
 import { readyHold } from "../lib/card-face";
+import { startLickAllConfirmed } from "../lib/lick-all";
 import { STATUS_DOT, STATUS_TEXT } from "../lib/status";
 import { InfoTip } from "./CardReason";
 
@@ -32,16 +33,19 @@ export function LickAllButton({
   lane,
   start,
   busy,
+  confirm,
 }: {
   lane: BacklogLane;
   start: (lane: BacklogLane) => void;
   busy: boolean;
+  /** Asks before starting; defaults to the browser's confirm (UI-56). */
+  confirm?: (question: string) => boolean;
 }): ReactElement<{ onClick: () => void }> {
   return (
     <button
       type="button"
       disabled={busy}
-      onClick={() => start(lane)}
+      onClick={() => startLickAllConfirmed(lane, start, confirm)}
       className="rounded-lg border border-border px-2 py-0.5 text-sm font-normal text-text hover:bg-highlight hover:text-hover transition-colors disabled:opacity-50"
     >
       Lick all
