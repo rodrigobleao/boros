@@ -22,6 +22,8 @@ export interface StartOptions {
   /** Resume a previous runtime session (same model) instead of starting fresh. */
   resume?: string;
   allowWebSearch: boolean;
+  /** A session that must use no tool at all (it reads only what its prompt quotes): the runtime enforces it. */
+  noTools?: boolean;
   /**
    * boros's read-only inspector tools (ADR 0049), given to heads, the judge and rescue. A runtime that cannot expose
    * in-process tools yet ignores them.
