@@ -24,7 +24,7 @@ export const sloSection = z
     ready: z
       .object({ target: ratio.default(0.95), maxWaitMinutes: z.number().positive().default(2) })
       .default({ target: 0.95, maxWaitMinutes: 2 }),
-    /** (5) A blocked card gets a remedy (an escalation ladder step, FIX-61) within remedyMinutes. */
+    /** (5) A blocked card gets a remedy (it leaves blocked, or the ladder asks the user, FIX-61) within remedyMinutes. */
     blocked: z
       .object({ target: ratio.default(0.95), remedyMinutes: z.number().positive().default(15) })
       .default({ target: 0.95, remedyMinutes: 15 }),

@@ -16,7 +16,7 @@ import { sloWindow } from "./slo";
 
 /**
  * Gathers the SLOs' inputs (boros#372) from the event log, and from the heart's tables where the log has no data yet:
- * the decision ledger, the escalation ladder (FIX-61), the cached cards and the time of each project's last listing.
+ * the decision ledger, the escalation ladder's questions (FIX-61), the cached cards and the time of each project's last listing.
  */
 export interface SloSourceDeps {
   db: Pick<Db, "all" | "kvGet">;
@@ -145,31 +145,41 @@ export function offline(db: Pick<Db, "all">, now: number): Interval[] {
 }
 
 /**
- * When a runtime had no quota: from a quota.refused until the quota.reset of the same runtime and window, or until the
- * refusal's resetsAt when no reset was recorded, or until the next refusal of the same runtime and window.
+ * When a runtime had no quota: from a quota.refused until the first of the quota.reset of the same runtime and window,
+ * the refusal's resetsAt, and the next refusal of the same runtime and window (its reset time changed). The heart also
+ * forgets a refusal without recording a reset when the runtime's limits change (quota.limits_changed) and when it
+ * restarts (its record of refusals is in memory), and records a new one if the runtime is still out: so a refusal
+ * ends at a change of limits, and one with no reset time at the next heart.started. Without that, a refusal whose
+ * reset was never recorded would excuse every later Ready wait.
  */
 export function quotaOut(db: Pick<Db, "all">, now: number): Interval[] {
   const out: Interval[] = [];
   const open = new Map<string, Interval>();
-  for (const e of systemEvents(db, ["quota.refused", "quota.reset"], now)) {
+  const close = (key: string, at: number): void => {
+    const interval = open.get(key);
+    if (interval && (interval.to === null || interval.to > at)) interval.to = at;
+    open.delete(key);
+  };
+  const kinds = ["quota.refused", "quota.reset", "quota.limits_changed", "heart.started"];
+  for (const e of systemEvents(db, kinds, now)) {
     if (e.kind === "quota.refused") {
       const data = EVENT_DATA["quota.refused"].safeParse(e.data);
       if (!data.success) continue;
       const key = `${data.data.runtime}/${data.data.window}`;
       const resetsAt = data.data.resetsAt ? Date.parse(data.data.resetsAt) : null;
-      // A new refusal for the same runtime and window (its reset time changed) replaces the open one: that one ends here.
-      const previous = open.get(key);
-      if (previous && (previous.to === null || previous.to > e.at)) previous.to = e.at;
+      close(key, e.at);
       const interval: Interval = { from: e.at, to: resetsAt !== null && resetsAt > e.at ? resetsAt : null };
       open.set(key, interval);
       out.push(interval);
-    } else {
+    } else if (e.kind === "quota.reset") {
       const data = EVENT_DATA["quota.reset"].safeParse(e.data);
+      if (data.success) close(`${data.data.runtime}/${data.data.window}`, e.at);
+    } else if (e.kind === "quota.limits_changed") {
+      const data = EVENT_DATA["quota.limits_changed"].safeParse(e.data);
       if (!data.success) continue;
-      const key = `${data.data.runtime}/${data.data.window}`;
-      const interval = open.get(key);
-      if (interval && (interval.to === null || interval.to > e.at)) interval.to = e.at;
-      open.delete(key);
+      for (const key of [...open.keys()]) if (key.startsWith(`${data.data.runtime}/`)) close(key, e.at);
+    } else {
+      for (const [key, interval] of [...open]) if (interval.to === null) close(key, e.at);
     }
   }
   return out;
@@ -242,22 +252,28 @@ export function busy(stints: StatusStint[]): Interval[] {
   return stints.filter((s) => BUSY.includes(s.status)).map((s) => ({ from: s.from, to: s.to }));
 }
 
-/** (5) Each blocked stint, remedied by the first escalation ladder step after it began or by leaving blocked. */
+/**
+ * (5) Each blocked stint with its remedy: the first of leaving blocked and the escalation ladder's question to the
+ * user. The status log is the history of the ladder's other rungs: a rewrite and a split send the card back to Ready
+ * and a cancel cancels it, so each ends the stint. `autopilot_ladder` is not a history (one row per card and
+ * situation, overwritten by the next rung), so only its `ask` rows are read: the one rung that leaves the card
+ * blocked, and the last of its situation (the card climbs no further after it), so its row is never overwritten.
+ */
 export function blockedWaits(stints: StatusStint[], db: Pick<Db, "all">): BlockedWait[] {
-  const climbs = new Map<string, number[]>();
+  const asked = new Map<string, number[]>();
   for (const r of db.all<{ project: string; card_id: string; climbed_at: string }>(
-    "SELECT project, card_id, climbed_at FROM autopilot_ladder",
+    "SELECT project, card_id, climbed_at FROM autopilot_ladder WHERE step = 'ask'",
   )) {
     const key = `${r.project}/${r.card_id}`;
-    climbs.set(key, [...(climbs.get(key) ?? []), Date.parse(r.climbed_at)]);
+    asked.set(key, [...(asked.get(key) ?? []), Date.parse(r.climbed_at)]);
   }
   return stints
     .filter((s) => s.status === "blocked")
     .map((s) => {
-      const steps = (climbs.get(`${s.project}/${s.card}`) ?? []).filter(
+      const questions = (asked.get(`${s.project}/${s.card}`) ?? []).filter(
         (t) => t >= s.from && (s.to === null || t <= s.to),
       );
-      const remedies = [...steps, ...(s.to === null ? [] : [s.to])];
+      const remedies = [...questions, ...(s.to === null ? [] : [s.to])];
       return {
         project: s.project,
         card: s.card,

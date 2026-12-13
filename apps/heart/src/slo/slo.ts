@@ -84,7 +84,7 @@ export interface ReadyInput {
   excused: Interval[];
 }
 
-/** (5) A card blocked at `blockedAt`, remedied at `remediedAt` (a ladder step or a new status; null: not yet). */
+/** (5) A card blocked at `blockedAt`, remedied at `remediedAt` (a new status or the ladder's question; null: not yet). */
 export interface BlockedWait {
   project: string;
   card: string;

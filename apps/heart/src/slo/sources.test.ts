@@ -1,5 +1,6 @@
 import type { CardStatus, NewEvent } from "@boros/shared";
 import { beforeEach, describe, expect, it } from "vitest";
+import { LadderStore } from "../autopilot/ladder";
 import { Db } from "../db/database";
 import { EventLog } from "../events/log";
 import type { SloThresholds } from "./slo";
@@ -74,15 +75,52 @@ describe("SLO sources", () => {
     expect(inputs().decisions[0]?.answered).toBe(true);
   });
 
-  it("remedies a blocked card at its first escalation ladder step", () => {
+  it("remedies a blocked card when it leaves blocked, not at a later rung that overwrote the ladder's row", () => {
+    const t0 = NOW - 6 * HOUR;
+    const ladder = new LadderStore(db, () => new Date(clock));
+    // Blocked, rewritten five minutes later (back to Ready), blocked again and split three hours after that: the
+    // ladder keeps one row per card and situation, so the split's time replaces the rewrite's.
+    status(t0, "p#1", "in_progress", "blocked");
+    clock = t0 + 5 * MIN;
+    ladder.record("p", "p#1", "stalled", "rewrite", "r");
+    status(t0 + 5 * MIN, "p#1", "blocked", "ready");
+    status(t0 + HOUR, "p#1", "ready", "blocked");
+    clock = t0 + 4 * HOUR;
+    ladder.record("p", "p#1", "stalled", "split", "r");
+    clock = NOW;
+    expect(ladder.history("p", "p#1")).toHaveLength(1);
+    // The split is applied, but its status change has not reached the log: the second stint is not remedied by it.
+    expect(inputs().blocked).toEqual([
+      { project: "p", card: "p#1", blockedAt: t0, remediedAt: t0 + 5 * MIN },
+      { project: "p", card: "p#1", blockedAt: t0 + HOUR, remediedAt: null },
+    ]);
+    status(t0 + 4 * HOUR, "p#1", "blocked", "ready");
+    expect(inputs().blocked[1]?.remediedAt).toBe(t0 + 4 * HOUR);
+  });
+
+  it("remedies a card that stays blocked at the ladder's question to the user", () => {
     status(NOW - 2 * HOUR, "p#1", "in_progress", "blocked");
-    db.run(
-      "INSERT INTO autopilot_ladder (project, card_id, situation, step, climbed_at, reason) VALUES ('p', 'p#1', 'blocked', 'retry', ?, 'r')",
-      new Date(NOW - 2 * HOUR + 5 * MIN).toISOString(),
-    );
+    clock = NOW - 2 * HOUR + 5 * MIN;
+    new LadderStore(db, () => new Date(clock)).record("p", "p#1", "budget_exhausted", "ask", "Retry it?");
+    clock = NOW;
     expect(inputs().blocked).toEqual([
       { project: "p", card: "p#1", blockedAt: NOW - 2 * HOUR, remediedAt: NOW - 2 * HOUR + 5 * MIN },
     ]);
+  });
+
+  it("keeps the blocked SLO unburned for a card remedied in time that climbed again later", () => {
+    const t0 = NOW - 6 * HOUR;
+    const ladder = new LadderStore(db, () => new Date(clock));
+    status(t0, "p#1", "in_progress", "blocked");
+    clock = t0 + 5 * MIN;
+    ladder.record("p", "p#1", "stalled", "rewrite", "r");
+    status(t0 + 5 * MIN, "p#1", "blocked", "ready");
+    status(t0 + HOUR, "p#1", "ready", "blocked");
+    clock = t0 + HOUR + 10 * MIN;
+    ladder.record("p", "p#1", "stalled", "split", "r");
+    status(t0 + HOUR + 10 * MIN, "p#1", "blocked", "ready");
+    const slo = computeSlos(inputs(), T).slos.find((s) => s.id === "blocked");
+    expect(slo).toMatchObject({ total: 2, bad: 0, burned: false });
   });
 
   it("excuses a Ready wait while boros was not eating", () => {
@@ -126,6 +164,48 @@ describe("SLO sources", () => {
     expect(quotaOut(db, NOW)).toEqual([
       { from: NOW - 2 * HOUR, to: NOW - HOUR },
       { from: NOW - HOUR, to: NOW - 30 * MIN },
+    ]);
+  });
+
+  it("ends a refusal when the runtime's limits change, which the heart records instead of a reset", () => {
+    at(NOW - 2 * HOUR, {
+      kind: "quota.refused",
+      project: "",
+      card: null,
+      actor: "heart",
+      data: { runtime: "claude", window: "weekly", resetsAt: new Date(NOW + HOUR).toISOString() },
+    });
+    at(NOW - HOUR, {
+      kind: "quota.limits_changed",
+      project: "",
+      card: null,
+      actor: "heart",
+      data: { runtime: "claude" },
+    });
+    expect(quotaOut(db, NOW)).toEqual([{ from: NOW - 2 * HOUR, to: NOW - HOUR }]);
+  });
+
+  it("ends a refusal without a reset time at the next heart start, and keeps one with a reset time", () => {
+    const refused = (when: number, window: "session" | "weekly", resetsAt: string | null) =>
+      at(when, {
+        kind: "quota.refused",
+        project: "",
+        card: null,
+        actor: "heart",
+        data: { runtime: "claude", window, resetsAt },
+      });
+    refused(NOW - 3 * HOUR, "session", null);
+    refused(NOW - 2 * HOUR, "weekly", new Date(NOW + HOUR).toISOString());
+    at(NOW - HOUR, {
+      kind: "heart.started",
+      project: "",
+      card: null,
+      actor: "heart",
+      data: { version: "v0.4.1" },
+    });
+    expect(quotaOut(db, NOW)).toEqual([
+      { from: NOW - 3 * HOUR, to: NOW - HOUR },
+      { from: NOW - 2 * HOUR, to: NOW + HOUR },
     ]);
   });
 
